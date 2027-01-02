@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -196,6 +196,15 @@ func ConcreteTypeForHint(t types.Type) string {
 	return t.String()
 }
 
+// FixUnitOf returns the number type of t when t takes the unit of a type variable, with
+// the unit if the variable has one. It returns any other type as it is.
+func (s *System) FixUnitOf(t types.Type) types.Type {
+	if !types.HasUnitOf(t) {
+		return t
+	}
+	return types.Concrete(s.ApplySubstitutions(t))
+}
+
 func (s *System) unifyTypes(t1, t2 types.Type, source Constraint) error {
 	return s.unifyTypesWithVisited(t1, t2, source, make(set.Set[string]))
 }
@@ -205,6 +214,8 @@ func (s *System) unifyTypesWithVisited(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
+	// The number type is fixed, so a use of it never binds the variable of its unit.
+	t1, t2 = s.FixUnitOf(t1), s.FixUnitOf(t2)
 	// Unify a type variable before substitution, so that the variable gets the binding.
 	if t1.Kind == types.KindVariable {
 		if visiting.Contains(t1.Name) {
@@ -238,6 +249,10 @@ func (s *System) unifyTypesWithVisited(
 	}
 
 	if source.Kind == kindCompatible && t1.IsNumeric() && t2.IsNumeric() {
+		return nil
+	}
+	if t1.Kind == t2.Kind && t1.IsNumeric() &&
+		types.UnitsAssignable(t1.Unit, t2.Unit) {
 		return nil
 	}
 
@@ -301,6 +316,10 @@ func (s *System) unifyTypeVariableWithVisited(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
+	// A literal keeps its own unit, so it never takes the unit of other.
+	if s.literals.Contains(tv.Name) {
+		other = types.WithUnit(other, nil)
+	}
 	if existing, exists := s.Substitutions[tv.Name]; exists {
 		return s.unifySubstituted(tv, existing, other, source, visiting)
 	}
@@ -329,7 +348,8 @@ func (s *System) unifyTypeVariableWithVisited(
 
 // unifySubstituted unifies other with the existing substitution of tv. In a compatible
 // context, two different concrete numeric types promote, and the promoted type replaces
-// the substitution. A type variable on either side never promotes.
+// the substitution. A type variable on either side never promotes. A substitution with
+// no unit takes the unit of other, so a later type in another unit does not fit.
 func (s *System) unifySubstituted(
 	tv, existing, other types.Type,
 	source Constraint,
@@ -342,6 +362,11 @@ func (s *System) unifySubstituted(
 		promoted := promoteNumericTypes(existing, other)
 		s.Substitutions[tv.Name] = promoted
 		return s.unifyTypesWithVisited(promoted, other, source, visiting)
+	}
+	if unit := other.Unwrap().Unit; unit != nil && existing.Unwrap().Unit == nil &&
+		existing.Kind != types.KindVariable && other.Kind != types.KindVariable {
+		existing = types.WithUnit(existing, unit)
+		s.Substitutions[tv.Name] = existing
 	}
 	return s.unifyTypesWithVisited(existing, other, source, visiting)
 }

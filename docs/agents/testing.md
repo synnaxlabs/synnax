@@ -14,11 +14,12 @@ in `tests/` (Python).
 
 ## Live-Core tests
 
-Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
-and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
-Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
-the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
+Client (TS/Python/C++) tests, Pluto, Console, and Studio live-Core specs, and Driver
+tests connect to a Core (login `synnax`/`synnax-test-password`). They read
+`SYNNAX_TEST_HOST` and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs
+never read them: the Vitest config reads them with `testCore()` from
+`@synnaxlabs/vite-plugin` and provides the address to every project as `synnaxTestCore`,
+as `console/vite.config.ts` does.
 
 Parallel sessions share this machine. Build a Core from your worktree and run it on a
 free port. Never use, stop, or replace a Core that you did not start.
@@ -85,8 +86,8 @@ machine. It advises and gates nothing.
   WebKit. Do not compare the two engines. WebKit needs macOS.
 - `--engine webkit` takes one engine, and `--rounds 20` narrows a wide range.
 - `--base-dir` and `--head-dir` name builds you already have.
-- To measure another screen, add a `Scenario` beside `console/bench/forms.ts` and select
-  it with `--scenario`.
+- `--scenario modals` measures connect forms instead of the largest property forms. To
+  measure another screen, add a `Scenario` beside `console/bench/forms.ts`.
 
 ## Integration testing (`/integration/`)
 

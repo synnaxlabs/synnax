@@ -26,7 +26,8 @@ import {
   within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import { User } from "@/feature/user";
 import { Modals } from "@/platform/modals";
@@ -219,7 +220,78 @@ describe("User.Members", () => {
     await renderMembers();
     await search(u.name);
     await openContextMenu(u.name);
-    await confirmDelete();
+    await clickAndSettle("Delete");
+    await screen.findByText(/deletes their password, API keys, provider accounts/);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await expect.poll(async () => await deleted(u.key)).toBe(true);
+  });
+
+  const findMore = async (name: string): Promise<HTMLElement> =>
+    await screen.findByRole("button", { name: `More actions for ${name}` });
+
+  it("should give the focus back to the More button on Escape", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await findMore(u.name);
+    more.focus();
+    await act(async () => await userEvent.keyboard("{Enter}"));
+    await screen.findByText("Delete");
+    expect(document.activeElement).not.toBe(more);
+    await act(async () => await userEvent.keyboard("{Escape}"));
+    expect(screen.queryByText("Delete")).toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("should close the menu on a second click of the More button", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await findMore(u.name);
+    // The table is wider than the default window, which then scrolls sideways, and a
+    // click past the edge of the page closes no menu.
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await page.viewport(1280, 800);
+    await act(async () => await userEvent.click(more));
+    await screen.findByText("Delete");
+    await act(async () => await userEvent.click(more));
+    await waitFor(() => expect(screen.queryByText("Delete")).toBeNull());
+    await act(async () => await userEvent.click(more));
+    await screen.findByText("Delete");
+  });
+
+  it("should act on every selected user from the More button", async () => {
+    const prefix = uniqueName("bulk");
+    const a = await createUser("Operator", `${prefix}-a`);
+    await createUser("Operator", `${prefix}-b`);
+    await renderMembers();
+    await search(prefix, 2);
+    selectAll();
+    const more = await findMore(a.name);
+    await act(async () => await userEvent.click(more));
+    await clickAndSettle("Delete");
+    expect(
+      await screen.findByText("Are you sure you want to delete 2 users?"),
+    ).toBeTruthy();
+  });
+
+  it("should delete a user with only the keyboard", async () => {
+    const u = await createUser("Operator");
+    await renderMembers();
+    await search(u.name);
+    const more = await findMore(u.name);
+    screen.getByPlaceholderText("Search users").focus();
+    // the create button, the checkbox, the role, and the menu button
+    for (let i = 0; i < 6 && document.activeElement !== more; i++)
+      await act(async () => await userEvent.keyboard("{Tab}"));
+    expect(document.activeElement).toBe(more);
+    await act(async () => await userEvent.keyboard("{Enter}"));
+    // typing in an open menu filters its items, and Enter picks the first match
+    await screen.findByText("Delete");
+    await act(async () => await userEvent.keyboard("delete{Enter}"));
+    await screen.findByText(`Are you sure you want to delete ${u.name}?`);
+    await act(async () => await userEvent.keyboard("{Control>}{Enter}{/Control}"));
     await expect.poll(async () => await deleted(u.key)).toBe(true);
   });
 

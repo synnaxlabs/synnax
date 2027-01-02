@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
@@ -57,22 +58,29 @@ func (p MovePayload) Handle(state LinePlot) (LinePlot, error) {
 
 // document is the part of a line plot that path actions edit.
 type document struct {
-	Name    string       `json:"name"`
-	Group   *group.Key   `json:"group,omitzero"`
-	Project *project.Key `json:"project,omitzero"`
+	Handle  handle.Handle `json:"handle"`
+	Name    string        `json:"name"`
+	Group   *group.Key    `json:"group,omitzero"`
+	Project *project.Key  `json:"project,omitzero"`
 }
 
 // edit applies a path action to a copy of the line plot's document. An action outside
 // the document is rejected.
 func edit(state LinePlot, a patch.Action) (LinePlot, error) {
 	d, err := patch.Edit(
-		document{Name: state.Name, Group: state.Group, Project: state.Project},
+		document{
+			Handle:  state.Handle,
+			Name:    state.Name,
+			Group:   state.Group,
+			Project: state.Project,
+		},
 		a,
 	)
 	if err != nil {
 		return LinePlot{}, err
 	}
-	state.Name, state.Group, state.Project = d.Name, d.Group, d.Project
+	state.Handle, state.Name = d.Handle, d.Name
+	state.Group, state.Project = d.Group, d.Project
 	return state, nil
 }
 
@@ -177,11 +185,9 @@ func (p SetXChannelPayload) Handle(state LinePlot) (LinePlot, error) {
 	x := &state.Axes.X1
 	if !reflect.DeepEqual(state.Channels.X1, p.Channel) ||
 		!reflect.DeepEqual(x.Kind, p.Kind) {
-		x.Bounds = nil
-		x.ManualBounds = ManualBounds{}
+		resetX(x, p.Kind)
 	}
 	state.Channels.X1 = p.Channel
-	x.Kind = p.Kind
 	state.Lines = v11.ReconcileLines(state.Key, state.Channels, state.Lines)
 	return state, nil
 }
@@ -281,9 +287,7 @@ func absoluteWithoutZero(state LinePlot) LinePlot {
 	}
 	x := &state.Axes.X1
 	if t, ok := x.Kind.Variant.(TimeXAxisKind); ok && t.Mode == TimeModeRelative {
-		x.Kind = absoluteTime()
-		x.Bounds = nil
-		x.ManualBounds = ManualBounds{}
+		resetX(x, absoluteTime())
 	}
 	return state
 }
@@ -354,6 +358,16 @@ func (p SetAxisLabelPayload) Handle(state LinePlot) (LinePlot, error) {
 		return LinePlot{}, unknownAxisKey(p.Key)
 	}
 	*axis.label = p.Label
+	return state, nil
+}
+
+// Handle sets the unit that the axis identified by key draws in.
+func (p SetAxisUnitsPayload) Handle(state LinePlot) (LinePlot, error) {
+	axis, ok := axisPointer(&state.Axes, p.Key)
+	if !ok {
+		return LinePlot{}, unknownAxisKey(p.Key)
+	}
+	*axis.units = p.Units
 	return state, nil
 }
 
@@ -428,6 +442,7 @@ type axisFields struct {
 	bounds         **spatial.ClosedBounds
 	manualBounds   *ManualBounds
 	tickSpacing    *float64
+	units          *string
 }
 
 // axisPointer returns pointers to the fields of the axis with the given key so
@@ -439,7 +454,7 @@ func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
 		x := &a.X1
 		return axisFields{
 			&x.Label, &x.LabelDirection, &x.LabelStyle, &x.LabelColor,
-			&x.Bounds, &x.ManualBounds, &x.TickSpacing,
+			&x.Bounds, &x.ManualBounds, &x.TickSpacing, &x.Units,
 		}, true
 	case AxisKeyY1:
 		y = &a.Y1
@@ -454,7 +469,7 @@ func axisPointer(a *Axes, k AxisKey) (axisFields, bool) {
 	}
 	return axisFields{
 		&y.Label, &y.LabelDirection, &y.LabelStyle, &y.LabelColor,
-		&y.Bounds, &y.ManualBounds, &y.TickSpacing,
+		&y.Bounds, &y.ManualBounds, &y.TickSpacing, &y.Units,
 	}, true
 }
 

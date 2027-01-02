@@ -8,3 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/clipboard/mime";
+export * from "@/clipboard/useFit";

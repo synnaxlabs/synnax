@@ -14,19 +14,18 @@ import { xy } from "@/spatial/xy";
 
 describe("XY", () => {
   describe("construction", () => {
-    [
+    for (const [name, arg] of [
       ["from object", { x: 1, y: 2 }],
       ["from couple", [1, 2]],
       ["from dimensions", { width: 1, height: 2 }],
       ["from signed dimensions", { signedWidth: 1, signedHeight: 2 }],
       ["from client dimensions", { clientX: 1, clientY: 2 }],
-    ].forEach(([name, arg]) => {
+    ])
       test(name as string, () => {
         const p = xy.construct(arg as xy.Crude);
         expect(p.x).toEqual(1);
         expect(p.y).toEqual(2);
       });
-    });
     it("should set the x coordinate if the direction is x", () => {
       const p = xy.construct("x", 1);
       expect(p.x).toEqual(1);
@@ -111,12 +110,11 @@ describe("XY", () => {
       [{ x: 1, y: 12 }, { width: 12, height: 1 }, false],
       [{ x: 1, y: 12 }, { signedWidth: 1, signedHeight: 12 }, true],
     ];
-    TESTS.forEach(([one, two, expected], i) => {
+    for (const [i, [one, two, expected]] of TESTS.entries())
       test(`equals ${i}`, () => {
         const p = xy.construct(one);
         expect(xy.equals(p, two)).toEqual(expected);
       });
-    });
     it("should return true if the two points are within the given threshold", () => {
       const p = xy.construct([1, 1]);
       expect(xy.equals(p, [1.1, 1.1], 0.15)).toBe(true);

@@ -25,6 +25,7 @@ import {
 } from "@/schematic/actions.gen";
 import { type ElementConfig, type ElementField, fieldOf } from "@/schematic/element";
 import {
+  type Edge,
   edgeConfigZ,
   nodeConfigZ,
   type Schematic,
@@ -118,16 +119,14 @@ const handlers: Handlers = {
     state.nodes.splice(idx, 1);
     const inverse: Action[] = [setNode({ node: oldNode })];
     const targets = [payload.key];
-    const connected = state.edges.filter(
-      (e) => e.source.node === payload.key || e.target.node === payload.key,
-    );
+    const touches = (e: Edge): boolean =>
+      e.source.node === payload.key || e.target.node === payload.key;
+    const connected = state.edges.filter(touches);
     for (const e of connected) {
       inverse.push(addEdge({ edge: actions.snapshotDraft(e) }));
       targets.push(e.key);
     }
-    state.edges = state.edges.filter(
-      (e) => e.source.node !== payload.key && e.target.node !== payload.key,
-    );
+    state.edges = state.edges.filter((e) => !touches(e));
     const { parent } = oldNode;
     for (const n of state.nodes) {
       if (n.parent !== payload.key) continue;

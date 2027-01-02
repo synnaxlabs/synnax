@@ -259,7 +259,7 @@ func (r *registry) tableName(prefix []byte) (string, bool) {
 
 // addReferences adds refs to the references that deletes of their target tables
 // follow. It fails, adding none, when a Weak reference points at an open table with no
-// TableConfig.Issued.
+// TableConfig.Issued, or when an Owner reference closes a loop of owners.
 func (r *registry) addReferences(refs []registeredReference) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -273,6 +273,9 @@ func (r *registry) addReferences(refs []registeredReference) error {
 			}
 		}
 	}
+	if err := r.checkOwnerLoops(refs); err != nil {
+		return err
+	}
 	for _, ref := range refs {
 		for _, target := range ref.targetTables() {
 			r.referencing[target] = append(r.referencing[target], ref)
@@ -280,6 +283,63 @@ func (r *registry) addReferences(refs []registeredReference) error {
 	}
 	clear(r.watches)
 	return nil
+}
+
+// checkOwnerLoops fails when an Owner reference of refs, with the Owner references
+// that r holds, makes a chain of owners that returns to the table of that reference.
+// The owner of an entry in such a loop has no end. The caller holds the lock of r.
+func (r *registry) checkOwnerLoops(refs []registeredReference) error {
+	owners := make(map[string][]string)
+	addOwner := func(ref registeredReference) {
+		if ref.ownerReference() {
+			holder := ref.referenceID().Table
+			owners[holder] = append(owners[holder], ref.targetTables()...)
+		}
+	}
+	for _, held := range r.referencing {
+		for _, ref := range held {
+			addOwner(ref)
+		}
+	}
+	for _, ref := range refs {
+		addOwner(ref)
+	}
+	for _, ref := range refs {
+		if !ref.ownerReference() {
+			continue
+		}
+		id := ref.referenceID()
+		for _, target := range ref.targetTables() {
+			if reachesOwner(owners, target, id.Table) {
+				return errors.Newf(
+					"[gorp] - owner reference %s of table %q closes a loop of owners "+
+						"through table %q",
+					id.Name,
+					id.Table,
+					target,
+				)
+			}
+		}
+	}
+	return nil
+}
+
+// reachesOwner reports whether the chain of owners from the table from, through the
+// owner tables of each table that owners gives, reaches the table to.
+func reachesOwner(owners map[string][]string, from, to string) bool {
+	reached := make(set.Set[string])
+	for next := []string{from}; len(next) > 0; {
+		table := next[len(next)-1]
+		next = next[:len(next)-1]
+		if table == to {
+			return true
+		}
+		if !reached.Contains(table) {
+			reached.Add(table)
+			next = append(next, owners[table]...)
+		}
+	}
+	return false
 }
 
 // checkIssues fails when ref is Weak and its target table, named name, has no
@@ -531,14 +591,20 @@ func (r *registry) targetSet(
 	return nil
 }
 
-// runHooks runs the target hook of each of users for a set of an entry of table.
+// runHooks runs the target hook of each of users for a set of an entry of table, or
+// leaves it to HoldTargetHooks.
 func (p watchPlan) runHooks(
 	ctx context.Context,
 	tx Tx,
 	users []Target,
 	table string,
 ) error {
+	held := tx.txIdentity().held
 	for _, u := range users {
+		if held != nil {
+			held.add(heldHook{table: p.watching[u.Table], key: u.Key, target: table})
+			continue
+		}
 		if err := p.watching[u.Table].targetSet(ctx, tx, u.Key, table); err != nil {
 			return err
 		}

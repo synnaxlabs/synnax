@@ -26,7 +26,7 @@ import {
 import { Errors } from "@/platform/errors";
 import { Modals } from "@/platform/modals";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
-import { renderWithConsole } from "@/testutil";
+import { getBySelector, renderWithConsole, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -60,6 +60,8 @@ const useConfigureWithActionsModal = Modals.create<Device.ConfigureModalParams>(
     />
   ),
 );
+
+const useConnectStepModal = Modals.create(() => <Device.ConnectFrame />);
 
 const setup = async (
   useOpen: typeof Device.useConfigureModal = Device.useConfigureModal,
@@ -116,6 +118,20 @@ describe("device Configure", () => {
     expect(screen.getByText(HINT)).toBeTruthy();
     const unchanged = await client.ni.devices.retrieve(dev.key);
     expect(unchanged.identifier).toBeUndefined();
+  });
+
+  it("should keep a space at an end while a person types and save without it", async () => {
+    const { dev } = await setup();
+    const name = uniqueName("renamed");
+    fireEvent.change(nameInput(), { target: { value: ` ${name} ` } });
+    expect(nameInput().value).toBe(` ${name} `);
+    fireEvent.change(identifierInput(), { target: { value: "sensor_1" } });
+    await save();
+    await waitFor(async () => {
+      const saved = await client.ni.devices.retrieve(dev.key);
+      expect(saved.name).toBe(name);
+      expect(saved.identifier).toBe("sensor_1");
+    });
   });
 
   it("should leave the device unconfigured when the identifier is invalid", async () => {
@@ -216,6 +232,18 @@ describe("device Configure", () => {
       fireEvent.click(findButton("Back"));
       expect(onBack).not.toHaveBeenCalled();
       await waitFor(() => expect(screen.queryByText(HINT)).toBeNull());
+    });
+
+    it("should be as wide as the other steps of the connect flow", async () => {
+      await resizePage(1280, 800);
+      const getWidth = (): number =>
+        getBySelector<HTMLElement>(screen.getByRole("dialog"), ".lyra-dialog__dialog")
+          .offsetWidth;
+      const { unmount } = await renderModalOpener(useConnectStepModal, []);
+      const step = getWidth();
+      unmount();
+      await setup(useConfigureWithActionsModal);
+      expect(getWidth()).toBe(step);
     });
 
     it("should go back without saving", async () => {

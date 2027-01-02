@@ -21,7 +21,7 @@ import { useResultAmong, useResultList } from "@/text/queries";
 const ALL = {};
 
 /** The style and the color that an item stores for its text. */
-export interface Item {
+export interface StyledConfig {
   textStyle: text.Ref;
   /** The color of the item itself. Absent, its style picks the color. */
   textColor?: color.Ref;
@@ -101,19 +101,23 @@ export const useRead = (): ((
  * off its style. The item keeps the rest of its look, so a color that only the style
  * gave becomes the color of the item.
  */
-export const useApply = (): (<I extends Item>(item: I, change: Change) => I) => {
+export const useApply = (): (<C extends StyledConfig>(
+  config: C,
+  change: Change,
+) => C) => {
   const readStyle = useReadStyle();
-  return (item, change) => {
-    if (change.type === "named") return { ...item, textStyle: change };
-    const style = readStyle(item.textStyle);
-    const { size, weight } = lookOf(item.textStyle, style, undefined);
+  return (config, change) => {
+    if (change.type === "named") return { ...config, textStyle: change };
+    const style = readStyle(config.textStyle);
+    const { size, weight } = lookOf(config.textStyle, style, undefined);
     const textStyle: text.Ref = {
       type: "fixed",
       size: change.size ?? size,
       weight: change.weight ?? weight,
     };
-    if (item.textColor != null || style?.color == null) return { ...item, textStyle };
-    return { ...item, textStyle, textColor: style.color };
+    if (config.textColor != null || style?.color == null)
+      return { ...config, textStyle };
+    return { ...config, textStyle, textColor: style.color };
   };
 };
 

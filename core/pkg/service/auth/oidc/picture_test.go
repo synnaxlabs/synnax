@@ -133,7 +133,7 @@ var _ = Describe("Pictures", func() {
 		It("Should refuse a picture on a private network", func(ctx SpecContext) {
 			Expect(download(ctx, testutil.Grant{
 				Picture: "https://169.254.169.254/latest/meta-data",
-			})).Error().To(MatchError(ContainSubstring("is not a public address")))
+			})).Error().To(MatchError(ContainSubstring("is not public")))
 		})
 		It("Should refuse an answer that is not a success", func(ctx SpecContext) {
 			Expect(download(ctx, testutil.Grant{

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -79,7 +80,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Group](
 			"search",
 			func(e *Group) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), e.Name}
 			},
 		),
 	}
@@ -195,6 +196,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Group] {
 		return gorp.MatchKeys[Key, *Group](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// groups whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Group] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Group) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

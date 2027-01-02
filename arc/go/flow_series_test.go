@@ -120,6 +120,17 @@ var _ = Describe("Series in a flow", func() {
 			"func pair output type series f64 does not match channel held"),
 	)
 
+	It("Should write the numbers of a series to a channel", func(ctx SpecContext) {
+		h := newFlowHarness(
+			ctx, prelude+`x -> pair() -> out`, telem.Float64T, telem.Float64T,
+		)
+		defer h.Close(ctx)
+		h.Step(ctx, 100, telem.NewSeriesV(1.0, 2.0))
+		fr, changed := h.Flush()
+		Expect(changed).To(BeTrue())
+		Expect(readAll[float64](fr, 200)).To(Equal([]float64{1, 1.5, 2, 2.5}))
+	})
+
 	It("Should run a flow that ends with a series", func(ctx SpecContext) {
 		h := newFlowHarness(ctx, prelude+`x -> pair()`, telem.Float64T, telem.Float64T)
 		defer h.Close(ctx)

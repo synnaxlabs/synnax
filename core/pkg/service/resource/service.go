@@ -13,8 +13,10 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -196,6 +198,22 @@ func (s *Service) list(
 	return resources, nil
 }
 
+// Placed returns every record of type t that has a place in the tree of the
+// configuration, as Provider.Placed does. It reads through snap. A type with no
+// Provider is a validation error.
+func (s *Service) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t Type,
+) ([]Placed, error) {
+	v := validate.New()
+	s.validateType(v, "type", t)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
+	return s.cfg.Providers[t].Placed(ctx, snap)
+}
+
 // Provides reports whether the Service can search and retrieve records of type t.
 func (s *Service) Provides(t Type) bool {
 	_, ok := s.cfg.Providers[t]
@@ -247,6 +265,30 @@ func (s *Service) Names(
 		names[i] = byID[id]
 	}
 	return names, nil
+}
+
+// Named returns the IDs of the records of type t with the given name as snap sees them.
+// It reads each record of the type, with no subject, so use it for a type with few
+// records, and return no ID that the subject cannot retrieve. A type with no Provider
+// is a validation error.
+func (s *Service) Named(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	t Type,
+	name string,
+) ([]ID, error) {
+	v := validate.New()
+	s.validateType(v, "type", t)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
+	found, err := s.cfg.Providers[t].List(ctx, snap, math.MaxInt, nil)
+	if err != nil {
+		return nil, err
+	}
+	return lo.FilterMap(found, func(r Resource, _ int) (ID, bool) {
+		return r.ID, r.Name == name
+	}), nil
 }
 
 // Refuse returns the DeniedError of the first record of ids that a subject cannot read:

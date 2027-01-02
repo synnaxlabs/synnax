@@ -8,9 +8,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An OPC UA read task reads the values of nodes on a server at a fixed rate and records
@@ -125,6 +125,9 @@ await task.start();
 
 ## Find nodes
 
+<Client.Tabs>
+  <Fragment slot="console">
+
 The **Browser** loads the children of a node when you expand it. It stops at 10,000
 children, or after 7 seconds on a slow server, and the Console warns you when it stops
 early. To find a node:
@@ -140,7 +143,53 @@ again**) to read the value again. You can drag a node by its name in the details
 **Channels**. A node that fails to browse shows <Icon.Warning />, with the reason when
 you hover over it. The rest of the tree stays.
 
+  </Fragment>
+  <Fragment slot="python">
+
+`browse` lists the children of a node. With no node ID, it lists the Objects folder of
+the server. The scan task on the rack of the server must run.
+
+```python
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
+root = client.opcua.servers.browse(server)
+for node in root.nodes:
+    print(node.name, node.node_id, node.node_class)
+
+tank = client.opcua.servers.browse(server, node_id="ns=2;s=Tank1")
+for node in tank.nodes:
+    print(node.name, node.data_type)
+if tank.truncated:
+    print("The Driver stopped before it found every child.")
+```
+
+`data_type` is `None` for a node whose values no Synnax type holds, such as a folder.
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+`browse` lists the children of a node. With no node ID, it lists the Objects folder of
+the server. The scan task on the rack of the server must run.
+
+```typescript
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
+const root = await client.opcua.servers.browse(server);
+for (const node of root.nodes) console.log(node.name, node.nodeID, node.nodeClass);
+
+const tank = await client.opcua.servers.browse(server, { nodeID: "ns=2;s=Tank1" });
+for (const node of tank.nodes) console.log(node.name, node.dataType?.toString());
+if (tank.truncated) console.log("The Driver stopped before it found every child.");
+```
+
+`dataType` is `undefined` for a node whose values no Synnax type holds, such as a
+folder.
+
+  </Fragment>
+</Client.Tabs>
+
 ### Add a folder
+
+<Client.Tabs>
+  <Fragment slot="console">
 
 Drag a folder or an object into **Channels** to add the variables under it, at any
 depth. The Console asks you to confirm the count before it adds them. It names each
@@ -154,6 +203,47 @@ when it stopped early.
   id="hardware/opc-ua/add-folder"
   label="Drag an OPC UA folder into the channels of a read task"
 />
+
+  </Fragment>
+  <Fragment slot="python">
+
+`browse_variables` lists the variables under a node, at any depth. Each variable has a
+`path`: the browse names from the node down to the variable. The Driver looks under
+objects, but not under variables. It stops after 1,000 variables, 10,000 objects, or 20
+seconds, and sets `truncated`.
+
+```python
+server = client.opcua.servers.retrieve(name="Line 1 PLC")
+found = client.opcua.servers.browse_variables(server, node_id="ns=2;s=Line1")
+for variable in found.variables:
+    print("_".join(["Line1", *variable.path]), variable.node_id, variable.data_type)
+if found.truncated:
+    print("The Driver stopped before it found every variable.")
+for reason in found.skipped:
+    print("Some variables are missing:", reason)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+`browseVariables` lists the variables under a node, at any depth. Each variable has a
+`path`: the browse names from the node down to the variable. The Driver looks under
+objects, but not under variables. It stops after 1,000 variables, 10,000 objects, or 20
+seconds, and sets `truncated`.
+
+```typescript
+const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
+const found = await client.opcua.servers.browseVariables(server, {
+  nodeID: "ns=2;s=Line1",
+});
+for (const variable of found.variables)
+  console.log(["Line1", ...variable.path].join("_"), variable.nodeID);
+if (found.truncated) console.log("The Driver stopped before it found every variable.");
+for (const reason of found.skipped) console.log("Some variables are missing:", reason);
+```
+
+  </Fragment>
+</Client.Tabs>
 
 ### Import and export channels
 
@@ -398,6 +488,22 @@ The task records the value.
 <Problem.Fix>
 
 Check the device that the server reads the node from.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Values lose their fraction"}>
+<Problem.Cause>
+
+A `Float` or `Double` node goes to an integer channel, so the task drops the fraction of
+each value. This happens when an entry has no `data_type`, or one that is not the type
+of its node.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Set `data_type` to the type of the node, and deploy the task again. The Core then
+changes the channel to that type.
 
 </Problem.Fix>
 </Problem.Item>

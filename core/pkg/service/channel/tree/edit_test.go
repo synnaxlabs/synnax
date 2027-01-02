@@ -258,7 +258,7 @@ var _ = Describe("Every edit", Ordered, func() {
 			picks := map[resource.ID]impact.Effect{id(s): impact.EffectRestrict}
 			refused := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("restrict is not a choice")),
+				MatchError(ContainSubstring("\"restrict\" is not a choice")),
 			)
 			Expect(ed.plan(ctx, s, impact.PlanOptions{Picks: picks})).
 				Error().To(refused)

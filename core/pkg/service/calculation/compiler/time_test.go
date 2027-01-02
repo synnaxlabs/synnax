@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -222,7 +222,7 @@ var _ = Describe("time.of", func() {
 		n := MustBeOK(lo.Find(mod.Nodes, func(n ir.Node) bool {
 			return n.Type == stljoin.Type
 		}))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "primary")).To(BeEquivalentTo(0))
 	})
 
 	It("Should keep a channel that only time.of reads at its place in the text", func(
@@ -259,7 +259,7 @@ var _ = Describe("time.of", func() {
 		Expect(body(mod)).To(ContainSubstring(fmt.Sprintf("((time_of_%d))", a.Key())))
 	})
 
-	It("Should fail on a local with a type error that names a channel", func(
+	It("Should fail on a local that is not a channel", func(
 		ctx SpecContext,
 	) {
 		a := timed(ctx, "time_of_local_a")
@@ -268,7 +268,7 @@ var _ = Describe("time.of", func() {
 			"time_of_local",
 			a,
 			"x := 1.0\nreturn time.of(x)",
-		)).Error().To(MatchError(ContainSubstring("expected a channel, got f64")))
+		)).Error().To(MatchError(ContainSubstring("must be a channel")))
 	})
 
 	DescribeTable("Should fail when a local takes the name of the input of a call",

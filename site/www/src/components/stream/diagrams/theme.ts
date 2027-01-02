@@ -61,16 +61,6 @@ export const resolveNodeColors = (state: NodeState): NodeColors => {
         valueColor: TEXT_BRIGHT,
       };
     case "alarm":
-      return {
-        tabFill: RED_DARK,
-        tabCenter: RED_BRIGHT,
-        tabBorder: RED_BRIGHT,
-        iconColor: RED_BRIGHT,
-        iconBg: RED_DARK,
-        iconBorder: RED_BRIGHT,
-        textColor: RED_BRIGHT,
-        valueColor: RED_BRIGHT,
-      };
     case "excluded":
       return {
         tabFill: RED_DARK,
@@ -108,7 +98,7 @@ export const deriveNodeState = (
   nodeId: string,
   activeNodes: string[],
   excludedNodes: string[],
-  alarmNodes: string[] = [],
+  alarmNodes: string[],
 ): NodeState => {
   if (excludedNodes.includes(nodeId)) return "excluded";
   if (alarmNodes.includes(nodeId)) return "alarm";

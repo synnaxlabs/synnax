@@ -139,17 +139,20 @@ export const Swatch = ({
   else if (shownMixed)
     tooltipText = "Mixed: the selection has several colors. Click to set one.";
   else if (auto) tooltipText = "Auto: the theme picks the color. Click to change.";
-  const itemStatus = Input.useItemStatus({
-    status,
-    tooltip:
-      tooltip ??
-      (onChange == null ? undefined : (
-        <Text.Text level="small">{tooltipText}</Text.Text>
-      )),
-    hideTooltip,
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = Input.useItemStatus(
+    {
+      status,
+      tooltip:
+        tooltip ??
+        (onChange == null ? undefined : (
+          <Text.Text level="small">{tooltipText}</Text.Text>
+        )),
+      hideTooltip,
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    true,
+  );
   const Chip = onChange == null ? BaseSwatch : Trigger;
   const swatch = (
     <Chip

@@ -108,7 +108,7 @@ var _ = Describe("Service", func() {
 			}},
 		}))
 		Expect(read.Slots(ctx, services.DB, task)).To(HaveExactElements(
-			HaveField("Name", channel.EscapeName("Scale "+key.String())+"_1_weight"),
+			HaveField("Default", channel.EscapeName("Scale "+key.String())+"_1_weight"),
 		))
 	})
 })

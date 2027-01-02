@@ -11,7 +11,6 @@ package device
 
 import (
 	"context"
-	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/validate"
@@ -21,7 +20,8 @@ import (
 // replacement, then deletes the replacement. The device under key keeps its key, name,
 // group, and tasks. Replace returns an error wrapping query.ErrNotFound when either
 // device does not exist, a validation error when the two are the same device or differ
-// in model or rack, and a gorp.RestrictError when a task uses the replacement.
+// in rack, and a gorp.RestrictError when a task uses the replacement. It does not check
+// that the tasks fit another model: move.Writer.Refit does.
 func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	old, err := w.retrieve(ctx, key)
 	if err != nil {
@@ -34,12 +34,6 @@ func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	v := validate.New()
 	v.Ternary("replacement", key == replacement, "must be another device")
 	v.Ternaryf(
-		"replacement", next.Model != old.Model,
-		"%s is a %s, but %s is a %s",
-		next.Name, strings.ToUpper(string(next.Model)),
-		old.Name, strings.ToUpper(string(old.Model)),
-	)
-	v.Ternaryf(
 		"replacement", next.Rack != old.Rack,
 		"%s must be on the same rack as %s", next.Name, old.Name,
 	)
@@ -49,8 +43,10 @@ func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	if err := w.Delete(ctx, replacement); err != nil {
 		return err
 	}
+	w.replacing = true
 	return w.Apply(ctx, key,
 		NewSetAction(SetPayload{Path: []string{"serial"}, Value: next.Serial}),
+		NewSetAction(SetPayload{Path: []string{"model"}, Value: next.Model}),
 		NewSetAction(SetPayload{Path: []string{"connection"}, Value: next.Connection}),
 	)
 }

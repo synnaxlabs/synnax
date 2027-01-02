@@ -275,11 +275,7 @@ class TestHTTPReadTask:
                 ),
             ],
         )
-        created = task_targets.create(task, "test-http-read-task")
-        retrieved = sy.http.ReadTask(client.tasks.retrieve(created.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-http-read-task")
 
     def test_configure_makes_the_channels_that_a_script_leaves_out(
         self, client: sy.Synnax, http_server: sy.http.server.Key
@@ -405,7 +401,6 @@ class TestHTTPWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         http_server: sy.http.server.Key,
     ) -> None:
@@ -417,11 +412,7 @@ class TestHTTPWriteTask:
                 sy.http.WriteEndpoint(key="ep-1"),
             ],
         )
-        created = task_targets.create(task, "test-http-write-task")
-        retrieved = sy.http.WriteTask(client.tasks.retrieve(created.key))
-        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
-            exclude={"key"}
-        )
+        task_targets.assert_round_trip(task, "test-http-write-task")
 
     def test_write_task_serialization_round_trip(
         self,
@@ -458,15 +449,7 @@ class TestHTTPWriteTask:
                 ),
             ],
         )
-        created = task_targets.create(original, "test-round-trip")
-        retrieved = sy.http.WriteTask(created)
-        assert retrieved.config.device == original.config.device
-        assert len(retrieved.config.endpoints) == len(original.config.endpoints)
-        orig_ep = original.config.endpoints[0]
-        retr_ep = retrieved.config.endpoints[0]
-        assert retr_ep.key == orig_ep.key
-        assert retr_ep.icd == orig_ep.icd
-        assert retr_ep.message == orig_ep.message
+        task_targets.assert_round_trip(original, "test-round-trip")
 
 
 class TestHTTPRequestRows:

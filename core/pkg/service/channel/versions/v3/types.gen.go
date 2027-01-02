@@ -15,7 +15,7 @@ import (
 	"strconv"
 
 	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	node "github.com/synnaxlabs/synnax/pkg/service/node/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
@@ -55,7 +55,15 @@ type PendingDrop = v2.PendingDrop
 type RetiredClock = v2.RetiredClock
 
 // UnitKey is the number of a unit in the units of its channel.
-type UnitKey uint16
+type UnitKey = v2.UnitKey
+
+// UnitUse is the unit that a program reads and writes a channel in.
+type UnitUse struct {
+	// Channel is the channel.
+	Channel Key `json:"channel" msgpack:"channel"`
+	// Unit is the unit, as its key in the units of the channel.
+	Unit UnitKey `json:"unit" msgpack:"unit"`
+}
 
 // Channel is a channel as the Core stores it. This type is used internally by the
 // server; clients should use APIChannel instead.

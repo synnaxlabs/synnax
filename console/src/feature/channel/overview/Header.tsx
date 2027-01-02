@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,18 +9,16 @@
 
 import { channel, impact } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel as PChannel, Project } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
-import { ContextMenu, type MenuItemKey } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
+import { ContextMenu } from "@/feature/channel/overview/ContextMenu";
 import { Channel } from "@/platform/channel";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
@@ -35,6 +33,7 @@ export interface PartProps {
 
 const Name = ({ ch, canEdit }: PartProps): ReactElement => {
   const plan = Impact.useDialog();
+  const nameRef = RecordPage.useNameRef();
   const handleError = Status.useErrorHandler();
   // The refused text stays in the input, so the user can correct it.
   const [refused, setRefused] = useState<{ name: string; message: string } | null>(
@@ -75,6 +74,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
         level="h1"
         placeholder="Name"
         aria-label="Name"
+        ref={nameRef}
         value={refused?.name ?? ch.name}
         onChange={handleChange}
         disabled={!canEdit}
@@ -115,12 +115,9 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
       status={draft?.message != null ? "error" : "success"}
     >
       <Channel.DescriptionInput
-        variant="text"
-        placeholder="Add a description"
         value={draft?.text ?? stored}
         onChange={handleChange}
         onlyChangeOnBlur
-        className={CSS.BE("channel-overview", "description")}
       />
     </Input.Item>
   );
@@ -136,36 +133,6 @@ const FOLDER_TRIGGER_PROPS = {
   clearable: false,
   className: CSS.BE("channel-overview", "folder-trigger"),
 } as const;
-
-const REPLACED_ITEMS: MenuItemKey[] = ["open", "plot"];
-
-const MoreMenu = ({ ch }: Pick<PartProps, "ch">): ReactElement => {
-  const { close } = Dialog.useContext();
-  return (
-    // An item acts on its own click before the menu closes.
-    <div onClick={close}>
-      <ContextMenu keys={[ch.key]} replacedItems={REPLACED_ITEMS} />
-    </div>
-  );
-};
-
-const More = ({ ch }: Pick<PartProps, "ch">): ReactElement => (
-  <Dialog.Frame>
-    <Dialog.Trigger
-      hideCaret
-      variant="text"
-      textColor={9}
-      tooltip="More"
-      tooltipLocation="bottom"
-      aria-label="More"
-    >
-      <Icon.KebabMenu />
-    </Dialog.Trigger>
-    <Menu.Dialog aria-label="Channel actions">
-      <MoreMenu ch={ch} />
-    </Menu.Dialog>
-  </Dialog.Frame>
-);
 
 const VIEWS: Record<Open.View, { label: string; icon: Icon.ReactElement }> = {
   plot: { label: "Plot", icon: <Icon.LinePlot /> },
@@ -237,7 +204,9 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
             tooltipLocation="bottom"
             textColor={9}
           />
-          <More ch={ch} />
+          <RecordPage.More aria-label="Channel actions">
+            <ContextMenu keys={[ch.key]} />
+          </RecordPage.More>
         </>
       }
     >

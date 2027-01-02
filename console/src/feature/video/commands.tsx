@@ -14,6 +14,8 @@ import { Access, Video } from "@synnaxlabs/pluto";
 import { Command } from "@/platform/command";
 import { Video as PlatformVideo } from "@/platform/video";
 
+const RECORDING = "Click a video that has a recording";
+
 const CreateCommand = Command.create({
   key: "video_create",
   name: "Create video",
@@ -30,6 +32,7 @@ const PauseCommand = Command.create({
   icon: <Icon.Pause />,
   keys: ["H"],
   job: "View",
+  requires: "Click a video that has a channel",
 });
 
 const StepBackCommand = Command.create({
@@ -39,6 +42,7 @@ const StepBackCommand = Command.create({
   icon: <Icon.StepBack />,
   keys: ["ArrowLeft"],
   job: "View",
+  requires: RECORDING,
 });
 
 const StepForwardCommand = Command.create({
@@ -48,6 +52,7 @@ const StepForwardCommand = Command.create({
   icon: <Icon.StepForward />,
   keys: ["ArrowRight"],
   job: "View",
+  requires: RECORDING,
 });
 
 export const COMMANDS = [

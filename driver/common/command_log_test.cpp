@@ -9,10 +9,8 @@
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <future>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,6 +18,7 @@
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
+#include "absl/synchronization/mutex.h"
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "gtest/gtest.h"
@@ -42,8 +41,9 @@ CommandLog create_log(const x::telem::Timestamp &now) {
 
 /// @brief a log sink that holds each line of the task "heater (1)" until release().
 class BlockingSink final : public absl::LogSink {
-    std::mutex mu;
-    std::condition_variable cv;
+    /// @brief not a std::mutex, whose end TSan does not see. TSan then takes a later
+    /// mutex at the same stack address for this one, and reports a false deadlock.
+    absl::Mutex mu;
     bool released = false;
     std::vector<absl::Time> times;
 
@@ -60,25 +60,22 @@ public:
 
     void Send(const absl::LogEntry &entry) override {
         if (!entry.text_message().contains("heater (1)")) return;
-        std::unique_lock lock(this->mu);
+        absl::MutexLock lock(this->mu);
         this->times.push_back(entry.timestamp());
         ++this->held;
-        this->cv.wait(lock, [this] { return this->released; });
+        this->mu.Await(absl::Condition(&this->released));
     }
 
     /// @brief returns the time that each line of the task shows, in order.
     std::vector<absl::Time> line_times() {
-        std::lock_guard lock(this->mu);
+        absl::MutexLock lock(this->mu);
         return this->times;
     }
 
     /// @brief lets each held line and each later line through.
     void release() {
-        {
-            std::lock_guard lock(this->mu);
-            this->released = true;
-        }
-        this->cv.notify_all();
+        absl::MutexLock lock(this->mu);
+        this->released = true;
     }
 };
 }

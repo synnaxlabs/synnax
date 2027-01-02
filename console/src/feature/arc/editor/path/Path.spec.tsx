@@ -20,10 +20,8 @@ import { createConsoleWrapper, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 
-const createDirectory = async (
-  parent: arc.directory.Key,
-): Promise<arc.directory.Directory> =>
-  await client.arcs.directories.create({ parent, name: uniqueName("dir") });
+const createFolder = async (parent: arc.folder.Key): Promise<arc.folder.Folder> =>
+  await client.arcs.folders.create({ parent, name: uniqueName("folder") });
 
 const createArc = async (): Promise<arc.Arc> =>
   await client.arcs.create({
@@ -32,11 +30,8 @@ const createArc = async (): Promise<arc.Arc> =>
     source: { mode: "text" },
   });
 
-const moveArc = async (a: arc.Arc, to: arc.directory.Key): Promise<void> =>
-  await client.arcs.directories.move(
-    arc.directory.resourceID(to),
-    arc.resourceID(a.key),
-  );
+const moveArc = async (a: arc.Arc, to: arc.folder.Key): Promise<void> =>
+  await client.arcs.folders.move(arc.folder.resourceID(to), arc.resourceID(a.key));
 
 const renderPath = async (key: arc.Key): Promise<RenderResult> => {
   const { wrapper } = await createConsoleWrapper({ client });
@@ -51,10 +46,10 @@ const renderPath = async (key: arc.Key): Promise<RenderResult> => {
 };
 
 describe("Path", () => {
-  it("should show the directories below the root, then the Arc", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const mid = await createDirectory(root.key);
-    const leaf = await createDirectory(mid.key);
+  it("should show the folders below the root, then the Arc", async () => {
+    const root = await client.arcs.folders.retrieveRoot();
+    const mid = await createFolder(root.key);
+    const leaf = await createFolder(mid.key);
     const a = await createArc();
     await moveArc(a, leaf.key);
     const { container } = await renderPath(a.key);
@@ -69,22 +64,22 @@ describe("Path", () => {
     await waitFor(() => expect(container.textContent).toBe(a.name));
   });
 
-  it("should follow a rename of a directory above the Arc", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const dir = await createDirectory(root.key);
+  it("should follow a rename of a folder above the Arc", async () => {
+    const root = await client.arcs.folders.retrieveRoot();
+    const folder = await createFolder(root.key);
     const a = await createArc();
-    await moveArc(a, dir.key);
+    await moveArc(a, folder.key);
     const { container } = await renderPath(a.key);
-    await waitFor(() => expect(container.textContent).toBe(`${dir.name}${a.name}`));
+    await waitFor(() => expect(container.textContent).toBe(`${folder.name}${a.name}`));
     const name = uniqueName("renamed");
-    await client.arcs.directories.rename(dir.key, name);
+    await client.arcs.folders.rename(folder.key, name);
     await waitFor(() => expect(container.textContent).toBe(`${name}${a.name}`));
   });
 
   it("should follow a move of the Arc", async () => {
-    const root = await client.arcs.directories.retrieveRoot();
-    const from = await createDirectory(root.key);
-    const to = await createDirectory(root.key);
+    const root = await client.arcs.folders.retrieveRoot();
+    const from = await createFolder(root.key);
+    const to = await createFolder(root.key);
     const a = await createArc();
     await moveArc(a, from.key);
     const { container } = await renderPath(a.key);

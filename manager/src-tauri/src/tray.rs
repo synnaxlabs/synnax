@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,12 +9,20 @@
 
 //! The icon in the menu bar of macOS or the notification area of Windows.
 
+#[cfg(target_os = "macos")]
+use objc2::MainThreadMarker;
+#[cfg(target_os = "macos")]
+use objc2_app_kit::NSStatusItem;
 use tauri::image::Image;
 use tauri::tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, include_image};
+use tauri::{AppHandle, Manager, Rect, include_image};
 
+#[cfg(target_os = "macos")]
+use crate::menu::Menu;
+#[cfg(windows)]
 use crate::panel::Panel;
 use crate::snapshot::{Condition, Snapshot};
+#[cfg(windows)]
 use crate::watch::Watcher;
 
 const ID: &str = "core";
@@ -138,29 +146,42 @@ fn tooltip(snapshot: &Snapshot) -> String {
     }
 }
 
-/// Puts the icon in the tray. A click on it opens and closes the panel.
+/// Puts the icon in the tray. A click on it opens the menu on macOS, and opens or closes
+/// the panel on Windows.
 pub fn open(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(ID)
         .icon_templated(Frame::Plain.cut(&sheet(app)))
         .tooltip("Synnax Core")
         .on_tray_icon_event(|icon, event| {
             if let TrayIconEvent::Click {
-                rect,
-                button_state: MouseButtonState::Up,
-                ..
+                rect, button_state, ..
             } = event
             {
-                let app = icon.app_handle();
-                #[cfg(windows)]
-                if crate::webview::is_missing(app) {
-                    return crate::webview::explain(app);
-                }
-                app.state::<Watcher>().check_firewall();
-                app.state::<Panel>().toggle(rect);
+                handle_click(icon.app_handle(), rect, button_state);
             }
         })
         .build(app)?;
     Ok(())
+}
+
+// A menu of macOS opens at the press, so that a person can release on an item.
+#[cfg(target_os = "macos")]
+fn handle_click(app: &AppHandle, _: Rect, state: MouseButtonState) {
+    if state == MouseButtonState::Down {
+        app.state::<Menu>().open();
+    }
+}
+
+#[cfg(windows)]
+fn handle_click(app: &AppHandle, icon: Rect, state: MouseButtonState) {
+    if state != MouseButtonState::Up {
+        return;
+    }
+    if crate::webview::is_missing(app) {
+        return crate::webview::explain(app);
+    }
+    app.state::<Watcher>().check_firewall();
+    app.state::<Panel>().toggle(icon);
 }
 
 /// The icon as the user sees it now.
@@ -188,6 +209,8 @@ impl Icon {
             .set_icon_templated(Some(image))
             .and_then(|()| icon.set_tooltip(Some(tooltip)))
             .and_then(|()| icon.set_visible(!snapshot.icon_hidden));
+        #[cfg(target_os = "macos")]
+        let result = result.and_then(|()| Menu::attach(app));
         match result {
             Ok(()) => self.shown = next,
             Err(e) => eprintln!("failed to change the icon: {e}"),
@@ -195,24 +218,22 @@ impl Icon {
     }
 }
 
+/// Gives `act` the icon as macOS has it, on the main thread. There is none while the user
+/// hides the icon, and a new one once it shows again.
 #[cfg(target_os = "macos")]
-pub fn highlight(app: &AppHandle, on: bool) {
-    use objc2::MainThreadMarker;
-
+pub fn with_native_item(
+    app: &AppHandle,
+    act: impl FnOnce(&NSStatusItem, MainThreadMarker) + Send + 'static,
+) -> tauri::Result<()> {
     let Some(icon) = app.tray_by_id(ID) else {
-        return;
+        return Ok(());
     };
-    let result = icon.with_inner_tray_icon(move |icon| {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        if let Some(button) = icon.ns_status_item().and_then(|item| item.button(mtm)) {
-            button.highlight(on);
+    icon.with_inner_tray_icon(move |icon| {
+        let mtm = MainThreadMarker::new().expect("the icon is on the main thread");
+        if let Some(item) = icon.ns_status_item() {
+            act(&item, mtm);
         }
-    });
-    if let Err(e) = result {
-        eprintln!("failed to highlight the icon: {e}");
-    }
+    })
 }
 
 #[cfg(test)]

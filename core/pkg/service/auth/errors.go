@@ -21,6 +21,8 @@ var (
 	// ErrInvalidCredentials is returned when the supplied credentials do not
 	// match a registered entity.
 	ErrInvalidCredentials = errors.Wrap(ErrAuth, "invalid credentials")
+	// errUserDisabled is returned when a right proof belongs to a disabled user.
+	errUserDisabled = errors.Wrap(ErrAuth, "the user is disabled")
 	// ErrAccountUnlinked is returned when a provider proves an account that no user has
 	// linked, and the login may not create a user.
 	ErrAccountUnlinked = errors.Wrap(ErrAuth, "no user is linked to the account")
@@ -55,6 +57,7 @@ var (
 const (
 	errorType              = "sy.auth"
 	invalidCredentialsType = errorType + ".invalid-credentials"
+	userDisabledType       = errorType + ".user_disabled"
 	accountUnlinkedType    = errorType + ".account_unlinked"
 	missingCredentialsType = errorType + ".missing_credentials"
 	invalidTokenType       = errorType + ".invalid_token"
@@ -101,6 +104,12 @@ func encode(_ *errors.Codec, err error) (errors.Payload, bool) {
 	if errors.CheapIs(err, ErrInvalidCredentials) {
 		return errors.Payload{
 			Type: invalidCredentialsType,
+			Data: err.Error(),
+		}, true
+	}
+	if errors.CheapIs(err, errUserDisabled) {
+		return errors.Payload{
+			Type: userDisabledType,
 			Data: err.Error(),
 		}, true
 	}
@@ -153,6 +162,8 @@ func decode(_ *errors.Codec, p errors.Payload) (error, bool) {
 	switch p.Type {
 	case invalidCredentialsType:
 		return wrap(ErrInvalidCredentials, p.Data), true
+	case userDisabledType:
+		return wrap(errUserDisabled, p.Data), true
 	case accountUnlinkedType:
 		return wrap(ErrAccountUnlinked, p.Data), true
 	case missingCredentialsType:

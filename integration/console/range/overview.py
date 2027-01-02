@@ -214,30 +214,31 @@ class Overview(Surface):
         name_input.blur()
         expect(name_input).to_have_value(new_name, timeout=5000)
 
+    def _open_menu(self) -> None:
+        """Right-click empty space of the range overview to open the range menu."""
+        page = self.layout.page.locator(".console-record-page").visible
+        self.ctx_menu.open_on(page, position={"x": 4, "y": 4})
+
     def copy_python_code(self) -> None:
-        """Click the Python code copy button in the range overview."""
-        python_btn = self.layout.page.locator("button:has(svg.lyra-icon--python)")
-        python_btn.wait_for(state="visible", timeout=5000)
-        python_btn.click(timeout=5000)
+        """Copy the Python code of the range from the menu of its overview."""
+        self._open_menu()
+        self.ctx_menu.click_sub_option("Copy", "Python code")
 
     def copy_typescript_code(self) -> None:
-        """Click the TypeScript code copy button in the range overview."""
-        ts_btn = self.layout.page.locator("button:has(svg.lyra-icon--typescript)")
-        ts_btn.wait_for(state="visible", timeout=5000)
-        ts_btn.click(timeout=5000)
+        """Copy the TypeScript code of the range from the menu of its overview."""
+        self._open_menu()
+        self.ctx_menu.click_sub_option("Copy", "TypeScript code")
 
     def copy_link(self) -> None:
-        """Click the copy link button in the range overview."""
-        link_btn = self.layout.page.locator("button:has(svg.lyra-icon--link)")
-        link_btn.wait_for(state="visible", timeout=5000)
-        link_btn.click(timeout=5000)
+        """Copy the link to the range from the menu of its overview."""
+        self._open_menu()
+        self.ctx_menu.click_sub_option("Copy", "Link")
 
     def open_csv_download_modal(self) -> None:
-        """Click the download button in the range overview and wait for the
-        modal."""
-        click_past(
-            self.layout.page.get_by_role("button", name="Download data", exact=True)
-        )
+        """Open the download modal from the menu of the range overview, and wait for
+        it."""
+        self._open_menu()
+        self.ctx_menu.click_option("Download data")
         self.layout.page.get_by_text("Downsample factor").wait_for(
             state="visible", timeout=5000
         )

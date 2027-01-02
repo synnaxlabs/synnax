@@ -36,6 +36,7 @@ import {
   serverComputed,
 } from "@/labjack/device/where.gen";
 import { statused } from "@/statused";
+import { task } from "@/task";
 import type { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_labjack_device_set";
@@ -48,7 +49,7 @@ const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
 export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
-export interface ClientConfig extends statused.Config {}
+export interface ClientConfig extends statused.Config, task.RefitConfig {}
 
 /**
  * Client creates, retrieves, updates, and deletes LabJack devices.
@@ -64,6 +65,8 @@ export class Client extends statused.GroupedClient<
   New,
   "devices"
 > {
+  private readonly config: ClientConfig;
+
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
       type: "labjack_device",
@@ -82,26 +85,49 @@ export class Client extends statused.GroupedClient<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
+    this.config = cfg;
   }
 
   /**
    * Renames the device.
    * @throws {NotFoundError} if the device does not exist.
-   * @throws {PathError} if the name is empty.
+   * @throws {PathError} if the name is empty or has whitespace at an end.
    */
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
   /**
-   * Gives the device the hardware of another device of the same model, such as the unit
-   * that takes the place of a broken one, then deletes the other device. The device
-   * keeps its name, tasks, and channels. Start its tasks again to use the new hardware.
-   * @throws {NotFoundError} if either device does not exist.
-   * @throws {PathError} if the devices differ in model or rack.
+   * Gives the device the hardware of another device, such as the unit that takes the
+   * place of a broken one, then deletes the other device. The device keeps its name,
+   * tasks, and channels. Start its tasks again to use the new hardware.
+   *
+   * The new device can be another model. A channel that the model has a port for stays
+   * at its port. Give each other channel an entry in `ports`: a port, or none to switch
+   * it off. A dry run lists these channels in `unfit`.
+   * @returns what changed in the tasks of the device. It is empty when the devices have
+   * the same model.
+   * @throws {NotFoundError} if either device or a channel does not exist.
+   * @throws {PathError} if the devices differ in rack, or a channel that does not fit
+   * is not in `ports`.
    * @throws {ValidationError} if a task uses the replacement.
    */
-  async replace(key: Key, replacement: Key): Promise<void> {
-    await this.replaceRequest(key, replacement);
+  async replace(
+    key: Key,
+    replacement: Key,
+    options: task.RefitOptions = {},
+  ): Promise<task.Refit> {
+    const res = await task.sendRefit(
+      this.config.unary,
+      this.config,
+      "/labjack/device/replace",
+      key,
+      replacement,
+      options,
+    );
+    if (options.dryRun === true) return res;
+    await this.cacheReplaced(key, replacement);
+    if (task.changedTask(res)) await this.config.refreshTasks(resourceID(key));
+    return res;
   }
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -45,6 +46,8 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db          *gorp.DB
 	passwordSvc *password.Service
+	apiKeySvc   *apikey.Service
+	authSvc     *auth.Service
 	userSvc     *user.Service
 	apiSvc      *apiuser.Service
 	rbacSvc     *rbac.Service
@@ -71,6 +74,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
+	apiKeySvc = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
+	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+		DB:             db,
+		Authenticators: auth.Authenticators{Password: passwordSvc, APIKey: apiKeySvc},
+		Disabled:       userSvc.Disabled,
+	}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
@@ -95,6 +104,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		RBAC: rbacSvc,
 		User: userSvc,
+		Auth: authSvc,
 	}))
 	root = findRoot(ctx, userSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{

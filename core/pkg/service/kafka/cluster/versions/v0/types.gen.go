@@ -15,20 +15,27 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 	"uuid"
 
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 // Key uniquely identifies a Kafka cluster.
 type Key = uuid.UUID
@@ -408,10 +415,13 @@ type Status = status.Status[StatusDetails]
 type Cluster struct {
 	// Key uniquely identifies the cluster.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the cluster in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack that connects to the cluster.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the cluster.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Brokers are the bootstrap brokers of the cluster. A cluster has at least one, and
 	// a broker with no port takes 9092.
 	Brokers []net.Address `json:"brokers" msgpack:"brokers"`
@@ -456,7 +466,12 @@ func (c *Cluster) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (c Cluster) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", c.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(c.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", c.Name)
+	if c.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(c.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.NotEmptySlice("brokers", c.Brokers)
 	for i := range c.Brokers {
 		v.Exec(func() error { return validate.PathedError(c.Brokers[i].Validate(), "brokers", strconv.Itoa(i)) })

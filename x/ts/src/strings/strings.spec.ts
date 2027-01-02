@@ -227,9 +227,18 @@ describe("startSentence", () => {
     ["the service did not stop", "The service did not stop"],
     [" open /etc/synnax: no such file\n", "Open /etc/synnax: no such file"],
     ["timeout", "Timeout"],
+    ["timeout.", "Timeout."],
+    ["can't reach the Core", "Can't reach the Core"],
+    ["name: required", "Name: required"],
+    ['"pump" is taken', '"pump" is taken'],
+    ["https://core:9090 did not answer", "https://core:9090 did not answer"],
+    ["requests.0: refused", "requests.0: refused"],
+    ["iOS is not supported", "iOS is not supported"],
+    ["5 is out of range", "5 is out of range"],
     ["nginx.exe is another program", "nginx.exe is another program"],
     ["/etc/synnax is not a folder", "/etc/synnax is not a folder"],
     ["Access is denied.", "Access is denied."],
+    ['"tank" is taken', '"tank" is taken'],
     ["", ""],
   ])("should start %j as %j", (message, expected) => {
     expect(strings.startSentence(message)).toBe(expected);

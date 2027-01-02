@@ -7,46 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/secret/LoginField.css";
-
 import type { rack, secret } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { deep } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { CSS } from "@/platform/css";
-import { Field, Select } from "@/platform/secret/Field";
+import { Field } from "@/platform/secret/Field";
 
-interface LayoutProps extends PropsWithChildren {
-  username: deep.Path<string>;
-}
-
-// The username, with the password item that the children render beside it.
-const Layout = ({ username, children }: LayoutProps): ReactElement => (
-  <Form.Field<string> path={username} label="Username" padHelpText={false} emptiable>
-    {({ value, onChange }) => (
-      <div className={CSS.B("login-field")}>
-        <Input.Text value={value} onChange={onChange} />
-        {children}
-      </div>
-    )}
-  </Form.Field>
-);
-
-interface BaseProps {
+export interface LoginFieldProps {
   /** The path to the username in the form values. */
   username: deep.Path<string>;
+  /** The path to the secret that holds the password in the form values. */
+  password: deep.Path<secret.Key | undefined>;
   /** The name of the device. A created secret's name starts with it. */
   name: string;
   /** The rack of the device. The password lists only the file items of this rack. */
   rack: rack.Key;
-}
-
-export interface LoginFieldProps extends BaseProps {
-  /** The path to the secret that holds the password in the form values. */
-  password: deep.Path<secret.Key>;
-  /** Whether the user may clear the password, which then holds the zero key. */
+  /** Whether the login may have no password. A cleared password is removed. */
   allowNone?: boolean;
 }
 
@@ -58,49 +36,20 @@ export const LoginField = ({
   rack,
   allowNone = false,
 }: LoginFieldProps): ReactElement => (
-  <Layout username={username}>
-    <Field
-      path={password}
-      label="Password"
-      defaultName={`${name} password`}
-      rack={rack}
-      padHelpText={false}
-      required={!allowNone}
-      allowNone={allowNone}
-    />
-  </Layout>
-);
-
-export interface OptionalPasswordLoginFieldProps extends BaseProps {
-  /** The path to the optional secret that holds the password in the form values. */
-  password: deep.Path<secret.Key | undefined>;
-}
-
-/**
- * A {@link LoginField} for form values that leave out a password the login does not
- * have. A cleared password is removed.
- */
-export const OptionalPasswordLoginField = ({
-  username,
-  password,
-  name,
-  rack,
-}: OptionalPasswordLoginFieldProps): ReactElement => {
-  const { set, remove } = Form.useContext();
-  const value = Form.useFieldValue(password, { optional: true }) ?? "";
-  const handleChange = (next: secret.Key) =>
-    next === "" ? remove(password) : set(password, next);
-  return (
-    <Layout username={username}>
-      <Input.Item label="Password" padHelpText={false}>
-        <Select
-          value={value}
-          onChange={handleChange}
+  <Form.Field<string> path={username} label="Username" padHelpText={false} emptiable>
+    {({ value, onChange }) => (
+      <Form.Halves>
+        <Input.Text value={value} onChange={onChange} />
+        <Field
+          path={password}
+          label="Password"
           defaultName={`${name} password`}
           rack={rack}
-          allowNone
+          padHelpText={false}
+          required={!allowNone}
+          allowNone={allowNone}
         />
-      </Input.Item>
-    </Layout>
-  );
-};
+      </Form.Halves>
+    )}
+  </Form.Field>
+);

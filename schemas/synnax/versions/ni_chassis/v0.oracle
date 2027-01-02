@@ -45,15 +45,18 @@ Chassis struct {
         @doc value """
             is the serial number of the chassis. Empty on simulated hardware.
         """
+        @go imex   omit
     }
     resource_name string   {
         @doc value         """
             is the NI-MAX resource name of the chassis, a GUID that survives renames.
         """
+        @go imex           omit
         @validate required
     }
     model         string   {
         @doc value         "is the product name of the chassis."
+        @go imex           omit
         @validate required
     }
     status        Status?  {

@@ -549,31 +549,31 @@ var _ = Describe("Service", func() {
 			},
 			Entry("a voltage",
 				func() config.Store { return svc.AnalogRead },
-				"ai_voltage", "V", "ai3 is in V, but its scale",
+				"ai_voltage", "V", "port ai3 is in V, but its scale",
 			),
 			Entry("a current",
 				func() config.Store { return svc.AnalogRead },
-				"ai_current", "A", "ai3 is in A, but its scale",
+				"ai_current", "A", "port ai3 is in A, but its scale",
 			),
 			Entry("a sound pressure",
 				func() config.Store { return svc.AnalogRead },
-				"ai_microphone", "Pa", "ai3 is in Pa, but its scale",
+				"ai_microphone", "Pa", "port ai3 is in Pa, but its scale",
 			),
 			Entry("the frequency of a voltage",
 				func() config.Store { return svc.AnalogRead },
-				"ai_freq_voltage", "Hz", "ai3 is in Hz, but its scale",
+				"ai_freq_voltage", "Hz", "port ai3 is in Hz, but its scale",
 			),
 			Entry("a frequency",
 				func() config.Store { return svc.CounterRead },
-				"ci_frequency", "Hz", "ctr3 is in Hz, but its scale",
+				"ci_frequency", "Hz", "port ctr3 is in Hz, but its scale",
 			),
 			Entry("a voltage output",
 				func() config.Store { return svc.AnalogWrite },
-				"ao_voltage", "V", "ao3 is in V, but its scale",
+				"ao_voltage", "V", "port ao3 is in V, but its scale",
 			),
 			Entry("a current output",
 				func() config.Store { return svc.AnalogWrite },
-				"ao_current", "A", "ao3 is in A, but its scale",
+				"ao_current", "A", "port ao3 is in A, but its scale",
 			),
 		)
 	})
@@ -608,7 +608,9 @@ var _ = Describe("Service", func() {
 				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			current := MustSucceed(
-				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version(), in)).
+				MustSucceed(
+					svc.AnalogRead.Decode(ctx, svc.AnalogRead.Format().Version, in),
+				).
 					Normalize(ctx, db),
 			)
 			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
@@ -616,7 +618,9 @@ var _ = Describe("Service", func() {
 				Error().To(MatchError(saveErr.Error()))
 			By("Raising the stream rate of an older import, counting enabled channels")
 			older := MustSucceed(
-				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version()-1, in)).
+				MustSucceed(
+					svc.AnalogRead.Decode(ctx, svc.AnalogRead.Format().Version-1, in),
+				).
 					Normalize(ctx, db),
 			)
 			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
@@ -905,7 +909,7 @@ var _ = Describe("Service", func() {
 			Expect(saveErr).To(MatchError(ContainSubstring(
 				field + ": must be less than or equal to 1e+09",
 			)))
-			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Format().Version, in)).
 				Normalize(ctx, db))
 			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
 				Error().To(MatchError(saveErr.Error()))
@@ -913,7 +917,7 @@ var _ = Describe("Service", func() {
 				return
 			}
 			By("Lowering the rate of an older import to 1 GHz")
-			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Format().Version-1, in)).
 				Normalize(ctx, db))
 			Expect(older[field]).To(BeNumerically("==", 1e9))
 		},

@@ -71,13 +71,6 @@ export interface DialogParams {
   /** to is the path of the group that a move goes to. Absent moves out of any group. */
   to?: string;
   /**
-   * beforeApply runs right before the change applies, such as the save of a form's
-   * other edits: once the user confirms, or at once for a first plan that touches
-   * nothing. When it resolves false, the change does not apply and the dialog closes as
-   * on Cancel.
-   */
-  beforeApply?: () => Promise<boolean>;
-  /**
    * onRefused runs when a plan or the apply fails, with its error. When it returns
    * true, the caller shows the error, such as at the field that holds a refused name,
    * and the dialog closes as on Cancel, or does not open when its first plan failed. It
@@ -885,7 +878,7 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
     // The text of any other path keeps it, since it can point into an imported file.
     const path = err.path.join(".");
     const { message } = err.error;
-    if (/^\d+$/.test(path)) return strings.capitalize(message);
+    if (/^\d+$/.test(path)) return strings.startSentence(message);
     if (/^(\d+\.)?name$/.test(path)) return Flux.refusalText("name", message);
   }
   const { description } = Status.fromException(err, "");
@@ -1384,7 +1377,6 @@ const Group = ({
   const pickCount = checkable.length;
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;
-  const scrollsClass = scrolls && CSS.M("scrolls");
   const choices = pickable && entries.some((e) => isPickable(e.entry));
   const toggled = entries.filter((e) => toggles(toggle, e.entry));
   const checkedCount =
@@ -1425,7 +1417,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label="Delete all too"
@@ -1447,7 +1439,7 @@ const Group = ({
           align="center"
           justify="end"
           gap="small"
-          className={CSS.cls(CSS.BE("impact", "all"), scrollsClass)}
+          className={CSS.BE("impact", "all")}
         >
           <Check
             label={`${toggle.label} all`}
@@ -1668,7 +1660,6 @@ const Dialog = ({
   change,
   names,
   to,
-  beforeApply,
   onRefused,
   close,
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
@@ -1720,23 +1711,12 @@ const Dialog = ({
   }, [done, unseenSlow, listing, close]);
   // The modal stays pending until the first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size, and a change that
-  // touches nothing draws no modal at all. Lyra places a modal by its size, so it shows
-  // two frames later, once that place settles. Once shown, it stays shown, also while a
+  // touches nothing draws no modal at all. Once shown, it stays shown, also while a
   // retry plans again.
   const ready = (view != null && !unseen) || planError != null || listing || unseenSlow;
-  const [painted, setPainted] = useState(false);
-  useEffect(() => {
-    if (!ready || painted) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setPainted(true));
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [ready, painted]);
-  const drawn = Modals.usePending(!painted);
+  const [opened, setOpened] = useState(false);
+  if (ready && !opened) setOpened(true);
+  const drawn = Modals.usePending(!opened);
   const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
   // After the Core refused a stale plan, the text names the records as they are now.
@@ -1768,22 +1748,15 @@ const Dialog = ({
     setFooter(null);
     let applied: impact.Plan | null = null;
     let failure: unknown = null;
-    let prepared = true;
     try {
-      if (beforeApply != null) prepared = await beforeApply();
-      if (prepared)
-        applied = await client.impact.apply(change, {
-          token: v.plan.token,
-          picks: picksOf(picks),
-        });
+      applied = await client.impact.apply(change, {
+        token: v.plan.token,
+        picks: picksOf(picks),
+      });
     } catch (e) {
       failure = e;
     }
     setApplying(false);
-    if (!prepared) {
-      close();
-      return;
-    }
     if (applied != null) {
       for (const e of v.plan.entries)
         if (e.record.type === "task" && picks[recordKey(e)] === "drop")
@@ -2044,7 +2017,6 @@ const Dialog = ({
  * Opens a dialog that plans a change, shows every record that it touches, takes the
  * user's picks, and applies it. A change other than a channel delete applies with no
  * dialog when its first plan touches nothing. Resolves the applied plan once the change
- * applies, or null when the user cancels it, beforeApply resolves false, or onRefused
- * takes the error.
+ * applies, or null when the user cancels it or onRefused takes the error.
  */
 export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);

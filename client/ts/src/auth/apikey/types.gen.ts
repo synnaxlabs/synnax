@@ -82,11 +82,26 @@ const apiKeyZSchema = z.object({
   /** subject is the user or rack the key logs in as. */
   subject: resource.idZ,
   /** name is a label that tells the subject's keys apart. */
-  name: z.string().min(1, "Name is required"),
-  /** created is when the key's current secret was created. */
+  name: resource.nameZ,
+  /** created is when the key was created. */
   created: telem.timeStampZ,
   /** expires is when the key stops logging in. TimeStamp max means never. */
   expires: telem.timeStampZ,
+  /**
+   * rotated is when the key's current secret was set: at its last rotation, or at its
+   * creation when it has none.
+   */
+  rotated: telem.timeStampZ,
+  /**
+   * lastUsed is about when the key last logged in or one of its sessions was last
+   * active. Absent when neither happened since the Core began to record it.
+   */
+  lastUsed: telem.timeStampZ.optional(),
+  /**
+   * createdBy is the user or rack that created the key. Absent when the Core created
+   * it, when the creator was deleted, or when an earlier release created it.
+   */
+  createdBy: resource.idZ.optional(),
 });
 type APIKeyZSchema = typeof apiKeyZSchema;
 export interface APIKeyZ extends APIKeyZSchema {}

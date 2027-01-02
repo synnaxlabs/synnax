@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { map } from "@synnaxlabs/x";
 
 import { lineNameOf, nameOf } from "@/schematic/element";
 import { Group } from "@/schematic/group";
@@ -54,7 +55,7 @@ export interface Tree {
 /** Zone is where a drop lands: over the item, under it, or inside it on top. */
 export type Zone = "before" | "after" | "inside";
 
-const { ancestorsOf, isAssembly, isConfig: isBox } = Node.GroupBox;
+const { ancestorsOf, isAssembly, isConfig: isBox, isContainer } = Node.GroupBox;
 
 export interface BuildParams {
   nodes: readonly schematic.Node[];
@@ -87,18 +88,14 @@ export const build = ({ nodes, edges }: BuildParams): Tree => {
   };
   const held = new Map<string, string[]>();
   const loose: string[] = [];
-  edges
+  const topFirst = edges
     .map((e, i) => ({ e, i }))
-    .sort((a, b) => b.e.zIndex - a.e.zIndex || b.i - a.i)
-    .forEach(({ e }) => {
-      const owner = Group.ownerOf(e, parentOf);
-      if (owner == null) loose.push(e.key);
-      else {
-        const lines = held.get(owner);
-        if (lines == null) held.set(owner, [e.key]);
-        else lines.push(e.key);
-      }
-    });
+    .sort((a, b) => b.e.zIndex - a.e.zIndex || b.i - a.i);
+  for (const { e } of topFirst) {
+    const owner = Group.ownerOf(e, parentOf);
+    if (owner == null) loose.push(e.key);
+    else map.getOrInsert(held, owner, () => []).push(e.key);
+  }
   for (const key of Order.stackOf(nodes).reverse())
     if (key != null) placeIn(key).push({ key });
     else if (loose.length > 0)
@@ -160,9 +157,10 @@ export interface MoveParams {
 /**
  * Drops the moving symbols and groups at the zone of the target: over it, under it, or
  * inside it on top when it is a group. Each moved item joins the group that the drop
- * lands in, or leaves its group for the top level. A group left empty goes away. A lock
- * holds its items in place: a locked item, or one in a locked group, does not move, and
- * nothing drops into a locked group.
+ * lands in, or leaves its group for the top level. A group left empty goes away, but a
+ * container stays, as its wall draws with no parts. A lock holds its items in place: a
+ * locked item, or one in a locked group, does not move, and nothing drops into a locked
+ * group.
  * @returns the actions that write the parent and z_index of the items that move, and
  * remove the groups left empty. No actions when the drop changes nothing, would put a
  * group inside itself, or lands in a locked group.
@@ -256,11 +254,19 @@ export const move = ({
   const holds =
     (kids: Map<string, string[]>) =>
     (key: string): boolean =>
-      (kids.get(key) ?? []).some((c) => !isBox(byKey.get(c)?.config) || holds(kids)(c));
+      (kids.get(key) ?? []).some((c) => {
+        const config = byKey.get(c)?.config;
+        return !isBox(config) || isContainer(config) || holds(kids)(c);
+      });
   const heldBefore = holds(children);
   const heldAfter = holds(Group.childrenOf(nextParentOf));
   for (const n of nodes)
-    if (isBox(n.config) && heldBefore(n.key) && !heldAfter(n.key))
+    if (
+      isBox(n.config) &&
+      !isContainer(n.config) &&
+      heldBefore(n.key) &&
+      !heldAfter(n.key)
+    )
       actions.push(schematic.removeNode({ key: n.key }));
   return actions;
 };

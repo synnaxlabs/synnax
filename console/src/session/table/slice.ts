@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { table, text } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { type Control, control, Properties } from "@synnaxlabs/pluto";
+import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -30,8 +31,9 @@ const stateZ = z.object({
   position: positionZ.default("center"),
   /** The tab that the toolbar shows. */
   toolbarTab: toolbarTabZ.default("cells"),
-  /** The last tab selected in a cell's properties form. */
-  propertiesTab: Properties.tabKeyZ.optional(),
+  /** The last tab selected in a cell's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
+  propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   controlStatus: control.statusZ.default("released"),
 });
 export interface State extends z.infer<typeof stateZ> {}
@@ -46,8 +48,8 @@ export interface CopiedCell extends z.infer<typeof copiedCellZ> {}
 const copiedZ = z.object({
   /** The block of cells, by row. */
   cells: copiedCellZ.array().array(),
-  /** The size and the weight of each text style in the cells, by the style's key. */
-  looks: z.record(text.keyZ, text.fixedRefZ),
+  /** What replaces each named reference in the cells, by the key of the record. */
+  inlines: z.record(z.string(), record.unknownZ()),
 });
 export interface Copied extends z.infer<typeof copiedZ> {}
 

@@ -12,6 +12,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	arcunits "github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	arcjoin "github.com/synnaxlabs/arc/join"
@@ -73,6 +75,12 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
+	// Changes are changes of channels that the store does not have. The calculation
+	// compiles as if it had them, so its output has the type of the expression, as the
+	// Core then gives it.
+	//
+	// [OPTIONAL]
+	Changes channel.Changes
 }
 
 var _ config.Config[Config] = Config{}
@@ -82,6 +90,7 @@ func (c Config) Override(other Config) Config {
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
 	c.Clocks = override.Nil(c.Clocks, other.Clocks)
+	c.Changes = override.Slice(c.Changes, other.Changes)
 	return c
 }
 
@@ -104,12 +113,23 @@ const (
 )
 
 // outputType returns the type of the output of the calculation of cfg, which result
-// analyzes: the expression's type, or the output channel's when they differ.
+// analyzes: the expression's type, or the output channel's when they differ. An
+// expression with a unit gives the unit of the output channel when that has one, so a
+// result in psi converts to a channel in bar. After a derivative, the channel does not
+// have the unit of the expression.
 func outputType(cfg Config, result AnalysisResult) types.Type {
 	if cfg.Channel.DataType != result.ChanDataType {
 		return types.FromTelem(cfg.Channel.DataType)
 	}
-	return result.ExpressionReturnType
+	t := result.ExpressionReturnType
+	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
+		return t
+	}
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	if in := arcunits.In(t, unit); in.Unit != nil {
+		return in
+	}
+	return t
 }
 
 // Check compiles the calculation of cfg, which result analyzes, against snap, as
@@ -124,15 +144,7 @@ func Check(
 	if err != nil {
 		return err
 	}
-	_, err = compileAnalyzed(
-		ctx,
-		snap,
-		cfg,
-		resolver.NewConsistent(
-			resolver.New(cfg.ChannelService, snap, cfg.Channel.Project),
-		),
-		result,
-	)
+	_, err = compileAnalyzed(ctx, snap, cfg, consistentSymbols(snap, cfg), result)
 	return err
 }
 
@@ -163,6 +175,41 @@ type Module struct {
 	Primary channel.Key
 }
 
+// SameCode reports whether m and other compute the same values from the same samples.
+// The names of their channels can differ.
+func (m Module) SameCode(other Module) bool { return bytes.Equal(m.WASM, other.WASM) }
+
+// CompileIn compiles the calculation of cfg against snap, as Compile does without its
+// retries.
+func CompileIn(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfgs ...Config,
+) (Module, error) {
+	cfg, err := config.New(Config{}, cfgs...)
+	if err != nil {
+		return Module{}, err
+	}
+	return compile(ctx, snap, cfg, consistentSymbols(snap, cfg), nil)
+}
+
+// consistentSymbols returns the resolver of the channels that the calculation of cfg
+// reads through snap.
+func consistentSymbols(snap gorp.Snapshot, cfg Config) arc.SymbolResolver {
+	return resolver.NewConsistent(
+		resolver.WithChanges(
+			resolver.New(
+				cfg.ChannelService,
+				snap,
+				cfg.Channel.Project,
+				cfg.Calculation.Units...,
+			),
+			cfg.Changes,
+			cfg.Calculation.Units...,
+		),
+	)
+}
+
 // Compile builds a full execution Module for the given calculated channel. The module
 // includes WASM bytecode, an execution graph with operation nodes, and the channel
 // dependencies the calculation reads from and writes to. It reads db as
@@ -180,8 +227,16 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			ctx,
 			snap,
 			cfg,
-			resolver.NewChecked(
-				cfg.ChannelService, snap, cfg.Channel.Project, lookups,
+			resolver.WithChanges(
+				resolver.NewChecked(
+					cfg.ChannelService,
+					snap,
+					cfg.Channel.Project,
+					lookups,
+					cfg.Calculation.Units...,
+				),
+				cfg.Changes,
+				cfg.Calculation.Units...,
 			),
 			lookups,
 		)
@@ -432,6 +487,7 @@ func compile(
 			cfg.Channel,
 			cfg.Calculation.Expression,
 			HasDerivative(cfg.Calculation.Operations),
+			cfg.Calculation.Units,
 			cfg.Calculation.Reads...,
 		)
 	if err != nil {
@@ -448,6 +504,12 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
+	if len(cfg.Changes) > 0 && cfg.Channel.DataType != result.ChanDataType {
+		cfg.Channel.DataType = result.ChanDataType
+		symbols = resolver.WithChanges(
+			symbols, channel.Changes{{Next: cfg.Channel}}, cfg.Calculation.Units...,
+		)
+	}
 	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {
@@ -469,7 +531,13 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	deps, err := runtime.NewDependencies(ctx, snap, cfg.ChannelService, program)
+	deps, err := runtime.NewDependencies(
+		ctx,
+		snap,
+		cfg.ChannelService,
+		program,
+		cfg.Calculation.Units...,
+	)
 	if err != nil {
 		return Module{}, err
 	}

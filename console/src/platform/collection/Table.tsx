@@ -23,11 +23,14 @@ import {
   createContext,
   Fragment,
   type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
   use,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -138,6 +141,64 @@ export const useItemClass = (key: record.Key): string =>
     CSS.BE("collection-table", "item"),
     use(FreshContext).has(key) && CSS.BE("collection-table", "fresh"),
   );
+
+const MenuContext = createContext<Pick<
+  Menu.UseContextMenuReturn,
+  "open" | "target"
+> | null>(null);
+MenuContext.displayName = "Collection.Menu";
+
+/** The last column of a {@link Table} whose items show a {@link MenuButton}. */
+export const MENU_COLUMN: List.Column = { width: "4rem" };
+
+export interface MenuButtonProps {
+  /** The name of the item, which tells the buttons of a list apart. */
+  name: string;
+}
+
+/**
+ * Opens the context menu of its item in a {@link Table}, for a user with no right click
+ * and for the keyboard. Throws outside a table.
+ */
+export const MenuButton = ({ name }: MenuButtonProps): ReactElement => {
+  const menu = use(MenuContext);
+  if (menu == null)
+    throw new Error("Collection.MenuButton must be inside a Collection.Table");
+  const { open, target } = menu;
+  // A press outside the menu closes it before the click, so the press reads whether the
+  // click must leave it closed.
+  const pressedOpenRef = useRef(false);
+  const handlePointerDown = (e: PointerEvent<HTMLElement>): void => {
+    pressedOpenRef.current = target?.contains(e.currentTarget) ?? false;
+  };
+  const handleClick = (e: MouseEvent<HTMLElement>): void => {
+    // A click from the keyboard has no detail, and no press comes before it.
+    if (e.detail > 0 && pressedOpenRef.current) return;
+    // The Enter key sends a click with no position, so the menu opens at the button.
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    open({
+      clientX: left,
+      clientY: bottom,
+      target: e.currentTarget,
+      preventDefault: () => e.preventDefault(),
+      stopPropagation: () => e.stopPropagation(),
+    });
+  };
+  return (
+    <Button.Button
+      variant="text"
+      size="small"
+      textColor={9}
+      tooltip="More"
+      aria-label={`More actions for ${name}`}
+      aria-haspopup="menu"
+      onPointerDown={handlePointerDown}
+      onClick={handleClick}
+    >
+      <Icon.KebabMenu />
+    </Button.Button>
+  );
+};
 
 /**
  * The columns of a new item. An error under a field grows the item down, and each
@@ -269,11 +330,8 @@ export const Table = <K extends record.Key, E extends record.Keyed<K>>({
     setRound((r) => r + 1);
   };
   const handleClose = (): void => setCreating((c) => (c == null ? null : "closing"));
-  const present = new Map<record.Key, K>(data.map((k) => [k, k]));
-  const freshShown = fresh.flatMap((k) => {
-    const shown = present.get(k);
-    return shown == null ? [] : [shown];
-  });
+  const listed = new Set<record.Key>(data);
+  const freshShown = fresh.filter((k): k is K => listed.has(k));
   const freshSet = new Set<record.Key>(freshShown);
   const ordered =
     freshShown.length === 0
@@ -341,35 +399,37 @@ export const Table = <K extends record.Key, E extends record.Keyed<K>>({
                     </div>
                   </div>
                 )}
-                <FreshContext value={freshSet}>
-                  <List.Scroll onContextMenu={menuProps.open}>
-                    <List.Items<K>
-                      emptyContent={
-                        query?.variant === "error" ? (
-                          <Status.Summary
-                            center
-                            status={query}
-                            className={CSS.BE("collection-table", "empty")}
-                          />
-                        ) : (
-                          answered &&
-                          creating == null && (
+                <MenuContext value={menuProps}>
+                  <FreshContext value={freshSet}>
+                    <List.Scroll onContextMenu={menuProps.open}>
+                      <List.Items<K>
+                        emptyContent={
+                          query?.variant === "error" ? (
                             <Status.Summary
                               center
-                              variant="disabled"
-                              hideIcon
+                              status={query}
                               className={CSS.BE("collection-table", "empty")}
-                            >
-                              No {noun}
-                            </Status.Summary>
+                            />
+                          ) : (
+                            answered &&
+                            creating == null && (
+                              <Status.Summary
+                                center
+                                variant="disabled"
+                                hideIcon
+                                className={CSS.BE("collection-table", "empty")}
+                              >
+                                No {noun}
+                              </Status.Summary>
+                            )
                           )
-                        )
-                      }
-                    >
-                      {children}
-                    </List.Items>
-                  </List.Scroll>
-                </FreshContext>
+                        }
+                      >
+                        {children}
+                      </List.Items>
+                    </List.Scroll>
+                  </FreshContext>
+                </MenuContext>
               </List.Columns>
             </div>
           </div>

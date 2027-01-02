@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Python and TypeScript clients create and change the same
@@ -23,7 +23,10 @@ The examples use a client that is connected to a Synnax Core. See
 
 ## Create a project
 
-Each visualization that a script creates belongs to a project.
+Give each visualization that a script creates a project. One with no project is global.
+Its name must differ from that of each other global visualization of its type, and of
+each one in a project that is not in a folder. The toolbar lists only the open project,
+so open a global visualization from search.
 
 <Client.Tabs
   unavailable={{

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { deep, strings } from "@synnaxlabs/x";
@@ -63,7 +62,6 @@ export const Numeric = ({
         value={field.value}
         onChange={field.onChange}
         preview={field.preview}
-        status={status.keepVariants(variant, ["error", "warning"])}
         {...inputProps}
       />
     </Input.Item>

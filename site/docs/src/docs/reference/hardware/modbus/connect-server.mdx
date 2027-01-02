@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Modbus integration reads and writes the coils and registers of Modbus TCP servers
@@ -47,10 +47,10 @@ port, or on the same serial port, share one connection, and their requests take 
    <Icon.Add /> (**Connect device**), then select **Modbus server**. You can also run
    the "Connect Modbus server" command.
 2. Enter a name for the server.
-3. In **Transport**, select **TCP** for a server on the network, or **Serial** for a
-   device on a serial port.
-4. In **Connect from**, select the Driver that connects to the server. If only one
+3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has Modbus enabled, the Console selects it for you.
+4. In **Transport**, select **TCP** for a server on the network, or **Serial** for a
+   device on a serial port.
 5. For TCP, enter the IP address or hostname of the server in **Host**, such as
    `192.168.1.20`, and its port in **Port**. The default port is `502`.
 6. For serial, click <Icon.Search /> (**Find ports**) in **Serial port**, then select a
@@ -62,14 +62,15 @@ port, or on the same serial port, share one connection, and their requests take 
    behind a gateway or on a serial line, enter its unit ID.
 8. In **Byte order**, select the order in which the device sends its bytes. See
    [byte and word order](/reference/hardware/modbus/read-task#byte-and-word-order).
-9. If the device is slow or limits its requests, change the settings in the **Timing**
-   and **Requests** sections. See [connection options](#connection-options).
+9. If the device is slow or limits its requests, open the **Timing** or **Requests**
+   section and change its settings. See [connection options](#connection-options).
 10. Click **Connect**.
 
 The Console asks the Driver to read holding register 0 of the unit before it saves the
 server. Any reply, an exception from the unit included, shows that the unit answers. A
 gateway exception that says the unit did not respond counts as no answer. If the unit
-does not answer, the dialog shows the error and keeps your entries.
+does not answer, the dialog shows the error and keeps your entries. To save a unit that
+is off, click **Save anyway**.
 
 <Video
   id="device-drivers/modbus/connect-server/modbus-connect"

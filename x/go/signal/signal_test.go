@@ -252,11 +252,11 @@ var _ = Describe("Signal", func() {
 		It(
 			"Should not send a value to the channel if the context is cancelled",
 			func(specCtx SpecContext) {
-				ctx, cancel := signal.WithTimeout(specCtx, 500*time.Microsecond)
+				ctx, cancel := context.WithCancel(specCtx)
+				cancel()
 				v := make(chan int)
 				Expect(signal.SendUnderContext(ctx, v, 1)).
-					To(MatchError(context.DeadlineExceeded))
-				cancel()
+					To(MatchError(context.Canceled))
 				Expect(v).ToNot(Receive())
 			},
 		)

@@ -40,6 +40,7 @@ type indexes struct {
 	primary         *gorp.KeyReference[Key, *Calculation, channel.Key]
 	reads           *gorp.KeyReference[Key, *Calculation, channel.Key]
 	operationsReset *gorp.KeyReference[Key, *Calculation, channel.Key]
+	unitsChannel    *gorp.KeyReference[Key, *Calculation, channel.Key]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -247,6 +248,51 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		unitsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Calculation, channel.Key]{
+			Name:     "units.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Targets: func(e *Calculation) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Units {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Units))
+					}
+					targets = append(targets, v1.Channel)
+				}
+				return targets
+			},
+			Locate: func(e *Calculation, t channel.Key) []string {
+				for i4, v5 := range e.Units {
+					if v5.Channel == t {
+						return []string{"units", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Calculation, t channel.Key) {
+				e.Units = slices.DeleteFunc(e.Units, func(v2 channel.UnitUse) bool {
+					if v2.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Calculation,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i3 := range e.Units {
+					if t, ok := to[e.Units[i3].Channel]; ok {
+						e.Units[i3].Channel = t
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 
@@ -264,6 +310,7 @@ func (i indexes) references() []gorp.Reference[Key, *Calculation] {
 		i.primary,
 		i.reads,
 		i.operationsReset,
+		i.unitsChannel,
 	}
 }
 

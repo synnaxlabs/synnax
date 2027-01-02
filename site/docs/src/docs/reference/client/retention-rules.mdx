@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A retention rule tells the Core how long to keep the telemetry of a channel, a channel
@@ -39,6 +39,10 @@ This rule keeps the data of a channel folder for 30 days, and the data inside an
 3. Under **Except data in**, leave **Any range** and choose **Keep 1 year**. With no
    exception, the rule also deletes the data inside ranges.
 4. Read what the rule deletes and the ranges that lose data, then click **Create rule**.
+
+The page of a channel shows the rule that applies beside **Saved data**. Click it to
+open the dialog. When the channel follows the rule of a folder, a link in the dialog
+opens that rule.
 
 To change the rule, open the same dialog, and click **Save**. To delete it, choose
 **Never**, or **Same as** the rule above it, and click **Remove rule**.
@@ -267,3 +271,33 @@ In code, a preview has these fields:
   <Client.Var py="kept_ranges" ts="keptRanges" /> is how many ranges hold them.
 
 The sizes are estimates, because the Core reads no samples for them.
+
+<Divider.Divider x />
+
+## Keep the rules in Git
+
+An export of your [configuration in Git](/reference/client/git) writes each rule in the
+file of its target: the `project.json` of a project, the `folder.json` of a channel
+folder, or the entry of a channel in `channels.json`. The rule of the whole Core is the
+file `retention.json` at the root of the tree.
+
+```json
+{
+  "retention_version": 0,
+  "name": "Vibration rig",
+  "retention": {
+    "keep": "30d",
+    "keep_longer": [{ "label": "Qualification", "keep": "forever" }, { "keep": "365d" }]
+  }
+}
+```
+
+- A time is `forever`, or an amount of at least one hour, such as `30d` or `1d 12h`. It
+  starts with days or hours, so 90 minutes is `1h 30m`.
+- A rule in a file needs both `keep` and `keep_longer`. An empty list keeps no range
+  longer.
+- `label` is the name of the label. An entry without one keeps the data inside any
+  range.
+
+When the files make the Core keep the data of a channel for less time, `sy plan` says
+so, and `sy apply` waits for you to pick the change.

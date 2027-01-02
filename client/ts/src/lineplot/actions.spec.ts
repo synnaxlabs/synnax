@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -292,6 +292,19 @@ describe("lineplot reducer", () => {
       expect(roundTrip(state, action).axes.x1).toEqual(state.axes.x1);
     });
 
+    it("should keep the unit only while the axis plots values, and undo that", () => {
+      const state = apply(
+        createEmpty(),
+        lineplot.setXChannel({ channel: 42, kind: VALUE }),
+        lineplot.setAxisUnits({ key: "x1", units: "psi" }),
+      );
+      const other = lineplot.setXChannel({ channel: 99, kind: VALUE });
+      expect(apply(state, other).axes.x1.units).toEqual("psi");
+      const action = lineplot.setXChannel({ kind: TIME });
+      expect(apply(state, action).axes.x1.units).toEqual("");
+      expect(roundTrip(state, action).axes.x1).toEqual(state.axes.x1);
+    });
+
     it("should drop a line with no y channel, and restore it on undo", () => {
       const stale = createLine("stale", "#ff0000");
       const state = createEmpty({ lines: [stale] });
@@ -470,6 +483,10 @@ describe("lineplot reducer", () => {
             bounds: { lower: 0, upper: 1 },
             manualBounds: { lower: true, upper: true },
           }),
+      ],
+      [
+        "units",
+        (k: lineplot.AxisKey) => lineplot.setAxisUnits({ key: k, units: "bar" }),
       ],
       [
         "tick spacing",
@@ -936,6 +953,11 @@ describe("lineplot reducer", () => {
           labelColor: fixed("#ff0000"),
         }),
         expected: { labelColor: fixed("#ff0000") },
+      },
+      {
+        label: "setAxisUnits",
+        action: lineplot.setAxisUnits({ key: "y1", units: "bar" }),
+        expected: { units: "bar" },
       },
       {
         label: "setAxisTickSpacing",

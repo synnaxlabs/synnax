@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -28,6 +28,7 @@ from synnax.framer.adapter import (
 )
 from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload
+from synnax.framer.unit import UnitParams
 from synnax.framer.writer import _authority_request
 from tests.framer import ChannelUnaryClient, framer_client
 from x.strings import random_name
@@ -40,9 +41,14 @@ def _stored(key: int, name: str = "") -> Payload:
 
 
 def _virtual(
-    key: int, name: str = "", data_type: sy.DataType = sy.DataType.FLOAT64
+    key: int,
+    name: str = "",
+    data_type: sy.DataType = sy.DataType.FLOAT64,
+    unit: str = "",
 ) -> Payload:
-    return Payload(key=key, name=name or f"v{key}", data_type=data_type, virtual=True)
+    return Payload(
+        key=key, name=name or f"v{key}", data_type=data_type, virtual=True, unit=unit
+    )
 
 
 def _frame(data: dict[int | str, list[Any]]) -> sy.Frame:
@@ -59,6 +65,7 @@ def _writer(
     strict: bool = False,
     time_of: int | None = None,
     err_on_extra_chans: bool = True,
+    unit: UnitParams | None = None,
 ) -> WriteFrameAdapter:
     """Returns the adapter of a writer open on lookups, on a Core that holds
     channels.
@@ -68,7 +75,7 @@ def _writer(
         strict_data_types=strict,
         err_on_extra_chans=err_on_extra_chans,
     )
-    adapter.update(list(lookups), time_groups=groups, time_of=time_of)
+    adapter.update(list(lookups), time_groups=groups, time_of=time_of, unit=unit)
     adapter.set_clocks(list(clocks))
     return adapter
 
@@ -96,7 +103,8 @@ _TIMESTAMP = _virtual(13, "timestamp", sy.DataType.TIMESTAMP)
 _STRING = _virtual(14, "string", sy.DataType.STRING)
 _JSON = _virtual(15, "json", sy.DataType.JSON)
 _UUID = _virtual(16, "uuid", sy.DataType.UUID)
-_TYPED = [_FLOAT64, _FLOAT32, _INT64, _TIMESTAMP, _STRING, _JSON, _UUID]
+_UINT64 = _virtual(17, "uint64", sy.DataType.UINT64)
+_TYPED = [_FLOAT64, _FLOAT32, _INT64, _TIMESTAMP, _STRING, _JSON, _UUID, _UINT64]
 
 
 def _typed_writer(*, strict: bool = False) -> WriteFrameAdapter:
@@ -177,6 +185,54 @@ class TestWriteFrameAdapter:
             assert frame.channels == [ch.key]
             assert frame.series[0].data_type == ch.data_type
             assert list(frame.series[0]) == values
+
+    @pytest.mark.parametrize("strict", [False, True])
+    @pytest.mark.parametrize(
+        "samples",
+        [
+            2**64 - 1,
+            [2**64 - 1],
+            [1, 2**63],
+            np.uint64(2**64 - 1),
+            [np.uint64(2**64 - 1)],
+            np.array([1, 2**63], dtype=np.uint64),
+            np.array([1, 2**63], dtype=object),
+            pd.Series([1, 2**63], dtype="UInt64"),
+            pd.Series([1, 2**63], dtype=object),
+        ],
+    )
+    def test_uint64_above_int64(self, samples: Any, strict: bool) -> None:
+        """Should keep an integer that only uint64 holds, in each form of a write."""
+        adapter = _typed_writer(strict=strict)
+        want = np.atleast_1d(np.asarray(samples, dtype=np.uint64)).tolist()
+        forms: list[tuple[Any, Any]] = [
+            (_UINT64.key, samples),
+            ([_UINT64.key], [samples]),
+            ({_UINT64.key: samples}, None),
+        ]
+        if not isinstance(samples, (int, np.uint64)):
+            forms.append((pd.DataFrame({_UINT64.name: samples}), None))
+        for data, series in forms:
+            frame = adapter.adapt(data, series)
+            assert frame.channels == [_UINT64.key]
+            assert frame.series[0].data_type == sy.DataType.UINT64
+            assert frame.series[0].to_numpy().tolist() == want
+
+    @pytest.mark.parametrize(
+        ("ch", "samples"),
+        [
+            (_INT64, 2**63),
+            (_INT64, [1, 2**63]),
+            (_UINT64, 2**64),
+            (_UINT64, [-1, 2**63]),
+            (_FLOAT64, 2**63),
+            (_FLOAT32, [1, 2**200]),
+        ],
+    )
+    def test_refuse_overflow(self, ch: Payload, samples: Any) -> None:
+        """Should refuse an integer that the type of the channel cannot hold."""
+        with pytest.raises(OverflowError):
+            _typed_writer().adapt({ch.key: samples})
 
     @pytest.mark.parametrize(
         ("ch", "column", "want"),
@@ -650,6 +706,67 @@ class TestWriteTime:
         written: Any = {"time": [5], 3: [1.0]}
         assert other.is_cached(written, is_write=True)
         assert not other.is_cached({"time": 5})
+
+
+def _series_in(unit: str, target_unit: str | None = None) -> sy.Series:
+    return sy.Series([2.5], unit=unit, target_unit=target_unit)
+
+
+_P1 = _virtual(1, "p1", unit="psi")
+_BARE = _virtual(2, "bare")
+_V1 = _virtual(3, "v1", unit="V")
+_KPA = _series_in("kPa")
+_MIXED = [_series_in("V"), _series_in("psi")]
+_IN_KPA = 'the samples are in kPa and channel p1 is in psi: pass unit="kPa"'
+_IN_TWO = "one channel of a write cannot hold samples in several units: V, psi"
+
+
+class TestUnitOfWrite:
+    @pytest.mark.parametrize(
+        ("ch", "unit", "data", "error"),
+        [
+            (_P1, None, {1: _KPA}, _IN_KPA),
+            (_P1, None, {1: sy.MultiSeries([_KPA, _KPA])}, _IN_KPA),
+            (_P1, None, sy.Frame([1], [_KPA]), _IN_KPA),
+            (_P1, None, {1: sy.MultiSeries(_MIXED)}, _IN_TWO),
+            (_P1, None, sy.Frame([1, 1], _MIXED), _IN_TWO),
+            (_P1, "V", {1: sy.MultiSeries(_MIXED)}, _IN_TWO),
+            (_BARE, None, {2: sy.MultiSeries(_MIXED)}, _IN_TWO),
+        ],
+    )
+    def test_refuse(self, ch: Payload, unit: str | None, data: Any, error: str) -> None:
+        """Should refuse samples in another unit than their channel, and samples of one
+        channel in two units."""
+        with pytest.raises(sy.ValidationError) as e:
+            _writer([ch.key], [ch], unit=unit).adapt(data)
+        assert str(e.value) == error
+
+    @pytest.mark.parametrize(
+        ("lookups", "label"), [(["p1", "v1"], "p1"), ([1, 3], "1")]
+    )
+    def test_name_the_channel(self, lookups: list[int | str], label: str) -> None:
+        """Should name the channel in the fix as the open of the writer did, when the
+        writer holds several."""
+        data: Any = {1: _KPA, 3: _series_in("V")}
+        with pytest.raises(sy.ValidationError, match=rf'unit=\{{"{label}": "kPa"\}}$'):
+            _writer(lookups, [_P1, _V1]).adapt(data)
+
+    @pytest.mark.parametrize(
+        ("ch", "unit", "data"),
+        [
+            (_P1, None, _series_in("psi")),
+            (_P1, None, [2.5]),
+            (_P1, "kPa", sy.MultiSeries([_KPA, _KPA])),
+            (_BARE, None, _KPA),
+            # A read asked for psi, and the samples did not convert.
+            (_V1, None, sy.MultiSeries([_series_in("V", "psi")] * 2)),
+        ],
+    )
+    def test_write(self, ch: Payload, unit: str | None, data: Any) -> None:
+        """Should write samples in the unit of their channel or in the one that the
+        writer names, and samples when they or their channel have no unit."""
+        frame = _writer([ch.key], [ch], unit=unit).adapt(ch.key, data)
+        assert next(iter(frame.series[0])) == 2.5
 
 
 class TestChannelsOfWrite:

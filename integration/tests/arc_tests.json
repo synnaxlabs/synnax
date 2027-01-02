@@ -75,7 +75,19 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/upgraded_casts",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/series_units",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/runtime_errors",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/not_finite",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
@@ -83,7 +95,15 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/step_state",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/stage_routing",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/nested_sequence",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
@@ -92,6 +112,10 @@
         },
         {
           "case": "arc/stale_batch_abort",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/output_batches",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
@@ -115,6 +139,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/series_flow",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/backward_jump",
           "parameters": { "rack_key": [65537, 65538] }
         },
@@ -123,7 +151,15 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/transition_order",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/conversion",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/number_edges",
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
@@ -131,7 +167,15 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/function_state",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/boolean",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
+          "case": "arc/units",
           "parameters": { "rack_key": [65537, 65538] }
         }
       ]

@@ -28,8 +28,12 @@ const Latest = v4.Version
 // ConfigLadder decodes Config bodies stamped at any exported version and
 // migrates them to the current shape.
 var ConfigLadder = imex.Ladder[Config]{
-	First:  v4.Version,
-	Latest: Latest,
+	First:      v4.Version,
+	Latest:     Latest,
+	Definition: "arc_task.Config",
+	Links: []imex.Link{
+		{Path: "arc_key", Type: "arc"},
+	},
 	Decode: decodeConfig,
 }
 

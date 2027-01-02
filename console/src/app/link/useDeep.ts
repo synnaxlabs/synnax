@@ -7,12 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
-
 import { Arc } from "@/feature/arc";
 import { CAN } from "@/feature/can";
 import { Channel } from "@/feature/channel";
-import { Core } from "@/feature/core";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
@@ -36,14 +33,10 @@ import { Video } from "@/feature/video";
 import { WebSocket } from "@/feature/websocket";
 import { Session } from "@/session";
 
-const DEPS =
-  Session.Runtime.ENGINE === "tauri"
-    ? Link.createTauriDeps({ getCurrent, onOpenUrl })
-    : Link.createWebDeps();
+const DEPS = Link.createWebDeps();
 
 const useLinks = (): void => {
   Link.useDeep(
-    Core.useLink(),
     {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
@@ -73,5 +66,6 @@ const useLinks = (): void => {
   );
 };
 
-// Synnax Desktop takes one link, its login, and Account.Guard handles that one.
-export const useDeep: () => void = Session.Runtime.LINKS_DISABLED ? () => {} : useLinks;
+/** Opens the link in the address of the page. Does nothing in a desktop app. */
+export const useDeep: () => void =
+  Session.Runtime.ENGINE === "tauri" ? () => {} : useLinks;

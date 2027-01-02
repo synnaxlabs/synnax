@@ -26,7 +26,6 @@
     }
 
     &.lyra--modal {
-        max-height: var(--pluto-dialog-max-height);
         /* stylelint-disable declaration-no-important -- outranks the dialog's own
            border and clip */
         border: none !important;

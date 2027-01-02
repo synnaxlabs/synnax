@@ -10,7 +10,6 @@
 import { type rack, secret, type Synnax } from "@synnaxlabs/client";
 import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -56,7 +55,7 @@ afterEach(async () => {
   for (const key of created.splice(0)) await client.secrets.delete(key);
 });
 
-const schema = z.object({ secret: z.string() });
+const schema = z.object({ secret: z.string().optional() });
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -64,9 +63,11 @@ interface FixtureProps {
   value: string;
   defaultName: string;
   rack: rack.Key;
-  onChange: (key: string) => void;
+  onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
+  /** Props of the item around the secret, such as its status. */
+  item?: Partial<Secret.FieldProps>;
 }
 
 const Fixture = ({
@@ -76,6 +77,7 @@ const Fixture = ({
   onChange,
   mode,
   allowNone,
+  item,
 }: FixtureProps): ReactElement => {
   const form = Form.use({
     schema,
@@ -86,6 +88,7 @@ const Fixture = ({
   return (
     <Form.Form<typeof schema> {...form}>
       <Secret.Field
+        {...item}
         path={path.secret}
         defaultName={defaultName}
         rack={rack}
@@ -98,7 +101,7 @@ Fixture.displayName = "Fixture";
 
 interface RenderedField {
   defaultName: string;
-  onChange: Mock<(key: string) => void>;
+  onChange: Mock<(key?: string) => void>;
   /** Renders the field again with another rack, as when the device's rack changes. */
   setRack: (rack: rack.Key) => void;
 }
@@ -108,14 +111,20 @@ interface RenderOptions {
   mode?: Form.Mode;
   rack?: rack.Key;
   allowNone?: boolean;
+  defaultName?: string;
 }
 
 const renderField = async (
   value: string = "",
-  { as = client, mode, rack = 0, allowNone }: RenderOptions = {},
+  {
+    as = client,
+    mode,
+    rack = 0,
+    allowNone,
+    defaultName = uniqueName("default"),
+  }: RenderOptions = {},
 ): Promise<RenderedField> => {
-  const defaultName = uniqueName("default");
-  const onChange = vi.fn<(key: string) => void>();
+  const onChange = vi.fn<(key?: string) => void>();
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
     <>
@@ -152,29 +161,37 @@ describe("Secret.Field", () => {
     within(option).getByText(Validity.describeSecret(s));
   });
 
-  it.each(["error", "warning"] as const)(
-    "shows its %s status on its border, not on its icon or its name",
-    async (status) => {
+  it.each([
+    { status: "error", showHelpText: false },
+    { status: "warning", showHelpText: false },
+    { status: "error", showHelpText: true },
+    { status: "warning", showHelpText: true },
+  ] as const)(
+    "shows its $status on its border only, with help text $showHelpText",
+    async ({ status, showHelpText }) => {
       const s = await createSecret(client, created);
       const { wrapper } = await createConsoleWrapper({ client });
       const colorsWith = async (shown?: "error" | "warning"): Promise<string[]> => {
         render(
-          <Input.Item showLabel={false} showHelpText={false} status={shown}>
-            <Secret.Select
-              value={s.key}
-              onChange={() => {}}
-              defaultName=""
-              rack={0}
-              allowNone={false}
-            />
-          </Input.Item>,
+          <Fixture
+            value={s.key}
+            onChange={() => {}}
+            defaultName=""
+            rack={0}
+            item={{ showLabel: false, showHelpText, status: shown }}
+          />,
           { wrapper },
         );
         const trigger = await findDialogTriggerByText(s.name);
-        if (shown != null)
-          expect(computed(trigger, "border-top-color")).toBe(
-            resolve(`var(--pluto-${shown}-z)`),
-          );
+        const border = (): string => computed(trigger, "border-top-color");
+        if (shown != null) {
+          const statusColor = resolve(`var(--pluto-${shown}-z)`);
+          expect(border()).toBe(statusColor);
+          act(() => trigger.focus());
+          expect(border()).toBe(resolve("var(--pluto-gray-l7)"));
+          act(() => trigger.blur());
+          expect(border()).toBe(statusColor);
+        }
         const all = [trigger, ...trigger.querySelectorAll("*")];
         const colors = all.map((el) => computed(el, "color"));
         cleanup();
@@ -184,6 +201,25 @@ describe("Secret.Field", () => {
       expect(await colorsWith(status)).toEqual(plain);
     },
   );
+
+  it("shows no status on a preview over its help text", async () => {
+    const s = await createSecret(client, created);
+    const { wrapper } = await createConsoleWrapper({ client });
+    render(
+      <Fixture
+        value={s.key}
+        onChange={() => {}}
+        defaultName=""
+        rack={0}
+        mode="preview"
+        item={{ status: "error", helpText: "Bad" }}
+      />,
+      { wrapper },
+    );
+    const name = await screen.findByText(s.name);
+    const trigger = name.closest(".lyra-dialog__trigger");
+    expect(trigger?.className).not.toContain("lyra--status");
+  });
 
   it("shows no prompt to pick a secret in preview", async () => {
     await renderField("", { mode: "preview" });
@@ -236,7 +272,7 @@ describe("Secret.Field", () => {
     fireEvent.click(await findOption("secret", s.name));
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(s.key));
     fireEvent.click(await screen.findByLabelText(`Clear ${s.name}`));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
@@ -246,7 +282,7 @@ describe("Secret.Field", () => {
     await open(s.name);
     await findOption("secret", s.name);
     fireEvent.click(screen.getByRole("option", { name: "No secret" }));
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
     expect(await findDialogTriggerByText("No secret")).toBeTruthy();
   });
 
@@ -272,7 +308,7 @@ describe("Secret.Field", () => {
     const s = await createSecret(client, created);
     const { onChange } = await renderField(s.key, { allowNone: true });
     fireEvent.keyDown(await findDialogTriggerByText(s.name), { key: "Delete" });
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
   });
 
   it("offers no clear when it does not allow none", async () => {
@@ -290,6 +326,15 @@ describe("Secret.Field", () => {
     expect(name).toHaveProperty("value", defaultName);
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByPlaceholderText("Value")),
+    );
+  });
+
+  it("removes the space that a blank device name leaves in the default name", async () => {
+    await renderField("", { defaultName: " password" });
+    await openCreate("Select a secret");
+    expect(await screen.findByLabelText("Secret name")).toHaveProperty(
+      "value",
+      "password",
     );
   });
 
@@ -417,6 +462,7 @@ describe("Secret.Field", () => {
     setRack(other.key);
     const shown = await screen.findByText("File on another Driver");
     expect(shown.classList).toContain("lyra--status-error");
+    expect(trigger.classList).toContain("lyra--status-error");
     expect(trigger.contains(shown)).toBe(false);
   });
 

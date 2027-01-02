@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,11 @@ import {
   type direction,
   scheduler,
   TimeSpan,
+  xy,
 } from "@synnaxlabs/x";
 import { type RefCallback, useEffect, useRef } from "react";
 
+import { createResizeObserver } from "@/hooks/createResizeObserver";
 import { useSyncedRef } from "@/hooks/ref";
 
 /** Options for {@link useResize}. */
@@ -27,6 +29,16 @@ export interface UseResizeOpts {
   debounce?: CrudeTimeSpan;
   /** If false, the hook wont observe the element. Defaults to true. */
   enabled?: boolean;
+  /**
+   * True to report the part of the element that shows content: its box without its
+   * borders and its scroll bars. A bar that shows or hides then counts as a change.
+   */
+  inner?: boolean;
+  /**
+   * True to observe through {@link createResizeObserver}, for a caller that measures
+   * the element itself when it mounts. Defaults to false.
+   */
+  deferred?: boolean;
 }
 
 /**
@@ -34,6 +46,19 @@ export interface UseResizeOpts {
  * observer's callback, so it runs outside React's render pass.
  */
 export type UseResizeHandler = <E extends HTMLElement>(box: box.Box, el: E) => void;
+
+// The offset and client sizes are whole px, so a box with a part of a px takes only
+// their difference.
+const innerBox = (el: HTMLElement): box.Box => {
+  const outer = box.construct(el);
+  return box.construct(
+    xy.translate(box.topLeft(outer), { x: el.clientLeft, y: el.clientTop }),
+    {
+      width: box.width(outer) - el.offsetWidth + el.clientWidth,
+      height: box.height(outer) - el.offsetHeight + el.clientHeight,
+    },
+  );
+};
 
 /**
  * Tracks the dimensions of an element and executes a callback when they change.
@@ -46,10 +71,17 @@ export const useResize = <E extends HTMLElement>(
   onResize: UseResizeHandler,
   opts: UseResizeOpts = {},
 ): RefCallback<E> => {
-  const { triggers = [], debounce = 0, enabled = true } = opts;
+  const {
+    triggers = [],
+    debounce = 0,
+    enabled = true,
+    inner = false,
+    deferred = false,
+  } = opts;
   const debouncePeriod = new TimeSpan(debounce).valueOf();
   const onResizeRef = useSyncedRef(onResize);
   const triggersRef = useSyncedRef(triggers);
+  const innerRef = useSyncedRef(inner);
   const prev = useRef<box.Box>(box.ZERO);
   const ref = useRef<E | null>(null);
   const observed = useRef<E | null>(null);
@@ -77,12 +109,14 @@ export const useResize = <E extends HTMLElement>(
     if (target !== observed.current) prev.current = box.ZERO;
     observed.current = target;
     const report = scheduler.debounce(() => {
-      const next = box.construct(target);
+      const next = innerRef.current ? innerBox(target) : box.construct(target);
       if (!shouldResize(triggersRef.current, prev.current, next)) return;
       prev.current = next;
       onResizeRef.current(next, target);
     }, debouncePeriod);
-    const observer = new ResizeObserver(() => report());
+    const observer = deferred
+      ? createResizeObserver(() => report())
+      : new ResizeObserver(() => report());
     observer.observe(target);
     observation.current = { el: target, debouncePeriod, observer, report };
   };

@@ -40,7 +40,7 @@ class LabelClient(ResourceClient):
         """
         self._show_page()
         item = self.layout.open_settings_create("Create label")
-        name_input = item.get_by_placeholder("Label name", exact=True)
+        name_input = item.get_by_label("Label name", exact=True)
         if color is not None:
             pick_color(self.page, item.get_by_label("Label color"), hex_color=color)
         name_input.fill(name)

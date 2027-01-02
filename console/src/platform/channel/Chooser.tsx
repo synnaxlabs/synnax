@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,13 @@
 
 import "@/platform/channel/Chooser.css";
 
-import type { channel, group, resource, Synnax as Client } from "@synnaxlabs/client";
+import {
+  type channel,
+  type group,
+  type resource,
+  status,
+  type Synnax as Client,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
@@ -53,6 +59,7 @@ import {
 } from "@/platform/channel/choices";
 import { FOLDERS } from "@/platform/channel/folders";
 import { CSS } from "@/platform/css";
+import { SavedData } from "@/platform/saved-data";
 
 const B = "channel-chooser";
 const LINE_HEIGHT = 30;
@@ -127,20 +134,25 @@ export const useChoices = (query: Channel.ListQuery): Choices => {
   return { root: build(channels.data, folders.data, names) };
 };
 
-/** @returns the size of the saved data of each channel, or null until it is read. */
-export const useSizes = (): Sizes | null => {
+export interface UseSizesOptions extends Pick<SavedData.LoadOptions, "refresh"> {
+  /** Whether to read nothing. */
+  disabled?: boolean;
+}
+
+/** Reads the size of the saved data of each channel. */
+export const useSizes = ({
+  disabled = false,
+  refresh,
+}: UseSizesOptions = {}): SavedData.Loaded<Sizes> => {
   const client = Synnax.use();
-  const [sizes, setSizes] = useState<Sizes | null>(null);
-  useAsyncEffect(
-    async (signal) => {
-      if (client == null) return;
-      const { channels } = await client.diskUsage();
-      if (signal.aborted) return;
-      setSizes(new Map(channels.map(({ key, size }) => [key, size])));
+  return SavedData.useLoaded(
+    client == null || disabled ? null : client.key,
+    async () => {
+      const { channels } = await client!.diskUsage();
+      return new Map(channels.map(({ key, size }) => [key, size]));
     },
-    [client],
+    { refresh },
   );
-  return sizes;
 };
 
 interface LineContextValue {
@@ -245,6 +257,43 @@ const NONE: string[] = [];
 // The lines come from one computation, so a change to any of them gives a new reader.
 const subscribe = () => destructor.NOOP;
 
+interface OrderButtonProps extends Required<Pick<ChooserProps, "sizes">> {
+  order: Order;
+  onChange: (order: Order) => void;
+}
+
+const OrderButton = ({
+  order,
+  onChange,
+  sizes: { value, error, retry },
+}: OrderButtonProps): ReactElement => {
+  const shared = { variant: "text", size: "small", textColor: 9 } as const;
+  if (error != null) {
+    const { description } = status.fromException(error, "");
+    return (
+      <Button.Button
+        {...shared}
+        tooltip={`Failed to read the sizes. Click to try again. ${description}`}
+        onClick={retry}
+      >
+        <Icon.Warning />
+        Name
+      </Button.Button>
+    );
+  }
+  return (
+    <Button.Button
+      {...shared}
+      disabled={value == null}
+      tooltip={order === "name" ? "Show the largest first" : "Sort by name"}
+      onClick={() => onChange(order === "name" ? "size" : "name")}
+    >
+      {order === "name" ? <Icon.Text /> : <Icon.Arrow.Down />}
+      {order === "name" ? "Name" : "Largest first"}
+    </Button.Button>
+  );
+};
+
 /** What the chooser shows of its choices. */
 interface Shown {
   branch: Branch;
@@ -288,10 +337,9 @@ export interface ChooserProps {
   value: channel.Key[];
   onChange: (value: channel.Key[]) => void;
   /**
-   * The size of the saved data of each channel, or null until it is read. Without it,
-   * the chooser shows no sizes.
+   * The size of the saved data of each channel. Without it, the chooser shows no sizes.
    */
-  sizes?: Sizes | null;
+  sizes?: SavedData.Loaded<Sizes>;
   /** Shows only the chosen channels, with no way to change the choice. */
   preview?: boolean;
 }
@@ -348,7 +396,7 @@ const Loaded = ({
   const { branch, missing } = show(root, term, only);
   const offered = new Set(keysOf(root));
   const unlisted = value.filter((key) => !offered.has(key));
-  const lines = toLines(branch, selected, sizes ?? undefined);
+  const lines = toLines(branch, selected, sizes?.value);
   const all = lines.get(ROOT)!;
   lines.set(ROOT, { ...all, name: nameRoot(all, searching, only != null) });
   const folders = branchesOf(branch).map(({ key }) => key);
@@ -373,7 +421,9 @@ const Loaded = ({
   const set = (keys: channel.Key[], on: boolean): void => {
     if (preview) return;
     const next = new Set(selected);
-    keys.forEach((key) => (on ? next.add(key) : next.delete(key)));
+    for (const key of keys)
+      if (on) next.add(key);
+      else next.delete(key);
     onChange([...next]);
   };
 
@@ -466,18 +516,8 @@ const Loaded = ({
           onPaste={handlePaste}
           placeholder="Search channels..."
         />
-        {sizes !== undefined && (
-          <Button.Button
-            variant="text"
-            size="small"
-            textColor={9}
-            disabled={sizes == null}
-            tooltip={order === "name" ? "Show the largest first" : "Sort by name"}
-            onClick={() => setOrder(order === "name" ? "size" : "name")}
-          >
-            {order === "name" ? <Icon.Text /> : <Icon.Arrow.Down />}
-            {order === "name" ? "Name" : "Largest first"}
-          </Button.Button>
+        {sizes != null && (
+          <OrderButton order={order} onChange={setOrder} sizes={sizes} />
         )}
       </Flex.Box>
       {missing.length > 0 && all.total > 0 && (

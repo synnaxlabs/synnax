@@ -76,6 +76,7 @@ const CloseTabCommand = Command.create({
   icon: <Icon.CloseTab />,
   keys: ["Mod+W"],
   job: "Tabs",
+  requires: "Open a tab that you can close",
 });
 
 const RenameTabCommand = Command.create({
@@ -84,6 +85,7 @@ const RenameTabCommand = Command.create({
   icon: <Icon.Rename />,
   keys: ["Mod+E"],
   job: "Tabs",
+  requires: "Click a tab that you can rename",
 });
 
 const OverlayCommand = Command.create({
@@ -93,6 +95,7 @@ const OverlayCommand = Command.create({
   icon: <Icon.Focus />,
   keys: ["Mod+L"],
   job: "Tabs",
+  requires: "Open a tab",
 });
 
 export const COMMANDS = [

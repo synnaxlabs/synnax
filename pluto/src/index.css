@@ -27,12 +27,19 @@ body {
     box-sizing: border-box;
 }
 
-::-webkit-scrollbar {
-    width: 1rem;
-    height: 1rem;
+/* Matches the Console's scroll bars in console/src/app/App.css. */
+:root {
+    --pluto-scrollbar-width: 1rem;
+    --pluto-scrollbar-overflow: scroll;
 }
 
-::-webkit-scrollbar-track {
+::-webkit-scrollbar {
+    width: var(--pluto-scrollbar-width);
+    height: var(--pluto-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
     background: transparent;
 }
 

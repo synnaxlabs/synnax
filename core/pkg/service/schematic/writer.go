@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,6 +33,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Schematic]
 	named      group.NamedTable[Key, *Schematic]
+	handled    group.HandledTable[Key, *Schematic]
 	symbols    *symbol.Service
 	builtins   map[string]symbol.Builtin
 	lines      map[EdgeConfigType]symbol.Builtin
@@ -54,12 +55,54 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates the given schematic, assigning a new key when s.Key is zero. The
-// schematic must belong to a project. A schematic in a group belongs to the project
-// that holds the group. Create returns an error wrapping validate.ErrValidation when a
+// Create creates the given schematic, assigning a new key when s.Key is zero. A
+// schematic with no project is global, and one in a group belongs to the project that
+// holds the group. Create returns an error wrapping validate.ErrValidation when a
 // schematic with s.Key exists, another one has its name in its group or project, or an
 // off-page reference links to a page of another project.
 func (w Writer) Create(ctx context.Context, s *Schematic) error {
+	if s.Key == uuid.Nil() {
+		s.Key = uuid.New()
+	}
+	return w.write(ctx, nil, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, s)
+	})
+}
+
+// replace gives s the key and the handle of the stored schematic id and writes s in its
+// place, by the rules of Apply. It returns an error wrapping query.ErrNotFound when
+// there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Schematic) (err error) {
+	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	where := gorp.MatchKeys[Key, *Schematic](s.Key)
+	var prev *Schematic
+	if err = w.table.NewRetrieve().
+		Where(where).
+		Entry(&prev).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, prev, s, w.table.NewUpdate().
+		Where(where).
+		Change(func(_ gorp.Context, stored *Schematic) *Schematic {
+			s.Handle = stored.Handle
+			return s
+		}).
+		Exec))
+}
+
+// write fills in and checks s, then writes it through store. prev is the stored
+// schematic that s replaces, or nil for a new one.
+func (w Writer) write(
+	ctx context.Context,
+	prev, s *Schematic,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := w.prepare(ctx, s); err != nil {
 		return err
 	}
@@ -69,32 +112,10 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.checkOutlines(*s, nil); err != nil {
 		return err
 	}
-	if err := w.checkPages(ctx, nil, s); err != nil {
+	if err := w.checkPages(ctx, prev, s); err != nil {
 		return err
 	}
-	return w.insert(ctx, s)
-}
-
-// prepare gives s a key when it has none and its group's project, then validates it.
-func (w Writer) prepare(ctx context.Context, s *Schematic) error {
-	if s.Key == uuid.Nil() {
-		s.Key = uuid.New()
-	}
-	if s.Group != nil {
-		proj, err := project.GroupProject(ctx, w.tx, s.Group, resource.TypeSchematic)
-		if err != nil {
-			return err
-		}
-		s.Project = proj
-	}
-	if err := validateDocument(*s); err != nil {
-		return err
-	}
-	return project.CheckMember(s.Project)
-}
-
-func (w Writer) insert(ctx context.Context, s *Schematic) error {
-	if err := w.named.Create(ctx, w.tx, s); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -105,31 +126,34 @@ func (w Writer) insert(ctx context.Context, s *Schematic) error {
 	return nil
 }
 
-// setProject moves the schematics with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Schematic](keys...),
-			gorp.Match(func(_ gorp.Context, e *Schematic) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Schematic) *Schematic {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+// prepare gives s the project of its group, then validates it.
+func (w Writer) prepare(ctx context.Context, s *Schematic) error {
+	if s.Group != nil {
+		proj, err := project.GroupProject(ctx, w.tx, s.Group, resource.TypeSchematic)
+		if err != nil {
+			return err
+		}
+		s.Project = proj
+	}
+	return validateDocument(*s)
+}
+
+// setProject moves the schematics with keys into p, or makes them global when p is nil.
+// It attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Schematic) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
@@ -169,6 +193,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err != nil {
 				return nil, err
 			}
+			if err := w.handled.CheckChange(prev, &next); err != nil {
+				return nil, err
+			}
 			only, err := rebound(acts)
 			if err != nil {
 				return nil, err
@@ -198,7 +225,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err := w.checkPages(ctx, prev, &next); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}
@@ -279,10 +306,10 @@ func validateKeys(s Schematic) error {
 		if held.Contains(key) {
 			return errors.Wrapf(
 				validate.ErrValidation,
-				"%s.%d.key: %s is the key of another element of the schematic",
+				"the key %q of %s.%d is the key of another element of the schematic",
+				key,
 				list,
 				i,
-				key,
 			)
 		}
 		held.Add(key)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,11 +66,15 @@ interface InternalState {
   dotColorContrast: color.Color;
 }
 
+// A line with no known unit measures in the label of its axis, which often names one.
+const unitsOf = ({ units, axisLabel = "" }: line.FindResult): string =>
+  units === "" ? axisLabel : units;
+
 interface PointLabelParams {
   pointNumber: number;
   position: xy.XY;
   value: xy.XY;
-  units: string | null;
+  units: string;
   bounds: bounds.Bounds;
   toTop: boolean;
   viewRegion: box.Box;
@@ -440,7 +444,7 @@ export class Measure
     const x = this.state.relative
       ? axis.formatRelativeTime(value.x, Number(TimeSpan.MILLISECOND.valueOf()))
       : ts.toString(ts.formatBySpan(xDist), "local");
-    const y = `${math.smartRound(value.y, bounds)} ${units ?? ""}`;
+    const y = `${math.smartRound(value.y, bounds)} ${units}`;
     return { point: `${pointNumber}`, x, y };
   }
 
@@ -665,7 +669,10 @@ export class Measure
     this.drawPointMarker(onePos, oneValue.color);
     this.drawPointMarker(twoPos, twoValue.color);
 
-    const yValue = `${math.smartRound(yDist, bounds.construct(yDist))} ${oneValue.units ?? ""}`;
+    const units = unitsOf(oneValue);
+    const shared = units === unitsOf(twoValue) ? units : "";
+    const delta = math.smartRound(yDist, bounds.construct(yDist));
+    const yValue = `${delta} ${shared}`.trimEnd();
     const trunc = xDist.lessThan(TIME_FORMAT_THRESHOLD)
       ? TimeSpan.MICROSECOND
       : TimeSpan.MILLISECOND;
@@ -674,15 +681,14 @@ export class Measure
     let slopeValue: string | null = broken
       ? null
       : math.smartRound(slope, bounds.construct(Math.abs(slope))).toString();
-    if (slopeValue != null && oneValue.units != null && oneValue.units.length > 0)
-      slopeValue += ` ${oneValue.units} / s`;
+    if (slopeValue != null && shared !== "") slopeValue += ` ${shared} / s`;
 
     const oneIsTop = onePos.y < twoPos.y;
     const onePoint: PointLabelParams = {
       pointNumber: 1,
       position: onePos,
       value: oneValue.value,
-      units: oneValue.units ?? null,
+      units,
       bounds: oneValue.bounds,
       toTop: oneIsTop,
       viewRegion: region,
@@ -692,7 +698,7 @@ export class Measure
       pointNumber: 2,
       position: twoPos,
       value: twoValue.value,
-      units: twoValue.units ?? null,
+      units: unitsOf(twoValue),
       bounds: twoValue.bounds,
       toTop: !oneIsTop,
       viewRegion: region,

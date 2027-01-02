@@ -11,9 +11,9 @@ import { Fragment } from "react";
 import { Client } from "@/components/client";
 import { Edition } from "@/components/edition";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The CAN integration reads and writes the frames of a CAN or CAN FD bus. In Synnax, a bus
@@ -62,8 +62,9 @@ You can [import a DBC file](/reference/hardware/icds/import) into an ICD. The
 3. In **Connect from**, select the Driver on the computer that has the interface. If
    only one running Driver has CAN enabled, the Console selects it for you.
 4. In **Interface**, click <Icon.Search /> (**Find interfaces**), then select an
-   interface that the Driver found. You can also type the name of a Linux interface,
-   such as `can0`.
+   interface that the Driver found. The Console sets its **Backend** for you. With the
+   **SocketCAN** backend, you can also type the name of a Linux interface, such as
+   `can0`.
 5. Set the **Bitrate** of the bus.
 6. For a CAN FD bus, select **CAN FD**, then set the **Data bitrate**.
 7. Select **Listen only** if the Driver must never send or acknowledge a frame.
@@ -74,6 +75,10 @@ Kvaser driver. A Kvaser or gs_usb adapter shows its serial number (SN). An adapt
 more than one interface also shows the number of each one, such as CH 1. When the list
 does not show an adapter, select its **Backend**, then click <Icon.Search /> again to
 see why. When <Icon.Search /> is off, hover over it for the reason.
+
+Before it saves, the Console has the Driver check that it can open the interface. The
+check never joins the bus. If it fails, the dialog shows the reason and keeps your
+entries. To save a bus whose adapter is not plugged in, click **Save anyway**.
 
 <Video id="hardware/can/connect-bus" label="Connect a CAN bus" />
 
@@ -149,17 +154,17 @@ running, and the Driver tries again to open the interface.
 
 ## Bus settings
 
-| Field               | Default       | Notes                                                                                      |
-| ------------------- | ------------- | ------------------------------------------------------------------------------------------ |
-| `adapter.backend`   | `"socketcan"` | `"kvaser"` or `"gs_usb"` on Windows.                                                       |
-| `adapter.interface` |               | The name of a Linux interface, or the number of an interface of an adapter. CH 1 is `0`.   |
-| `adapter.ean`       |               | Kvaser only. The product number on the label.                                              |
-| `adapter.serial`    |               | Not for Linux. The serial number on the label of a Kvaser adapter, or in a gs_usb adapter. |
-| `rack`              |               | **Connect from** in the Console.                                                           |
-| `bitrate`           | `500000`      | The nominal bitrate, in bits per second.                                                   |
-| `fd`                |               | Unset means classic CAN.                                                                   |
-| `fd.data_bitrate`   | `2000000`     | The bitrate of the CAN FD data phase.                                                      |
-| `listen_only`       | `false`       | The Driver never sends a frame. Only read tasks with no requests can run.                  |
+| Field               | Default   | Notes                                                                                      |
+| ------------------- | --------- | ------------------------------------------------------------------------------------------ |
+| `adapter.backend`   |           | `"socketcan"` on Linux. `"kvaser"` or `"gs_usb"` on Windows.                               |
+| `adapter.interface` |           | The name of a Linux interface, or the number of an interface of an adapter. CH 1 is `0`.   |
+| `adapter.ean`       |           | Kvaser only. The product number on the label.                                              |
+| `adapter.serial`    |           | Not for Linux. The serial number on the label of a Kvaser adapter, or in a gs_usb adapter. |
+| `rack`              |           | **Connect from** in the Console.                                                           |
+| `bitrate`           | `500000`  | The nominal bitrate, in bits per second.                                                   |
+| `fd`                |           | Unset means classic CAN.                                                                   |
+| `fd.data_bitrate`   | `2000000` | The bitrate of the CAN FD data phase.                                                      |
+| `listen_only`       | `false`   | The Driver never sends a frame. Only read tasks with no requests can run.                  |
 
 **On Linux**, unless the Driver
 [sets up the interface](#let-the-driver-set-up-the-interface), the settings must match

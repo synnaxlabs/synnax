@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import type { channel, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
@@ -22,12 +23,12 @@ import { Custom } from "@/schematic/node/common/custom";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
+import { Readout } from "@/schematic/node/common/readout";
 import { Shell } from "@/schematic/node/common/shell";
 import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { Bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
-import { Readout, type ReadoutProps } from "@/schematic/node/symbol/Readout";
 import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
@@ -36,9 +37,10 @@ import {
 } from "@/schematic/node/symbol/resolve";
 import { Warning } from "@/schematic/node/symbol/Warning";
 import { Vessels } from "@/schematic/node/vessels";
-import { Coil } from "@/schematic/node/vessels/coil";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Tooltip } from "@/schematic/tooltip";
 import { Command } from "@/vis/command";
+import type { command } from "@/vis/command/aether";
 import { Diagram } from "@/vis/diagram";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
@@ -100,6 +102,11 @@ interface DrawnProps
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
   disabled?: boolean;
+  /**
+   * outline is the line that a light follows while the device can still respond to what
+   * a person sent. Absent, there is no light.
+   */
+  outline?: Custom.Outline | null;
   /** still draws the symbol as drawn, with no motion, as a thumbnail does. */
   still?: boolean;
 }
@@ -125,10 +132,17 @@ const Drawn = ({
   onClickDelay,
   anchorRef,
   disabled,
+  outline,
   still,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
-  const paints = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
+  const t = Theming.use();
+  const looks = Custom.usePaints(spec, readings, { nodeColor, builtin, defaulted });
+  // Under the light the outline is gray, whatever state it shows.
+  const paints =
+    outline == null || outline.selectors.length === 0
+      ? looks
+      : [...looks, { selectors: outline.selectors, stroke: Custom.grayOf("wall", t) }];
   if (missing || failed || invalid)
     return <Warning cause={missing ? "missing" : failed ? "failed" : "invalid"} />;
   const className = CSS.cls(
@@ -151,6 +165,7 @@ const Drawn = ({
       onClickDelay={onClickDelay}
       frame={frame}
       cycle={cycle}
+      light={outline == null ? undefined : { outline, color: nodeColor }}
     />
   );
   if (onClick == null)
@@ -204,7 +219,7 @@ const readoutOf = (
   };
 };
 
-type Names = Pick<ReadoutProps, "name" | "names">;
+type Names = Pick<Readout.ItemProps, "name" | "names">;
 
 const NO_NAMES: Names = { name: null };
 
@@ -270,6 +285,37 @@ interface ClickActions {
   send: (s: Sendable) => void;
   ask: (r: Request) => void;
 }
+
+interface UseWaitProps {
+  /** What the symbol sent last. */
+  sent: command.Sent<number>;
+  /** own is the state of that command in the drawing, and bound with its bindings. */
+  own?: schematic.symbol.State;
+  bound?: schematic.symbol.State;
+  /** reports is true when the state reads a channel. */
+  reports: boolean;
+  readings: Custom.Readings;
+}
+
+// useWait follows the command that a person sent last. The state of a switch or a valve
+// waits for the entry that the command selects, and any other for its number.
+const useWait = ({
+  sent,
+  own,
+  bound,
+  reports,
+  readings,
+}: UseWaitProps): command.WaitPhase => {
+  const value = bound == null ? undefined : readings.get(bound.key)?.value;
+  const known = bound != null && value != null && !Number.isNaN(value);
+  const isEntry = own?.type === "enumeration";
+  const shown = isEntry && sent.value != null ? Custom.matched(own, sent.value) : null;
+  return Command.useWait<number | string>({
+    sent: isEntry ? { ...sent, value: shown?.toString() ?? null } : sent,
+    reports,
+    reported: !known ? null : isEntry ? Custom.matched(bound, value).toString() : value,
+  });
+};
 
 // resolveClick returns what a click does for interaction, where spec is symbol with the
 // node's bindings. It is undefined when a click does nothing, such as a command with no
@@ -367,6 +413,8 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   };
   const bound = useBound(resolved, states);
   const readout = readoutOf(resolved, bound, config);
+  const targets =
+    bound.spec == null ? [] : Bind.commandTargets(bound.spec, states, config.commands);
   const commandChannels =
     bound.spec == null ? [] : Bind.commandChannels(bound.spec, states, config.commands);
   const controlled = config.disabled ? [] : commandChannels;
@@ -374,21 +422,38 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
   const { readings, commanded, deleted, set } = Bind.use({
     aetherKey: nodeKey,
     states,
-    commands: commandChannels,
+    commands: targets,
     stalenessTimeout,
   });
-  const lastSent = Command.useLastSent({ reported: commanded, lost: taken });
+  const commands = Command.useNewest({
+    reported: commanded,
+    lost: taken,
+    channels: Bind.channels(states),
+  });
+  // The key of the state of the command that a person sent last.
+  const [askedState, setAskedState] = useState<string>();
+  const isAsked = ({ key }: Pick<schematic.symbol.State, "key">): boolean =>
+    key === askedState;
+  const source = states.find(isAsked)?.source;
+  const wait = useWait({
+    sent: commands.sent,
+    own: resolved.spec?.states.find(isAsked),
+    bound: bound.spec?.states.find(isAsked),
+    reports: source?.type === "channel" && source.key != null,
+    readings,
+  });
   const [body, setBody] = useState<HTMLElement | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [bounds, setBounds] = useState(box.ZERO);
   const [request, setRequest] = useState<Request>();
   const [promptVisible, setPromptVisible] = useState(false);
   Tooltip.useHidden(promptVisible);
-  const send = ({ target, value: v }: Sendable): void => {
+  const send = ({ command, target, value: v }: Sendable): void => {
     if (target.type === "channel") {
-      const key = target.channel.toString();
+      const key = Bind.targetKey(target);
       set(key, v);
-      lastSent.record(key, v);
+      commands.record(key, v);
+      setAskedState(command.state);
     } else
       onConfigChange({
         states: states.map((s) =>
@@ -397,7 +462,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       });
   };
   const newest = (target: Bind.Target): number | null =>
-    target.type === "channel" ? lastSent.get(target.channel.toString()) : null;
+    target.type === "channel" ? commands.get(Bind.targetKey(target)) : null;
   const actions = {
     send,
     ask: (r: Request) => {
@@ -448,7 +513,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
     lost: taken || Problem.isShown({ stale, missing, unmatched, deleted }),
   });
   const names = useNames(readout, entries);
-  const fitted = Coil.useFitted().has(nodeKey);
+  const fitted = Accessories.useFitted().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = minimumScale(config);
   const inside = definitionOf(config.spec)?.labelInside === true;
@@ -464,7 +529,7 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
           minimum == null || placed == null
             ? undefined
             : (placed.frame.height * minimum) / size,
-        allowCenter: inside,
+        inside: inside ? ["label"] : undefined,
         ...(scalable(config, fitted) ? scaleResize : {}),
       }}
       labelLocation={inside ? "center" : "top"}
@@ -472,11 +537,14 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
       missing={missing}
       unmatched={unmatched}
       deleted={deleted}
+      unapplied={wait === "unapplied"}
     >
       {readout != null && (
-        <Readout
+        <Readout.Item
           nodeKey={nodeKey}
-          orientation={orientation}
+          // Each drawing has its actuator at its top, so the readout starts away
+          // from it.
+          start={Handle.smart("bottom", orientation)}
           channel={readout.channel}
           name={names.name}
           names={names.names}
@@ -507,6 +575,11 @@ export const Node = (props: NodeProps<Config>): ReactElement => {
         onClickDelay={config.onClickDelay}
         anchorRef={setBody}
         disabled={isDeleted}
+        outline={
+          wait === "waiting" && resolved.spec != null
+            ? Custom.outlineOf(resolved.spec)
+            : undefined
+        }
       />
       {/* The items draw outside the box of the node, so no element of it can place the
       prompt clear of them. */}

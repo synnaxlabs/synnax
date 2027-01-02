@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { installation } from "@synnaxlabs/client";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -148,7 +149,22 @@ describe("useConnectModal", () => {
       await waitFor(() => expect(savedCore(store, "PortTest")?.port).toEqual(65535));
     });
 
-    it("should be only as wide as the top port", async () => {
+    it("should wrap the error of a stored port above the range under the input", async () => {
+      const alpha = createCore("Alpha", { port: 70000 });
+      await openConnect([{ coreKey: alpha.key }], createCoreState([alpha]));
+      const width = () => connectPortInput().getBoundingClientRect().width;
+      const before = width();
+      fireEvent.click(findButton("Save"));
+      const message = await screen.findByText("Port must be between 1 and 65535");
+      expect(width()).toEqual(before);
+      const frame = connectPortInput().closest(".lyra-input");
+      if (frame == null) throw new Error("the port input has no frame");
+      expect(message.getBoundingClientRect().right).toBeLessThanOrEqual(
+        frame.getBoundingClientRect().right,
+      );
+    });
+
+    it("should be narrow and fit the top port", async () => {
       await openConnect([]);
       fillConnectForm("PortTest", "localhost", "65535");
       const input = connectPortInput();
@@ -188,9 +204,17 @@ describe("useConnectModal", () => {
       await openConnect([]);
       const trigger = await findDialogTriggerByText("TLS");
       expect(trigger.getAttribute("aria-invalid")).toBeNull();
-      fireEvent.pointerOver(trigger, { pointerType: "mouse" });
-      const tooltip = await screen.findByRole("tooltip");
-      expectProxyReason(tooltip);
+      const reason = document.getElementById(
+        trigger.getAttribute("aria-describedby") ?? "",
+      );
+      assertDefined(reason, "The reason does not show");
+      expectProxyReason(reason);
+      const dialog = screen.getByRole("dialog");
+      const { width } = dialog.getBoundingClientRect();
+      expect(reason.offsetWidth).toBeGreaterThan(width / 2);
+      reason.style.display = "none";
+      expect(dialog.getBoundingClientRect().width).toBe(width);
+      reason.style.display = "";
       expect(await securityValues("TLS")).toEqual(["None", "TLS", "TLS (CNSA 2.0)"]);
     });
 

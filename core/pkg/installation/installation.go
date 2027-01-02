@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
-	xfs "github.com/synnaxlabs/x/io/fs"
 )
 
 // Installation is the Core that a service runs on this computer.
@@ -77,5 +76,5 @@ func (i Installation) RemoveUpdate(dir string) error {
 	if err := remove(dir, updateFile); err != nil {
 		return err
 	}
-	return xfs.RemoveFile(i.Waiting())
+	return RemoveBinary(i.Waiting())
 }

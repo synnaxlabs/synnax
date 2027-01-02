@@ -11,5 +11,5 @@ export * from "@/channel/actions";
 export * from "@/channel/client";
 export * from "@/channel/payload";
 export * from "@/channel/types.gen";
-export { findUnits, UNLABELED_UNIT } from "@/channel/unit";
+export { findUnits, IGNORED_UNIT, UNLABELED_UNIT } from "@/channel/unit";
 export * from "@/channel/writer";

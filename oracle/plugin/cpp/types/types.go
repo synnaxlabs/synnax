@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@
 package types
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -321,11 +320,7 @@ func (p *Plugin) generateFile(
 
 	p.addSortedDecls(sortedTypes, data)
 
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 // fileOrigin returns the namespace and schema file of the first of structs, typeDefs,
@@ -888,13 +883,13 @@ func (p *Plugin) processTypeParam(
 // Returns empty string if no explicit default is needed (e.g., for types with
 // proper default constructors like std::string, std::vector, std::optional).
 func cppDefaultValue(cppType, underlyingPrimitive string) string {
-	if strings.Contains(cppType, "::telem::Timestamp") {
+	if strings.HasSuffix(cppType, "::telem::Timestamp") {
 		return "x::telem::Timestamp(0)"
 	}
-	if strings.Contains(cppType, "::telem::TimeSpan") {
+	if strings.HasSuffix(cppType, "::telem::TimeSpan") {
 		return "x::telem::TimeSpan(0)"
 	}
-	if strings.Contains(cppType, "::telem::TimeRange") {
+	if strings.HasSuffix(cppType, "::telem::TimeRange") {
 		return "x::telem::TimeRange{}"
 	}
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,9 +36,7 @@ func getLiteral(text string) parser.ILiteralContext {
 // Helper to parse a numeric literal from text.
 func parseNumeric(text string, targetType types.Type) (literal.ParsedValue, error) {
 	GinkgoHelper()
-	lit := getLiteral(text)
-	numLit := lit.NumericLiteral()
-	return literal.ParseNumeric(numLit, targetType)
+	return literal.Parse(getLiteral(text), targetType)
 }
 
 var _ = Describe("Literal Parser", func() {
@@ -393,18 +391,18 @@ var _ = Describe("Literal Parser", func() {
 		})
 
 		Context(
-			"ParseNumeric Go-like constant semantics (error on fractional)",
+			"Parse Go-like constant semantics (error on fractional)",
 			func() {
 				It("Should error when converting non-exact value to i64", func() {
 					lit := getLiteral("100.5kg")
-					Expect(literal.ParseNumeric(lit.NumericLiteral(), types.I64())).
+					Expect(literal.Parse(lit, types.I64())).
 						Error().To(MatchError(ContainSubstring("fractional part")))
 				})
 
 				It("Should succeed when converting exact float literal to i32", func() {
 					lit := getLiteral("1.0km")
 					parsed := MustSucceed(
-						literal.ParseNumeric(lit.NumericLiteral(), types.I32()),
+						literal.Parse(lit, types.I32()),
 					)
 					Expect(parsed.Value).To(Equal(int32(1)))
 				})
@@ -1216,6 +1214,86 @@ var _ = Describe("Convert", func() {
 			literal.Convert(int64(math.MaxInt64/2), s, in(types.I64(), ns)),
 		).Error().To(MatchError(ContainSubstring("out of range for i64")))
 	})
+})
+
+type (
+	namedUint  uint32
+	namedFloat float64
+)
+
+var _ = Describe("Coerce", func() {
+	seriesValue := []any{1.0, 2.0}
+
+	DescribeTable("Should give a value the Go type of a literal of its type",
+		func(value any, t types.Type, want any) {
+			Expect(MustSucceed(literal.Coerce(value, t))).To(Equal(want))
+		},
+		Entry("a float as an i8", -128.0, types.I8(), int8(-128)),
+		Entry("a float as an i16", -5.0, types.I16(), int16(-5)),
+		Entry("a float as an i32", 5.0, types.I32(), int32(5)),
+		Entry("a float as an i64", 5.0, types.I64(), int64(5)),
+		Entry("a float as a u8", 255.0, types.U8(), uint8(255)),
+		Entry("a float as a u16", 5.0, types.U16(), uint16(5)),
+		Entry("a float as a u32", 5.0, types.U32(), uint32(5)),
+		Entry("a float as a u64", 5.0, types.U64(), uint64(5)),
+		Entry("a float above i64 as a u64", 0x1p63, types.U64(), uint64(1<<63)),
+		Entry("an integer as an f32", 5, types.F32(), float32(5)),
+		Entry("an unsigned integer as an f64", uint64(5), types.F64(), 5.0),
+		Entry("a float as an f32", 0.1, types.F32(), float32(0.1)),
+		Entry("an f32 as an f64", float32(0.5), types.F64(), 0.5),
+		Entry("the largest u64", uint64(math.MaxUint64), types.U64(),
+			uint64(math.MaxUint64)),
+		Entry("an i64 above 2^53", int64(1<<53+1), types.I64(), int64(1<<53+1)),
+		Entry("a float as a time span", 2.5e8, types.TimeSpan(),
+			250*telem.Millisecond),
+		Entry("an i64 as a time span", int64(250), types.TimeSpan(),
+			telem.TimeSpan(250)),
+		Entry("a time span", telem.Second, types.TimeSpan(), telem.Second),
+		Entry("a channel key", 1048577.0, types.Chan(types.F32()), uint32(1048577)),
+		Entry("a named integer", namedUint(42), types.U32(), uint32(42)),
+		Entry("a named float", namedFloat(42), types.U32(), uint32(42)),
+		Entry("a bool", true, types.Bool(), true),
+		Entry("zero as a bool", 0.0, types.Bool(), false),
+		Entry("a number as a bool", 1, types.Bool(), true),
+		Entry("text", "200", types.String(), "200"),
+		Entry("the text of NaN", "NaN", types.F32(), "NaN"),
+		Entry("NaN", math.NaN(), types.F64(), "NaN"),
+		Entry("infinity", math.Inf(-1), types.F32(), "-Infinity"),
+		Entry("a series", seriesValue, types.Series(types.F64()), seriesValue),
+	)
+
+	DescribeTable("Should refuse a value that the type cannot hold",
+		func(value any, t types.Type, message string) {
+			Expect(literal.Coerce(value, t)).Error().
+				To(MatchError(ContainSubstring(message)))
+		},
+		Entry("an integer above the type", 300, types.U8(),
+			"value 300 out of range for u8 (must be in [0, 255])"),
+		Entry("a float above the type", 300.0, types.U8(),
+			"value 300 out of range for u8 (must be in [0, 255])"),
+		Entry("a negative number as unsigned", -1.0, types.U64(),
+			"value -1 out of range for u64 (must be non-negative)"),
+		Entry("a float above i64", 0x1p63, types.I64(), "out of range for i64"),
+		Entry("a u64 above i64", uint64(1<<63), types.I64(), "out of range for i64"),
+		Entry("a float above f32", 1e39, types.F32(), "out of range for f32"),
+		Entry("a fraction", 200.5, types.U8(),
+			"cannot convert non-integer float 200.500000 to u8"),
+		Entry("a small fraction of a large number", 1234567890.5, types.I64(),
+			"cannot convert non-integer float 1234567890.500000 to i64"),
+		Entry("NaN as an integer", math.NaN(), types.I64(),
+			"cannot convert non-integer float NaN to i64"),
+		Entry("the text of NaN as an integer", "NaN", types.I64(),
+			`cannot use "NaN" as i64`),
+		Entry("digits as an integer", "200", types.I64(), `cannot use "200" as i64`),
+		Entry("digits as a float", "1.5", types.F64(), `cannot use "1.5" as f64`),
+		Entry("a bool as a number", true, types.F64(), "cannot use true as f64"),
+		Entry("a bool as an integer", true, types.U8(), "cannot use true as u8"),
+		Entry("text as a bool", "true", types.Bool(), `cannot use "true" as bool`),
+		Entry("a number as text", 5.0, types.String(), "cannot use 5 as str"),
+		Entry("a digit string as a channel", "12", types.Chan(types.F32()),
+			`cannot use "12" as u32`),
+		Entry("no value", nil, types.U8(), "cannot use <nil> as u8"),
+	)
 })
 
 var _ = Describe("Boolean literals", func() {

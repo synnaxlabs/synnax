@@ -77,11 +77,19 @@ type Authenticator interface {
 	) (telem.TimeStamp, error)
 }
 
+// KeyAuthenticator is the [Authenticator] of API keys. It also records their last use.
+type KeyAuthenticator interface {
+	Authenticator
+	// MarkUsed records in tx when each credential was used. It ignores a credential
+	// that it does not hold, and may skip a use soon after the last one it stored.
+	MarkUsed(ctx context.Context, tx gorp.Tx, uses map[uuid.UUID]telem.TimeStamp) error
+}
+
 // Authenticators holds the authenticator for each [Method]. A nil authenticator means
 // the method is not accepted.
 type Authenticators struct {
 	Password Authenticator
-	APIKey   Authenticator
+	APIKey   KeyAuthenticator
 	OIDC     Authenticator
 }
 

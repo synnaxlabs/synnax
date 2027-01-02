@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"math/big"
+	"strings"
 	"time"
 	"uuid"
 
@@ -173,6 +174,106 @@ var _ = Describe("Writer", func() {
 			c := e.create(ctx, stored("RSA", string(certPEM)), keyPEM)
 			Expect(e.resolveKey(ctx, c)).To(Equal(keyPEM))
 		})
+		// cutEnd returns pemText without its last 60 bytes, so with no END line. A line
+		// break keeps the next block on its own line.
+		cutEnd := func(pemText string) string { return pemText[:len(pemText)-60] + "\n" }
+		DescribeTable("Should refuse a chain that holds a broken block",
+			func(ctx SpecContext, chain func(a, b, c string) string) {
+				text := chain(
+					newCertificate(newKey(), "a", time.Hour),
+					newCertificate(newKey(), "b", time.Hour),
+					newCertificate(newKey(), "c", time.Hour),
+				)
+				cert := stored("Plant", text)
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Create(ctx, &cert, nil)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"pem: is damaged or incomplete. Copy the whole certificate again.",
+					)),
+				))
+			},
+			Entry("first", func(a, b, c string) string { return cutEnd(a) + b + c }),
+			Entry("in the middle", func(a, b, c string) string {
+				return a + cutEnd(b) + c
+			}),
+			Entry("last", func(a, b, c string) string { return a + b + cutEnd(c) }),
+			Entry("first, with the next block on its last line",
+				func(a, b, c string) string { return a[:len(a)-60] + b + c },
+			),
+			Entry("first, cut in its BEGIN line", func(_, b, c string) string {
+				return "-----BEGIN CERT\n" + b + c
+			}),
+			Entry("first, with no BEGIN line", func(a, b, c string) string {
+				return a[len("-----BEGIN CERTIFICATE-----\n"):] + b + c
+			}),
+			Entry("first, with no line break after its END line",
+				func(a, b, c string) string {
+					return strings.TrimSuffix(a, "\n") + b + c
+				},
+			),
+			Entry("first, with CRLF line breaks", func(a, b, c string) string {
+				return strings.ReplaceAll(cutEnd(a)+b+c, "\n", "\r\n")
+			}),
+		)
+		It("Should refuse a private key cut before its end in a chain", func(
+			ctx SpecContext,
+		) {
+			c := stored(
+				"Plant",
+				cutEnd(string(encodeKey(newKey())))+
+					newCertificate(newKey(), "a", time.Hour),
+			)
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Create(ctx, &c, nil)
+			})).To(MatchError(ContainSubstring(
+				"pem: contains a private key. Remove it, and keep only certificates.",
+			)))
+		})
+		DescribeTable("Should accept a whole chain with other text",
+			func(ctx SpecContext, change func(leaf, ca string) string) {
+				leaf := newCertificate(newKey(), "leaf", time.Hour)
+				ca := newCertificate(newKey(), "ca", time.Hour)
+				c := e.create(ctx, stored("Plant", change(leaf, ca)), nil)
+				Expect(storedOf(c).Pem).To(Equal(leaf + ca))
+				Expect(storedOf(c).Details.Subject).To(Equal("CN=leaf"))
+			},
+			Entry("comments around the blocks", func(leaf, ca string) string {
+				return "Bag Attributes\n    localKeyID: 01\n" + leaf +
+					"\n# -----BEGIN CERTIFICATE----- starts the CA\n" + ca + "end\n"
+			}),
+			Entry("CRLF line breaks", func(leaf, ca string) string {
+				return strings.ReplaceAll(leaf+ca, "\n", "\r\n")
+			}),
+			Entry("no line break at the end", func(leaf, ca string) string {
+				return strings.TrimSuffix(leaf+ca, "\n")
+			}),
+			Entry("a byte order mark before each block", func(leaf, ca string) string {
+				return "\uFEFF" + leaf + "\uFEFF" + ca
+			}),
+		)
+		DescribeTable("Should refuse a whole private key beside a broken block",
+			func(ctx SpecContext, text func(key string) string) {
+				key := newKey()
+				c := stored("Plant", newCertificate(key, "a", time.Hour))
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Create(ctx, &c, []byte(text(string(encodeKey(key)))))
+				})).To(MatchError(ContainSubstring(
+					"private_key_pem: is damaged or incomplete. " +
+						"Copy the whole private key again.",
+				)))
+			},
+			Entry("a cut private key before it", func(key string) string {
+				return cutEnd(string(encodeKey(newKey()))) + key
+			}),
+			Entry("a cut private key after it", func(key string) string {
+				return key + cutEnd(string(encodeKey(newKey())))
+			}),
+			Entry("a cut certificate after it", func(key string) string {
+				return key + cutEnd(newCertificate(newKey(), "a", time.Hour))
+			}),
+		)
 		It("Should ignore a private key secret the caller sets", func(ctx SpecContext) {
 			planted := uuid.New()
 			c := stored("Plant", newCertificate(newKey(), "a", time.Hour))
@@ -518,6 +619,15 @@ var _ = Describe("Writer", func() {
 				Expect(e.keyName(ctx, c)).To(Equal("After private key (1)"))
 			},
 		)
+		It("Should rename the private key secret of a certificate with a number",
+			func(ctx SpecContext) {
+				c := e.createNumbered(ctx, "Before")
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Rename(ctx, c.Base().Key, "After")
+				})).To(Succeed())
+				Expect(e.keyName(ctx, c)).To(Equal("After private key"))
+			},
+		)
 		It("Should reject an empty name", func(ctx SpecContext) {
 			c := e.create(
 				ctx,
@@ -602,6 +712,34 @@ var _ = Describe("Writer", func() {
 				Expect(found).To(BeEmpty())
 			},
 		)
+		It("Should delete the key of a certificate with a number", func(
+			ctx SpecContext,
+		) {
+			c := e.createNumbered(ctx, "Plant")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
+		It("Should delete the key that two certificates share with both", func(
+			ctx SpecContext,
+		) {
+			key := newKey()
+			c := e.create(
+				ctx,
+				stored("Plant", newCertificate(key, "a", time.Hour)),
+				encodeKey(key),
+			)
+			other := e.share(ctx, c, "Plant (1)")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key, other.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
 		It("Should delete the file certificates of a rack that is deleted", func(
 			ctx SpecContext,
 		) {

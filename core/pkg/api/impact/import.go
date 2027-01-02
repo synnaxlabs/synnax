@@ -84,13 +84,18 @@ func (r importRequest) Named() []resource.ID {
 // "params" request param. Missing params, or params that are not JSON, fail with a
 // validation error.
 func paramsOf[P interface{ Validate() error }](ctx context.Context) (P, error) {
+	v, _ := freighter.MDFromContext(ctx).Get("params")
+	s, _ := v.(string)
+	return decodeParams[P]([]byte(s))
+}
+
+// decodeParams returns the params in text. It fails as paramsOf fails.
+func decodeParams[P interface{ Validate() error }](text []byte) (P, error) {
 	var zero, params P
-	v, ok := freighter.MDFromContext(ctx).Get("params")
-	s, isStr := v.(string)
-	if !ok || !isStr || s == "" {
+	if len(text) == 0 {
 		return zero, validate.PathedError(validate.ErrRequired, "params")
 	}
-	if err := json.Unmarshal([]byte(s), &params); err != nil {
+	if err := json.Unmarshal(text, &params); err != nil {
 		return zero, validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "invalid params: %v", err),
 			"params",
@@ -146,7 +151,15 @@ func (s *Service) planImport(
 		return impact.Plan{}, err
 	}
 	opts := impact.PlanOptions{Picks: picks}
-	return session.PlanImport(ctx, s.cfg.ImEx, s.cfg.Channel, snap, f, opts)
+	return session.PlanImport(
+		ctx,
+		s.cfg.ImEx,
+		s.cfg.Channel,
+		s.cfg.Resource,
+		snap,
+		f,
+		opts,
+	)
 }
 
 // ImportPlanHandler returns the route that plans the import of the file of its body
@@ -224,7 +237,15 @@ func (s *Service) ImportApplyHandler(
 				return Response{}, err
 			}
 			opts := impact.ApplyOptions{Token: req.params.Token, Picks: picks}
-			p, err := session.ApplyImport(ctx, s.cfg.ImEx, s.cfg.Channel, tx, f, opts)
+			p, err := session.ApplyImport(
+				ctx,
+				s.cfg.ImEx,
+				s.cfg.Channel,
+				s.cfg.Resource,
+				tx,
+				f,
+				opts,
+			)
 			if err != nil {
 				return Response{}, err
 			}

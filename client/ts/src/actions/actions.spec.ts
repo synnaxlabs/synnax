@@ -17,7 +17,7 @@ import {
   zod,
 } from "@synnaxlabs/x";
 import { type Draft, freeze, produce } from "immer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -718,6 +718,62 @@ describe("createReduceAll", () => {
   });
 });
 
+describe("createEncodeAll", () => {
+  interface Doc {
+    values: Record<string, number>;
+  }
+
+  type Action =
+    { type: "set"; key: string; value: number } | { type: "add"; key: string };
+
+  const set = (key: string, value: number): Action => ({ type: "set", key, value });
+  const add = (key: string): Action => ({ type: "add", key });
+
+  const START: Doc = { values: { a: 0 } };
+
+  const setup = () => {
+    const reduce = vi.fn(
+      actions.createReduceAll<Doc, Action>((draft, action) => {
+        draft.values[action.key] = action.type === "set" ? action.value : 0;
+        return actions.NO_OP_RESULT;
+      }),
+    );
+    /** The values of the doc that each action encodes against. */
+    const seen: Doc["values"][] = [];
+    const encodeAll = actions.createEncodeAll(reduce, (doc: Doc, action: Action) => {
+      seen.push({ ...doc.values });
+      return { ...action, key: action.key.toLowerCase() };
+    });
+    return { reduce, seen, encodeAll };
+  };
+
+  it("should encode a path action against the doc that the ones before it make", () => {
+    const { seen, encodeAll } = setup();
+    const encoded = encodeAll(START, [add("B"), set("A", 1), set("B", 2)]);
+    expect(encoded).toEqual([add("b"), set("a", 1), set("b", 2)]);
+    expect(seen).toEqual([{ a: 0 }, { a: 0, b: 0 }, { a: 1, b: 0 }]);
+    expect(START).toEqual({ values: { a: 0 } });
+  });
+
+  it("should reduce a batch once, however many path actions it has", () => {
+    const { reduce, encodeAll } = setup();
+    const batch = Array.from({ length: 50 }, (_, i) => [add(`k${i}`), set(`k${i}`, i)]);
+    expect(encodeAll(START, batch.flat())).toEqual(batch.flat());
+    expect(reduce).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["one path action", [set("a", 1)]],
+    ["no path action", [add("b"), add("c")]],
+    ["a path action only at the start", [set("a", 1), add("b")]],
+    ["no action", []],
+  ])("should not reduce a batch with %s", (_, batch) => {
+    const { reduce, encodeAll } = setup();
+    expect(encodeAll(START, batch)).toEqual(batch);
+    expect(reduce).not.toHaveBeenCalled();
+  });
+});
+
 describe("scopedZ", () => {
   const schema = actions.scopedZ(z.string(), z.object({ kind: z.string() }));
 
@@ -829,6 +885,22 @@ describe("createBuilder", () => {
     }
     expect(zod.ParseError.matches(caught)).toBe(true);
     expect(String(caught)).toMatch(/demo rename action/);
+  });
+
+  it("should not read the schemas of the other action types", () => {
+    const keyZ = vi.fn(() => z.string());
+    const lazyZ: z.ZodType<Action> = z.discriminatedUnion("type", [
+      z.object({ type: z.literal("rename"), rename: z.object({ name: z.string() }) }),
+      z.object({
+        type: z.literal("set_item"),
+        setItem: z.object({ key: z.lazy(keyZ), value: z.number() }),
+      }),
+    ]);
+    const buildLazy = actions.createBuilder("demo", lazyZ);
+    buildLazy("rename", "rename")({ name: "a" });
+    expect(keyZ).not.toHaveBeenCalled();
+    buildLazy("set_item", "setItem")({ key: "a", value: 1 });
+    expect(keyZ).toHaveBeenCalled();
   });
 
   it("should not build an action type that the union does not hold", () => {

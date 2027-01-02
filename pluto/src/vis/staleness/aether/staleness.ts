@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,9 +30,6 @@ const GAPS = 3;
 export const timeoutOf = (spacing: number): number =>
   Math.max(DEFAULT_TIMEOUT, GAPS * spacing);
 
-/** The opacity of stale data that keeps its own color. */
-export const OPACITY = 0.4;
-
 /**
  * stateZ is the staleness config and reported staleness that every source-backed
  * component adds to its state. The staleness crosses to the DOM on every transition.
@@ -61,8 +58,10 @@ export interface EntryProps {
 export interface Registration {
   /**
    * Records a change of the source. A change that grows the source's appended count, or
-   * comes from a source with no count, is an arrival. The sample's time dates it. A
-   * source that reports no time dates it from now.
+   * comes from a source with no count, is an arrival. A change with no time carries no
+   * sample when its count is 0, or when it has no count and a status other than
+   * success, as when a source fails to load or recovers from a failure. The sample's
+   * time dates it. A source that reports no time dates it from now.
    */
   received: () => void;
   /** Releases the registration. */
@@ -157,7 +156,12 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     return {
       source,
       received: () => {
-        const { end, appended } = source.value();
+        const { end, appended, status } = source.value();
+        if (
+          end == null &&
+          (appended === 0 || (appended == null && status.variant !== "success"))
+        )
+          return;
         if (appended != null) {
           if (entry.appended != null && appended <= entry.appended) return;
           entry.appended = appended;

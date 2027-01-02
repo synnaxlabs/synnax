@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   client,
+  createChannelIn,
   createPreloadedState,
   pickNamedColor,
   renderLinePlot,
@@ -21,12 +22,12 @@ import {
 import { Toolbar } from "@/feature/lineplot/toolbar";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { dragHandle, getIconButton, getLabeledInput } from "@/testutil";
+import { dragHandle, getIconButton, getInputItem, getLabeledInput } from "@/testutil";
 
-const renderRulesTab = async () => {
+const renderRulesTab = async (linePlot: Partial<lineplot.New> = {}) => {
   const name = uniqueName("plot");
   const handle = await renderLinePlot(Toolbar, {
-    linePlot: { name },
+    linePlot: { name, ...linePlot },
     preloadedState: (key) => createPreloadedState(key),
   });
   fireEvent.click(await screen.findByText("Rules"));
@@ -34,8 +35,8 @@ const renderRulesTab = async () => {
   return handle;
 };
 
-const createRule = async () => {
-  const handle = await renderRulesTab();
+const createRule = async (linePlot?: Partial<lineplot.New>) => {
+  const handle = await renderRulesTab(linePlot);
   fireEvent.click(screen.getByText("Create rule"));
   await screen.findByText("Rule 1");
   await waitFor(async () => {
@@ -111,6 +112,23 @@ describe("lineplot/toolbar/Rules", () => {
     });
   });
 
+  it("saves the unit of each axis that a rule is on, and shows it", async () => {
+    const [psi, celsius] = [await createChannelIn("psi"), await createChannelIn("°C")];
+    const { key } = await createRule({
+      channels: { y1: [psi.key], y2: [celsius.key] },
+    });
+    const unitsOf = async () => {
+      const { y1, y2 } = (await client.linePlots.retrieve(key)).axes;
+      return [y1.units, y2.units];
+    };
+    await expect.poll(unitsOf).toEqual(["psi", ""]);
+    expect(getInputItem("Position").textContent).toContain("psi");
+    expect(screen.queryByText("Units")).toBeNull();
+    fireEvent.click(screen.getByText("Y2"));
+    await expect.poll(unitsOf).toEqual(["psi", "°C"]);
+    expect(getInputItem("Position").textContent).toContain("°C");
+  });
+
   it("persists a line width change to the server", async () => {
     const { key } = await createRule();
     const input = getLabeledInput("Line width");
@@ -144,6 +162,14 @@ describe("lineplot/toolbar/Rules", () => {
       const plot = await client.linePlots.retrieve(key);
       expect(plot.rules[0].position).toBe(42);
     });
+  });
+
+  it("shows three digits of a position under one", async () => {
+    await createRule();
+    const input = getLabeledInput("Position");
+    fireEvent.change(input, { target: { value: "0.0344738" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input.value).toBe("0.0345"));
   });
 
   it("persists a line dash change to the server", async () => {

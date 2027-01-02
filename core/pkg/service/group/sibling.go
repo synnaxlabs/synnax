@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -113,31 +114,27 @@ func siblingText(cause error, clash gorp.UniqueError, s Sibling, where string) e
 	)
 }
 
-// NameProject returns err, an error of SiblingError for a global name that a project
-// holds, with the name of the project in its text. name returns that name, or false to
-// leave the text as it is. NameProject returns any other error unchanged, and calls
-// name for none.
+// NameProject returns err with the name of the project in the text of each error of
+// SiblingError in it for a global name that a project holds. It keeps the text around
+// each one. name returns that name, or false to leave the text as it is. NameProject
+// returns any other error unchanged, and calls name for none.
 func NameProject(err error, name func(project uuid.UUID) (string, bool)) error {
-	var (
-		clash gorp.UniqueError
-		path  validate.PathError
-	)
-	if !errors.As(err, &clash) || !errors.As(err, &path) {
-		return err
-	}
-	s, ok := clash.Value.(Sibling)
-	held, _ := clash.Held.(Sibling)
-	if !ok || s.Project != uuid.Nil() || held.Project == uuid.Nil() {
-		return err
-	}
-	project, ok := name(held.Project)
-	if !ok {
-		return err
-	}
-	// With err as the cause, an errors.Codec sends the path error in it in place of the
-	// new text.
-	path.Err = siblingText(path.Err, clash, s, " in the project "+project)
-	return path
+	return validate.Replace(err, func(err error) (error, bool) {
+		clash, ok := errors.AsType[gorp.UniqueError](err)
+		if !ok {
+			return nil, false
+		}
+		s, ok := clash.Value.(Sibling)
+		held, _ := clash.Held.(Sibling)
+		if !ok || s.Project != uuid.Nil() || held.Project == uuid.Nil() {
+			return nil, false
+		}
+		project, ok := name(held.Project)
+		if !ok {
+			return nil, false
+		}
+		return siblingText(err, clash, s, " in the project "+project), true
+	})
 }
 
 // vowelTypes holds the types whose words take "an".
@@ -154,11 +151,13 @@ var vowelTypes = set.New(
 	resource.TypeRTSPCamera,
 )
 
-// holderKind returns the words for the holder of the clashing name, with their article.
-// A group of named colors is a palette.
+// holderKind returns the words for the holder of the clashing name or handle, with
+// their article. A group of named colors is a palette.
 func holderKind(clash gorp.UniqueError) string {
 	t := resource.Type(clash.Holder.Table)
-	if t == resource.TypeGroup && clash.Space == siblingSpace(resource.TypeColor) {
+	isPalette := clash.Space == siblingSpace(resource.TypeColor) ||
+		clash.Space == handleSpacePrefix+handleSpace(resource.TypeColor)
+	if t == resource.TypeGroup && isPalette {
 		return "a palette"
 	}
 	return kindOf(t)
@@ -185,6 +184,75 @@ func newSiblingIndexes() map[resource.Type]siblingIndex {
 		}
 	}
 	return indexes
+}
+
+// handleSpace returns the name of the space of the handles of the groups of scope.
+func handleSpace(scope resource.Type) string { return "group." + string(scope) }
+
+// newHandleIndexes returns the index of the handles of the groups of each scope that
+// holds a record type.
+func newHandleIndexes() map[resource.Type]siblingIndex {
+	indexes := make(map[resource.Type]siblingIndex)
+	for _, r := range memberRules {
+		if _, ok := indexes[r.scope]; !ok {
+			indexes[r.scope] = NewHandleIndex(
+				handleSpace(r.scope),
+				handleInScope(r.scope),
+			)
+		}
+	}
+	return indexes
+}
+
+// handleInScope returns a function that returns the place of the handle of a group of
+// scope, and false for any other group and for one with no place.
+func handleInScope(scope resource.Type) func(*Group) (Sibling, bool) {
+	inScope := siblingInScope(scope)
+	return func(g *Group) (Sibling, bool) {
+		s, ok := inScope(g)
+		s.Name = g.Handle
+		return s, ok
+	}
+}
+
+// handled returns the table of the groups of scope with the rule that keeps their
+// handles unique.
+func (s *Service) handled(scope resource.Type) HandledTable[Key, *Group] {
+	index, indexed := s.handles[scope]
+	inScope := handleInScope(scope)
+	return HandledTable[Key, *Group]{
+		Type:  tableName,
+		Table: s.table,
+		Index: index,
+		SiblingOf: func(g *Group) (Sibling, bool) {
+			if !indexed {
+				return Sibling{}, false
+			}
+			return inScope(g)
+		},
+		NameOf:    func(g *Group) string { return g.Name },
+		SetHandle: func(g *Group, h handle.Handle) { g.Handle = h },
+		// The handle of a channel folder keeps the case of its name, so the channel
+		// table gives it.
+		FillLater: scope == resource.TypeChannel,
+	}
+}
+
+// FillHandles gives each stored group with no handle one from its name. It passes over
+// the folders of channels.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	for _, scope := range slices.Sorted(maps.Keys(s.handles)) {
+		handled := s.handled(scope)
+		if handled.FillLater {
+			continue
+		}
+		if err := handled.Fill(ctx, tx, func(g *Group) bool {
+			return slices.Contains(s.cfg.Builtins, g.Key)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // newSiblingIndex returns the index that keeps the names of the groups of scope unique

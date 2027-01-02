@@ -121,21 +121,8 @@ func RestoreMeta(
 	unknown := lo.Reject(live, func(key channel.Key, _ int) bool {
 		return known.Contains(key)
 	})
-	if len(unknown) > 0 {
-		if _, err = fs.Sub(orphans); err != nil {
-			return err
-		}
-		// A power loss can drop a directory whose entry is not durable, and with it
-		// each channel moved into it.
-		if err = fs.SyncDir(""); err != nil {
-			return err
-		}
-	}
-	for _, key := range unknown {
-		dir := names.Dir(key)
-		if err = xfs.Replace(fs, dir, path.Join(orphans, dir)); err != nil {
-			return err
-		}
+	if err = setAside(fs, unknown, orphans); err != nil {
+		return err
 	}
 	for i, key := range backedUp {
 		if err = copyMeta(backup, fs, names.Dir(key)); err != nil {
@@ -147,6 +134,28 @@ func RestoreMeta(
 		return err
 	}
 	return in.reset()
+}
+
+// setAside moves the directory of each channel in keys into the directory orphans.
+func setAside(fs xfs.FS, keys []channel.Key, orphans string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	if _, err := fs.Sub(orphans); err != nil {
+		return err
+	}
+	// A power loss can drop a directory whose entry is not durable, and with it each
+	// channel moved into it.
+	if err := fs.SyncDir(""); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		dir := names.Dir(key)
+		if err := xfs.Replace(fs, dir, path.Join(orphans, dir)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // UndoPointerLog renames each file of the pointer log layout in fs and returns the

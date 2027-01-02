@@ -28,9 +28,10 @@ const Latest = v0.Version
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "rtsp.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(
@@ -49,8 +50,13 @@ func decodeScanConfig(
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "rtsp.ReadConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "rtsp_camera"},
+		{Path: "channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 

@@ -5,9 +5,10 @@ description: "Create, open, rename, and delete projects in the Console."
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -60,14 +61,14 @@ click **Create project**.
 
 ## Find a visualization
 
-Press **Alt+W** (**Option+W** on macOS), or click **Visualizations** in the left bar, to
-open the visualizations toolbar. It lists the folders of the open project, then the line
-plots, schematics, tables, logs, and video views in no folder. Double-click a
-visualization to open it in a tab. The toolbar shows only the open project. To see
-another project's visualizations, open that project. When you select a visualization of
-another project in the
-[search palette](/reference/get-started/ui-overview#search-and-command-palette), the
-Console opens that project, then the visualization.
+Press <Keys keys="Alt+W" />, or click **Visualizations** in the left bar, to open the
+visualizations toolbar. It lists the folders of the open project, then the line plots,
+schematics, tables, logs, and video views in no folder. Double-click a visualization to
+open it in a tab. The toolbar shows only the open project. To see another project's
+visualizations, open that project. When you select a visualization of another project in
+the [search palette](/reference/get-started/ui-overview#search-and-command-palette), the
+Console opens that project, then the visualization. Open a global visualization, which
+is in no project, from the same search.
 
 To take a visualization out of its folder, drag it to the empty space below the list.
 
@@ -92,7 +93,7 @@ cannot move to another project. The error names the records in the way.
 
 1. Right-click the project in the project selector.
 2. Select **Rename**.
-3. Type the new name, then press **Enter**.
+3. Type the new name, then press <Keys keys="Enter" />.
 
 <Divider.Divider x />
 

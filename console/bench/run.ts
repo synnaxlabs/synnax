@@ -20,10 +20,11 @@ import type { Page } from "playwright";
 
 import { ENGINES, type Session } from "./browser.ts";
 import { forms } from "./forms.ts";
+import { modals } from "./modals.ts";
 import type { Action, Scenario } from "./scenario.ts";
 import { serve } from "./serve.ts";
 
-const SCENARIOS: Record<string, Scenario> = { forms };
+const SCENARIOS: Record<string, Scenario> = { forms, modals };
 
 const CACHE = path.join(import.meta.dirname, ".cache");
 const TARGET = { name: "console" };

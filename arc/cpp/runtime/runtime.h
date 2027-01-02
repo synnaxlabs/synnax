@@ -125,6 +125,18 @@ skipped_samples(const std::string &reader, const stl::channels::Skip &skip) {
            name + ".";
 }
 
+/// @brief returns the description of a warning that reader did not use the samples of
+/// mix.
+inline std::string
+mixed_samples(const std::string &reader, const stl::channels::Mix &mix) {
+    return reader + " left out samples of the " + mix.channel +
+           ", because they are in " +
+           (mix.from.empty() ? "a unit that" : mix.from + ", which") +
+           " does not convert to " + mix.to +
+           ". The stored data is complete. Check the unit of the writer that sends "
+           "them.";
+}
+
 class Runtime {
     x::breaker::Breaker breaker;
     std::thread run_thread;
@@ -167,6 +179,12 @@ class Runtime {
                     " and drops their fractions. Deploy the automation to read the "
                     "new type."
             );
+    }
+
+    /// @brief warns of each channel whose samples now do not convert to its unit.
+    void report_mixes() {
+        for (const auto &mix: this->channels->take_mixes())
+            this->report(SKIPPED_SAMPLES, mixed_samples("The automation", mix));
     }
 
     /// @brief warns of each channel whose samples now lost their times.
@@ -257,6 +275,7 @@ public:
                 this->channels->ingest(frame);
                 this->channels->join_series();
                 this->report_truncations();
+                this->report_mixes();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,
@@ -379,6 +398,13 @@ public:
     /// started.
     [[nodiscard]] std::vector<stl::channels::Skip> take_skips() {
         return this->channels->take_skips();
+    }
+
+    /// @brief returns and clears the channels whose samples do not convert to the unit
+    /// that the program reads, at most one for each unit until a stop. Call it only on
+    /// a runtime that is not started.
+    [[nodiscard]] std::vector<stl::channels::Mix> take_mixes() {
+        return this->channels->take_mixes();
     }
 
     /// @brief keeps the times of frame for samples that come later, with no cycle. Call

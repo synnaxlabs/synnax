@@ -23,7 +23,8 @@ import (
 // ClientConfig returns the Go TLS configuration of a client that connects with t, from
 // the certificates that the Core's rack reads in snap. It returns the errors of
 // certificate.Service.Reveal, and a validation error when a certificate authority holds
-// no certificate or a client certificate does not match its private key.
+// no certificate that Go can read or a client certificate does not match its private
+// key.
 func ClientConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -46,7 +47,8 @@ func ClientConfig(
 		if !cfg.RootCAs.AppendCertsFromPEM(pems[v.Certificate].Chain) {
 			return nil, errors.Wrap(
 				validate.ErrValidation,
-				"server_trust.certificate: holds no PEM certificate",
+				"server_trust.certificate: is damaged or of a type that the Core cannot "+
+					"use. Copy the whole certificate again, or use a different one.",
 			)
 		}
 	default:

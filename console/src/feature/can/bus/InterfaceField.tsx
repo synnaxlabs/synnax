@@ -95,7 +95,7 @@ const InterfaceInput = ({
     <Suggestions.FindInput
       value={picks ? labelOf(adapter, last?.interfaces ?? NO_INTERFACES) : value}
       onChange={onChange}
-      placeholder={picks ? "Select interface" : "can0"}
+      placeholder={picks ? "Select interface" : undefined}
       findLabel="Find interfaces"
       listLabel="CAN interfaces"
       blocked={blocked}

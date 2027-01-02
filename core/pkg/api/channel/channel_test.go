@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,7 +111,7 @@ var _ = Describe("Service", func() {
 		return SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(fmt.Sprintf(
-				"%s cannot retrieve a record that it cannot retrieve: %s",
+				"subject %s cannot retrieve a record that it cannot retrieve: %s",
 				subject,
 				access.ErrDenied,
 			)),
@@ -583,7 +583,7 @@ var _ = Describe("Service", func() {
 				apichannel.DeleteRequest{Names: []string{missing}},
 			)).Error().To(And(
 				MatchError(query.ErrNotFound),
-				MatchError(missing+" does not exist"),
+				MatchError("channel "+missing+" does not exist"),
 			))
 			Expect(exists(ctx, inFolder)).To(BeTrue())
 			Expect(exists(ctx, kept)).To(BeTrue())
@@ -731,7 +731,7 @@ var _ = Describe("Service", func() {
 				grant(ctx, onChannel, typ, onFolder)
 				Expect(lookUp(ctx, path)).Error().To(And(
 					MatchError(query.ErrNotFound),
-					MatchError(path+" does not exist"),
+					MatchError("channel "+path+" does not exist"),
 				))
 			},
 			Entry(
@@ -908,6 +908,53 @@ var _ = Describe("Service", func() {
 			createStored(ctx, telem.TimestampT)
 			Expect(countLimited(AuthedCtx(ctx, u), apichannel.CountLimitedRequest{})).
 				To(Equal(apichannel.CountLimitedResponse{Count: before.Count + 1}))
+		})
+	})
+	Describe("CountWithin", func() {
+		It("Should count what the subject can retrieve in each group", func(
+			ctx SpecContext,
+		) {
+			open := createChannelGroup(ctx, "count_open")
+			closed := createChannelGroup(ctx, "count_closed")
+			groups := []group.Group{open, open, closed}
+			chs := make([]channel.Channel, 0, len(groups))
+			for i, g := range groups {
+				chs = append(chs, channel.Channel{
+					Name:     fmt.Sprintf("count_within_%d", i),
+					DataType: telem.Float32T,
+					Virtual:  true,
+					Group:    &g.Key,
+				})
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			req := apichannel.CountWithinRequest{
+				Within: []group.Key{closed.Key, open.Key},
+			}
+			all := CreateUser(ctx, db, layer)
+			GrantRetrieve(
+				ctx,
+				db,
+				layer,
+				all,
+				resource.ID{Type: resource.TypeGroup},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			Expect(countWithin(AuthedCtx(ctx, all), req)).
+				To(Equal(apichannel.CountWithinResponse{Counts: []uint32{1, 2}}))
+			u := CreateUser(ctx, db, layer)
+			GrantRetrieve(
+				ctx,
+				db,
+				layer,
+				u,
+				group.ResourceID(open.Key),
+				channel.ResourceID(chs[0].Key()),
+				channel.ResourceID(chs[2].Key()),
+			)
+			Expect(countWithin(AuthedCtx(ctx, u), req)).
+				To(Equal(apichannel.CountWithinResponse{Counts: []uint32{0, 1}}))
 		})
 	})
 	Describe("RetrieveDataTypes", func() {

@@ -16,6 +16,8 @@ use std::sync::LazyLock;
 use openssl::error::ErrorStack;
 use openssl::pkey::{KeyType, PKey};
 use openssl::sign::Verifier;
+// Only its features matter here: see Cargo.toml.
+use reqwest as _;
 use rustls::SignatureScheme;
 use rustls::crypto::{CryptoProvider, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{
@@ -32,7 +34,7 @@ type Mapping = (SignatureScheme, &'static [Algorithm]);
 /// ends. Program is as for [`fips::setup`].
 pub fn load(dir: &Path, program: &Path) -> io::Result<()> {
     fips::load(&fips::setup(dir, program)?)?;
-    // The updater plugin takes ring when the process has no default.
+    // The updater plugin panics when the process has no default.
     let _ = default_provider().install_default();
     Ok(())
 }
@@ -122,7 +124,7 @@ impl SignatureVerificationAlgorithm for MlDsa {
         message: &[u8],
         signature: &[u8],
     ) -> Result<(), InvalidSignature> {
-        match verify_ml_dsa(self.key, public_key, message, signature) {
+        match verify(self.key, public_key, message, signature) {
             Ok(true) => Ok(()),
             Ok(false) | Err(_) => Err(InvalidSignature),
         }
@@ -137,8 +139,8 @@ impl SignatureVerificationAlgorithm for MlDsa {
 }
 
 /// Returns true when signature is the signature of message with the raw public key of
-/// the ML-DSA key type.
-pub fn verify_ml_dsa(
+/// the key type, which is Ed25519 or ML-DSA.
+pub fn verify(
     key_type: KeyType,
     public_key: &[u8],
     message: &[u8],

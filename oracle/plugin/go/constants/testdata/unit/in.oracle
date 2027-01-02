@@ -1,0 +1,54 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "x/go/unit"
+@ts output "x/ts/src/unit"
+
+Kind enum {
+    pressure    = "pressure"
+    temperature = "temperature"
+}
+
+Code uint32
+
+Unit struct {
+    symbol  string
+    kind    Kind
+    factor  float64
+    offset  float64  = 0.0
+    aliases string[] = []
+}
+
+Units const Unit[] = [
+    {
+        symbol = "psi",
+        kind = pressure,
+        factor = 6894.757293168362,
+        aliases = ["lbf/in²", "lb/in²"]
+    },
+    { symbol = "°C", kind = temperature, factor = 1.0, offset = 273.15 }
+] {
+    @doc value "holds each unit."
+}
+
+Names const string[] = ["a", "say \"b\""]
+
+Counts const uint8[] = [1, 2]
+
+Flags const bool[] = [true, false]
+
+Kinds const Kind[] = [pressure]
+
+Codes const Code[] = [7]
+
+Empty const string[] = []
+
+Hidden const string[] = ["a"] {
+    @go omit
+}

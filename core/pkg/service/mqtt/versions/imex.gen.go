@@ -30,8 +30,37 @@ const Latest = v3.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.ReadConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{
+			Path:     "entries.*.icd",
+			Type:     "icd",
+			Union:    "entries.*.type",
+			Variants: []string{"plain"},
+		},
+		{Path: "entries.*.messages.*.bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.bindings.*.raw.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.channel", Type: "channel"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.scale", Type: "scale"},
+		{Path: "entries.*.messages.*.disabled_bindings.*.raw.channel", Type: "channel"},
+		{
+			Path:     "entries.*.channel",
+			Type:     "channel",
+			Union:    "entries.*.type",
+			Variants: []string{"sparkplug"},
+		},
+		{
+			Path:     "entries.*.scale",
+			Type:     "scale",
+			Union:    "entries.*.type",
+			Variants: []string{"sparkplug"},
+		},
+		{Path: "entries.*.raw.channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -75,8 +104,36 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.WriteConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{
+			Path:     "targets.*.icd",
+			Type:     "icd",
+			Union:    "targets.*.type",
+			Variants: []string{"plain"},
+		},
+		{
+			Path:     "targets.*.message.bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.message.disabled_bindings.*.channel",
+			Type:     "channel",
+			Union:    "targets.*.message.disabled_bindings.*.type",
+			Variants: []string{"channel"},
+		},
+		{
+			Path:     "targets.*.command.channel",
+			Type:     "channel",
+			Union:    "targets.*.command.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -116,9 +173,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v1.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(
@@ -149,8 +207,19 @@ func decodeScanConfig(
 // EdgeConfigLadder decodes EdgeConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var EdgeConfigLadder = imex.Ladder[EdgeConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "mqtt.EdgeConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "mqtt_broker"},
+		{Path: "tags.*.channel", Type: "channel"},
+		{
+			Path:     "tags.*.command.channel",
+			Type:     "channel",
+			Union:    "tags.*.command.type",
+			Variants: []string{"channel"},
+		},
+	},
 	Decode: decodeEdgeConfig,
 }
 

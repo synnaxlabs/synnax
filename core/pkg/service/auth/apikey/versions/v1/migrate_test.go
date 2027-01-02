@@ -56,16 +56,26 @@ var _ = Describe("Migration", func() {
 			Hash:    old.Hash,
 			Name:    old.Name,
 			Created: old.Created,
+			Rotated: old.Created,
 			Expires: telem.TimeStampMax,
 		}))
 	})
 
-	It("Should name a stored key that has no name", func(ctx SpecContext) {
-		old := v0.APIKey{
+	DescribeTable("Should correct the name of a stored key", func(
+		ctx SpecContext, name, expected string,
+	) {
+		k := migrate(ctx, v0.APIKey{
 			Key:     uuid.New(),
 			Subject: resource.ID{Type: resource.TypeRack, Key: "65537"},
+			Name:    name,
 			Created: telem.TimeStamp(5),
-		}
-		Expect(migrate(ctx, old).Name).To(Equal("Unnamed key"))
-	})
+		})
+		Expect(k.Name).To(Equal(expected))
+		Expect(k.Validate()).To(Succeed())
+	},
+		Entry("no name", "", "Unnamed key"),
+		Entry("only spaces", "  ", "Unnamed key"),
+		Entry("spaces at the ends", " laptop ", "laptop"),
+		Entry("spaces inside", "lab  laptop", "lab  laptop"),
+	)
 })
