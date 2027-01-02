@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   type labjack,
+  type project,
   type rack,
   type task,
 } from "@synnaxlabs/client";
@@ -31,6 +32,7 @@ import {
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
+import { Session } from "@/session";
 import { CaptureStatuses, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
@@ -117,9 +119,13 @@ const press = async (modal: HTMLElement, name: RegExp): Promise<void> => {
   await act(async () => fireEvent.click(button));
 };
 
-const openDialog = async (device: labjack.device.Device, port: string) => {
+const openDialog = async (
+  device: labjack.device.Device,
+  port: string,
+  openProject?: project.Key,
+) => {
   let notices: Notices = [];
-  await renderMenuItem(
+  const { store } = await renderMenuItem(
     <Task.Context>
       <CaptureStatuses
         onStatuses={(next) => {
@@ -135,6 +141,8 @@ const openDialog = async (device: labjack.device.Device, port: string) => {
     </Task.Context>,
     { client },
   );
+  if (openProject != null)
+    act(() => void store.dispatch(Session.Project.select(openProject)));
   fireEvent.click(await screen.findByRole("button", { name: /ports used$/ }));
   fireEvent.click(await screen.findByRole("button", { name: `Use ${port}` }));
   const dialog = await findModal(new RegExp(`^Use ${port}\\b.* on ${device.name}$`));
@@ -152,7 +160,7 @@ const openDialog = async (device: labjack.device.Device, port: string) => {
 };
 
 describe("UsePort", () => {
-  it("should offer the channels of the device's project and the global ones", async () => {
+  it("should offer the channels of the open project and the global ones", async () => {
     const own = await client.projects.create({ name: uniqueName("project") });
     const device = await client.labjack.devices.create({
       rack: (await createRack()).key,
@@ -165,7 +173,7 @@ describe("UsePort", () => {
     const prefix = await createInEachScope(client, own.key, async (name, project) =>
       createChannel({ name, project }),
     );
-    const { dialog } = await openDialog(device, "AIN0");
+    const { dialog } = await openDialog(device, "AIN0", own.key);
     fireEvent.click(within(dialog).getByLabelText("Channel"));
     await expectScopedOptions(prefix, "Search channels...");
   });

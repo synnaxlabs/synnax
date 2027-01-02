@@ -92,7 +92,7 @@ const renderEntries = async ({
     },
     schemas,
   );
-  await renderTaskFormTab(Renderer, { client, as, taskKey: draft.key });
+  await renderTaskFormTab(Renderer, { client, as, taskKey: draft.key, project });
   // A preview never turns editable.
   if (as == null) await awaitEditableForm();
   return { key: draft.key, device };
@@ -314,7 +314,7 @@ describe("ICD.Entries", () => {
 
   it("should offer the messages of the ICDs of its project and the global ones", async () => {
     const own = await client.projects.create({ name: uniqueName("project") });
-    const entry = await createEntry(client, icd.payloadZ.parse({ type: "text" }));
+    const entry = await createEntry(client, icd.payloadZ.parse({ format: "text" }));
     const prefix = await createInEachScope(client, own.key, async (name, project) =>
       client.icds.create({
         name,
@@ -322,7 +322,7 @@ describe("ICD.Entries", () => {
           {
             key: uuid.create(),
             name: "Message 1",
-            payload: icd.payloadZ.parse({ type: "text" }),
+            payload: icd.payloadZ.parse({ format: "text" }),
             replies: [],
           },
         ],

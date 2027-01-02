@@ -71,7 +71,10 @@ describe("Sift stream form", () => {
     const prefix = await createInEachScope(client, own.key, async (name, project) =>
       client.channels.create({ name, dataType: DataType.FLOAT32, project }),
     );
-    await renderStream({ task: { ...ZERO_DRAFT, project: own.key } });
+    await renderStream({
+      task: { ...ZERO_DRAFT, project: own.key },
+      project: own.key,
+    });
     await searchChooser(prefix);
     await screen.findByRole("checkbox", { name: `Select ${prefix}_own` });
     await screen.findByRole("checkbox", { name: `Select ${prefix}_global` });

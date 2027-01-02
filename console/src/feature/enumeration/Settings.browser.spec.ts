@@ -460,17 +460,9 @@ describe("Enumeration.Settings", () => {
     });
     await renderEnumerations();
     const dialog = await openDelete(from.name);
-    fireEvent.click(await dialog.findByRole("button", { name: /Replace with/ }));
-    const field = await screen.findByPlaceholderText("Search enumerations...");
-    fireEvent.change(field, { target: { value: prefix } });
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole("option")
-          .map(({ textContent }) => textContent)
-          .toSorted(),
-      ).toEqual([`${prefix}_global`, `${prefix}_own`]),
-    );
+    const trigger = await dialog.findByRole("button", { name: /Replace with/ });
+    await act(async () => fireEvent.click(trigger));
+    await expectScopedOptions(prefix, "Search enumerations...");
   });
 
   it("should order the numbers in the names of the users by value on delete", async () => {
