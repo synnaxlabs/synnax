@@ -14,11 +14,12 @@ in `tests/` (Python).
 
 ## Live-Core tests
 
-Client (TS/Python/C++) tests, Pluto and Console live-Core specs, and Driver tests
-connect to a Core (login `synnax`/`synnax-test-password`). They read `SYNNAX_TEST_HOST`
-and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs never read them: the
-Vitest config reads them with `testCore()` from `@synnaxlabs/vite-plugin` and provides
-the address to every project as `synnaxTestCore`, as `console/vite.config.ts` does.
+Client (TS/Python/C++) tests, Pluto, Console, and Studio live-Core specs, and Driver
+tests connect to a Core (login `synnax`/`synnax-test-password`). They read
+`SYNNAX_TEST_HOST` and `SYNNAX_TEST_PORT`, and default to `localhost:9090`. TS specs
+never read them: the Vitest config reads them with `testCore()` from
+`@synnaxlabs/vite-plugin` and provides the address to every project as `synnaxTestCore`,
+as `console/vite.config.ts` does.
 
 Parallel sessions share this machine. Build a Core from your worktree and run it on a
 free port. Never use, stop, or replace a Core that you did not start.

@@ -537,7 +537,7 @@ const cursorZSchema = z.object({
   /** key is the key of the symbol at the position. */
   key: keyZ,
   /** name is the name of the symbol at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -757,7 +757,7 @@ const symbolZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the symbol. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** project is the project that holds the symbol. Absent when global. */
   project: project.keyZ.optional(),
   /**

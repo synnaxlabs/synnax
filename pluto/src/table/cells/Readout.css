@@ -28,15 +28,3 @@
     /* The canvas leaves room for each space in the units too. */
     white-space: pre;
 }
-
-/* The readout sizes it, to match the fill that the canvas draws over it. */
-.pluto-table__bar {
-    position: absolute;
-    overflow: hidden;
-    background: var(--pluto-gray-l3);
-}
-
-.pluto-table__state {
-    height: 100%;
-    background: var(--pluto-table-state, transparent);
-}

@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import datetime as dt
+import json
 import signal
 import sys
 import urllib.error
@@ -214,7 +215,9 @@ class Server:
     valid for an hour from the clock. Fails the next request to a URL in failures with
     its status code. Lists the runners in registered as online, looks them up by name,
     deletes them, and refuses with a 422 to delete one in busy. Answers each run in runs
-    by its ID and records each run whose failed jobs it is asked to rerun."""
+    by its ID and records each run it is asked to cancel or whose failed jobs it is
+    asked to rerun. Gives the commit of each branch in heads, and records the body of
+    each workflow dispatch by its file."""
 
     def __init__(self, clock: Clock) -> None:
         self.clock = clock
@@ -226,6 +229,9 @@ class Server:
         self.busy: set[str] = set()
         self.runs: dict[int, dict] = {}
         self.reruns: list[int] = []
+        self.cancels: list[int] = []
+        self.heads: dict[str, str] = {}
+        self.dispatches: list[tuple[str, dict]] = []
 
     def __call__(self, req: urllib.request.Request) -> dict:
         self.requests.append(req)
@@ -246,6 +252,23 @@ class Server:
         if url.startswith(runs) and url.endswith("/rerun-failed-jobs"):
             assert req.get_method() == "POST"
             self.reruns.append(int(url.removeprefix(runs).split("/")[0]))
+            return {}
+        if url.startswith(runs) and url.endswith("/cancel"):
+            assert req.get_method() == "POST"
+            self.cancels.append(int(url.removeprefix(runs).split("/")[0]))
+            return {}
+        refs = f"{API}/repos/{REPO}/git/ref/heads/"
+        if url.startswith(refs):
+            branch = url.removeprefix(refs)
+            if branch not in self.heads:
+                raise urllib.error.HTTPError(url, 404, "missing", Message(), None)
+            return {"object": {"sha": self.heads[branch]}}
+        workflows = f"{API}/repos/{REPO}/actions/workflows/"
+        if url.startswith(workflows) and url.endswith("/dispatches"):
+            assert req.get_method() == "POST"
+            assert isinstance(req.data, bytes)
+            file = url.removeprefix(workflows).split("/")[0]
+            self.dispatches.append((file, json.loads(req.data)))
             return {}
         if url.startswith(runs) and url.removeprefix(runs).isdigit():
             return self.runs[int(url.removeprefix(runs))]

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type rack, status, task } from "@synnaxlabs/client";
+import { arc, type rack, resource, status, task } from "@synnaxlabs/client";
 import { deep, verbs } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { describeFailure } from "@/arc/describeFailure";
 import { Scope } from "@/arc/scope";
+import { Channel } from "@/channel";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
 import { Task } from "@/task";
@@ -102,6 +103,8 @@ export const useType = Scope.bindHook(createSelector(({ type }) => type));
 /** Whether the Arc in scope ignores the unit of a channel. */
 export const useIgnoresUnits = Scope.bindHook(createSelector(arc.ignoresUnits));
 
+export const useUnits = Scope.bindHook(createSelector(({ units }) => units));
+
 export const useFolder = Scope.bindHook(createSelector(({ folder }) => folder));
 
 export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
@@ -117,23 +120,12 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   },
 });
 
-export const formSchema = z
-  .object({
-    key: arc.keyZ.optional(),
-    name: z.string().min(1, "Name is required"),
-    mode: arc.modeZ,
-    type: arc.typeZ,
-  })
-  .superRefine(({ name, type }, ctx) => {
-    if (type !== "module" || name === "") return;
-    const res = arc.identifierZ.safeParse(name);
-    if (!res.success)
-      ctx.addIssue({
-        code: "custom",
-        path: ["name"],
-        message: res.error.issues[0].message,
-      });
-  });
+export const formSchema = z.object({
+  key: arc.keyZ.optional(),
+  name: resource.nameZ,
+  mode: arc.modeZ,
+  type: arc.typeZ,
+});
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -284,17 +276,18 @@ const { useResult: useResultChanges } = Flux.createRetrieve<
 export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
   useResultChanges(query).data ?? [];
 
-/**
- * What a new unit changes in the programs that read the channel, or in an Arc that
- * ignores the units of its channels. Reads nothing while the query is null.
- */
+/** The programs that an edit of a channel affects. Reads nothing while it is null. */
 export const {
-  useResult: useResultUnitChanges,
+  useResult: useResultAffectedPrograms,
   /** Discards an answer, so that the next read of its query asks the Core again. */
-  useInvalidate: useInvalidateUnitChanges,
-} = Flux.createRetrieve<arc.UnitChangesParams, arc.UnitChanges>({
-  name: "Unit changes",
-  retrieve: async ({ client, query }) => await client.arcs.retrieveUnitChanges(query),
+  useInvalidate: useInvalidateAffectedPrograms,
+} = Flux.createRetrieve<Channel.EditParams, arc.AffectedPrograms>({
+  name: "Affected programs",
+  retrieve: async ({ client, query }) =>
+    await client.arcs.retrieveAffectedPrograms({
+      channel: query.key,
+      actions: Channel.editActions(query),
+    }),
 });
 
 const notDeployed = (name: string) =>

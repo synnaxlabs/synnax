@@ -40,23 +40,24 @@ Synnax, an HTTP server is one base address with its authentication and health ch
 2. Enter a name for the server.
 3. In **Connect from**, select the Driver that connects to the server. If only one
    running Driver has HTTP enabled, the Console selects it for you.
-4. In **Host**, enter the address without `http://` or `https://`, such as
-   `192.168.1.40`. Enter the port in **Port**. An empty port is 443 for TLS and 80 for
-   plain HTTP.
+4. In **Host**, paste the URL of the server. The Console fills **Host**, **Port**,
+   **Base path**, and **Encryption**. You can also enter the address, such as
+   `192.168.1.40`, and the **Port**. An empty port is 443 for TLS and 80 for plain HTTP.
 5. To add a path to the start of each request, such as `/v2`, enter it in **Base path**.
-6. To check the server with another request than a `GET` to the base path, set **Health
-   check** to **Custom**. See [health check](#health-check).
-7. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
+6. Under **Security**, set the [authentication](#authentication). Set **Encryption** to
    **None** if the server uses plain HTTP. Most devices on a local network do. For
    HTTPS, keep **TLS** and set the [trust](#tls).
+7. To check the server with another request than a `GET` to the base path, open the
+   **Health check** section. See [health check](#health-check).
 8. If the server is slow or limits its requests, open the **Timing** or **Requests**
    section and change its settings. See [connection options](#connection-options).
 9. Click **Connect**.
 
 Before it saves, the Console has the Driver send the health check once. If the check
-fails, the Console still saves the server and shows the warning "Failed to connect to
-server" with the reason. The status of the server in the devices toolbar then shows the
-result of each health check.
+fails, the dialog shows the reason and keeps your entries. If the server accepts the
+login but fails the check, the **Health check** section opens. To save a server that is
+off, click **Save anyway**. The status of the server in the devices toolbar then shows
+the result of each health check.
 
 <Video
   id="device-drivers/http/connect-server/connect-server"
@@ -107,8 +108,8 @@ The Driver sends the health check request to each server again and again, and sh
 result as the server status in the devices toolbar. For the messages, see
 [device statuses](/reference/hardware/devices#statuses).
 
-**GET base path** asks for the base address, and passes on any successful response. For
-a check of your own, select **Custom**:
+By default, the check is a `GET` to the base address, and passes on any successful
+response. To change it, open the **Health check** section:
 
 - **Request** -> the method and the path of the request. An empty path asks for the base
   address. If the server answers the check path with an error such as 404, the status is
@@ -174,12 +175,12 @@ certificate that Synnax keeps.
 
 Under **Security**, select how the Driver logs in to the server in **Authentication**.
 
-| Console option | Sends                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| None           | No credentials.                                                                                  |
-| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                     |
-| API key        | The **Key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
-| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.            |
+| Console option | Sends                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| None           | No credentials.                                                                                      |
+| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                         |
+| API key        | The **API key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
+| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.                |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no
@@ -232,7 +233,7 @@ than the **Timeout** (1 s by default) can cause it.
 <Problem.Fix>
 
 1. Make sure that the Driver can reach the server on the network.
-2. Right-click the server and select **Edit connection**.
+2. For a saved server, right-click it and select **Edit connection**.
 3. Match **Encryption** to the server. For a local device, you often must select
    **None**.
 4. For a server with a certificate from a private authority, set **Trust** to
@@ -240,25 +241,6 @@ than the **Timeout** (1 s by default) can cause it.
 5. For a slow server, open **Timing** and increase **Timeout**.
 6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
-
-</Problem.Fix>
-</Problem.Item>
-
-<Problem.Item message={"Failed to connect to server"}>
-<Problem.Cause>
-
-The health check that the Console sends before it saves the server failed. The
-description shows the reason, such as an address that the Driver cannot reach or an
-HTTP 401.
-
-</Problem.Cause>
-<Problem.Fix>
-
-1. Make sure that **Host** has no `http://` or `https://`.
-2. Match **Encryption** to the server. For a local device, you often must select
-   **None**.
-3. For a server with a certificate from a private authority, set **Trust** to
-   **Certificate authority**. See [TLS](#tls).
 
 </Problem.Fix>
 </Problem.Item>

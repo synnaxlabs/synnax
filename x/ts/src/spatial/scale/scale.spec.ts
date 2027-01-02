@@ -37,11 +37,10 @@ describe("Transform", () => {
       ["reverse translate magnify", translateMagnifyScale.reverse(), 1, 0],
       ["reverse translate magnify II", translateMagnifyScale.reverse(), 0, -5],
     ];
-    positionSpecs.forEach(([name, scale, i, o]) => {
+    for (const [name, scale, i, o] of positionSpecs)
       it(`should return ${o} for ${i} on ${name}`, () => {
         expect(scale.pos(i)).toBe(o);
       });
-    });
   });
   it("should sort a reversed pair of bounds it scales from", () => {
     const reversed = scale.Transform.scale<number>(10, 0).scale(0, 1);
@@ -63,9 +62,8 @@ describe("Transform", () => {
       ["translate magnify", translateMagnifyScale, 0, 0],
       ["translate magnify II", translateMagnifyScale, 5, 1],
     ];
-    dimensionSpecs.forEach(([name, scale, i, o]) => {
+    for (const [name, scale, i, o] of dimensionSpecs)
       it(`should return ${o} for ${i} on ${name}`, () => expect(scale.dim(i)).toBe(o));
-    });
   });
   describe("XYScale", () => {
     test("converting a DOM rect to decimal coordinates", () => {

@@ -242,6 +242,8 @@ type ProvisionRequest struct {
 	Key task.Key `json:"key"`
 	// Actions are edits to apply to the stored task first.
 	Actions []task.Action `json:"actions"`
+	// CorrectUnits is as in provision.Writer.CorrectUnits.
+	CorrectUnits bool `json:"correct_units"`
 }
 
 // ProvisionResponse holds the task as it is stored.
@@ -264,6 +266,9 @@ func (s *Service) Provision(
 	req ProvisionRequest,
 ) (res ProvisionResponse, err error) {
 	w := s.provision.NewWriter(tx)
+	if req.CorrectUnits {
+		w = w.CorrectUnits()
+	}
 	hasKey := req.Key != (task.Key{})
 	switch {
 	case hasKey == (req.Task != nil):
@@ -343,15 +348,11 @@ func (s *Service) Retrieve(
 	}
 	if req.IncludeChannelSlots {
 		for i, t := range res.Tasks {
-			slots, err := s.provision.Plan(ctx, snap, t)
-			// A draft that cannot deploy yet has no slots to show.
-			if errors.Skip(err, validate.ErrValidation) != nil {
+			slots, err := s.provision.Slots(ctx, snap, t)
+			if err != nil {
 				return RetrieveResponse{}, err
 			}
-			res.Tasks[i].ChannelSlots = lo.Map(
-				slots,
-				func(p provision.PlannedSlot, _ int) task.ChannelSlot { return p.Slot },
-			)
+			res.Tasks[i].ChannelSlots = slots
 		}
 	}
 	return res, nil

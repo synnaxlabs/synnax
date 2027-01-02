@@ -67,6 +67,57 @@ func BenchmarkCreateInGroup(b *testing.B) {
 	}
 }
 
+// BenchmarkCountWithin measures the counts that a tree of folders shows: 8,000 channels
+// in 30 groups at a depth of 3.
+func BenchmarkCountWithin(b *testing.B) {
+	const (
+		mids     = 4
+		lows     = 25
+		channels = 320
+	)
+	env := newBenchEnv(b, 1)
+	defer env.close(b)
+	top := createBenchGroup(b, env, "bench")
+	keys := []group.Key{top.Key}
+	under := func(name string, parent group.Key) *group.Group {
+		g := &group.Group{
+			Name:   name,
+			Scope:  resource.TypeChannel,
+			Parent: new(group.ResourceID(parent)),
+		}
+		if err := env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
+			return env.groups.NewWriter(tx).Create(b.Context(), g)
+		}); err != nil {
+			b.Fatalf("failed to create group: %v", err)
+		}
+		keys = append(keys, g.Key)
+		return g
+	}
+	for i := range mids {
+		under(fmt.Sprintf("mid_%d", i), top.Key)
+	}
+	for i := range lows {
+		g := under(fmt.Sprintf("low_%d", i), keys[1+i%mids])
+		members := benchChannelsIn(g, channels)
+		if err := env.db.WithTx(b.Context(), func(tx gorp.Tx) error {
+			return env.svc.NewWriter(tx).CreateMany(b.Context(), &members)
+		}); err != nil {
+			b.Fatalf("failed to create channels: %v", err)
+		}
+	}
+	allowed := func(resource.ID) bool { return true }
+	b.ReportAllocs()
+	for b.Loop() {
+		counts, err := env.svc.CountWithin(b.Context(), env.db, allowed, keys...)
+		if err != nil {
+			b.Fatalf("failed to count channels: %v", err)
+		}
+		if counts[0] != lows*channels {
+			b.Fatalf("counted %d channels", counts[0])
+		}
+	}
+}
+
 // BenchmarkSetGroup measures the move of 10,000 channels from one group into another.
 func BenchmarkSetGroup(b *testing.B) {
 	const count = 10_000

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,7 +60,7 @@ const ZERO_VARIANTS: {
 } = {
   range: { type: "range", sort: "newest", layout: "tree" },
   status: { type: "status", sort: "severity" },
-  channel: { type: "channel", grouping: "folder" },
+  channel: { type: "channel", sort: "name", grouping: "folder" },
 };
 
 /**
