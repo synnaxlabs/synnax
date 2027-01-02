@@ -86,7 +86,7 @@ var _ = Describe("Applier.Compare", func() {
 		GinkgoHelper()
 		out := make(map[string]session.Compared)
 		for _, f := range MustSucceed(c.applier().Compare(
-			ctx, export(ctx), folder, tree,
+			ctx, c.db, export(ctx), folder, tree,
 		)) {
 			if !f.Equal {
 				out[f.Path] = f
@@ -138,7 +138,7 @@ var _ = Describe("Applier.Compare", func() {
 
 	It("Should find each file of an export equal", func(ctx SpecContext) {
 		Expect(c.applier().Compare(
-			ctx, export(ctx), folder, tree,
+			ctx, c.db, export(ctx), folder, tree,
 		)).To(HaveExactElements(
 			session.Compared{
 				Path:   events,

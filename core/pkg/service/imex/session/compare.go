@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/gorp"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -52,9 +53,10 @@ type Compared struct {
 // tree, or "" for the global records. A person can name a file and a folder as they
 // like, so a file pairs with the one that has its records. The result is sorted by
 // path. It leaves out synnax.json and each file of the tree that an apply cannot read,
-// unless the Core writes a file at its path.
+// unless the Core writes a file at its path. snap is the one that Export read.
 func (a *Applier) Compare(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	files []TreeFile,
 	folder string,
 	tree map[string]string,
@@ -73,6 +75,7 @@ func (a *Applier) Compare(
 		given:     make(set.Set[string]),
 	}
 	records := make([]TreeFile, 0, len(files))
+	var owner resource.ID
 	for _, f := range files {
 		if c.texts[f.Path], err = f.Content(); err != nil {
 			return nil, err
@@ -82,15 +85,18 @@ func (a *Applier) Compare(
 		}
 		records = append(records, f)
 		if f.Records[0].Type == resource.TypeProject {
-			c.root = path.Dir(f.Path)
+			c.root, owner = path.Dir(f.Path), f.Records[0]
 		}
 	}
+	c.stored = newRecords(ctx, snap, a.cfg.Resource, nil, owner)
 	return c.compare(ctx, records)
 }
 
 // comparer compares the files of one unit in the Core with those in a tree.
 type comparer struct {
 	registry *imex.Service
+	// stored finds the records of the Core that the files of the unit name.
+	stored *records
 	// extension is the one of the text beside the file of an Arc program.
 	extension string
 	// root is the folder of the unit in the files of the Core, and folder the one in
@@ -128,6 +134,9 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 	}
 	lift := newLifter(ctx, c.registry)
 	if c.theirs, err = readSide(c.registry, c.tree, c.taken, lift); err != nil {
+		return nil, err
+	}
+	if err = c.theirs.nameDefaults(c.registry, c.stored); err != nil {
 		return nil, err
 	}
 	// Each file that has its records in the tree gets their place before a new file can
@@ -390,6 +399,21 @@ func readSide(
 		}
 	}
 	return s, nil
+}
+
+// nameDefaults gives each link of s that holds its default the text that an export
+// writes for it.
+func (s side) nameDefaults(registry *imex.Service, stored *records) error {
+	for _, recs := range s.records {
+		for _, r := range recs {
+			named, err := nameDefaults(registry, stored, r)
+			if err != nil {
+				return r.at(err)
+			}
+			r.content = named.content
+		}
+	}
+	return nil
 }
 
 // add reads the file at p with r and adds its records to s.
