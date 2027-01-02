@@ -1144,8 +1144,8 @@ var _ = Describe("Units", func() {
 				); err != nil {
 					return err
 				}
-				return svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitMove{
-					Old: "bar", New: "kPa",
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 				}, nil)
 			})).To(Succeed())
 			Expect(units(ctx, key)).To(ConsistOf(kept()))
@@ -1171,8 +1171,8 @@ var _ = Describe("Units", func() {
 				return svc.NewWriter(tx).Delete(ctx, key)
 			})).To(Succeed())
 			DeferClose(restore)
-			Expect(svc.KeepUnits(ctx, restore, bar.Key(), channel.UnitMove{
-				Old: "bar", New: "kPa",
+			Expect(svc.ChangeUnits(ctx, restore, map[channel.Key]channel.UnitChange{
+				bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 			}, nil)).To(Succeed())
 			Expect(restore.Commit(ctx)).To(Succeed())
 			Expect(units(ctx, key)).To(ConsistOf(kept()))
@@ -1198,8 +1198,8 @@ var _ = Describe("Units", func() {
 			Eventually(func(g Gomega) {
 				var kept []channel.UnitUse
 				g.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := svc.KeepUnits(ctx, tx, bar.Key(), channel.UnitMove{
-						Old: "bar", New: "kPa",
+					if err := svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+						bar.Key(): {Moved: true, Old: "bar", New: "kPa"},
 					}, nil); err != nil {
 						return err
 					}
