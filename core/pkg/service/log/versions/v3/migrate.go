@@ -18,7 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/migrate"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v2"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -86,10 +86,10 @@ var Migration = migrate.NewEntry("v61_optional_channel_precision", MigrateLog)
 
 // MembersMigration sets the group of each stored log from the ontology edge that placed
 // it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Log]{
+var MembersMigration = groupv2.NewMembersMigration(groupv2.MembersConfig[Key, *Log]{
 	Name:         "v61_log_group_membership",
 	Type:         resource.TypeLog,
-	SetGroup:     func(e *Log, g groupv1.Key) { e.Group = &g },
+	SetGroup:     func(e *Log, g groupv2.Key) { e.Group = &g },
 	ProjectOwned: true,
 })
 

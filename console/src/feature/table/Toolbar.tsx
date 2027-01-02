@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -449,7 +449,7 @@ const RedlineSections = ({ selection, total }: RedlineSectionsProps): ReactEleme
   });
   return (
     <Form.Form<z.ZodType<RedlineValues>> {...form}>
-      <Value.RedlineSections
+      <Readout.RedlineSections
         path={redlinePath.redline}
         smoothMixed={smooth == null}
         optionsActions={reach}

@@ -94,16 +94,16 @@ export const loadEffect = async (
     [...pieces, ...lost.map(({ part }) => part)].map(SavedData.toTimeRange),
   );
   const sizes = new Map<Fate, Size>();
-  pieces.forEach(({ kind }, i) => {
-    if (timeRanges[i].isZero) return;
+  for (const [i, { kind }] of pieces.entries()) {
+    if (timeRanges[i].isZero) continue;
     sizes.set(kind, (sizes.get(kind) ?? Size.ZERO).add(timeRanges[i]));
-  });
+  }
   const losses = new Map<ranger.Key, RangeLoss>();
-  lost.forEach(({ range }, i) => {
+  for (const [i, { range }] of lost.entries()) {
     const size = timeRanges[pieces.length + i];
-    if (size.isZero) return;
+    if (size.isZero) continue;
     const { size: before } = losses.get(range.key) ?? { size: Size.ZERO };
     losses.set(range.key, { range, size: before.add(size) });
-  });
+  }
   return { sizes, losses: [...losses.values()].sort(LARGEST_FIRST) };
 };

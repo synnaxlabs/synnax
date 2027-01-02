@@ -179,7 +179,7 @@ class Client:
 
         :param key: The key of the secret to rename.
         :param name: The new name for the secret.
-        :raises PathError: If the name is empty.
+        :raises PathError: If the name is empty or has whitespace at an end.
         :raises NotFoundError: If no secret has the given key.
         :raises AccessDenied: If the caller cannot update the secret.
         """

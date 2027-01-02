@@ -1589,42 +1589,45 @@ type Slave struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the slave.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the slave in files, links, and scripts. It is unique among the devices
+	// of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack the slave is connected to.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the slave.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// serial is the serial number of the slave. 0 when the slave reports none. At most
 	// 2^53 - 1, so that TypeScript reads it exactly.
-	Serial uint64 `protobuf:"varint,4,opt,name=serial,proto3" json:"serial,omitempty"`
+	Serial uint64 `protobuf:"varint,5,opt,name=serial,proto3" json:"serial,omitempty"`
 	// vendor_id is the EtherCAT vendor ID of the slave.
-	VendorId uint32 `protobuf:"varint,5,opt,name=vendor_id,json=vendorId,proto3" json:"vendor_id,omitempty"`
+	VendorId uint32 `protobuf:"varint,6,opt,name=vendor_id,json=vendorId,proto3" json:"vendor_id,omitempty"`
 	// product_code is the product code of the slave.
-	ProductCode uint32 `protobuf:"varint,6,opt,name=product_code,json=productCode,proto3" json:"product_code,omitempty"`
+	ProductCode uint32 `protobuf:"varint,7,opt,name=product_code,json=productCode,proto3" json:"product_code,omitempty"`
 	// revision is the revision number of the slave.
-	Revision uint32 `protobuf:"varint,7,opt,name=revision,proto3" json:"revision,omitempty"`
+	Revision uint32 `protobuf:"varint,8,opt,name=revision,proto3" json:"revision,omitempty"`
 	// master is the master on whose bus the slave sits.
-	Master string `protobuf:"bytes,8,opt,name=master,proto3" json:"master,omitempty"`
+	Master string `protobuf:"bytes,9,opt,name=master,proto3" json:"master,omitempty"`
 	// pdos are the PDO entries that the scan found on the slave.
-	Pdos *PDOs `protobuf:"bytes,9,opt,name=pdos,proto3" json:"pdos,omitempty"`
+	Pdos *PDOs `protobuf:"bytes,10,opt,name=pdos,proto3" json:"pdos,omitempty"`
 	// op_modes are the synchronization modes that the slave lists in its SII.
-	OpModes []*OpMode `protobuf:"bytes,10,rep,name=op_modes,json=opModes,proto3" json:"op_modes,omitempty"`
+	OpModes []*OpMode `protobuf:"bytes,11,rep,name=op_modes,json=opModes,proto3" json:"op_modes,omitempty"`
 	// switched_at is when the Driver last switched the slave to Synnax only. Absent when
 	// it never has.
-	SwitchedAt *int64 `protobuf:"varint,11,opt,name=switched_at,json=switchedAt,proto3,oneof" json:"switched_at,omitempty"`
+	SwitchedAt *int64 `protobuf:"varint,12,opt,name=switched_at,json=switchedAt,proto3,oneof" json:"switched_at,omitempty"`
 	// settings are the settings that the catalog describes, read at the last scan.
-	Settings *Settings `protobuf:"bytes,12,opt,name=settings,proto3,oneof" json:"settings,omitempty"`
+	Settings *Settings `protobuf:"bytes,13,opt,name=settings,proto3,oneof" json:"settings,omitempty"`
 	// identifier is the prefix of the slave's channel names. The slave is unconfigured
 	// while it is empty.
-	Identifier string `protobuf:"bytes,13,opt,name=identifier,proto3" json:"identifier,omitempty"`
+	Identifier string `protobuf:"bytes,14,opt,name=identifier,proto3" json:"identifier,omitempty"`
 	// disabled is whether the Driver leaves the slave out of the tasks it runs.
-	Disabled bool `protobuf:"varint,14,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	Disabled bool `protobuf:"varint,15,opt,name=disabled,proto3" json:"disabled,omitempty"`
 	// op_mode is the synchronization mode the Driver sets up. Absent lets the Driver pick
 	// it.
-	OpMode *OpModeChoice `protobuf:"bytes,15,opt,name=op_mode,json=opMode,proto3,oneof" json:"op_mode,omitempty"`
+	OpMode *OpModeChoice `protobuf:"bytes,16,opt,name=op_mode,json=opMode,proto3,oneof" json:"op_mode,omitempty"`
 	// startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
-	StartupParameters []*StartupParameter `protobuf:"bytes,16,rep,name=startup_parameters,json=startupParameters,proto3" json:"startup_parameters,omitempty"`
+	StartupParameters []*StartupParameter `protobuf:"bytes,17,rep,name=startup_parameters,json=startupParameters,proto3" json:"startup_parameters,omitempty"`
 	// status is the current operational status of the slave.
-	Status        *pb.Status `protobuf:"bytes,17,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb.Status `protobuf:"bytes,18,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1662,6 +1665,13 @@ func (*Slave) Descriptor() ([]byte, []int) {
 func (x *Slave) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Slave) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -2305,18 +2315,20 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// serial selects by serial.
-	Serial *Uint64Ordered `protobuf:"bytes,6,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
+	Serial *Uint64Ordered `protobuf:"bytes,7,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// vendor_id selects by vendor_id.
-	VendorId *Uint32Ordered `protobuf:"bytes,7,opt,name=vendor_id,json=vendorId,proto3,oneof" json:"vendor_id,omitempty"`
+	VendorId *Uint32Ordered `protobuf:"bytes,8,opt,name=vendor_id,json=vendorId,proto3,oneof" json:"vendor_id,omitempty"`
 	// product_code selects by product_code.
-	ProductCode *Uint32Ordered `protobuf:"bytes,8,opt,name=product_code,json=productCode,proto3,oneof" json:"product_code,omitempty"`
+	ProductCode *Uint32Ordered `protobuf:"bytes,9,opt,name=product_code,json=productCode,proto3,oneof" json:"product_code,omitempty"`
 	// master selects by master.
-	Master *UuidSet `protobuf:"bytes,9,opt,name=master,proto3,oneof" json:"master,omitempty"`
+	Master *UuidSet `protobuf:"bytes,10,opt,name=master,proto3,oneof" json:"master,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,10,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack          *RackKeySet `protobuf:"bytes,11,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2375,6 +2387,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -3370,34 +3389,35 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x06device\x18\x01 \x03(\v2\".service.ethercat_slave.pb.SettingR\x06device\x12C\n" +
 	"\bchannels\x18\x02 \x03(\v2'.service.ethercat_slave.pb.CatalogInputR\bchannels\x12?\n" +
 	"\x04mode\x18\x03 \x01(\v2&.service.ethercat_slave.pb.CatalogModeH\x00R\x04mode\x88\x01\x01B\a\n" +
-	"\x05_mode\"\xfd\x05\n" +
+	"\x05_mode\"\x95\x06\n" +
 	"\x05Slave\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
-	"\x06serial\x18\x04 \x01(\x04R\x06serial\x12\x1b\n" +
-	"\tvendor_id\x18\x05 \x01(\rR\bvendorId\x12!\n" +
-	"\fproduct_code\x18\x06 \x01(\rR\vproductCode\x12\x1a\n" +
-	"\brevision\x18\a \x01(\rR\brevision\x12\x16\n" +
-	"\x06master\x18\b \x01(\tR\x06master\x123\n" +
-	"\x04pdos\x18\t \x01(\v2\x1f.service.ethercat_slave.pb.PDOsR\x04pdos\x12<\n" +
-	"\bop_modes\x18\n" +
-	" \x03(\v2!.service.ethercat_slave.pb.OpModeR\aopModes\x12$\n" +
-	"\vswitched_at\x18\v \x01(\x03H\x00R\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x16\n" +
+	"\x06serial\x18\x05 \x01(\x04R\x06serial\x12\x1b\n" +
+	"\tvendor_id\x18\x06 \x01(\rR\bvendorId\x12!\n" +
+	"\fproduct_code\x18\a \x01(\rR\vproductCode\x12\x1a\n" +
+	"\brevision\x18\b \x01(\rR\brevision\x12\x16\n" +
+	"\x06master\x18\t \x01(\tR\x06master\x123\n" +
+	"\x04pdos\x18\n" +
+	" \x01(\v2\x1f.service.ethercat_slave.pb.PDOsR\x04pdos\x12<\n" +
+	"\bop_modes\x18\v \x03(\v2!.service.ethercat_slave.pb.OpModeR\aopModes\x12$\n" +
+	"\vswitched_at\x18\f \x01(\x03H\x00R\n" +
 	"switchedAt\x88\x01\x01\x12D\n" +
-	"\bsettings\x18\f \x01(\v2#.service.ethercat_slave.pb.SettingsH\x01R\bsettings\x88\x01\x01\x12\x1e\n" +
+	"\bsettings\x18\r \x01(\v2#.service.ethercat_slave.pb.SettingsH\x01R\bsettings\x88\x01\x01\x12\x1e\n" +
 	"\n" +
-	"identifier\x18\r \x01(\tR\n" +
+	"identifier\x18\x0e \x01(\tR\n" +
 	"identifier\x12\x1a\n" +
-	"\bdisabled\x18\x0e \x01(\bR\bdisabled\x12E\n" +
-	"\aop_mode\x18\x0f \x01(\v2'.service.ethercat_slave.pb.OpModeChoiceH\x02R\x06opMode\x88\x01\x01\x12Z\n" +
-	"\x12startup_parameters\x18\x10 \x03(\v2+.service.ethercat_slave.pb.StartupParameterR\x11startupParameters\x126\n" +
-	"\x06status\x18\x11 \x01(\v2\x19.service.status.pb.StatusH\x03R\x06status\x88\x01\x01B\x0e\n" +
+	"\bdisabled\x18\x0f \x01(\bR\bdisabled\x12E\n" +
+	"\aop_mode\x18\x10 \x01(\v2'.service.ethercat_slave.pb.OpModeChoiceH\x02R\x06opMode\x88\x01\x01\x12Z\n" +
+	"\x12startup_parameters\x18\x11 \x03(\v2+.service.ethercat_slave.pb.StartupParameterR\x11startupParameters\x126\n" +
+	"\x06status\x18\x12 \x01(\v2\x19.service.status.pb.StatusH\x03R\x06status\x88\x01\x01B\x0e\n" +
 	"\f_switched_atB\v\n" +
 	"\t_settingsB\n" +
 	"\n" +
 	"\b_op_modeB\t\n" +
-	"\a_statusJ\x04\b\x12\x10\x13\"E\n" +
+	"\a_statusJ\x04\b\x13\x10\x14\"E\n" +
 	"\tWhereList\x128\n" +
 	"\x06values\x18\x01 \x03(\v2 .service.ethercat_slave.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -3442,28 +3462,30 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x126\n" +
 	"\x02in\x18\x02 \x01(\v2&.service.ethercat_slave.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xda\x05\n" +
+	"\x03_eq\"\x97\x06\n" +
 	"\x05Where\x126\n" +
 	"\x03and\x18\x01 \x01(\v2$.service.ethercat_slave.pb.WhereListR\x03and\x124\n" +
 	"\x02or\x18\x02 \x01(\v2$.service.ethercat_slave.pb.WhereListR\x02or\x127\n" +
 	"\x03not\x18\x03 \x01(\v2 .service.ethercat_slave.pb.WhereH\x00R\x03not\x88\x01\x01\x129\n" +
-	"\x03key\x18\x04 \x01(\v2\".service.ethercat_slave.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12E\n" +
-	"\x06serial\x18\x06 \x01(\v2(.service.ethercat_slave.pb.Uint64OrderedH\x03R\x06serial\x88\x01\x01\x12J\n" +
-	"\tvendor_id\x18\a \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x04R\bvendorId\x88\x01\x01\x12P\n" +
-	"\fproduct_code\x18\b \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x05R\vproductCode\x88\x01\x01\x12?\n" +
-	"\x06master\x18\t \x01(\v2\".service.ethercat_slave.pb.UuidSetH\x06R\x06master\x88\x01\x01\x12>\n" +
-	"\x04rack\x18\n" +
-	" \x01(\v2%.service.ethercat_slave.pb.RackKeySetH\aR\x04rack\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2\".service.ethercat_slave.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12E\n" +
+	"\x06serial\x18\a \x01(\v2(.service.ethercat_slave.pb.Uint64OrderedH\x04R\x06serial\x88\x01\x01\x12J\n" +
+	"\tvendor_id\x18\b \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x05R\bvendorId\x88\x01\x01\x12P\n" +
+	"\fproduct_code\x18\t \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x06R\vproductCode\x88\x01\x01\x12?\n" +
+	"\x06master\x18\n" +
+	" \x01(\v2\".service.ethercat_slave.pb.UuidSetH\aR\x06master\x88\x01\x01\x12>\n" +
+	"\x04rack\x18\v \x01(\v2%.service.ethercat_slave.pb.RackKeySetH\bR\x04rack\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_serialB\f\n" +
 	"\n" +
 	"_vendor_idB\x0f\n" +
 	"\r_product_codeB\t\n" +
 	"\a_masterB\a\n" +
-	"\x05_rackJ\x04\b\v\x10\f\"\xa6\x03\n" +
+	"\x05_rackJ\x04\b\f\x10\r\"\xa6\x03\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06serial\x18\x02 \x01(\x04R\x06serial\x12\x1b\n" +
@@ -3608,31 +3630,32 @@ var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_depIdxs = []int
 	21, // 29: service.ethercat_slave.pb.Where.or:type_name -> service.ethercat_slave.pb.WhereList
 	30, // 30: service.ethercat_slave.pb.Where.not:type_name -> service.ethercat_slave.pb.Where
 	23, // 31: service.ethercat_slave.pb.Where.key:type_name -> service.ethercat_slave.pb.UuidSet
-	44, // 32: service.ethercat_slave.pb.Where.name:type_name -> x.filter.pb.String
-	25, // 33: service.ethercat_slave.pb.Where.serial:type_name -> service.ethercat_slave.pb.Uint64Ordered
-	27, // 34: service.ethercat_slave.pb.Where.vendor_id:type_name -> service.ethercat_slave.pb.Uint32Ordered
-	27, // 35: service.ethercat_slave.pb.Where.product_code:type_name -> service.ethercat_slave.pb.Uint32Ordered
-	23, // 36: service.ethercat_slave.pb.Where.master:type_name -> service.ethercat_slave.pb.UuidSet
-	29, // 37: service.ethercat_slave.pb.Where.rack:type_name -> service.ethercat_slave.pb.RackKeySet
-	6,  // 38: service.ethercat_slave.pb.Identity.pdos:type_name -> service.ethercat_slave.pb.PDOs
-	1,  // 39: service.ethercat_slave.pb.Identity.op_modes:type_name -> service.ethercat_slave.pb.OpMode
-	19, // 40: service.ethercat_slave.pb.Identity.settings:type_name -> service.ethercat_slave.pb.Settings
-	7,  // 41: service.ethercat_slave.pb.StartupParameter.startup_parameter_base:type_name -> service.ethercat_slave.pb.StartupParameterBase
-	32, // 42: service.ethercat_slave.pb.StartupParameter.int8:type_name -> service.ethercat_slave.pb.StartupParameterInt8Payload
-	33, // 43: service.ethercat_slave.pb.StartupParameter.int16:type_name -> service.ethercat_slave.pb.StartupParameterInt16Payload
-	34, // 44: service.ethercat_slave.pb.StartupParameter.int32:type_name -> service.ethercat_slave.pb.StartupParameterInt32Payload
-	35, // 45: service.ethercat_slave.pb.StartupParameter.int64:type_name -> service.ethercat_slave.pb.StartupParameterInt64Payload
-	36, // 46: service.ethercat_slave.pb.StartupParameter.uint8:type_name -> service.ethercat_slave.pb.StartupParameterUint8Payload
-	37, // 47: service.ethercat_slave.pb.StartupParameter.uint16:type_name -> service.ethercat_slave.pb.StartupParameterUint16Payload
-	38, // 48: service.ethercat_slave.pb.StartupParameter.uint32:type_name -> service.ethercat_slave.pb.StartupParameterUint32Payload
-	39, // 49: service.ethercat_slave.pb.StartupParameter.uint64:type_name -> service.ethercat_slave.pb.StartupParameterUint64Payload
-	40, // 50: service.ethercat_slave.pb.StartupParameter.float32:type_name -> service.ethercat_slave.pb.StartupParameterFloat32Payload
-	41, // 51: service.ethercat_slave.pb.StartupParameter.float64:type_name -> service.ethercat_slave.pb.StartupParameterFloat64Payload
-	52, // [52:52] is the sub-list for method output_type
-	52, // [52:52] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	44, // 32: service.ethercat_slave.pb.Where.handle:type_name -> x.filter.pb.String
+	44, // 33: service.ethercat_slave.pb.Where.name:type_name -> x.filter.pb.String
+	25, // 34: service.ethercat_slave.pb.Where.serial:type_name -> service.ethercat_slave.pb.Uint64Ordered
+	27, // 35: service.ethercat_slave.pb.Where.vendor_id:type_name -> service.ethercat_slave.pb.Uint32Ordered
+	27, // 36: service.ethercat_slave.pb.Where.product_code:type_name -> service.ethercat_slave.pb.Uint32Ordered
+	23, // 37: service.ethercat_slave.pb.Where.master:type_name -> service.ethercat_slave.pb.UuidSet
+	29, // 38: service.ethercat_slave.pb.Where.rack:type_name -> service.ethercat_slave.pb.RackKeySet
+	6,  // 39: service.ethercat_slave.pb.Identity.pdos:type_name -> service.ethercat_slave.pb.PDOs
+	1,  // 40: service.ethercat_slave.pb.Identity.op_modes:type_name -> service.ethercat_slave.pb.OpMode
+	19, // 41: service.ethercat_slave.pb.Identity.settings:type_name -> service.ethercat_slave.pb.Settings
+	7,  // 42: service.ethercat_slave.pb.StartupParameter.startup_parameter_base:type_name -> service.ethercat_slave.pb.StartupParameterBase
+	32, // 43: service.ethercat_slave.pb.StartupParameter.int8:type_name -> service.ethercat_slave.pb.StartupParameterInt8Payload
+	33, // 44: service.ethercat_slave.pb.StartupParameter.int16:type_name -> service.ethercat_slave.pb.StartupParameterInt16Payload
+	34, // 45: service.ethercat_slave.pb.StartupParameter.int32:type_name -> service.ethercat_slave.pb.StartupParameterInt32Payload
+	35, // 46: service.ethercat_slave.pb.StartupParameter.int64:type_name -> service.ethercat_slave.pb.StartupParameterInt64Payload
+	36, // 47: service.ethercat_slave.pb.StartupParameter.uint8:type_name -> service.ethercat_slave.pb.StartupParameterUint8Payload
+	37, // 48: service.ethercat_slave.pb.StartupParameter.uint16:type_name -> service.ethercat_slave.pb.StartupParameterUint16Payload
+	38, // 49: service.ethercat_slave.pb.StartupParameter.uint32:type_name -> service.ethercat_slave.pb.StartupParameterUint32Payload
+	39, // 50: service.ethercat_slave.pb.StartupParameter.uint64:type_name -> service.ethercat_slave.pb.StartupParameterUint64Payload
+	40, // 51: service.ethercat_slave.pb.StartupParameter.float32:type_name -> service.ethercat_slave.pb.StartupParameterFloat32Payload
+	41, // 52: service.ethercat_slave.pb.StartupParameter.float64:type_name -> service.ethercat_slave.pb.StartupParameterFloat64Payload
+	53, // [53:53] is the sub-list for method output_type
+	53, // [53:53] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_init() }

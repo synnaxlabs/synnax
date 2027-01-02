@@ -1,0 +1,21 @@
+{
+  "version": 0,
+  "type": "websocket_read",
+  "name": "Read flow",
+  "auto_start": false,
+  "data_saving_disabled": false,
+  "entries": [
+    {
+      "key": "entry-1",
+      "disabled": false,
+      "icd": "Flow meter",
+      "messages": [
+        {
+          "message": "846ea9bc-0a5e-482b-8184-7c4a0d79a733",
+          "bindings": []
+        }
+      ],
+      "requests": []
+    }
+  ]
+}

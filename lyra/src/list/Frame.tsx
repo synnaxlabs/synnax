@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { bounds, type destructor, type location, type record } from "@synnaxlabs
 import {
   defaultRangeExtractor,
   observeElementOffset,
+  type observeElementRect,
   type Range,
   useVirtualizer,
   type Virtualizer,
@@ -31,7 +32,12 @@ import {
 
 import { Component } from "@/component";
 import { context } from "@/context";
-import { useCombinedRefs, useInitializerRef, useSyncedRef } from "@/hooks";
+import {
+  createResizeObserver,
+  useCombinedRefs,
+  useInitializerRef,
+  useSyncedRef,
+} from "@/hooks";
 import { type Elements, ElementsContext, ItemsContext } from "@/list/scope";
 import { scrollBehavior } from "@/util";
 
@@ -166,17 +172,17 @@ export const useItem = <
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
 >(
-  key: K,
+  key: K | undefined,
 ): E | undefined => {
   const { getItem, subscribe } = useUtilCtx(
     "List.useItem",
   ) as unknown as UtilContextValue<K, E>;
   return useSyncExternalStore(
     (callback) => {
-      if (subscribe == null) return () => {};
+      if (subscribe == null || key == null) return () => {};
       return subscribe(callback, key);
     },
-    () => getItem?.(key),
+    () => (key == null ? undefined : getItem?.(key)),
     () => undefined as E | undefined,
   );
 };
@@ -271,7 +277,7 @@ const useIntersectionFetchMore = (
 
     observerRef.current = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !isFetchingRef.current) {
+        if (entries[0]?.isIntersecting === true && !isFetchingRef.current) {
           isFetchingRef.current = true;
           onFetchMoreRef.current?.();
         }
@@ -308,7 +314,7 @@ const useDataReader = <K extends record.Key>(
   // React cleans up every effect of a commit before it runs any, so a listener that
   // changes in the same commit as the keys never runs with its old closure.
   useEffect(() => {
-    listenersRef.current.forEach((listener) => listener());
+    for (const listener of listenersRef.current) listener();
   }, [data]);
   return {
     getData: () => dataRef.current,
@@ -355,7 +361,7 @@ const observeOffset: typeof observeElementOffset = (instance, cb) => {
   const unobserve = observeElementOffset(instance, cb);
   const el = instance.scrollElement;
   if (el == null) return unobserve;
-  const resize = new ResizeObserver(() => {
+  const resize = createResizeObserver(() => {
     if (el.scrollTop !== instance.scrollOffset) cb(el.scrollTop, false);
   });
   resize.observe(el);
@@ -363,6 +369,18 @@ const observeOffset: typeof observeElementOffset = (instance, cb) => {
     unobserve?.();
     resize.disconnect();
   };
+};
+
+// As the virtualizer does by default, but safe in a render that a ResizeObserver
+// callback causes.
+const observeRect: typeof observeElementRect = (instance, cb) => {
+  const el: Element | null = instance.scrollElement;
+  if (el == null) return;
+  const measure = (): void => cb({ width: el.clientWidth, height: el.clientHeight });
+  measure();
+  const resize = createResizeObserver(measure);
+  resize.observe(el);
+  return () => resize.disconnect();
 };
 
 const VirtualFrame = <
@@ -390,7 +408,7 @@ const VirtualFrame = <
   const itemsRef = useCallback((el: HTMLDivElement | null) => {
     if (el == null) return;
     const measure = () => setScrollMargin(el.offsetTop);
-    const resize = new ResizeObserver(measure);
+    const resize = createResizeObserver(measure);
     const observeAbove = () => {
       resize.disconnect();
       for (let s = el.previousElementSibling; s != null; s = s.previousElementSibling)
@@ -432,7 +450,7 @@ const VirtualFrame = <
       // push it out of the window before a scroll to it lands, such as during a rename.
       const focused = focusedKey(elementsRef.current);
       if (focused != null) addPinned(focused);
-      pinned?.forEach(addPinned);
+      if (pinned != null) for (const key of pinned) addPinned(key);
       if (outside != null) indexes = [...indexes, ...outside].sort((a, b) => a - b);
       pinnedOutsideRef.current = outside ?? NO_INDEXES;
       indexesRef.current = indexes;
@@ -476,6 +494,7 @@ const VirtualFrame = <
     // window renders nothing. Assuming one keeps the mount commit from painting empty.
     initialRect: { width: 0, height: INITIAL_WINDOW_HEIGHT },
     observeElementOffset: observeOffset,
+    observeElementRect: observeRect,
     overscan,
     scrollMargin,
     rangeExtractor,
@@ -503,7 +522,7 @@ const VirtualFrame = <
       data,
       totalSize,
       items: virtualItems.map(({ index, start }) => ({
-        key: data[index],
+        key: data.at(index)!,
         index,
         translate: start - scrollMargin,
       })),

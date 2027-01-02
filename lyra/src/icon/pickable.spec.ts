@@ -91,7 +91,7 @@ describe("pickable", () => {
     });
 
     it("should use lowercase kebab-case keys", () => {
-      Icon.PICKABLE.forEach(({ key }) => expect(key).toMatch(/^[a-z]+(-[a-z]+)*$/));
+      for (const { key } of Icon.PICKABLE) expect(key).toMatch(/^[a-z]+(-[a-z]+)*$/);
     });
   });
 

@@ -30,8 +30,7 @@ import (
 )
 
 // createImportGroup creates a symbol group in tx, in the project p or in Global when p
-// is
-// nil, and returns its key.
+// is nil, and returns its key.
 func createImportGroup(ctx context.Context, tx gorp.Tx, p *project.Key) *group.Key {
 	GinkgoHelper()
 	g := group.Group{Name: "Imported", Scope: resource.TypeSchematicSymbol}
@@ -364,10 +363,10 @@ var _ = Describe("ImEx", func() {
 
 		It("Should report the form of the files that an export writes", func() {
 			Expect(svc.Format("schematic_symbol")).To(Equal(imex.Format{
-				Type:    resource.TypeSchematicSymbol,
-				Version: versions.Latest,
-				Links:   versions.Links,
-				Updates: true,
+				Type:       resource.TypeSchematicSymbol,
+				Version:    versions.Latest,
+				Definition: "symbol.Symbol",
+				Links:      versions.Links,
 			}))
 		})
 	})

@@ -226,7 +226,7 @@ export class Client {
           const keys = changed.map(({ key }) => toKey(key));
           const unheld = keys.filter((k) => !table.has(k));
           // A read in flight that predates the change reads its record again.
-          unheld.forEach((k) => table.stampWrite(k));
+          for (const k of unheld) table.stampWrite(k);
           if (unheld.length > 0) {
             const covers = (q: { types?: Type[] }) => q.types?.includes(type) ?? true;
             this.searches.refetchMatching(covers);

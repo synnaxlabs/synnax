@@ -15,7 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v2"
 )
@@ -29,9 +29,9 @@ var Migration = migrate.NewEntry("v61_add_group", MigrateSymbol)
 
 // MembersMigration sets the group of each stored schematic symbol from the ontology
 // edge that placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Symbol]{
+var MembersMigration = groupv2.NewMembersMigration(groupv2.MembersConfig[Key, *Symbol]{
 	Name:         "v61_schematic_symbol_group_membership",
 	Type:         resource.TypeSchematicSymbol,
-	SetGroup:     func(e *Symbol, g groupv1.Key) { e.Group = &g },
+	SetGroup:     func(e *Symbol, g groupv2.Key) { e.Group = &g },
 	ProjectOwned: false,
 })

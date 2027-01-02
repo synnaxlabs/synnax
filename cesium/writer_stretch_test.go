@@ -768,7 +768,9 @@ var _ = Describe("Writer stretches", func() {
 
 	It("Should keep the time between two segments of one stretch after a switch "+
 		"and a reopen", func(ctx SpecContext) {
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		reopen(ctx, cesium.WithClock(clock), cesium.WithPartSize(1),
 			cesium.WithFileSizeCap(16))
 		w := bounded(ctx, second(10))

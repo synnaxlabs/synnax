@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -29,6 +30,7 @@ type Writer struct {
 	statuses   *status.Service
 	table      *gorp.Table[Key, *Bus]
 	named      group.NamedTable[Key, *Bus]
+	handled    group.HandledTable[Key, *Bus]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -43,6 +45,14 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // a free name, such as "PLC (1)", to a bus whose name is taken.
 func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	w.named.RenameIfTaken = rename
+	return w
+}
+
+// WithHandlesLater returns a copy of the writer whose creates leave an empty handle
+// empty. An upgrade uses it, and then calls Service.FillHandles, which orders the
+// records before they choose.
+func (w Writer) WithHandlesLater() Writer {
+	w.handled.FillLater = true
 	return w
 }
 
@@ -78,6 +88,9 @@ func (w Writer) Create(ctx context.Context, s *Bus) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
+	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
+		return err
+	}
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
@@ -98,13 +111,32 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
+	if err := w.update(ctx, key, func(s Bus) (Bus, error) {
+		return Reduce(s, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// update applies change to the bus stored under key. A rename or rack move updates the
+// status.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Bus) (Bus, error),
+) error {
 	var prev, next Bus
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Bus](key)).
 		ChangeErr(func(_ gorp.Context, s *Bus) (*Bus, error) {
 			prev = *s
-			updated, err := Reduce(*s, acts...)
+			updated, err := change(*s)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &updated); err != nil {
 				return nil, err
 			}
 			updated.Key = key
@@ -122,7 +154,29 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// replace stores s, read from a file, over the bus that id names, and fills s with the
+// stored bus. After the transaction commits, replace broadcasts a create action that
+// carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Bus) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Bus) (Bus, error) {
+		s.Handle = stored.Handle
+		return *s, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Bus](key)), s).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Bus: *s}))
 	return nil
 }
 

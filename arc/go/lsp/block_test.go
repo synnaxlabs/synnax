@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -227,6 +227,9 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 				diags := client.Diagnostics()
 				Expect(diags).To(HaveLen(1))
 				Expect(diags[0].Range.Start).To(Equal(end))
+				Expect(diags[0].Message).To(BeEquivalentTo(
+					"syntax error: the expression ends after '*'",
+				))
 			},
 			Entry(
 				"on one line",
@@ -241,7 +244,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			Entry(
 				"that ends in a newline",
 				"return sensor *\n",
-				protocol.Position{Line: 1, Character: 0},
+				protocol.Position{Line: 0, Character: 15},
 			),
 		)
 

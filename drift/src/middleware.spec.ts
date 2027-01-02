@@ -23,6 +23,7 @@ import {
   configureMockStore,
   createWindowState,
   MockRuntime,
+  mustWindow,
   STORE_CHECKS,
 } from "@/testutil";
 
@@ -128,7 +129,7 @@ describe("middleware", () => {
     it("should apply a drift action without a key to this window", async () => {
       const store = await configureMockStore();
       store.dispatch(setWindowTitle({ title: "a" }));
-      expect(store.getState().drift.windows[MAIN_WINDOW].title).toEqual("a");
+      expect(store.getState().drift.windows[MAIN_WINDOW]?.title).toEqual("a");
     });
 
     it("should keep the label of a drift action another window emitted", async () => {
@@ -139,8 +140,8 @@ describe("middleware", () => {
         action: { type: setWindowTitle.type, payload: { title: "a", label: "other" } },
         emitter: "b",
       });
-      expect(store.getState().drift.windows.other.title).toEqual("a");
-      expect(store.getState().drift.windows[MAIN_WINDOW].title).toBeUndefined();
+      expect(store.getState().drift.windows.other?.title).toEqual("a");
+      expect(mustWindow(store.getState().drift, MAIN_WINDOW).title).toBeUndefined();
     });
   });
 

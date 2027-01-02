@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -17,6 +18,14 @@
 #include "x/cpp/unit/types.gen.h"
 
 namespace x::unit {
+/// @brief the key of the unit of samples whose unit nobody knows, or that have none
+/// after their channel lost its unit. Readers take their numbers as they are.
+constexpr std::uint16_t UNKNOWN_KEY = 65535;
+
+/// @brief the key of the unit of samples that the Core converted to a unit that their
+/// channel never had.
+constexpr std::uint16_t NAMED_KEY = 65534;
+
 /// @brief finds the unit that text names, by its symbol or an alias. The Core stores
 /// the symbol of each unit that it knows, so this reads no other way to write one.
 /// @returns the unit, or nullptr when text names none.

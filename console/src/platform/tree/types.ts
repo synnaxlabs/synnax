@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax } from "@synnaxlabs/client";
+import type { channel, resource, Synnax } from "@synnaxlabs/client";
+import type { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 
 import type { Panel } from "@/platform/panel";
 import type { Store } from "@/platform/tree/store";
@@ -33,6 +34,8 @@ export interface Resource extends resource.Resource {
   key: string;
   /** Set for a record that can show under several parents. */
   place?: Place;
+  /** Where the channel sits on devices. Set for a channel in the list of channels. */
+  points?: channel.Point[];
 }
 
 export interface GetResource {
@@ -85,6 +88,23 @@ export interface ContextMenuProps extends BaseProps {
 }
 
 export interface ContextMenu extends FC<ContextMenuProps> {}
+
+/** Edits the name of a resource, and saves what the user commits. */
+export interface EditName {
+  (name: string, save: LyraMenu.SaveName): Promise<void>;
+}
+
+export interface MenuProps {
+  /** The records that the menu acts on. There is at least one. */
+  resources: Resource[];
+  /** Renames the record. Without it, Rename is absent. */
+  onRename?: (resource: Resource) => void;
+  /** Items that the surface adds, such as Move to new folder in a tree. */
+  editMenuItems?: ReactNode;
+}
+
+/** The menu of the records of one type, on every surface that shows them. */
+export interface Menu extends FC<MenuProps> {}
 
 export interface RootContextMenuProps {
   root: resource.ID;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, type location, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
+import type { Keepout } from "@/schematic/keepout";
 import {
   BUILTINS,
   definitionOf,
@@ -33,6 +34,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
+import { Tank } from "@/schematic/node/vessels/tank";
 import { Command } from "@/vis/command";
 
 export const REGISTRY = {
@@ -99,6 +101,7 @@ export const symbolKey = (config: Config): string => {
 export const channelsOf = (config: Config): channel.Key[] => {
   const keys: channel.Key[] = [];
   if ("channel" in config) keys.push(config.channel);
+  if ("targetChannel" in config) keys.push(config.targetChannel);
   if ("stateChannel" in config) keys.push(config.stateChannel);
   if (config.variant === SYMBOL_VARIANT)
     for (const { source } of config.states)
@@ -301,25 +304,28 @@ export const changeConfig = <V extends Variant>(
 };
 
 /** Inside says whether a node starts its label inside its drawing, as an instrument
- * bubble does, and whether it can hold its label there, as a tank can. */
+ * bubble does, and which items it can hold there. */
 interface Inside {
   starts: boolean;
-  holds: boolean;
+  holds: Places.Inside;
 }
 
 /**
  * insideOf returns whether the node that the config draws starts its label inside its
- * drawing, as a built-in instrument bubble does, and whether it can hold it there, as a
- * tank or a box can.
+ * drawing, as a built-in instrument bubble does, and which items it can hold there, as
+ * a tank holds its label and its readout.
  */
 export const insideOf = (config: Config): Inside => {
-  if (config.variant !== SYMBOL_VARIANT) {
-    const holds = resolveSpec(config.variant).labelInside === true;
-    return { starts: false, holds };
-  }
-  const inside = definitionOf(config.spec)?.labelInside === true;
-  return { starts: inside, holds: inside };
+  if (config.variant !== SYMBOL_VARIANT)
+    return { starts: false, holds: resolveSpec(config.variant).inside ?? [] };
+  const starts = definitionOf(config.spec)?.labelInside === true;
+  return { starts, holds: starts ? ["label"] : [] };
 };
+
+/** @returns the side of the screen that the node shows a scale on, if it shows one
+ * beside its drawing. */
+export const scaleSideOf = (config: Config): location.X | undefined =>
+  config.variant === "tank" && Tank.showsScale(config) ? config.scaleSide : undefined;
 
 const labelStart = (config: Config): location.Location =>
   insideOf(config).starts ? "center" : "top";
@@ -446,6 +452,13 @@ export interface ItemsContext {
   deleted: ReadonlySet<channel.Key>;
 }
 
+// drawsControl returns whether the node shows its control icon, whoever has control.
+const drawsControl = (config: LabeledNodeConfig, deleted: boolean): boolean => {
+  if ("control" in config && config.control?.hidden === true) return false;
+  if ("disabled" in config && config.disabled) return false;
+  return Control.isDrawn(commandChannelsOf(config), deleted);
+};
+
 /**
  * @returns the items that the node draws around its symbol, in their start order. An
  * item that hides, or that has nothing to show, is left out.
@@ -466,16 +479,37 @@ export const itemsOf = (
       itemKey: "readout",
       location: Handle.smart("bottom", config.orientation),
     });
+  if (config.variant === "tank" && Tank.showsReadout(config))
+    items.push({ itemKey: "readout", location: Tank.readoutStart(config) });
   const commands = commandChannelsOf(config);
-  const disabled = "disabled" in config && config.disabled;
-  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
-  const hidden = "control" in config && config.control?.hidden === true;
-  if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
+  // A button still works without its state.
+  const states = config.variant === "button" ? [] : channelsOf(config);
+  const isDeleted = [...states, ...commands].some((k) => deleted.has(k));
+  if (drawsControl(config, isDeleted)) {
     const control = { itemKey: "control", location: "bottom", floating: true } as const;
     if (CONTROL_FIRST.has(config.variant)) items.unshift(control);
     else items.push(control);
   }
   return items;
+};
+
+const NO_SPEC: SpecOf = () => undefined;
+
+/**
+ * @returns the side of the node that its control icon floats on, by its settings and
+ * not by who has control. Undefined when it shows no icon, when a person placed it, and
+ * when it sits beside a readout.
+ */
+export const iconRoomOf = (config: Config): Keepout.IconRoom | undefined => {
+  if (!isLabeled(config) || iconSideOf(config) != null) return undefined;
+  if (!drawsControl(config, false)) return undefined;
+  if (
+    config.variant === SYMBOL_VARIANT &&
+    showsReadout(config, NO_SPEC) &&
+    bindsReadout(config, NO_SPEC)
+  )
+    return undefined;
+  return !config.label.hidden && labelSide(config) === "bottom" ? "top" : "bottom";
 };
 
 /**

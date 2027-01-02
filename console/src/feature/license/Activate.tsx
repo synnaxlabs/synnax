@@ -68,11 +68,7 @@ export const Activate = ({ onBack }: ActivateProps): ReactElement => {
                 ? "This Core's license has expired"
                 : "This Core needs a license"}
             </Text.Text>
-            <Text.Text
-              level="p"
-              color={9}
-              className={CSS.BE("license-activate", "description")}
-            >
+            <Text.Text level="p" color={9}>
               {description}
             </Text.Text>
           </Flex.Box>

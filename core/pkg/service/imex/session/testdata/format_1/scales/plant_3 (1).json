@@ -1,0 +1,19 @@
+{
+  "version": 0,
+  "type": "scale",
+  "name": "plant_3 (1)",
+  "raw_unit": "s",
+  "scaled_unit": "ms-custom",
+  "curve": {
+    "type": "map",
+    "raw": {
+      "lower": 0.0005,
+      "upper": 0.75
+    },
+    "scaled": {
+      "lower": 0.5,
+      "upper": 750.5
+    }
+  },
+  "serial_number": ""
+}

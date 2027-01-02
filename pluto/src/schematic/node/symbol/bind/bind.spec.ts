@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -112,6 +112,15 @@ describe("Bind.target", () => {
     expect(Bind.target(command, STATES, COMMANDS)).toEqual({
       type: "channel",
       channel,
+    });
+  });
+
+  it("should write a command with no state in the unit of its binding", () => {
+    const commands = [{ key: "vent", channel: 5, units: "psi" }];
+    expect(Bind.target({ key: "vent" }, STATES, commands)).toEqual({
+      type: "channel",
+      channel: 5,
+      units: "psi",
     });
   });
 
