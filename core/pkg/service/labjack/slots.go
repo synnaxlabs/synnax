@@ -50,19 +50,18 @@ func (s *Service) slotDevice(
 	return dev, nil
 }
 
-// named returns s with the name that the user typed, or else one of the identifier of
-// dev, the port, and suffix. A device with no identifier leaves s unnamed.
+// named returns s with the name that the user typed, and a default name of the
+// identifier of dev, the port, and suffix. A device with no identifier gives no
+// default.
 func named(s config.Slot, name string, dev device.Device, suffix string) config.Slot {
-	switch {
-	case name != "":
-		s.Name = name
-	case dev.Identifier != "":
-		s.Name = dev.Identifier + "_" + s.Entry + suffix
-	default:
+	s.Name = name
+	if dev.Identifier == "" {
 		s.Unnamed = validate.PathedError(errors.Wrapf(
 			validate.ErrValidation, "configure device %q first", dev.Name,
 		), "device")
+		return s
 	}
+	s.Default = dev.Identifier + "_" + s.Entry + suffix
 	return s
 }
 

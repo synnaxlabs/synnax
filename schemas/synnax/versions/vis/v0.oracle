@@ -12,6 +12,7 @@ import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/enumeration/v1"
 import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
+import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 
 ButtonMode enum {
@@ -94,6 +95,48 @@ ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
     @doc value  """
         is a readout of a channel: a number, text, or the name of an enumeration entry.
     """
+    @go marshal
+}
+
+GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
+    bounds         spatial.Endpoints = { lower = 0, upper = 100 } {
+        @doc value """
+            is the range of values along the gauge, in its unit. It can go from high to
+            low.
+        """
+    }
+    units          string = "" {
+        @doc value "is the unit suffix shown with the number."
+    }
+    redline        color.Scale = {} {
+        @doc value "holds the limits as threshold bands."
+    }
+    target_channel channel.Key = 0 {
+        @doc value """
+            is the channel whose value the target marks, or 0 when there is no target.
+        """
+    }
+    bar_color      color.Ref?        {
+        @doc value """
+            is the color of the bar that fills to the value, a named color or a fixed
+            color. Absent draws gray, and a transparent color draws no bar.
+        """
+    }
+    bar_width      uint16?           {
+        @doc value    """
+            is the thickness of the bar in pixels. Absent takes it from the size.
+        """
+        @validate min 1
+    }
+    limits_width   uint16?           {
+        @doc value    """
+            is the thickness of the limits in pixels when they draw beside the bar.
+            Absent takes it from the size.
+        """
+        @validate min 1
+    }
+
+    @doc value  "is a channel shown along a range, on a ring or on a straight scale."
     @go marshal
 }
 

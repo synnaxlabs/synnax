@@ -129,16 +129,6 @@ const ENTRIES: Array<[string, Entry]> = [
     },
   ],
   [
-    "the numbers of a scale",
-    {
-      config: Node.createConfig({ variant: "scale" }),
-      tab: "style",
-      field: "Text style",
-      path: labeled.textStyle,
-      drawn: onCanvas("scale"),
-    },
-  ],
-  [
     "the numbers of the scale in a tank",
     {
       config: Node.createConfig({ variant: "tank", channel: 1, scaleVisible: true }),

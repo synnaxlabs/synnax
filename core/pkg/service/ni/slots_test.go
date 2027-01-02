@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -118,7 +117,7 @@ var _ = Describe("Slots", func() {
 			found[0].Accepts = nil
 			entry += " of " + stand.Name
 			expected := []config.Slot{{
-				Name:         name,
+				Default:      name,
 				Entry:        entry,
 				DataType:     dataType,
 				Converts:     !decimals,
@@ -205,12 +204,13 @@ var _ = Describe("Slots", func() {
 			named["cmd_channel_name"] = "heat"
 			named["state_channel_name"] = "heat_now"
 			found := MustSucceed(slots(ctx, store(), ch, named))
-			Expect(lo.Map(found, func(s config.Slot, _ int) string {
-				return s.Name
-			})).To(Equal([]string{
-				"stand_" + port + "_cmd", "stand_" + port + "_state",
-				"heat", "heat_now",
-			}))
+			cmd, state := "stand_"+port+"_cmd", "stand_"+port+"_state"
+			Expect(found).To(HaveExactElements(
+				SatisfyAll(HaveField("Name", ""), HaveField("Default", cmd)),
+				SatisfyAll(HaveField("Name", ""), HaveField("Default", state)),
+				SatisfyAll(HaveField("Name", "heat"), HaveField("Default", cmd)),
+				SatisfyAll(HaveField("Name", "heat_now"), HaveField("Default", state)),
+			))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
 			Expect(found[0].NamePosition).
@@ -254,7 +254,7 @@ var _ = Describe("Slots", func() {
 		})).To(BeEmpty())
 	})
 
-	It("Should give a name on a device with no identifier only when one is typed", func(
+	It("Should give no default name on a device with no identifier", func(
 		ctx SpecContext,
 	) {
 		bare := createDevice(ctx, "Dev2", nil)
@@ -264,8 +264,8 @@ var _ = Describe("Slots", func() {
 		))
 		Expect(found).To(HaveLen(2))
 		Expect(found[0].Name).To(Equal("door"))
-		Expect(found[0].Unnamed).ToNot(HaveOccurred())
 		Expect(found[1].Name).To(BeEmpty())
+		Expect(found).To(HaveEach(HaveField("Default", BeEmpty())))
 		Expect(found[1].Unnamed).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("channels.1.device: configure device")),
@@ -290,7 +290,7 @@ var _ = Describe("Slots", func() {
 				)),
 			))
 		}
-		Expect(found[2].Name).To(Equal("stand_di_0_3"))
+		Expect(found[2].Default).To(Equal("stand_di_0_3"))
 		Expect(found[2].NotReady).ToNot(HaveOccurred())
 	})
 
@@ -306,8 +306,8 @@ var _ = Describe("Slots", func() {
 		}))
 		found := MustSucceed(svc.DigitalRead.Slots(ctx, env.DB, key))
 		Expect(found).To(HaveExactElements(
-			HaveField("Name", BeEmpty()),
-			HaveField("Name", "stand_di_0_3"),
+			HaveField("Default", BeEmpty()),
+			HaveField("Default", "stand_di_0_3"),
 		))
 		Expect(found).To(HaveEach(HaveField("Disabled", BeTrue())))
 	})

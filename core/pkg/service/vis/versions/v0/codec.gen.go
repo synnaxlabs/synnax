@@ -123,6 +123,147 @@ func (cc *CommandConfig) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (gc GaugeConfig) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(gc.Channel))
+	w.Uint16(uint16(gc.RollingAverage))
+	if gc.Precision != nil {
+		w.Bool(true)
+		w.Uint8(uint8(*gc.Precision))
+	} else {
+		w.Bool(false)
+	}
+	w.String(string(gc.Notation))
+	w.Int64(int64(gc.StalenessTimeout))
+	if err := gc.Bounds.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.String(gc.Units)
+	if err := gc.Redline.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Uint32(uint32(gc.TargetChannel))
+	if gc.BarColor != nil {
+		w.Bool(true)
+		if err := gc.BarColor.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
+	if gc.BarWidth != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*gc.BarWidth))
+	} else {
+		w.Bool(false)
+	}
+	if gc.LimitsWidth != nil {
+		w.Bool(true)
+		w.Uint16(uint16(*gc.LimitsWidth))
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (gc *GaugeConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		gc.Channel = channel.Key(rawV)
+	}
+	if gc.RollingAverage, err = r.Uint16(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint8
+			if hv, err = r.Uint8(); err != nil {
+				return err
+			}
+			gc.Precision = &hv
+		}
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		gc.Notation = notation.Notation(rawV)
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		gc.StalenessTimeout = telem.TimeSpan(rawV)
+	}
+	if err = gc.Bounds.DecodeOrc(r); err != nil {
+		return err
+	}
+	if gc.Units, err = r.String(); err != nil {
+		return err
+	}
+	if err = gc.Redline.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		gc.TargetChannel = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv color.Ref
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			gc.BarColor = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			gc.BarWidth = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv uint16
+			if hv, err = r.Uint16(); err != nil {
+				return err
+			}
+			gc.LimitsWidth = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (ntc NumericTelemConfig) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(ntc.Channel))
 	w.Uint16(uint16(ntc.RollingAverage))

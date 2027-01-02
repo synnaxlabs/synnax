@@ -27,7 +27,7 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
-	servicetext "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	"github.com/synnaxlabs/x/errors"
@@ -35,7 +35,6 @@ import (
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
-	xtext "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -167,7 +166,7 @@ type EdgeLabel struct {
 	// Hidden hides the label.
 	Hidden bool `json:"hidden" msgpack:"hidden"`
 	// TextStyle is the size and weight of the label text.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 	// TextColor is the color of the label text, a named color or a fixed color. Absent
 	// uses the color of the text style, or else the color of the line.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
@@ -179,8 +178,8 @@ type EdgeLabel struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (e *EdgeLabel) SetDefaults() {
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
 		e.TextStyle.Variant = v0
 	}
 }
@@ -780,7 +779,7 @@ type LabelConfig struct {
 	// the name.
 	Text string `json:"text" msgpack:"text"`
 	// TextStyle is the size and weight of the label text.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 	// TextColor is the color of the label text, a named color or a fixed color. Absent
 	// uses the color of the text style, or else the text color of the theme.
 	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
@@ -794,8 +793,8 @@ func (l *LabelConfig) SetDefaults() {
 	l.MaxInlineSize = 150
 	l.Align = FlexAlignmentCenter
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
 		l.TextStyle.Variant = v0
 	}
 }
@@ -1040,7 +1039,7 @@ type ScaleIndicatorConfig struct {
 	// CaretSide is the edge the value readout sits on.
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
 	// TextStyle is the size and weight of the tick labels.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1051,8 +1050,8 @@ func (s *ScaleIndicatorConfig) SetDefaults() {
 	s.Side = spatial.OuterLocationRight
 	s.CaretSide = spatial.OuterLocationRight
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
 		s.TextStyle.Variant = v0
 	}
 }
@@ -1419,46 +1418,92 @@ func (s SetpointSymbolConfig) Validate() error {
 	return v.Error()
 }
 
+// GaugeShape is how much of a circle the ring of a gauge covers.
+type GaugeShape string
+
+const (
+	// GaugeShapeTwoThirds covers 240 degrees.
+	GaugeShapeTwoThirds GaugeShape = "two_thirds"
+	// GaugeShapeThreeQuarters covers 270 degrees.
+	GaugeShapeThreeQuarters GaugeShape = "three_quarters"
+	// GaugeShapeHalf covers 180 degrees.
+	GaugeShapeHalf GaugeShape = "half"
+)
+
+// IsValid reports whether g is one of the defined GaugeShape
+// values.
+func (g GaugeShape) IsValid() bool {
+	switch g {
+	case GaugeShapeTwoThirds, GaugeShapeThreeQuarters, GaugeShapeHalf:
+		return true
+	default:
+		return false
+	}
+}
+
 // GaugeSymbolConfig is a gauge on a schematic.
 type GaugeSymbolConfig struct {
 	LabeledConfig
-	vis.NumericTelemConfig
-	vis.StalenessConfig
-	// StrokeColor is the color of the gauge arc, a named color or a fixed color.
-	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// Bounds is the numeric range displayed by the gauge.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
-	// BarWidth is the thickness of the gauge arc in pixels.
-	BarWidth uint16 `json:"bar_width" msgpack:"bar_width"`
-	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
-	// Level is the typography level of the displayed value.
-	Level xtext.Level `json:"level" msgpack:"level"`
+	vis.GaugeConfig
+	// Shape is how much of a circle the ring covers.
+	Shape GaugeShape `json:"shape" msgpack:"shape"`
+	// Size is the rendered size preset of the gauge.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// ScaleVisible shows numbers and ticks around the ring.
+	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (g *GaugeSymbolConfig) SetDefaults() {
 	g.LabeledConfig.SetDefaults()
-	g.NumericTelemConfig.SetDefaults()
-	g.StalenessConfig.SetDefaults()
-	g.Bounds.Upper = 100
-	g.BarWidth = 10
-	g.Level = xtext.LevelH5
+	g.GaugeConfig.SetDefaults()
+	g.Shape = GaugeShapeTwoThirds
+	g.Size = ComponentSizeMedium
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeSymbolConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("level", !g.Level.IsValid(), "invalid level: %v", g.Level)
-	v.GreaterThanEq("bar_width", g.BarWidth, 1)
+	v.Ternaryf("shape", !g.Shape.IsValid(), "invalid shape: %v", g.Shape)
+	v.Ternaryf("size", !g.Size.IsValid(), "invalid size: %v", g.Size)
 	v.Exec(g.LabeledConfig.Validate)
-	v.Exec(g.NumericTelemConfig.Validate)
-	v.Exec(g.StalenessConfig.Validate)
-	if g.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(g.Bounds.Validate(), "bounds") })
+	v.Exec(g.GaugeConfig.Validate)
+	return v.Error()
+}
+
+// ScaleSymbolConfig is a straight gauge on a schematic.
+type ScaleSymbolConfig struct {
+	LabeledConfig
+	vis.GaugeConfig
+	// Size is the rendered size preset of the text and the bar.
+	Size ComponentSize `json:"size" msgpack:"size"`
+	// Length is the length of the bar in pixels.
+	Length uint16 `json:"length" msgpack:"length"`
+	// ScaleHidden hides the numbers and the ticks along the bar.
+	ScaleHidden bool `json:"scale_hidden" msgpack:"scale_hidden"`
+	// ValueHidden hides the number.
+	ValueHidden bool `json:"value_hidden" msgpack:"value_hidden"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *ScaleSymbolConfig) SetDefaults() {
+	s.LabeledConfig.SetDefaults()
+	s.GaugeConfig.SetDefaults()
+	s.Orientation = spatial.OuterLocationTop
+	s.Size = ComponentSizeMedium
+	s.Length = 160
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s ScaleSymbolConfig) Validate() error {
+	v := validate.New()
+	v.Ternaryf("orientation", !s.Orientation.IsValid(), "invalid orientation: %v", s.Orientation)
+	v.Ternaryf("size", !s.Size.IsValid(), "invalid size: %v", s.Size)
+	v.GreaterThanEq("length", s.Length, 1)
+	v.Exec(s.LabeledConfig.Validate)
+	v.Exec(s.GaugeConfig.Validate)
 	return v.Error()
 }
 
@@ -1786,31 +1831,21 @@ func (s SelectNodeConfig) Validate() error {
 
 // ScaleNodeConfig is the configuration for standalone scale symbols.
 type ScaleNodeConfig struct {
-	LabeledConfig
-	ScaleIndicatorConfig
-	// Dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
-	// to the rendered size.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	ScaleSymbolConfig
 }
 
 func (ScaleNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (s *ScaleNodeConfig) SetDefaults() {
-	s.LabeledConfig.SetDefaults()
-	s.ScaleIndicatorConfig.SetDefaults()
-	s.Orientation = spatial.OuterLocationTop
-	s.Dimensions.Width = 34
-	s.Dimensions.Height = 160
+	s.ScaleSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScaleNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("orientation", !s.Orientation.IsValid(), "invalid orientation: %v", s.Orientation)
-	v.Exec(s.LabeledConfig.Validate)
-	v.Exec(s.ScaleIndicatorConfig.Validate)
+	v.Exec(s.ScaleSymbolConfig.Validate)
 	return v.Error()
 }
 
@@ -1849,7 +1884,7 @@ type TextBoxNodeConfig struct {
 	// Value is the text content of the box.
 	Value string `json:"value" msgpack:"value"`
 	// TextStyle is the size and weight of the text.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (TextBoxNodeConfig) isNodeConfigVariant() {}
@@ -1860,8 +1895,8 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 	t.InlineSize = 75
 	t.Align = FlexAlignmentCenter
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("53b88f4a-efdf-4134-8473-fe70bbf77182"))
 		t.TextStyle.Variant = v0
 	}
 }
@@ -1895,7 +1930,7 @@ type ReadoutNodeConfig struct {
 	// the width from the content and its format.
 	InlineSize *uint16 `json:"inline_size,omitzero" msgpack:"inline_size,omitempty"`
 	// TextStyle is the size and weight of the displayed content.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 }
 
 func (ReadoutNodeConfig) isNodeConfigVariant() {}
@@ -1905,8 +1940,8 @@ func (r *ReadoutNodeConfig) SetDefaults() {
 	r.LabeledConfig.SetDefaults()
 	r.ReadoutConfig.SetDefaults()
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6872c917-96da-4ec1-9353-f997de10c101"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6872c917-96da-4ec1-9353-f997de10c101"))
 		r.TextStyle.Variant = v0
 	}
 }
@@ -2000,7 +2035,7 @@ type TankNodeConfig struct {
 	// CaretSide is the edge the value readout sits on.
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
 	// TextStyle is the size and weight of the tick labels.
-	TextStyle servicetext.Ref `json:"text_style" msgpack:"text_style"`
+	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
 	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
 	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 	// FillColor is the fill color of the tank body, a named color or a fixed color.
@@ -2043,8 +2078,8 @@ func (t *TankNodeConfig) SetDefaults() {
 	t.Bounds.Upper = 100
 	t.CaretSide = spatial.OuterLocationRight
 	{
-		v0 := servicetext.NamedRef{}
-		v0.Key = servicetext.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
 		t.TextStyle.Variant = v0
 	}
 	t.Dimensions.Width = 125

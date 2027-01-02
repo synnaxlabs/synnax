@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
+import { Channel } from "@/platform/channel";
 import { formPath } from "@/platform/task/types";
 import { useKey } from "@/platform/task/useKey";
 
@@ -181,10 +182,11 @@ const NUMBER = /^_\d+$/;
  * plans the name without the whitespace at the ends of the typed one.
  */
 export const numberedHelpText = (typed: string, planned = ""): string | undefined => {
-  const name = typed.trim();
-  return name !== "" &&
-    planned.startsWith(name) &&
-    NUMBER.test(planned.slice(name.length))
+  const { folder, name } = Channel.splitPath(typed);
+  const path = folder + name.trim();
+  return path !== folder &&
+    planned.startsWith(path) &&
+    NUMBER.test(planned.slice(path.length))
     ? `Saves as ${planned}`
     : undefined;
 };

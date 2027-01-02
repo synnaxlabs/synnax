@@ -1501,7 +1501,9 @@ var _ = Describe("Service", func() {
 					}},
 				}))
 				Expect(svc.Read.Slots(ctx, db, key)).To(
-					HaveExactElements(HaveField("Name", "Plant_press_line_left_level")),
+					HaveExactElements(
+						HaveField("Default", "Plant_press_line_left_level"),
+					),
 				)
 			})
 

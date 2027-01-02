@@ -52,3 +52,6 @@ type ButtonConfig = v0.ButtonConfig
 
 // SetpointConfig is a number that a person sets.
 type SetpointConfig = v0.SetpointConfig
+
+// GaugeConfig is a channel shown along a range, on a ring or on a straight scale.
+type GaugeConfig = v0.GaugeConfig

@@ -785,6 +785,7 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       channels: this.channels.store,
+      groups: this.groups.store,
       statuses: this.statuses,
       lookUpChannels: async (lookups, project) =>
         await this.channels.lookUp(lookups, { project }),

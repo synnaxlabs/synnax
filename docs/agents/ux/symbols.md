@@ -506,6 +506,45 @@
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
 
+## Gauges and scales
+
+- A gauge and a scale are one instrument: a scale is the gauge laid out straight, and
+  one form edits both. The ring covers 240° of a circle at first, and 180° or 270° when
+  a person picks it. There is no bezel and no needle hub. Put the name above. The number
+  is in the middle of a ring, or between the name and the bar of a scale.
+- The number tells the value, and the track tells how close it is to the limits. So a
+  new gauge has no color, and the number never takes the color of a band.
+- With only a redline, the zones show at 22% in the colors that the person picked, the
+  good zone too. A pointer in gray l11 shows the value, with a gap of gray l1 on each
+  side. Out of bounds the whole ring takes the color of the band, as in the strip of a
+  readout, and the good values stay at 60% of it.
+- With only a color, the track is gray l4 and fills from zero to the value, or from the
+  end nearest to zero. With no color and no redline the fill is gray l9.
+- With a color and a redline there are two tracks: the limits outside, the color inside.
+  On a scale the limits are on the side of the target, and the color is on the side of
+  the numbers. Out of bounds only the limits change, so the color never goes away. A
+  color with no alpha has no track, and the limits take its room.
+- A target is a blue triangle outside the track, always at the target. While the value
+  is away from it, a 2.5 px line joins the two. The symbol keeps the room for it, so a
+  target that a person adds moves nothing.
+- More than 2% past an end, the track stops short and an arrow takes the rest. The
+  number stays true.
+- With no data the track is empty and the number is two dashes. Old data fades to 40%,
+  the color too, because a full ring reads as a live one from across a room. Both have
+  the badge of every symbol beside the name.
+- When zero is not an end of the range, a tick and a `0` mark it.
+- The ends of a track are round by 45% of its width, at most 5 px. Breaks between zones
+  are square.
+- There are five sizes. The size sets the number, the unit, the track, and the built-in
+  text style of the name. A name with a style that a person picked keeps it. Each track
+  has its own width field, which is Auto until a person types one.
+- A gauge shows the numbers of its two ends, and a scale shows all its numbers, right of
+  a standing bar or under a lying one. The smallest two sizes show none. A scale drags
+  to any length along its bar only, and its rotate button lays it down or stands it up.
+- Rejected: a line that turns into a triangle for the target, a color painted over the
+  limits on one track, a gray good zone, an empty gray track for a clear color, a clock
+  icon of its own for old data, and the name in the gap of the ring.
+
 ## Lenses
 
 - The lens picker is three buttons, All, Active, and Controls, first in the controls at

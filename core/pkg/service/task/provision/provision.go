@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -111,12 +112,14 @@ func (w Writer) Create(ctx context.Context, t *task.Task) error {
 //
 // A slot keeps its channel. A channel that holds numbers of a type that the slot does
 // not take changes to the number type of the slot. An enabled slot with no channel gets
-// a new one in the channel folder of the task, or at the top level when the task names
-// none. Apply returns an error wrapping validate.ErrValidation, with the path of the
-// slot in the task, when two enabled slots write one channel, a slot cannot use the
-// data type of its channel, a new channel is not valid, or the config does not fit a
-// record that it references, such as a message that its ICD no longer holds. It then
-// changes no channel.
+// a new one in the folder that its name gives. A name with no folder uses the channel
+// folder of the task, or the top level when the task names none. Apply makes the
+// folders of a name that do not exist. It returns an error wrapping
+// validate.ErrValidation, with the path of the slot in the task, when two enabled slots
+// write one channel, a slot cannot use the data type of its channel, a new channel or
+// folder is not valid, or the config does not fit a record that it references, such as
+// a message that its ICD no longer holds. The transaction can then hold a part of the
+// deploy, so the caller discards it.
 func (w Writer) Apply(
 	ctx context.Context,
 	key task.Key,
@@ -136,7 +139,7 @@ func (w Writer) Apply(
 	if err != nil {
 		return task.Task{}, err
 	}
-	sets, err := w.makeChannels(ctx, steps)
+	sets, err := w.makeChannels(ctx, t.Project, steps)
 	if err != nil {
 		return task.Task{}, err
 	}
@@ -186,9 +189,11 @@ func (s *Service) retrieve(
 }
 
 // makeChannels creates and changes the channels that steps name. It returns the actions
-// that put the key of each new channel in its slot.
+// that put the key of each new channel in its slot. The folders that a new channel
+// needs go in the project unit, or in the Core-wide part for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
+	unit *project.Key,
 	steps []step,
 ) ([]task.Action, error) {
 	writer := w.svc.cfg.Channel.NewWriter(w.tx)
@@ -200,6 +205,14 @@ func (w Writer) makeChannels(
 		switch s.change {
 		case changeNone:
 		case changeCreate:
+			if len(s.folder.missing) > 0 {
+				var err error
+				if s.channel.Group, err = writer.MakeFolders(
+					ctx, lo.FromPtr(unit), s.folder.prefix,
+				); err != nil {
+					return nil, nameError(err, s.slot)
+				}
+			}
 			created, slots = append(created, s.channel), append(slots, s.slot)
 		case changeType:
 			if _, err := writer.Apply(
@@ -255,10 +268,18 @@ func createError(err error, slots []config.Slot) error {
 		return err
 	}
 	s := slots[i]
-	if len(s.NamePosition) > 0 && slices.Equal(pathed.Path[1:], []string{"name"}) {
-		s.Position = s.NamePosition
+	if slices.Equal(pathed.Path[1:], []string{"name"}) {
+		return nameError(pathed.Err, s)
 	}
 	return slotError(pathed.Err, s)
+}
+
+// nameError puts err on the name of s, or on its channel when nothing holds a name.
+func nameError(err error, s config.Slot) error {
+	if len(s.NamePosition) > 0 {
+		s.Position = s.NamePosition
+	}
+	return slotError(err, s)
 }
 
 func slotError(err error, s config.Slot) error {

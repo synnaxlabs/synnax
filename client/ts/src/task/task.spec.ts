@@ -594,6 +594,29 @@ describe("Task", async () => {
         expect((await client.channels.retrieve(made)).group).toBe(folder.key);
       });
 
+      it("should make a new channel in the folder that its name gives", async () => {
+        const dev = await createDevice();
+        const folder = `folder_${id.create()}`;
+        const configured = await client.tasks.configure({
+          name: `task-provision-path ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [
+              analog("a", "AIN0", { name: `${folder}.fuel.level` }),
+              analog("b", "AIN1", { name: `${folder}.fuel.` }),
+            ],
+          },
+        });
+        const made = await client.channels.lookUp(channelsOf(configured), {
+          includePath: true,
+        });
+        expect(made.map(({ path }) => path)).toEqual([
+          `${folder}.fuel.level`,
+          `${folder}.fuel.${dev.identifier}_AIN1`,
+        ]);
+      });
+
       it("should keep neither the edit nor a channel when a provision fails", async () => {
         const dev = await createDevice();
         const first = await client.tasks.configure({
@@ -873,6 +896,32 @@ describe("Task", async () => {
             await expect.poll(nameHeld).toBe(`${name}_2`);
             await client.channels.delete(taken);
             await expect.poll(nameHeld).toBe(name);
+          });
+
+          it("should follow a folder that takes the path of the channel", async () => {
+            const { key, channelSlots, subscribe, nameHeld } = await createReader();
+            subscribe();
+            await channelSlots.retrieve(key);
+            const folder = await client.groups.create({
+              name: `slots_${id.create()}`,
+              scope: "channel",
+            });
+            await client.channels.create({
+              name: "level",
+              dataType: "float32",
+              group: folder.key,
+            });
+            const taken = `slots_${id.create()}`;
+            await client.tasks.dispatch(
+              key,
+              task.set({
+                path: ["config", "channels", "a", "name"],
+                value: `${taken}.level`,
+              }),
+            );
+            await expect.poll(nameHeld).toBe(`${taken}.level`);
+            await client.groups.rename(folder.key, taken);
+            await expect.poll(nameHeld).toBe(`${taken}.level_2`);
           });
 
           it("should end at the newest config when edits come during a read", async () => {

@@ -74,6 +74,7 @@ func (s *Service) editUnits(
 	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.Or(
 			s.indexes.nodesConfigChannel.Filter(keys...),
+			s.indexes.nodesConfigTargetChannel.Filter(keys...),
 			s.indexes.nodesConfigCommandChannel.Filter(keys...),
 			s.indexes.nodesConfigStateChannel.Filter(keys...),
 			s.indexes.nodesConfigStatesSourceKey.Filter(keys...),
@@ -185,9 +186,9 @@ func unitTexts(s Schematic) []vis.UnitText {
 		case ReadoutNodeConfig:
 			node(ReadoutNodeConfigType, c.Units, c.Channel)
 		case GaugeNodeConfig:
-			node(GaugeNodeConfigType, c.Units, c.Channel)
+			node(GaugeNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case ScaleNodeConfig:
-			node(ScaleNodeConfigType, c.Units, c.Channel)
+			node(ScaleNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case TankNodeConfig:
 			node(TankNodeConfigType, c.Units, c.Channel)
 		case SetpointNodeConfig:

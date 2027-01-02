@@ -17,7 +17,6 @@ import {
   notation,
   spatial,
   telem,
-  text as xtext,
   uuid,
   zod,
 } from "@synnaxlabs/x";
@@ -89,6 +88,13 @@ type ComponentSizeZSchema = typeof componentSizeZSchema;
 export interface ComponentSizeZ extends ComponentSizeZSchema {}
 export const componentSizeZ: ComponentSizeZ = componentSizeZSchema;
 export type ComponentSize = z.infer<typeof componentSizeZ>;
+
+export const GAUGE_SHAPES = ["two_thirds", "three_quarters", "half"] as const;
+const gaugeShapeZSchema = z.enum(GAUGE_SHAPES);
+type GaugeShapeZSchema = typeof gaugeShapeZSchema;
+export interface GaugeShapeZ extends GaugeShapeZSchema {}
+export const gaugeShapeZ: GaugeShapeZ = gaugeShapeZSchema;
+export type GaugeShape = z.infer<typeof gaugeShapeZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
@@ -606,20 +612,30 @@ export interface SetpointSymbolConfigZ extends SetpointSymbolConfigZSchema {}
 export const setpointSymbolConfigZ: SetpointSymbolConfigZ = setpointSymbolConfigZSchema;
 export interface SetpointSymbolConfig extends z.infer<typeof setpointSymbolConfigZ> {}
 
-const gaugeSymbolConfigZSchema = labeledConfigZ
-  .extend(vis.numericTelemConfigZ.shape)
-  .extend(vis.stalenessConfigZ.shape)
-  .extend({
-    strokeColor: zod.nullToUndefined(color.refZ),
-    bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
-    barWidth: zod.uint16.min(1).default(10),
-    units: z.string().default(""),
-    level: xtext.levelZ.default("h5"),
-  });
+const gaugeSymbolConfigZSchema = labeledConfigZ.extend(vis.gaugeConfigZ.shape).extend({
+  shape: gaugeShapeZ.default("two_thirds"),
+  size: componentSizeZ.default("medium"),
+  scaleVisible: z.boolean().default(false),
+});
 type GaugeSymbolConfigZSchema = typeof gaugeSymbolConfigZSchema;
 export interface GaugeSymbolConfigZ extends GaugeSymbolConfigZSchema {}
 export const gaugeSymbolConfigZ: GaugeSymbolConfigZ = gaugeSymbolConfigZSchema;
 export interface GaugeSymbolConfig extends z.infer<typeof gaugeSymbolConfigZ> {}
+
+const scaleSymbolConfigZSchema = labeledConfigZ
+  .extend(vis.gaugeConfigZ.shape)
+  .omit({ orientation: true })
+  .extend({
+    orientation: spatial.outerLocationZ.default("top"),
+    size: componentSizeZ.default("medium"),
+    length: zod.uint16.min(1).default(160),
+    scaleHidden: z.boolean().default(false),
+    valueHidden: z.boolean().default(false),
+  });
+type ScaleSymbolConfigZSchema = typeof scaleSymbolConfigZSchema;
+export interface ScaleSymbolConfigZ extends ScaleSymbolConfigZSchema {}
+export const scaleSymbolConfigZ: ScaleSymbolConfigZ = scaleSymbolConfigZSchema;
+export interface ScaleSymbolConfig extends z.infer<typeof scaleSymbolConfigZ> {}
 
 const pipeEdgeConfigZSchema = segmentedEdgeConfigZ.extend({
   variant: z.literal("pipe"),
@@ -934,21 +950,9 @@ export interface SelectNodeConfigZ extends SelectNodeConfigZSchema {}
 export const selectNodeConfigZ: SelectNodeConfigZ = selectNodeConfigZSchema;
 export interface SelectNodeConfig extends z.infer<typeof selectNodeConfigZ> {}
 
-const scaleNodeConfigZSchema = labeledConfigZ
-  .extend(scaleIndicatorConfigZ.shape)
-  .extend({
-    variant: z.literal("scale"),
-    /**
-     * orientation is the axis the bar fills along: top for vertical, right for
-     * horizontal. Any other value reads as vertical.
-     */
-    orientation: spatial.outerLocationZ.default("top"),
-    /**
-     * dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
-     * to the rendered size.
-     */
-    dimensions: spatial.dimensionsZ.prefault({ width: 34, height: 160 }),
-  });
+const scaleNodeConfigZSchema = scaleSymbolConfigZ.extend({
+  variant: z.literal("scale"),
+});
 type ScaleNodeConfigZSchema = typeof scaleNodeConfigZSchema;
 export interface ScaleNodeConfigZ extends ScaleNodeConfigZSchema {}
 /** ScaleNodeConfig is the configuration for standalone scale symbols. */

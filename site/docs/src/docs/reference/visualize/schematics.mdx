@@ -70,10 +70,12 @@ A lens keeps some parts of a schematic bright and fades the rest. Turn editing o
 the pointer over the schematic, and choose a lens in the top right:
 
 - **All** -> shows everything.
-- **Active** -> highlights open valves, running equipment, moving lines, readouts in a
-  [redline band](/reference/alarms/redlines#bands) that is not marked normal, and
-  symbols in a state that its [enumeration](#enumerations) marks abnormal.
-- **Controls** -> highlights every readout, and the symbols that can send a command.
+- **Active** -> highlights open valves, running equipment, moving lines, readouts,
+  gauges, and scales in a [redline band](/reference/alarms/redlines#bands) that is not
+  marked normal, and symbols in a state that its [enumeration](#enumerations) marks
+  abnormal.
+- **Controls** -> highlights every readout, gauge, and scale, and the symbols that can
+  send a command.
 
 Hold the pointer on a lens to preview it, and click it to keep it. Press **Escape** to
 go back to **All**. A symbol that has lost its data never fades. To see a faded part at
@@ -196,6 +198,40 @@ stale, see the [Telemetry tab](#telemetry-tab).
   id="console/schematics/value"
   label="Show the live value of a channel on a schematic"
 />
+
+<Divider.Divider x />
+
+## Show a value on a gauge
+
+A gauge shows a value on a ring, and a scale shows it on a straight bar. Both are in the
+**General** group of the **Symbols** tab. Use one where an operator must see how close a
+value is to its limits without reading the number.
+
+1. Drag a gauge or a scale onto the schematic.
+2. On the **Telemetry** tab, select the **Channel** and set the **Range**: the values at
+   the start and the end of the ring or the bar.
+3. On the **Redline** tab, add the [bands](/reference/alarms/redlines#bands) of the
+   value. Mark the band of good values as normal.
+
+A white or black pointer shows the value on the bands. When the value leaves the normal
+band, the whole ring takes the color of the band that the value is in.
+
+To show the value that you asked for, such as the setpoint of a loop, select a channel
+under **Target**. A blue triangle marks it on the outside of the ring, and a line joins
+it to the pointer while the value is on its way.
+
+To fill the ring up to the value, pick a **Color** on the **Style** tab. The fill starts
+at zero, so a range that goes below zero fills both ways. With a redline too, the bands
+move to a second ring around the color.
+
+| You see                      | It means                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| An arrow in place of a line  | The value is past the end of the range. The number is still the true value. |
+| A faded ring and number      | The data is old: no sample arrived within the **Timeout** of the symbol.    |
+| An empty ring and two dashes | No sample has arrived yet.                                                  |
+
+To lay a scale down, select it and click its rotate button. To change its length, drag
+an end of the bar.
 
 <Divider.Divider x />
 
@@ -518,8 +554,8 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Tabs                             | Symbols                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Telemetry, Control, Style, Label | Valves other than check valves, regulators, and the mass flow controller, pumps, compressors, agitators, rotary mixers, switches, the thruster, igniters, gas generators, solid and hybrid motors, turbopumps, axial fans, environmental chambers, temperature baths, chillers, electric machines, dynamometers, cryopumps, ion pumps, residual gas analyzers, leak detectors, bake-out heaters, cold heads, temperature stages, heat switches, dilution units, air coolers, and custom symbols with a state and a click or a command |
-| Telemetry, Style, Label, Redline | Readout                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Telemetry, Style, Label          | Gauge, scale, lights, flowmeters, transmitters, instrument bubbles, gas analyzers, gas and flame detectors, load cells, strain gauges, accelerometers, displacement, speed, torque, current, and voltage sensors, vacuum gauges, process and position switches, quick disconnects, flare stacks, superconducting magnets, linear actuators, and custom symbols with a state and no click or command                                                                                                                                   |
+| Telemetry, Style, Label, Redline | Readout, gauge, scale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Telemetry, Style, Label          | Lights, flowmeters, transmitters, instrument bubbles, gas analyzers, gas and flame detectors, load cells, strain gauges, accelerometers, displacement, speed, torque, current, and voltage sensors, vacuum gauges, process and position switches, quick disconnects, flare stacks, superconducting magnets, linear actuators, and custom symbols with a state and no click or command                                                                                                                                                 |
 | Control, Style, Label            | Buttons, setpoints, text inputs, selects, and custom symbols with a click or a command and no state                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Style, Label, Fill               | Tanks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Style, Label                     | Check valves, regulators, the mass flow controller, static mixers, junctions, safety symbols, other fittings, injectors, bottles, vent stacks, vacuum chambers, cold traps, radiation shields, dewars, phase separators, heat exchangers other than air coolers, and custom symbols with no state, click, or command                                                                                                                                                                                                                  |
@@ -533,8 +569,21 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Appearance | **Stroke** and **Scale**. A readout has **Stroke**, **Fill**, and **Width**. |
 
 **Style** is a text style of the Library, or your own size and weight. The box of a
-readout grows with the size of its text. For the numbers of a scale, use **Text style**
-and **Text color**. A tank has them on its **Fill** tab.
+readout grows with the size of its text. The numbers of the scale of a tank have a
+**Text style** and a **Text color** on its **Fill** tab.
+
+A gauge and a scale have these fields:
+
+| Group      | Field         | Description                                                                               |
+| ---------- | ------------- | ----------------------------------------------------------------------------------------- |
+| Display    | Size          | The size of the gauge, or of the text and the bar of a scale. The name follows it.        |
+| Display    | Shape         | On a gauge, how much of a circle the ring covers: **180°**, **240°**, or **270°**.        |
+| Display    | Length        | On a scale, the length of the bar.                                                        |
+| Display    | Value         | On a scale, shows the number.                                                             |
+| Display    | Scale         | Shows numbers and ticks along the range. Not on sizes **XS** and **S**.                   |
+| Appearance | Color         | The color that fills to the value. **Auto** is gray, and with a redline it shows no fill. |
+| Appearance | Bar width     | The thickness of the color. **Auto** follows the size.                                    |
+| Appearance | Redline width | The thickness of the bands, when the symbol has a redline. **Auto** follows the size.     |
 
 A valve, pump, switch, light, or custom symbol has **Color**, **Scale**, **Motion**, and
 **Orientation** under **Appearance**. **Motion** turns the motion of the symbol on or
@@ -589,6 +638,7 @@ drawn line, a text box, and a group have **Name** beside their other fields.
 | Source    | Channel          | The channel to show.                                                                  |
 | Source    | Averaging window | Shows the mean of the last N samples, from 1 to 100. The stored data does not change. |
 | Range     | Range            | On a gauge or a scale, the values at its start and its end.                           |
+| Target    | Channel          | On a gauge or a scale, the channel of the value that you asked for.                   |
 | Format    | Notation         | Standard, scientific, or engineering.                                                 |
 | Format    | Precision        | The number of decimal places, from 0 to 17. Default 2.                                |
 | Format    | Units            | The [unit](#show-a-value-in-another-unit) of the value, such as `psi`.                |
@@ -621,8 +671,8 @@ number shows. With no units, a rate with a range of 0 to 100 shows `%`.
 
 <Note.Note variant="info">
   A symbol is stale when no new sample has arrived within the timeout. A stale symbol
-  shows a clock indicator and keeps its colors. Give it a timeout longer than the
-  longest gap you expect between changes.
+  shows a clock indicator and keeps its colors. A gauge or a scale also fades. Give it a
+  timeout longer than the longest gap you expect between changes.
 </Note.Note>
 
 ### Control tab
@@ -697,7 +747,9 @@ when the value changes. A select with no enumeration lists no options.
 A readout of a number can show its limits in a strip under the box. A pointer shows
 where the value is, and the whole strip takes the color of a limit that the value
 passes. The number and the box keep their own colors. A readout that shows text or names
-has no redline. See [redlines](/reference/alarms/redlines).
+has no redline. A gauge and a scale show their limits
+[on the ring or the bar](#show-a-value-on-a-gauge). See
+[redlines](/reference/alarms/redlines).
 
 ### Schematic control settings
 
