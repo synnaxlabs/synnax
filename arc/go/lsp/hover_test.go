@@ -105,7 +105,7 @@ var _ = Describe("Hover", func() {
 	It("Should show nothing for a unit with the name of a function", func(
 		ctx SpecContext,
 	) {
-		OpenArcDocument(server, ctx, uri, "x := 3min")
+		OpenArcDocument(server, ctx, uri, "x f64 min := 3")
 		Expect(Hover(server, ctx, uri, 0, 7)).To(BeNil())
 	})
 
