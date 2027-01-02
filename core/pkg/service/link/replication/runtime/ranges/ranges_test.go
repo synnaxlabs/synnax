@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -280,6 +280,7 @@ func (b *bench) settled(ctx context.Context) {
 	GinkgoHelper()
 	Eventually(b.memory).WithArguments(ctx).WithTimeout(arrival).Should(SatisfyAll(
 		HaveField("Link", b.link),
+		HaveField("Store", b.there.Core.StoreKey()),
 		HaveField("Walked", HaveValue(Equal(uuid.Max()))),
 		HaveField("Added", BeEmpty()),
 		HaveField("Changed", BeEmpty()),
