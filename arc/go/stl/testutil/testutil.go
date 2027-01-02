@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -305,7 +305,7 @@ func VarOf[T telem.Sample](value T) *VarInput[T] {
 	return v
 }
 
-// varBinding is the type-erased view InputsConfig uses to wire a VarInput.
+// varBinding is the type-erased view NodeSpec.Config uses to wire a VarInput.
 type varBinding interface {
 	initialValue() any
 	elemType() types.Type

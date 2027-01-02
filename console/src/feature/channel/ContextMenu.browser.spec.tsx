@@ -769,28 +769,36 @@ describe("Channel.ContextMenu", () => {
     });
   });
 
+  it("should offer no item for a calculated channel that a stored channel lacks", async () => {
+    const [calculated, stored] = [
+      await createTestCalculatedChannel(client),
+      await newStoredChannel(client),
+    ];
+    await renderResourceMenu(
+      <>
+        {[calculated, stored].map(({ key, name }) => (
+          <section key={key} aria-label={name}>
+            <Channel.ContextMenu keys={[key]} onRename={() => {}} />
+          </section>
+        ))}
+      </>,
+      { client },
+    );
+    const itemsOf = ({ name }: channel.Channel): (string | null)[] =>
+      within(screen.getByRole("region", { name }))
+        .queryAllByRole("menuitem")
+        .map((item) => item.textContent);
+    // Each item waits for its own grant, so the spec waits for the items of both menus.
+    await waitFor(() => {
+      for (const ch of [calculated, stored])
+        expect(itemsOf(ch)).toEqual(
+          expect.arrayContaining(["Open", "Plot", "Rename", "Delete"]),
+        );
+    });
+    expect(itemsOf(stored)).toEqual(expect.arrayContaining(itemsOf(calculated)));
+  });
+
   describe("replaced items", () => {
-    it("should offer Edit calculation for a calculated channel", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
-      expect(await screen.findByText("Edit calculation")).toBeTruthy();
-    });
-
-    it("should leave out Edit calculation when the surface replaces it", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      await renderResourceMenu(
-        <Channel.ContextMenu
-          keys={[ch.key]}
-          onRename={() => {}}
-          replacedItems={["openCalculated"]}
-        />,
-        { client },
-      );
-      // Rename needs the same grant as Edit calculation.
-      expect(await screen.findByText("Rename")).toBeTruthy();
-      expect(screen.queryByText("Edit calculation")).toBeNull();
-    });
-
     describe("in the search palette", () => {
       const renderSearchMenu = async (ch: channel.Channel) => {
         const { ContextMenu } = Channel.SEARCH_LIST_ITEMS.channel ?? {};
@@ -828,20 +836,6 @@ describe("Channel.ContextMenu", () => {
         await waitFor(() => expect(screen.getAllByText("Add to plot")).toHaveLength(3));
         expect(screen.getAllByText("Open")).toHaveLength(2);
       });
-    });
-
-    it("should leave out Edit calculation when the user cannot retrieve it", async () => {
-      const ch = await createTestCalculatedChannel(client);
-      const user = await createTestClientWithGrants(client, {
-        retrieve: [channel.TYPE_RESOURCE_ID],
-        update: [channel.TYPE_RESOURCE_ID],
-      });
-      await renderResourceMenu(
-        <Channel.ContextMenu keys={[ch.key]} onRename={() => {}} />,
-        { client: user },
-      );
-      expect(await screen.findByText("Rename")).toBeTruthy();
-      expect(screen.queryByText("Edit calculation")).toBeNull();
     });
   });
 });

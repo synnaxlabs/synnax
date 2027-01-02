@@ -2156,6 +2156,38 @@ TEST(HTTPWriteTask, POSTOnReusedConnectionThatClosesIsNotResent) {
     EXPECT_EQ(server.requests(), 2);
 }
 
+/// @brief a part of a 200 response, for HangupConfig::cut_answer.
+const std::string CUT_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc";
+
+/// @brief it should drop a POST command whose response ends early, since the device may
+/// have run it, and send the next command.
+TEST(HTTPWriteTask, POSTWithCutResponseIsNotResent) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = CUT_ANSWER});
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(single_endpoint_cfg(), server.base_url());
+
+    for (const std::size_t count: {1, 2}) {
+        send(*sink, 1, static_cast<double>(count));
+        const auto held = sink->held_warning();
+        EXPECT_EQ(held.message, "Dropped command");
+        EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos)
+            << held.description;
+        EXPECT_EQ(server.requests(), count);
+    }
+}
+
+/// @brief it should hold a PUT command whose response ends early for a retry, since PUT
+/// is idempotent.
+TEST(HTTPWriteTask, PUTWithCutResponseIsResent) {
+    testutil::HangupServer server(testutil::Hangup::CLOSE, {.cut_answer = CUT_ANSWER});
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("PUT", "/api/control", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+}
+
 /// @brief it should hold a PUT command that gets an empty reply for a retry, since PUT
 /// is idempotent.
 TEST(HTTPWriteTask, PUTEmptyReplyIsResent) {

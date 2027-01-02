@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -88,9 +88,12 @@ func adoptUnits(
 	return nil
 }
 
-// UnitTasksError is the validation error of a new unit for a channel that tasks use
-// without a unit.
+// UnitTasksError is the validation error of a new unit for a channel that a task sets
+// to another unit, or that tasks use without stating a unit that the new one converts
+// to.
 type UnitTasksError struct {
+	// Sources holds the tasks whose scale or input sets the unit of the channel.
+	Sources []resource.ID
 	// Running holds the running tasks that write the channel. Each stores its samples
 	// in the old unit until it starts again.
 	Running []resource.ID
@@ -112,14 +115,17 @@ func (e UnitTasksError) Describe(name func(resource.ID) string) string {
 		}), ", ")
 	}
 	var parts []string
+	if len(e.Sources) > 0 {
+		parts = append(parts, "Change the unit in the scale or the input of each task "+
+			"that sets it, then deploy the task: "+list(e.Sources)+".")
+	}
 	if len(e.Running) > 0 {
 		parts = append(parts, "Stop each running task that writes the channel, "+
 			"change the unit, and start it again: "+list(e.Running)+".")
 	}
 	if len(e.Outputs) > 0 {
 		parts = append(parts, "Remove the channel from each task that sends it out, "+
-			"since the task would send the numbers of the new unit: "+
-			list(e.Outputs)+".")
+			"since the task cannot use the new unit: "+list(e.Outputs)+".")
 	}
 	return strings.Join(parts, " ")
 }
@@ -127,17 +133,31 @@ func (e UnitTasksError) Describe(name func(resource.ID) string) string {
 // unitCheck refuses a new unit that a task would get wrong.
 type unitCheck struct {
 	channels *channel.Service
-	holders  *taskconfig.Holders
-	status   *status.Service
+	// stated returns the unit that a task states for a channel, or an empty string.
+	stated  func(context.Context, gorp.Snapshot, task.Key, channel.Key) (string, error)
+	holders *taskconfig.Holders
+	status  *status.Service
 }
 
-// check returns a UnitTasksError when c is stored and a running task writes it, or when
-// c left a unit, which moved reports, and a task sends its values out.
+// check returns a UnitTasksError for an edit that makes c from prev in four cases:
+//
+//   - A task that writes c states another unit. A deploy goes on, since its task states
+//     the unit too, and the last deploy decides.
+//   - The new samples of c, which is stored, get another unit while a task that states
+//     none runs and writes it. The task goes on when c has no unit any more, since that
+//     converts no sample.
+//   - c left a unit, which moved reports, and a task that sends its values out states
+//     no unit that the new one converts to.
+//   - c got a first unit or another label, and a task that sends its values out states
+//     a unit that it does not convert to. The task would skip every later command.
+//
+// deploys is the task whose deploy gives c the unit that it states, or zero.
 func (u unitCheck) check(
 	ctx context.Context,
 	tx gorp.Tx,
-	c channel.Channel,
+	prev, c channel.Channel,
 	moved bool,
+	deploys resource.ID,
 ) error {
 	uses, err := u.channels.Uses(ctx, tx, []channel.Key{c.Key()})
 	if err != nil {
@@ -155,23 +175,30 @@ func (u unitCheck) check(
 			continue
 		}
 		id, ok := u.holders.TaskOf(use.Holder)
-		if !ok {
-			continue
-		}
-		if use.Direction == channel.DirectionRead {
-			if moved {
-				refused.Outputs = append(refused.Outputs, id)
-			}
-			continue
-		}
-		if c.Virtual {
+		reads := use.Direction == channel.DirectionRead
+		if !ok || id == deploys {
 			continue
 		}
 		key, err := uuid.Parse(id.Key)
 		if err != nil {
 			return err
 		}
-		writers = append(writers, key)
+		stated, err := u.stated(ctx, tx, key, c.Key())
+		if err != nil {
+			return err
+		}
+		switch {
+		case reads:
+			if !provision.TakesUnit(stated, c.UnitText(), moved) {
+				refused.Outputs = append(refused.Outputs, id)
+			}
+		case stated != "":
+			if stated != c.UnitText() && deploys.IsZero() {
+				refused.Sources = append(refused.Sources, id)
+			}
+		case !c.Virtual && c.Unit != prev.Unit && c.UnitText() != "":
+			writers = append(writers, key)
+		}
 	}
 	if len(writers) > 0 {
 		running, err := task.Running(ctx, tx, u.status, writers)
@@ -182,7 +209,7 @@ func (u unitCheck) check(
 			return task.ResourceID(k)
 		})
 	}
-	if len(refused.Running) == 0 && len(refused.Outputs) == 0 {
+	if len(refused.Sources)+len(refused.Running)+len(refused.Outputs) == 0 {
 		return nil
 	}
 	return refused
@@ -196,24 +223,6 @@ func newArcListMigration(arcs *arc.Service) gorp.Migration {
 		"v63_list_arc_channels",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			return arcs.StoreLists(ctx, tx)
-		},
-	)
-}
-
-// newUnitMigration returns the migration that keeps the numbers of adopters as they
-// were for each channel that got its unit before a typed unit converted the number.
-func newUnitMigration(
-	channels *channel.Service,
-	adopters ...unitAdopter,
-) gorp.Migration {
-	return migrate.New(
-		"v63_adopt_channel_units",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			units, err := channels.AllUnitTexts(ctx, tx)
-			if err != nil {
-				return err
-			}
-			return adoptUnits(ctx, tx, vis.FirstLabels(units), nil, adopters...)
 		},
 	)
 }

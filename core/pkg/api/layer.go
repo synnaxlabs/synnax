@@ -94,6 +94,7 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -176,11 +177,33 @@ type Transport struct {
 	ImpactImportPlan freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
 	// ImpactImportApply imports the file of its body with the caller's picks.
 	ImpactImportApply freighter.UnaryServer[apiimpact.ImportFile, apiimpact.Response]
+	// ImpactTreeExport returns the files of a tree with the units of the request.
+	ImpactTreeExport freighter.UnaryServer[
+		apiimpact.TreeExportRequest,
+		imex.ExportedFiles,
+	]
+	// ImpactTreeSchema returns the JSON Schema of the files of a tree.
+	ImpactTreeSchema freighter.UnaryServer[struct{}, apiimpact.TreeSchemaResponse]
+	// ImpactUnitFind returns the project that the files of a unit belong to.
+	ImpactUnitFind freighter.UnaryServer[
+		apiimpact.UnitFindRequest,
+		apiimpact.UnitFindResponse,
+	]
+	// ImpactUnitPlan returns what the apply of the files of its body would do.
+	ImpactUnitPlan freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
+	// ImpactUnitApply applies the files of its body with the caller's picks.
+	ImpactUnitApply freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
 		channel.CountLimitedRequest,
 		channel.CountLimitedResponse,
+	]
+	// ChannelCountWithin returns how many channels each of some groups holds, with the
+	// channels of every group under it.
+	ChannelCountWithin freighter.UnaryServer[
+		channel.CountWithinRequest,
+		channel.CountWithinResponse,
 	]
 	// ChannelDispatch applies actions to a channel.
 	ChannelDispatch freighter.UnaryServer[channel.DispatchRequest, channel.DispatchResponse]
@@ -842,7 +865,13 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactApply,
 		t.ImpactImportPlan,
 		t.ImpactImportApply,
+		t.ImpactTreeExport,
+		t.ImpactTreeSchema,
+		t.ImpactUnitFind,
+		t.ImpactUnitPlan,
+		t.ImpactUnitApply,
 		t.ChannelCountLimited,
+		t.ChannelCountWithin,
 		t.ChannelDispatch,
 
 		// FRAME
@@ -1297,7 +1326,17 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.ImportPlanHandler(l.binder),
 	)
 	t.ImpactImportApply.BindHandler(l.Impact.ImportApplyHandler(l.binder))
+	bind.Retrieve(l.binder, t.ImpactTreeExport, l.Impact.ExportTree)
+	t.ImpactTreeSchema.BindHandler(l.Impact.TreeSchema)
+	bind.Retrieve(l.binder, t.ImpactUnitFind, l.Impact.FindUnit)
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactUnitPlan,
+		l.Impact.UnitPlanHandler(l.binder),
+	)
+	t.ImpactUnitApply.BindHandler(l.Impact.UnitApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
+	bind.Retrieve(l.binder, t.ChannelCountWithin, l.Channel.CountWithin)
 	t.ChannelDispatch.BindHandler(bind.WritePrepared(
 		l.binder,
 		l.Channel.PrepareDispatch,
@@ -1954,6 +1993,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:  cfg.Service.Channel,
 		Resource: cfg.Service.Resource,
 		ImEx:     cfg.Service.ImEx,
+		Applier:  cfg.Service.Applier,
 	}); err != nil {
 		return nil, err
 	}
@@ -2291,8 +2331,9 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx:    cfg.Service.ImEx,
-		Channel: cfg.Service.Channel,
+		ImEx:     cfg.Service.ImEx,
+		Channel:  cfg.Service.Channel,
+		Resource: cfg.Service.Resource,
 	}); err != nil {
 		return nil, err
 	}

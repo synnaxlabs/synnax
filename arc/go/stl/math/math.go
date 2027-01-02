@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
-	"github.com/synnaxlabs/x/zyn"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -448,14 +447,6 @@ func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 			telem.NewSeriesV[telem.TimeStamp](1),
 		)
 	}
-	// The schema rejects a non-numeric window value; Next reads the live values.
-	var inputs windowInputs
-	if err := windowInputsSchema.Parse(
-		nodeCfg.Node.Inputs.ValueMap(),
-		&inputs,
-	); err != nil {
-		return nil, err
-	}
 	return &avgNode{
 		State:       nodeCfg.State,
 		inputIdx:    inputIdx,
@@ -465,16 +456,6 @@ func (h *Host) Create(nodeCfg node.Config) (node.Node, error) {
 		sampleTime:  h.sampleTime,
 	}, nil
 }
-
-type windowInputs struct {
-	Duration telem.TimeSpan `json:"duration"`
-	Count    int64          `json:"count"`
-}
-
-var windowInputsSchema = zyn.Object(map[string]zyn.Schema{
-	durationInputParam: zyn.Int64().Optional().Coerce(),
-	countInputParam:    zyn.Int64().Optional().Coerce(),
-})
 
 type avgNode struct {
 	*node.State

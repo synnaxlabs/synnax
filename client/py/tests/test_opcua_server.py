@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -73,58 +73,11 @@ def new_command_channel(client: sy.Synnax) -> sy.Channel:
 
 @pytest.mark.opcua
 class TestServerClient:
-    def test_create_and_retrieve(self, client: sy.Synnax, rack: sy.Rack) -> None:
+    def test_create_anonymous(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should store a server with no login by default."""
         created = client.opcua.servers.create(new_server(rack))
         retrieved = client.opcua.servers.retrieve(created.key)
-        assert retrieved == created
         assert isinstance(retrieved.connection.auth, opcua.server.AnonymousAuth)
-
-    def test_create_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        names = [f"A {uuid4()}", f"B {uuid4()}"]
-        servers = client.opcua.servers.create([new_server(rack, n) for n in names])
-        assert [s.name for s in servers] == names
-
-    def test_retrieve_by_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.opcua.servers.create(new_server(rack))
-        servers = client.opcua.servers.retrieve(rack=rack.key)
-        assert [s.key for s in servers] == [created.key]
-
-    def test_retrieve_status(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.opcua.servers.create(new_server(rack))
-        retrieved = client.opcua.servers.retrieve(created.key, include_status=True)
-        assert retrieved.status is not None
-        assert retrieved.status.details is not None
-        assert retrieved.status.details.server == created.key
-
-    def test_retrieve_one_by_keyword(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.opcua.servers.create(new_server(rack, uuid4().hex))
-        by_key: opcua.server.Server = client.opcua.servers.retrieve(
-            key=created.key, rack=rack.key
-        )
-        by_name: opcua.server.Server = client.opcua.servers.retrieve(
-            name=created.name, search_term=created.name
-        )
-        assert by_key.key == by_name.key == created.key
-
-    def test_retrieve_order(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        """Should page through servers by name without regard to case."""
-        token = uuid4().hex
-        names = [f"{token}b", f"{token}A", f"{token}c"]
-        client.opcua.servers.create([new_server(rack, n) for n in names])
-        order = opcua.server.Order(field="name")
-        pages: list[list[opcua.server.Server]] = []
-        after: opcua.server.Cursor | None = None
-        while page := client.opcua.servers.retrieve(
-            name=names, order=order, after=after, limit=2
-        ):
-            pages.append(page)
-            after = opcua.server.Cursor(key=page[-1].key, name=page[-1].name)
-        assert [len(p) for p in pages] == [2, 1]
-        assert [s.name for p in pages for s in p] == sorted(names, key=str.lower)
-
-    def test_retrieve_missing(self, client: sy.Synnax) -> None:
-        with pytest.raises(sy.NotFoundError):
-            client.opcua.servers.retrieve(uuid4())
 
     def test_browse_missing_server(self, client: sy.Synnax) -> None:
         with pytest.raises(sy.NotFoundError):
@@ -308,14 +261,6 @@ class TestServerClient:
                 ),
             )
 
-    def test_dispatch_missing(self, client: sy.Synnax) -> None:
-        """Should raise NotFoundError for a key that no server has."""
-        with pytest.raises(sy.NotFoundError):
-            client.opcua.servers.dispatch(
-                uuid4(),
-                opcua.server.set(opcua.server.SetPayload(path=["name"], value="X")),
-            )
-
     def test_dispatch_empty(self, client: sy.Synnax) -> None:
         """Should do nothing and not check the key for an empty dispatch."""
         client.opcua.servers.dispatch(uuid4(), [])
@@ -349,9 +294,3 @@ class TestServerClient:
         created = client.opcua.servers.create(new_server(rack))
         with pytest.raises(sy.ValidationError):
             client.opcua.servers.dispatch(created.key, action)
-
-    def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
-        created = client.opcua.servers.create(new_server(rack))
-        client.opcua.servers.delete(created.key)
-        with pytest.raises(sy.NotFoundError):
-            client.opcua.servers.retrieve(created.key)

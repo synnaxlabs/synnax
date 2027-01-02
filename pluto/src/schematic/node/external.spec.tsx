@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,10 +37,10 @@ const createFormWrapper = (variant: Node.Variant) => {
 describe("symbol forms that wrap a shared form", () => {
   it("should pass the selected tab through the tank form", () => {
     const { Form: TankForm } = Node.REGISTRY.tank;
-    render(<TankForm tab="fill" onTabChange={vi.fn()} />, {
+    render(<TankForm tab="telemetry" onTabChange={vi.fn()} />, {
       wrapper: createFormWrapper("tank"),
     });
-    expect(screen.getByRole("tab", { name: "Fill" }).ariaSelected).toBe("true");
+    expect(screen.getByRole("tab", { name: "Telemetry" }).ariaSelected).toBe("true");
   });
 });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,8 +56,11 @@ const openModal = async (
 const isOpen = (): boolean => screen.queryAllByText("Create").length > 0;
 
 const clickWhenEnabled = async (text: string): Promise<void> => {
-  await waitFor(() => expect(findButton(text).className).not.toContain("disabled"));
-  fireEvent.click(findButton(text));
+  await waitFor(() => {
+    const button = findButton(text);
+    expect(button.className).not.toContain("disabled");
+    fireEvent.click(button);
+  });
 };
 
 describe("Range.useCreateModal", () => {

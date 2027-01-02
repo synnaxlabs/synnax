@@ -90,7 +90,12 @@ const Loading = (): ReactElement => {
   );
 };
 
-const ExpandingLoading = (): ReactElement => {
+interface ExpandingLoadingProps {
+  /** Puts a second new line under the one that loads. */
+  pair?: boolean;
+}
+
+const ExpandingLoading = ({ pair = false }: ExpandingLoadingProps): ReactElement => {
   const [open, setOpen] = useState(false);
   return (
     <Modal.Frame>
@@ -99,6 +104,7 @@ const ExpandingLoading = (): ReactElement => {
           Toggle
         </button>
         {open && <Loading />}
+        {open && pair && <Line name="second" />}
         <Line name="below" />
       </Modal.Body>
     </Modal.Frame>
@@ -401,19 +407,25 @@ describe("useModalMotion", () => {
     });
   });
 
-  it("should keep a new line covered when its content loads during the motion", async () => {
-    await withModal(<ExpandingLoading />, async (moves) => {
-      await click("Toggle");
-      await expect.poll(() => moves().length).toBeGreaterThan(1);
-      const opening = moves();
-      seek(opening, 0.1);
-      clickCovered("Load");
-      await expect
-        .poll(() => moves().some((move) => !opening.includes(move)))
-        .toBe(true);
-      expect(isAddedShown()).toBe(false);
-    });
-  });
+  it.each([
+    { lines: "one new line", pair: false },
+    { lines: "the first of two new lines", pair: true },
+  ])(
+    "should keep $lines covered when its content loads during the motion",
+    async ({ pair }) => {
+      await withModal(<ExpandingLoading pair={pair} />, async (moves) => {
+        await click("Toggle");
+        await expect.poll(() => moves().length).toBeGreaterThan(1);
+        const opening = moves();
+        seek(opening, 0.1);
+        clickCovered("Load");
+        await expect
+          .poll(() => moves().some((move) => !opening.includes(move)))
+          .toBe(true);
+        expect(isAddedShown()).toBe(false);
+      });
+    },
+  );
 
   it("should move the lines of a modal that does not change size", async () => {
     await withModal(<Roomy />, async (moves) => {

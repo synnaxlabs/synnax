@@ -24,7 +24,7 @@ import { Device } from "@/platform/device";
 import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, commitFieldInput } from "@/platform/task/testutil";
-import { openSection } from "@/testutil";
+import { getBySelector, openSection, resizePage } from "@/testutil";
 
 const client = createTestClient();
 
@@ -225,7 +225,8 @@ describe("Modbus.Server.useConnectModal", () => {
     await answered;
   });
 
-  it("should show the request counters that the Driver reports", async () => {
+  it("should end with the request counters of the Driver, all in view", async () => {
+    await resizePage(1280, 800);
     const { server } = await createServer();
     await client.statuses.set(
       status.create<typeof modbus.server.statusDetailsZ>({
@@ -255,6 +256,12 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(await screen.findByText("41")).toBeTruthy();
     expect(screen.getByText("4.5 ms")).toBeTruthy();
     expect(screen.getByText("12.0 ms")).toBeTruthy();
+    const body = getBySelector(document, ".lyra-modal__body");
+    const headers = [...body.querySelectorAll(".lyra-form-section__header")];
+    expect(headers.at(-1)?.textContent).toBe("Diagnostics");
+    expect(screen.getByText("12.0 ms").getBoundingClientRect().bottom).toBeLessThan(
+      body.getBoundingClientRect().bottom,
+    );
   });
 
   it("should show request counters that arrive while the form is open", async () => {

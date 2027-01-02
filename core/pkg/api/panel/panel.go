@@ -74,7 +74,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		// Panels are the panels to create. Each panel belongs to a project.
+		// Panels are the panels to create. A shared panel with no project is global. A
+		// draft needs a project.
 		Panels []panel.Panel `json:"panels"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
@@ -124,7 +125,7 @@ func (s *Service) Replay() bind.Replay[CreateResponse, panel.Key] {
 	}
 }
 
-// Create creates the panels. It returns a validation error when a panel does not belong
+// Create creates the panels. It returns a validation error when a draft does not belong
 // to a project, or when a panel with its key exists.
 func (s *Service) Create(
 	ctx context.Context,

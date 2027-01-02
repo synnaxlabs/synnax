@@ -13,7 +13,7 @@ import {
   status,
   type Synnax,
   type task,
-  type TimeSpan,
+  TimeSpan,
 } from "@synnaxlabs/client";
 import { errors, type record } from "@synnaxlabs/x";
 
@@ -92,4 +92,37 @@ export const testConnection = async (
     ...command,
   });
   if (res.variant === "error") throw status.toError(res);
+};
+
+// The Driver tries such a connection for a few seconds at most, but its scan task runs
+// one command at a time.
+const TEST_DEVICE_TIMEOUT = TimeSpan.seconds(12);
+
+/** The values of the connect form of a device. An empty key is a new device. */
+interface FormDevice {
+  key: string;
+  rack: clientRack.Key;
+  status?: unknown;
+}
+
+/**
+ * Has the scan task of type, on the rack of device, try the connection to device. The
+ * command holds the device in its device argument.
+ * @param sources - The secrets and certificates that the connection sends.
+ * @throws {Error} with the reason that the connection fails.
+ */
+export const testDevice = async (
+  client: Synnax,
+  type: string,
+  { key, status: _, ...device }: FormDevice,
+  sources?: Secret.GrantSources,
+): Promise<void> => {
+  // The key tells the Driver which open connection is of this device.
+  const args = { device: key === "" ? device : { key, ...device } };
+  const scanner = { type, rack: device.rack };
+  await testConnection(client, scanner, {
+    timeout: TEST_DEVICE_TIMEOUT,
+    args,
+    sources,
+  });
 };
