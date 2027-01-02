@@ -448,9 +448,8 @@ func analyzeMultiplicative(
 }
 
 // checkReading reports operand, of type t, when it is a reading in °C or °F in a
-// product
-// or a power in the unit result. Such a unit does not count from absolute zero, so only
-// a result in the same unit or in none is right.
+// product or a power in the unit result. Such a unit does not count from absolute zero,
+// so only a result in the same unit or in none is right.
 func checkReading[N, O antlr.ParserRuleContext](
 	ctx context.Context[N],
 	operand O,
