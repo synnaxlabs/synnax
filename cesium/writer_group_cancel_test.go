@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,7 +50,7 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 			},
 		))).To(Succeed())
 
-		// The delete holds its claim of waits at its first segment read.
+		// The delete claims waits before it reads the stamps of the index.
 		held := reads.hold()
 		deleted := make(chan error, 1)
 		go func() {
@@ -59,7 +59,7 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 			deleted <- db.DeleteTimeRange(ctx, keys, nil, tr)
 		}()
 		synctest.Wait()
-		g.Expect(held.name).To(HavePrefix("2/"))
+		g.Expect(held.name).To(HavePrefix("1/"))
 
 		cfg := cesium.WriterConfig{
 			Groups: []cesium.Group{
