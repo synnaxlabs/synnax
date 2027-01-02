@@ -383,6 +383,24 @@ func CheckOperandUnits[T antlr.ParserRuleContext](
 	}
 }
 
+// CheckCancelledUnits checks the result of an operator, of type t, in which units
+// cancel. unit and from are what types.OperatorUnit returns for the operator.
+func CheckCancelledUnits[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	t types.Type,
+	unit, from *types.Unit,
+) {
+	to := types.PlainNumber()
+	if unit != nil {
+		to.Name = unit.Name
+	}
+	source, target := types.WithUnit(t, from), types.WithUnit(t, to)
+	ReportConversion(ctx, ctx.AST, source, target)
+	if integersTruncate(ctx, source, target) {
+		ctx.Diagnostics.Add(truncation(ctx.AST, from, to))
+	}
+}
+
 func seriesToSeries(w Write) bool {
 	return w.Source.Kind == types.KindSeries && w.Target.Kind == types.KindSeries
 }

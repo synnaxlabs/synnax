@@ -12,6 +12,7 @@ package expression_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
@@ -265,6 +266,54 @@ var _ = Describe("CheckOperandUnits", func() {
 			types.Series(in(types.I32(), unitMin)), in(types.I32(), unitNS)),
 	)
 })
+
+var _ = Describe("CheckCancelledUnits", func() {
+	DescribeTable("a product in a and b",
+		func(
+			bCtx SpecContext,
+			t types.Type,
+			a, b string,
+			expected ...diagnostics.ErrorCode,
+		) {
+			expr := MustSucceed(parser.ParseExpression("x * y"))
+			root := symbol.NewRoot(nil, nil, symbol.WithConversionsReported())
+			ctx := acontext.NewRoot(bCtx, expr, root)
+			unit, from := types.OperatorUnit("*", types.ReadUnit(a), types.ReadUnit(b))
+			expression.CheckCancelledUnits(ctx, t, unit, from)
+			found := lo.Map(
+				*ctx.Diagnostics,
+				func(d diagnostics.Diagnostic, _ int) diagnostics.ErrorCode {
+					return d.Code
+				},
+			)
+			Expect(found).To(ConsistOf(expected))
+		},
+		Entry("a decimal", types.F64(), "Hz", "ms", codes.UnitConverted.Code),
+		Entry("an integer by a whole factor",
+			types.I64(), "kHz", "s", codes.UnitConverted.Code),
+		Entry("an integer by a factor that is not whole", types.I64(), "Hz", "ms",
+			codes.UnitConverted.Code, codes.UnitPrecisionLoss.Code),
+		Entry("an integer by a whole factor to a unit",
+			types.I64(), "psi·s", "1/ms", codes.UnitConverted.Code),
+		Entry("an integer by a factor that is not whole to a unit",
+			types.I64(), "L/min", "s",
+			codes.UnitConverted.Code, codes.UnitPrecisionLoss.Code),
+		Entry("no unit", types.I64(), "", ""),
+	)
+})
+
+var _ = DescribeTable("CountsFromOffset",
+	func(unit string, want bool) {
+		Expect(expression.CountsFromOffset(types.ReadUnit(unit))).To(Equal(want))
+	},
+	Entry("°C", "°C", true),
+	Entry("°F", "°F", true),
+	Entry("K, which counts from absolute zero", "K", false),
+	Entry("a difference in °C", "Δ°C", false),
+	Entry("a rate in °C", "°C/s", false),
+	Entry("another unit", "psi", false),
+	Entry("no unit", "", false),
+)
 
 var _ = Describe("IsReading", func() {
 	degC, psi := types.ReadUnit("degC"), types.ReadUnit("psi")

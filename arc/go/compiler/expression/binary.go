@@ -244,6 +244,22 @@ func EmitScalarArithmetic[N antlr.ParserRuleContext](
 	return nil
 }
 
+// EmitOperatorUnit returns the unit of the result of op, of type t, on the stack for
+// operands in a and b. It converts the result when units of a and b cancel.
+func EmitOperatorUnit[N antlr.ParserRuleContext](
+	ctx context.Context[N],
+	op string,
+	t types.Type,
+	a, b *types.Unit,
+) (*types.Unit, error) {
+	unit, from := types.OperatorUnit(op, a, b)
+	if from == nil {
+		return unit, nil
+	}
+	to := types.PlainNumber()
+	return unit, EmitCast(ctx, types.WithUnit(t, from), types.WithUnit(t, to))
+}
+
 // arithmeticOperators maps the token of each arithmetic operator to its text.
 var arithmeticOperators = map[int]string{
 	parser.ArcLexerPLUS:    "+",
@@ -295,7 +311,7 @@ func (c *arithmeticChain) resultType() types.Type {
 	return c.hint
 }
 
-// setUnit gives the chain the unit of the result of its next operator.
+// setUnit gives the chain the unit of the result of its last operator.
 func (c *arithmeticChain) setUnit(unit *types.Unit) {
 	c.hint.Unit, c.elem.Unit = unit, unit
 	if c.series {
@@ -319,7 +335,6 @@ func emitArithmetic[N antlr.ParserRuleContext](
 		)
 	case operandIsSeries:
 		elem := *operand.Elem
-		elem.Unit = c.hint.Unit
 		if err := ctx.Resolver.EmitSeriesReverseArithmetic(
 			ctx.Writer, ctx.WriterID, op, elem,
 		); err != nil {
@@ -356,14 +371,22 @@ func compileArithmetic[N, O antlr.ParserRuleContext](
 		if err != nil {
 			return types.Type{}, err
 		}
-		chain.setUnit(types.OperatorUnit(
-			operators[i], left.Unwrap().Unit, right.Type.Unwrap().Unit,
-		))
 		if err = emitArithmetic(
 			ctx, chain, operators[i], right.Type, right.Calculation,
 		); err != nil {
 			return types.Type{}, err
 		}
+		unit, err := EmitOperatorUnit(
+			ctx,
+			operators[i],
+			chain.resultType(),
+			left.Unwrap().Unit,
+			right.Type.Unwrap().Unit,
+		)
+		if err != nil {
+			return types.Type{}, err
+		}
+		chain.setUnit(unit)
 	}
 	return chain.resultType(), nil
 }

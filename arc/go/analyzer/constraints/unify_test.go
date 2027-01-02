@@ -144,7 +144,7 @@ var _ = Describe("Type Unification", func() {
 					system.AddLiteral(a)
 					system.AddLiteral(b)
 					Expect(system.AddCompatible(a, b, nil, "test")).To(Succeed())
-					product := types.OperatorUnit("*", psi.Unit, bar.Unit)
+					product, _ := types.OperatorUnit("*", psi.Unit, bar.Unit)
 					left, right := generic, types.WithUnit(a, product)
 					if literalFirst {
 						left, right = right, left

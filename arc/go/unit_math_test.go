@@ -10,6 +10,8 @@
 package arc_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
@@ -31,6 +33,7 @@ var _ = Describe("Units of a calculation", func() {
 		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
 		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
+		"bridge": "mV/V", "p_gauge": "psig", "sense": "mV/V/psi", "rate": "g/(kg·s)",
 	}
 	// write returns what source writes to the channel out, which has the unit unit.
 	write := func(ctx SpecContext, source, unit string) float64 {
@@ -106,7 +109,6 @@ var _ = Describe("Units of a calculation", func() {
 				To(BeNumerically("~", expected, 1e-14*expected))
 		},
 		Entry("a rate from one over a time", "1 / 2s -> out", "Hz", 0.5),
-		Entry("a percent from units that cancel", "10hz * 1ms -> out", "%", 1.0),
 		Entry("an angle from a voltage per degree",
 			"v_v / (100V / 360deg) -> out", "°", 180.0),
 		Entry("an angle from a torque per degree",
@@ -210,6 +212,96 @@ var _ = Describe("Units of a calculation", func() {
 			"f_n * 1000mm + e_j -> out", "N·m", 100.0),
 	)
 
+	DescribeTable("Should keep a ratio that a channel names when other units cancel",
+		func(ctx SpecContext, source string) {
+			for unit, expected := range map[string]float64{
+				"mV/V": 1250, "V/V": 1.25,
+			} {
+				Expect(write(ctx, source+" -> out", unit)).
+					To(BeNumerically("~", expected, 1e-12*expected), unit)
+			}
+		},
+		Entry("a filter", "bridge * t_s / 2000ms"),
+		Entry("a filter with its time first", "t_s / 2000ms * bridge"),
+		Entry("a correction for the excitation", "bridge * v_v / 2V"),
+		Entry("a variable between the two", `
+			func f(r f64 mV/V, t f64 s) f64 mV/V { x := r * t return x / 2000ms }
+			f(bridge, t_s)`),
+	)
+
+	DescribeTable("Should give one number for each order of the factors",
+		func(ctx SpecContext, unit string, expected float64, sources ...string) {
+			for _, source := range sources {
+				for _, out := range []string{"", unit} {
+					Expect(write(ctx, source+" -> out", out)).
+						To(BeNumerically("~", expected, 1e-12*expected), source+" "+out)
+				}
+			}
+		},
+		Entry("a filter", "psi", 1250.0,
+			"p_psi * t_s / 2000ms", "t_s * p_psi / 2000ms", "t_s / 2000ms * p_psi",
+			"p_psi / 2000ms * t_s"),
+		Entry("a filter of a gauge pressure", "psig", 1250.0,
+			"p_gauge * t_s / 2000ms", "t_s / 2000ms * p_gauge"),
+		Entry("a filter of a percent", "%", 1250.0,
+			"50pct * t_s / 2000ms", "t_s / 2000ms * 50pct"),
+		Entry("a filter of a unit that a person names", "widgets", 1250.0,
+			"n * t_s / 2000ms", "t_s / 2000ms * n"),
+		Entry("a filter of a difference in °C", "°C", 760.0,
+			"10degC + (tc - 20degC) * t_s / 2000ms",
+			"10degC + t_s / 2000ms * (tc - 20degC)"),
+		Entry("a reading in °C times a rate and a time", "°C", 50.0,
+			"tc * 2hz * 500ms", "2hz * 500ms * tc"),
+		Entry("the root of a value", "psi^0.5", 25*math.Sqrt(50),
+			"p_psi ^ 0.5 * t_s / 2000ms", "t_s / 2000ms * p_psi ^ 0.5"),
+		Entry("a ratio over a pressure, times a pressure", "mV/V", 2500.0,
+			"sense * p_psi", "p_psi * sense", "sense * 2psi / 4psi * 100psi", `
+			func f(s f64 mV/V/psi, p f64 psi) f64 mV/V { return s * p }
+			f(sense, p_psi)`),
+		Entry("a pressure from a ratio", "psi", 1.0, "bridge / sense"),
+		Entry("a ratio that a rate adds", "g/kg", 2500.0, "rate * t_s", "t_s * rate"),
+		Entry("a volume from a flow", "L", 50*50/60.0, "q_lpm * t_s", "t_s * q_lpm"),
+		Entry("the flow of a mass", "kg/min", 50.0, "rho * q_lpm", "q_lpm * rho"),
+		Entry("a distance from a speed", "km", 50*50/3600.0,
+			"d_km / 1h * t_s", "d_km * t_s / 1h", "t_s / 1h * d_km"),
+		Entry("a rate times a time", "psi", 100000.0,
+			"p_psi * 1khz * 2s", "1khz * p_psi * 2s", "1khz * 2s * p_psi"),
+		Entry("whole numbers, which drop the fraction of the result", "L", 2.0, `
+			func f(q i64 L/min, t i64 s) f64 L { return f64 L(q * t) }
+			f(5lpm, 30s)`),
+	)
+
+	DescribeTable("Should give a plain number when units cancel",
+		func(ctx SpecContext, source string, expected float64) {
+			for _, unit := range []string{"", "%"} {
+				Expect(write(ctx, source+" -> out", unit)).
+					To(BeNumerically("~", expected, 1e-14*expected), unit)
+			}
+		},
+		Entry("a value over a smaller unit", "v_v * 2.5 / 4mV", 31250.0),
+		Entry("a value after one over a smaller unit", "2.5 / 4mV * v_v", 31250.0),
+		Entry("a rate times its time", "1hz * 1s", 1.0),
+		Entry("a rate times its time in a smaller unit", "1hz * 1000ms", 1.0),
+		Entry("a sum with a number", "1khz * t_s + 1", 50001.0),
+		Entry("a unit that cancels later", "1khz * v_v * t_s / 2V", 1.25e6),
+		Entry("powers", "2khz ^ 2 * (3s) ^ 2", 3.6e7),
+		Entry("a power of the number", "(1khz * 2s) ^ 2", 4e6),
+		Entry("an exponent", "2.0 ^ (2hz * 1500ms)", 8.0),
+		Entry("a turn of a speed", "w_rpm * t_s / 1rev", 50*50/60.0),
+		Entry("whole numbers, which drop the fraction of the result", `
+			func f(t i64 ms) f64 { return f64(3hz * t) }
+			f(500ms)`, 1.0),
+		Entry("a series times a number", `
+			func f(t f64 s) f64 { return ([1.0khz, 2.0khz] * t)[1] }
+			f(t_s)`, 100000.0),
+		Entry("a number times a series", `
+			func f(t f64 s) f64 { return (t * [1.0khz, 2.0khz])[1] }
+			f(t_s)`, 100000.0),
+		Entry("a series times a series", `
+			func f(t f64 s) f64 { return ([1.0khz] * [t])[0] }
+			f(t_s)`, 50000.0),
+	)
+
 	DescribeTable("Should convert the result of a compound calculation",
 		func(
 			ctx SpecContext,
@@ -240,6 +332,9 @@ var _ = Describe("Units of a calculation", func() {
 			"x := [p]", "x[0]", "*", "50pct", "x[0]", 25.0),
 		Entry("a ratio of two units", "x := p", "x", "*", "50cm / 1m", "x", 25.0),
 		Entry("a value with no unit", "x := p", "x", "*", "2", "x", 100.0),
+		Entry("units that cancel", "x := 4.0hz", "x", "*", "500ms", "x", 2.0),
+		Entry("two times that cancel",
+			"x := p\ny f64 hz*ms := 500.0", "x", "*", "y", "x", 25.0),
 	)
 
 	DescribeTable("Should compile to the same code as with no units",
@@ -262,5 +357,6 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("a product", "p * t", "psi", "s"),
 		Entry("a quotient", "p / t", "km", "s"),
 		Entry("a power", "p ^ 2 * t", "psi", "s"),
+		Entry("units that cancel to 1", "p * t", "Hz", "s"),
 	)
 })

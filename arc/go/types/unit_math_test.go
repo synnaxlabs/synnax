@@ -39,13 +39,17 @@ func listed(kind unit.Kind) []string {
 }
 
 var _ = Describe("Unit math", func() {
+	resultOf := func(op string, a, b *types.Unit) *types.Unit {
+		u, _ := types.OperatorUnit(op, a, b)
+		return u
+	}
 	product := func(a, b string) *types.Unit {
 		GinkgoHelper()
-		return types.OperatorUnit("*", read(a), read(b))
+		return resultOf("*", read(a), read(b))
 	}
 	quotient := func(a, b string) *types.Unit {
 		GinkgoHelper()
-		return types.OperatorUnit("/", read(a), read(b))
+		return resultOf("/", read(a), read(b))
 	}
 	power := func(base string, exponent float64) *types.Unit {
 		GinkgoHelper()
@@ -153,7 +157,7 @@ var _ = Describe("Unit math", func() {
 		Entry("factors that cancel",
 			func() *types.Unit { return quotient("psi·L/min", "L/min") }, "psi", "psi"),
 		Entry("no unit above", func() *types.Unit {
-			return types.OperatorUnit("/", nil, read("s"))
+			return resultOf("/", nil, read("s"))
 		}, "1/s", "Hz"),
 		Entry("a listed unit",
 			func() *types.Unit { return quotient("lbf", "in²") }, "psi", "psi"),
@@ -176,10 +180,25 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return product("ft", "lb") }, "lb·ft", "lb*ft"),
 		Entry("a length times a mass is not in·oz",
 			func() *types.Unit { return product("in", "oz") }, "oz·in", "oz*in"),
-		Entry("units that cancel to another size",
-			func() *types.Unit { return product("Hz", "ms") }, "Hz·ms", "Hz·ms"),
+		Entry(
+			"a ratio of two units, times itself",
+			func() *types.Unit { return product("mV/V", "mV/V") },
+			"(mV/V)²",
+			"(mV/V)^2",
+		),
+		Entry("one over a ratio of two units", func() *types.Unit {
+			return resultOf("/", nil, read("mV/V"))
+		}, "1/(mV/V)", "V/mV"),
 		Entry("a ratio of two units, times the one below",
-			func() *types.Unit { return product("mV/V", "V") }, "mV", "mV"),
+			func() *types.Unit { return product("mV/V", "V") }, "(mV/V)·V", "mV"),
+		Entry("a ratio of two units that a person names",
+			func() *types.Unit { return quotient("(g/kg)·s", "s") }, "g/kg", "g/kg"),
+		Entry("a listed ratio with the size of 1",
+			func() *types.Unit { return quotient("(V/V)·s", "s") }, "V/V", "V/V"),
+		Entry("a ratio of two volumes",
+			func() *types.Unit { return quotient("(mL/m³)·s", "s") }, "mL/m³", "mL/m³"),
+		Entry("two units that math makes a ratio of, times a third",
+			func() *types.Unit { return quotient("mV·s", "V") }, "s", "s"),
 		Entry("a modulus times a strain",
 			func() *types.Unit { return product("GPa", "µε") }, "GPa·µε", "kPa"),
 		Entry("a speed times a turn",
@@ -188,10 +207,8 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return product("N·m", "rad/s") }, "W", "W"),
 		Entry("a percent of a pressure, which has the size of a kPa",
 			func() *types.Unit { return product("%", "bar") }, "%·bar", "kPa"),
-		Entry("a percent times a ratio of two units that convert",
-			func() *types.Unit { return quotient("%·V", "mV") }, "%·V/mV", "%·V/mV"),
 		Entry("a percent times a ratio with the size of 1",
-			func() *types.Unit { return quotient("%·m", "cm") }, "%·m/cm", "%·m/cm"),
+			func() *types.Unit { return quotient("%·m", "cm") }, "%", "%"),
 		Entry("an angle times a voltage, which has the size of a V",
 			func() *types.Unit { return product("rad", "V") }, "rad·V", "rad·V"),
 		Entry("an angle times a ratio",
@@ -203,7 +220,7 @@ var _ = Describe("Unit math", func() {
 		Entry("a torque over a torque per degree",
 			func() *types.Unit { return quotient("N·m", "N·m/°") }, "°", "°"),
 		Entry("a current over a smaller current per percent",
-			func() *types.Unit { return quotient("A", "mA/%") }, "A·%/mA", "A·%/mA"),
+			func() *types.Unit { return quotient("A", "mA/%") }, "%", "%"),
 		Entry("a pressure per percent that has the size of a bar",
 			func() *types.Unit { return quotient("kPa", "%") }, "kPa/%", "kPa/%"),
 		Entry("a difference in °C",
@@ -239,6 +256,8 @@ var _ = Describe("Unit math", func() {
 		Entry("none for a value per ratio over a value", "/", "mA/%", "mA", nil),
 		Entry("none for a percent of a value over a value", "/", "%·V", "V", nil),
 		Entry("none for an angle times a value over a value", "/", "°·V", "V", nil),
+		Entry("none for a ratio times a value, times a value",
+			"*", "(V/mV)·V", "V", nil),
 		Entry("one for a power over a torque times an angular speed",
 			"/", "kW", "N·m·rpm", read("N·m·rpm")),
 		Entry("one for a speed over a radius times an angular speed",
@@ -261,6 +280,8 @@ var _ = Describe("Unit math", func() {
 		Entry("the text of a person below",
 			func() *types.Unit { return quotient("psi", "widgets (left)") },
 			"psi/widgets (left)"),
+		Entry("the text of a person with a quotient",
+			func() *types.Unit { return product("% (v/v)", "s") }, "% (v/v)·s"),
 		Entry("text that can mean two units",
 			func() *types.Unit { return product("W/m·K", "s") }, "W/m·K·s"),
 		Entry("a name that means two sizes",
@@ -269,8 +290,7 @@ var _ = Describe("Unit math", func() {
 
 	It("Should give the unit back from a fraction of a dimension", func() {
 		expectSame(types.PowerUnit(power("psi", 0.5), 2), read("psi"))
-		expectSame(types.OperatorUnit("/", product("widgets", "psi"), read("widgets")),
-			read("psi"))
+		expectSame(quotient("widgets·psi", "widgets"), read("psi"))
 	})
 
 	DescribeTable(
@@ -293,6 +313,86 @@ var _ = Describe("Unit math", func() {
 		),
 	)
 
+	DescribeTable("Units that cancel",
+		func(op string, a, b *types.Unit, name string, size float64) {
+			u, from := types.OperatorUnit(op, a, b)
+			Expect(u).To(BeNil())
+			Expect(from).To(HaveField("Name", name))
+			Expect(types.UnitFactor(from, types.PlainNumber())).
+				To(BeNumerically("~", size, 1e-12*size))
+		},
+		Entry("a rate times a time", "*", read("Hz"), read("ms"), "Hz·ms", 0.001),
+		Entry("a time times a rate", "*", read("min"), read("kHz"), "min·kHz", 6e4),
+		Entry("one over a voltage, times another",
+			"*", read("1/mV"), read("V"), "V/mV", 1000.0),
+		Entry("units that cancel to a listed ratio",
+			"*", read("1/V"), read("mV"), "mV/V", 0.001),
+		Entry("a speed times a time, over a turn",
+			"/", read("rpm·s"), read("rev"), "rpm·s/rev", 1.0/60),
+		Entry("an energy over another one, and two times", "*", read("psi·L·s"),
+			read("1/(J·ms)"), "psi·L·s/(J·ms)", 6894.757293168361),
+	)
+
+	DescribeTable("Units of one kind above and below the line",
+		func(op string, a, b *types.Unit, name, from string, size float64) {
+			u, whole := types.OperatorUnit(op, a, b)
+			Expect(u).To(HaveField("Name", name))
+			Expect(whole).To(HaveField("Name", from))
+			Expect(types.UnitFactor(whole, types.PlainNumber())).
+				To(BeNumerically("~", size, 1e-12*size))
+		},
+		Entry("two times", "/", read("psi·s"), read("ms"), "psi", "psi·s/ms", 1000.0),
+		Entry("a flow times a time",
+			"*", read("L/min"), read("s"), "L", "L·s/min", 1.0/60),
+		Entry("a time times a flow",
+			"*", read("s"), read("L/min"), "L", "s·L/min", 1.0/60),
+		Entry("a rate and a time",
+			"*", read("psi·Hz"), read("ms"), "psi", "psi·Hz·ms", 0.001),
+		Entry("more above the line", "/", read("psi·m²"), read("mm"),
+			"psi·m", "psi·m²/mm", 1000.0),
+		Entry("more below the line", "/", read("psi·m"), read("mm²"),
+			"psi/mm", "psi·m/mm²", 1000.0),
+		Entry("a volume and the cube of a length",
+			"*", read("kg/m³"), read("L"), "kg", "kg·L/m³", 0.001),
+		Entry("a volume and more than the cube of a length",
+			"/", read("psi·m^5"), read("L"), "psi·m²", "psi·m^5/L", 1000.0),
+		Entry("a percent of it", "/", read("%·s"), read("ms"), "%", "%·s/ms", 1000.0),
+		Entry("a ratio that a channel names",
+			"/", read("(mV/V)·s"), read("ms"), "mV/V", "(mV/V)·s/ms", 1000.0),
+		Entry("a gauge pressure",
+			"/", read("psig·s"), read("ms"), "psig", "psig·s/ms", 1000.0),
+		Entry("a difference in °C",
+			"/", read("°C·s"), read("ms"), "°C", "°C·s/ms", 1000.0),
+		Entry("the text of a person",
+			"/", read("widgets·s"), read("ms"), "widgets", "widgets·s/ms", 1000.0),
+		Entry("half a power",
+			"/", read("psi^0.5·s"), read("ms"), "psi^0.5", "psi^0.5·s/ms", 1000.0),
+	)
+
+	DescribeTable("Should keep the number of",
+		func(op string, a, b *types.Unit, name string) {
+			u, from := types.OperatorUnit(op, a, b)
+			Expect(u).To(HaveField("Name", name))
+			Expect(from).To(BeNil())
+		},
+		Entry("units of one kind and one size", "*", read("psi·Hz"), read("s"), "psi"),
+		Entry("units of one kind above the line",
+			"*", read("m·psi"), read("mm"), "m·psi·mm"),
+		Entry("units of one kind below the line",
+			"/", read("m/s"), read("ms"), "m/(s·ms)"),
+		Entry("a volume and the square of a length",
+			"/", read("L"), read("m²·h"), "L/(m²·h)"),
+		Entry("a pressure and a gauge pressure",
+			"/", read("psig·s"), read("kPa"), "psig·s/kPa"),
+		Entry("two texts of a person",
+			"/", read("widgets"), read("parts"), "widgets/parts"),
+	)
+
+	It("Should convert nothing when units cancel to 1", func() {
+		_, from := types.OperatorUnit("*", read("Hz"), read("s"))
+		Expect(from).To(BeNil())
+	})
+
 	DescribeTable("Text of a channel",
 		func(text, name, size string) {
 			u := read(text)
@@ -302,6 +402,11 @@ var _ = Describe("Unit math", func() {
 		Entry("an alias", "degR", "°R", "°R"),
 		Entry("a name as Arc source has it", "kg/m/s^3", "kg/(m·s³)", "Pa/s"),
 		Entry("space around it", " psi * s ", "psi·s", "psi·s"),
+		Entry("an alias of a quotient below", "psi/lpm", "psi·min/L", "psi*min/L"),
+		Entry("a ratio over a unit", "mV/V/psi", "(mV/V)/psi", "mV/(V·psi)"),
+		Entry("a ratio over a unit, with a power",
+			"mL/(s·m³)", "(mL/m³)/s", "mL/m³/s"),
+		Entry("two units above the line", "mV*s/V", "ms", "ms"),
 	)
 
 	DescribeTable("Text of a channel that Arc gives no size",
@@ -311,6 +416,8 @@ var _ = Describe("Unit math", func() {
 		Entry("a name of a person", "widgets"),
 		Entry("a power that is no number", "m^x"),
 		Entry("text with no parentheses below the line", "W/m·K"),
+		Entry("text with a unit after the parentheses below the line", "W/(m·K)·s"),
+		Entry("a unit in parentheses", "(psi)"),
 		Entry("a name that means two sizes", "ton"),
 		Entry("a name that means two sizes in a product", "MB/s"),
 	)
@@ -420,9 +527,9 @@ var _ = Describe("Unit math", func() {
 		})
 
 		It("Should find each name that only Arc has", func() {
-			rate := types.OperatorUnit("/", MustBeOK(types.NamedUnit("MB")), read("s"))
+			rate := resultOf("/", MustBeOK(types.NamedUnit("MB")), read("s"))
 			Expect(rate.Name).To(Equal("MB/s"))
-			expectSame(types.OperatorUnit("*", rate, read("s")), read("MiB"))
+			expectSame(resultOf("*", rate, read("s")), read("MiB"))
 		})
 
 		DescribeTable("Should find a composed unit",
@@ -437,6 +544,8 @@ var _ = Describe("Unit math", func() {
 			Entry("powers", "kg/m/s^2", "kg/(m·s²)", "Pa"),
 			Entry("a difference in °C", "degC/min", "°C/min", "K/min"),
 			Entry("a name that only Arc has", "KB/s", "KB/s", "KiB/s"),
+			Entry("a flow over the two units of another flow",
+				"gpm/L/min", "gpm/(L·min)", "gpm/(L·min)"),
 		)
 
 		DescribeTable("Should find no unit",
@@ -463,6 +572,8 @@ var _ = Describe("Unit math", func() {
 		Entry("a listed power", "m/s²", "m/s^2"),
 		Entry("a product", "psi·s", "psi*s"),
 		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
+		Entry("a ratio", "µm/m", "um/m"),
+		Entry("a ratio over a unit", "mV/(V·psi)", "mV/V/psi"),
 	)
 
 	It("Should have a source name for each listed unit", func() {
@@ -482,6 +593,8 @@ var _ = Describe("Unit math", func() {
 		Entry("for a fraction", "psi^0.5"),
 		Entry("for the text of a person", "widgets"),
 		Entry("for a product with the text of a person", "widgets·s"),
+		Entry("for a ratio times a unit, which mV*s/V does not keep", "(mV/V)·s"),
+		Entry("for a power of a ratio", "(mV/V)²"),
 	)
 
 	It("Should have a name after a number for a unit of one name only", func() {

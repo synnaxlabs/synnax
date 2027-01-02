@@ -109,17 +109,20 @@ var _ = Describe("Type map", func() {
 		Entry("a remainder after a quotient", "d / t % t", "f64 s"),
 	)
 
-	It("Should allow a compound product with UnitlessProducts", func(
-		bCtx SpecContext,
-	) {
-		cfg := parser.Config{UnitlessProducts: true}
-		ast := MustSucceed(parser.Parse(
-			"func f(d f64 m, t f64 s) { x := d\n x *= t\n x /= t }", cfg,
-		))
-		ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil)).WithConfig(cfg)
-		analyzer.AnalyzeProgram(ctx)
-		Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-	})
+	DescribeTable("Should allow a product in a variable with UnitlessProducts",
+		func(bCtx SpecContext, params string) {
+			cfg := parser.Config{UnitlessProducts: true}
+			ast := MustSucceed(parser.Parse(
+				"func f("+params+") { y := d / t\n x := d\n x *= t\n x /= t }", cfg,
+			))
+			ctx := acontext.NewRoot(bCtx, ast, buildExpressionRoot(nil)).
+				WithConfig(cfg)
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		},
+		Entry("of two units", "d f64 m, t f64 s"),
+		Entry("of a reading in °C", "d f64 degC, t f64 K"),
+	)
 
 	DescribeTable(
 		"Should check the units of an operand as v0.62 did with UnitlessProducts",

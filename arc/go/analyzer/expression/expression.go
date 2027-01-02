@@ -443,12 +443,7 @@ func analyzeMultiplicative(
 		types.InferFromUnaryExpression,
 		numericOperand,
 	)
-	checkMixedModulo(ctx, unaries)
-	result := types.InferMultiplicative(ctx).Unwrap().Unit
-	for _, unary := range unaries {
-		t := types.InferFromUnaryExpression(ctx.Child(unary))
-		checkReading(ctx, unary, t, result)
-	}
+	checkOperators(ctx, unaries)
 }
 
 // checkReading reports operand, of type t, when it is a reading in °C or °F in a
@@ -461,7 +456,7 @@ func checkReading[N, O antlr.ParserRuleContext](
 	result *basetypes.Unit,
 ) {
 	unit := t.Unwrap().Unit
-	if !basetypes.UnitsIncompatible(unit, result) || !countsFromOffset(unit) ||
+	if !basetypes.UnitsIncompatible(unit, result) || !CountsFromOffset(unit) ||
 		!IsReading(ctx, operand) {
 		return
 	}
@@ -474,8 +469,8 @@ func checkReading[N, O antlr.ParserRuleContext](
 	))
 }
 
-// countsFromOffset reports whether unit is °C or °F.
-func countsFromOffset(unit *basetypes.Unit) bool {
+// CountsFromOffset reports whether unit is °C or °F.
+func CountsFromOffset(unit *basetypes.Unit) bool {
 	return unit != nil && unit.Scale == 0 &&
 		unit.Dimensions.Equal(basetypes.DimTemperature)
 }
@@ -490,7 +485,7 @@ func IsReading[N antlr.ParserRuleContext](
 	case nil:
 		return false
 	case parser.IUnaryExpressionContext:
-		if !countsFromOffset(ctx.TypeMap[n].Unwrap().Unit) {
+		if !CountsFromOffset(ctx.TypeMap[n].Unwrap().Unit) {
 			return false
 		}
 	case parser.IAdditiveExpressionContext:
@@ -509,33 +504,60 @@ func IsReading[N antlr.ParserRuleContext](
 	})
 }
 
-// checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or
-// '/'. The left operand of such a '%' has the unit of the chain to its left.
-func checkMixedModulo(
+// checkOperators checks each operator of a chain of '*', '/', and '%'. The left operand
+// of each has the unit of the chain to its left.
+func checkOperators(
 	ctx context.Context[parser.IMultiplicativeExpressionContext],
 	unaries []parser.IUnaryExpressionContext,
 ) {
-	others := len(ctx.AST.AllSTAR()) + len(ctx.AST.AllSLASH())
-	if len(ctx.AST.AllPERCENT()) == 0 || others == 0 || ctx.Config.UnitlessProducts {
-		return
-	}
-	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
-	i := 0
-	for _, child := range ctx.AST.GetChildren() {
-		op, ok := child.(antlr.TerminalNode)
-		if !ok {
-			continue
-		}
-		i++
-		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
-		if op.GetText() == "%" {
-			if !units.ValidateBinaryOp(ctx, "%", left, right) {
+	chain := types.InferMultiplicative(ctx)
+	hasProduct := len(ctx.AST.AllSTAR())+len(ctx.AST.AllSLASH()) > 0 &&
+		!ctx.Config.UnitlessProducts
+	operators := types.MultiplicativeOperators(ctx.AST)
+	operands := lo.Map(
+		unaries,
+		func(unary parser.IUnaryExpressionContext, _ int) basetypes.Type {
+			return types.InferFromUnaryExpression(ctx.Child(unary))
+		},
+	)
+	left := operands[0].Unwrap()
+	for i, op := range operators {
+		right := operands[i+1].Unwrap()
+		if op == "%" && hasProduct {
+			if !units.ValidateBinaryOp(ctx, op, left, right) {
 				return
 			}
-			reportOperands(ctx, unaries[0], unaries[i], left, right)
+			reportOperands(ctx, unaries[0], unaries[i+1], left, right)
 		}
-		left.Unit = types.OperatorUnit(ctx.Config, op.GetText(), left.Unit, right.Unit)
+		unit, from := types.OperatorUnit(ctx.Config, op, left.Unit, right.Unit)
+		CheckCancelledUnits(ctx, chain, unit, from)
+		left.Unit = unit
 	}
+	for i, operand := range operands {
+		result := chain.Unwrap().Unit
+		if hasProduct {
+			// Beside a temperature in another unit, a reading is wrong in any result.
+			result = lo.CoalesceOrEmpty(temperatureBeside(operand, operands), result)
+		}
+		checkReading(ctx, unaries[i], operand, result)
+	}
+}
+
+// temperatureBeside returns the first unit of operands that holds a temperature in
+// another unit than operand, such as K or 1/K beside °C. It returns nil when there is
+// none.
+func temperatureBeside(
+	operand basetypes.Type,
+	operands []basetypes.Type,
+) *basetypes.Unit {
+	for _, other := range operands {
+		unit := other.Unwrap().Unit
+		if unit != nil && unit.Dimensions.Temperature != 0 &&
+			basetypes.UnitsIncompatible(operand.Unwrap().Unit, unit) {
+			return unit
+		}
+	}
+	return nil
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {

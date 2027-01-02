@@ -211,8 +211,11 @@ timestamp := time.now() // i64 ns
 
 - **Addition/Subtraction**: The units of the operands must convert
 - **Multiplication/Division**: The units multiply or divide. Two units that convert meet
-  in the smaller one first, so their quotient has no unit. A quotient keeps an angle or
-  a ratio that only one of them names: mm over mm/rev is in rev, and %·V over V is in %
+  in the smaller one first, so their quotient has no unit. Units of one kind above and
+  below the line cancel, and the operator converts its result: psi·s over ms is in psi,
+  and Hz times ms is a plain number. A quotient keeps an angle or a ratio that only one
+  of them names: mm over mm/rev is in rev, and %·V over V is in %. So does a product:
+  mV/V times s, over s, is in mV/V, and so is mV/V/psi times psi
 - **Exponentiation**: The exponent must have no unit. An exponent that is a literal
   raises the unit, and with any other exponent the result has no unit
 
@@ -222,6 +225,7 @@ time f64 s := 2.0
 speed := distance / time // f64 m/s
 area := distance ^ 2 // f64 m²
 ratio := distance / 1km // f64 with no unit, 0.01
+cycles := 2khz * 5.0ms // f64 with no unit, 10
 ```
 
 Two listed units convert when they measure the same: psi converts to bar, and a torque
@@ -231,9 +235,9 @@ takes the name of a listed unit that has its size and is the only one it can mea
 is W. A unit per angle, such as mm/rev, does not convert to the unit alone.
 
 A reading in °C or °F does not count from absolute zero, so such a channel in a product,
-a quotient, or a power that gives another unit is an error. A unit with no known size,
-such as the "widgets" of a channel, takes part in the math and converts to no other
-unit.
+a quotient, or a power that gives another unit is an error. It is also an error beside a
+temperature in another unit, such as °C over K. A unit with no known size, such as the
+"widgets" of a channel, takes part in the math and converts to no other unit.
 
 A number written alone takes the unit of the variable that it is written to. In a sum, a
 number with no unit takes the unit of the other operand. As a factor, it has no unit.

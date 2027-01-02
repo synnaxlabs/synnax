@@ -1310,6 +1310,29 @@ var _ = Describe("OperatorUnit", func() {
 		Entry("a number over a unit", "/", nil, s, types.PowerUnit(s, -1), nil),
 		Entry("a remainder", "%", s, s, s, s),
 	)
+
+	It("Should convert no v0.62 product with units that cancel", func() {
+		rate, time := types.ReadUnit("Hz"), types.ReadUnit("ms")
+		unit, from := atypes.OperatorUnit(parser.Config{}, "*", rate, time)
+		Expect(unit).To(BeNil())
+		Expect(from).To(HaveField("Name", "Hz·ms"))
+		cfg := parser.Config{UnitlessProducts: true}
+		Expect(atypes.OperatorUnit(cfg, "*", rate, time)).To(BeNil())
+	})
+})
+
+var _ = Describe("MultiplicativeOperators", func() {
+	It("Should return each operator in order", func() {
+		var node antlr.Tree = MustSucceed(parser.ParseExpression("a * b % c / d"))
+		for {
+			if chain, ok := node.(parser.IMultiplicativeExpressionContext); ok {
+				Expect(atypes.MultiplicativeOperators(chain)).
+					To(Equal([]string{"*", "%", "/"}))
+				return
+			}
+			node = node.GetChild(0)
+		}
+	})
 })
 
 var _ = Describe("InferPower", func() {

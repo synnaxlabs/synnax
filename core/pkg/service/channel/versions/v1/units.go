@@ -182,6 +182,23 @@ func (w *unitWriter) taken(node antlr.ParserRuleContext, left *types.Unit) *type
 	return types.CommonUnit(left, unit)
 }
 
+// held returns the unit that node has in the new text. A sum there keeps the unit of
+// its first operands, because drop takes off each later one that does not fit.
+func (w *unitWriter) held(node antlr.ParserRuleContext) *types.Unit {
+	operands := children[antlr.ParserRuleContext](node)
+	_, sum := node.(parser.IAdditiveExpressionContext)
+	if len(operands) != 1 && !sum {
+		return w.unit(node)
+	}
+	var unit *types.Unit
+	for _, operand := range operands {
+		if next := w.held(operand); !types.UnitsIncompatible(unit, next) {
+			unit = types.CommonUnit(unit, next)
+		}
+	}
+	return lo.CoalesceOrEmpty(unit, w.unit(node))
+}
+
 // read adds the wraps of node, in the order in which a v0.62 Core compiled it.
 func (w *unitWriter) read(node antlr.ParserRuleContext, in hint) {
 	switch n := node.(type) {
@@ -232,10 +249,12 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	if w.typeOf(n).Unwrap().Kind != types.KindBool && (in.typed || !onlyLiterals(n)) {
 		start = hint{unit: w.taken(n, nil), typed: true}
 	}
-	left, series := w.unit(first), w.typeOf(first).Kind == types.KindSeries
+	left, held := w.unit(first), w.held(first)
+	series := w.typeOf(first).Kind == types.KindSeries
 	if parser.GetLiteralNode(first) != nil && types.UnitsConvertible(left, start.unit) {
-		left = start.unit
+		left, held = start.unit, start.unit
 	}
+	var plain []antlr.ParserRuleContext
 	for i, operator := range children[antlr.TerminalNode](n) {
 		op, operand := operator.GetText(), operands[i+1]
 		next := hint{unit: w.taken(operand, left), typed: true}
@@ -258,9 +277,18 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 			start.cut = start.cut || a == nil && b != nil &&
 				types.Concrete(w.typeOf(n).Unwrap()).IsInteger()
 			left = types.CommonUnit(a, b)
+			held = types.CommonUnit(held, w.held(operand))
 			continue
 		}
-		left = nil
+		_, from := types.OperatorUnit(op, held, w.held(operand))
+		left, held = nil, nil
+		if from != nil && !series {
+			// The operator converts here, so a cast of its result is too late.
+			w.cast(operand, operand, nil)
+			plain = append(plain, operands[i])
+			start.cut = true
+			continue
+		}
 		same := a != nil && !types.UnitsIncompatible(a, b)
 		if op == "/" && same || !series && in.bare && i == len(operands)-2 {
 			continue
@@ -276,6 +304,9 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 		}
 	}
 	w.read(first, start)
+	for _, last := range plain {
+		w.cast(n, last, nil)
+	}
 }
 
 // drop adds the wrap that takes the unit off operand. A v0.62 Core took its number
