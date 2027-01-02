@@ -9,7 +9,10 @@
 
 package storage
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 const (
 	// forecastInterval is the time between two readings of a diskForecast.
@@ -23,17 +26,22 @@ const (
 	// forecast goes by. A few minutes hold mostly files that come and go.
 	minForecastSpan = 5 * time.Minute
 	maxForecastSpan = maxForecast / forecastReach
+	// cleanupSpan is how far back a fall looks for a low before it. It covers a cleanup
+	// that deletes each hour.
+	cleanupSpan = 90 * time.Minute
 )
 
-// diskReading is the free space at a time.
+// diskReading is the free space above the reserve at a time.
 type diskReading struct {
 	at   time.Time
 	free uint64
+	// from is the free space from which a fall since this reading counts.
+	from uint64
 }
 
 // diskForecast tells when a disk is full by how its free space fell. One sudden drop
-// gives no forecast, and neither do files that a cleanup deletes each hour while they
-// are small against the free space.
+// gives no forecast, and neither do files that a cleanup deletes each hour on a disk
+// with room for two hours of them, once the first of them are deleted.
 type diskForecast struct {
 	// readings holds one reading a minute, the oldest first.
 	readings []diskReading
@@ -46,6 +54,7 @@ func (f *diskForecast) add(r diskReading) bool {
 		return false
 	}
 	f.readings = append(f.readings, r)
+	f.readings[len(f.readings)-1].from = f.fallsFrom()
 	old := 0
 	for r.at.Sub(f.readings[old].at) > maxForecastSpan {
 		old++
@@ -54,21 +63,38 @@ func (f *diskForecast) add(r diskReading) bool {
 	return true
 }
 
+// fallsFrom returns the free space from which a fall since the last reading counts: the
+// lowest just before it when that left at least as much room as came back since, and
+// else that of the last reading. So a disk that a cleanup brings back each hour is calm
+// while it could miss one cleanup.
+func (f *diskForecast) fallsFrom() uint64 {
+	last := len(f.readings) - 1
+	now := f.readings[last]
+	lowest := now.free
+	for i := last; i >= 0 && now.at.Sub(f.readings[i].at) <= cleanupSpan; i-- {
+		lowest = min(lowest, f.readings[i].free)
+	}
+	if lowest >= now.free-lowest {
+		return lowest
+	}
+	return now.free
+}
+
 // fullIn returns the shortest time in which a fall until the last reading takes the
-// free space to reserve, and how long the longest of these falls took. It returns false
-// when no fall tells. It needs a reading, and the last one above reserve.
-func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool) {
+// disk to its reserve, and how long the longest of these falls took. It returns false
+// when no fall tells. It needs a reading, and the last one above the reserve.
+func (f *diskForecast) fullIn() (left, over time.Duration, ok bool) {
 	now := f.readings[len(f.readings)-1]
 	for i, r := range f.readings {
 		span := now.at.Sub(r.at)
 		if span < minForecastSpan {
 			break
 		}
-		if r.free <= now.free {
+		if r.from <= now.free {
 			continue
 		}
-		rate := float64(r.free-now.free) / float64(span)
-		until := float64(now.free-reserve) / rate
+		rate := float64(r.from-now.free) / float64(span)
+		until := float64(now.free) / rate
 		if until >= float64(forecastReach*span) || !f.keepsFalling(i) {
 			continue
 		}
@@ -81,20 +107,25 @@ func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool
 }
 
 // keepsFalling reports whether the free space fell all along from the reading at index
-// from to the last one: by at least half of the mean in each quarter.
-func (f *diskForecast) keepsFalling(from int) bool {
+// start to the last one: in each quarter by at least half of the mean. A quarter counts
+// by its lowest reading, as single readings of a cleanup can line up like a fall.
+func (f *diskForecast) keepsFalling(start int) bool {
 	const quarters = 4
 	var (
 		last  = len(f.readings) - 1
-		free  = f.readings[from].free
+		free  = f.readings[start].from
 		least = (free - f.readings[last].free) / (2 * quarters)
+		next  = start
 	)
 	for quarter := 1; quarter <= quarters; quarter++ {
-		next := f.readings[from+quarter*(last-from)/quarters].free
-		if next >= free || free-next < least {
+		lowest := uint64(math.MaxUint64)
+		for end := start + quarter*(last-start)/quarters; next <= end; next++ {
+			lowest = min(lowest, f.readings[next].free)
+		}
+		if lowest >= free || free-lowest < least {
 			return false
 		}
-		free = next
+		free = lowest
 	}
 	return true
 }
