@@ -826,3 +826,93 @@ func (i ImportApplyParams) Validate() error {
 	v.Exec(i.ImportPlanParams.Validate)
 	return v.Error()
 }
+
+// TreeExportRequest names the units of a tree to export. With none, it exports every
+// unit.
+type TreeExportRequest struct {
+	// Projects are the projects to export, each as one unit.
+	Projects []project.Key `json:"projects" msgpack:"projects"`
+	// Global exports the records that are in no project.
+	Global bool `json:"global" msgpack:"global"`
+}
+
+// TreeSchemaResponse holds one JSON Schema for every JSON file of a tree.
+type TreeSchemaResponse struct {
+	// Text is the text of the JSON Schema.
+	Text string `json:"text" msgpack:"text"`
+}
+
+// UnitFindRequest asks which project the files of a unit belong to.
+type UnitFindRequest struct {
+	// Path is the folder of the unit in the tree, or empty for the Global tier.
+	Path string `json:"path" msgpack:"path"`
+	// Projects maps the folder of each project in the tree to the name in its
+	// project.json.
+	Projects map[string]string `json:"projects" msgpack:"projects"`
+	// Pick is the project that a person picked for the files. Absent lets the Core find
+	// it.
+	Pick *project.Key `json:"pick,omitzero" msgpack:"pick,omitempty"`
+}
+
+// UnitFindResponse names the project of a unit and the commit that it last applied.
+type UnitFindResponse struct {
+	// Project is the project that the files belong to. Absent for the Global tier, and
+	// when a person must pick one or make a new one.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Candidates are the projects that the files most likely belong to, when a person
+	// must pick one.
+	Candidates []project.Key `json:"candidates" msgpack:"candidates"`
+	// Commit is the hash of the commit that the unit last applied. Absent when it
+	// applied none.
+	Commit *string `json:"commit,omitzero" msgpack:"commit,omitempty"`
+	// CommitPath is the folder of the unit in the tree at that commit.
+	CommitPath *string `json:"commit_path,omitzero" msgpack:"commit_path,omitempty"`
+}
+
+// UnitPlanParams are the params of the plan of a unit. The body is a zip with these
+// params in params.json, the files of the unit in the folder files, and those of the
+// last apply in the folder base, each at its path from the root of the tree.
+type UnitPlanParams struct {
+	// Path is the folder of the unit in the tree, or empty for the Global tier.
+	Path string `json:"path" msgpack:"path"`
+	// Project is the project that the files belong to. Absent for the Global tier, and
+	// to make a new project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Commit is the hash of the commit that holds the files.
+	Commit string `json:"commit" msgpack:"commit"`
+	// BaseCommit is the commit that the unit last applied, whose files the body holds
+	// in the folder base. Absent applies with no base: the plan deletes nothing, and
+	// each difference is a conflict.
+	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.UnitPick `json:"picks" msgpack:"picks"`
+	// HolderPicks maps the text form of a record that holds a deleted record to the
+	// pick for it.
+	HolderPicks map[string]serviceimpact.Effect `json:"holder_picks" msgpack:"holder_picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitPlanParams) Validate() error {
+	v := validate.New()
+	for i := range u.Picks {
+		v.Exec(func() error { return validate.PathedError(u.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// UnitApplyParams are the params of the apply of a unit, whose body is that of its
+// plan.
+type UnitApplyParams struct {
+	UnitPlanParams
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitApplyParams) Validate() error {
+	v := validate.New()
+	v.Exec(u.UnitPlanParams.Validate)
+	return v.Error()
+}

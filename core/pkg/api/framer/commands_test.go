@@ -216,6 +216,24 @@ var _ = Describe("Task commands", func() {
 			resource.TypeOPCUAServer,
 		),
 		Entry(
+			"MQTT",
+			"mqtt_scan",
+			resource.TypeMqttBroker,
+			resource.TypeKafkaCluster,
+		),
+		Entry(
+			"RTSP",
+			"rtsp_scan",
+			resource.TypeRTSPCamera,
+			resource.TypeMqttBroker,
+		),
+		Entry(
+			"Sift",
+			"sift_scan",
+			resource.TypeSiftEnvironment,
+			resource.TypeHTTPServer,
+		),
+		Entry(
 			"OPC UA",
 			"opc_scan",
 			resource.TypeOPCUAServer,
@@ -227,9 +245,24 @@ var _ = Describe("Task commands", func() {
 			resource.TypeHTTPServer,
 			resource.TypeModbusServer,
 		),
+		Entry("CAN", "can_scan", resource.TypeCANBus, resource.TypeModbusServer),
+		Entry(
+			"Serial",
+			"serial_scan",
+			resource.TypeSerialPort,
+			resource.TypeModbusServer,
+		),
+		Entry("TCP", "tcp_scan", resource.TypeTCPServer, resource.TypeUDPSocket),
+		Entry("UDP", "udp_scan", resource.TypeUDPSocket, resource.TypeTCPServer),
+		Entry(
+			"WebSocket",
+			"websocket_scan",
+			resource.TypeWebsocketServer,
+			resource.TypeHTTPServer,
+		),
 	)
 
-	DescribeTable("HTTP and EtherCAT commands",
+	DescribeTable("HTTP, WebSocket, and EtherCAT commands",
 		func(
 			ctx SpecContext,
 			taskType, cmdType string,
@@ -255,6 +288,9 @@ var _ = Describe("Task commands", func() {
 			msgpack.EncodedJSON{"server": uuid.New().String()}),
 		Entry("HTTP command with a grant", "http_scan", "other",
 			resource.TypeHTTPServer,
+			msgpack.EncodedJSON{"grant": uuid.New().String()}),
+		Entry("WebSocket command with a grant", "websocket_scan", "other",
+			resource.TypeWebsocketServer,
 			msgpack.EncodedJSON{"grant": uuid.New().String()}),
 		Entry("EtherCAT test_interface", "ethercat_scan", "test_interface",
 			resource.TypeEtherCATMaster,
@@ -408,9 +444,39 @@ var _ = Describe("Task commands", func() {
 		Entry("MQTT", "mqtt_scan"),
 	)
 
+	DescribeTable("Commands of the MQTT, RTSP, and Sift scan tasks",
+		func(ctx SpecContext, taskType, stored string, target resource.Type) {
+			t := createTask(ctx, taskType)
+			reader := operator(ctx, access.ActionRetrieve)
+			By("Allowing a command that names a stored record from a reader")
+			Expect(send(ctx, reader, command(t, stored, nil))).To(Succeed())
+			granted := command(
+				t, stored, msgpack.EncodedJSON{"grant": uuid.New().String()},
+			)
+			By("Refusing a command with a grant from a reader")
+			Expect(send(ctx, reader, granted)).To(MatchError(access.ErrDenied))
+			By("Allowing it from a subject that may create records of the target type")
+			creator := operator(ctx, access.ActionCreate, resource.ID{Type: target})
+			Expect(send(ctx, creator, granted)).To(Succeed())
+			By("Allowing a connection test from a subject that may update the task")
+			editor := operator(ctx, access.ActionUpdate, t.ResourceID())
+			Expect(send(ctx, editor, command(t, "test_connection", nil))).
+				To(Succeed())
+		},
+		Entry("MQTT browse", "mqtt_scan", "browse", resource.TypeMqttBroker),
+		Entry("MQTT browse_sparkplug", "mqtt_scan", "browse_sparkplug",
+			resource.TypeMqttBroker),
+		Entry("RTSP start", "rtsp_scan", "start", resource.TypeRTSPCamera),
+		Entry("Sift list_assets", "sift_scan", "list_assets",
+			resource.TypeSiftEnvironment),
+		Entry("Sift list_uploads", "sift_scan", "list_uploads",
+			resource.TypeSiftEnvironment),
+		Entry("Sift upload", "sift_scan", "upload", resource.TypeSiftEnvironment),
+	)
+
 	It("Should allow a connection test on a scan task that the check does not cover",
 		func(ctx SpecContext) {
-			t := createTask(ctx, "mqtt_scan")
+			t := createTask(ctx, "labjack_scan")
 			subject := operator(ctx, access.ActionRetrieve)
 			Expect(send(ctx, subject, command(t, "test_connection", nil))).
 				To(Succeed())

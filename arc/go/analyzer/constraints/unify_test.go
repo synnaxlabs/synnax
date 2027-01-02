@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -80,6 +80,15 @@ var _ = Describe("Type Unification", func() {
 			Expect(system.AddEquality(tv, psi, nil, "test")).To(Succeed())
 			Expect(system.AddEquality(tv, bar, nil, "test")).
 				To(MatchError(ContainSubstring("bar")))
+		})
+
+		It("Should let a literal with no unit go to types in different units", func() {
+			system := constraints.New()
+			system.AddLiteral(tv)
+			Expect(system.AddEquality(tv, psi, nil, "test")).To(Succeed())
+			Expect(system.AddEquality(tv, bar, nil, "test")).To(Succeed())
+			Expect(system.Unify()).To(Succeed())
+			Expect(system.ApplySubstitutions(tv)).To(Equal(types.F64()))
 		})
 	})
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -156,30 +156,20 @@ func (dispatchRequestTranslator) Backward(
 	_ context.Context,
 	req *DispatchRequest,
 ) (certificate.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return certificate.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svccertificate.Action](req.Actions)
-	if err != nil {
-		return certificate.DispatchRequest{}, err
-	}
-	return certificate.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svccertificate.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
 ) (certificate.DeleteRequest, error) {
-	keys, err := lo.MapErr(req.Keys, func(k string, _ int) (certificate.Key, error) {
-		return uuid.Parse(k)
-	})
+	keys, err := common.ParseKeys(req.Keys)
 	if err != nil {
-		return certificate.DeleteRequest{}, common.Invalid(err, "keys")
+		return certificate.DeleteRequest{}, err
 	}
 	return certificate.DeleteRequest{Keys: keys}, nil
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,15 +13,11 @@ import { expect } from "vitest";
 
 import { getInputItem } from "@/testutil";
 
-/** @returns the hex boxes of the color controls labeled with the given text. */
-const getHexInputs = (label: string): HTMLInputElement[] =>
-  screen
-    .getAllByLabelText(label)
-    .filter((el): el is HTMLInputElement => el instanceof HTMLInputElement);
-
 /** @returns the hex box of the first color control labeled with the given text. */
 export const getHexInput = (label: string): HTMLInputElement => {
-  const [input] = getHexInputs(label);
+  const input = screen
+    .getAllByLabelText(label)
+    .find((el): el is HTMLInputElement => el instanceof HTMLInputElement);
   assertDefined(input);
   return input;
 };

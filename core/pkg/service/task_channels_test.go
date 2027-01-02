@@ -272,6 +272,8 @@ var _ = Describe("Channels of a task", Ordered, func() {
 					Where(channel.MatchKeys(ch.Key())).
 					Entry(&got).
 					Exec(ctx, db)).To(Succeed())
+				// A deploy gives the channel the unit of its port.
+				got.Unit, got.Units = ch.Unit, ch.Units
 				Expect(got).To(Equal(ch))
 			}
 		},

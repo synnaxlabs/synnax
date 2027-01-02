@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,6 +83,7 @@ var _ = Describe("X1 kind", func() {
 			}))
 			plot.Axes.X1.Bounds = &spatial.ClosedBounds{Lower: 1, Upper: 2}
 			plot.Axes.X1.ManualBounds = lineplot.ManualBounds{Lower: true, Upper: true}
+			plot.Axes.X1.Units = "psi"
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &plot)
 			})).To(Succeed())
@@ -94,6 +95,7 @@ var _ = Describe("X1 kind", func() {
 			Expect(res.Axes.X1.Kind).To(Equal(timeKind(lineplot.TimeModeAbsolute)))
 			Expect(res.Axes.X1.Bounds).To(BeNil())
 			Expect(res.Axes.X1.ManualBounds).To(Equal(lineplot.ManualBounds{}))
+			Expect(res.Axes.X1.Units).To(BeEmpty())
 			Expect(channelSvc.NewWriter(tx).
 				ChangeDataType(ctx, x, telem.Float32T)).To(Succeed())
 			Expect(retrieveIn(ctx, tx, plot.Key).Axes.X1.Kind).To(Equal(xValue))

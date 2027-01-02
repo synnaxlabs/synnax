@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -257,6 +257,14 @@ const isAbove = (a: Element, b: Element): boolean =>
 
 const checkboxOf = async (ch: channel.Channel): Promise<HTMLInputElement> =>
   within(await findLine(ch)).getByRole<HTMLInputElement>("checkbox");
+
+/** Picks the order of the list. */
+const sortBy = async (name: string): Promise<void> => {
+  fireEvent.click(
+    await screen.findByRole("button", { name: /\b(Name|Largest first)$/ }),
+  );
+  fireEvent.click(await screen.findByRole("option", { name }));
+};
 
 /** Renames the channel from the menu of its line, and returns the new name. */
 const renameLine = async (ch: channel.Channel): Promise<string> => {
@@ -744,6 +752,198 @@ describe("channel explorer", () => {
     });
   });
 
+  describe("largest first", () => {
+    /** Creates a channel for each count, which holds 8 bytes for each sample. */
+    const createSized = async (
+      counts: number[],
+      props: Partial<channel.New> = {},
+    ): Promise<channel.Channel[]> => {
+      const tok = uniqueToken();
+      const channels = await client.channels.create(
+        counts.map((_, i) => ({
+          name: `${"abcdef"[i]}_${tok}`,
+          dataType: DataType.FLOAT64,
+          ...props,
+        })),
+      );
+      const start = TimeStamp.now().sub(TimeSpan.hours(1));
+      await Promise.all(
+        channels.map(async ({ key }, i) => {
+          const samples = Array.from({ length: counts[i] }, (_, n) => n);
+          if (samples.length === 0) return;
+          const time = samples.map((n) => start.add(TimeSpan.milliseconds(n)));
+          await client.write(start, { time, [key]: samples });
+        }),
+      );
+      return channels;
+    };
+
+    const createSizedView = async (
+      grouping: view.ChannelGrouping,
+      channels: channel.Channel[],
+    ): Promise<view.View> =>
+      await createTestView(client, {
+        name: uniqueName("view"),
+        type: "channel",
+        where: { key: { in: channels.map(({ key }) => key) } },
+        sort: "largest",
+        grouping,
+      });
+
+    const findSize = async (ch: channel.Channel, size: string): Promise<HTMLElement> =>
+      await within(await findLine(ch)).findByText(size);
+
+    it("should list each channel with its size, and those with no data last", async () => {
+      const [none, small, large] = await createSized([0, 100, 400]);
+      const live = await createVirtualChannel(client);
+      await renderExplorer(await createViewOf("none", [none, small, large, live]));
+      await waitFor(() => expect(listed()).toHaveLength(4));
+      await sortBy("Largest first");
+      await findSize(large, "3.2 KB");
+      await findSize(small, "800 B");
+      await findSize(none, "No data");
+      expect(within(await findLine(live)).queryByText("No data")).toBeNull();
+      expect(listed()).toEqual([large, small, none, live].map(({ name }) => name));
+      await sortBy("Name");
+      await waitFor(() => expect(screen.queryByText("3.2 KB")).toBeNull());
+      expect(listed().slice(0, 3)).toEqual([none, small, large].map((ch) => ch.name));
+    });
+
+    it("should list channels whose sizes read the same in order of name", async () => {
+      const [small, first, second] = await createSized([2_510, 2_550, 2_551]);
+      await renderExplorer(await createSizedView("none", [small, first, second]));
+      await findSize(small, "20.1 KB");
+      await findSize(first, "20.4 KB");
+      await findSize(second, "20.4 KB");
+      expect(listed()).toEqual([first, second, small].map(({ name }) => name));
+    });
+
+    it("should put the folder that holds the most first, with its total", async () => {
+      const first = await createChannelGroup(client);
+      const second = await createChannelGroup(client);
+      const [alone] = await createSized([400], { group: first.key });
+      const together = await createSized([200, 300], { group: second.key });
+      await renderExplorer(await createSizedView("folder", [alone, ...together]));
+      await findSize(alone, "3.2 KB");
+      const [small, large] = together;
+      expect(listed()).toEqual([large, small, alone].map(({ name }) => name));
+      const list = within(screen.getByRole("list", { name: "Channels" }));
+      const total = list.getByText("4 KB");
+      expect(isAbove(total, await findLine(large))).toBe(true);
+      const size = await findSize(large, "2.4 KB");
+      expectNear(
+        total.getBoundingClientRect().right,
+        size.getBoundingClientRect().right,
+      );
+    });
+
+    it("should list the channels of a device by size, not by port", async () => {
+      const [small, large] = await createSized([100, 400]);
+      const { device } = await createRead([
+        [small, "AIN0"],
+        [large, "AIN1"],
+      ]);
+      await renderExplorer(await createSizedView("device", [small, large]));
+      await findHeading(device.name, 2);
+      await findSize(large, "3.2 KB");
+      expect(listed()).toEqual([large.name, small.name]);
+    });
+
+    it("should count a channel of two groups once in the size of the selection", async () => {
+      const [ch, other] = await createSized([400, 100]);
+      await createRead([[ch, "AIN0"]]);
+      await createRead([
+        [ch, "AIN0"],
+        [other, "AIN1"],
+      ]);
+      await renderExplorer(await createSizedView("device", [ch, other]));
+      await waitFor(() => expect(listed()).toHaveLength(3));
+      fireEvent.click(await checkboxOf(other));
+      await screen.findByText("1 selected, 800 B");
+      for (const line of screen.getAllByRole("listitem", { name: ch.name }))
+        fireEvent.click(within(line).getByRole("checkbox"));
+      await screen.findByText("3 selected, 4 KB");
+      await sortBy("Name");
+      await screen.findByText("3 selected");
+    });
+
+    it("should show the size after a delete of the data", async () => {
+      const [small, large] = await createSized([100, 400]);
+      await renderExplorer(await createSizedView("none", [small, large]));
+      fireEvent.contextMenu(await findSize(large, "3.2 KB"));
+      fireEvent.click(await screen.findByText("Delete data"));
+      fireEvent.click(await screen.findByText("All time"));
+      // The delete also takes the timestamps, which are as large as the samples.
+      const button = await waitFor(() => {
+        const found = findButton(/^Delete 6.4 KB/);
+        expect(found.getAttribute("aria-disabled")).toBeNull();
+        return found;
+      });
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      await findSize(large, "No data");
+      expect(listed()).toEqual([small.name, large.name]);
+    });
+
+    it("should read no sizes in order of name", async () => {
+      const [ch] = await createSized([100]);
+      const viewer = createTestClient();
+      const { sent, release } = holdRequests(viewer, "/frame/disk-usage");
+      await renderExplorer(await createViewOf("none", [ch]), { viewer });
+      // The newest value comes after a read of the sizes would have started.
+      await within(await findLine(ch)).findByText("99.0");
+      expect(sent()).toBe(0);
+      await sortBy("Largest first");
+      await waitFor(() => expect(sent()).toBe(1));
+      release();
+      await findSize(ch, "800 B");
+    });
+
+    it("should say that it cannot read the sizes, and read them again", async () => {
+      const [small, large] = await createSized([100, 400]);
+      const viewer = createTestClient();
+      let fails = true;
+      failRequests(
+        viewer,
+        (target) => fails && target === "/frame/disk-usage",
+        new Error("down"),
+      );
+      await renderExplorer(await createSizedView("none", [small, large]), { viewer });
+      await screen.findByText("Failed to read the saved data");
+      // The explorer reads the channels and their sizes apart, so either can be first.
+      await waitFor(() => expect(listed()).toEqual([small.name, large.name]));
+      fails = false;
+      fireEvent.click(screen.getByText("Try again"));
+      await findSize(large, "3.2 KB");
+      expect(screen.queryByText("Failed to read the saved data")).toBeNull();
+      expect(listed()).toEqual([large.name, small.name]);
+    });
+
+    it("should fill each bar against the largest channel, also when a search hides it", async () => {
+      const [small, large] = await createSized([100, 400]);
+      await renderExplorer(await createSizedView("none", [small, large]));
+      const findFill = async (ch: channel.Channel, size: string): Promise<string> => {
+        const { previousElementSibling: bar } = await findSize(ch, size);
+        assertDefined(bar, "no bar");
+        return getComputedStyle(bar).backgroundImage;
+      };
+      expect(await findFill(large, "3.2 KB")).toContain("100%");
+      expect(await findFill(small, "800 B")).toContain("25%");
+      search(small.name);
+      await waitFor(() => expect(listed()).toEqual([small.name]));
+      expect(await findFill(small, "800 B")).toContain("25%");
+    });
+
+    it("should give up the bar before the size in a narrow pane", async () => {
+      const [ch] = await createSized([100]);
+      await renderExplorer(await createSizedView("none", [ch]), { width: 400 });
+      const size = await findSize(ch, "800 B");
+      expect(size).toBeVisible();
+      expect(size.previousElementSibling).not.toBeVisible();
+    });
+  });
+
   describe("search", () => {
     it("should find a channel by its port, its device, and its task", async () => {
       const [a, b] = [
@@ -770,6 +970,22 @@ describe("channel explorer", () => {
       await findLine(zulu);
       search("aloha");
       await waitFor(() => expect(listed()).toEqual([alpha.name]));
+    });
+  });
+
+  describe("create", () => {
+    it("should open the channel dialog from its button", async () => {
+      await renderExplorer();
+      fireEvent.click(await screen.findByRole("button", { name: "Create channel" }));
+      expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
+    });
+
+    it("should offer nothing to create when no channel matches a search", async () => {
+      await renderExplorer();
+      search(uniqueName("absent"));
+      const empty = (await screen.findByText("No channels match")).parentElement;
+      assertDefined(empty);
+      expect(within(empty).queryByText("Create channel")).toBeNull();
     });
   });
 
@@ -934,7 +1150,7 @@ describe("channel explorer", () => {
     });
   });
 
-  describe("value", () => {
+  describe("readout", () => {
     /** Creates a stored channel whose newest sample is the value. */
     const createSampled = async (value: number): Promise<channel.Channel> => {
       const ch = await newStoredChannel(client);
@@ -1196,15 +1412,16 @@ describe("channel explorer", () => {
       },
     );
 
-    it("should save the grouping to the view", async () => {
+    it("should save the sort and the grouping to the view", async () => {
       const shown = await createView("folder");
       await renderExplorer(shown);
+      await sortBy("Largest first");
       fireEvent.click(await screen.findByRole("button", { name: /^Group by/ }));
       fireEvent.click(await screen.findByRole("option", { name: "Device" }));
       await waitFor(async () => {
         const saved = await client.views.retrieve({ key: shown.key });
         if (saved.type !== "channel") throw new Error("not a channel view");
-        expect(saved.grouping).toBe("device");
+        expect(saved).toMatchObject({ sort: "largest", grouping: "device" });
       });
     });
   });

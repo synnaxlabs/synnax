@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -124,32 +124,38 @@ var _ = Describe("Scope paths", func() {
 		value uint8
 	}
 	const a, b, g uint32 = 100, 101, 102
+	symbols := channelSymbols(map[string]channelDef{
+		"a":  {types.U8(), int(a)},
+		"b":  {types.U8(), int(b)},
+		"go": {types.U8(), int(g)},
+	})
+	digests := []channels.Digest{
+		{Key: a, DataType: telem.Uint8T},
+		{Key: b, DataType: telem.Uint8T},
+		{Key: g, DataType: telem.Uint8T},
+	}
+	// scopesOf writes each of writes to h, one tick each, and returns the scope paths
+	// that h reports.
+	scopesOf := func(ctx SpecContext, h *runtimeHarness, writes []write) [][][]string {
+		GinkgoHelper()
+		DeferCleanup(h.Close)
+		var got [][][]string
+		h.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
+			got = append(got, p)
+		})
+		for _, w := range writes {
+			h.Ingest(w.key, telem.NewSeriesV(w.value))
+			h.Tick(ctx, telem.Millisecond)
+			h.channelState.ClearReads()
+		}
+		return got
+	}
 
 	DescribeTable(
 		"Should report the label of each copy",
 		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
-			copies := newRuntimeHarness(ctx, source, channelSymbols(
-				map[string]channelDef{
-					"a":  {types.U8(), int(a)},
-					"b":  {types.U8(), int(b)},
-					"go": {types.U8(), int(g)},
-				},
-			),
-				channels.Digest{Key: a, DataType: telem.Uint8T},
-				channels.Digest{Key: b, DataType: telem.Uint8T},
-				channels.Digest{Key: g, DataType: telem.Uint8T},
-			)
-			DeferCleanup(copies.Close)
-			var got [][][]string
-			copies.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
-				got = append(got, p)
-			})
-			for _, w := range writes {
-				copies.Ingest(w.key, telem.NewSeriesV(w.value))
-				copies.Tick(ctx, telem.Millisecond)
-				copies.channelState.ClearReads()
-			}
-			Expect(got).To(Equal(expected))
+			copies := newRuntimeHarness(ctx, source, symbols, digests...)
+			Expect(scopesOf(ctx, copies, writes)).To(Equal(expected))
 		},
 		Entry("one line with no number", `sequence main() {
     stage first {
@@ -496,26 +502,9 @@ export sequence fill() {
 }
 export x := fill()
 `},
-				channelSymbols(map[string]channelDef{
-					"a":  {types.U8(), int(a)},
-					"b":  {types.U8(), int(b)},
-					"go": {types.U8(), int(g)},
-				}),
-				channels.Digest{Key: a, DataType: telem.Uint8T},
-				channels.Digest{Key: b, DataType: telem.Uint8T},
-				channels.Digest{Key: g, DataType: telem.Uint8T},
+				symbols, digests...,
 			)
-			DeferCleanup(copies.Close)
-			var got [][][]string
-			copies.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
-				got = append(got, p)
-			})
-			for _, w := range writes {
-				copies.Ingest(w.key, telem.NewSeriesV(w.value))
-				copies.Tick(ctx, telem.Millisecond)
-				copies.channelState.ClearReads()
-			}
-			Expect(got).To(Equal(expected))
+			Expect(scopesOf(ctx, copies, writes)).To(Equal(expected))
 		},
 		Entry("with no name when it is the only copy", "a == 1 => lib.x",
 			[]write{{a, 1}, {g, 1}},

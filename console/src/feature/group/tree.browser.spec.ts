@@ -35,12 +35,7 @@ import {
   retrieveChildGroupKeys,
   searchTree,
 } from "@/platform/tree/testutil";
-import {
-  awaitTextEditingElement,
-  commitTextEdit,
-  MONACO_TIMEOUT,
-  uniqueToken,
-} from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -117,7 +112,7 @@ describe("group tree item", () => {
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
 
-  it("should offer to create a channel and a calculated channel in a channel folder", async () => {
+  it("should offer to create a channel in a channel folder", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
     await renderTreeContextMenu(Item.ContextMenu, {
@@ -125,7 +120,6 @@ describe("group tree item", () => {
       resources: [groupResource(g)],
     });
     expect(await screen.findByText("Create channel")).toBeTruthy();
-    expect(screen.getByText("Create calculated channel")).toBeTruthy();
   });
 
   it("should open the channel dialog in the folder from the folder's menu", async () => {
@@ -140,27 +134,6 @@ describe("group tree item", () => {
     expect(await screen.findByText(g.name)).toBeTruthy();
   });
 
-  it(
-    "should open the calculated channel dialog in the folder from the folder's menu",
-    { timeout: MONACO_TIMEOUT },
-    async () => {
-      const g = await createGroup();
-      assertDefined(Item.ContextMenu);
-      await renderTreeContextMenu(Item.ContextMenu, {
-        client,
-        resources: [groupResource(g)],
-      });
-      const item = await screen.findByText("Create calculated channel");
-      // The dialog suspends until Monaco loads, so the click needs an awaited act.
-      await act(async () => {
-        fireEvent.click(item);
-      });
-      expect(
-        await screen.findByText(g.name, undefined, { timeout: MONACO_TIMEOUT }),
-      ).toBeTruthy();
-    },
-  );
-
   it("should not offer to create a channel to a user who cannot create one", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
@@ -170,7 +143,6 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Reload Console")).toBeTruthy();
     expect(screen.queryByText("Create channel")).toBeNull();
-    expect(screen.queryByText("Create calculated channel")).toBeNull();
   });
 
   it("should open the delete dialog on every channel of the selected folders", async () => {

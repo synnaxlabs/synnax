@@ -42,9 +42,8 @@ struct Config {
     float scale = 1.1f;
     /// @brief the maximum amount of time to wait for a retry.
     telem::TimeSpan max_interval = 1 * telem::MINUTE;
-    /// @brief logs only retries 1, 2, 4, 8, and so on, and each retry whose error has
-    /// another type than the last one. For a short interval and a failure that can last
-    /// for days.
+    /// @brief logs only the retries that SparseLog picks. For a short interval and a
+    /// failure that can last for days.
     bool sparse_logs = false;
 
     /// @brief returns the wait before the retry that follows the given number of
@@ -71,6 +70,24 @@ struct Config {
     }
 };
 
+/// @brief picks which failures in a row to log, so that a failure that lasts for days
+/// does not fill the log: failures 1, 2, 4, 8, and so on, and each one whose error has
+/// another type than the last one. Not safe for concurrent use.
+class SparseLog {
+    /// @brief the type of the error of the last failure.
+    std::string last_type;
+
+public:
+    /// @brief call it for each failure, logged or not.
+    /// @param failure the number of the failure in its row, from 1.
+    /// @param type the type of its error.
+    /// @returns whether to log the failure.
+    [[nodiscard]] bool should_log(const size_t failure, const std::string &type) {
+        const bool changed = std::exchange(this->last_type, type) != type;
+        return changed || std::has_single_bit(failure);
+    }
+};
+
 /// @brief implements a general purpose circuit breaker that allows for retry at a
 /// scaled interval, with a set number of maximum retries before giving up.
 /// @see breaker::Config for information on configuring the breaker.
@@ -80,8 +97,8 @@ class Breaker {
     size_t retries;
     /// @brief the current number of unlimited retries. Guarded by mu.
     size_t unlimited_retries = 0;
-    /// @brief the type of the error of the last retry. Guarded by mu.
-    std::string last_type;
+    /// @brief picks the retries to log when sparse_logs is set. Guarded by mu.
+    SparseLog sparse_log;
     std::atomic<bool> is_running;
     /// @brief a condition variable used to notify the breaker to shut down immediately.
     std::condition_variable shutdown_cv;
@@ -120,13 +137,6 @@ class Breaker {
         this->unlimited_retries = 0;
     }
 
-    /// @brief requires mu to be held.
-    /// @returns whether to log the given retry, which an error of type triggered.
-    bool should_log_locked(const size_t retry, const std::string &type) {
-        const bool changed = std::exchange(this->last_type, type) != type;
-        return !this->config.sparse_logs || changed || std::has_single_bit(retry);
-    }
-
     bool
     trigger(const std::string &message, const std::string &type, const bool limited) {
         std::unique_lock lock(this->mu);
@@ -146,7 +156,7 @@ class Breaker {
         }
         auto &count = limited ? this->retries : this->unlimited_retries;
         count++;
-        if (this->should_log_locked(count, type))
+        if (!this->config.sparse_logs || this->sparse_log.should_log(count, type))
             LOG(ERROR) << "[" << this->config.name << "] " << next
                        << ". Error: " << message;
         if (this->shutdown_cv.wait_for(

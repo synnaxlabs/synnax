@@ -36,8 +36,8 @@ When the section says the list is not on main or is empty, go on to the steps be
      "$R/workflows/ci.yaml/runs?created=$day&status=success&per_page=100"
    ```
 
-   For each run, read the failed jobs of attempt 1 other than the gates `OK` and
-   `Fail fast`. Skip the run when none failed:
+   For each run, read the failed jobs of attempt 1 other than the gate `OK`. Skip the
+   run when none failed:
 
    ```sh
    F='select(.conclusion == "failure" or .conclusion == "timed_out")'

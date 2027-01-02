@@ -424,6 +424,9 @@ catalogs:
     astro:
       specifier: ^7.5.2
       version: 7.5.2
+    axe-core:
+      specifier: ^4.14.1
+      version: 4.14.1
     babel-plugin-react-compiler:
       specifier: 1.0.0
       version: 1.0.0
@@ -1849,6 +1852,9 @@ importers:
       algoliasearch:
         specifier: 'catalog:'
         version: 5.68.0
+      axe-core:
+        specifier: 'catalog:'
+        version: 4.14.1
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
@@ -2146,12 +2152,18 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../configs/ts
+      '@synnaxlabs/vite-plugin':
+        specifier: 'catalog:'
+        version: link:../configs/vite
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
@@ -6311,6 +6323,10 @@ packages:
 
   async-sema@3.1.1:
     resolution: {integrity: sha512-tLRNUXati5MFePdAk8dw7Qt7DpxPB60ofAgn8WRhW6a2rcimZnYBP9oxHiv0OHy+Wz7kPMG+t4LGdt31+4EmGg==}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   axobject-query@4.1.0:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
@@ -13779,6 +13795,8 @@ snapshots:
       - yaml
 
   async-sema@3.1.1: {}
+
+  axe-core@4.14.1: {}
 
   axobject-query@4.1.0: {}
 

@@ -29,9 +29,10 @@ const Latest = v1.Version
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "sift.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(
@@ -56,8 +57,9 @@ func decodeScanConfig(
 // StreamConfigLadder decodes StreamConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var StreamConfigLadder = imex.Ladder[StreamConfig]{
-	First:  v0.Version,
-	Latest: Latest,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "sift.StreamConfig",
 	Links: []imex.Link{
 		{Path: "device", Type: "sift_environment"},
 		{Path: "channels.*", Type: "channel"},

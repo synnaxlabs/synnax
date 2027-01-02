@@ -167,23 +167,25 @@ Then add `security` to `connection`.
 
 ## Security
 
-In the **Security** section, the **Mode** and the **Policy** protect the connection
-between the Driver and the server. Set them to values that the server accepts.
+In the **Security** section, the **Message security** and the **Policy** protect the
+connection between the Driver and the server. Set them to values that the server
+accepts.
 
-- **Mode** -> **None**, **Sign**, or **Sign and encrypt**.
-- **Policy** -> the algorithms. When you change the mode from **None**, the Console
-  selects **Basic 256-bit with SHA-256**. Select a deprecated policy only when the
-  server supports nothing newer.
+- **Message security** -> **None**, **Sign**, or **Sign and encrypt**.
+- **Policy** -> the algorithms. When you change the message security from **None**, the
+  Console selects **Basic 256-bit with SHA-256**. Select a deprecated policy only when
+  the server supports nothing newer.
 
-To see the settings that the server accepts, click **Find endpoints** next to **Mode**.
-The Driver asks the server for its endpoints, and the Console lists each mode and
-policy, most secure first, with the logins that each one accepts. Select one to set the
-**Mode** and the **Policy**. A policy that the Driver does not support shows as "not
-supported" and you cannot select it.
+To see the settings that the server accepts, click **Find endpoints** next to **Message
+security**. The Driver asks the server for its endpoints, and the Console lists each
+mode and policy, most secure first, with the logins that each one accepts. Select one to
+set the **Message security** and the **Policy**. A policy that the Driver does not
+support shows as "not supported" and you cannot select it.
 
-The other security fields show when the mode is not **None**. In Python, set `security`
-on the connection to `opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In
-TypeScript, set it to `{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
+The other security fields show when the message security is not **None**. In Python, set
+`security` on the connection to
+`opcua.server.SignAndEncryptSecurity(policy="Basic256Sha256")`. In TypeScript, set it to
+`{ mode: "sign_and_encrypt", policy: "Basic256Sha256" }`.
 
 ### Client certificate
 

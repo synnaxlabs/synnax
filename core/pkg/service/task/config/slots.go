@@ -19,8 +19,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -41,9 +43,13 @@ const (
 // Slot is a place in a config that holds the key of a channel, with what a deploy needs
 // to make that channel.
 type Slot struct {
-	// Name is the name of a channel made for the slot, before a number is added to a
-	// name that is taken.
+	// Name is the name that the config stores for a channel made for the slot, before a
+	// number is added to a name that is taken. It can start with the path of a folder,
+	// as in "engine.fuel.level". The deploy creates the folders that do not exist.
 	Name string
+	// Default is the name when the last part of Name is empty. Its folder is that of
+	// Name.
+	Default string
 	// NamePosition is the path of the field that stores Name, in the form of Position.
 	// An error about the name goes there. It is empty when the config stores no name.
 	NamePosition []string
@@ -51,8 +57,8 @@ type Slot struct {
 	// run, such as its device, whether or not the slot holds a channel. A deploy
 	// ignores it when Disabled is set.
 	NotReady error
-	// Unnamed is the error of a deploy that must make a channel for the slot while the
-	// integration has no name for it. It is nil when Name is set.
+	// Unnamed is the error of a deploy that must make a channel for the slot while
+	// neither Name nor Default gives a name. It is nil when Default is set.
 	Unnamed error
 	// DataType is the data type of a channel made for the slot.
 	DataType telem.DataType
@@ -81,6 +87,14 @@ type Slot struct {
 	Disabled bool
 	// Entry is what an error calls the entry that has the slot, such as its port.
 	Entry string
+	// Scale is the key of the scale between the port of the entry and the channel, or
+	// nil when the entry has none.
+	Scale *scale.Key
+	// Unit is the unit at the port of the entry, or of its field, and empty when it is
+	// not known. A channel behind a Scale is in the scaled unit of that scale.
+	Unit string
+	// Command is whether the task sends the samples of the channel out.
+	Command bool
 	// Exclusive is whether the Driver refuses a task in which the same field of another
 	// enabled entry holds the same channel. The deploy then refuses it too. A command
 	// and a state may share a channel.
@@ -92,9 +106,9 @@ type Slot struct {
 	// keys that earlier calls put there. It is nil for a slot that Path names.
 	Set func(channel.Key) (path []string, value any)
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
-	// before the scale and the tare. The deploy then takes Name, DataType, Accepts, and
-	// Virtual from the channel of that slot, and leaves out the slot when that channel
-	// holds no numbers.
+	// before the scale and the tare. The deploy then takes Default, DataType, Accepts,
+	// and Virtual from the channel of that slot, and leaves out the slot when that
+	// channel holds no numbers.
 	RawOf bool
 }
 
@@ -119,11 +133,6 @@ func DigitalTypes() []telem.DataType { return append(AnalogTypes(), telem.Uint8T
 // SwitchTypes returns the data types that the channel of an on or off value may have,
 // such as the command and the state of a digital output. The Driver converts booleans.
 func SwitchTypes() []telem.DataType { return append(DigitalTypes(), telem.BooleanT) }
-
-// IsNumber returns whether samples of dt are numbers that a scale can take.
-func IsNumber(dt telem.DataType) bool {
-	return telem.Reducible(dt) && dt != telem.TimestampT && dt != telem.BooleanT
-}
 
 // NumberTypes returns the data types that the channel of an entry of type dt may have,
 // when the Driver converts between numbers.
@@ -156,11 +165,11 @@ func EntrySlot(key string, i int, field, nameField string) Slot {
 	}
 }
 
-// Input returns s for an entry that reads, which shares its channel with no other. A
-// scale makes its numbers a float64, and an input of decimals accepts only a float.
-func (s Slot) Input(scaled bool) Slot {
+// Input returns s for an entry that reads, which shares its channel with no other. Its
+// Scale makes its numbers a float64, and an input of decimals accepts only a float.
+func (s Slot) Input() Slot {
 	s.Exclusive = true
-	if scaled && IsNumber(s.DataType) {
+	if s.Scale != nil && unit.Measures(s.DataType) {
 		s.DataType = telem.Float64T
 	}
 	if slices.Contains(FloatTypes(), s.DataType) {
@@ -181,6 +190,8 @@ func (s Slot) Raw(held channel.Key) Slot {
 		Channel:   held,
 		Entry:     "the raw reading of " + s.Entry,
 		Disabled:  s.Disabled,
+		Scale:     s.Scale,
+		Unit:      s.Unit,
 		Exclusive: true,
 		RawOf:     true,
 	}

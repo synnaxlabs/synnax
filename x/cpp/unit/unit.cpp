@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,7 +42,7 @@ Conversion::Conversion(
     const double from,
     const double to
 ):
-    up(up), down(down), from(from), to(to) {}
+    up(up), down(down), from(from), to(to), offset(to - from * up / down) {}
 
 std::optional<Conversion> Conversion::between(const Unit &from, const Unit &to) {
     if (from.kind != to.kind) return std::nullopt;
@@ -69,7 +69,8 @@ telem::Series Conversion::series(const telem::Series &s) const {
     );
     // A float holds every number, so the change of type cannot fail.
     if (err) throw std::runtime_error(err.message());
-    out.map_inplace([this](const double v) { return this->value(v); });
+    const auto half_step = out.data_type() == telem::FLOAT32_T ? HALF_STEP_32 : 0;
+    out.map_inplace([&](const double v) { return this->value(v, half_step); });
     return std::move(out);
 }
 }

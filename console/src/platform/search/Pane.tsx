@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,8 +29,12 @@ import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Palette } from "@/platform/palette";
 
-// A result can be deleted while it is highlighted, and a read can fail.
-const Failed = ({ error }: Errors.FallbackProps): ReactElement => {
+/**
+ * Says that the details of a result failed to load, and why. It is the fallback of
+ * facts that read the Core: a result can be deleted while it shows, and a read can
+ * fail.
+ */
+export const FailedDetails = ({ error }: Errors.FallbackProps): ReactElement => {
   // A read wraps the error of the Core, which says why the read failed.
   const cause = Array.from(errors.tellingCauses(error)).at(-1);
   return (
@@ -75,7 +79,7 @@ export const Detail = ({ icon, title, aside, children }: DetailProps): ReactElem
     </Flex.Box>
     {children != null && (
       <Flex.Box y gap="medium" className={CSS.BE("palette", "pane-body")}>
-        <Errors.SuspenseBoundary loading={null} FallbackComponent={Failed}>
+        <Errors.SuspenseBoundary loading={null} FallbackComponent={FailedDetails}>
           {children}
         </Errors.SuspenseBoundary>
       </Flex.Box>
@@ -280,7 +284,7 @@ export const ProjectName = ({
 }: {
   projectKey: project.Key;
 }): ReactElement => (
-  <Errors.SuspenseBoundary loading={null} FallbackComponent={Failed}>
+  <Errors.SuspenseBoundary loading={null} FallbackComponent={FailedDetails}>
     <ProjectNameBase projectKey={projectKey} />
   </Errors.SuspenseBoundary>
 );

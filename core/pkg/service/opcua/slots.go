@@ -10,7 +10,6 @@
 package opcua
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,7 +35,7 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 		return []telem.DataType{dt, telem.StringT}
 	case dt == telem.BooleanT || dt == telem.Uint8T:
 		return config.SwitchTypes()
-	case config.IsNumber(dt):
+	case unit.Measures(dt):
 		return config.AnalogTypes()
 	default:
 		return []telem.DataType{dt}
@@ -58,11 +58,11 @@ func slot(
 	}
 	s := config.EntrySlot(ch.Key, i, field, "name")
 	s.Channel, s.Entry, s.Disabled = held, entry, ch.Disabled
-	s.Name = cmp.Or(ch.Name, name)
+	s.Name, s.Default = ch.Name, name
 	s.DataType, s.Accepts = dataType, nodeTypes(dataType)
-	s.Converts = config.IsNumber(dataType)
-	if ch.Name == "" && ch.NodeName == "" {
-		s.Name = ""
+	s.Converts = unit.Measures(dataType)
+	if ch.NodeName == "" {
+		s.Default = ""
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(
 				validate.ErrValidation,
@@ -110,7 +110,8 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 				config.EntryType(ch.DataType, held[ch.Channel]),
 				channel.EscapeName(ch.NodeName),
 			)
-			s = s.Input(ch.Scale != nil)
+			s.Scale = ch.Scale
+			s = s.Input()
 			if ch.Field != "" {
 				s.Entry = ch.Field + " of " + s.Entry
 			}
@@ -151,7 +152,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 			)
 			// The Driver skips a command that it cannot convert.
 			slots[i].Misfit = config.MisfitKeep
-			slots[i].Exclusive = true
+			slots[i].Exclusive, slots[i].Command = true, true
 		}
 		return slots, nil
 	}

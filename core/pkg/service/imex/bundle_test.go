@@ -114,26 +114,15 @@ var _ = Describe("Claims", func() {
 		})
 	})
 
-	Describe("Directory", func() {
-		It("Should keep the case of the name", func() {
-			Expect(imex.NewClaims().Directory("Main Valves")).
-				To(Equal("Main Valves"))
-		})
-
-		It("Should replace the characters no disk holds", func() {
-			Expect(imex.NewClaims().Directory("Tank A/B")).To(Equal("Tank A_B"))
+	Describe("Folder", func() {
+		It("Should fold the name and replace the characters no disk holds", func() {
+			Expect(imex.NewClaims().Folder("Tank A/B")).To(Equal("tank a_b"))
 		})
 
 		It("Should suffix names that differ only by case", func() {
 			claims := imex.NewClaims()
-			Expect(claims.Directory("Valves")).To(Equal("Valves"))
-			Expect(claims.Directory("valves")).To(Equal("valves (1)"))
-		})
-
-		It("Should share its names with the files", func() {
-			claims := imex.NewClaims()
-			Expect(claims.File("Valves", "")).To(Equal("valves"))
-			Expect(claims.Directory("Valves")).To(Equal("Valves (1)"))
+			Expect(claims.Folder("Valves")).To(Equal("valves"))
+			Expect(claims.Folder("VALVES")).To(Equal("valves (1)"))
 		})
 	})
 })

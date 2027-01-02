@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,25 @@ describeOpenTab({
 });
 
 describe("lineplot/search pane", () => {
+  it("should show the project of the plot after its facts", async () => {
+    const client = createTestClient();
+    const project = await client.projects.create({ name: uniqueName("project") });
+    const plot = await client.linePlots.create({
+      project: project.key,
+      name: uniqueName("plot"),
+    });
+    await renderPane({
+      client,
+      listItem: LinePlot.SEARCH_LIST_ITEMS.lineplot,
+      item: createResource(lineplot.resourceID(plot.key), plot.name),
+    });
+    const name = await screen.findByText(project.name);
+    const facts = screen.getByText("No channels");
+    expect(
+      facts.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("should show a failed read in place of the facts, under the head and over the actions", async () => {
     const client = createTestClient();
     const plot = await client.linePlots.create({

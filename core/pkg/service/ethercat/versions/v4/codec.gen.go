@@ -354,6 +354,7 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (ssp SlaveStartupParameters) EncodeOrc(w *orc.Writer) error {
+	w.String(ssp.Key)
 	if ssp.Device != nil {
 		w.Bool(true)
 		w.Write((*ssp.Device)[:])
@@ -374,6 +375,10 @@ func (ssp SlaveStartupParameters) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (ssp *SlaveStartupParameters) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if ssp.Key, err = r.String(); err != nil {
+		return err
+	}
 	{
 		present, err := r.Bool()
 		if err != nil {

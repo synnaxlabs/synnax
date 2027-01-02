@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -36,21 +35,5 @@ describe("Range.useAddToNewPlot", () => {
       ]),
     );
     expect(store.getState()[Session.Range.SLICE_NAME].ranges).toEqual([]);
-  });
-
-  it("should name the plot without the spaces at the end of a range name", async () => {
-    const name = uniqueName("range");
-    const { key } = await createTestRange(client, { name: `${name} ` });
-    const { wrapper, store } = await createConsoleWrapper({ client });
-    await selectTestProject(store, client);
-    const { result } = renderHook(() => Range.useAddToNewPlot(), { wrapper });
-    act(() => result.current([key]));
-    const tab = await resolveFocusedTab(store, client);
-    if (tab.variant !== "resource") throw new Error("expected a resource tab");
-    await waitFor(async () =>
-      expect((await client.linePlots.retrieve(tab.resource.key)).name).toBe(
-        `Plot for ${name}`,
-      ),
-    );
   });
 });

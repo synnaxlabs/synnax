@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,11 +39,10 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { fade } from "@/vis/fade/aether";
 import { Problem } from "@/vis/problem";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -88,7 +87,6 @@ interface Options {
   /** What each channel reads. The others send nothing. */
   values?: Record<number, number>;
   fills?: Record<string, color.Color>;
-  editable?: boolean;
   held?: Held[];
   /** The width of each column, in px. */
   size?: number;
@@ -117,7 +115,6 @@ const setup = async (
   {
     values,
     fills = {},
-    editable = false,
     held = [],
     size = 200,
     viewer = client,
@@ -155,11 +152,11 @@ const setup = async (
       return factory.create(spec);
     },
   };
-  const fadedValues = new Map<string, boolean>();
-  class ValueProbe extends value.Value {
+  const fadedReadouts = new Map<string, boolean>();
+  class ReadoutProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
-      fadedValues.set(this.key, this.state.faded);
+      fadedReadouts.set(this.key, this.state.faded);
     }
   }
   const recorder = canvasTest.record();
@@ -168,8 +165,8 @@ const setup = async (
     connectionStatus: CONNECTED,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      [value.Value.TYPE]: ValueProbe,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
+      [readout.Numeric.TYPE]: ReadoutProbe,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...setpoint.REGISTRY,
@@ -188,14 +185,16 @@ const setup = async (
     Problem.useFocus(parts);
     return null;
   };
-  const drawn = (
+  const createTable = (editable: boolean): ReactElement => (
     <div style={{ width: 900, height: 300 }}>
       <Table.Suspended tableKey={tableKey}>
         <Table.Table visible centered={false} editable={editable} />
       </Table.Suspended>
     </div>
   );
-  const view = (focus: ReadonlySet<string> | null): ReactElement => (
+  // The same element each time, so a new focus draws only what reads it.
+  const drawn = createTable(false);
+  const view = (focus: ReadonlySet<string> | null, editable = false): ReactElement => (
     <Wrapper>
       <Tooltip.Config delay={TimeSpan.ZERO}>
         <Tooltip.Overflow />
@@ -203,7 +202,7 @@ const setup = async (
           <Suspense>
             {explains ? (
               <Problem.Provider visible editable={editable}>
-                {drawn}
+                {editable ? createTable(true) : drawn}
                 <Causes />
                 <Focus parts={focus} />
               </Problem.Provider>
@@ -237,6 +236,8 @@ const setup = async (
       await expect.poll(() => causes.length, TIMEOUT).toBe(count),
     focus: async (...keys: string[]) =>
       await rerender(view(keys.length === 0 ? null : new Set(keys))),
+    /** Starts an edit of the table. */
+    edit: async () => await rerender(view(null, true)),
     /** Sends a sample from the given time, or from now. */
     send: async (channel: channel.Key, sample: number, end?: TimeStamp) => {
       await expect.poll(() => sources.has(channel)).toBe(true);
@@ -245,7 +246,7 @@ const setup = async (
       source.end = end;
       await act(async () => source.setValue(sample));
     },
-    fadedValues,
+    fadedReadouts,
     read,
     /** Lays out and draws the cells in view, as a frame of the render loop does. */
     draw: () => recorder.renderLast(aetherTable.Table.TYPE),
@@ -322,15 +323,12 @@ describe("problems of a table", () => {
 
     it("should not show while a person edits", async () => {
       const { key: channel } = await createChannel();
-      const s = await setup(
-        { lost: { variant: "readout", channel } },
-        { editable: true },
-      );
+      const s = await setup({ lost: { variant: "readout", channel } });
+      await s.waitForCauses(1);
       await userEvent.hover(s.cell("lost"));
-      // A table that opens later finds its cause, so this one had the time to.
-      const later = await setup({ later: { variant: "readout", channel } });
-      await later.waitForCauses(1);
-      expect(reasons()).toEqual([]);
+      await expect.poll(reasons).toHaveLength(1);
+      await s.edit();
+      await expect.poll(reasons).toEqual([]);
     });
 
     it("should leave the control icon to its own tooltip", async () => {
@@ -366,16 +364,19 @@ describe("problems of a table", () => {
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Slow", 1),
       ]);
-      const s = await setup({
-        mode: {
-          variant: "select",
-          commandChannel: command.key,
-          stateChannel: state.key,
-          enumeration,
+      const s = await setup(
+        {
+          mode: {
+            variant: "select",
+            commandChannel: command.key,
+            stateChannel: state.key,
+            enumeration,
+          },
+          name: { variant: "text", value: "Mode" },
+          lost: { variant: "readout", channel: lost.key },
         },
-        name: { variant: "text", value: "Mode" },
-        lost: { variant: "readout", channel: lost.key },
-      });
+        { size: Cell.MIN_WIDTHS.select },
+      );
       await s.waitForCauses(2);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
@@ -464,7 +465,7 @@ describe("problems of a table", () => {
 
     it("should fade the readings and the controls outside it, and no label", async () => {
       const s = await createCells();
-      await expect.poll(() => s.fadedValues.size).toBe(2);
+      await expect.poll(() => s.fadedReadouts.size).toBe(2);
       const looks = () => KEYS.map((key) => computed(s.content(key), "filter"));
       const fill = computed(s.cell("b"), "background-color");
       expect(looks()).toEqual(["none", "none", "none", "none"]);
@@ -472,13 +473,13 @@ describe("problems of a table", () => {
       // The canvas draws with the same opacity and saturation.
       await expect.poll(looks).toEqual(["none", FADED, FADED, "none"]);
       await expect
-        .poll(() => [...s.fadedValues.values()].sort())
+        .poll(() => [...s.fadedReadouts.values()].sort())
         .toEqual([false, true]);
       expect(computed(s.cell("b"), "opacity")).toBe("1");
       expect(computed(s.cell("b"), "background-color")).toBe(fill);
       await s.focus();
       await expect.poll(looks).toEqual(["none", "none", "none", "none"]);
-      await expect.poll(() => [...s.fadedValues.values()]).toEqual([false, false]);
+      await expect.poll(() => [...s.fadedReadouts.values()]).toEqual([false, false]);
     });
 
     it("should ease both ways", async () => {
@@ -510,7 +511,7 @@ describe("problems of a table", () => {
       };
       const viewer = createTestClient();
       const s = await createCells({ viewer });
-      await expect.poll(() => s.fadedValues.size).toBe(2);
+      await expect.poll(() => s.fadedReadouts.size).toBe(2);
       // A color that another spec file saves draws each cell that can take its color.
       // With the client closed, no such change comes from the Core.
       await viewer.close();
