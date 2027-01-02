@@ -278,11 +278,11 @@ is the value over it, so a negative value reverses the motion; `bounds.lower` do
 apply to a rate. A binding that sets no bounds reads the default {0, 100}, so 100 is
 nominal, and an upper of zero or less draws no motion. A state channel has no nominal
 rate. Bands move at 66 × √|r| px/s, stop where |r| is under 5%, cap at 150%, ease over
-250 ms, freeze and dim to 40% when stale, and fade at zero (D12). A missing or deleted
-channel clears the tint and the bands, and the line keeps its color under a badge at its
-middle (decision 10). One loop drives every band, and bands hold still under the
-system's Reduce motion setting, as symbol motion does (`MotionProvider`). A liquid tints
-the bore at 10% at rest and 40% while it moves (decision 9).
+250 ms, freeze when stale, and fade at zero (D12). A missing or deleted channel clears
+the tint and the bands, and the line keeps its color under a badge at its middle
+(decision 10). One loop drives every band, and bands hold still under the system's
+Reduce motion setting, as symbol motion does (`MotionProvider`). A liquid tints the bore
+at 10% at rest and 40% while it moves (decision 9).
 
 ### 4.9 Operation
 

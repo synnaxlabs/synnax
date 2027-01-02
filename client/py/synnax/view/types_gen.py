@@ -74,6 +74,13 @@ STATUS_SORT_NAME: Literal["name"] = "name"
 
 StatusSort = Literal["severity", "newest", "oldest", "name"]
 
+CHANNEL_SORT_NAME: Literal["name"] = "name"
+
+CHANNEL_SORT_LARGEST: Literal["largest"] = "largest"
+
+
+ChannelSort = Literal["name", "largest"]
+
 Key: TypeAlias = UUID
 
 
@@ -183,6 +190,7 @@ class ChannelView(Base):
     type: Literal["channel"] = "channel"
     where: channel.Where | None = None
     grouping: ChannelGrouping = "folder"
+    sort: ChannelSort = "name"
 
 
 # Is a saved, named filter over a list of resources. The type selects the resource

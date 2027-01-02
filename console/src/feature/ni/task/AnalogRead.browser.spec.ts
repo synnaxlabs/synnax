@@ -1300,6 +1300,26 @@ describe("AnalogRead ports", () => {
     expect(cell(grid, "ai3").getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("should put the channel of a free port in the folder of the selected one", async () => {
+    const dev = await createDevice();
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key, name: "engine.fuel" }),
+    ]);
+    fireEvent.click(await screen.findByText("Ports"));
+    const grid = await screen.findByRole("group", { name: `${dev.name} ports` });
+    fireEvent.click(cell(grid, "ai3"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+      ]);
+    });
+  });
+
   it("should add a channel on a typed NI device of the rack from the ports view", async () => {
     const dev = await createDevice();
     const other = await createTypedNIDevice(client, dev.rack);
@@ -1363,7 +1383,7 @@ describe("AnalogRead ports", () => {
       expect(cell(grid, "ai1").getAttribute("aria-pressed")).toBe("true"),
     );
     expect(cell(grid, "ai0").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByText("chan_second")).toBeTruthy();
+    expect(screen.getByDisplayValue("chan_second")).toBeTruthy();
   });
 
   it("should offer no ports view when no device has a port list", async () => {

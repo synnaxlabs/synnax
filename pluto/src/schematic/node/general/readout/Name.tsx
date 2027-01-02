@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,8 +111,8 @@ export const Name = ({
       strokeColor={stroke}
       fillColor={fill}
       strip={
-        states.some((s) => s.color != null) ? (
-          <Primitive.StateStrip value={entry?.color} />
+        Options.hasColors(states) ? (
+          <BasePrimitive.StateFill value={entry?.color} />
         ) : undefined
       }
     >

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, type location, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
+import type { Keepout } from "@/schematic/keepout";
 import {
   BUILTINS,
   definitionOf,
@@ -447,6 +448,13 @@ export interface ItemsContext {
   deleted: ReadonlySet<channel.Key>;
 }
 
+// drawsControl returns whether the node shows its control icon, whoever has control.
+const drawsControl = (config: LabeledNodeConfig, deleted: boolean): boolean => {
+  if ("control" in config && config.control?.hidden === true) return false;
+  if ("disabled" in config && config.disabled) return false;
+  return Control.isDrawn(commandChannelsOf(config), deleted);
+};
+
 /**
  * @returns the items that the node draws around its symbol, in their start order. An
  * item that hides, or that has nothing to show, is left out.
@@ -468,15 +476,34 @@ export const itemsOf = (
       location: Handle.smart("bottom", config.orientation),
     });
   const commands = commandChannelsOf(config);
-  const disabled = "disabled" in config && config.disabled;
-  const isDeleted = [...channelsOf(config), ...commands].some((k) => deleted.has(k));
-  const hidden = "control" in config && config.control?.hidden === true;
-  if (!hidden && Control.isDrawn(disabled ? [] : commands, isDeleted)) {
+  // A button still works without its state.
+  const states = config.variant === "button" ? [] : channelsOf(config);
+  const isDeleted = [...states, ...commands].some((k) => deleted.has(k));
+  if (drawsControl(config, isDeleted)) {
     const control = { itemKey: "control", location: "bottom", floating: true } as const;
     if (CONTROL_FIRST.has(config.variant)) items.unshift(control);
     else items.push(control);
   }
   return items;
+};
+
+const NO_SPEC: SpecOf = () => undefined;
+
+/**
+ * @returns the side of the node that its control icon floats on, by its settings and
+ * not by who has control. Undefined when it shows no icon, when a person placed it, and
+ * when it sits beside a readout.
+ */
+export const iconRoomOf = (config: Config): Keepout.IconRoom | undefined => {
+  if (!isLabeled(config) || iconSideOf(config) != null) return undefined;
+  if (!drawsControl(config, false)) return undefined;
+  if (
+    config.variant === SYMBOL_VARIANT &&
+    showsReadout(config, NO_SPEC) &&
+    bindsReadout(config, NO_SPEC)
+  )
+    return undefined;
+  return !config.label.hidden && labelSide(config) === "bottom" ? "top" : "bottom";
 };
 
 /**

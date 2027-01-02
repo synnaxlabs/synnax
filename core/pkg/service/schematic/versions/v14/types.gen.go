@@ -1326,7 +1326,8 @@ type InputSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1359,7 +1360,8 @@ type SelectSymbolConfig struct {
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1395,7 +1397,8 @@ type SetpointSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -2148,9 +2151,37 @@ type GroupBoxNodeConfig struct {
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
 	// box fits its members.
 	Wall *Wall `json:"wall,omitzero" msgpack:"wall,omitempty"`
+	// Label is the label that the box draws above its members.
+	Label LabelConfig `json:"label" msgpack:"label"`
+	// StrokeColor is the border color of the box, a named color or a fixed color.
+	// Absent draws no border.
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	// FillColor is the fill color of the box, a named color or a fixed color. Absent
+	// draws no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	// BorderRadius is the radius of the corners of the box in pixels. Absent draws 9.
+	BorderRadius *uint16 `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	// Padding is the space between the edges of the box and its members. Absent is 16
+	// pixels on each side of a box with a fill or a border, and none on another box.
+	Padding *Padding `json:"padding,omitzero" msgpack:"padding,omitempty"`
+	// Layout is how the box lines its members up. Absent, each member stays where it
+	// was put.
+	Layout *GroupLayout `json:"layout,omitzero" msgpack:"layout,omitempty"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GroupBoxNodeConfig) SetDefaults() {
+	g.Label.SetDefaults()
+	g.Label.MaxInlineSize = 400
+	g.Label.Align = FlexAlignmentStart
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"))
+		g.Label.TextStyle.Variant = v0
+	}
+}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
@@ -2158,6 +2189,16 @@ func (g GroupBoxNodeConfig) Validate() error {
 	v := validate.New()
 	if g.Wall != nil {
 		v.Exec(func() error { return validate.PathedError(g.Wall.Validate(), "wall") })
+	}
+	v.Exec(func() error { return validate.PathedError(g.Label.Validate(), "label") })
+	if g.StrokeColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
+	}
+	if g.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.FillColor.Validate(), "fill_color") })
+	}
+	if g.Layout != nil {
+		v.Exec(func() error { return validate.PathedError(g.Layout.Validate(), "layout") })
 	}
 	return v.Error()
 }
@@ -2573,6 +2614,7 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type NodeConfigType `json:"variant"`
 			GroupBoxNodeConfig
 		}
+		v.GroupBoxNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -2669,6 +2711,270 @@ func (e Ends) IsValid() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// Padding is the space in pixels inside each edge of a box.
+type Padding struct {
+	// Top is the space at the top.
+	Top uint16 `json:"top" msgpack:"top"`
+	// Right is the space at the right.
+	Right uint16 `json:"right" msgpack:"right"`
+	// Bottom is the space at the bottom.
+	Bottom uint16 `json:"bottom" msgpack:"bottom"`
+	// Left is the space at the left.
+	Left uint16 `json:"left" msgpack:"left"`
+}
+
+// BaseGroupLayout holds the fields that each layout of a group has.
+type BaseGroupLayout struct {
+	// Gap is the space between two members in pixels.
+	Gap uint16 `json:"gap" msgpack:"gap"`
+	// Align is where the members line up across the layout.
+	Align SideAlign `json:"align" msgpack:"align"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *BaseGroupLayout) SetDefaults() {
+	b.Gap = 12
+	b.Align = SideAlignStart
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseGroupLayout) Validate() error {
+	v := validate.New()
+	v.Ternaryf("align", !b.Align.IsValid(), "invalid align: %v", b.Align)
+	return v.Error()
+}
+
+// GroupLayoutType is the "type" value that selects a variant of GroupLayout.
+type GroupLayoutType string
+
+const (
+	// RowGroupLayoutType puts the members side by side.
+	RowGroupLayoutType GroupLayoutType = "row"
+	// ColumnGroupLayoutType puts the members one below the other.
+	ColumnGroupLayoutType GroupLayoutType = "column"
+	// GridGroupLayoutType fills lines of a fixed number of members, from the top.
+	GridGroupLayoutType GroupLayoutType = "grid"
+)
+
+// GroupLayoutVariant is implemented by every GroupLayout variant.
+type GroupLayoutVariant interface {
+	isGroupLayoutVariant()
+}
+
+// RowGroupLayout puts the members side by side.
+type RowGroupLayout struct {
+	BaseGroupLayout
+}
+
+func (RowGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (r *RowGroupLayout) SetDefaults() {
+	r.BaseGroupLayout.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RowGroupLayout) Validate() error {
+	v := validate.New()
+	v.Exec(r.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// ColumnGroupLayout puts the members one below the other.
+type ColumnGroupLayout struct {
+	BaseGroupLayout
+}
+
+func (ColumnGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *ColumnGroupLayout) SetDefaults() {
+	c.BaseGroupLayout.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c ColumnGroupLayout) Validate() error {
+	v := validate.New()
+	v.Exec(c.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// GridGroupLayout fills lines of a fixed number of members, from the top.
+type GridGroupLayout struct {
+	BaseGroupLayout
+	// Columns is the number of members side by side.
+	Columns uint8 `json:"columns" msgpack:"columns"`
+}
+
+func (GridGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GridGroupLayout) SetDefaults() {
+	g.BaseGroupLayout.SetDefaults()
+	g.Columns = 2
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GridGroupLayout) Validate() error {
+	v := validate.New()
+	v.GreaterThanEq("columns", g.Columns, 1)
+	v.Exec(g.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// GroupLayout is how a group lines its members up.
+type GroupLayout struct {
+	Variant GroupLayoutVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u GroupLayout) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case RowGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			RowGroupLayout
+		}{Type: RowGroupLayoutType, RowGroupLayout: v})
+	case ColumnGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			ColumnGroupLayout
+		}{Type: ColumnGroupLayoutType, ColumnGroupLayout: v})
+	case GridGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			GridGroupLayout
+		}{Type: GridGroupLayoutType, GridGroupLayout: v})
+	default:
+		return errors.Newf("GroupLayout: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *GroupLayout) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type GroupLayoutType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case RowGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			RowGroupLayout
+		}
+		v.RowGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RowGroupLayout
+	case ColumnGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			ColumnGroupLayout
+		}
+		v.ColumnGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ColumnGroupLayout
+	case GridGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			GridGroupLayout
+		}
+		v.GridGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GridGroupLayout
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"GroupLayout: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u GroupLayout) Type() GroupLayoutType {
+	switch u.Variant.(type) {
+	case RowGroupLayout:
+		return RowGroupLayoutType
+	case ColumnGroupLayout:
+		return ColumnGroupLayoutType
+	case GridGroupLayout:
+		return GridGroupLayoutType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u GroupLayout) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		v.Exec(variant.Validate)
+	case ColumnGroupLayout:
+		v.Exec(variant.Validate)
+	case GridGroupLayout:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u GroupLayout) Base() BaseGroupLayout {
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		return variant.BaseGroupLayout
+	case ColumnGroupLayout:
+		return variant.BaseGroupLayout
+	case GridGroupLayout:
+		return variant.BaseGroupLayout
+	}
+	return BaseGroupLayout{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *GroupLayout) SetBase(base BaseGroupLayout) {
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	case ColumnGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	case GridGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("GroupLayout: cannot set the base of variant %T", variant))
 	}
 }
 

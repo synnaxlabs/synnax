@@ -227,7 +227,7 @@ move to a second ring around the color.
 | You see                      | It means                                                                    |
 | ---------------------------- | --------------------------------------------------------------------------- |
 | An arrow in place of a line  | The value is past the end of the range. The number is still the true value. |
-| A faded ring and number      | The data is old: no sample arrived within the **Timeout** of the symbol.    |
+| A clock indicator            | The data is old: no sample arrived within the **Timeout** of the symbol.    |
 | An empty ring and two dashes | No sample has arrived yet.                                                  |
 
 To lay a scale down, select it and click its rotate button. To change its length, drag
@@ -318,20 +318,29 @@ and to see what each symbol writes, see [manual control](/reference/control/manu
 
 <Divider.Divider x />
 
-## Show the device state on a setpoint
+## Show the device state on a control
 
 A **Setpoint**, **Text input**, or **Select** symbol shows the last value written to its
-command channel. To also show the value that the device reports, give the symbol a state
-channel:
+command channel, and a **Button** shows only its name. To also show what the device
+reports, give the symbol a state channel:
 
 1. Select the symbol, then open the **Control** tab of its properties.
-2. Under **Command**, select the **Channel** that the Console writes to when an operator
-   clicks **Set**.
+2. Under **Command**, select the **Channel** that the Console writes to.
 3. Under **State**, select the **Channel** that reports the value of the device.
 
-The reported value shows under the field. For a text input, the **State** list shows
-only `string`, `json`, and `bytes` channels. To send a value, see
+On a setpoint, text input, or select, the reported value shows under the field, with a
+check after it while it is what you asked for. For a text input, the **State** list
+shows only `string`, `json`, and `bytes` channels. To send a value, see
 [manual control](/reference/control/manual#set-a-value-and-read-back-the-device-state).
+
+A button gets a strip under it in the color of the reported state. With no
+**Enumeration**, the strip is empty at `0` and has the primary color at every other
+value. To name the states and pick their colors, select an [enumeration](#enumerations).
+A select gets the same strip when a state of its enumeration has a color.
+
+With a state channel, a control also shows that it waits for the device. After you press
+it, a light goes round it until the device responds, for at most 5 seconds. See
+[wait for the device](/reference/control/manual#wait-for-the-device-to-respond).
 
 <Divider.Divider x />
 
@@ -378,6 +387,37 @@ Double-click a symbol in a group to select it alone. A dashed outline shows the 
 you are in. A drag then moves only that symbol, and the group box changes size to fit.
 Press **Esc** to select the group again.
 
+When you select a whole group, the **Properties** tab shows the settings of the group,
+not of its symbols:
+
+- **Label** -> type a **Name**, and the group shows it as a heading over its symbols.
+  Double-click the heading to edit it. A group with no name has no heading.
+- **Style** -> set a **Fill**, a **Border**, and a **Border radius** to draw the group
+  as a panel. The fill and the border start transparent.
+- **Arrange** -> set how the group places its symbols, and the **Padding** around them.
+  The button next to **Padding** gives each side its own field.
+
+**Layout** keeps the symbols of a group in line:
+
+| Layout     | Description                                                    |
+| ---------- | -------------------------------------------------------------- |
+| **Free**   | The symbols stay where you put them. This is the default.      |
+| **Row**    | The symbols are side by side.                                  |
+| **Column** | The symbols are one below the other.                           |
+| **Grid**   | The symbols fill rows that have the number of **Columns** set. |
+
+In a row, a column, or a grid, **Gap** sets the space between the symbols, and **Align**
+lines them up. Drag a symbol onto the group to add it, and the others make room for it.
+Double-click a symbol, then drag it to change the order, or drag it out of the group. A
+layout moves symbols only while you edit. It never moves a symbol outside the group, so
+a group that grows can cover a symbol next to it.
+
+You can also set the space on the schematic. Select the group, then drag a blue bar
+between two symbols to change the gap. Point to the group to show a bar on each side for
+the padding. Hold **Alt** (**Option** on macOS) to change the opposite side too, and
+**Alt+Shift** to change all four. **Shift** moves in steps of 10. Click a bar to type a
+number.
+
 ### Lock symbols
 
 Lock a symbol or a group so that it does not move by accident. Right-click it and select
@@ -422,7 +462,8 @@ groups or are in no group. Click <Icon.Sidebar /> to hide or show the panel. Dra
 right edge to change its width.
 
 - Click an item to select it. A click on a group or a **Lines** item selects all that it
-  holds and opens it. Click the arrow to only open or close it.
+  holds and opens it, and shows what it holds in a fainter color. Click the arrow to
+  only open or close it.
 - Hold **Ctrl** (**Cmd** on macOS) and click to add an item to the selection or remove
   it. Hold **Shift** and click to add all the items between two items.
 - Double-click an item to open the **Properties** tab.
@@ -559,6 +600,7 @@ The **Properties** tab shows different tabs for each kind of symbol.
 | Control, Style, Label            | Buttons, setpoints, text inputs, selects, and custom symbols with a click or a command and no state                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Style, Label, Fill               | Tanks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | Style, Label                     | Check valves, regulators, the mass flow controller, static mixers, junctions, safety symbols, other fittings, injectors, bottles, vent stacks, vacuum chambers, cold traps, radiation shields, dewars, phase separators, heat exchangers other than air coolers, and custom symbols with no state, click, or command                                                                                                                                                                                                                  |
+| Arrange, Style, Label            | Groups                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | No tabs                          | Shapes, such as lines and text boxes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Style tab
@@ -629,7 +671,7 @@ puts it back on a side.
 A button and an **Off page** symbol have no **Show**, because the label is the text on
 them. The size of a button sets the size of its label, so a button has no **Style** or
 **Color**. A line has only **Name**, **Text**, **Show**, **Style**, and **Color**. A
-drawn line, a text box, and a group have **Name** beside their other fields.
+drawn line, a text box, and a container have **Name** beside their other fields.
 
 ### Telemetry tab
 
@@ -671,8 +713,8 @@ number shows. With no units, a rate with a range of 0 to 100 shows `%`.
 
 <Note.Note variant="info">
   A symbol is stale when no new sample has arrived within the timeout. A stale symbol
-  shows a clock indicator and keeps its colors. A gauge or a scale also fades. Give it a
-  timeout longer than the longest gap you expect between changes.
+  shows a clock indicator and keeps its colors. Give it a timeout longer than the
+  longest gap you expect between changes.
 </Note.Note>
 
 ### Control tab
@@ -695,13 +737,14 @@ A symbol with a command but no click, such as the thruster, has no **Clicks** se
 
 Setpoints, text inputs, and selects have these fields:
 
-| Section   | Field        | Description                                                                |
-| --------- | ------------ | -------------------------------------------------------------------------- |
-| State     | Channel      | The channel that reports the value of the device.                          |
-| Command   | Channel      | The channel that the Console writes to when an operator clicks the symbol. |
-| Command   | Delay        | The time that an operator must press and hold before the symbol writes.    |
-| Command   | Control icon | Shows the icon that tells who has control of the channel.                  |
-| Staleness | Timeout      | The same as on the [Telemetry tab](#telemetry-tab).                        |
+| Section   | Field        | Description                                                                      |
+| --------- | ------------ | -------------------------------------------------------------------------------- |
+| State     | Channel      | The channel that reports the value of the device.                                |
+| Command   | Channel      | The channel that the Console writes to when an operator clicks the symbol.       |
+| Command   | Step         | Setpoints only. Adds a button on each side that changes the number by this much. |
+| Command   | Delay        | The time that an operator must press and hold before the symbol writes.          |
+| Command   | Control icon | Shows the icon that tells who has control of the channel.                        |
+| Staleness | Timeout      | The same as on the [Telemetry tab](#telemetry-tab).                              |
 
 On a setpoint, text input, or select, the state channel sets the value under the field.
 A select also has an **Enumeration** under **State**. See [enumerations](#enumerations).
@@ -711,12 +754,15 @@ milliseconds.
 
 A button has these fields:
 
-| Section   | Field        | Description                                                                                   |
-| --------- | ------------ | --------------------------------------------------------------------------------------------- |
-| Command   | Channel      | The channel that the Console writes to when an operator clicks the button.                    |
-| Command   | Control icon | Shows the icon that tells who has control of the channel.                                     |
-| Actuation | Mode         | **Fire** (the default), **Momentary**, or **Pulse**.                                          |
-| Actuation | Delay        | The time that an operator must press and hold before the button writes. Not on **Momentary**. |
+| Section   | Field        | Description                                                                                    |
+| --------- | ------------ | ---------------------------------------------------------------------------------------------- |
+| State     | Channel      | The channel that reports the state of the device. Its color shows in a strip under the button. |
+| State     | Enumeration  | The names and the colors of the states. See [enumerations](#enumerations).                     |
+| Command   | Channel      | The channel that the Console writes to when an operator clicks the button.                     |
+| Command   | Control icon | Shows the icon that tells who has control of the channel.                                      |
+| Actuation | Mode         | **Fire** (the default), **Momentary**, or **Pulse**.                                           |
+| Actuation | Delay        | The time that an operator must press and hold before the button writes. Not on **Momentary**.  |
+| Staleness | Timeout      | The same as on the [Telemetry tab](#telemetry-tab).                                            |
 
 A button shows its name. To start a new line in it, set its **Text** on the **Label**
 tab and press Enter in the field. A label wraps at its **Wrap width**, which is 150 px
@@ -853,6 +899,24 @@ You do not have permission to edit the schematic.
 <Problem.Fix>
 
 Ask an administrator for access.
+
+</Problem.Fix>
+</Problem.Body>
+
+### A symbol shows "Not applied"
+
+<Problem.Body>
+<Problem.Cause>
+
+You sent a command, and within 5 seconds the value on the state channel did not move
+toward what you asked for.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device is on, and that the task of the **Command** channel is running. If
+the device moves but the symbol does not, check the **State** channel on the **Control**
+tab. A slow device can still respond, and the indicator then goes away.
 
 </Problem.Fix>
 </Problem.Body>

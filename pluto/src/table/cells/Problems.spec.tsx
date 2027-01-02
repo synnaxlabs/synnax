@@ -85,7 +85,7 @@ const setup = async (initial: ViewProps, viewer: Synnax = client) => {
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
-  const View = ({ config, width = 240 }: ViewProps): ReactElement => (
+  const View = ({ config, width = 260 }: ViewProps): ReactElement => (
     <TestProvider>
       <Problem.Provider visible editable={false}>
         <table>
@@ -157,6 +157,11 @@ const KINDS: Record<string, Kind> = {
       enumeration: await createNames(),
     }),
   },
+  "a button": { config: (ch) => withCommand({ variant: "button" }, ch) },
+  "a button with names": {
+    config: async (ch) =>
+      await withCommand({ variant: "button", enumeration: await createNames() }, ch),
+  },
   "a switch": { config: (ch) => withCommand({ variant: "switch" }, ch) },
   "a setpoint": { config: (ch) => withCommand({ variant: "setpoint" }, ch) },
   "a select": {
@@ -212,7 +217,7 @@ describe("problems of a cell", () => {
     await s.expectReport({ deleted: [commandChannel] });
   });
 
-  it.each(["a name", "a switch", "a select"])(
+  it.each(["a name", "a button with names", "a switch", "a select"])(
     "should report a value of %s that names no state",
     async (name) => {
       const { channel, config } = await create(name);
@@ -267,7 +272,7 @@ describe("problems of a cell", () => {
       const s = await setup({ config, width: 100 });
       await awaitLaterReport();
       expect(s.seen.every((r) => r == null)).toBe(true);
-      s.show({ config, width: 240 });
+      s.show({ config, width: 260 });
       await s.expectReport({ missing: [channel] });
       s.show({ config, width: 100 });
       await s.expectReport(null);

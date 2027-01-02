@@ -18,9 +18,9 @@ import (
 )
 
 var _ = Describe("FreePort", func() {
-	It("Should return a port below the ephemeral ranges that a bind can take", func() {
+	It("Should return a port between 10080 and the ephemeral ranges", func() {
 		port := FreePort()
-		Expect(port).To(BeNumerically(">=", 10_000))
+		Expect(port).To(BeNumerically(">", 10_080))
 		Expect(port).To(BeNumerically("<", 32_768))
 		l := MustSucceed(net.ListenTCP("tcp", &net.TCPAddr{Port: int(port)}))
 		Expect(l.Close()).To(Succeed())

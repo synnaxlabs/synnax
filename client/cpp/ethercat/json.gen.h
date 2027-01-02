@@ -223,6 +223,7 @@ inline x::json::json StartupParameter::to_json() const {
 
 inline SlaveStartupParameters SlaveStartupParameters::parse(x::json::Parser parser) {
     return SlaveStartupParameters{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .device = parser.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
         .parameters = parser.field<std::vector<StartupParameter>>(
             "parameters",
@@ -233,6 +234,7 @@ inline SlaveStartupParameters SlaveStartupParameters::parse(x::json::Parser pars
 
 inline x::json::json SlaveStartupParameters::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     if (this->device.has_value()) j["device"] = this->device->to_json();
     j["parameters"] = x::json::to_array(this->parameters);
     return j;

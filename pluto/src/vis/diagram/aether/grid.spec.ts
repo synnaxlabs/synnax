@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,6 +130,7 @@ describe("diagram grid", () => {
           box: box.construct(0, 0, 60, 200),
           telem: telemTest.numberSourceSpec(source),
           color: color.construct("#00ff00"),
+          outline: "M0,0H60V200H0Z",
         }),
       },
     });

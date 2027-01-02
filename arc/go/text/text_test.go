@@ -21,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
@@ -324,7 +325,7 @@ var _ = Describe("Text", func() {
 				applied := applyFix(source, fix)
 				Expect(applied).To(Equal(fixed[i]))
 				_, after := analyzeText(ctx, applied)
-				Expect(*after).To(BeEmpty())
+				Expect(after).To(HaveNoDiagnostics())
 			}
 			return found[0]
 		}
@@ -722,9 +723,20 @@ var _ = Describe("Text", func() {
 					"func f(r i64 hz) i64 ns {\nreturn hold(i64 ns(r))\n}"),
 		)
 
+		var (
+			minutes = units.In(types.I64(), "min")
+			seconds = units.In(types.I64(), "s")
+			bar     = units.In(types.F64(), "bar")
+		)
+
 		DescribeTable(
 			"Should convert a literal to the unit of the variable it is written to",
-			func(ctx SpecContext, declaration, write string, expected any) {
+			func(
+				ctx SpecContext,
+				declaration, write string,
+				expected any,
+				literal, variable types.Type,
+			) {
 				source := "sequence main() {\n" + declaration + "\nstage s1 {\n" + write +
 					" -> d\n}\n}" + runMain
 				inter, diagnostics := analyzeText(ctx, source)
@@ -733,6 +745,7 @@ var _ = Describe("Text", func() {
 					findNodeByKey(inter.Nodes, "const_0").Inputs.Get("value"),
 				)
 				Expect(value.Value).To(Equal(expected))
+				Expect(value.Type).To(Equal(literal))
 				register := MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
@@ -741,14 +754,19 @@ var _ = Describe("Text", func() {
 						ir.DefaultOutputParam,
 					),
 				)
-				Expect(register.Type.Unit.Name).To(Equal(value.Type.Unit.Name))
+				Expect(register.Type).To(Equal(variable))
 			},
-			Entry("seconds into minutes", `d := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("minutes into seconds", `d := 30s`, `2min`, telem.TimeSpan(120)),
-			Entry("the same unit", `d := 1min`, `2min`, telem.TimeSpan(2)),
-			Entry("a typed variable", `d i64 min := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("no unit on the literal", `d := 1min`, `5`, telem.TimeSpan(5)),
-			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0),
+			Entry("seconds into minutes",
+				`d := 1min`, `120s`, telem.TimeSpan(2), minutes, minutes),
+			Entry("minutes into seconds",
+				`d := 30s`, `2min`, telem.TimeSpan(120), seconds, seconds),
+			Entry("the same unit",
+				`d := 1min`, `2min`, telem.TimeSpan(2), minutes, minutes),
+			Entry("a typed variable",
+				`d i64 min := 1min`, `120s`, telem.TimeSpan(2), minutes, minutes),
+			Entry("no unit on the literal",
+				`d := 1min`, `5`, int64(5), types.I64(), minutes),
+			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0, bar, bar),
 		)
 
 		DescribeTable(
@@ -1128,7 +1146,7 @@ var _ = Describe("Text", func() {
 					ctx,
 					"func f(t i64 s) i64 {\nreturn 10 / t\n}",
 				)
-				Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1138,7 +1156,7 @@ var _ = Describe("Text", func() {
 					_, diagnostics := analyzeText(ctx, "func f(t i64 s) {\nx "+
 						declaration+"\n"+write+"\n}")
 					if message == "" {
-						Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 						continue
 					}
 					Expect(diagnostics.String()).To(ContainSubstring(message))
@@ -1234,6 +1252,13 @@ var _ = Describe("Text", func() {
 				"'last' has no unit and cannot take a value in s",
 				"sequence main() {\nlast i64 s := 0\nstage s1 {\n5s -> last\n}\n}",
 				"sequence main() {\nlast i64 := 0\nstage s1 {\ni64(5s) -> last\n}\n}"),
+			Entry(
+				"a flow to a variable with no type",
+				"sequence main() {\nlast := 0.0\nstage s1 {\n5.0psi -> last\n}\n}",
+				"'last' has no unit and cannot take a value in psi",
+				"sequence main() {\nlast f64 psi := 0.0\nstage s1 {\n5.0psi -> last\n}\n}",
+				"sequence main() {\nlast := 0.0\nstage s1 {\nf64(5.0psi) -> last\n}\n}",
+			),
 			Entry("a flow of a variable",
 				"sequence main() {\nlast i64 := 0\nspan := 5s\n"+
 					"stage s1 {\nspan -> last\n}\n}",

@@ -153,9 +153,9 @@ type GaugeConfig struct {
 	BarColor *servicecolor.Ref `json:"bar_color,omitzero" msgpack:"bar_color,omitempty"`
 	// BarWidth is the thickness of the bar in pixels. Absent takes it from the size.
 	BarWidth *uint16 `json:"bar_width,omitzero" msgpack:"bar_width,omitempty"`
-	// LimitsWidth is the thickness of the limits in pixels when they draw beside the
-	// bar. Absent takes it from the size.
-	LimitsWidth *uint16 `json:"limits_width,omitzero" msgpack:"limits_width,omitempty"`
+	// RedlineWidth is the thickness of the redline in pixels, beside the bar or alone.
+	// Absent takes it from the size.
+	RedlineWidth *uint16 `json:"redline_width,omitzero" msgpack:"redline_width,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -172,8 +172,8 @@ func (g GaugeConfig) Validate() error {
 	if g.BarWidth != nil {
 		v.GreaterThanEq("bar_width", *g.BarWidth, 1)
 	}
-	if g.LimitsWidth != nil {
-		v.GreaterThanEq("limits_width", *g.LimitsWidth, 1)
+	if g.RedlineWidth != nil {
+		v.GreaterThanEq("redline_width", *g.RedlineWidth, 1)
 	}
 	v.Exec(g.NumericTelemConfig.Validate)
 	v.Exec(g.StalenessConfig.Validate)
@@ -232,15 +232,20 @@ func (s SettableConfig) Validate() error {
 	return v.Error()
 }
 
-// ButtonConfig is a button that writes to a channel.
+// ButtonConfig is a button that writes to a channel, and can show the state that the
+// device reports.
 type ButtonConfig struct {
-	CommandConfig
+	SettableConfig
 	// Mode is the actuation behavior of the button.
 	Mode ButtonMode `json:"mode" msgpack:"mode"`
+	// Enumeration is the enumeration whose entries color the state that the device
+	// reports. Absent reads 0 as off and any other value as on.
+	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
 func (b *ButtonConfig) SetDefaults() {
+	b.SettableConfig.SetDefaults()
 	b.Mode = ButtonModeFire
 }
 
@@ -249,7 +254,7 @@ func (b *ButtonConfig) SetDefaults() {
 func (b ButtonConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("mode", !b.Mode.IsValid(), "invalid mode: %v", b.Mode)
-	v.Exec(b.CommandConfig.Validate)
+	v.Exec(b.SettableConfig.Validate)
 	return v.Error()
 }
 
@@ -278,6 +283,9 @@ type SetpointConfig struct {
 	SettableConfig
 	// Units is the unit suffix shown after the value.
 	Units string `json:"units" msgpack:"units"`
+	// Step is how much one press of a step button changes the value, in the units of
+	// the setpoint. Absent shows no step buttons.
+	Step *float64 `json:"step,omitzero" msgpack:"step,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -289,6 +297,10 @@ func (s *SetpointConfig) SetDefaults() {
 // schema constraints.
 func (s SetpointConfig) Validate() error {
 	v := validate.New()
+	if s.Step != nil {
+		v.GreaterThan("step", *s.Step, 0)
+		v.Finite("step", *s.Step)
+	}
 	v.Exec(s.SettableConfig.Validate)
 	return v.Error()
 }

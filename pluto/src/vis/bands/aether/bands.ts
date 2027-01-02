@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ import * as z from "zod";
 import type { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import type { live } from "@/vis/live/aether";
-import { staleness } from "@/vis/staleness/aether";
 
 /** stateZ is the state that a component adds to match its value to threshold bands. */
 export const stateZ = z.object({
@@ -121,14 +120,14 @@ export class Bands<S extends State = State> {
   }
 
   /**
-   * @returns c as a track shows it now for match: weaker while the value is stale or in
-   * the second half of a flash.
+   * @returns the color of the band of match as a track shows it now: weaker in the
+   * second half of a flash.
    */
-  paint(c: color.Color, match: color.ScaleMatch | null): color.Color {
-    const { gray } = this.live.theme.colors;
-    if (this.isStale()) return weaken(c, gray.l1, staleness.OPACITY);
+  paint(match: color.ScaleMatch): color.Color {
+    // A smooth scale blends toward the next band, so the band's own color is clearer.
+    const { color: c } = match.band;
     if (this.flashes(match) && this.clock.value().data % 2 === 1)
-      return weaken(c, gray.l1, FLASH_OPACITY);
+      return weaken(c, this.live.theme.colors.gray.l1, FLASH_OPACITY);
     return c;
   }
 

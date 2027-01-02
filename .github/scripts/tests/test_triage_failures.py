@@ -358,10 +358,10 @@ class TestWatched:
 
 class TestFailedJobs:
     def test_should_skip_the_gate_jobs(self) -> None:
-        jobs = [job(1, "OK"), job(2, "Fail fast"), job(3, "CI / OK")]
+        jobs = [job(1, "OK"), job(2, "Wake the shepherd"), job(3, "CI / OK")]
         assert failed_jobs(run(conclusion="failure", event="schedule"), jobs) == []
 
-    def test_should_skip_jobs_that_fail_fast_cancelled(self) -> None:
+    def test_should_skip_jobs_cancelled_after_a_failed_job(self) -> None:
         jobs = [job(1, "console / Test", "cancelled"), job(2, "core / Test")]
         assert [j["id"] for j in failed_jobs(run(), jobs)] == [2]
 
@@ -492,7 +492,7 @@ class TestSweep:
         assert [(f.job["id"], f.category) for f in result.failures] == [(6, "infra")]
         assert result.reruns == {1: "rerun"}
 
-    def test_should_drop_a_merge_group_job_that_fail_fast_cancelled(self) -> None:
+    def test_should_drop_a_merge_group_job_that_did_not_time_out(self) -> None:
         jobs = [{**job(5, "core / Test", "cancelled"), "completed_at": "15:05"}]
         fake = api([run()], jobs, "##[error]The operation was canceled.")
         _, result = run_sweep(fake)

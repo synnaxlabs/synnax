@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -21,8 +21,18 @@ import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { control } from "@/telem/control/aether";
+import { Command } from "@/vis/command";
+import type { command } from "@/vis/command/aether";
 import { Input } from "@/vis/input";
 import { StringValue } from "@/vis/stringValue";
+
+interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
+  draft: Command.Draft<string>;
+}
+
+interface UseReadbackReturn extends BasePrimitive.UseReadoutReturn {
+  wait: command.WaitPhase;
+}
 
 const useReadback = ({
   nodeKey,
@@ -30,23 +40,22 @@ const useReadback = ({
   channel,
   size,
   stalenessTimeout,
-}: BasePrimitive.UseReadoutProps): BasePrimitive.UseReadoutReturn => {
+  draft: { asked, sent },
+}: UseReadbackProps): UseReadbackReturn => {
   const t = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = StringValue.use({
+  const { stale, received, wait } = StringValue.use({
     aetherKey: `${nodeKey}-readback`,
     faded,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
-    look: {
-      size: theme.fontSize(t, BasePrimitive.READOUT_LEVELS[size]),
-      weight: 400,
-      color: t.colors.gray.l10,
-    },
+    look: BasePrimitive.readoutLook(t, size),
+    asked: asked?.value,
+    sent: primitive.isZero(channel) ? undefined : sent,
     stalenessTimeout,
   });
-  return { stale, received, valueRef: cell.ref };
+  return { stale, received, wait, valueRef: cell.ref };
 };
 
 export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElement => {
@@ -70,20 +79,27 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
   const sink = control.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
-  const { stale, received, valueRef } = useReadback({
+  const part = Control.useCommand(props);
+  const { guard, disabled, lost } = part;
+  const draft = Command.useDraft(value, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
+  const { valueRef, ...readback } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
     size,
     stalenessTimeout,
+    draft,
   });
-  const { guard, disabled, ...field } = Control.useField(props, { stale, received });
+  const field = Control.useField(props, part, readback);
   return (
     <Control.Field {...props} {...field}>
       <Primitive.Input
         onSend={guard(set)}
         fillColor={fill}
-        value={value}
+        draft={draft}
         size={size}
         inlineSize={inlineSize}
         readback={
@@ -93,6 +109,7 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
         }
         {...rest}
         disabled={disabled}
+        waiting={readback.wait === "waiting"}
       />
     </Control.Field>
   );
@@ -107,7 +124,7 @@ export const Preview = ({
   const [fill] = Color.useValues([fillColor]);
   return (
     <Primitive.Input
-      value="send message"
+      draft={Command.previewDraft("send message", true)}
       fillColor={fill}
       orientation={orientation}
       size={size}

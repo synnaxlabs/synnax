@@ -47,7 +47,7 @@ export const useCommand = (): ((
   const confirmStored = async (
     client: Synnax,
     tasks: task.Task[],
-  ): Promise<boolean> => {
+  ): Promise<task.ProvisionOptions | null> => {
     const keys = tasks.map(({ key }) => key);
     // An open form can hold an edit that the Core has not stored yet.
     await Promise.all(keys.map(async (key) => await client.tasks.settled(key)));
@@ -57,15 +57,16 @@ export const useCommand = (): ((
   const deploy = async (
     client: Synnax,
     { key, type, payload }: task.Task,
-    confirmed: Promise<boolean>,
+    confirmed: Promise<task.ProvisionOptions | null>,
     turn: Promise<void>,
   ): Promise<void> =>
     await runDeploy(key, {
       deploy: async (signal) => {
         await turn;
-        if (!(await confirmed) || signal.aborted) return;
+        const options = await confirmed;
+        if (options == null || signal.aborted) return;
         const form = await FORMS[type].load();
-        if (await form.deploy({ client, key, signal, openProject }))
+        if (await form.deploy({ client, key, signal, openProject, options }))
           capture("task_started", { type });
       },
       read: () => {
