@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Form } from "@synnaxlabs/lyra/form";
 import { color, deep } from "@synnaxlabs/x";
 import { fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -55,5 +56,47 @@ describe("Readout.RedlineForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Normal" }));
     const [marked] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
     expect(marked).toEqual({ ...added, normal: true });
+  });
+});
+
+describe("Readout.RedlineSections", () => {
+  const renderSections = (props: Omit<Readout.RedlineSectionsProps, "path">) =>
+    renderForm(
+      <Form.Sections x>
+        <Readout.RedlineSections path={path.redline} {...props} />
+      </Form.Sections>,
+      { redline: { bands: [], smooth: false } },
+      schema,
+      createSynnaxWrapper({ client: null }),
+    );
+
+  const pressed = () =>
+    ["Steps", "Smooth"].map((name) =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed"),
+    );
+
+  it("should select the stored transition", () => {
+    renderSections({});
+    expect(pressed()).toEqual(["true", "false"]);
+  });
+
+  it("should select no transition when the transitions differ", () => {
+    renderSections({ smoothMixed: true });
+    expect(pressed()).toEqual(["false", "false"]);
+  });
+
+  it("should store a transition that is picked when the transitions differ", () => {
+    const { value } = renderSections({ smoothMixed: true });
+    fireEvent.click(screen.getByRole("button", { name: "Smooth" }));
+    expect(value(path.redline.smooth)).toBe(true);
+  });
+
+  it("should show the actions of each section in its header", () => {
+    renderSections({ bandsActions: "2 of 3", optionsActions: "1 of 3" });
+    const headers = ["2 of 3", "1 of 3"].map(
+      (text) =>
+        screen.getByText(text).closest(".lyra-form-section__header")?.textContent,
+    );
+    expect(headers).toEqual(["Bands2 of 3", "Options1 of 3"]);
   });
 });

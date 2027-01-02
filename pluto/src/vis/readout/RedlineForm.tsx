@@ -19,7 +19,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, type compare, type deep, id } from "@synnaxlabs/x";
-import type { CSSProperties, ReactElement } from "react";
+import type { CSSProperties, ReactElement, ReactNode } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -127,13 +127,15 @@ const BandItem = ({
 
 interface TransitionFieldProps {
   path: deep.Path<color.Scale>;
+  /** Whether the transition differs across the values, so no option is selected. */
+  mixed: boolean;
 }
 
-const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
+const TransitionField = ({ path, mixed }: TransitionFieldProps): ReactElement => (
   <Form.Field path={path.smooth} label="Transition" padHelpText={false}>
     {({ value, onChange }) => (
       <Select.Buttons
-        value={value ? "smooth" : "steps"}
+        value={mixed ? undefined : value ? "smooth" : "steps"}
         onChange={(v: string) => onChange(v === "smooth")}
       >
         <Select.Item itemKey="steps">Steps</Select.Item>
@@ -143,16 +145,27 @@ const TransitionField = ({ path }: TransitionFieldProps): ReactElement => (
   </Form.Field>
 );
 
-export interface RedlineFormProps {
+export interface RedlineSectionsProps {
   /** The path of the redline. */
   path: deep.Path<color.Scale>;
+  /** Whether the transition differs across the values that the form edits. */
+  smoothMixed?: boolean;
+  /** Shown in the header of the band section. */
+  bandsActions?: ReactNode;
+  /** Shown in the header of the option section. */
+  optionsActions?: ReactNode;
 }
 
 /**
- * Edits a redline as a list of threshold bands, lowest first. Rows sort by threshold
- * as thresholds change.
+ * Edits a redline as a list of threshold bands, lowest first, in two sections to place
+ * inside a `Form.Sections`. Rows sort by threshold as thresholds change.
  */
-export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
+export const RedlineSections = ({
+  path,
+  smoothMixed = false,
+  bandsActions,
+  optionsActions,
+}: RedlineSectionsProps): ReactElement => {
   const redline = Form.useFieldValue(path);
   const { push, remove } = Form.useFieldListUtils(path.bands);
   const theme = Theming.use();
@@ -198,8 +211,12 @@ export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
   };
 
   return (
-    <Form.Sections x className={CSS.B("redline-form")}>
-      <Form.Section title="Bands">
+    <>
+      <Form.Section
+        title="Bands"
+        actions={bandsActions}
+        className={CSS.B("redline-form")}
+      >
         <Flex.Box y empty className={CSS.BE("redline-form", "bands")}>
           <List.Frame data={keys}>
             <List.Scroll>
@@ -233,9 +250,18 @@ export const RedlineForm = ({ path }: RedlineFormProps): ReactElement => {
           </Button.Button>
         </Flex.Box>
       </Form.Section>
-      <Form.Section title="Options">
-        <TransitionField path={path} />
+      <Form.Section title="Options" actions={optionsActions}>
+        <TransitionField path={path} mixed={smoothMixed} />
       </Form.Section>
-    </Form.Sections>
+    </>
   );
 };
+
+export interface RedlineFormProps extends Pick<RedlineSectionsProps, "path"> {}
+
+/** Edits a redline in its own `Form.Sections`. See {@link RedlineSections}. */
+export const RedlineForm = (props: RedlineFormProps): ReactElement => (
+  <Form.Sections x>
+    <RedlineSections {...props} />
+  </Form.Sections>
+);

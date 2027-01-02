@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/feature/table/Table.css";
 
-import { type color, table } from "@synnaxlabs/client";
+import { type color as clientColor, table } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -17,10 +17,19 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Color, Panel as PPanel, Project, Properties, Table } from "@synnaxlabs/pluto";
-import { deep, type text } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import {
+  Color,
+  Panel as PPanel,
+  Project,
+  Properties,
+  Readout,
+  Table,
+} from "@synnaxlabs/pluto";
+import { type color, deep, type text } from "@synnaxlabs/x";
+import { type PropsWithChildren, type ReactElement, useEffect } from "react";
+import type { z } from "zod";
 
 import { Category } from "@/feature/table/category";
 import { Cells } from "@/feature/table/Cells";
@@ -267,7 +276,7 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const configRefs = Array.from(cellsByKey).flatMap(([key, cell]) =>
     MultiEdit.colorRefs(key, cell, COLOR_FIELDS),
   );
-  const handleColors = (refs: MultiEdit.ColorRef[], value: color.Ref): void => {
+  const handleColors = (refs: MultiEdit.ColorRef[], value: clientColor.Ref): void => {
     const actions = setColors(formats, merges, cellKeys, refs, value);
     MultiEdit.selection({
       configs: cellsByKey,
@@ -302,6 +311,18 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const tabs: Properties.TabKey[] = ["arrange", "style"];
   if (selection.has("stalenessTimeout") || selection.has("precision"))
     tabs.push("telemetry");
+  const readouts = Array.from(cellsByKey).flatMap(([key, cell]) =>
+    cell.variant === "readout" ? [{ key, cell }] : [],
+  );
+  const kinds = Readout.useKinds(readouts.map(({ cell }) => cell));
+  // Only a number draws a redline.
+  const numbers = readouts.filter((_, i) => kinds[i] === "number");
+  const redlineSelection = MultiEdit.selection<Table.Cell.Config>({
+    configs: new Map(numbers.map(({ key, cell }) => [key, cell])),
+    fields: Category.FIELDS,
+    onChange: (updates) => dispatch(toActions(updates)),
+  });
+  if (numbers.length > 0) tabs.push("redline");
   return (
     <Properties.Tabs tabs={tabs} {...tabProps}>
       <Tabs.Content itemKey="arrange">
@@ -361,6 +382,87 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
           <MultiEdit.TelemetrySections selection={selection} total={cellsByKey.size} />
         </Form.Sections>
       </Tabs.Content>
+      {numbers.length > 0 && (
+        <Tabs.Content itemKey="redline">
+          <Form.Sections x>
+            <RedlineSections selection={redlineSelection} total={cellsByKey.size} />
+          </Form.Sections>
+        </Tabs.Content>
+      )}
     </Properties.Tabs>
+  );
+};
+
+interface RedlineValues {
+  redline: color.Scale;
+}
+
+const redlinePath = deep.path<RedlineValues>();
+
+const EMPTY_REDLINE: color.Scale = { bands: [], smooth: false };
+
+const SYNC = { notifyOnChange: false, markTouched: false };
+
+const BANDS_PATH = String(redlinePath.redline.bands);
+
+// A band's key and its place in the stored list do not change what it means, so
+// redlines with the same bands are equal.
+const bandsOf = ({ bands }: color.Scale) =>
+  bands
+    .map(({ key: _, ...band }) => band)
+    .toSorted((a, b) => a.threshold - b.threshold);
+
+interface RedlineSectionsProps {
+  selection: MultiEdit.Selection<Table.Cell.Config>;
+  /** How many cells the whole selection holds. */
+  total: number;
+}
+
+// Shows the bands that every cell holds, or no bands marked Mixed. A band edit sets
+// the bands of every cell, and an option edit keeps each cell's own bands.
+const RedlineSections = ({ selection, total }: RedlineSectionsProps): ReactElement => {
+  const redlines = selection.values("redline").map((r) => r ?? EMPTY_REDLINE);
+  const reach = <MultiEdit.Reach count={redlines.length} total={total} />;
+  const mixed = MultiEdit.common(redlines.map(bandsOf)) == null;
+  const smooth = MultiEdit.common(redlines.map((r) => r.smooth));
+  const redline: color.Scale = {
+    bands: mixed ? [] : redlines[0].bands,
+    smooth: smooth ?? false,
+  };
+  const form = Form.use<z.ZodType<RedlineValues>>({
+    values: { redline },
+    onChange: ({ values, path }) =>
+      path.startsWith(BANDS_PATH)
+        ? selection.update("redline", (r) => ({
+            ...(r ?? EMPTY_REDLINE),
+            bands: values.redline.bands,
+          }))
+        : selection.update("redline", (r) => ({
+            ...values.redline,
+            bands: (r ?? EMPTY_REDLINE).bands,
+          })),
+  });
+  useEffect(() => {
+    if (!deep.equal(form.get(redlinePath.redline).value, redline))
+      form.set(redlinePath.redline, redline, SYNC);
+  });
+  return (
+    <Form.Form<z.ZodType<RedlineValues>> {...form}>
+      <Readout.RedlineSections
+        path={redlinePath.redline}
+        smoothMixed={smooth == null}
+        optionsActions={reach}
+        bandsActions={
+          <>
+            {reach}
+            {mixed && (
+              <Text.Text level="small" color={9}>
+                Mixed
+              </Text.Text>
+            )}
+          </>
+        }
+      />
+    </Form.Form>
   );
 };

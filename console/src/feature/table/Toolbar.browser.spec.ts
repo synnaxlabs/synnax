@@ -9,6 +9,7 @@
 
 import {
   type color as clientColor,
+  DataType,
   type Synnax,
   table,
   type text,
@@ -20,7 +21,7 @@ import {
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
-import { color, TimeSpan } from "@synnaxlabs/x";
+import { color, TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -64,6 +65,20 @@ const createUncoloredGrid = (): ReturnType<typeof createCellGrid> =>
 
 const hexOf = (ref?: clientColor.Ref | null): string | undefined =>
   ref?.type === "fixed" ? color.hex(ref.value) : undefined;
+
+const createBand = (key: string, threshold: number) => ({
+  key,
+  threshold,
+  color: color.construct("#ff0000"),
+  flashing: false,
+});
+
+const bandInputs = (container: HTMLElement): HTMLInputElement[] =>
+  Array.from(
+    container.querySelectorAll<HTMLInputElement>(
+      ".pluto-redline-form__bands .lyra-list__item input",
+    ),
+  );
 
 const renderToolbar = async ({
   tableState,
@@ -760,6 +775,337 @@ describe("table/Toolbar", () => {
         { stalenessTimeout: TimeSpan.seconds(7).nanoseconds },
       ]);
     });
+  });
+
+  it("shows the redline that every selected cell holds", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 10)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    await screen.findByText("Bands");
+    expect(bandInputs(result.container).map((i) => i.value)).toEqual(["10"]);
+    expect(screen.queryByText("Mixed")).toBeNull();
+  });
+
+  it("shows Mixed when the selected redlines differ", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 20)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    await screen.findByText("Bands");
+    expect(screen.getByText("Mixed")).toBeDefined();
+    expect(bandInputs(result.container)).toHaveLength(0);
+  });
+
+  it("sets the redline of every selected cell in one dispatch", async () => {
+    const { key, result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 20)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    await screen.findByText("Mixed");
+    const send = spyOnSend(client);
+    fireEvent.click(screen.getByText("Add band"));
+    await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
+    expect(screen.queryByText("Mixed")).toBeNull();
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const thresholds = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "readout" ? c.redline.bands.map((b) => b.threshold) : [];
+      });
+      expect(thresholds).toEqual([[0], [0]]);
+    });
+    expect(dispatchesTo(send, "/table/dispatch", key)).toHaveLength(1);
+  });
+
+  it("shows equal bands that the cells store in a different order", async () => {
+    const { result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: {
+            variant: "readout",
+            redline: { bands: [createBand("x1", 10), createBand("x2", 20)] },
+          },
+          b: {
+            variant: "readout",
+            redline: { bands: [createBand("y2", 20), createBand("y1", 10)] },
+          },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    await screen.findByText("Bands");
+    expect(bandInputs(result.container).map((i) => i.value)).toEqual(["10", "20"]);
+    expect(screen.queryByText("Mixed")).toBeNull();
+  });
+
+  it("sets Steps on every cell when the transitions differ", async () => {
+    const { key } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", redline: { smooth: true } },
+          b: { variant: "readout", redline: { smooth: false } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    const steps = await screen.findByRole("button", { name: "Steps" });
+    const smooth = screen.getByRole("button", { name: "Smooth" });
+    expect([steps, smooth].map((b) => b.getAttribute("aria-pressed"))).toEqual([
+      "false",
+      "false",
+    ]);
+    fireEvent.click(steps);
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const stored = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "readout" ? c.redline.smooth : undefined;
+      });
+      expect(stored).toEqual([false, false]);
+    });
+  });
+
+  it("keeps the bands of each cell when an option changes", async () => {
+    const { key } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", redline: { bands: [createBand("x", 10)] } },
+          b: { variant: "readout", redline: { bands: [createBand("y", 20)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    await screen.findByText("Mixed");
+    fireEvent.click(screen.getByText("Smooth"));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const redlines = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "readout"
+          ? {
+              smooth: c.redline.smooth,
+              thresholds: c.redline.bands.map((b) => b.threshold),
+            }
+          : undefined;
+      });
+      expect(redlines).toEqual([
+        { smooth: true, thresholds: [10] },
+        { smooth: true, thresholds: [20] },
+      ]);
+    });
+  });
+
+  it("keeps the transition of each cell when a band changes", async () => {
+    const { key, result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "readout", redline: { smooth: true } },
+          b: { variant: "readout", redline: { smooth: false } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    fireEvent.click(await screen.findByText("Add band"));
+    await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const redlines = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "readout"
+          ? { smooth: c.redline.smooth, bands: c.redline.bands.length }
+          : undefined;
+      });
+      expect(redlines).toEqual([
+        { smooth: true, bands: 1 },
+        { smooth: false, bands: 1 },
+      ]);
+    });
+  });
+
+  it("shows Mixed when only the normal marks of the bands differ", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: {
+            variant: "readout",
+            redline: { bands: [{ ...createBand("x", 10), normal: true }] },
+          },
+          b: { variant: "readout", redline: { bands: [createBand("y", 10)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "redline",
+        }),
+    });
+    expect(await screen.findByText("Mixed")).toBeDefined();
+  });
+
+  it("edits the redline of only the readouts that show a number", async () => {
+    const channel = await client.channels.create({
+      name: uniqueName("text"),
+      dataType: DataType.STRING,
+      virtual: true,
+    });
+    const enumeration = await client.enumerations.create({
+      name: uniqueName("states"),
+      entries: [{ key: uuid.create(), value: 0, name: "Off" }],
+    });
+    const { key, result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "text", value: "Cell A" },
+          b: { variant: "readout" },
+          c: {
+            variant: "readout",
+            channel: channel.key,
+            redline: { bands: [createBand("x", 5)] },
+          },
+          d: {
+            variant: "readout",
+            enumeration: enumeration.key,
+            redline: { bands: [createBand("y", 6)] },
+          },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b", "c", "d"],
+          propertiesTab: "redline",
+        }),
+    });
+    const headers = (await screen.findAllByText("1 of 4")).map(
+      (el) => el.closest(".lyra-form-section__header")?.textContent,
+    );
+    expect(headers).toEqual(["Bands1 of 4", "Options1 of 4"]);
+    fireEvent.click(screen.getByText("Add band"));
+    await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const thresholds = ["b", "c", "d"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "readout" ? c.redline.bands.map((b) => b.threshold) : [];
+      });
+      expect(thresholds).toEqual([[0], [5], [6]]);
+    });
+  });
+
+  it("counts a merged cell as one, and edits only the cell that shows", async () => {
+    const redline = { bands: [createBand("x", 10)] };
+    const { key, result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        rows: [
+          {
+            key: ROW_KEY,
+            size: 36,
+            cells: [
+              { key: "a", config: { variant: "readout", redline }, merge: "m" },
+              { key: "b", config: { variant: "text", value: "" }, merge: "m" },
+              { key: "c", config: { variant: "readout", redline } },
+            ],
+          },
+        ],
+        columns: [{ size: 72 }, { size: 72 }, { size: 72 }],
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b", "c"],
+          propertiesTab: "redline",
+        }),
+    });
+    await screen.findByText("Bands");
+    expect(bandInputs(result.container).map((i) => i.value)).toEqual(["10"]);
+    expect(screen.queryByText("2 of 3")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const normal = ["a", "c"].map((k) => {
+        const config = configOf(t, k);
+        return config?.variant === "readout"
+          ? config.redline.bands.map((band) => band.normal)
+          : [];
+      });
+      expect(normal).toEqual([[true], [true]]);
+      expect(configOf(t, "b")?.variant).toBe("text");
+    });
+  });
+
+  it("hides the redline when no selected cell shows a number", async () => {
+    const enumeration = await client.enumerations.create({
+      name: uniqueName("states"),
+      entries: [{ key: uuid.create(), value: 0, name: "Off" }],
+    });
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "text", value: "Cell A" },
+          b: { variant: "readout", enumeration: enumeration.key },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selectedCells: ["a", "b"],
+          propertiesTab: "telemetry",
+        }),
+    });
+    await screen.findByText("Number format");
+    expect(screen.queryByText("Redline")).toBeNull();
   });
 
   it("tells how many cells a section edits, and that their values differ", async () => {
