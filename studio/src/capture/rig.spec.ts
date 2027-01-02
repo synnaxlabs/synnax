@@ -71,6 +71,17 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
     expect(existsSync(path.join(dir, "timeline.json"))).toBe(true);
   });
 
+  it("should fail when the last frame cannot be saved", async () => {
+    const session = await launch();
+    await rm(path.join(dir, "frames"), { recursive: true });
+    session.startRecording();
+    await session.tick();
+    // The write fails here, while nothing awaits it. Vitest fails on an error that
+    // escapes.
+    await session.settleWall(100);
+    await expect(session.finish()).rejects.toThrow("ENOENT");
+  });
+
   it("should count frames but save none in a rehearsal", async () => {
     const session = await launch({ rehearsal: true });
     session.startRecording();
