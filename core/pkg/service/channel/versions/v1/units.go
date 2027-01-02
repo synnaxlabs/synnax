@@ -112,14 +112,13 @@ func (w *unitWriter) casts() []text.Edit {
 	slices.SortFunc(w.wraps, func(a, b wrap) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
-	edits := make([]text.Edit, 0, 2*len(w.wraps))
-	for _, o := range slices.Backward(w.wraps) {
-		edits = append(edits, text.Edit{Start: o.end, End: o.end, Text: o.shut})
-	}
+	var opens, shuts []text.Edit
 	for _, o := range w.wraps {
-		edits = append(edits, text.Edit{Start: o.start, End: o.start, Text: o.open})
+		opens = append(opens, text.Edit{Start: o.start, End: o.start, Text: o.open})
+		shuts = append(shuts, text.Edit{Start: o.end, End: o.end, Text: o.shut})
 	}
-	return joined(edits)
+	slices.Reverse(shuts)
+	return joined(append(shuts, opens...))
 }
 
 // value adds the wraps of node, unless it is a part of another value.
@@ -177,9 +176,6 @@ func (w *unitWriter) read(node antlr.ParserRuleContext, in hint) {
 				w.cast(n, n, nil)
 			}
 			in.cut, in.bare = true, false
-			w.read(power.PostfixExpression(), in)
-			w.read(power.UnaryExpression(), hint{})
-			return
 		}
 	case parser.ILiteralContext:
 		if in.cut && n.NumericLiteral() != nil &&
@@ -209,7 +205,6 @@ func children[T any](node antlr.Tree) []T {
 // and h in m, 2ft was 0.6096m.
 func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	operands := children[antlr.ParserRuleContext](n)
-	operators := children[antlr.TerminalNode](n)
 	first, start := operands[0], hint{}
 	if w.typeOf(n).Unwrap().Kind != types.KindBool && (in.typed || !onlyLiterals(n)) {
 		start = hint{unit: w.taken(n, nil), typed: true}
@@ -218,18 +213,18 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	if parser.GetLiteralNode(first) != nil && types.UnitsConvertible(left, start.unit) {
 		left = start.unit
 	}
-	for i, operator := range operators {
-		op, operand, kept := operator.GetText(), operands[i+1], len(w.wraps)
+	for i, operator := range children[antlr.TerminalNode](n) {
+		op, operand := operator.GetText(), operands[i+1]
 		next := hint{unit: w.taken(operand, left), typed: true}
 		w.read(operand, next)
-		product := op == "*" || op == "/"
-		if !product && !series && len(w.wraps) > kept && in.unit != nil &&
+		product, sum := op == "*" || op == "/", op == "+" || op == "-"
+		a, b := left, w.unit(operand)
+		if sum && !series && b == nil && in.unit != nil &&
 			types.UnitsConvertible(left, next.unit) && next.unit.Equal(*in.unit) {
 			// An operand with no unit still gave the sum the unit that they met in.
 			w.cast(n, operands[i], next.unit)
-			left = next.unit
+			a = next.unit
 		}
-		a, b := left, w.unit(operand)
 		series = series || w.typeOf(operand).Kind == types.KindSeries
 		if !product || b == nil || a == nil && op == "*" {
 			// A whole number that starts n lost its fraction in the unit of operand.
@@ -240,7 +235,7 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 		}
 		left = nil
 		same := a != nil && !types.UnitsIncompatible(a, b)
-		if op == "/" && same || !series && in.bare && i == len(operators)-1 {
+		if op == "/" && same || !series && in.bare && i == len(operands)-2 {
 			continue
 		}
 		start.cut = true
