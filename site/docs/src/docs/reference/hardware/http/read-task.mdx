@@ -10,6 +10,7 @@ import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
 export const components = mdxOverrides;
 
 An HTTP read task polls a web API at a fixed rate and records values from each response
@@ -315,6 +316,33 @@ like a real reading.
 
 <Divider.Divider x />
 
+## Skip invalid values
+
+A sensor that is off can leave its field empty, or send text such as `"NaN"`. To keep
+the task free of warnings, select the field and turn on **Skip invalid values** under
+its channel. In code, set `invalid_skipped` on the binding of the field:
+
+- The task writes nothing for a missing or invalid value of the field, and shows no
+  warning. NaN is an invalid value.
+- The other fields of the message still write.
+- **NaN fill** does not apply to the field. A **Default** does: the task writes it for a
+  missing value, unless it is NaN.
+- Until the first valid value, the status of the running task names the field, such as
+  "Waiting for the first valid value of /temperature (/api/weather)." If the text stays
+  while the sensor is on, check the pointer.
+
+The time field of a message has no such option, because the other fields need its time.
+
+<Note.Note variant="warning">
+  While the task skips a field, an automation that reads its channel keeps the last
+  value, and nothing warns that the value is old. If an automation checks the value,
+  leave **Skip invalid values** off. Then set a **Default** that the automation can tell
+  from a real reading, or turn on **NaN fill** for a float channel. NaN fill also covers
+  an invalid value, and keeps the warning.
+</Note.Note>
+
+<Divider.Divider x />
+
 ## Tare channels
 
 Tare sets the current value of a `float32` or `float64` channel to zero. The task must
@@ -341,7 +369,8 @@ A missing or invalid field skips every stored field of its message. A field on a
 channel skips alone, and fields that different multiplexor values select skip
 separately. Turn on **NaN fill** (`nan_fill_enabled`) to write `NaN` for a missing or
 invalid float field instead. It still sends a warning. NaN fill does not change what a
-missing or invalid non-float field skips.
+missing or invalid non-float field skips. To skip one field alone with no warning, see
+[skip invalid values](#skip-invalid-values).
 
 The task has no [stream rate](/reference/hardware/tasks#read-tasks). Each response goes
 to the Core at once.
@@ -505,7 +534,8 @@ value affects the rest of its response.
 <Problem.Fix>
 
 Check the pointer and the data type of each field in the description against a response
-from the server.
+from the server. If an invalid value is normal for a field, such as the field of a
+sensor that is off, [skip its invalid values](#skip-invalid-values).
 
 </Problem.Fix>
 </Problem.Item>

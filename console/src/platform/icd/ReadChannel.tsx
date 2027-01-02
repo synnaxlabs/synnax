@@ -36,6 +36,10 @@ const STALE_SCALE_HELP =
 const VIRTUAL_HELP =
   "This is a virtual channel, so its values are not saved. Pick Create channel to save them.";
 
+const SKIP_INVALID_PROPS = {
+  tooltip: "Write nothing for a missing or invalid value, with no warning",
+} as const;
+
 /** @returns the scale that a task reads the field through, if the field takes one. */
 const scaleOf = (
   field: Field,
@@ -119,6 +123,14 @@ export const ReadChannel = ({
         defaultDataType={defaultDataType(field, through)}
         hideDataTypes={hiddenDataTypes(field, through)}
       />
+      {value.time !== field.key && (
+        <Form.CheckboxField
+          label="Skip invalid values"
+          path={readPath.bindings[i].invalidSkipped}
+          inputProps={SKIP_INVALID_PROPS}
+          padHelpText={false}
+        />
+      )}
       {losesValues && <Text.Text status="disabled">{VIRTUAL_HELP}</Text.Text>}
       {binding.channel !== 0 && (
         <StaleChannel channel={binding.channel} field={field} through={through} />
