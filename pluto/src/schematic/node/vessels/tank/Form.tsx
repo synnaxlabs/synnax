@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,20 +17,22 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { bounds, deep, type location, primitive } from "@synnaxlabs/x";
+import { bounds, deep, location, primitive, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Ends } from "@/schematic/ends";
 import { Form } from "@/schematic/node/common/form";
-import { Scale } from "@/schematic/node/common/scale";
+import { Gauge } from "@/schematic/node/common/gauge";
 import type { FormProps } from "@/schematic/node/spec";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Coil } from "@/schematic/node/vessels/coil";
 import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
+import { Readout } from "@/vis/readout";
 
 const path = deep.path<schematic.TankNodeConfig>();
 
@@ -258,36 +260,60 @@ const NozzlesSection = (): ReactElement | null => {
   );
 };
 
-const FillForm = (): ReactElement => {
-  const channel = Base.useFieldValue(path.channel);
+const SideField = (): ReactElement => (
+  <Base.Field<location.X> path={path.scaleSide} label="Scale side" padHelpText={false}>
+    {({ value, onChange }) => (
+      <Select.Buttons value={value} onChange={onChange}>
+        {location.X_LOCATIONS.map((side) => (
+          <Select.Item key={side} itemKey={side}>
+            {strings.capitalize(side)}
+          </Select.Item>
+        ))}
+      </Select.Buttons>
+    )}
+  </Base.Field>
+);
+
+const IndicatorFields = (): ReactElement => (
+  <>
+    <Base.SwitchField path={path.readoutVisible} label="Readout" padHelpText={false} />
+    <Base.SwitchField path={path.scaleVisible} label="Scale" padHelpText={false} />
+    {Base.useFieldValue(path.scaleVisible) && (
+      <>
+        <SideField />
+        <Form.NegatedSwitchField
+          path={path.ticksHidden}
+          label="Scale numbers"
+          padHelpText={false}
+        />
+      </>
+    )}
+  </>
+);
+
+interface DisplaySectionProps {
+  /** Whether the tank can show a readout and a scale. */
+  indicates: boolean;
+}
+
+/** DisplaySection picks what a tank shows of its level. */
+const DisplaySection = ({ indicates }: DisplaySectionProps): ReactElement => (
+  <Base.Section title="Display">
+    <Form.NegatedSwitchField path={path.levelHidden} label="Fill" padHelpText={false} />
+    {indicates && <IndicatorFields />}
+  </Base.Section>
+);
+
+const LevelField = (): ReactElement => {
   const strokeColor =
     Base.useFieldValue(path.strokeColor, { optional: true }) ?? undefined;
   const [stroke] = Color.useValues([strokeColor]);
   return (
-    <Base.Sections x>
-      <Scale.TelemForm />
-      {primitive.isNonZero(channel) && (
-        <>
-          <Base.Section title="Display">
-            <Scale.DisplayFields>
-              <Base.SwitchField
-                path={path.caretVisible}
-                label="Value"
-                padHelpText={false}
-              />
-              <Base.SwitchField
-                path={path.scaleVisible}
-                label="Scale"
-                padHelpText={false}
-              />
-            </Scale.DisplayFields>
-          </Base.Section>
-          <Base.Section title="Appearance">
-            <Scale.StyleFields levelFallback={(t) => autoLevelColor(t, stroke)} />
-          </Base.Section>
-        </>
-      )}
-    </Base.Sections>
+    <Form.ColorField
+      path={path.levelColor}
+      label="Level"
+      fallback={(t) => autoLevelColor(t, stroke)}
+    />
   );
 };
 
@@ -298,7 +324,7 @@ export const TankForm = ({
   tab,
   onTabChange,
 }: FormProps): ReactElement => {
-  const hasCoil = Coil.useIsHost(nodeKey);
+  const hasCoil = Accessories.useHasCoil(nodeKey);
   const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
   const sizeProps = (lower: number) =>
     hasCoil
@@ -311,17 +337,22 @@ export const TankForm = ({
         }
       : Form.DIMENSIONS_INPUT_PROPS;
   const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
+  const reads = primitive.isNonZero(Base.useFieldValue(path.channel));
+  const readoutVisible = Base.useFieldValue(path.readoutVisible);
+  const scaleVisible = Base.useFieldValue(path.scaleVisible);
+  // A jacket is behind its tank, so it shows no readout and no scale.
+  const indicates = reads && !jacket;
+  const tabs: Properties.TabKey[] = ["style", "label", "telemetry"];
+  if (indicates && (readoutVisible || scaleVisible)) tabs.push("redline");
   return (
-    <Properties.Tabs
-      tabs={["style", "label", "fill"]}
-      tab={tab}
-      onTabChange={onTabChange}
-    >
+    <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       <Tabs.Content itemKey="style">
         <Base.Sections x>
+          {reads && <DisplaySection indicates={indicates} />}
           <Base.Section title="Appearance">
             <Form.ColorField path={path.strokeColor} label="Stroke" />
             <Form.FillField />
+            {reads && <LevelField />}
             {!jacket && <VesselFields />}
             <Form.EndsField />
           </Base.Section>
@@ -360,8 +391,11 @@ export const TankForm = ({
           <Form.LabelSection places={places} />
         </Base.Sections>
       </Tabs.Content>
-      <Tabs.Content itemKey="fill">
-        <FillForm />
+      <Tabs.Content itemKey="telemetry">
+        <Gauge.TelemForm targetVisible={indicates && scaleVisible} />
+      </Tabs.Content>
+      <Tabs.Content itemKey="redline">
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

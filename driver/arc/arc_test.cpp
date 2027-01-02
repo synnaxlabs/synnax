@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -189,6 +189,26 @@ synnax::arc::AutomationArc create_passthrough_automation(
     };
     EXPECT_NIL(create_automation(client, automation));
     return automation;
+}
+
+/// @brief returns a bypass writer factory over writers that gets the channels of its
+/// writers from client.
+std::shared_ptr<bypass::pipeline::WriterFactory> bypass_writers(
+    const std::shared_ptr<synnax::Synnax> &client,
+    std::shared_ptr<pipeline::WriterFactory> writers,
+    const std::shared_ptr<bypass::Bus> &bus = std::make_shared<bypass::Bus>(),
+    const std::shared_ptr<control::States> &states = std::make_shared<control::States>()
+) {
+    return std::make_shared<bypass::pipeline::WriterFactory>(
+        std::move(writers),
+        bus,
+        states,
+        0,
+        [client](
+            const std::vector<synnax::channel::Key> &keys,
+            const std::shared_ptr<freighter::Canceler> &canceler
+        ) { return client->channels.retrieve(keys, canceler); }
+    );
 }
 
 /// @brief creates a mock task context that holds an open outbox.
@@ -794,20 +814,10 @@ TEST(ArcTests, testBasicSequence) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
     // Create trigger channel (start_cmd)
-    auto start_cmd_name = make_unique_channel_name("start_cmd");
-    auto start_cmd_ch = synnax::channel::Channel{
-        .name = start_cmd_name,
-        .data_type = x::telem::UINT8_T
-    };
-    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    const auto start_cmd_ch = create_stored(client, "start_cmd", x::telem::UINT8_T);
 
     // Create output channel (valve_cmd)
-    auto valve_cmd_name = make_unique_channel_name("valve_cmd");
-    auto valve_cmd_ch = synnax::channel::Channel{
-        .name = valve_cmd_name,
-        .data_type = x::telem::INT64_T
-    };
-    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+    const auto valve_cmd_ch = create_stored(client, "valve_cmd", x::telem::INT64_T);
 
     // Create Arc program with the sequence
     synnax::arc::AutomationArc arc_prog{
@@ -818,12 +828,12 @@ TEST(ArcTests, testBasicSequence) {
             .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    "\n"
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main()\n"
+                   start_cmd_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -872,11 +882,11 @@ TEST(ArcTests, testBasicSequence) {
 TEST(ArcTests, testComputedRangeKeyWrite) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto trig_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("computed_range_trig"),
-        .data_type = x::telem::UINT8_T
-    };
-    ASSERT_NIL(client->channels.create(trig_ch));
+    const auto trig_ch = create_stored(
+        client,
+        "computed_range_trig",
+        x::telem::UINT8_T
+    );
     auto out_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("computed_range_out"),
         .data_type = x::telem::STRING_T,
@@ -947,20 +957,18 @@ TEST(ArcTests, testOneShotTruthiness) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
     // Create trigger channel (start_cmd)
-    auto start_cmd_name = make_unique_channel_name("truthiness_start_cmd");
-    auto start_cmd_ch = synnax::channel::Channel{
-        .name = start_cmd_name,
-        .data_type = x::telem::UINT8_T
-    };
-    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    const auto start_cmd_ch = create_stored(
+        client,
+        "truthiness_start_cmd",
+        x::telem::UINT8_T
+    );
 
     // Create output channel (valve_cmd)
-    auto valve_cmd_name = make_unique_channel_name("truthiness_valve_cmd");
-    auto valve_cmd_ch = synnax::channel::Channel{
-        .name = valve_cmd_name,
-        .data_type = x::telem::INT64_T
-    };
-    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+    const auto valve_cmd_ch = create_stored(
+        client,
+        "truthiness_valve_cmd",
+        x::telem::INT64_T
+    );
 
     // Create Arc program with a sequence triggered by one-shot edge
     synnax::arc::AutomationArc arc_prog{
@@ -971,12 +979,12 @@ TEST(ArcTests, testOneShotTruthiness) {
             .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        42 -> " +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    "\n"
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main()\n"
+                   start_cmd_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1053,28 +1061,25 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
     // Create trigger channel (start_cmd)
-    auto start_cmd_name = make_unique_channel_name("two_stage_start_cmd");
-    auto start_cmd_ch = synnax::channel::Channel{
-        .name = start_cmd_name,
-        .data_type = x::telem::UINT8_T
-    };
-    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    const auto start_cmd_ch = create_stored(
+        client,
+        "two_stage_start_cmd",
+        x::telem::UINT8_T
+    );
 
     // Create pressure sensor channel
-    auto pressure_name = make_unique_channel_name("two_stage_pressure");
-    auto pressure_ch = synnax::channel::Channel{
-        .name = pressure_name,
-        .data_type = x::telem::FLOAT32_T
-    };
-    ASSERT_NIL(client->channels.create(pressure_ch));
+    const auto pressure_ch = create_stored(
+        client,
+        "two_stage_pressure",
+        x::telem::FLOAT32_T
+    );
 
     // Create output channel (valve_cmd)
-    auto valve_cmd_name = make_unique_channel_name("two_stage_valve_cmd");
-    auto valve_cmd_ch = synnax::channel::Channel{
-        .name = valve_cmd_name,
-        .data_type = x::telem::INT64_T
-    };
-    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+    const auto valve_cmd_ch = create_stored(
+        client,
+        "two_stage_valve_cmd",
+        x::telem::INT64_T
+    );
 
     // Create Arc program with a two-stage sequence
     // Stage "pressurize": outputs 1, transitions to "idle" when pressure > 50
@@ -1087,20 +1092,20 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
             .raw = "sequence main() {\n"
                    "    stage pressurize {\n"
                    "        1 -> " +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    "\n"
                    "        " +
-                   pressure_name + " -> " + pressure_name +
+                   pressure_ch.name + " -> " + pressure_ch.name +
                    " > 50 => next\n"
                    "    }\n"
                    "    stage idle {\n"
                    "        0 -> " +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    "\n"
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main()\n"
+                   start_cmd_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2485,28 +2490,13 @@ TEST(ArcTests, testChannelConfigParam) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
     // Trigger channel (u8)
-    auto trigger_name = make_unique_channel_name("cfg_ch_trigger");
-    auto trigger_ch = synnax::channel::Channel{
-        .name = trigger_name,
-        .data_type = x::telem::UINT8_T
-    };
-    ASSERT_NIL(client->channels.create(trigger_ch));
+    const auto trigger_ch = create_stored(client, "cfg_ch_trigger", x::telem::UINT8_T);
 
     // Data channel that the config param refers to (f32)
-    auto data_name = make_unique_channel_name("cfg_ch_data");
-    auto data_ch = synnax::channel::Channel{
-        .name = data_name,
-        .data_type = x::telem::FLOAT32_T
-    };
-    ASSERT_NIL(client->channels.create(data_ch));
+    const auto data_ch = create_stored(client, "cfg_ch_data", x::telem::FLOAT32_T);
 
     // Output channel (f32)
-    auto output_name = make_unique_channel_name("cfg_ch_output");
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T
-    };
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto output_ch = create_stored(client, "cfg_ch_output", x::telem::FLOAT32_T);
 
     // Arc program: function with channel-typed config param
     synnax::arc::AutomationArc arc_prog{
@@ -2517,8 +2507,8 @@ TEST(ArcTests, testChannelConfigParam) {
             .raw = "func read_data(ch chan f32) {trigger u8} f32 {\n"
                    "    return ch + f32(0.0)\n"
                    "}\n" +
-                   trigger_name + " -> read_data(ch=" + data_name + ") -> " +
-                   output_name + "\n"
+                   trigger_ch.name + " -> read_data(ch=" + data_ch.name + ") -> " +
+                   output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2572,28 +2562,13 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
     // Input trigger channel (u8)
-    auto input_name = make_unique_channel_name("crw_input");
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::UINT8_T
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
+    const auto input_ch = create_stored(client, "crw_input", x::telem::UINT8_T);
 
     // Counter max channel - READ only config param (f32)
-    auto max_name = make_unique_channel_name("crw_max");
-    auto max_ch = synnax::channel::Channel{
-        .name = max_name,
-        .data_type = x::telem::FLOAT32_T
-    };
-    ASSERT_NIL(client->channels.create(max_ch));
+    const auto max_ch = create_stored(client, "crw_max", x::telem::FLOAT32_T);
 
     // Counter output channel - WRITE config param (f32)
-    auto counter_name = make_unique_channel_name("crw_counter");
-    auto counter_ch = synnax::channel::Channel{
-        .name = counter_name,
-        .data_type = x::telem::FLOAT32_T
-    };
-    ASSERT_NIL(client->channels.create(counter_ch));
+    const auto counter_ch = create_stored(client, "crw_counter", x::telem::FLOAT32_T);
 
     // Arc program mimicking count_rising:
     // counter_ch is a WRITE config param (channel_write_f32)
@@ -2615,8 +2590,8 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
                 "    counter_ch = counter\n"
                 "    prev = input\n"
                 "}\n" +
-                input_name + " -> count_rising_test(counter_ch=" + counter_name +
-                ", max_ch=" + max_name + ")\n"
+                input_ch.name + " -> count_rising_test(counter_ch=" + counter_ch.name +
+                ", max_ch=" + max_ch.name + ")\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2931,19 +2906,17 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
 TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto start_cmd_name = make_unique_channel_name("dyn_auth_start_cmd");
-    auto start_cmd_ch = synnax::channel::Channel{
-        .name = start_cmd_name,
-        .data_type = x::telem::UINT8_T,
-    };
-    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    const auto start_cmd_ch = create_stored(
+        client,
+        "dyn_auth_start_cmd",
+        x::telem::UINT8_T
+    );
 
-    auto valve_cmd_name = make_unique_channel_name("dyn_auth_valve_cmd");
-    auto valve_cmd_ch = synnax::channel::Channel{
-        .name = valve_cmd_name,
-        .data_type = x::telem::INT64_T,
-    };
-    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+    const auto valve_cmd_ch = create_stored(
+        client,
+        "dyn_auth_valve_cmd",
+        x::telem::INT64_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("dyn_auth_test")}
@@ -2953,13 +2926,13 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
             .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    "\n"
                    "        set_authority(value=150)\n"
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main()\n"
+                   start_cmd_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -3003,19 +2976,17 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
 TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto start_cmd_name = make_unique_channel_name("dpc_auth_start_cmd");
-    auto start_cmd_ch = synnax::channel::Channel{
-        .name = start_cmd_name,
-        .data_type = x::telem::UINT8_T,
-    };
-    ASSERT_NIL(client->channels.create(start_cmd_ch));
+    const auto start_cmd_ch = create_stored(
+        client,
+        "dpc_auth_start_cmd",
+        x::telem::UINT8_T
+    );
 
-    auto valve_cmd_name = make_unique_channel_name("dpc_auth_valve_cmd");
-    auto valve_cmd_ch = synnax::channel::Channel{
-        .name = valve_cmd_name,
-        .data_type = x::telem::UINT8_T,
-    };
-    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+    const auto valve_cmd_ch = create_stored(
+        client,
+        "dpc_auth_valve_cmd",
+        x::telem::UINT8_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("dpc_auth_test")}
@@ -3025,15 +2996,15 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
             .raw = "sequence main() {\n"
                    "    stage run {\n"
                    "        1 -> " +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    "\n"
                    "        set_authority(value=200, channel=" +
-                   valve_cmd_name +
+                   valve_cmd_ch.name +
                    ")\n"
                    "    }\n"
                    "}\n"
                    "\n" +
-                   start_cmd_name + " => main()\n"
+                   start_cmd_ch.name + " => main()\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -3073,16 +3044,16 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
 TEST(ArcTests, testGlobalAndPerChannelSetAuthorityInOneCycle) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto start_cmd_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("mix_auth_start_cmd"),
-        .data_type = x::telem::UINT8_T,
-    };
-    ASSERT_NIL(client->channels.create(start_cmd_ch));
-    auto valve_cmd_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("mix_auth_valve_cmd"),
-        .data_type = x::telem::UINT8_T,
-    };
-    ASSERT_NIL(client->channels.create(valve_cmd_ch));
+    const auto start_cmd_ch = create_stored(
+        client,
+        "mix_auth_start_cmd",
+        x::telem::UINT8_T
+    );
+    const auto valve_cmd_ch = create_stored(
+        client,
+        "mix_auth_valve_cmd",
+        x::telem::UINT8_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("mix_auth_test")}
@@ -3563,16 +3534,7 @@ TEST(ArcErrorHandling, LateCommandOfASecondSensorSendsWarning) {
         meta,
         ctx,
         cfg,
-        std::make_shared<bypass::pipeline::WriterFactory>(
-            std::make_shared<pipeline::SynnaxWriterFactory>(client),
-            std::make_shared<bypass::Bus>(),
-            std::make_shared<control::States>(),
-            0,
-            [client](
-                const std::vector<synnax::channel::Key> &keys,
-                const std::shared_ptr<freighter::Canceler> &canceler
-            ) { return client->channels.retrieve(keys, canceler); }
-        ),
+        bypass_writers(client, std::make_shared<pipeline::SynnaxWriterFactory>(client)),
         pipeline::testutil::simple_streamer_factory({}, frames)
     );
     task->start("start");
@@ -3639,16 +3601,7 @@ TEST(ArcErrorHandling, OldCommandSendsWarning) {
         meta,
         ctx,
         cfg,
-        std::make_shared<bypass::pipeline::WriterFactory>(
-            std::make_shared<pipeline::SynnaxWriterFactory>(client),
-            std::make_shared<bypass::Bus>(),
-            std::make_shared<control::States>(),
-            0,
-            [client](
-                const std::vector<synnax::channel::Key> &keys,
-                const std::shared_ptr<freighter::Canceler> &canceler
-            ) { return client->channels.retrieve(keys, canceler); }
-        ),
+        bypass_writers(client, std::make_shared<pipeline::SynnaxWriterFactory>(client)),
         pipeline::testutil::simple_streamer_factory({}, frames)
     );
     task->start("start");
@@ -3687,16 +3640,8 @@ TEST(ArcTimeGroups, StoresTwoOutputsWrittenApart) {
         "tg_first_out",
         x::telem::FLOAT32_T
     );
-    auto feed = synnax::channel::Channel{
-        .name = make_unique_channel_name("tg_apart_in"),
-        .data_type = x::telem::FLOAT32_T,
-    };
-    ASSERT_NIL(client->channels.create(feed));
-    auto apart = synnax::channel::Channel{
-        .name = make_unique_channel_name("tg_apart_out"),
-        .data_type = x::telem::FLOAT32_T,
-    };
-    ASSERT_NIL(client->channels.create(apart));
+    const auto feed = create_stored(client, "tg_apart_in", x::telem::FLOAT32_T);
+    const auto apart = create_stored(client, "tg_apart_out", x::telem::FLOAT32_T);
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("time_groups_test")}
@@ -3857,12 +3802,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
     };
     ASSERT_NIL(client->channels.create(start_cmd_ch));
 
-    auto input_name = make_unique_channel_name("tstill");
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
+    const auto input_ch = create_stored(client, "tstill", x::telem::FLOAT32_T);
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("read_only_test")}
@@ -3874,14 +3814,14 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
                    "sequence main() {\n"
                    "    stage on {\n"
                    "        " +
-                   input_name +
+                   input_ch.name +
                    " > 305 => status.set(\n"
                    "            key_or_name = \"tstill_status\",\n"
                    "            message = \"TStill too warm\",\n"
                    "            variant = \"error\"\n"
                    "        )\n"
                    "        " +
-                   input_name +
+                   input_ch.name +
                    " < 305 => status.set(\n"
                    "            key_or_name = \"tstill_status\",\n"
                    "            message = \"TStill nominal\",\n"
@@ -4066,16 +4006,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
             ctx,
             task_cfg,
             test_keys(),
-            std::make_shared<bypass::pipeline::WriterFactory>(
-                mock_writer,
-                bus,
-                std::make_shared<control::States>(),
-                0,
-                [client](
-                    const std::vector<synnax::channel::Key> &keys,
-                    const std::shared_ptr<freighter::Canceler> &canceler
-                ) { return client->channels.retrieve(keys, canceler); }
-            ),
+            bypass_writers(client, mock_writer, bus),
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
                 bus,
@@ -5295,15 +5226,11 @@ void start(
             r.ctx,
             cfg,
             test_keys(),
-            std::make_shared<bypass::pipeline::WriterFactory>(
+            bypass_writers(
+                r.client,
                 std::make_shared<pipeline::SynnaxWriterFactory>(r.client),
                 std::make_shared<bypass::Bus>(),
-                r.states,
-                0,
-                [client = r.client](
-                    const std::vector<synnax::channel::Key> &keys,
-                    const std::shared_ptr<freighter::Canceler> &canceler
-                ) { return client->channels.retrieve(keys, canceler); }
+                r.states
             ),
             pipeline::testutil::simple_streamer_factory(
                 {},
@@ -5961,16 +5888,7 @@ protected:
                 this->ctx,
                 task_cfg,
                 test_keys(),
-                std::make_shared<bypass::pipeline::WriterFactory>(
-                    this->mock_writer,
-                    this->bus,
-                    std::make_shared<control::States>(),
-                    0,
-                    [client = this->client](
-                        const std::vector<synnax::channel::Key> &keys,
-                        const std::shared_ptr<freighter::Canceler> &canceler
-                    ) { return client->channels.retrieve(keys, canceler); }
-                ),
+                bypass_writers(this->client, this->mock_writer, this->bus),
                 std::move(control_factory),
                 nullptr,
                 std::move(watch_factory)
@@ -6853,7 +6771,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
-    const synnax::framer::Units opened{{a.key, {.key = 0, .text = "psi"}}};
+    const synnax::framer::Units opened{{a.key, {.text = "psi", .first_text = "psi"}}};
     ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
     ASSERT_EVENTUALLY_GE(
         this->mock_writer->writer_opens.load(std::memory_order_acquire),
@@ -6867,7 +6785,7 @@ TEST_F(OutageTest, NamesTheUnitsOfTheChannelsItReads) {
     );
     wait_out_open_reload();
     this->set_expression(calc, a.name + " + " + b.name);
-    const synnax::framer::Units added{{b.key, {.key = 0, .text = "kPa"}}};
+    const synnax::framer::Units added{{b.key, {.text = "kPa", .first_text = "kPa"}}};
     ASSERT_EVENTUALLY_TRUE((control->units() == std::vector{opened, added}));
 }
 
@@ -6889,7 +6807,7 @@ TEST_F(OutageTest, KeepsTheUnitsOfTheProgram) {
     );
     task->start("test_start");
     x::defer::defer stop([&] { task->stop("test_stop", true); });
-    const synnax::framer::Units opened{{in.key, {.key = 0, .text = "Pa"}}};
+    const synnax::framer::Units opened{{in.key, {.text = "Pa", .first_text = "Pa"}}};
     ASSERT_EVENTUALLY_TRUE(control->units() == std::vector{opened});
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {
@@ -6923,7 +6841,7 @@ TEST_F(OutageTest, KeepsALimitWhenAChannelOfTheDriverChangesUnits) {
     const auto write = [&](const synnax::channel::Channel &ch, const float value) {
         this->bus->publish(
             x::telem::Frame(ch.key, x::telem::Series(value)),
-            bypass::Origin(ch.key, {}, {{ch.key, common::written_unit_of(ch)}})
+            bypass::Origin(ch.key, {}, {{ch.key, common::unit_of(ch)}})
         );
     };
     const auto pa = ASSERT_NIL_P(this->client->channels.retrieve(in.key));

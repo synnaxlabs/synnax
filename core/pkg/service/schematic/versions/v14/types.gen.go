@@ -949,8 +949,8 @@ type Places struct {
 	// item with no entry sits at its default place.
 	Items []PlacedItem `json:"items" msgpack:"items"`
 	// Sides are the sides that a person laid out. A side with no entry stacks its items
-	// above and below the symbol, sets them side by side at its left and right, and
-	// centers them.
+	// above, below, and in the center of the symbol, sets them side by side at its left
+	// and right, and centers them.
 	Sides []SideLayout `json:"sides" msgpack:"sides"`
 }
 
@@ -1010,72 +1010,6 @@ type ReadoutConfig struct {
 	// Hidden hides the readout. Absent follows the symbol: the readout of a valve state
 	// or a rate shows, and every other readout hides.
 	Hidden *bool `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
-}
-
-// ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
-// symbols that show a level against a numeric range.
-type ScaleIndicatorConfig struct {
-	vis.NumericTelemConfig
-	vis.StalenessConfig
-	// Bounds is the numeric range the indicator maps onto its extent.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
-	// LevelColor is the color of the filled portion, the caret, and the value readout
-	// border, a named color or a fixed color.
-	LevelColor *color.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
-	// AxisColor is the color of the axis and its ticks, a named color or a fixed color.
-	AxisColor *color.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
-	// TextColor is the color of the tick labels, a named color or a fixed color.
-	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// Units is the unit suffix displayed after each tick label.
-	Units string `json:"units" msgpack:"units"`
-	// LevelHidden hides the filled portion.
-	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
-	// CaretHidden hides the caret marking the current value.
-	CaretHidden bool `json:"caret_hidden" msgpack:"caret_hidden"`
-	// ScaleHidden hides the axis and its tick labels.
-	ScaleHidden bool `json:"scale_hidden" msgpack:"scale_hidden"`
-	// Side is the edge the axis is drawn along.
-	Side spatial.OuterLocation `json:"side" msgpack:"side"`
-	// CaretSide is the edge the value readout sits on.
-	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
-	// TextStyle is the size and weight of the tick labels.
-	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
-}
-
-// SetDefaults sets every field that has a schema default to that default.
-func (s *ScaleIndicatorConfig) SetDefaults() {
-	s.NumericTelemConfig.SetDefaults()
-	s.StalenessConfig.SetDefaults()
-	s.Bounds.Upper = 100
-	s.Side = spatial.OuterLocationRight
-	s.CaretSide = spatial.OuterLocationRight
-	{
-		v0 := text.NamedRef{}
-		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
-		s.TextStyle.Variant = v0
-	}
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (s ScaleIndicatorConfig) Validate() error {
-	v := validate.New()
-	v.Ternaryf("side", !s.Side.IsValid(), "invalid side: %v", s.Side)
-	v.Ternaryf("caret_side", !s.CaretSide.IsValid(), "invalid caret_side: %v", s.CaretSide)
-	v.Exec(s.NumericTelemConfig.Validate)
-	v.Exec(s.StalenessConfig.Validate)
-	v.Exec(func() error { return validate.PathedError(s.Bounds.Validate(), "bounds") })
-	if s.LevelColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.LevelColor.Validate(), "level_color") })
-	}
-	if s.AxisColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.AxisColor.Validate(), "axis_color") })
-	}
-	if s.TextColor != nil {
-		v.Exec(func() error { return validate.PathedError(s.TextColor.Validate(), "text_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(s.TextStyle.Validate(), "text_style") })
-	return v.Error()
 }
 
 // PageType names the kinds of page an off-page reference can link to.
@@ -1284,6 +1218,9 @@ type CommandBinding struct {
 	Key string `json:"key" msgpack:"key"`
 	// Channel is the channel that the command writes to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Units is the unit of the numbers that the command writes. Absent takes the unit
+	// of the channel.
+	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
 }
 
 // ButtonSymbolConfig is a button on a schematic.
@@ -1326,7 +1263,8 @@ type InputSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1359,7 +1297,8 @@ type SelectSymbolConfig struct {
 	Size ComponentSize `json:"size" msgpack:"size"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1395,7 +1334,8 @@ type SetpointSymbolConfig struct {
 	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
-	// InlineSize is the width of the field in pixels, not counting the Set button.
+	// InlineSize is the width of the field in pixels. The Set button of an edit takes
+	// its room from it.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 }
 
@@ -1482,8 +1422,8 @@ type ScaleSymbolConfig struct {
 	Length uint16 `json:"length" msgpack:"length"`
 	// ScaleHidden hides the numbers and the ticks along the bar.
 	ScaleHidden bool `json:"scale_hidden" msgpack:"scale_hidden"`
-	// ValueHidden hides the number.
-	ValueHidden bool `json:"value_hidden" msgpack:"value_hidden"`
+	// ReadoutHidden hides the readout.
+	ReadoutHidden bool `json:"readout_hidden" msgpack:"readout_hidden"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1504,6 +1444,95 @@ func (s ScaleSymbolConfig) Validate() error {
 	v.GreaterThanEq("length", s.Length, 1)
 	v.Exec(s.LabeledConfig.Validate)
 	v.Exec(s.GaugeConfig.Validate)
+	return v.Error()
+}
+
+// TankSymbolConfig is a tank on a schematic.
+type TankSymbolConfig struct {
+	LabeledConfig
+	vis.BoundedTelemConfig
+	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	// FillColor is the fill color of the tank body, a named color or a fixed color.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	// Dimensions is the rendered size of the tank in pixels.
+	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	// BorderRadius is the corner radius of the tank, drawn while it has no heads.
+	// Absent draws 50 by 10 percent.
+	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	// Shape is how the tank stands. Absent stands it up.
+	Shape *VesselShape `json:"shape,omitzero" msgpack:"shape,omitempty"`
+	// Heads is how the ends of the tank close. Absent draws its corners from its border
+	// radius.
+	Heads *VesselHeads `json:"heads,omitzero" msgpack:"heads,omitempty"`
+	// Supports is what the tank stands or hangs on. Absent draws none.
+	Supports *VesselSupports `json:"supports,omitzero" msgpack:"supports,omitempty"`
+	// Nozzles are the places on the tank's wall where pipes connect, by handle key.
+	// Empty places the eight default points, keyed "1" to "8".
+	Nozzles map[string]Nozzle `json:"nozzles" msgpack:"nozzles"`
+	// Ends is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
+	// JacketCoverage is the percent of the vessel height that this jacket covers.
+	JacketCoverage *float64 `json:"jacket_coverage,omitzero" msgpack:"jacket_coverage,omitempty"`
+	// LevelColor is the color of the liquid, a named color or a fixed color. Absent
+	// takes a tint of the wall's color.
+	LevelColor *color.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
+	// LevelHidden hides the liquid.
+	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
+	// ReadoutVisible shows the level in a readout.
+	ReadoutVisible bool `json:"readout_visible" msgpack:"readout_visible"`
+	// ScaleVisible shows a scale beside the tank, with the limits and the target.
+	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
+	// ScaleSide is the side of the tank that the scale stands on.
+	ScaleSide spatial.XLocation `json:"scale_side" msgpack:"scale_side"`
+	// TicksHidden hides the numbers and the ticks of the scale.
+	TicksHidden bool `json:"ticks_hidden" msgpack:"ticks_hidden"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (t *TankSymbolConfig) SetDefaults() {
+	t.LabeledConfig.SetDefaults()
+	t.BoundedTelemConfig.SetDefaults()
+	t.Dimensions.Width = 125
+	t.Dimensions.Height = 200
+	t.ScaleSide = spatial.XLocationRight
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t TankSymbolConfig) Validate() error {
+	v := validate.New()
+	if t.Shape != nil {
+		v.Ternaryf("shape", !t.Shape.IsValid(), "invalid shape: %v", *t.Shape)
+	}
+	if t.Heads != nil {
+		v.Ternaryf("heads", !t.Heads.IsValid(), "invalid heads: %v", *t.Heads)
+	}
+	if t.Supports != nil {
+		v.Ternaryf("supports", !t.Supports.IsValid(), "invalid supports: %v", *t.Supports)
+	}
+	if t.Ends != nil {
+		v.Ternaryf("ends", !t.Ends.IsValid(), "invalid ends: %v", *t.Ends)
+	}
+	v.Ternaryf("scale_side", !t.ScaleSide.IsValid(), "invalid scale_side: %v", t.ScaleSide)
+	if t.JacketCoverage != nil {
+		v.GreaterThanEq("jacket_coverage", *t.JacketCoverage, 10)
+		v.LessThanEq("jacket_coverage", *t.JacketCoverage, 100)
+	}
+	v.Exec(t.LabeledConfig.Validate)
+	v.Exec(t.BoundedTelemConfig.Validate)
+	if t.StrokeColor != nil {
+		v.Exec(func() error { return validate.PathedError(t.StrokeColor.Validate(), "stroke_color") })
+	}
+	if t.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(t.FillColor.Validate(), "fill_color") })
+	}
+	for key, value := range t.Nozzles {
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "nozzles", key) })
+	}
+	if t.LevelColor != nil {
+		v.Exec(func() error { return validate.PathedError(t.LevelColor.Validate(), "level_color") })
+	}
 	return v.Error()
 }
 
@@ -2006,137 +2035,21 @@ func (c CylinderNodeConfig) Validate() error {
 
 // TankNodeConfig is the configuration for tank vessel symbols.
 type TankNodeConfig struct {
-	LabeledConfig
-	// Channel is the channel whose value the visualization shows, or 0 when it shows
-	// none.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// RollingAverage is the number of samples in the rolling average. 1 shows each
-	// sample as it arrives.
-	RollingAverage uint16 `json:"rolling_average" msgpack:"rolling_average"`
-	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
-	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
-	// Notation is the numeric notation used to format the value.
-	Notation notation.Notation `json:"notation" msgpack:"notation"`
-	// StalenessTimeout is the span after which the value is considered stale.
-	StalenessTimeout telem.TimeSpan `json:"staleness_timeout" msgpack:"staleness_timeout"`
-	// Bounds is the numeric range the indicator maps onto its extent.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
-	// LevelColor is the color of the filled portion, the caret, and the value readout
-	// border, a named color or a fixed color.
-	LevelColor *color.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
-	// AxisColor is the color of the axis and its ticks, a named color or a fixed color.
-	AxisColor *color.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
-	// TextColor is the color of the tick labels, a named color or a fixed color.
-	TextColor *color.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
-	// Units is the unit suffix displayed after each tick label.
-	Units string `json:"units" msgpack:"units"`
-	// LevelHidden hides the filled portion.
-	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
-	// CaretSide is the edge the value readout sits on.
-	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
-	// TextStyle is the size and weight of the tick labels.
-	TextStyle text.Ref `json:"text_style" msgpack:"text_style"`
-	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
-	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-	// FillColor is the fill color of the tank body, a named color or a fixed color.
-	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
-	// Dimensions is the rendered size of the tank in pixels.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
-	// BorderRadius is the corner radius of the tank, drawn while it has no heads.
-	// Absent draws 50 by 10 percent.
-	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
-	// Shape is how the tank stands. Absent stands it up.
-	Shape *VesselShape `json:"shape,omitzero" msgpack:"shape,omitempty"`
-	// Heads is how the ends of the tank close. Absent draws its corners from its border
-	// radius.
-	Heads *VesselHeads `json:"heads,omitzero" msgpack:"heads,omitempty"`
-	// Supports is what the tank stands or hangs on. Absent draws none.
-	Supports *VesselSupports `json:"supports,omitzero" msgpack:"supports,omitempty"`
-	// Nozzles are the places on the tank's wall where pipes connect, by handle key.
-	// Empty places the eight default points, keyed "1" to "8".
-	Nozzles map[string]Nozzle `json:"nozzles" msgpack:"nozzles"`
-	// CaretVisible shows the caret marking the current level.
-	CaretVisible bool `json:"caret_visible" msgpack:"caret_visible"`
-	// ScaleVisible shows the axis and its tick labels.
-	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
-	// Side is the edge the axis is drawn along.
-	Side spatial.OuterLocation `json:"side" msgpack:"side"`
-	// JacketCoverage is the percent of the vessel height that this jacket covers.
-	JacketCoverage *float64 `json:"jacket_coverage,omitzero" msgpack:"jacket_coverage,omitempty"`
-	// Ends is how pipes join the tank's nozzles. Absent takes the schematic's ends.
-	Ends *Ends `json:"ends,omitzero" msgpack:"ends,omitempty"`
+	TankSymbolConfig
 }
 
 func (TankNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (t *TankNodeConfig) SetDefaults() {
-	t.LabeledConfig.SetDefaults()
-	t.RollingAverage = 1
-	t.Notation = notation.NotationStandard
-	t.StalenessTimeout = 30000000000
-	t.Bounds.Upper = 100
-	t.CaretSide = spatial.OuterLocationRight
-	{
-		v0 := text.NamedRef{}
-		v0.Key = text.Key(uuid.MustParse("6e63e43e-025b-432c-97ff-b6c4ec14578a"))
-		t.TextStyle.Variant = v0
-	}
-	t.Dimensions.Width = 125
-	t.Dimensions.Height = 200
-	t.Side = spatial.OuterLocationLeft
+	t.TankSymbolConfig.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TankNodeConfig) Validate() error {
 	v := validate.New()
-	v.Ternaryf("notation", !t.Notation.IsValid(), "invalid notation: %v", t.Notation)
-	v.Ternaryf("caret_side", !t.CaretSide.IsValid(), "invalid caret_side: %v", t.CaretSide)
-	if t.Shape != nil {
-		v.Ternaryf("shape", !t.Shape.IsValid(), "invalid shape: %v", *t.Shape)
-	}
-	if t.Heads != nil {
-		v.Ternaryf("heads", !t.Heads.IsValid(), "invalid heads: %v", *t.Heads)
-	}
-	if t.Supports != nil {
-		v.Ternaryf("supports", !t.Supports.IsValid(), "invalid supports: %v", *t.Supports)
-	}
-	v.Ternaryf("side", !t.Side.IsValid(), "invalid side: %v", t.Side)
-	if t.Ends != nil {
-		v.Ternaryf("ends", !t.Ends.IsValid(), "invalid ends: %v", *t.Ends)
-	}
-	v.GreaterThanEq("rolling_average", t.RollingAverage, 1)
-	if t.Precision != nil {
-		v.LessThanEq("precision", *t.Precision, 17)
-	}
-	v.GreaterThanEq("staleness_timeout", t.StalenessTimeout, 1000000000)
-	v.LessThanEq("staleness_timeout", t.StalenessTimeout, 9007199254740991)
-	if t.JacketCoverage != nil {
-		v.GreaterThanEq("jacket_coverage", *t.JacketCoverage, 10)
-		v.LessThanEq("jacket_coverage", *t.JacketCoverage, 100)
-	}
-	v.Exec(t.LabeledConfig.Validate)
-	v.Exec(func() error { return validate.PathedError(t.Bounds.Validate(), "bounds") })
-	if t.LevelColor != nil {
-		v.Exec(func() error { return validate.PathedError(t.LevelColor.Validate(), "level_color") })
-	}
-	if t.AxisColor != nil {
-		v.Exec(func() error { return validate.PathedError(t.AxisColor.Validate(), "axis_color") })
-	}
-	if t.TextColor != nil {
-		v.Exec(func() error { return validate.PathedError(t.TextColor.Validate(), "text_color") })
-	}
-	v.Exec(func() error { return validate.PathedError(t.TextStyle.Validate(), "text_style") })
-	if t.StrokeColor != nil {
-		v.Exec(func() error { return validate.PathedError(t.StrokeColor.Validate(), "stroke_color") })
-	}
-	if t.FillColor != nil {
-		v.Exec(func() error { return validate.PathedError(t.FillColor.Validate(), "fill_color") })
-	}
-	for key, value := range t.Nozzles {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "nozzles", key) })
-	}
+	v.Exec(t.TankSymbolConfig.Validate)
 	return v.Error()
 }
 
@@ -2148,9 +2061,37 @@ type GroupBoxNodeConfig struct {
 	// Wall is the wall that makes the group a container of a fixed size. Absent, the
 	// box fits its members.
 	Wall *Wall `json:"wall,omitzero" msgpack:"wall,omitempty"`
+	// Label is the label that the box draws above its members.
+	Label LabelConfig `json:"label" msgpack:"label"`
+	// StrokeColor is the border color of the box, a named color or a fixed color.
+	// Absent draws no border.
+	StrokeColor *color.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	// FillColor is the fill color of the box, a named color or a fixed color. Absent
+	// draws no fill.
+	FillColor *color.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	// BorderRadius is the radius of the corners of the box in pixels. Absent draws 9.
+	BorderRadius *uint16 `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	// Padding is the space between the edges of the box and its members. Absent is 16
+	// pixels on each side of a box with a fill or a border, and none on another box.
+	Padding *Padding `json:"padding,omitzero" msgpack:"padding,omitempty"`
+	// Layout is how the box lines its members up. Absent, each member stays where it
+	// was put.
+	Layout *GroupLayout `json:"layout,omitzero" msgpack:"layout,omitempty"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GroupBoxNodeConfig) SetDefaults() {
+	g.Label.SetDefaults()
+	g.Label.MaxInlineSize = 400
+	g.Label.Align = FlexAlignmentStart
+	{
+		v0 := text.NamedRef{}
+		v0.Key = text.Key(uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"))
+		g.Label.TextStyle.Variant = v0
+	}
+}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
@@ -2158,6 +2099,16 @@ func (g GroupBoxNodeConfig) Validate() error {
 	v := validate.New()
 	if g.Wall != nil {
 		v.Exec(func() error { return validate.PathedError(g.Wall.Validate(), "wall") })
+	}
+	v.Exec(func() error { return validate.PathedError(g.Label.Validate(), "label") })
+	if g.StrokeColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.StrokeColor.Validate(), "stroke_color") })
+	}
+	if g.FillColor != nil {
+		v.Exec(func() error { return validate.PathedError(g.FillColor.Validate(), "fill_color") })
+	}
+	if g.Layout != nil {
+		v.Exec(func() error { return validate.PathedError(g.Layout.Validate(), "layout") })
 	}
 	return v.Error()
 }
@@ -2573,6 +2524,7 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Type NodeConfigType `json:"variant"`
 			GroupBoxNodeConfig
 		}
+		v.GroupBoxNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
@@ -2669,6 +2621,270 @@ func (e Ends) IsValid() bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// Padding is the space in pixels inside each edge of a box.
+type Padding struct {
+	// Top is the space at the top.
+	Top uint16 `json:"top" msgpack:"top"`
+	// Right is the space at the right.
+	Right uint16 `json:"right" msgpack:"right"`
+	// Bottom is the space at the bottom.
+	Bottom uint16 `json:"bottom" msgpack:"bottom"`
+	// Left is the space at the left.
+	Left uint16 `json:"left" msgpack:"left"`
+}
+
+// BaseGroupLayout holds the fields that each layout of a group has.
+type BaseGroupLayout struct {
+	// Gap is the space between two members in pixels.
+	Gap uint16 `json:"gap" msgpack:"gap"`
+	// Align is where the members line up across the layout.
+	Align SideAlign `json:"align" msgpack:"align"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (b *BaseGroupLayout) SetDefaults() {
+	b.Gap = 12
+	b.Align = SideAlignStart
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseGroupLayout) Validate() error {
+	v := validate.New()
+	v.Ternaryf("align", !b.Align.IsValid(), "invalid align: %v", b.Align)
+	return v.Error()
+}
+
+// GroupLayoutType is the "type" value that selects a variant of GroupLayout.
+type GroupLayoutType string
+
+const (
+	// RowGroupLayoutType puts the members side by side.
+	RowGroupLayoutType GroupLayoutType = "row"
+	// ColumnGroupLayoutType puts the members one below the other.
+	ColumnGroupLayoutType GroupLayoutType = "column"
+	// GridGroupLayoutType fills lines of a fixed number of members, from the top.
+	GridGroupLayoutType GroupLayoutType = "grid"
+)
+
+// GroupLayoutVariant is implemented by every GroupLayout variant.
+type GroupLayoutVariant interface {
+	isGroupLayoutVariant()
+}
+
+// RowGroupLayout puts the members side by side.
+type RowGroupLayout struct {
+	BaseGroupLayout
+}
+
+func (RowGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (r *RowGroupLayout) SetDefaults() {
+	r.BaseGroupLayout.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RowGroupLayout) Validate() error {
+	v := validate.New()
+	v.Exec(r.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// ColumnGroupLayout puts the members one below the other.
+type ColumnGroupLayout struct {
+	BaseGroupLayout
+}
+
+func (ColumnGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *ColumnGroupLayout) SetDefaults() {
+	c.BaseGroupLayout.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c ColumnGroupLayout) Validate() error {
+	v := validate.New()
+	v.Exec(c.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// GridGroupLayout fills lines of a fixed number of members, from the top.
+type GridGroupLayout struct {
+	BaseGroupLayout
+	// Columns is the number of members side by side.
+	Columns uint8 `json:"columns" msgpack:"columns"`
+}
+
+func (GridGroupLayout) isGroupLayoutVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (g *GridGroupLayout) SetDefaults() {
+	g.BaseGroupLayout.SetDefaults()
+	g.Columns = 2
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (g GridGroupLayout) Validate() error {
+	v := validate.New()
+	v.GreaterThanEq("columns", g.Columns, 1)
+	v.Exec(g.BaseGroupLayout.Validate)
+	return v.Error()
+}
+
+// GroupLayout is how a group lines its members up.
+type GroupLayout struct {
+	Variant GroupLayoutVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u GroupLayout) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case RowGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			RowGroupLayout
+		}{Type: RowGroupLayoutType, RowGroupLayout: v})
+	case ColumnGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			ColumnGroupLayout
+		}{Type: ColumnGroupLayoutType, ColumnGroupLayout: v})
+	case GridGroupLayout:
+		return json.MarshalEncode(enc, struct {
+			Type GroupLayoutType `json:"type"`
+			GridGroupLayout
+		}{Type: GridGroupLayoutType, GridGroupLayout: v})
+	default:
+		return errors.Newf("GroupLayout: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *GroupLayout) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type GroupLayoutType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case RowGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			RowGroupLayout
+		}
+		v.RowGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.RowGroupLayout
+	case ColumnGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			ColumnGroupLayout
+		}
+		v.ColumnGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ColumnGroupLayout
+	case GridGroupLayoutType:
+		var v struct {
+			Type GroupLayoutType `json:"type"`
+			GridGroupLayout
+		}
+		v.GridGroupLayout.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.GridGroupLayout
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"GroupLayout: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u GroupLayout) Type() GroupLayoutType {
+	switch u.Variant.(type) {
+	case RowGroupLayout:
+		return RowGroupLayoutType
+	case ColumnGroupLayout:
+		return ColumnGroupLayoutType
+	case GridGroupLayout:
+		return GridGroupLayoutType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u GroupLayout) Validate() error {
+	v := validate.New()
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		v.Exec(variant.Validate)
+	case ColumnGroupLayout:
+		v.Exec(variant.Validate)
+	case GridGroupLayout:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u GroupLayout) Base() BaseGroupLayout {
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		return variant.BaseGroupLayout
+	case ColumnGroupLayout:
+		return variant.BaseGroupLayout
+	case GridGroupLayout:
+		return variant.BaseGroupLayout
+	}
+	return BaseGroupLayout{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *GroupLayout) SetBase(base BaseGroupLayout) {
+	switch variant := u.Variant.(type) {
+	case RowGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	case ColumnGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	case GridGroupLayout:
+		variant.BaseGroupLayout = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("GroupLayout: cannot set the base of variant %T", variant))
 	}
 }
 

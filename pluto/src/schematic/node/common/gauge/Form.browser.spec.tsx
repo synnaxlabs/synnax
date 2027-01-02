@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -157,7 +157,7 @@ describe("Gauge form", () => {
       type("Bar width", "9");
       type("Redline width", "3");
       expect(value(gaugePath.barWidth)).toBe(9);
-      expect(value(gaugePath.limitsWidth)).toBe(3);
+      expect(value(gaugePath.redlineWidth)).toBe(3);
       type("Bar width", "");
       expect(value(gaugePath.barWidth)).toBeUndefined();
     });
@@ -171,14 +171,14 @@ describe("Gauge form", () => {
       expect(value(gaugePath.scaleVisible)).toBe(true);
     });
 
-    it("should show the value and the numbers of a scale until a person hides them", () => {
+    it("should show the readout and the numbers of a scale until a person hides them", () => {
       const { value } = renderScale();
-      for (const name of ["Value", "Scale"]) {
+      for (const name of ["Readout", "Scale"]) {
         const box = screen.getByRole<HTMLInputElement>("checkbox", { name });
         expect(box.checked).toBe(true);
         fireEvent.click(box);
       }
-      expect(value(scalePath.valueHidden)).toBe(true);
+      expect(value(scalePath.readoutHidden)).toBe(true);
       expect(value(scalePath.scaleHidden)).toBe(true);
     });
 

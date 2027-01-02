@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -69,5 +69,5 @@ export { Legend } from "@/vis/legend";
 export { Line } from "@/vis/line";
 export { Problem } from "@/vis/problem";
 export { Properties } from "@/vis/properties";
+export { Readout } from "@/vis/readout";
 export { Staleness } from "@/vis/staleness";
-export { Value } from "@/vis/value";

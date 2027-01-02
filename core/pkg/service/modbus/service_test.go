@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -740,22 +740,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version, in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Format().Version-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {
@@ -917,11 +902,13 @@ var _ = Describe("Service", func() {
 				Expect(found[0].Converts).To(Equal(
 					dataType != telem.StringT && dataType != telem.Float32T,
 				))
+				command := strings.HasSuffix(name, "_cmd")
 				misfit := config.MisfitChange
-				if strings.HasSuffix(name, "_cmd") {
+				if command {
 					misfit = config.MisfitKeep
 				}
 				Expect(found[0].Misfit).To(Equal(misfit))
+				Expect(found[0].Command).To(Equal(command))
 			},
 			Entry("discrete input", func() config.Store { return svc.Read },
 				map[string]any{"type": "discrete_input"},

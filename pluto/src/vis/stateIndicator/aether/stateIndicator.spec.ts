@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,6 +63,12 @@ describe("stateIndicator/aether/StateIndicator", () => {
       },
     );
 
+    it("should match an option by the shortest text of its float32", () => {
+      const options = [{ key: "vent", value: 14.6959488 }];
+      const { h } = setup({ sourceValue: 14.695949, options });
+      expect(h.state).toMatchObject({ key: "vent", unmatched: false });
+    });
+
     it("should prefer the option that is exactly the source value", () => {
       const sourceValue = Math.fround(4.2);
       const options = [
@@ -84,6 +90,12 @@ describe("stateIndicator/aether/StateIndicator", () => {
       source.setValue(NaN);
       expect(h.state.key).toBeNull();
     });
+  });
+
+  it("should match no option while its unit does not convert", () => {
+    const { h, source } = setup({ sourceValue: 1 });
+    source.setShown({ unit: "°C", mismatched: true });
+    expect(h.state).toMatchObject({ key: null, unmatched: false });
   });
 
   describe("unmatched", () => {

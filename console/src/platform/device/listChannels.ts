@@ -50,17 +50,19 @@ const createLineUp = (): ((resources: Tree.Resource[]) => Tree.Resource[]) => {
   return (resources) => (resources.some(isWide) ? resources.map(widen) : resources);
 };
 
+/** Returns the channel as it shows under a device, at its place there. */
+export const placeChannel = (
+  device: resource.ID,
+  { payload, uses = [] }: channel.Channel,
+): Tree.Resource =>
+  Tree.placeIn(device, Tree.toResource("channel")(payload), placeOn(device, uses));
+
 /** Lists the channels that tasks use on a device, each at its place there. */
 export const listChannels: Tree.Children = ({ client, id }) => [
   Tree.createSource(
     client.channels,
     { where: { devices: [id] }, includeUses: true },
-    (ch) =>
-      Tree.placeIn(
-        id,
-        Tree.toResource("channel")(ch.payload),
-        placeOn(id, ch.uses ?? []),
-      ),
+    (ch) => placeChannel(id, ch),
     { paged: false, arrange: createLineUp() },
   ),
 ];

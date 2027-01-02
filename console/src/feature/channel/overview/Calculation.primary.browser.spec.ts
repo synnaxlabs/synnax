@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,6 +151,20 @@ describe("Channel.Overview calculation", { timeout: MONACO_TIMEOUT }, () => {
           key: "Escape",
         }),
       );
+      expect(await save(calc)).toMatchObject({
+        expression: `return ${first.name} + 1`,
+        primary: first.key,
+      });
+    });
+
+    it("should keep the primary input when Save comes right after the last key", async () => {
+      const [first, second] = await createInputs(client);
+      const calc = await create(`return ${first.name} + ${second.name}`, first);
+      await openEdit(calc);
+      // The language server finds no channels in a text that ends in an operator.
+      await replaceAtEnd(second.name, " ");
+      await findDialogTriggerByText(EMPTY);
+      await replaceAtEnd(" ", "1");
       expect(await save(calc)).toMatchObject({
         expression: `return ${first.name} + 1`,
         primary: first.key,

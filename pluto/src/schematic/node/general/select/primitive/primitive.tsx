@@ -20,7 +20,10 @@ import { Command } from "@/vis/command";
 
 interface RenderProps
   extends
-    Pick<Command.SelectFieldProps, "fillColor" | "options" | "value" | "onSend">,
+    Pick<
+      Command.SelectFieldProps,
+      "fillColor" | "options" | "draft" | "onSend" | "waiting"
+    >,
     Partial<
       Pick<
         schematic.SelectNodeConfig,
@@ -28,8 +31,10 @@ interface RenderProps
       >
     > {
   className?: string;
-  /** readback renders under the field and shows the state the device holds. */
+  /** readback stacks under the field and shows the state that the device reports. */
   readback?: ReactNode;
+  /** strip stacks under the readback and shows the color of that state. */
+  strip?: ReactNode;
 }
 
 export const Select = ({
@@ -38,11 +43,16 @@ export const Select = ({
   size = "medium",
   inlineSize,
   readback,
+  strip,
   ...rest
 }: RenderProps): ReactElement => (
   <Primitive.Div
     orientation={orientation}
-    className={CSS.cls(CSS.B("select-symbol"), className)}
+    className={CSS.cls(
+      CSS.B("select-symbol"),
+      strip != null && Primitive.STRIPPED_CLASS,
+      className,
+    )}
   >
     <Handle.Rectangle
       orientation={orientation}
@@ -58,6 +68,7 @@ export const Select = ({
       width={inlineSize}
     >
       {readback}
+      {strip}
     </Command.SelectField>
   </Primitive.Div>
 );

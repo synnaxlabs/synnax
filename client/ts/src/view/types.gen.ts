@@ -58,6 +58,13 @@ type StatusSortZSchema = typeof statusSortZSchema;
 export interface StatusSortZ extends StatusSortZSchema {}
 export const statusSortZ: StatusSortZ = statusSortZSchema;
 export type StatusSort = z.infer<typeof statusSortZ>;
+
+export const CHANNEL_SORTS = ["name", "largest"] as const;
+const channelSortZSchema = z.enum(CHANNEL_SORTS);
+type ChannelSortZSchema = typeof channelSortZSchema;
+export interface ChannelSortZ extends ChannelSortZSchema {}
+export const channelSortZ: ChannelSortZ = channelSortZSchema;
+export type ChannelSort = z.infer<typeof channelSortZ>;
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -152,6 +159,8 @@ const channelViewZSchema = baseZ.extend({
   where: channel.whereZ.optional(),
   /** grouping is how the view groups the channels. */
   grouping: channelGroupingZ.default("folder"),
+  /** sort is the order of the channels, and of the groups that hold them. */
+  sort: channelSortZ.default("name"),
 });
 type ChannelViewZSchema = typeof channelViewZSchema;
 export interface ChannelViewZ extends ChannelViewZSchema {}

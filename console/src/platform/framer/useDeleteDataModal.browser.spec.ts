@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -88,13 +88,15 @@ const samplesOf = async ({ key }: channel.Channel): Promise<number[]> =>
 const expectSamples = async (ch: channel.Channel, samples: number[]): Promise<void> =>
   await waitFor(async () => expect(await samplesOf(ch)).toEqual(samples));
 
+const getSizedDelete = (): HTMLElement => {
+  const button = findButton(/^Delete \d/);
+  expect(button.getAttribute("aria-disabled")).toBeNull();
+  return button;
+};
+
 /** Waits until the delete button shows the size and takes a click or its shortcut. */
 const findSizedDelete = async (): Promise<HTMLElement> => {
-  const button = await waitFor(() => {
-    const found = findButton(/^Delete \d/);
-    expect(found.getAttribute("aria-disabled")).toBeNull();
-    return found;
-  });
+  const button = await waitFor(getSizedDelete);
   // The shortcut registers in an effect, after the button shows.
   await act(async () => {});
   return button;
@@ -104,9 +106,9 @@ const isDisabled = (button: HTMLElement): boolean =>
   button.getAttribute("aria-disabled") === "true";
 
 const pressDelete = async (): Promise<void> => {
-  const button = await findSizedDelete();
-  await act(async () => {
-    fireEvent.click(button);
+  // One step, because each new size disables the button for a moment.
+  await waitFor(() => {
+    fireEvent.click(getSizedDelete());
   });
   await waitFor(() => expect(screen.queryByText("This cannot be undone.")).toBeNull());
 };
