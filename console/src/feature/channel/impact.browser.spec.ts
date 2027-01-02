@@ -965,12 +965,39 @@ describe("impact dialog", () => {
         cancel.getBoundingClientRect().top,
       );
       expect(error.scrollWidth).toBe(error.clientWidth);
+      // The words end on the content edge, as the buttons do.
+      expect(error.getBoundingClientRect().left + error.clientWidth).toBeCloseTo(
+        del.getBoundingClientRect().right,
+        0,
+      );
       for (const button of [cancel, del]) {
         expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
         expect(button.getBoundingClientRect().right).toBeLessThan(surface.right);
         expect(button.getBoundingClientRect().bottom).toBeLessThan(surface.bottom);
       }
       expect(surface.bottom).toBeLessThanOrEqual(700);
+    });
+
+    it("holds a long error off the buttons beside it by the footer's inset", async () => {
+      await setViewport(1000, 700);
+      const ch = await createVirtualChannel(client);
+      failRequests(
+        client,
+        "/impact/plan",
+        new ValidationError(`no channel is at "${"pressure_".repeat(40)}"`),
+      );
+      await openDelete(client, [ch]);
+      await screen.findByText("Failed to delete channel");
+      await waitFor(() => expect(isModalDrawn()).toBe(true));
+      const error = getBySelector(document, ".console-impact__status");
+      const inset = Number.parseFloat(
+        getComputedStyle(getBySelector(document, ".console-impact__footer"))
+          .paddingBottom,
+      );
+      expect(
+        findLastButton("Cancel").getBoundingClientRect().left -
+          error.getBoundingClientRect().right,
+      ).toBeCloseTo(inset, 0);
     });
 
     it("keeps the records listed when a plan after a pick fails", async () => {

@@ -22,7 +22,12 @@
 }
 
 .console-impact__footer {
+    --console-impact-inset: calc(
+        var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width)
+    );
+
     flex-wrap: wrap;
+    justify-content: flex-end;
     row-gap: 2rem;
 }
 
@@ -32,14 +37,21 @@
     height: auto;
 }
 
+/* beside the status, the buttons take back its margin */
+.console-impact__actions {
+    margin-left: calc(-1 * var(--console-impact-inset));
+}
+
 /*
  * a long error wraps in the space that the buttons leave, and a very long one scrolls.
- * In a narrow window, the buttons take the line under it. The status keeps the space of
- * a message and two description lines while empty, so nothing moves.
+ * In a narrow window, the buttons take the line under it, and the margin ends the error
+ * on the content edge of the body. The status keeps the space of a message and two
+ * description lines while empty, so nothing moves.
  */
 .console-impact__status {
     flex: 1 1 45rem;
     min-width: 0;
+    margin-right: var(--console-impact-inset);
     -webkit-user-select: text;
     user-select: text;
     overflow-wrap: anywhere;
