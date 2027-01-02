@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -88,7 +88,11 @@ export const Label = Grid.createItem((props: LabelProps) => {
   const { location = "top", ...rest } = props;
   if (drawnText(rest.config, rest.name) === "") return null;
   return (
-    <Grid.Item itemKey="label" location={location}>
+    <Grid.Item
+      itemKey="label"
+      location={location}
+      textDirection={rest.config.direction}
+    >
       <Body {...rest} />
     </Grid.Item>
   );

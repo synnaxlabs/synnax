@@ -18,7 +18,6 @@ import type { aether } from "@/aether/aether";
 import { Schematic } from "@/schematic";
 import {
   body,
-  center,
   client,
   drag,
   frame,
@@ -27,7 +26,6 @@ import {
   query,
   type RenderOptions,
   renderSchematic,
-  tap,
   valve,
   zoomOut,
 } from "@/schematic/editing/testutil";
@@ -190,6 +188,32 @@ describe("Schematic editing", () => {
   });
 
   describe("places", () => {
+    // Drags the name of a node straight down, past its symbol.
+    const dropBelow = async (node: string, ctrlKey: boolean = false): Promise<void> => {
+      const label = await waitFor(() =>
+        query(`.react-flow__node[data-id="${node}"] [data-grid-item="label"]`),
+      );
+      const { x, y } = box.center(box.construct(label));
+      // Synthetic events have no pointer for the browser to capture.
+      label.setPointerCapture = vi.fn();
+      const at = { pointerId: 1, clientX: x, clientY: y + 120, ctrlKey };
+      fireEvent.pointerDown(label, { ...at, clientY: y, button: 0, isPrimary: true });
+      fireEvent.pointerMove(label, at);
+      await act(frame);
+      fireEvent.pointerUp(label, at);
+    };
+
+    const placesIn = (
+      { nodes }: schematic.Schematic,
+      key: string,
+    ): schematic.Places | undefined => {
+      const config = nodes.find((n) => n.key === key)?.config;
+      if (config == null || !Schematic.Node.isLabeled(config)) return undefined;
+      return config.places;
+    };
+
+    const NONE = { items: [], sides: [] };
+
     it("should move a name to another side, and back in one undo", async () => {
       const s = await renderSchematic(
         [
@@ -199,40 +223,80 @@ describe("Schematic editing", () => {
         [],
         ["a"],
       );
-      const placesOf = async (key: string): Promise<schematic.Places | undefined> => {
-        const config = (await s.stored()).nodes.find((n) => n.key === key)?.config;
-        if (config == null || !Schematic.Node.isLabeled(config)) return undefined;
-        return config.places;
-      };
-      const label = await waitFor(() =>
-        query('.react-flow__node[data-id="a"] [data-grid-item="label"]'),
-      );
-      const { x, y } = box.center(box.construct(label));
-      // Synthetic events have no pointer for the browser to capture.
-      label.setPointerCapture = vi.fn();
-      const at = { pointerId: 1, clientX: x, clientY: y + 120 };
-      fireEvent.pointerDown(label, {
-        ...at,
-        clientY: y,
-        button: 0,
-        isPrimary: true,
-      });
-      fireEvent.pointerMove(label, at);
-      await act(frame);
-      fireEvent.pointerUp(label, at);
+      await dropBelow("a");
       await waitFor(async () =>
-        expect((await placesOf("a"))?.items).toMatchObject([
+        expect(placesIn(await s.stored(), "a")?.items).toMatchObject([
           { item: "label", side: "bottom" },
         ]),
       );
-      expect((await placesOf("b"))?.items).toEqual([]);
+      expect(placesIn(await s.stored(), "b")).toEqual(NONE);
       s.undo();
-      await waitFor(async () =>
-        expect(await placesOf("a")).toEqual({ items: [], sides: [] }),
+      await waitFor(async () => expect(placesIn(await s.stored(), "a")).toEqual(NONE));
+    });
+
+    it("should put the names of all selected symbols off their places alike", async () => {
+      const s = await renderSchematic(
+        [
+          { ...valve("a", { x: 100, y: 100 }), name: "Inlet" },
+          { ...valve("b", { x: 400, y: 100 }), name: "Outlet" },
+        ],
+        [],
+        ["a", "b"],
       );
+      await dropBelow("a", true);
+      const nudgeIn = async (key: string): Promise<xy.XY | undefined> =>
+        placesIn(await s.stored(), key)?.items[0]?.nudge;
+      await waitFor(async () => expect(await nudgeIn("b")).toBeDefined());
+      const nudge = await nudgeIn("a");
+      expect(nudge).not.toEqual(xy.ZERO);
+      expect(await nudgeIn("b")).toEqual(nudge);
+    });
+
+    it("should move the name of each selected symbol that can move, in one undo", async () => {
+      const left: schematic.Places = {
+        items: [{ item: "control", side: "left", nudge: { x: -4, y: 2 } }],
+        sides: [],
+      };
+      const turned = valve("b", { x: 300, y: 100 });
+      const s = await renderSchematic(
+        [
+          { ...valve("a", { x: 100, y: 100 }), name: "Inlet" },
+          {
+            ...turned,
+            name: "Outlet",
+            config: { ...turned.config, orientation: "top", places: left },
+          } as NewNode,
+          { ...valve("held", { x: 500, y: 100 }), name: "Held", locked: true },
+          { ...valve("other", { x: 700, y: 100 }), name: "Other" },
+        ],
+        [],
+        ["a", "b", "held"],
+      );
+      await dropBelow("a");
+      await waitFor(async () => {
+        const stored = await s.stored();
+        expect(placesIn(stored, "a")?.items).toMatchObject([{ item: "label" }]);
+        expect(placesIn(stored, "b")?.items).toHaveLength(2);
+      });
+      const stored = await s.stored();
+      // The places of a turned body turn with it, and the name is below each on screen.
+      for (const key of ["a", "b"]) {
+        const name = box.construct(query(`[data-id="${key}"] .pluto-symbol__label`));
+        expect(box.center(name).y).toBeGreaterThan(body(key).y);
+      }
+      expect(placesIn(stored, "b")?.items).toContainEqual(left.items[0]);
+      expect(placesIn(stored, "held")).toEqual(NONE);
+      expect(placesIn(stored, "other")).toEqual(NONE);
+      s.undo();
+      await waitFor(async () => {
+        const before = await s.stored();
+        expect(placesIn(before, "a")).toEqual(NONE);
+        expect(placesIn(before, "b")).toEqual(left);
+      });
     });
   });
 
+  // An icon that nobody placed shows its spot while a person operates the schematic.
   describe("control icon", () => {
     const boxIn = (node: string, selector: string): box.Box =>
       box.construct(query(`.react-flow__node[data-id="${node}"] ${selector}`));
@@ -287,7 +351,7 @@ describe("Schematic editing", () => {
         ],
         [],
         [],
-        { control },
+        { control, editable: false },
       );
       await control.hold({ channel: command, key: "purge" });
       await waitFor(() => expect(query(FLOATING)).toBeTruthy());
@@ -331,7 +395,7 @@ describe("Schematic editing", () => {
           ],
           [],
           [],
-          { control },
+          { control, editable: false },
         );
         await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
         await expect
@@ -353,7 +417,10 @@ describe("Schematic editing", () => {
       });
 
       // The readout symbol r is beside the icon of a.
-      const setupBeside = async (): Promise<{
+      const setupBeside = async ({
+        editable = false,
+        selected = [] as string[],
+      } = {}): Promise<{
         key: string;
         readout: () => box.Box;
       }> => {
@@ -369,8 +436,8 @@ describe("Schematic editing", () => {
             },
           ],
           [],
-          [],
-          { control },
+          selected,
+          { control, editable },
         );
         await control.hold({ channel: command, key: "purge" });
         await waitFor(() => expect(query(FLOATING)).toBeTruthy());
@@ -388,14 +455,9 @@ describe("Schematic editing", () => {
         expect(boxIn("a", FLOATING)).toEqual(still);
       });
 
-      it("should hold an icon still when a readout grows after a selection", async () => {
-        const { readout } = await setupBeside();
+      it("should hold the icon of a selected symbol still while a person edits", async () => {
+        const { readout } = await setupBeside({ editable: true, selected: ["a"] });
         const still = boxIn("a", FLOATING);
-        await tap(center(query('.react-flow__node[data-id="a"]')));
-        await waitFor(() =>
-          expect(query('.react-flow__node.selected[data-id="a"]')).toBeTruthy(),
-        );
-        await settle();
         await widen("r", 110);
         expect(box.areaIsZero(box.intersection(readout(), still))).toBe(false);
         expect(boxIn("a", FLOATING)).toEqual(still);
@@ -550,6 +612,7 @@ describe("Schematic editing", () => {
         await renderSchematic([node, pump("b", at, command)], [], [], {
           ...options,
           control,
+          editable: false,
         });
         await control.hold({ channel: command, key: "purge" });
         await waitFor(() => expect(query(FLOATING)).toBeTruthy());
@@ -594,7 +657,7 @@ describe("Schematic editing", () => {
           order.map((key) => nodes[key]),
           [],
           [],
-          { control },
+          { control, editable: false },
         );
         await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
         await waitFor(() => expect(query(FLOATING)).toBeTruthy());
@@ -630,10 +693,7 @@ describe("Schematic editing", () => {
      * Renders a held pump a and a setpoint b whose hidden icon draws over the clear
      * spot below a. Resolves once the icon of a floats, with the box it floats in.
      */
-    const renderHiddenIcon = async ({
-      x = 276,
-      editable,
-    }: { x?: number; editable?: boolean } = {}) => {
+    const renderHiddenIcon = async (x: number = 276) => {
       const [a, b] = [await createChannel(), await createChannel()];
       const control = createControl();
       const { key } = await renderSchematic(
@@ -656,7 +716,7 @@ describe("Schematic editing", () => {
         ],
         [],
         [],
-        { control, editable },
+        { control, editable: false },
       );
       await control.hold({ channel: a, key: "purge" }, { channel: b, key: "purge" });
       await waitFor(() => expect(query(FLOATING)).toBeTruthy());
@@ -684,7 +744,7 @@ describe("Schematic editing", () => {
 
     it("should hold still when the hidden icon of another symbol shows", async () => {
       // The Set button widens b to the right, which moves the icon at its center.
-      const { before } = await renderHiddenIcon({ x: 262, editable: false });
+      const { before } = await renderHiddenIcon(262);
       const input = query('.react-flow__node[data-id="b"] input');
       await act(async () => {
         fireEvent.input(input, { target: { value: "42" } });
@@ -704,7 +764,7 @@ describe("Schematic editing", () => {
         virtual: true,
       });
       const control = createControl();
-      await renderSchematic(
+      const { key } = await renderSchematic(
         [
           {
             key: "a",
@@ -715,7 +775,7 @@ describe("Schematic editing", () => {
         ],
         [],
         [],
-        { control },
+        { control, editable: false },
       );
       await control.hold({ channel: command.key, key: "purge" });
       const boxOf = (selector: string): box.Box => box.construct(query(selector));
@@ -723,7 +783,12 @@ describe("Schematic editing", () => {
       const a = boxOf('.react-flow__node[data-id="a"]');
       const under = await waitFor(icon);
       expect(box.top(under)).toBeGreaterThan(box.bottom(a));
-      await drag(body("b"), box.center(under));
+      await act(async () => {
+        await client.schematics.dispatch(
+          key,
+          schematic.setNodePosition({ key: "b", position: { x: 300, y: 250 } }),
+        );
+      });
       await waitFor(() => {
         expect(xy.equals(box.topLeft(icon()), box.topLeft(under))).toBe(false);
         const b = boxOf('.react-flow__node[data-id="b"]');

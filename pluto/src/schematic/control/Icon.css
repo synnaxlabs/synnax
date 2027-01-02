@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -35,6 +35,10 @@
     &.lyra--location-right {
         transform-origin: center left;
     }
+}
+
+.pluto-symbol-control-icon__glyph {
+    color: var(--pluto-gray-l10);
 }
 
 /* The border of the node moves the origin of what sits in it. */

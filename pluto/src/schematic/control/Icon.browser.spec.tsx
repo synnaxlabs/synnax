@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -137,16 +137,52 @@ describe("schematic/control/Icon", () => {
       expect(labelOf(icon())).toEqual(expected);
     });
 
-    it.each([{ disabled: true }, { editable: true }])(
-      "should name no action with %o",
-      async (options) => {
-        const { icon } = mount(options);
-        await control.hold(PURGE);
-        expect(labelOf(icon())).toEqual("Purge sequence has control.");
-        await click(icon());
-        expect(control.takes).toEqual([]);
+    it("should name no action to a person who cannot take control", async () => {
+      const { icon } = mount({ disabled: true });
+      await control.hold(PURGE);
+      expect(labelOf(icon())).toEqual("Purge sequence has control.");
+      await click(icon());
+      expect(control.takes).toEqual([]);
+    });
+  });
+
+  describe("edit mode", () => {
+    const render = async (props: Options) => {
+      const r = mount({ editable: true, ...props });
+      await control.hold(PURGE);
+      return { ...r, edit: r.queryByRole("button", { name: "Control icon" }) };
+    };
+
+    it.each<[string, Options]>([
+      ["can move it", { movable: true }],
+      ["placed it", { floating: false }],
+    ])(
+      "should show its place and not who has control where a person %s",
+      async (_, p) => {
+        const { edit, icon } = await render(p);
+        expect(edit).not.toBeNull();
+        expect(icon()).toBeNull();
       },
     );
+
+    it("should hide on its own spot while a person cannot move it", async () => {
+      const { edit } = await render({});
+      expect(edit).toBeNull();
+    });
+
+    it("should hide when a person hid it", async () => {
+      const { edit } = await render({ movable: true, concealed: true });
+      expect(edit).toBeNull();
+    });
+
+    it("should take no control on a click, and give the click to the symbol", async () => {
+      const { edit, getByTestId } = await render({ movable: true });
+      const onClick = vi.fn();
+      getByTestId("valve").addEventListener("click", onClick);
+      await click(edit);
+      expect(control.takes).toEqual([]);
+      expect(onClick).toHaveBeenCalledOnce();
+    });
   });
 
   describe("click", () => {

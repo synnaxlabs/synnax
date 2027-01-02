@@ -206,7 +206,6 @@
     &:hover {
         outline: 1px solid var(--pluto-gray-l7);
         outline-offset: 2px;
-        border-radius: 1px;
     }
 
     &.pluto--held {
@@ -226,7 +225,58 @@
     }
 }
 
-/* Marks where a held item can land, over the symbol and its lines. */
+/* The held item stays over its landing place, the other items, and the body. */
+.pluto-grid__item:has(> .pluto--held),
+.pluto-grid__movable.pluto--held {
+    z-index: 2;
+}
+
+/* An item that floats picks a clear spot, which is known once the others rest. */
+.pluto-grid__waiting {
+    visibility: hidden;
+}
+
+/* A part beside an item, at the edge that has room for it. */
+.pluto-grid__beside {
+    --gap: calc(2rem / 3);
+
+    position: absolute;
+    width: max-content;
+    height: max-content;
+
+    &.lyra--location-left,
+    &.lyra--location-right {
+        top: 0;
+        bottom: 0;
+        margin: auto 0;
+    }
+
+    &.lyra--location-top,
+    &.lyra--location-bottom {
+        right: 0;
+        left: 0;
+        margin: 0 auto;
+    }
+
+    &.lyra--location-left {
+        right: calc(100% + var(--gap));
+    }
+
+    &.lyra--location-right {
+        left: calc(100% + var(--gap));
+    }
+
+    &.lyra--location-top {
+        bottom: calc(100% + var(--gap));
+    }
+
+    &.lyra--location-bottom {
+        top: calc(100% + var(--gap));
+    }
+}
+
+/* Marks where a held item can land, over the symbol and its lines, and under its
+   items. */
 .pluto-grid__hints {
     position: absolute;
     top: 0;
@@ -235,7 +285,7 @@
     height: 1px;
     overflow: visible;
     pointer-events: none;
-    z-index: 3;
+    z-index: 1;
 
     /* An edge in the color of the page shows a mark on a filled body. */
     filter: drop-shadow(0 0 1px var(--pluto-gray-l0))
@@ -250,15 +300,14 @@
         fill: var(--pluto-primary-z-20);
         stroke: var(--pluto-primary-z);
     }
-
-    & line {
-        stroke: var(--pluto-primary-z);
-    }
 }
 
 /* Holds the name and its indicator, in the writing mode of the name. */
 .pluto-symbol__label-item {
     position: relative;
+
+    /* The outline of a name has the corners of the one of a readout. */
+    border-radius: var(--pluto-border-radius);
     pointer-events: none;
     width: max-content;
     height: max-content;

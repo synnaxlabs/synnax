@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,7 +75,7 @@ describe("Control.State", () => {
       { registry: control.registry, synnax: { props: null } },
     );
     await control.hold({ channel: 7, key: "purge" });
-    return container.querySelector<HTMLElement>(".pluto-control-icon");
+    return container.querySelector<HTMLElement>(".pluto-symbol-control-icon");
   };
 
   it("should show nothing for the zero channel", async () => {
@@ -108,7 +108,9 @@ describe("Control.State", () => {
   });
 
   it("should not send a take while a person can drag it", async () => {
-    await click(await renderState([7], { editable: true }));
+    const icon = await renderState([7], { editable: true });
+    expect(icon?.getAttribute("aria-label")).toBe("Control icon");
+    await click(icon);
     expect(control.takes).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -19,54 +19,6 @@
     pointer-events: auto;
     border-radius: var(--pluto-border-radius-small);
     background: var(--pluto-gray-l0);
-}
-
-/* The label holds it, so it follows the name and runs along a vertical one. It sits
-   before the name. */
-.pluto-node-indicator--beside-name {
-    inset-block: 0;
-    inset-inline-end: calc(100% + var(--gap));
-    block-size: max-content;
-    margin-block: auto;
-}
-
-/* The body or another item is before the name, so the indicator goes after it. */
-.pluto-symbol__label-item:is(
-        .lyra--location-right > :not(.lyra--direction-y),
-        .lyra--location-bottom > .lyra--direction-y,
-        .lyra--direction-x > :not(.lyra--direction-y, :first-child),
-        .lyra--direction-y > .lyra--direction-y:not(:first-child)
-    )
-    > .pluto-node-indicator--beside-name {
-    inset-inline: calc(100% + var(--gap)) auto;
-}
-
-/* Something is at both ends of the name, so the indicator goes over it. */
-.pluto-symbol__label-item:is(
-        .lyra--direction-x > :not(.lyra--direction-y, :first-child, :last-child),
-        .lyra--direction-x.lyra--location-left > :not(.lyra--direction-y, :first-child),
-        .lyra--direction-x.lyra--location-right > :not(.lyra--direction-y, :last-child),
-        .lyra--direction-y > .lyra--direction-y:not(:first-child, :last-child),
-        .lyra--direction-y.lyra--location-top > .lyra--direction-y:not(:first-child),
-        .lyra--direction-y.lyra--location-bottom > .lyra--direction-y:not(:last-child)
-    )
-    > .pluto-node-indicator--beside-name {
-    inset-block: auto calc(100% + var(--gap));
-    inset-inline: 0;
-    inline-size: max-content;
-    margin-block: 0;
-    margin-inline: auto;
-}
-
-/* Under the name when the body is over it. */
-.pluto-symbol__label-item:is(
-        .lyra--direction-x.lyra--location-bottom
-            > :not(.lyra--direction-y, :first-child, :last-child),
-        .lyra--direction-y.lyra--location-left
-            > .lyra--direction-y:not(:first-child, :last-child)
-    )
-    > .pluto-node-indicator--beside-name {
-    inset-block: calc(100% + var(--gap)) auto;
 }
 
 /* Beside the body as drawn, which can sit inside the box of its node. */

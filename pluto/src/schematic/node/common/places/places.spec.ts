@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { box, location, xy } from "@synnaxlabs/x";
+import { box, type direction, location, xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -450,6 +450,74 @@ describe("Places", () => {
     });
   });
 
+  describe("rearrange", () => {
+    it("should move one item to the side that holds it, and keep the others", () => {
+      const sides = arrange({
+        items: [
+          { item: "label", side: "left" },
+          { item: "readout", side: "left" },
+          { item: "control", side: "right" },
+        ],
+      });
+      const [label] = sides.left.items;
+      const next = Places.rearrange(sides, "label", {
+        ...sides.right,
+        items: [...sides.right.items, label],
+      });
+      expect(keysOn(next, "left")).toEqual(["readout"]);
+      expect(keysOn(next, "right")).toEqual(["control", "label"]);
+      expect(keysOn(sides, "left")).toEqual(["label", "readout"]);
+    });
+  });
+
+  describe("freeEdge", () => {
+    const sidesOf = (
+      side: location.Location,
+      dir: direction.Direction,
+      keys: string[],
+      textDirection?: direction.Direction,
+    ): Places.Sides => ({
+      ...arrange({}),
+      [side]: {
+        side,
+        direction: dir,
+        align: "center",
+        items: keys.map((itemKey) => ({
+          item: { itemKey, location: side, textDirection },
+          nudge: xy.ZERO,
+        })),
+      },
+    });
+
+    it.each<[location.Location, location.Outer, location.Outer]>([
+      ["top", "left", "top"],
+      ["bottom", "left", "bottom"],
+      ["left", "left", "top"],
+      ["right", "right", "top"],
+      ["center", "left", "top"],
+    ])(
+      "should give a lone item on the %s its %s, or its %s for text along y",
+      (side, x, y) => {
+        const edge = (dir?: direction.Direction): location.Outer =>
+          Places.freeEdge(sidesOf(side, "x", ["a"], dir), "a");
+        expect(edge()).toBe(x);
+        expect(edge("y")).toBe(y);
+      },
+    );
+
+    it.each<[location.Outer, direction.Direction, location.Outer[]]>([
+      ["top", "x", ["left", "top", "right"]],
+      ["bottom", "x", ["left", "bottom", "right"]],
+      ["right", "x", ["top", "top", "right"]],
+      ["left", "x", ["left", "top", "top"]],
+      ["right", "y", ["right", "right", "right"]],
+      ["left", "y", ["left", "left", "left"]],
+    ])("should face no neighbor of three on the %s along %s", (side, dir, want) => {
+      const sides = sidesOf(side, dir, ["a", "b", "c"]);
+      expect(["a", "b", "c"].map((key) => Places.freeEdge(sides, key))).toEqual(want);
+    });
+  });
+
   describe("reframe", () => {
     const places = placesOf({
       items: [
@@ -503,6 +571,96 @@ describe("Places", () => {
       const sides = arrange(places, Places.UPRIGHT, ["label"]);
       expect(keysOn(sides, "center")).toEqual(["label"]);
       expect(keysOn(sides, "bottom")).toEqual(["readout", "control"]);
+    });
+  });
+
+  describe("choose", () => {
+    const BODY: Places.Body = {
+      box: box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
+    };
+    const SPACING: Places.Spacing = { offset: 8, gap: 4 };
+    const SIZES: Places.Sizes = new Map(
+      ITEMS.map((i) => [i.itemKey, { width: 40, height: 20 }]),
+    );
+    const sides = arrange({ items: [{ item: "label", side: "right" }] });
+    const all = Places.spots(sides, "readout", BODY, SIZES, SPACING, []);
+    const label = Places.locateAll(sides, BODY, SIZES, SPACING).get("label")!;
+    const held = (offset: xy.XY): box.Box => box.translate(label, offset);
+    const orderOf = (spot?: Places.Spot): string | undefined => {
+      if (spot == null) return undefined;
+      const { side, direction: dir, items } = spot.side;
+      return `${side} ${dir} ${items.map(({ item }) => item.itemKey).join(" ")}`;
+    };
+    const chosen = (
+      offset: xy.XY,
+      current?: Places.Spot,
+      zoom: number = 1,
+    ): Places.Spot | undefined =>
+      Places.choose({ all, held: held(offset), current, zoom });
+
+    it("should choose the closest place", () => {
+      expect(orderOf(chosen({ x: 0, y: 25 }))).toBe("right y label readout");
+      expect(orderOf(chosen({ x: 0, y: -25 }))).toBe("right y readout label");
+      expect(orderOf(chosen({ x: 60, y: 0 }))).toBe("right x label readout");
+    });
+
+    it("should swap two items of a stack on a crooked drag", () => {
+      const over = chosen({ x: 0, y: -25 });
+      expect(orderOf(chosen({ x: 22, y: 14 }, over))).toBe("right y label readout");
+    });
+
+    it("should put an item beside another only once it is clearly past it", () => {
+      const stacked = chosen({ x: 0, y: 25 });
+      expect(orderOf(chosen({ x: 25, y: 4 }, stacked))).toBe("right y label readout");
+      expect(orderOf(chosen({ x: 44, y: 0 }, stacked))).toBe("right x label readout");
+    });
+
+    it("should stay on a place until another is clearly closer", () => {
+      const [a, b] = [chosen({ x: 0, y: 25 }), chosen({ x: 0, y: -25 })];
+      const middle = xy.scale(
+        xy.translate(box.center(a!.box), box.center(b!.box)),
+        0.5,
+      );
+      const offset = xy.sub(middle, box.center(label));
+      expect(chosen(offset, a)).toBe(a);
+      expect(chosen(offset, b)).toBe(b);
+    });
+
+    it("should use margins in the pixels of the screen", () => {
+      const stacked = chosen({ x: 0, y: 25 });
+      // Past the item by 3, which is 6 on the screen at a zoom of two.
+      expect(orderOf(chosen({ x: 23.5, y: 0 }, stacked, 2))).toBe(
+        "right x label readout",
+      );
+      expect(orderOf(chosen({ x: 23.5, y: 0 }, stacked, 1))).not.toBe(
+        "right x label readout",
+      );
+    });
+
+    it("should choose nothing when there is no place", () => {
+      expect(
+        Places.choose({ all: [], held: held(xy.ZERO), current: undefined, zoom: 1 }),
+      ).toBeUndefined();
+    });
+  });
+
+  describe("locateAll", () => {
+    it("should place the items of every side, each off its place by its nudge", () => {
+      const body = {
+        box: box.construct({ x: 0, y: 0 }, { width: 100, height: 100 }),
+      };
+      const sizes = new Map(ITEMS.map((i) => [i.itemKey, { width: 40, height: 20 }]));
+      const sides = arrange({
+        items: [
+          { item: "label", side: "right", nudge: { x: 3, y: -7 } },
+          { item: "readout", side: "left" },
+        ],
+      });
+      const located = Places.locateAll(sides, body, sizes, { offset: 8, gap: 4 });
+      const at = (key: string): xy.XY => box.topLeft(located.get(key)!);
+      expect(at("label")).toEqual({ x: 111, y: 33 });
+      expect(at("readout")).toEqual({ x: -48, y: 40 });
+      expect(located.size).toBe(3);
     });
   });
 

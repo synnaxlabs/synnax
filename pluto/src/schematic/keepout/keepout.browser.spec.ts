@@ -347,8 +347,11 @@ describe("Keepout.createStore", () => {
     };
     const ICON = box.construct({ x: 15, y: 60 }, { width: 20, height: 20 });
 
-    it("should hold an icon apart from the parts that lines avoid", () => {
-      const { store } = setup("pluto-control-icon", "");
+    it.each([
+      ["in control", "pluto-control-icon"],
+      ["while a person edits", "pluto-symbol-control-icon"],
+    ])("should hold an icon %s apart from the parts that lines avoid", (_, name) => {
+      const { store } = setup(name, "");
       expect(store.get().get("a")).toEqual([{ box: NAME, drawing: false }]);
       expect(store.icons().get("a")).toEqual(ICON);
     });

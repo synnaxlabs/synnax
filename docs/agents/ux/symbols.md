@@ -242,12 +242,23 @@
   vertical. A name that nobody moved keeps its side of the screen. A body that stays
   still, such as a tank, a box, or a gauge, keeps its places on the sides of the screen.
   Change symbol keeps each placed item on its side of the screen.
-- In edit mode a drag on an item of a selected symbol shows a dot at each free place and
-  a box at the place that it takes. The items of a locked symbol stay in place. The drop
-  stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on Windows)
-  to put the item anywhere, which stores a nudge from its place. A drag with no key
-  clears the nudge, and Esc cancels the drag. Lines keep their route until the item
-  lands.
+- In edit mode a drag on an item of a selected symbol shows the result while the pointer
+  moves. The other items make room at once, a blue box marks where the held item lands,
+  and a dot marks each other free place. The held item draws over the box. No dot covers
+  an item or its badge, or lies in the box.
+- An item keeps its place until another is clearly closer, so a crooked drag still swaps
+  two items of a stack. Two items go side by side only once the held one is clearly past
+  the other. The items glide for 140 ms, or move at once for a person who asked for less
+  motion.
+- The drop stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on
+  Windows) to put the item anywhere, which stores a nudge from its place. A drag with no
+  key clears the nudge, and Esc puts every item back. The items of a locked symbol stay
+  in place. Lines keep their route until the items rest.
+- With several symbols selected, a drop moves the same item of each, in one undo step.
+  Each keeps its other places. A locked symbol, and one that cannot hold the item there,
+  stays as it is.
+- Rejected for the drag: a mark for the landing place with every item still, which hides
+  the result until the release, and no dots, which hides the choices.
 - The Label tab holds the Places section: a picture of the symbol with its items to
   drag, then Arrange (stacked or side by side) and Align for the side of the picked
   item. Reset clears the places and makes the name level. With several symbols the
@@ -259,8 +270,9 @@
 - The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
   away from the symbol: before the name, or after it when the name is on the right of
   the symbol. When another item is there, they take the free end of the name. They
-  follow the name when a person moves it. They take no room, so a badge that comes or
-  goes moves nothing. Their ground is solid, and a click on one goes to the symbol.
+  follow the name when a person moves it, and show their new side during the drag. They
+  take no room, so a badge that comes or goes moves nothing. Their ground is solid, and
+  a click on one goes to the symbol.
 - A name inside the drawing, as in an instrument bubble, has no room beside it, so its
   badges sit at the right of the body, or on a side with no item.
 - A symbol that shows no name shows no badge when a named symbol of the schematic shows
@@ -344,6 +356,9 @@
 - When another takes a symbol from you, a ring stays around the icon until the person
   points at it. It never blinks without end.
 - Nobody in control draws no icon. The Controls lens shows an empty box there.
+- While a person edits, the icon does not say who has control. A gray control glyph in
+  its box shows where the icon sits. It shows on a selected symbol, and always where a
+  person placed it, so the drawing stays clear. A click on it selects the symbol.
 - A symbol whose **Control icon** is off shows it in two cases only: in the Controls
   lens, and for 3 s after a refused click. It then takes no room, so it moves nothing.
 - An icon that nobody placed goes to the first clear spot next to the readout or the

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,7 +70,6 @@ const Shown = ({
   changes,
   onSettled,
   className,
-  hideTooltip = false,
   ...rest
 }: ShownProps): ReactElement => {
   const store = useStore();
@@ -95,7 +94,7 @@ const Shown = ({
           className,
         )}
         aria-label={text}
-        tooltip={hideTooltip ? undefined : text}
+        tooltip={text}
         tooltipLocation={location.BOTTOM_CENTER}
         hideTooltip={noticed}
         onClick={(e) => {

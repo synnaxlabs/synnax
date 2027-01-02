@@ -98,6 +98,8 @@ export interface Placeable {
   /** floating keeps the item off the sides until a person places it, so it takes no
    * room there and moves no other item. */
   floating?: boolean;
+  /** textDirection is the way that the text of the item runs. Defaults to x. */
+  textDirection?: direction.Direction;
 }
 
 export interface Arranged<I extends Placeable> {
@@ -184,6 +186,29 @@ export const holds = (sides: Sides, itemKey: string): boolean =>
   Object.values(sides).some(({ items }) =>
     items.some(({ item }) => item.itemKey === itemKey),
   );
+
+// Along the text first: at its start, then at its end.
+const EDGES: Record<direction.Direction, location.Outer[]> = {
+  x: ["left", "right", "top", "bottom"],
+  y: ["top", "bottom", "right", "left"],
+};
+
+/**
+ * freeEdge returns the edge of an item that faces neither the body nor another item. Of
+ * several, it returns the start of the text of the item, then the end.
+ */
+export const freeEdge = (sides: Sides, itemKey: string): location.Outer => {
+  for (const { side, direction: dir, items } of Object.values(sides)) {
+    const index = items.findIndex(({ item }) => item.itemKey === itemKey);
+    if (index === -1) continue;
+    const taken = new Set<location.Location>([location.swap(side)]);
+    if (index > 0) taken.add(dir === "x" ? "left" : "top");
+    if (index < items.length - 1) taken.add(dir === "x" ? "right" : "bottom");
+    const edges = EDGES[items[index].item.textDirection ?? "x"];
+    return edges.find((edge) => !taken.has(edge)) ?? edges[0];
+  }
+  return "left";
+};
 
 /** @returns a text that changes when the place of an item on the screen changes. */
 export const layoutKey = (sides: Sides): string =>
@@ -313,6 +338,21 @@ export const drop = (
   if (from.side === to.side) return write(places, frame, [target]);
   const left = { ...from, items: from.items.filter((i) => !isHeld(i)) };
   return write(places, frame, [left, target]);
+};
+
+/**
+ * rearrange returns the sides with one item moved to where it sits on the given side.
+ * @param to - A side of the screen that holds the item, such as one that spots returns.
+ */
+export const rearrange = (sides: Sides, itemKey: string, to: Side): Sides => {
+  const next = { ...sides };
+  for (const side of Object.values(sides))
+    next[side.side] = {
+      ...side,
+      items: side.items.filter(({ item }) => item.itemKey !== itemKey),
+    };
+  next[to.side] = to;
+  return next;
 };
 
 /** @returns the side with an item moved off its place, in the pixels of the screen. */

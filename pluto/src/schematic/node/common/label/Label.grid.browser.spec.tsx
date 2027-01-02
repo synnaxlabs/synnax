@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,11 +9,13 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import type { location } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement, ReactNode } from "react";
 import { describe, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
@@ -68,6 +70,43 @@ describe("Label.Label as GridItem", () => {
     expect(el?.classList).toContain("pluto-symbol__label-item");
     expect(el?.classList).toContain("pluto-grid__movable");
     expect(el?.classList).toContain("nodrag");
+  });
+
+  it("should round the outline that shows under the pointer", async () => {
+    const { container } = await renderThemed(
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div className="pluto-diagram lyra--editable">
+            <div
+              data-id={NODE_KEY}
+              style={{ position: "absolute", left: 100, top: 100 }}
+            >
+              <Grid.Grid editable nodeKey={NODE_KEY} onPlacesChange={() => {}}>
+                <Label.Label {...props({ name: "OX-PT-01" })} />
+                <Grid.Item itemKey="readout" location="bottom">
+                  <div data-testid="other" style={{ borderRadius: 7 }}>
+                    42
+                  </div>
+                </Grid.Item>
+              </Grid.Grid>
+            </div>
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
+    );
+    const outlined = async (el: Element): Promise<CSSStyleDeclaration> => {
+      await userEvent.hover(el, { timeout: 2000 });
+      const style = getComputedStyle(el);
+      expect(style.outlineStyle).toBe("solid");
+      return style;
+    };
+    const label = container.querySelector(".pluto-symbol__label-item");
+    const other = container.querySelector('[data-testid="other"]');
+    if (label == null || other == null) throw new Error("no items");
+    const radius = resolve("var(--pluto-border-radius)", "border-top-left-radius");
+    expect(radius).not.toBe("0px");
+    expect((await outlined(label)).borderTopLeftRadius).toBe(radius);
+    expect((await outlined(other)).borderTopLeftRadius).toBe("7px");
   });
 
   describe("conditional rendering", () => {
