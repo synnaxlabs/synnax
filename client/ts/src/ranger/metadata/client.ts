@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,19 +79,22 @@ export class Client {
     }
     // Pair.key is the bare key; the table is keyed by createPairKey, so keyed-object
     // set would mis-key entries.
-    const apply = () => pairs.map((p) => this.pairs.set(createPairKey(p), p));
+    const apply = (since?: query.Stamp) =>
+      pairs.map((p) => this.pairs.set(createPairKey(p), p, { since }));
     await query.optimistic({
       rollbacks: apply(),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.client.send(
-          "/range/metadata/create",
-          { pairs, dispatchKey: uuid.create() },
-          createReqZ,
-          createResZ,
-        ),
+        await this.pairs.track(async (since) => {
+          await this.client.send(
+            "/range/metadata/create",
+            { pairs, dispatchKey: uuid.create() },
+            createReqZ,
+            createResZ,
+          );
+          apply(since);
+        }),
     });
-    apply();
   }
 
   /**
@@ -117,13 +120,16 @@ export class Client {
    */
   async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
     const pair: Pair = { range: this.rangeKey, key, value };
-    const apply = () => [this.pairs.set(createPairKey(pair), pair)];
+    const pairKey = createPairKey(pair);
     await query.optimistic({
-      rollbacks: apply(),
+      rollbacks: [this.pairs.set(pairKey, pair)],
       onOptimistic: opts.onOptimistic,
-      commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
+      commit: async () =>
+        await this.pairs.track(async (since) => {
+          await this.dispatch(key, set({ path: ["value"], value }));
+          this.pairs.set(pairKey, pair, { since });
+        }),
     });
-    apply();
   }
 
   async delete(key: string | string[], opts: query.WriteOptions = {}): Promise<void> {

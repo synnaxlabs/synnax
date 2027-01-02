@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,7 +101,7 @@ export class Client {
    */
   async activate(key: string): Promise<Info> {
     const info = await this.unary.send(ACTIVATE_ENDPOINT, { key }, activateReqZ, infoZ);
-    this.table.set(KEY, { key: KEY, ...info });
+    this.cacheAnswer(info);
     this.connection.retryNow();
     return info;
   }
@@ -118,9 +118,16 @@ export class Client {
       deactivateReqZ,
       infoZ,
     );
-    this.table.set(KEY, { key: KEY, ...info });
+    this.cacheAnswer(info);
     this.connection.retryNow();
     return info;
+  }
+
+  // A reread for the change of another client can land before the answer, so the client
+  // reads the license once more.
+  private cacheAnswer(info: Info): void {
+    this.table.set(KEY, { key: KEY, ...info });
+    this.table.refetch([KEY]);
   }
 
   private async fetch(): Promise<Entry> {

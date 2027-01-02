@@ -702,15 +702,17 @@ export class Table<
   /**
    * Sets the value for the given key, or applies a setter to the previous value. A
    * setter producing null/undefined, or a value equal to the current one, is a no-op.
-   * @param seq - The seq of the change stream frame that carries the write, as in
-   * {@link stampWrite}.
+   * @param options.seq - The seq of the change stream frame that carries the write, as
+   * in {@link stampWrite}.
+   * @param options.since - Skips the set when the change stream or this client wrote or
+   * deleted the key after this stamp, as for a set of several values.
    * @returns A rollback that undoes the set. It keeps a later set or delete from the
    * Core, and fetches a key that such a set replaced again.
    */
   set(
     key: Key,
     value: state.SetArg<Value | undefined>,
-    seq?: number,
+    options?: Pick<IngestOptions, "since" | "seq">,
   ): destructor.Destructor;
   /**
    * Sets every given keyed value, keying each entry by its key property.
@@ -728,15 +730,14 @@ export class Table<
   set(
     keyOrValues: Key | Keyed<Key, Value> | Array<Keyed<Key, Value>>,
     valueOrOptions?: state.SetArg<Value | undefined> | Pick<IngestOptions, "since">,
-    seq?: number,
+    { seq, since: keySince }: Pick<IngestOptions, "since" | "seq"> = {},
   ): destructor.Destructor {
-    if (typeof keyOrValues !== "object")
-      return this.setKey(
-        keyOrValues as Key,
-        valueOrOptions as state.SetArg<Value | undefined>,
-        "local",
-        seq,
-      );
+    if (typeof keyOrValues !== "object") {
+      const key = keyOrValues as Key;
+      if (keySince != null && this.writtenSince(key, keySince)) return destructor.NOOP;
+      const value = valueOrOptions as state.SetArg<Value | undefined>;
+      return this.setKey(key, value, "local", seq);
+    }
     const since = (valueOrOptions as Pick<IngestOptions, "since"> | undefined)?.since;
     const values = array.toArray(keyOrValues);
     return this.relay(
@@ -1649,5 +1650,6 @@ export const partialUpdate = <Key extends record.Key, Value extends object>(
   table: Table<Key, Value>,
   key: Key,
   value: Partial<Value>,
+  options?: Pick<IngestOptions, "since">,
 ): destructor.Destructor =>
-  table.set(key, (p) => (p == null ? undefined : { ...p, ...value }));
+  table.set(key, (p) => (p == null ? undefined : { ...p, ...value }), options);

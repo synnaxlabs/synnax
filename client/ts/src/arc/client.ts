@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -356,22 +356,24 @@ export class Client extends query.Retriever<
     // Drops an unbound task from the cache so it is not served until the delete
     // signal lands.
     const unbound = params.unbind === true ? await this.retrieveTask(key) : null;
-    const res = await query.optimistic({
+    const { tasks } = this.cfg;
+    const tsk = await query.optimistic({
       rollbacks: this.setCachedSettings(key, params),
       commit: async () =>
-        await this.cfg.unary.send(
-          "/arc/update-task",
-          { key, ...params },
-          updateTaskReqZ,
-          updateTaskResZ,
-        ),
+        await tasks.store.track(async (since) => {
+          const { task } = await this.cfg.unary.send(
+            "/arc/update-task",
+            { key, ...params },
+            updateTaskReqZ,
+            updateTaskResZ,
+          );
+          if (task == null) return null;
+          const sugared = tasks.sugar(task);
+          tasks.store.ingest(sugared, { mode: "set", since, changed: true });
+          return sugared;
+        }),
     });
-    if (res.task == null) {
-      if (unbound != null) this.cfg.tasks.dropCached(unbound.key);
-      return null;
-    }
-    const tsk = this.cfg.tasks.sugar(res.task);
-    this.cfg.tasks.store.set(tsk);
+    if (tsk == null && unbound != null) tasks.dropCached(unbound.key);
     return tsk;
   }
 
