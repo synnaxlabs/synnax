@@ -500,8 +500,8 @@ func loadOnce(cfg Config) func(
 	}
 }
 
-// ConvertParts returns parts, stored samples of ch whose stamps rise, as a calculator of
-// mod takes them: in the unit of r, or as stored when r is nil, and then in the data
+// ConvertParts returns parts, stored samples of ch whose stamps rise, as a calculator
+// of mod takes them: in the unit of r, or as stored when r is nil, and then in the data
 // type that mod reads. It returns only those after the last one that does not convert.
 // Of a part that holds a sample that the data type does not, it keeps the last one at
 // most.
