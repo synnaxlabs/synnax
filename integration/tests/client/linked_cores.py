@@ -585,8 +585,8 @@ class LinkedCoresUpload(_LinkedCores):
 
 
 class LinkedCoresCopy(_LinkedCores):
-    """Core A keeps a copy of every sample of Core B, also of those from before the policy
-    and from while the link was down."""
+    """Core A keeps a copy of every sample of Core B, also of those from before the
+    policy and from while the link was down."""
 
     # Core A sends its policy to Core B, so it needs a link of its own.
     near_dials = False

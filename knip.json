@@ -25,7 +25,10 @@
         "smoke/browser.mjs"
       ],
       "project": ["src/**/*.ts!"],
-      "ignoreIssues": { "src/**/where.gen.ts": ["exports"] },
+      "ignoreIssues": {
+        "src/**/where.gen.ts": ["exports"],
+        "src/replication/actions.gen.ts": ["exports", "types"]
+      },
       "ignoreBinaries": ["openssl"]
     },
     "client/ts/examples/node": {
