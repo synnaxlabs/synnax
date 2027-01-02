@@ -9,10 +9,11 @@
 
 import "@/feature/cluster/Rings.css";
 
+import type { metrics } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
 import { CORE_RADIUS, CORE_SIZE } from "@/feature/cluster/layout";
-import { type Load, type Metric, sharesOf } from "@/feature/cluster/load";
+import { type Metric, sharesOf } from "@/feature/cluster/load";
 import { CSS } from "@/platform/css";
 
 const B = "cluster-rings";
@@ -32,7 +33,7 @@ const STEP = 11;
 
 export interface RingsProps {
   /** Absent for a Core that says nothing, which gets empty rings. */
-  load?: Load;
+  load?: metrics.Load;
   focus: Focus | null;
   onFocus: (focus: Focus | null) => void;
 }
@@ -99,12 +100,15 @@ const ENTRIES: { name: string; focus: Focus }[] = [
   { name: "CPU", focus: { metric: "cpu" } },
 ];
 
-export interface LegendProps extends Pick<RingsProps, "onFocus"> {}
+export interface LegendProps extends Pick<RingsProps, "onFocus"> {
+  hasLoads: boolean;
+  hasDelays: boolean;
+}
 
 /** Names the rings. The pointer on a name shows that value in every Core. */
-export const Legend = ({ onFocus }: LegendProps): ReactElement => (
+export const Legend = ({ hasLoads, hasDelays, onFocus }: LegendProps): ReactElement => (
   <div className={CSS.BE(B, "legend")}>
-    {ENTRIES.map(({ name, focus }) => (
+    {(hasLoads ? ENTRIES : []).map(({ name, focus }) => (
       <span
         key={name}
         className={CSS.cls(CSS.BE(B, "entry"), CSS.BEM(B, "ring", focus.metric))}
@@ -120,5 +124,6 @@ export const Legend = ({ onFocus }: LegendProps): ReactElement => (
         {name}
       </span>
     ))}
+    {hasDelays && <span className={CSS.BE(B, "hint")}>Longer link: more delay</span>}
   </div>
 );

@@ -66,7 +66,7 @@ const useIsReady = (hasLinks: boolean, hasAnswers: boolean): boolean => {
 /** Every linked Core and every link between two of them, in one picture. */
 export const Topology = (): ReactElement => {
   const { variant, status, data: links } = Link.useResultList(ALL_LINKS);
-  const { data: report } = Core.usePoll(retrieveReport);
+  const { data: report, error: reportError } = Core.usePoll(retrieveReport);
   const { nodeVersion } = Synnax.useConnectionStatus().details;
   const isConnected = Core.useConnected();
   const name = CoreLink.useHereName();
@@ -92,16 +92,24 @@ export const Topology = (): ReactElement => {
     isConnected && status?.details.state === "connected";
   const isReady = useIsReady(
     links != null,
-    links?.every((l) => {
-      const reading = readings[l.key];
-      return !isUp(l) || reading?.report != null || reading?.error != null;
-    }) ?? false,
+    ((report != null || reportError != null) &&
+      links?.every((l) => {
+        const reading = readings[l.key];
+        return !isUp(l) || reading?.report != null || reading?.error != null;
+      })) ??
+      false,
   );
   if (variant === "error") return <Status.Summary status={status} />;
   const cluster = createCluster({
-    here: { name, version: nodeVersion, failed: report?.failed ?? [] },
+    here: {
+      name,
+      version: nodeVersion,
+      failed: report?.failed ?? [],
+      load: report?.load,
+    },
     isConnected,
     links: links ?? [],
+    delays: report?.delays ?? {},
     readings,
   });
   const isChosen =

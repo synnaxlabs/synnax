@@ -7,22 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { framer } from "@synnaxlabs/client";
-import { type Size, TimeSpan } from "@synnaxlabs/x";
-
-/** How much of its computer a Core uses. */
-export interface Load {
-  /** From 0 to 100. */
-  cpu: number;
-  /** From 0 to 100. */
-  memory: number;
-  /** Absent for a Core that keeps its samples in memory. */
-  disk?: framer.DiskSpace;
-  /** What the disk takes in 24 hours. Absent while the Core does not know it yet. */
-  filling?: Size;
-  /** The samples that the Core stores in a second. */
-  recording: Size;
-}
+import type { framer, metrics } from "@synnaxlabs/client";
+import { TimeSpan } from "@synnaxlabs/x";
 
 /** What a ring of a Core shows. */
 export type Metric = "disk" | "memory" | "cpu";
@@ -39,7 +25,7 @@ const clamp = (value: number): number => Math.max(0, Math.min(1, value));
 const roomOf = ({ free, reserve }: framer.DiskSpace): number =>
   Math.max(0, free.valueOf() - reserve.valueOf());
 
-const diskOf = ({ disk, filling }: Load): Share | undefined => {
+const diskOf = ({ disk, filling }: metrics.Load): Share | undefined => {
   const size = disk?.size.valueOf() ?? 0;
   if (disk == null || size <= 0) return undefined;
   // The Core stops saving before the disk is full, so no more than its room comes in.
@@ -48,7 +34,7 @@ const diskOf = ({ disk, filling }: Load): Share | undefined => {
 };
 
 /** @returns how full each ring of a Core is. */
-export const sharesOf = (load: Load): Partial<Record<Metric, Share>> => ({
+export const sharesOf = (load: metrics.Load): Partial<Record<Metric, Share>> => ({
   disk: diskOf(load),
   memory: { now: clamp(load.memory / 100), next: 0 },
   cpu: { now: clamp(load.cpu / 100), next: 0 },
@@ -71,7 +57,7 @@ const leftText = (left: TimeSpan): string => {
 };
 
 /** @returns when the disk of a Core is full, or null while nobody must act on it. */
-export const diskNoteOf = ({ disk, filling }: Load): DiskNote | null => {
+export const diskNoteOf = ({ disk, filling }: metrics.Load): DiskNote | null => {
   if (disk == null) return null;
   const room = roomOf(disk);
   if (room === 0) return { text: "Disk full", variant: "error" };

@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { metrics } from "@synnaxlabs/client";
 import { Size } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { diskNoteOf, type Load, sharesOf } from "@/feature/cluster/load";
+import { diskNoteOf, sharesOf } from "@/feature/cluster/load";
 
-const createLoad = (free: number, filling?: number): Load => ({
+const createLoad = (free: number, filling?: number): metrics.Load => ({
   cpu: 12,
   memory: 50,
   disk: {

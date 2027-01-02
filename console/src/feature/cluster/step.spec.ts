@@ -10,7 +10,7 @@
 import { TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { settle, type Steps } from "@/feature/cluster/step";
+import { delayText, settle, type Steps } from "@/feature/cluster/step";
 
 const read = (ms: number, last: Steps = {}): Steps =>
   settle({ link: TimeSpan.milliseconds(ms) }, last);
@@ -44,5 +44,15 @@ describe("settle", () => {
   it("should keep the step of a link that gives no reading now", () => {
     const steps = read(200);
     expect(settle({}, steps)).toBe(steps);
+  });
+});
+
+describe("delayText", () => {
+  it.each([
+    [0.3, "<1 ms"],
+    [11.6, "12 ms"],
+    [1240, "1.2 s"],
+  ])("should say %d ms as %s", (milliseconds, expected) => {
+    expect(delayText(TimeSpan.milliseconds(milliseconds))).toEqual(expected);
   });
 });

@@ -9,6 +9,7 @@
 
 import "@/feature/cluster/Panel.css";
 
+import type { metrics } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,7 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { primitive, Size, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { type Load, sharesOf } from "@/feature/cluster/load";
+import { sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -25,6 +26,7 @@ import {
   type Pair,
 } from "@/feature/cluster/members";
 import type { Target } from "@/feature/cluster/Picture";
+import { delayText } from "@/feature/cluster/step";
 import { CoreLink } from "@/platform/core-link";
 import { CSS } from "@/platform/css";
 import { Version } from "@/platform/version";
@@ -44,7 +46,7 @@ const Fact = ({ name, value }: FactProps): ReactElement => (
 );
 
 interface LoadFactsProps {
-  load: Load;
+  load: metrics.Load;
 }
 
 const LoadFacts = ({ load }: LoadFactsProps): ReactElement => {
@@ -222,7 +224,7 @@ interface LinkPanelProps extends Pick<PanelProps, "cluster" | "onChoose"> {
 }
 
 const LinkPanel = ({
-  pair: { ends, state, message, description },
+  pair: { ends, state, message, description, delay },
   cluster: { members },
   onChoose,
 }: LinkPanelProps): ReactElement => {
@@ -234,7 +236,13 @@ const LinkPanel = ({
       isBroken={isBroken(state)}
       description={description}
       onClose={() => onChoose(null)}
-    />
+    >
+      {delay != null && (
+        <div className={CSS.BE(B, "part")}>
+          <Fact name="Delay" value={delayText(delay)} />
+        </div>
+      )}
+    </Frame>
   );
 };
 

@@ -87,6 +87,7 @@
         var(--console-cluster-least)
     );
     color: var(--pluto-gray-l9);
+    text-wrap: balance;
 }
 
 .console-cluster-picture__note--warning {
@@ -132,6 +133,10 @@
         dominant-baseline: central;
         pointer-events: none;
         fill: var(--pluto-error-text);
+    }
+
+    .console-cluster-picture__delay {
+        fill: var(--pluto-gray-l9);
     }
 
     &:hover,

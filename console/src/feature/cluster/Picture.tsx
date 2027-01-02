@@ -9,6 +9,7 @@
 
 import "@/feature/cluster/Picture.css";
 
+import type { metrics } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { dimensions, TimeStamp, xy } from "@synnaxlabs/x";
 import {
@@ -19,8 +20,9 @@ import {
   useState,
 } from "react";
 
+import { placeAt, type Segment, type Spot, spotOf } from "@/feature/cluster/beside";
 import { CORE_RADIUS, CORE_SIZE, type Edge, fit } from "@/feature/cluster/layout";
-import { type Load, sharesOf } from "@/feature/cluster/load";
+import { sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -29,6 +31,7 @@ import {
 } from "@/feature/cluster/members";
 import { noteOf } from "@/feature/cluster/note";
 import { type Focus, Legend, Rings } from "@/feature/cluster/Rings";
+import { delayText, settle, type Steps } from "@/feature/cluster/step";
 import { useArrangement } from "@/feature/cluster/useArrangement";
 import { type Points, useGlide } from "@/feature/cluster/useGlide";
 import { CSS } from "@/platform/css";
@@ -78,10 +81,21 @@ const handlePress =
     onPress();
   };
 
+/** The size on the screen that holds each delay, so that none changes its spot. */
+const TEXT = { width: 42, height: 14 };
+
+/** @returns the size of the text of a link in a picture of this scale. */
+const textOf = (scale: number): dimensions.Dimensions => ({
+  width: TEXT.width / scale,
+  height: TEXT.height / scale,
+});
+
 interface LinkProps {
   pair: Pair;
   a: xy.XY;
   b: xy.XY;
+  spot: Spot;
+  text: dimensions.Dimensions;
   label: string;
   isChosen: boolean;
   isLit: boolean;
@@ -89,9 +103,11 @@ interface LinkProps {
 }
 
 const Link = ({
-  pair: { state, message },
+  pair: { state, message, delay },
   a,
   b,
+  spot,
+  text,
   label,
   isChosen,
   isLit,
@@ -102,12 +118,15 @@ const Link = ({
   const turn = (Math.atan2(y, x) * 180) / Math.PI;
   const broken = isBroken(state);
   const fade = useId();
+  const beside = placeAt([a, b], spot, text);
+  const delayed = delay == null ? undefined : delayText(delay);
   const line = `M${LINK_START} 0L${Math.max(LINK_START, length - LINK_START)} 0`;
   return (
     <g
       role="button"
       tabIndex={0}
       aria-label={`${label}: ${message}`}
+      aria-description={delayed}
       aria-pressed={isChosen}
       className={CSS.cls(
         CSS.BE(B, "link"),
@@ -147,6 +166,11 @@ const Link = ({
           {state === "silent" ? message : "Link down"}
         </text>
       )}
+      {delayed != null && (
+        <text x={beside.x} y={beside.y} className={CSS.BE(B, "delay")}>
+          {delayed}
+        </text>
+      )}
     </g>
   );
 };
@@ -164,7 +188,7 @@ const NAMES: Record<Focus["metric"], string> = {
 };
 
 /** The line below the name of a Core: what it records, or what the pointer is on. */
-const valueOf = (load: Load, focus: Focus | null): string => {
+const valueOf = (load: metrics.Load, focus: Focus | null): string => {
   if (focus == null) return `${load.recording.toString("semantic")}/s`;
   const share = sharesOf(load)[focus.metric];
   if (share == null) return `${NAMES[focus.metric]} not reported`;
@@ -282,6 +306,17 @@ export interface PictureProps {
   onChoose: (target: Target | null) => void;
 }
 
+/** @returns the step of each link whose delay is known, also after its link is lost. */
+const useSteps = (pairs: Pair[]): Steps => {
+  const delays = Object.fromEntries(
+    pairs.flatMap(({ key, delay }) => (delay == null ? [] : [[key, delay]])),
+  );
+  const [steps, setSteps] = useState(() => settle(delays, {}));
+  const next = settle(delays, steps);
+  if (next !== steps) setSteps(next);
+  return next;
+};
+
 /** Draws each Core as a circle, and each link as a line between two of them. */
 export const Picture = ({
   cluster: { members, pairs },
@@ -295,10 +330,12 @@ export const Picture = ({
   const [focus, setFocus] = useState<Focus | null>(null);
   // The order of the keys holds when a person renames a Core, and so does the picture.
   const keys = members.map(({ key }) => key).sort();
+  const steps = useSteps(pairs);
   const edges = pairs
-    .map(({ ends: [a, b] }): Edge => ({
+    .map(({ key, ends: [a, b] }): Edge => ({
       a: keys.indexOf(a),
       b: keys.indexOf(b),
+      step: steps[key],
     }))
     .sort((l, m) => l.a - m.a || l.b - m.b);
   const picture = useArrangement(keys.length, edges, shapeOf(insideOf(reserved)));
@@ -318,6 +355,18 @@ export const Picture = ({
   });
   const shown = useGlide(target);
   const pointOf = (key: string): xy.XY => shown[key] ?? target[key];
+  // The spots follow the places at the end of a glide, so that no text jumps in it.
+  const text = textOf(scale);
+  const segments = pairs.map(({ ends: [a, b] }): Segment => [target[a], target[b]]);
+  const cores = Object.values(target);
+  const spots = segments.map((segment) =>
+    spotOf(
+      segment,
+      text,
+      cores,
+      segments.filter((other) => other !== segment),
+    ),
+  );
   const names = new Map(members.map(({ key, name }) => [key, name]));
   const isChosen = (type: Target["type"], key: string): boolean =>
     chosen?.type === type && chosen.key === key;
@@ -334,7 +383,7 @@ export const Picture = ({
         }
       >
         <svg width={space.width / scale} height={space.height / scale}>
-          {pairs.map((pair) => {
+          {pairs.map((pair, i) => {
             const [a, b] = pair.ends;
             return (
               <Link
@@ -342,6 +391,8 @@ export const Picture = ({
                 pair={pair}
                 a={pointOf(a)}
                 b={pointOf(b)}
+                spot={spots[i]}
+                text={text}
                 label={`${names.get(a)} to ${names.get(b)}`}
                 isChosen={isChosen("link", pair.key)}
                 isLit={lit === pair.key}
@@ -364,7 +415,11 @@ export const Picture = ({
           />
         ))}
       </div>
-      {members.some(({ load }) => load != null) && <Legend onFocus={setFocus} />}
+      <Legend
+        hasLoads={members.some(({ load }) => load != null)}
+        hasDelays={pairs.some(({ delay }) => delay != null)}
+        onFocus={setFocus}
+      />
     </div>
   );
 };

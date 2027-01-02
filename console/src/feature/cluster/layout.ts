@@ -127,7 +127,13 @@ interface Plan {
   /** How far from the middle the center of a Core can be. */
   reach: xy.XY;
   /** The places that hold the Cores back, so that a change stays near its link. */
-  held?: xy.XY[];
+  held?: Hold;
+}
+
+/** Where the Cores were, and how much those places count. */
+interface Hold {
+  points: xy.XY[];
+  weight: number;
 }
 
 /** Makes the links of a Core with many of them long enough for a ring around it. */
@@ -177,8 +183,12 @@ const push = (p: xy.XY, from: xy.XY, by: number): void => {
 
 /** How much more a link counts than the way between two Cores with no link. */
 const LINK_WEIGHT = 12;
-/** How much the place that holds a Core counts beside the way to another Core. */
-const HOLD_WEIGHT = 4 / (MIN_LENGTH * MIN_LENGTH);
+/**
+ * How much the place that holds a Core counts beside the way to another Core. The
+ * first picture follows its delays. Then a person knows the places, so they count more.
+ */
+const FIRST_HOLD = 4 / (MIN_LENGTH * MIN_LENGTH);
+const NEXT_HOLD = 12 / (MIN_LENGTH * MIN_LENGTH);
 
 /** Moves one Core to where its distances to all others fit best. */
 const pull = (
@@ -201,9 +211,9 @@ const pull = (
     sum += weight;
   }
   if (held != null) {
-    x += HOLD_WEIGHT * held[i].x;
-    y += HOLD_WEIGHT * held[i].y;
-    sum += HOLD_WEIGHT;
+    x += held.weight * held.points[i].x;
+    y += held.weight * held.points[i].y;
+    sum += held.weight;
   }
   if (sum === 0) return;
   const before = { ...p };
@@ -214,8 +224,11 @@ const pull = (
   if (crossingsOf(points, links[i], edges) > crossings) Object.assign(p, before);
 };
 
-/** Takes Cores off each other, and off the links that are not theirs. */
-const separate = (points: xy.XY[], edges: Line[]): void => {
+/**
+ * Takes Cores off each other, and off the links that are not theirs. Two linked Cores
+ * keep room for their link and its text.
+ */
+const separate = (points: xy.XY[], { edges, isLinked }: Plan): void => {
   for (const { a, b } of edges)
     for (let i = 0; i < points.length; i++) {
       if (i === a || i === b) continue;
@@ -225,7 +238,8 @@ const separate = (points: xy.XY[], edges: Line[]): void => {
     }
   for (let i = 0; i < points.length; i++)
     for (let j = i + 1; j < points.length; j++) {
-      const missing = CORE_SIZE + CORE_GAP - distance(points[i], points[j]);
+      const least = isLinked[i][j] ? MIN_LENGTH : CORE_SIZE + CORE_GAP;
+      const missing = least - distance(points[i], points[j]);
       if (missing <= 0) continue;
       const before = { ...points[i] };
       push(points[i], points[j], missing / 2);
@@ -254,7 +268,7 @@ const solve = (start: xy.XY[], plan: Plan, steps: number): xy.XY[] => {
   for (let step = 0; step < steps; step++) {
     const next = points.map((p) => ({ ...p }));
     for (let i = 0; i < next.length; i++) pull(next, i, plan);
-    separate(next, plan.edges);
+    separate(next, plan);
     center(next, plan.reach);
     const moved = Math.max(...next.map((p, i) => distance(p, points[i])));
     points = next;
@@ -266,11 +280,11 @@ const solve = (start: xy.XY[], plan: Plan, steps: number): xy.XY[] => {
 const POLISH_STEPS = 60;
 
 /** Takes apart the Cores that the edge of the room pushed together. */
-const polish = (points: xy.XY[], { edges, reach }: Plan): xy.XY[] => {
+const polish = (points: xy.XY[], plan: Plan): xy.XY[] => {
   const polished = points.map((p) => ({ ...p }));
   for (let step = 0; step < POLISH_STEPS; step++) {
-    separate(polished, edges);
-    center(polished, reach);
+    separate(polished, plan);
+    center(polished, plan.reach);
   }
   return polished;
 };
@@ -388,27 +402,55 @@ export const arrange = (count: number, edges: Ends[], shape: number): Picture =>
   return { points: rank(finalists)[0], room };
 };
 
+/** How much shorter than its delay asks for a link can be before the room grows. */
+const SQUEEZED = 0.15;
+const GROWTH = 1.07;
+/** The circles shrink as the room grows, so it stops while their words still fit. */
+const MAX_GROWTH = 1.22;
+
+/** @returns how much shorter the most squeezed link is than it asks for. */
+const squeezeOf = (points: xy.XY[], { edges }: Plan): number =>
+  Math.max(
+    0,
+    ...edges.map(({ a, b, length }) => 1 - distance(points[a], points[b]) / length),
+  );
+
 /**
  * Makes each link as long as its delay asks for, from the places in a picture. It never
- * turns the picture, so the eye can follow.
+ * turns the picture, so the eye can follow. The room grows while it squeezes a link,
+ * and never shrinks, so a delay that goes up and down does not change each circle.
  * @param isFirst - Whether the picture still has no delays in it.
  */
 export const stretch = (
-  { points, room }: Picture,
+  { points, room: given }: Picture,
   edges: Edge[],
   isFirst: boolean,
 ): Picture => {
   const isEven = edges.every(({ step = UNKNOWN_STEP }) => step === UNKNOWN_STEP);
-  if (isFirst && isEven) return { points, room };
+  if (isFirst && isEven) return { points, room: given };
   const lines = edges.map(({ a, b, step }) => ({ a, b, length: lengthOf(step) }));
-  const plan = planOf(points.length, lines, room);
-  const rounds = isFirst ? FIRST_ROUNDS : NEXT_ROUNDS;
-  let now = points;
-  for (let round = 0; round < rounds; round++) {
-    const next = polish(solve(now, { ...plan, held: now }, ROUND_STEPS), plan);
-    const moved = Math.max(0, ...next.map((p, i) => distance(p, now[i])));
-    now = next;
-    if (moved < RESTING) break;
+  const [rounds, weight] = isFirst
+    ? [FIRST_ROUNDS, FIRST_HOLD]
+    : [NEXT_ROUNDS, NEXT_HOLD];
+  const settleIn = (start: xy.XY[], plan: Plan): xy.XY[] => {
+    let now = start;
+    for (let round = 0; round < rounds; round++) {
+      const held = { points: now, weight };
+      const next = polish(solve(now, { ...plan, held }, ROUND_STEPS), plan);
+      const moved = Math.max(0, ...next.map((p, i) => distance(p, now[i])));
+      now = next;
+      if (moved < RESTING) break;
+    }
+    return now;
+  };
+  const { width: least } = createRoom(points.length, edges, given.width / given.height);
+  let room = given;
+  let plan = planOf(points.length, lines, room);
+  let now = settleIn(points, plan);
+  while (squeezeOf(now, plan) > SQUEEZED && room.width * GROWTH <= least * MAX_GROWTH) {
+    room = { width: room.width * GROWTH, height: room.height * GROWTH };
+    plan = { ...plan, reach: reachOf(room) };
+    now = settleIn(now, plan);
   }
   return { points: now, room };
 };

@@ -168,6 +168,60 @@ describe("Cluster.Topology", () => {
     expect(within(await findCore(name)).queryByText("Not connected")).toBeNull();
   });
 
+  it("should say the delay of a link that is up, and none once it is lost", async () => {
+    const { key, name, route } = await createLive();
+    // The Core measures a new link for a second or two before it knows the delay.
+    await expect
+      .poll(async () => (await client.links.retrieveTraffic()).map(({ link }) => link))
+      .toContain(key);
+    await renderTopology();
+    const line = within(await findLink(name));
+    await line.findByText(/^(<1|\d+) ms$/);
+    assert(route.type === "dial");
+    const address = { host: "127.0.0.1", port: 1 };
+    await client.links.dispatch(
+      key,
+      link.set({ path: ["route"], value: { ...route, address } }),
+    );
+    await line.findByText("Link down");
+    expect(line.queryByText(/ ms$/)).toBeNull();
+  });
+
+  it("should name the Core that reports why a link is down", async () => {
+    const { name } = await createIdle();
+    await renderTopology();
+    fireEvent.click(await findLink(name));
+    const panel = within(await findPanel(`Engine to ${name}`));
+    await panel.findByText(/Core B/);
+    expect(panel.queryByText(/This Core/)).toBeNull();
+  });
+
+  it("should show the load of this Core and of a linked one", async () => {
+    const { name } = await createLive();
+    await renderTopology();
+    const shown = ["Engine", name];
+    // An open panel has a button with the name of the other Core too.
+    const circles = await Promise.all(shown.map(findCore));
+    for (const [i, circle] of circles.entries()) {
+      await within(circle).findByText(/B\/s$/);
+      fireEvent.click(circle);
+      const panel = within(await findPanel(shown[i]));
+      for (const fact of ["Recording", "Disk", "Memory", "CPU"]) panel.getByText(fact);
+    }
+  });
+
+  it("should show no load to a person who may not read it", async () => {
+    const { name } = await createLive();
+    const as = await createTestClientWithGrants(client, {
+      retrieve: [link.TYPE_RESOURCE_ID],
+    });
+    await renderTopology(as);
+    fireEvent.click(await findCore("Engine"));
+    const panel = within(await findPanel("Engine"));
+    await panel.findByRole("button", { name: new RegExp(`^${name}`) });
+    expect(panel.queryByText("Memory")).toBeNull();
+  });
+
   it("should say that a linked Core does not answer", async () => {
     const { name } = await createLive();
     const cut = createTestClient({

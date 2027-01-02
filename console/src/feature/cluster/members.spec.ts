@@ -8,10 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { link } from "@synnaxlabs/client";
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { Size, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { type Cluster, createCluster, type Reading } from "@/feature/cluster/members";
+import {
+  type Cluster,
+  createCluster,
+  type Delays,
+  type Reading,
+} from "@/feature/cluster/members";
 
 const createLink = (
   name: string,
@@ -36,19 +41,25 @@ const createLink = (
 };
 
 const reports = (...links: link.Link[]): Reading => ({
-  report: { links, failed: [] },
+  report: { links, failed: [], delays: {} },
   error: null,
+});
+
+const delayed = (l: link.Link, milliseconds: number): Delays => ({
+  [l.key]: TimeSpan.milliseconds(milliseconds),
 });
 
 const create = (
   links: link.Link[],
   readings: Record<link.Key, Reading> = {},
   isConnected = true,
+  delays: Delays = {},
 ): Cluster =>
   createCluster({
     here: { name: "Engine", failed: [] },
     isConnected,
     links,
+    delays,
     readings,
   });
 
@@ -110,6 +121,37 @@ describe("createCluster", () => {
       [b.key]: reports(createLink("Pumps", pumps)),
     });
     expect(between(cluster, a, b).map(({ state }) => state)).toEqual(["connected"]);
+  });
+
+  it("should take the delay of a link between two other Cores from either one", () => {
+    const a = createLink("Pumps", pumps);
+    const b = createLink("Central", central);
+    const [toCentral, toPumps] = [createLink("B", central), createLink("A", pumps)];
+    const quiet = reports(toCentral);
+    const telling: Reading = {
+      report: { links: [toPumps], failed: [], delays: delayed(toPumps, 12) },
+      error: null,
+    };
+    const cluster = create([a, b], { [a.key]: quiet, [b.key]: telling });
+    expect(between(cluster, a, b)[0].delay?.milliseconds).toEqual(12);
+  });
+
+  it("should show no old delay on a link that is down", () => {
+    const a = createLink("Pumps", pumps, "disconnected");
+    const { pairs } = create([a], {}, true, delayed(a, 12));
+    expect(pairs[0].delay).toBeUndefined();
+  });
+
+  it("should show no old load of a Core that does not answer", () => {
+    const a = createLink("Pumps", pumps);
+    const load = { cpu: 1, memory: 2, recording: Size.bytes(3) };
+    const { members } = create([a], {
+      [a.key]: {
+        report: { links: [], failed: [], delays: {}, load },
+        error: new Error("No answer"),
+      },
+    });
+    expect(members[1].load).toBeUndefined();
   });
 
   it("should know no state while this Core is out of reach", () => {

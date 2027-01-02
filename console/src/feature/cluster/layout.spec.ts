@@ -10,7 +10,13 @@
 import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { arrange, type Edge, type Picture, stretch } from "@/feature/cluster/layout";
+import {
+  arrange,
+  CORE_SIZE,
+  type Edge,
+  type Picture,
+  stretch,
+} from "@/feature/cluster/layout";
 
 const SHAPE = 1.5;
 
@@ -23,8 +29,32 @@ const place = (count: number, edges: Edge[]): Picture =>
 const even = (count: number): Edge[] =>
   Array.from({ length: count }, (_, i) => ({ a: 0, b: i + 1 }));
 
+/**
+ * A hub with six Cores around it that also have links. One Core is far from both of its
+ * neighbors, by the last two links, and the link before them is between.
+ */
+const sevenOf = (slow: number): Edge[] =>
+  [
+    [0, 1, 0],
+    [0, 2, 0],
+    [0, 3, 0],
+    [0, 4, 0],
+    [1, 2, 0],
+    [1, 4, 0],
+    [4, 3, 0],
+    [0, 6, 5],
+    [2, 5, slow],
+    [0, 5, slow],
+  ].map(([a, b, step]) => ({ a, b, step }));
+
 const distance = (points: xy.XY[], { a, b }: Edge): number =>
   Math.hypot(points[a].x - points[b].x, points[a].y - points[b].y);
+
+/** The length of a link when nothing else is in the picture. */
+const aloneOf = (step?: number): number => {
+  const edge = { a: 0, b: 1, step };
+  return distance(place(2, [edge]).points, edge);
+};
 
 const side = (p: xy.XY, q: xy.XY, r: xy.XY): number =>
   Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
@@ -47,6 +77,54 @@ describe("cluster layout", () => {
     expect(long).toBeGreaterThan(middle + 20);
     // The circles of the Cores stay large beside the links.
     expect(long).toBeLessThan(short * 2.5);
+  });
+
+  it("should keep room for a link and its text beside links of a long delay", () => {
+    for (let slow = 2; slow <= 12; slow++) {
+      const edges = sevenOf(slow);
+      const { points } = place(7, edges);
+      const gaps = edges.map((edge) => distance(points, edge) - CORE_SIZE);
+      expect(Math.min(...gaps)).toBeGreaterThan(80);
+    }
+  });
+
+  it("should show at first sight which of seven Cores is far away", () => {
+    const { points } = place(7, sevenOf(9));
+    const gaps = sevenOf(9).map((edge) => distance(points, edge) - CORE_SIZE);
+    const far = Math.min(...gaps.slice(-2));
+    expect(far).toBeGreaterThan(1.2 * gaps[gaps.length - 3]);
+    expect(far).toBeGreaterThan(1.5 * Math.max(...gaps.slice(0, -3)));
+  });
+
+  it.each([1, 1.5])(
+    "should give each link most of its length in a room of shape %s",
+    (shape) => {
+      // Each order of the keys gives another picture of the same Cores.
+      for (let turn = 0; turn < 7; turn++) {
+        const edges = sevenOf(9).map(({ a, b, step }) => ({
+          a: (a + turn) % 7,
+          b: (b + turn) % 7,
+          step,
+        }));
+        const { points } = stretch(arrange(7, edges, shape), edges, true);
+        const parts = edges.map((edge) => distance(points, edge) / aloneOf(edge.step));
+        expect(Math.min(...parts)).toBeGreaterThan(0.75);
+      }
+    },
+  );
+
+  it("should keep the size of the circles when no link is squeezed", () => {
+    const edges = star(3, 3, 4);
+    const base = arrange(4, edges, SHAPE);
+    expect(stretch(base, edges, true).room).toEqual(base.room);
+  });
+
+  it("should not grow the room without end when a delay changes again and again", () => {
+    const base = arrange(7, sevenOf(12), SHAPE);
+    let picture = stretch(base, sevenOf(12), true);
+    for (let i = 0; i < 6; i++)
+      picture = stretch(picture, sevenOf(12 + (i % 2)), false);
+    expect(picture.room.width / base.room.width).toBeLessThan(1.25);
   });
 
   it("should give the same picture for the same Cores", () => {
@@ -106,7 +184,7 @@ describe("cluster layout", () => {
       const moved = points.map((p, i) =>
         Math.hypot(p.x - first.points[i].x, p.y - first.points[i].y),
       );
-      expect(Math.max(...moved)).toBeLessThan(180);
+      expect(Math.max(...moved)).toBeLessThan(120);
       expect(crossings(points, next)).toBe(0);
     }
   });

@@ -23,6 +23,13 @@ const placeOf = (delay: TimeSpan): number =>
 /** The step of a link whose delay nobody knows yet, as of one with 20 ms. */
 export const UNKNOWN_STEP = Math.round(placeOf(TimeSpan.milliseconds(20)));
 
+/** @returns a delay in words that a person can compare at a glance. */
+export const delayText = (delay: TimeSpan): string => {
+  const ms = Math.round(delay.milliseconds);
+  if (ms < 1) return "<1 ms";
+  return ms < 1000 ? `${ms} ms` : `${delay.seconds.toFixed(1)} s`;
+};
+
 /** The step of each link, by its key. */
 export type Steps = Readonly<Record<string, number>>;
 
