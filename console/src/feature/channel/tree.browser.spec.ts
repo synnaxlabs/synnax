@@ -254,6 +254,10 @@ describe("channel/tree", () => {
         expect(stored).toMatchObject({ name: renamed, handle });
         expect(await readProgram(client, program)).toBe(programText(handle));
       });
+      // The status comes only after the dialog closes.
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+      );
       expect(handleStatuses.mock.lastCall?.[0] ?? []).toEqual([]);
     });
 
@@ -299,7 +303,7 @@ describe("channel/tree", () => {
             name: renamed,
             message: `The handle is now ${handle}`,
             description: expect.stringContaining(
-              `Scripts that use ${ch.handle} stop working.`,
+              `Files and scripts that use ${ch.handle} stop working.`,
             ),
           }),
         ]),
@@ -317,6 +321,10 @@ describe("channel/tree", () => {
           name: renamed,
           handle: ch.handle,
         }),
+      );
+      // The status comes only after the dialog closes.
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
       );
       expect(handleStatuses.mock.lastCall?.[0] ?? []).toEqual([]);
     });

@@ -722,7 +722,8 @@ class Client:
         """Renames one or more channels in the cluster. A handle that the old name gives
         follows the new name, and Arc programs and calculations that name it follow the
         handle. It stays when a person set it, or when another channel has the new
-        handle. To change a handle alone, dispatch a set of it.
+        handle. A channel with no name takes the handle of its first name, also when a
+        person set the old one. To change a handle alone, dispatch a set of it.
 
         :param keys: The keys of the channels to rename.
         :param names: The new names for the channels.
@@ -737,7 +738,8 @@ class Client:
         """Renames one or more channels in the cluster. A handle that the old name gives
         follows the new name, and Arc programs and calculations that name it follow the
         handle. It stays when a person set it, or when another channel has the new
-        handle. To change a handle alone, dispatch a set of it.
+        handle. A channel with no name takes the handle of its first name, also when a
+        person set the old one. To change a handle alone, dispatch a set of it.
 
         :param keys: The keys of the channels to rename.
         :param names: The new names for the channels.

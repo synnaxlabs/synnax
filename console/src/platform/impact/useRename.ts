@@ -52,15 +52,15 @@ export const useRenameChannel = (): UseRenameReturn<channel.Key> => {
     });
     if (applied == null) return false;
     const { follow } = applied;
-    // The dialog names the new handle itself, when it shows.
-    if (follow?.stays === false && follow.handle !== handle && touchesNothing(applied))
+    // A plan that touches nothing applies at once, so no dialog asked about the handle.
+    if (follow?.stays === false && touchesNothing(applied))
       addStatus({
         variant: "info",
         name,
         message: `The handle is now ${follow.handle}`,
         description:
-          `Scripts that use ${handle} stop working. To set it back, select "Change ` +
-          `handle" in the menu of the channel.`,
+          `Files and scripts that use ${handle} stop working. To set it back, select ` +
+          `"Change handle" in the menu of the channel.`,
       });
     if (follow?.stays === true) {
       const holder = await holderOf(follow.holder);
