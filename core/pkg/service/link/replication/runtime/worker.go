@@ -457,7 +457,7 @@ func (t target) held(
 
 // copiesOf returns the copies that the Core of to holds now, and gives them the units
 // of their channels. A copy that did not get them waits. It returns errChanged when the
-// link leads to another Core, or that Core was rebuilt.
+// link leads to another Core, that Core was rebuilt, or the policies changed.
 func (w *worker) copiesOf(
 	ctx context.Context,
 	there *there,
@@ -467,6 +467,14 @@ func (w *worker) copiesOf(
 	held, err := to.held(ctx, there)
 	if err != nil {
 		return nil, err
+	}
+	// The engine can reach the other Core before follow could take over a change.
+	p, err := w.cfg.newPlacement(ctx, w.link)
+	if err != nil {
+		return nil, err
+	}
+	if !p.isSame(to.placement) {
+		return nil, errChanged
 	}
 	to.progress.findDeleted(held)
 	copies, channels, refused, err := w.mirrorCopies(ctx, there, to.here, held)

@@ -268,17 +268,10 @@ func (s *groupSender) oweAll(found map[channel.Key]telem.TimeRange) {
 	}
 }
 
-// sendNew sends the values of the slots that ended since the last scan, and those of
-// the last slots of channels that are quiet.
-func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
-	defer func() { s.scanned = time.Now() }()
-	s.endWaits()
-	found, err := s.scan(ctx, s.keys)
-	if err != nil {
-		return err
-	}
+// oweOld takes what found holds from before Copy.Since out of it and makes that late
+// spans, as the copy can hold other samples there. The rest starts where a slot does.
+func (s *groupSender) oweOld(found map[channel.Key]telem.TimeRange) {
 	for key, tr := range found {
-		// The copy can hold other samples before Copy.Since, which a late span minds.
 		if since := s.all[key].Since; tr.Start < since {
 			s.oweNew(key, tr.Start.Range(min(tr.End, since)))
 			tr.Start = since
@@ -290,6 +283,18 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		tr.Start = max(s.slot.Start(tr.Start), s.all[key].Since, s.cfg.Start)
 		found[key] = tr
 	}
+}
+
+// sendNew sends the values of the slots that ended since the last scan, and those of
+// the last slots of channels that are quiet.
+func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
+	defer func() { s.scanned = time.Now() }()
+	s.endWaits()
+	found, err := s.scan(ctx, s.keys)
+	if err != nil {
+		return err
+	}
+	s.oweOld(found)
 	if len(found) == 0 {
 		return nil
 	}

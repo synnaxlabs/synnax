@@ -103,6 +103,22 @@ var _ = Describe("Copies with at most some samples a second", func() {
 		here.arrive(ctx, other, keys, 1, 4, 8, 12)
 	})
 
+	It("Should send nothing as the policies before said once the link is back", func(
+		ctx SpecContext,
+	) {
+		here.store(ctx, keys, 1)
+		here.isSlow = true
+		here.reopen(ctx)
+		here.apply(ctx, wholeCore(line))
+		here.arrive(ctx, other, keys, 1)
+		here.settle(ctx, keys, 1)
+		here.cut(line)
+		here.store(ctx, keys, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+		copyAs(ctx, telem.AggregationDecimate)
+		here.restore(line)
+		here.arrive(ctx, other, keys, 1, 4, 8, 12)
+	})
+
 	It("Should take a save with the same rate for no change", func(ctx SpecContext) {
 		here.store(ctx, keys, 4, 5, 6, 7)
 		here.store(ctx, keys, 9, 10, 11, 12)

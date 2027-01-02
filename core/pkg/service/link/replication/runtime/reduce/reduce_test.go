@@ -174,6 +174,8 @@ var _ = Describe("Reducer", func() {
 				case telem.AggregationMinMax:
 					expected = append(expected, in[min(low, high)], in[max(low, high)])
 					times = append(times, at(from), at(from+len(in)-1))
+				default:
+					Fail("no such aggregation")
 				}
 			}
 			got, places := values[int32](fr, first)

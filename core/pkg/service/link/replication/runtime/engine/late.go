@@ -149,16 +149,8 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 			return each(frames, write)
 		}
 	}
-	whole, err := s.writeLate(
-		ctx, s.copies, lo.Uniq(slices.Concat(lo.Values(reads)...)), part, s.onStore,
-		func(w *lateWriter) error {
-			return read(func(fr framer.Frame) error {
-				if err := s.frames.wait(ctx, s.deleting); err != nil {
-					return err
-				}
-				return w.Write(ctx, fr)
-			})
-		},
+	whole, err := s.writePart(
+		ctx, lo.Uniq(slices.Concat(lo.Values(reads)...)), part, read,
 	)
 	if errors.Is(err, cesium.ErrWriteConflict) {
 		return s.ask(ctx, lo.Filter(s.spans, func(sp *span, _ int) bool {
@@ -182,6 +174,27 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	s.confirm()
 	s.window.Took(time.Since(start))
 	return true, nil
+}
+
+// writePart writes the frames that read gives to the copies of keys, and lets live
+// frames go first. It returns false when the other Core did not take all of them.
+func (s *lateSender) writePart(
+	ctx context.Context,
+	keys channel.Keys,
+	part telem.TimeRange,
+	read func(func(framer.Frame) error) error,
+) (bool, error) {
+	return s.writeLate(
+		ctx, s.copies, keys, part, s.onStore,
+		func(w *lateWriter) error {
+			return read(func(fr framer.Frame) error {
+				if err := s.frames.wait(ctx, s.deleting); err != nil {
+					return err
+				}
+				return w.Write(ctx, fr)
+			})
+		},
+	)
 }
 
 // hold returns the frames that read gives. They fit in memory, else it returns
