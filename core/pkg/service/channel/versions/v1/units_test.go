@@ -647,6 +647,13 @@ var _ = Describe("Units in Casts", func() {
 				"        f64 pct(sensor) -> no_unit_2() -> math.derivative() -> total",
 			"\nfunc no_unit_2() {v f64 pct} f64 { return f64(v) }\n"+
 				"\nfunc no_unit_3() {v f64 hz} f64 { return f64(v) }\n"),
+		Entry("in an entry of a routing table",
+			"sensor > 1 -> select() -> {\n            "+
+				"true: f64 V(sensor) -> math.derivative() -> twice() -> total\n        }",
+			"sensor > 1 -> select() -> {\n            "+
+				"true: f64 V(sensor) -> no_unit() -> math.derivative() -> twice() -> "+
+				"total\n        }",
+			"\nfunc no_unit() {v f64 V} f64 { return f64(v) }\n"),
 		Entry("only when it has one",
 			"sensor -> math.derivative() -> math.avg() -> twice() -> total",
 			"sensor -> math.derivative() -> math.avg() -> twice() -> total", ""),

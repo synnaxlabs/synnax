@@ -431,8 +431,8 @@ func isFedByRoutingTable(ctx context.Context[parser.IFunctionContext]) bool {
 
 // consultTrigger type-checks an upstream wire's value against funcType's trigger
 // param; a param also bound at the call site is a conflict.
-func consultTrigger[T antlr.ParserRuleContext](
-	ctx context.Context[T],
+func consultTrigger(
+	ctx context.Context[parser.IFunctionContext],
 	funcType *symbol.Symbol,
 	callSig types.Type,
 	name string,
@@ -1407,7 +1407,7 @@ func analyzeRoutingTargetFunc(
 		return
 	}
 	consultTrigger(
-		ctx,
+		ctx.Child(fn),
 		fnType,
 		freshType,
 		fnName,
