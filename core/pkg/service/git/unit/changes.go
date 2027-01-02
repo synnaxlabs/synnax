@@ -85,12 +85,15 @@ func (s *Service) readUnits(
 		}
 		return s.cfg.Project.NewRetrieve().Entries(&projects).Exec(ctx, snap)
 	})
+	if err != nil {
+		return nil, nil, err
+	}
 	slices.SortFunc(projects, func(a, b project.Project) int {
 		return cmp.Or(
 			cmp.Compare(a.Name, b.Name), cmp.Compare(a.Key.String(), b.Key.String()),
 		)
 	})
-	return r, projects, err
+	return r, projects, nil
 }
 
 // changesOf returns the changed files that allowed lets a person see of the project p,
