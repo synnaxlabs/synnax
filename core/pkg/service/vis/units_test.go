@@ -10,7 +10,6 @@
 package vis_test
 
 import (
-	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,10 +23,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 )
 
 // screen is a document whose texts each spec gives.
@@ -43,6 +43,7 @@ var _ = Describe("Units", Ordered, func() {
 		config  = vis.UnitsConfig[uuid.UUID, *screen, patch.Set]
 	)
 	var (
+		store      *hookkv.DB
 		db         *gorp.DB
 		channelSvc *channel.Service
 		table      *gorp.Table[uuid.UUID, *screen]
@@ -51,7 +52,8 @@ var _ = Describe("Units", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		// A screen has no generated codec, so the store encodes with msgpack.
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		store = hookkv.New()
+		db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		node.DB = db
 		channelSvc = channeltestutil.OpenService(
@@ -468,14 +470,12 @@ var _ = Describe("Units", Ordered, func() {
 		edited(ctx, text("bar", state), stand(units{state: "psi"}), func(
 			tx gorp.Tx, cfg config, s *screen, keys map[channel.Key]channel.Key,
 		) error {
-			canceled, cancel := context.WithCancel(ctx)
-			cancel()
-			Expect(cfg.Change(
-				canceled, tx, changes{keys[state]: {New: "psi"}}, nil,
-			)).To(MatchError(context.Canceled))
-			Expect(cfg.Export(canceled, tx, s)).To(MatchError(context.Canceled))
-			Expect(cfg.Import(canceled, tx, s, true)).
-				To(MatchError(context.Canceled))
+			failed := errors.New("the read failed")
+			defer store.FailOp(hookkv.OpGet, []byte("gorp.channel"), failed)()
+			given := changes{keys[state]: {New: "psi"}}
+			Expect(cfg.Change(ctx, tx, given, nil)).To(MatchError(failed))
+			Expect(cfg.Export(ctx, tx, s)).To(MatchError(failed))
+			Expect(cfg.Import(ctx, tx, s, true)).To(MatchError(failed))
 			return nil
 		})
 	})
