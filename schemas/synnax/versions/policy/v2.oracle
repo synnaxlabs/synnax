@@ -27,4 +27,5 @@ Policy struct extends v1.Policy {
         resources. Each policy belongs to one role, and a subject holds the policies of
         its role.
     """
+    @go imex   schema
 }

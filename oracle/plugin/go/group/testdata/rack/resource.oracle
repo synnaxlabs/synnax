@@ -1,0 +1,20 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/resource"
+
+Type enum {
+    channel          = "channel"
+    device           = "device"
+    group            = "group"
+    rack             = "rack" {
+        @go name "Shelf"
+    }
+    schematic_symbol = "schematic_symbol"
+}

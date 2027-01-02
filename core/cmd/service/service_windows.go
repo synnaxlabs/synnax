@@ -171,8 +171,8 @@ func Is() (bool, error) {
 }
 
 // Run runs the Core as a Windows service.
-func Run() error {
-	return svc.Run(name, scm.Handler{Session: session.Config{
+func Run(ctx context.Context) error {
+	return svc.Run(name, scm.NewHandler(ctx, session.Config{
 		Path:     ConfigPath(),
 		StateDir: installation.StateDir(),
 		// After an update, the new Core can fail before it is ready, such as when
@@ -200,7 +200,7 @@ func Run() error {
 			},
 			func() (uint32, error) { return detach(launch.ResumeArgs(false)...) },
 		),
-	}})
+	}))
 }
 
 // findGoBack returns how an undo of the last update of data can put back its Core.

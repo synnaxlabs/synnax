@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,6 @@ import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = z.object({
   /** The average of the channel, which the line draws. */
@@ -551,18 +550,14 @@ export class Sparkline {
     };
   }
 
-  /** Draws the lines at opacity. */
+  /** Draws the lines at the opacity that the canvas has. */
   draw(
     canvas: draw2d.Canvas,
     { plot, behind, bleeds, base, line, others, bands, marks }: Layout,
-    opacity: number,
-    stale: boolean,
   ): void {
     const { styles, state } = this;
     if (styles == null || state == null) return;
-    canvas.globalAlpha = opacity;
     this.drawMarks(canvas, plot, marks, styles);
-    canvas.globalAlpha = stale ? opacity * staleness.OPACITY : opacity;
     const [left, width] = [box.left(plot), box.width(plot)];
     bands.forEach(({ top, bottom, fill, blend }) => {
       if (blend == null) canvas.fillStyle = fill;
@@ -625,7 +620,6 @@ export class Sparkline {
         canvas.fill();
       }
     }
-    canvas.globalAlpha = opacity;
   }
 
   private drawMarks(

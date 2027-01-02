@@ -34,9 +34,8 @@ interface RangeKeyProps {
 const ParentCrumb = ({ rangeKey }: RangeKeyProps): ReactElement | null => {
   const range = Ranger.useResult({ key: rangeKey }).data;
   const open = Range.useOpen();
-  const resolve = Color.useResolve();
+  const [crumb] = Color.useValues([range?.color]);
   if (range == null) return null;
-  const crumb = resolve(range.color);
   return (
     <RecordPage.Crumb
       itemKey={range.key}
@@ -192,6 +191,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
     mode: canEdit ? "normal" : "preview",
   });
   const plot = Range.useAddToNewPlot();
+  const nameRef = RecordPage.useNameRef();
   return (
     <Form.Form<typeof Ranger.formSchema> {...form}>
       <RecordPage.Header
@@ -227,6 +227,7 @@ export const Header = ({ range }: HeaderProps): ReactElement => {
           showLabel={false}
           className={CSS.BE("record-page", "name")}
           inputProps={{
+            ref: nameRef,
             variant: "text",
             level: "h1",
             placeholder: "Name",

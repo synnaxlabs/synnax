@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1867,7 +1867,7 @@ var _ = Describe("Declaration order", func() {
 			    }
 			}
 			true => main()`)
-			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a call", "v := vent()"),
 		Entry("a stage in braces", "v := stage {\n}"),
@@ -1907,7 +1907,7 @@ var _ = Describe("Declaration order", func() {
 			    }
 			}
 			true => main()`)
-		Expect(*ctx.Diagnostics).To(BeEmpty())
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	})
 })
 

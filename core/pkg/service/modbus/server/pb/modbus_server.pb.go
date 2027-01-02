@@ -611,18 +611,21 @@ type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key uniquely identifies the server.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	// handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle string `protobuf:"bytes,2,opt,name=handle,proto3" json:"handle,omitempty"`
 	// rack is the key of the rack whose Driver connects to the server.
-	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
+	Rack uint32 `protobuf:"varint,3,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the server.
-	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// connection holds the settings that the Driver connects with.
-	Connection *Connection `protobuf:"bytes,4,opt,name=connection,proto3" json:"connection,omitempty"`
+	Connection *Connection `protobuf:"bytes,5,opt,name=connection,proto3" json:"connection,omitempty"`
 	// request_policy limits and paces the requests that the Driver sends.
-	RequestPolicy *RequestPolicy `protobuf:"bytes,5,opt,name=request_policy,json=requestPolicy,proto3" json:"request_policy,omitempty"`
+	RequestPolicy *RequestPolicy `protobuf:"bytes,6,opt,name=request_policy,json=requestPolicy,proto3" json:"request_policy,omitempty"`
 	// status is the current connection status of the server.
-	Status *pb.Status `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the server sits in, if any.
-	Group         *string `protobuf:"bytes,7,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -660,6 +663,13 @@ func (*Server) Descriptor() ([]byte, []int) {
 func (x *Server) GetKey() string {
 	if x != nil {
 		return x.Key
+	}
+	return ""
+}
+
+func (x *Server) GetHandle() string {
+	if x != nil {
+		return x.Handle
 	}
 	return ""
 }
@@ -1005,14 +1015,16 @@ type Where struct {
 	Not *Where `protobuf:"bytes,3,opt,name=not,proto3,oneof" json:"not,omitempty"`
 	// key selects by key.
 	Key *UuidSet `protobuf:"bytes,4,opt,name=key,proto3,oneof" json:"key,omitempty"`
+	// handle selects by handle.
+	Handle *pb1.String `protobuf:"bytes,5,opt,name=handle,proto3,oneof" json:"handle,omitempty"`
 	// name selects by name.
-	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Name *pb1.String `protobuf:"bytes,6,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
 	// groups matches the servers in any of the given groups.
-	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
 	// grouped matches the servers in a group, or in no group when false.
-	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1071,6 +1083,13 @@ func (x *Where) GetNot() *Where {
 func (x *Where) GetKey() *UuidSet {
 	if x != nil {
 		return x.Key
+	}
+	return nil
+}
+
+func (x *Where) GetHandle() *pb1.String {
+	if x != nil {
+		return x.Handle
 	}
 	return nil
 }
@@ -1363,19 +1382,21 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
 	"\tconnected\x18\x03 \x01(\bR\tconnected\x12:\n" +
 	"\x05stats\x18\x04 \x01(\v2\x1f.service.modbus_server.pb.StatsH\x00R\x05stats\x88\x01\x01B\b\n" +
-	"\x06_stats\"\xc6\x02\n" +
+	"\x06_stats\"\xde\x02\n" +
 	"\x06Server\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
-	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12D\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
+	"\x06handle\x18\x02 \x01(\tR\x06handle\x12\x12\n" +
+	"\x04rack\x18\x03 \x01(\rR\x04rack\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12D\n" +
 	"\n" +
-	"connection\x18\x04 \x01(\v2$.service.modbus_server.pb.ConnectionR\n" +
+	"connection\x18\x05 \x01(\v2$.service.modbus_server.pb.ConnectionR\n" +
 	"connection\x12N\n" +
-	"\x0erequest_policy\x18\x05 \x01(\v2'.service.modbus_server.pb.RequestPolicyR\rrequestPolicy\x126\n" +
-	"\x06status\x18\x06 \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\a \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\x0erequest_policy\x18\x06 \x01(\v2'.service.modbus_server.pb.RequestPolicyR\rrequestPolicy\x126\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_groupJ\x04\b\b\x10\t\"D\n" +
+	"\x06_groupJ\x04\b\t\x10\n" +
+	"\"D\n" +
 	"\tWhereList\x127\n" +
 	"\x06values\x18\x01 \x03(\v2\x1f.service.modbus_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -1392,23 +1413,25 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2%.service.modbus_server.pb.RackKeyListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xe5\x03\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xa2\x04\n" +
 	"\x05Where\x125\n" +
 	"\x03and\x18\x01 \x01(\v2#.service.modbus_server.pb.WhereListR\x03and\x123\n" +
 	"\x02or\x18\x02 \x01(\v2#.service.modbus_server.pb.WhereListR\x02or\x126\n" +
 	"\x03not\x18\x03 \x01(\v2\x1f.service.modbus_server.pb.WhereH\x00R\x03not\x88\x01\x01\x128\n" +
-	"\x03key\x18\x04 \x01(\v2!.service.modbus_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
-	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12=\n" +
-	"\x04rack\x18\x06 \x01(\v2$.service.modbus_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12>\n" +
-	"\x06groups\x18\a \x01(\v2&.service.modbus_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
-	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
+	"\x03key\x18\x04 \x01(\v2!.service.modbus_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x120\n" +
+	"\x06handle\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x06handle\x88\x01\x01\x12,\n" +
+	"\x04name\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\x04name\x88\x01\x01\x12=\n" +
+	"\x04rack\x18\a \x01(\v2$.service.modbus_server.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12>\n" +
+	"\x06groups\x18\b \x01(\v2&.service.modbus_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
-	"\x04_keyB\a\n" +
+	"\x04_keyB\t\n" +
+	"\a_handleB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_rackB\n" +
 	"\n" +
-	"\b_groupedJ\x04\b\t\x10\n" +
-	"\"\\\n" +
+	"\b_groupedJ\x04\b\n" +
+	"\x10\v\"\\\n" +
 	"\x14ConnectionTcpPayload\x12+\n" +
 	"\aaddress\x18\x01 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x17\n" +
 	"\aunit_id\x18\x02 \x01(\rR\x06unitId\"\x8c\x02\n" +
@@ -1502,21 +1525,22 @@ var file_core_pkg_service_modbus_server_pb_modbus_server_proto_depIdxs = []int32
 	9,  // 9: service.modbus_server.pb.Where.or:type_name -> service.modbus_server.pb.WhereList
 	15, // 10: service.modbus_server.pb.Where.not:type_name -> service.modbus_server.pb.Where
 	11, // 11: service.modbus_server.pb.Where.key:type_name -> service.modbus_server.pb.UuidSet
-	20, // 12: service.modbus_server.pb.Where.name:type_name -> x.filter.pb.String
-	13, // 13: service.modbus_server.pb.Where.rack:type_name -> service.modbus_server.pb.RackKeySet
-	14, // 14: service.modbus_server.pb.Where.groups:type_name -> service.modbus_server.pb.GroupKeyList
-	21, // 15: service.modbus_server.pb.ConnectionTcpPayload.address:type_name -> x.net.pb.Address
-	1,  // 16: service.modbus_server.pb.ConnectionRtuPayload.baud_rate:type_name -> service.modbus_server.pb.BaudRate
-	2,  // 17: service.modbus_server.pb.ConnectionRtuPayload.parity:type_name -> service.modbus_server.pb.Parity
-	3,  // 18: service.modbus_server.pb.ConnectionRtuPayload.stop_bits:type_name -> service.modbus_server.pb.StopBits
-	4,  // 19: service.modbus_server.pb.Connection.base_connection:type_name -> service.modbus_server.pb.BaseConnection
-	16, // 20: service.modbus_server.pb.Connection.tcp:type_name -> service.modbus_server.pb.ConnectionTcpPayload
-	17, // 21: service.modbus_server.pb.Connection.rtu:type_name -> service.modbus_server.pb.ConnectionRtuPayload
-	22, // [22:22] is the sub-list for method output_type
-	22, // [22:22] is the sub-list for method input_type
-	22, // [22:22] is the sub-list for extension type_name
-	22, // [22:22] is the sub-list for extension extendee
-	0,  // [0:22] is the sub-list for field type_name
+	20, // 12: service.modbus_server.pb.Where.handle:type_name -> x.filter.pb.String
+	20, // 13: service.modbus_server.pb.Where.name:type_name -> x.filter.pb.String
+	13, // 14: service.modbus_server.pb.Where.rack:type_name -> service.modbus_server.pb.RackKeySet
+	14, // 15: service.modbus_server.pb.Where.groups:type_name -> service.modbus_server.pb.GroupKeyList
+	21, // 16: service.modbus_server.pb.ConnectionTcpPayload.address:type_name -> x.net.pb.Address
+	1,  // 17: service.modbus_server.pb.ConnectionRtuPayload.baud_rate:type_name -> service.modbus_server.pb.BaudRate
+	2,  // 18: service.modbus_server.pb.ConnectionRtuPayload.parity:type_name -> service.modbus_server.pb.Parity
+	3,  // 19: service.modbus_server.pb.ConnectionRtuPayload.stop_bits:type_name -> service.modbus_server.pb.StopBits
+	4,  // 20: service.modbus_server.pb.Connection.base_connection:type_name -> service.modbus_server.pb.BaseConnection
+	16, // 21: service.modbus_server.pb.Connection.tcp:type_name -> service.modbus_server.pb.ConnectionTcpPayload
+	17, // 22: service.modbus_server.pb.Connection.rtu:type_name -> service.modbus_server.pb.ConnectionRtuPayload
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_modbus_server_pb_modbus_server_proto_init() }

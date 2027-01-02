@@ -64,6 +64,7 @@ Rule struct {
 
     @doc value     "tells the Core how long to keep the telemetry of its target."
     @go entry      "retention_rule"
+    @go imex       schema
     @go marshal
     @go migrate
     @resource type "retention_rule"

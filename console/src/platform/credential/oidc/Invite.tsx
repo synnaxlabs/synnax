@@ -96,8 +96,8 @@ const noLinkReason = (
   core: Session.Core.Core,
   passwordAccepted: boolean,
 ): string | null => {
-  if (Address.isLoopback(core.host))
-    return "This Core's address works only on this computer, so share the code.";
+  const localOnly = Address.localOnlyReason(core.host);
+  if (localOnly != null) return `${localOnly}, so share the code.`;
   // A browser logs in through a provider only over HTTPS.
   if (core.insecure && !passwordAccepted)
     return "A link needs a Core with TLS or password login, so share the code.";

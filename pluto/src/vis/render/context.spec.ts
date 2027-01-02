@@ -311,7 +311,7 @@ describe("render.Context", () => {
     const mountLost = (os?: runtime.OS) => {
       const m = mount(os, { ...lost });
       const restore = () => {
-        Object.keys(m.returns).forEach((name) => delete m.returns[name]);
+        for (const name of Object.keys(m.returns)) delete m.returns[name];
         m.restore();
       };
       return { ...m, restore };
@@ -355,7 +355,7 @@ describe("render.Context", () => {
         vi.advanceTimersToNextFrame();
         expect(req.render).not.toHaveBeenCalled();
         expect(m.statuses()).toEqual(lostStatuses);
-        Object.keys(lost).forEach((name) => delete m.returns[name]);
+        for (const name of Object.keys(lost)) delete m.returns[name];
         m.lose();
         m.restore();
         vi.advanceTimersToNextFrame();
@@ -533,14 +533,13 @@ describe("render.Context", () => {
       lose();
       recorder.clear();
       restore();
-      [recorder.lower2d, recorder.upper2d].forEach(({ calls }) =>
+      for (const { calls } of [recorder.lower2d, recorder.upper2d])
         expect(calls).toEqual([
           { op: "set:width", args: [0] },
           { op: "set:width", args: [200] },
           { op: "reset", args: [] },
           { op: "scale", args: [2, 2] },
-        ]),
-      );
+        ]);
     });
 
     it("should rebuild the 2D canvases when the GL restore fails", () => {

@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -44,6 +44,12 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 
 [target."cfg(windows)".dependencies]
 windows-native-keyring-store = "1.1.0"
+
+[target."cfg(windows)".dev-dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+] }
 
 [target."cfg(target_os = \"linux\")".dependencies]
 # The crate needs one of its crypto features to compile. The plain session uses none.

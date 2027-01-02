@@ -150,7 +150,7 @@ describe("scheduler", () => {
     const runFrame = (): void => {
       const callbacks = [...frames.values()];
       frames.clear();
-      callbacks.forEach((cb) => cb(0));
+      for (const cb of callbacks) cb(0);
     };
 
     it("should call once in the frame, with the latest arguments", () => {

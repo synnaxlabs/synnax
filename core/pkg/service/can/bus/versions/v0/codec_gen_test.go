@@ -59,16 +59,18 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("fully populated", v0.Bus{
 				Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-				Rack:       rack.Key(3),
-				Name:       "test_3",
-				Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
-				Bitrate:    7,
-				Fd:         new(v0.FD{DataBitrate: 9}),
-				ListenOnly: true,
-				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+				Handle:     "test_2",
+				Rack:       rack.Key(4),
+				Name:       "test_4",
+				Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_6"}},
+				Bitrate:    8,
+				Fd:         new(v0.FD{DataBitrate: 10}),
+				ListenOnly: false,
+				Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 			}),
 			Entry("zero values", v0.Bus{
 				Key:        uuid.Nil(),
+				Handle:     "",
 				Rack:       rack.Key(0),
 				Name:       "",
 				Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: ""}},
@@ -120,13 +122,14 @@ func BenchmarkEncodeDecodeAdapter(b *testing.B) {
 func BenchmarkEncodeDecodeBus(b *testing.B) {
 	seed := v0.Bus{
 		Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-		Rack:       rack.Key(3),
-		Name:       "test_3",
-		Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
-		Bitrate:    7,
-		Fd:         new(v0.FD{DataBitrate: 9}),
-		ListenOnly: true,
-		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+		Handle:     "test_2",
+		Rack:       rack.Key(4),
+		Name:       "test_4",
+		Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_6"}},
+		Bitrate:    8,
+		Fd:         new(v0.FD{DataBitrate: 10}),
+		ListenOnly: false,
+		Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -215,13 +218,14 @@ func FuzzDecodeBus(f *testing.F) {
 	{
 		seed := v0.Bus{
 			Key:        uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
-			Rack:       rack.Key(3),
-			Name:       "test_3",
-			Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_5"}},
-			Bitrate:    7,
-			Fd:         new(v0.FD{DataBitrate: 9}),
-			ListenOnly: true,
-			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
+			Handle:     "test_2",
+			Rack:       rack.Key(4),
+			Name:       "test_4",
+			Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_6"}},
+			Bitrate:    8,
+			Fd:         new(v0.FD{DataBitrate: 10}),
+			ListenOnly: false,
+			Project:    new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -232,6 +236,7 @@ func FuzzDecodeBus(f *testing.F) {
 	{
 		seed := v0.Bus{
 			Key:        uuid.Nil(),
+			Handle:     "",
 			Rack:       rack.Key(0),
 			Name:       "",
 			Adapter:    v0.Adapter{Variant: v0.SocketcanAdapter{Interface: ""}},

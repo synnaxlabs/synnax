@@ -46,26 +46,29 @@ message StatusDetails {
 
 // Device is a LabJack T-series device.
 message Device {
-  reserved 10;
+  reserved 11;
   // key uniquely identifies the device.
   string key = 1;
+  // handle names the device in files, links, and scripts. It is unique among the
+  // devices of its project.
+  string handle = 2;
   // rack is the key of the rack the device is connected to.
-  uint32 rack = 2;
+  uint32 rack = 3;
   // name is a human-readable name for the device.
-  string name = 3;
+  string name = 4;
   // serial is the serial number of the device.
-  uint32 serial = 4;
+  uint32 serial = 5;
   // connection is the connection the scanner last found the device on.
-  Connection connection = 5;
+  Connection connection = 6;
   // identifier is the prefix of the device's channel names. The device is unconfigured
   // while it is empty.
-  string identifier = 6;
+  string identifier = 7;
   // status is the current operational status of the device.
-  optional .service.status.pb.Status status = 7;
+  optional .service.status.pb.Status status = 8;
   // model is the model of the device. It selects the ports the device has.
-  Model model = 8;
+  Model model = 9;
   // group is the group the device sits in, if any.
-  optional string group = 9;
+  optional string group = 10;
 }
 message WhereList {
   repeated Where values = 1;
@@ -132,7 +135,7 @@ message GroupKeyList {
 
 // Where is a filter that selects LabJack devices.
 message Where {
-  reserved 11;
+  reserved 12;
   // and matches when every child matches.
   WhereList and = 1;
   // or matches when any child matches.
@@ -141,16 +144,18 @@ message Where {
   optional Where not = 3;
   // key selects by key.
   optional UuidSet key = 4;
+  // handle selects by handle.
+  optional .x.filter.pb.String handle = 5;
   // name selects by name.
-  optional .x.filter.pb.String name = 5;
+  optional .x.filter.pb.String name = 6;
   // serial selects by serial.
-  optional Uint32Ordered serial = 6;
+  optional Uint32Ordered serial = 7;
   // model selects by model.
-  optional ModelSet model = 7;
+  optional ModelSet model = 8;
   // rack selects by rack.
-  optional RackKeySet rack = 8;
+  optional RackKeySet rack = 9;
   // groups matches the devices in any of the given groups.
-  GroupKeyList groups = 9;
+  GroupKeyList groups = 10;
   // grouped matches the devices in a group, or in no group when false.
-  optional bool grouped = 10;
+  optional bool grouped = 11;
 }

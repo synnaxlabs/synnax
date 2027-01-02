@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,49 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  border,
-  bounds,
-  box,
-  color,
-  type destructor,
-  type scale,
-  xy,
-} from "@synnaxlabs/x";
-import * as z from "zod";
+import { border, bounds, box, color, type scale, xy } from "@synnaxlabs/x";
 
 import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
-import {
-  type End,
-  extent,
-  nominalZones,
-  pastEnd,
-  position,
-} from "@/vis/bandStrip/aether/extent";
+import { bands } from "@/vis/bands/aether";
+import { extent } from "@/vis/bandStrip/aether/extent";
 import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
-import { staleness } from "@/vis/staleness/aether";
 
-export const stateZ = live.stateZ.extend({
+export const stateZ = live.stateZ.extend(bands.stateZ.shape).extend({
   // box is the track that the value moves along.
   box: box.box,
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  // clock ticks at each half of a flash. Without it, no band flashes.
-  clock: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  scale: color.scaleZ,
   // borderRadius rounds the corners of the track, in px.
   borderRadius: border.crudeRadiusZ.optional(),
-  // offNominal is whether the latest value is in a band that has a color and is not
-  // normal. The strip sets it.
-  offNominal: z.boolean().default(false),
 });
 
-/** The strength of the color in the second half of a flash. */
-export const FLASH_OPACITY = 0.25;
-// The strength of the good values on a track in the color of a band.
-const NOMINAL_OPACITY = 0.6;
 // The pointer at the value, and its gap to the colors on each side, in px.
 const POINTER_WIDTH = 2.5;
 const POINTER_GAP = 1.25;
@@ -61,14 +36,6 @@ const ARROW_HEIGHT = 6.4;
 // On a track under SLIM px tall, the pointer stands out past both edges by OVERHANG px.
 const SLIM = 6;
 const OVERHANG = 2;
-
-// weaken draws the fill over the box fill, so a weak fill is never stronger than the
-// fill itself, whose color can be translucent.
-const weaken = (
-  fill: color.Color,
-  ground: color.Color,
-  strength: number,
-): color.Color => color.over(fill, ground, color.opacity(fill) * strength);
 
 const PASSES = [render.UPPER_2D];
 
@@ -86,7 +53,7 @@ interface Fill extends bounds.Bounds {
 interface Pointer {
   // position is where the value sits along the track, from 0 to 1.
   position: number;
-  pastEnd: End | null;
+  pastEnd: bands.End | null;
 }
 
 interface Layout extends render.BoxedLayout {
@@ -102,9 +69,7 @@ interface Layout extends render.BoxedLayout {
 
 interface InternalState {
   live: live.Live<number>;
-  clock: telem.NumberSource;
-  stopClock?: destructor.Destructor;
-  scale: color.Scale;
+  bands: bands.Bands;
   extent: bounds.Bounds;
   // nominal holds the parts of the track with good values.
   nominal: bounds.Bounds[];
@@ -130,65 +95,27 @@ export class BandStrip
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i, state } = this;
-    i.scale = { ...state.scale, bands: color.sortBands(state.scale.bands) };
-    i.extent = extent(i.scale.bands);
-    i.nominal = nominalZones(i.scale.bands);
     i.live = new live.Live(ctx, i.live, this, {
       source: state.source,
-      onChange: () => this.syncOffNominal(),
+      onChange: () => i.bands.sync(),
     });
-    this.syncOffNominal();
-    i.clock = telem.useSource(ctx, state.clock, i.clock);
-    i.stopClock?.();
-    i.stopClock = i.clock.onChange(() => {
-      if (this.flashes(this.match())) i.live.requestRender("data");
-    });
+    i.bands = new bands.Bands(ctx, i.bands, this, i.live);
+    i.extent = extent(i.bands.sorted);
+    i.nominal = bands.nominalZones(i.bands.sorted, i.extent);
   }
 
   override afterDelete(): void {
     const { internal: i } = this;
-    i.stopClock?.();
-    i.clock.cleanup?.();
+    i.bands.cleanup();
     i.live.cleanup();
-  }
-
-  private match(): color.ScaleMatch | null {
-    const { live, scale } = this.internal;
-    const { data, mismatched } = live.source.value();
-    // The bands are in the unit that the source was asked for.
-    return mismatched === true ? null : color.matchScale(scale, data);
-  }
-
-  // Only a change crosses to the page, so a new sample costs it nothing.
-  private syncOffNominal(): void {
-    const band = this.match()?.band;
-    const offNominal = band != null && color.isOffNominal(band);
-    if (offNominal !== this.state.offNominal)
-      this.setState((s) => ({ ...s, offNominal }));
-  }
-
-  private flashes(match: color.ScaleMatch | null): boolean {
-    return match?.band.flashing === true && !this.state.stale;
-  }
-
-  // paint returns c as the track shows it now: weaker while stale or in the second half
-  // of a flash.
-  private paint(c: color.Color, match: color.ScaleMatch | null): color.Color {
-    const { live, clock } = this.internal;
-    const { gray } = live.theme.colors;
-    if (this.state.stale) return weaken(c, gray.l1, staleness.OPACITY);
-    if (this.flashes(match) && clock.value().data % 2 === 1)
-      return weaken(c, gray.l1, FLASH_OPACITY);
-    return c;
   }
 
   private fills(match: color.ScaleMatch | null): Fill[] {
     if (match == null || !color.isOffNominal(match.band)) return [];
-    const { live, nominal } = this.internal;
+    const { bands: b, live, nominal } = this.internal;
     const { gray } = live.theme.colors;
-    // A smooth scale blends toward the next band, so the band's own color is clearer.
-    const c = this.paint(match.band.color, match);
-    const weak = weaken(c, gray.l1, NOMINAL_OPACITY);
+    const c = b.paint(match);
+    const weak = bands.weaken(c, gray.l1, bands.NOMINAL_OPACITY);
     return [
       { lower: 0, upper: 1, color: c },
       ...nominal.map((zone) => ({ ...zone, color: weak })),
@@ -217,8 +144,11 @@ export class BandStrip
       transform: viewportScale,
       track,
       radius,
-      fills: this.fills(this.match()),
-      pointer: { position: position(extent, value), pastEnd: pastEnd(extent, value) },
+      fills: this.fills(this.internal.bands.match()),
+      pointer: {
+        position: bands.position(extent, value),
+        pastEnd: bands.pastEnd(extent, value),
+      },
       overhang: isSlim ? OVERHANG : 0,
     };
   }
@@ -250,7 +180,6 @@ export class BandStrip
 
   private drawPointer({ track, pointer, overhang }: Layout): void {
     const { live } = this.internal;
-    const { stale, faded } = this.state;
     const { gray } = live.theme.colors;
     const canvas = live.renderCtx.upper2d;
     const left = box.left(track) + POINTER_INSET;
@@ -276,10 +205,9 @@ export class BandStrip
       canvas.fill();
     };
     const drawShape = pointer.pastEnd == null ? drawBar : drawArrow;
-    const ink = stale ? weaken(gray.l11, gray.l1, staleness.OPACITY) : gray.l11;
     canvas.fillStyle = color.hex(gray.l1);
     drawShape(POINTER_GAP);
-    canvas.fillStyle = color.hex(fade.ink(ink, faded));
+    canvas.fillStyle = color.hex(fade.ink(gray.l11, this.state.faded));
     drawShape(0);
   }
 

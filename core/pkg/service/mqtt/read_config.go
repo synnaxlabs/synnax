@@ -123,20 +123,15 @@ func (r readResolver) resolve(
 }
 
 // hash writes to h the payload of each ICD message that an enabled plain entry of cfg
-// reads, the data type of each channel that it binds, and what each scale of a
-// Sparkplug B entry does to a reading, so an edit to any of them changes the config
-// hash of the task.
+// reads, and what each scale of a Sparkplug B entry does to a reading, so an edit to
+// any of them changes the config hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	reads := readsOf(cfg)
-	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
-		return err
-	}
-	if err := r.reads.HashChannels(ctx, snap, h, reads); err != nil {
+	if err := r.reads.Hash(ctx, snap, h, readsOf(cfg)); err != nil {
 		return err
 	}
 	return r.icds.Scales().Hash(ctx, snap, h, tagScalesOf(cfg)...)

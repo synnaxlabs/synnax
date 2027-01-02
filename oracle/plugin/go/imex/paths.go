@@ -12,17 +12,14 @@ package imex
 import (
 	"slices"
 
+	imexdomain "github.com/synnaxlabs/oracle/domain/imex"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
-	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
-
-// omitMarker is the @go imex argument of a field that stays in the Core.
-const omitMarker = "omit"
 
 // link is a field of an exported file that holds the key of another record.
 type link struct {
@@ -98,7 +95,7 @@ type object struct {
 }
 
 func (o *object) add(f resolution.Field, variant string) {
-	if !stored(f) {
+	if !imexdomain.Omits(f) && !imexdomain.Encoded(f) {
 		return
 	}
 	if _, ok := o.fields[f.Name]; !ok {
@@ -207,7 +204,7 @@ func (w *pathWalker) visit(
 		rest []resolution.TypeRef
 	)
 	for i, m := range members {
-		omit := omitted(m.Field)
+		omit := imexdomain.Omits(m.Field)
 		if i > 0 && omit != now.omit {
 			return w.errPartlyOmitted(at)
 		}
@@ -281,17 +278,6 @@ func (w *pathWalker) linkOf(f resolution.Field, at string) (link, error) {
 		)
 	}
 	return link{Path: leaf, Type: types[0]}, nil
-}
-
-// omitted reports whether f declares `@go imex omit`.
-func omitted(f resolution.Field) bool {
-	return domain.GetStringFromField(f, "go", "imex") == omitMarker
-}
-
-// stored reports whether a stored record can hold f, or f declares `@go imex omit`. No
-// record holds a field that the codec omits, so no file does either.
-func stored(f resolution.Field) bool {
-	return omitted(f) || domain.GetStringFromField(f, "go", "marshal") != "omit"
 }
 
 // below returns the path of the field name in the object at path.
