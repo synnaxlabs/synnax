@@ -135,6 +135,17 @@ describe("Input.DateTime near a clock change", () => {
     expect(commit("end of yesterday")).toBe(at("2026-11-03T04:59:59.999Z"));
   });
 
+  it("should keep a time in the second pass of a repeated hour", () => {
+    const onChange = vi.fn();
+    const value = at("2026-11-01T06:30:00Z");
+    render(<Input.DateTime value={value} onChange={onChange} aria-label="Time" />);
+    fireEvent.click(screen.getByLabelText("Time"));
+    const field = screen.getByRole<HTMLInputElement>("textbox", { hidden: true });
+    expect(field.value).toBe("2026-11-01 01:30:00");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("should offer one reading for a phrase that names an instant", () => {
     edit("in 2 hours", "end");
     expect(screen.getAllByText(/in 2 hours/)).toHaveLength(1);

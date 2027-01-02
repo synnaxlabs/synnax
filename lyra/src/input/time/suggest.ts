@@ -128,7 +128,12 @@ export const suggestTimeStamps = (
   const otherName = bound === "end" ? "the start" : "the end";
 
   const exact = parseTimeStamp(trimmed, anchors);
-  if (exact.ok) out.push(stamp(exact.value, describeReading(exact)));
+  if (exact.ok) {
+    // The local layout shows both passes of a repeated hour alike, so the text of the
+    // current value reads as that value.
+    const isCurrent = current?.toPreciseString("local") === trimmed;
+    out.push(stamp(isCurrent ? current : exact.value, describeReading(exact)));
+  }
 
   if (exact.ok && exact.kind === "clock") {
     if (other != null && !other.isSameDay(now, "local"))
