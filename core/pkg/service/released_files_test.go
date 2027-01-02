@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,7 +60,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		proj project.Project
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = testutil.NewNode(ctx)
+		node = testutil.NewUpgradedNode(ctx)
 		db = node.DB
 		l = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Fridge"}

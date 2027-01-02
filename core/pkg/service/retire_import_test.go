@@ -66,7 +66,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		{Key: uuid.New(), Name: "right", Scope: resource.TypeChannel},
 	}
 	BeforeEach(func(ctx SpecContext) {
-		n = testutil.NewNode(ctx)
+		n = testutil.NewUpgradedNode(ctx)
 		storeV062(ctx, n, nil, func([]channelv1.Channel) {}, folders...)
 		type stored struct {
 			local distchannel.LocalKey
