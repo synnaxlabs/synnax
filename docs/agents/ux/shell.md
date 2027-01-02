@@ -168,7 +168,8 @@
 
 - The open project's channel folders and channels fill the toolbar, with no heading. One
   section, "Global", is docked at the bottom and holds the channels in no project. No
-  other project's channels show.
+  other project's channels show. An empty part says which one it is: "No channels in
+  this project" and "No global channels".
 - "Global" starts closed. The Console remembers whether it is open. Open, it takes 40%
   of the toolbar's height, and each part scrolls on its own. No divider goes above it.
 - A drag of a top-level channel or folder from one part to the other moves it between

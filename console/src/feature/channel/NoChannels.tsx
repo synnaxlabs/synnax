@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,13 +14,19 @@ import type { ReactElement } from "react";
 import { Channel } from "@/platform/channel";
 import { Empty } from "@/platform/empty";
 
+export interface NoChannelsProps {
+  message?: string;
+}
+
 /** The empty state of a list of channels. It offers to create one. */
-export const NoChannels = (): ReactElement => {
+export const NoChannels = ({
+  message = "No channels",
+}: NoChannelsProps): ReactElement => {
   const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
   const create = Channel.useCreateModal();
   return (
     <Empty.Action
-      message="No channels"
+      message={message}
       action={granted ? "Create channel" : undefined}
       onClick={() => create()}
     />

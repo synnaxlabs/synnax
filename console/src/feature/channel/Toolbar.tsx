@@ -136,7 +136,7 @@ const Body = ({ search }: BodyProps): ReactElement => {
         <Tree.Tree
           root={channel.TYPE_RESOURCE_ID}
           listRoot={createListTier(open)}
-          emptyContent={<NoChannels />}
+          emptyContent={<NoChannels message="No channels in this project" />}
           search={search}
         />
       </Tree.Part>

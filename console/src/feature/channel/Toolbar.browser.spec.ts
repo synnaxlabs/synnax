@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -264,6 +264,13 @@ describe("channel/Toolbar parts", () => {
     await findTreeRow(atGlobal.name, global);
     expect(screen.queryByText(inOther.name)).toBeNull();
     expect(within(global).queryByText(inOpen.name)).toBeNull();
+  });
+
+  it("should name the project in the empty text, as Global can hold channels", async () => {
+    await createVirtualChannel(client);
+    await renderChannelToolbar();
+    const empty = await screen.findByText("No channels in this project");
+    expect((await findGlobal()).contains(empty)).toBe(false);
   });
 
   it("should start with Global closed, and open it again after a reload", async () => {
