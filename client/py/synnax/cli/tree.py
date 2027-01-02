@@ -481,13 +481,13 @@ def _notes(client: Synnax, line: tree.Line) -> str:
 
 def _device_note(client: Synnax, line: tree.Line) -> str:
     """Returns the note of the file of a found device that has no device yet."""
-    leave = "To leave it out: --keep PATH"
+    leave = "" if line.choice == "keep" else ". To leave it out: --keep PATH"
     if len(line.devices) == 0:
-        return f"no scan found a device that it can be. {leave}"
+        return f"no scan found a device that it can be{leave}"
     names = [f'"{r.name}" ({r.id})' for r in client.resources.retrieve([*line.devices])]
     return (
         "needs a device that a scan found: --device PATH DEVICE, with "
-        f"{' or '.join(names)}. {leave}"
+        f"{' or '.join(names)}{leave}"
     )
 
 

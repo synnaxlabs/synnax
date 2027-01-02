@@ -103,7 +103,9 @@ rig/
   devices, such as an NI module. The plan lists the global devices that the file can be.
   Pick one with `--device`, and the apply writes the file to it and moves it into the
   project. To leave the file out for now, use `--keep`. The apply then also leaves out
-  each task that uses the device, and the next plan lists them again.
+  each task that uses the device, and the next plan lists them again. A panel gets no
+  tab for such a task. Once the Core has the task, apply the file of the panel with
+  `--take`.
 - **A device file names its password and its certificate.** When the Core does not have
   the secret or the certificate yet, an apply does not set that link, and the plan names
   it. Create it, then apply the file with `--take`.

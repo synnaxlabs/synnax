@@ -50,12 +50,6 @@ func (l *unitLine) applies() bool {
 	return *l.Choice == impact.UnitChoiceApply
 }
 
-// needsDevice reports whether l is the line of a found device that has no record yet,
-// so that an apply can only leave it out.
-func (l *unitLine) needsDevice() bool {
-	return l.match != nil && l.match.needsDevice()
-}
-
 // checkPicks returns a validation error for each second pick for one path, and for each
 // pick for a path that no record and no folder of trees has.
 func (w *unitApply) checkPicks(trees ...unitRecords) error {
@@ -145,6 +139,7 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 			l.Choice = pick
 		}
 		if l.needsDevice() && l.applies() {
+			// A person must pick its device.
 			l.Choice = nil
 		}
 		err := w.waitForDevices(l)
@@ -226,9 +221,6 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 	l.Path, l.Type = t.path, t.typ
 	if c.needsDevice() {
 		l.Devices = idsOf(c.devices, func(r *unitRecord) resource.ID { return r.id })
-		if b == nil {
-			l.Choice = nil
-		}
 		return l, true
 	}
 	for _, f := range c.fits {

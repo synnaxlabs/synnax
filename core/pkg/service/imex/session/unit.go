@@ -265,13 +265,10 @@ type unitApply struct {
 	lines  []*unitLine
 	// unmatched holds the links that leave left out, by the file that holds them.
 	unmatched map[string][]impact.UnmatchedLink
-	// leftOut holds the path of each new device that the apply leaves out, and of each
-	// record that it leaves out with one.
-	leftOut map[named]string
-	// arrived are the devices that the unit has with this apply and did not have
-	// before.
-	arrived set.Set[named]
-	res     UnitResult
+	// fresh holds the line of each device that the unit did not have before, and of
+	// each such record that the apply leaves out with one.
+	fresh map[named]*unitLine
+	res   UnitResult
 }
 
 // start makes the writer of w. For the files of a new project, it makes the project
@@ -317,7 +314,8 @@ func (w *unitApply) leave(
 			return false, nil
 		}
 	case rec.typ == resource.TypePanel:
-		if _, ok := w.leftOut[named{typ: t, path: name.Text}]; !ok {
+		l, ok := w.fresh[named{typ: t, path: name.Text}]
+		if !ok || l.applies() || name.Project != "" {
 			return false, nil
 		}
 	default:

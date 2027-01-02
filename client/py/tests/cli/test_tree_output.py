@@ -304,12 +304,14 @@ class TestTreeOutput:
     def test_no_devices(self, core: Core, command: Command) -> None:
         """Should say when no scan found a device that the file can be."""
         core.reply_plan(
-            line("devices/a.json", type="ni_device", change="create", choice=None)
+            line("devices/a.json", type="ni_device", change="create", choice=None),
+            line("devices/b.json", type="ni_device", change="create", choice="keep"),
         )
         _, out, _ = command("plan")
         assert (
             "  pick    devices/a.json  no scan found a device that it can be. To leave "
             "it out: --keep PATH\n"
+            "  keep    devices/b.json  no scan found a device that it can be\n"
         ) in out
 
     @pytest.mark.parametrize(

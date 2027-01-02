@@ -218,8 +218,7 @@ func (a *Applier) newUnitApply(
 		strict:    strict,
 		types:     typesOf(unit.Path),
 		unmatched: make(map[string][]impact.UnmatchedLink),
-		leftOut:   make(map[named]string),
-		arrived:   make(set.Set[named]),
+		fresh:     make(map[named]*unitLine),
 		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
 			return p.Path
 		}),

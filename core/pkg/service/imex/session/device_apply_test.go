@@ -670,6 +670,26 @@ var _ = Describe("Applier with device files", func() {
 			Expect(export(ctx, stand4(ctx))[at]).To(ContainSubstring(`"Digital read"`))
 		})
 
+		It("Should not list the tab of a task of a project with the same name", func(
+			ctx SpecContext,
+		) {
+			files := map[string]string{"synnax.json": `{"format":1}`}
+			for _, at := range []string{modFile, readFile, panelFile} {
+				files[at] = unit.Files[unit.Path+"/"+at]
+			}
+			files[panelFile] = strings.Replace(
+				files[panelFile], `"key":"Digital read"`,
+				`"key":"Digital read","project":"Stand 3"`, 1,
+			)
+			res := MustSucceed(plan(
+				ctx, session.Unit{Commit: firstCommit, Files: files},
+				impact.UnitPick{Path: modFile, Choice: new(impact.UnitChoiceKeep)},
+				impact.UnitPick{Path: panelFile, Choice: new(impact.UnitChoiceKeep)},
+			))
+			Expect(lineAt(res, readFile).WaitsFor).To(Equal([]string{modFile}))
+			Expect(lineAt(res, panelFile).Unmatched).To(BeEmpty())
+		})
+
 		It("Should leave a stored task as it is when it waits for a device", func(
 			ctx SpecContext,
 		) {
@@ -708,7 +728,17 @@ var _ = Describe("Applier with device files", func() {
 			})
 			Expect(waiting).To(HaveLen(1))
 			Expect(waiting[0].WaitsFor).To(Equal([]string{plcFile}))
-			Expect(tasksOf(ctx, stand4(ctx).Key)).To(BeEmpty())
+			p := stand4(ctx).Key
+			Expect(tasksOf(ctx, p)).To(BeEmpty())
+
+			MustSucceed(apply(ctx, again(ctx), session.UnitOptions{
+				Picks: []impact.UnitPick{{
+					Path: plcFile, Choice: new(impact.UnitChoiceApply),
+				}},
+			}))
+			Expect(tasksOf(ctx, p)).To(ConsistOf(HaveField(
+				"Config", HaveKeyWithValue("device", modbusOf(ctx, p).Key.String()),
+			)))
 		})
 
 		It(

@@ -616,13 +616,23 @@ func (m *matcher) pairBase(c *match, b *unitRecord) {
 	}
 }
 
+// at returns the match of the file at path. It returns a validation error when no file
+// is there.
+func (m *matcher) at(path string) (*match, error) {
+	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	}
+	return c, nil
+}
+
 // pick pairs the file at path with the record at the path from. It returns a validation
 // error when no file is at path, the file has a record, or no record that a file can
 // take is at from.
 func (m *matcher) pick(path, from string) error {
-	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
-	if !ok {
-		return errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	c, err := m.at(path)
+	if err != nil {
+		return err
 	}
 	if c.core != nil {
 		return errors.Wrapf(
@@ -649,19 +659,6 @@ func (m *matcher) pick(path, from string) error {
 		from,
 		c.target.typ,
 	)
-}
-
-// pairStored makes r, a record of the Core that no file holds, the record of c. The
-// record of base at the place of r becomes the base of c.
-func (m *matcher) pairStored(c *match, r *unitRecord) {
-	at := r.place()
-	if m.unfiled[at] == r {
-		if b, ok := m.lone[at]; ok {
-			m.pairBase(c, b)
-		}
-		delete(m.unfiled, at)
-	}
-	c.core = r
 }
 
 // maxFits is the number of records that a trait can name as fits. A trait that more

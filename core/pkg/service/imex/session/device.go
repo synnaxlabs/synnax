@@ -39,9 +39,10 @@ func nameOf(r *unitRecord) named {
 }
 
 // needsDevice reports whether c is the file of a found device that has no record. An
-// apply cannot make one, because only a scan knows all of its fields.
+// apply cannot make one, because only a scan knows all of its fields. c can be nil.
 func (c *match) needsDevice() bool {
-	return c.target != nil && c.core == nil && hardware.IsFound(c.target.typ)
+	return c != nil && c.target != nil && c.core == nil &&
+		hardware.IsFound(c.target.typ)
 }
 
 // matchDevices makes each device that a pick names the record of its file, and sets the
@@ -67,9 +68,12 @@ func (w *unitApply) matchDevices(m *matcher) error {
 	if err = errors.Join(wrong...); err != nil {
 		return err
 	}
+	left := slices.SortedFunc(maps.Values(free), func(a, b *unitRecord) int {
+		return cmp.Or(cmp.Compare(a.path, b.path), a.id.Compare(b.id))
+	})
 	for _, c := range waiting {
 		if c.needsDevice() {
-			c.devices = lo.Filter(free.sorted(), func(r *unitRecord, _ int) bool {
+			c.devices = lo.Filter(left, func(r *unitRecord, _ int) bool {
 				return r.typ == c.target.typ
 			})
 		}
@@ -77,23 +81,13 @@ func (w *unitApply) matchDevices(m *matcher) error {
 	return nil
 }
 
-// freeDevices are the found devices that a file can still be.
-type freeDevices map[resource.ID]*unitRecord
-
-// sorted returns the devices by their paths.
-func (f freeDevices) sorted() []*unitRecord {
-	return slices.SortedFunc(maps.Values(f), func(a, b *unitRecord) int {
-		return cmp.Or(cmp.Compare(a.path, b.path), a.id.Compare(b.id))
-	})
-}
-
 // freeDevices returns the devices with no file of the types of waiting: those of the
 // unit, and the global ones that the subject can read.
 func (w *unitApply) freeDevices(
 	m *matcher,
 	waiting []*match,
-) (freeDevices, error) {
-	free := make(freeDevices)
+) (map[resource.ID]*unitRecord, error) {
+	free := make(map[resource.ID]*unitRecord)
 	types := lo.Uniq(lo.Map(waiting, func(c *match, _ int) resource.Type {
 		return c.target.typ
 	}))
@@ -150,12 +144,15 @@ func (w *unitApply) freeDevices(
 // It does nothing when the file has that device already. It returns a validation error
 // when the file is not that of a found device with no record, when p also leaves the
 // file out, and when the file cannot be the device.
-func (m *matcher) pickDevice(p impact.UnitPick, free freeDevices) error {
-	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == p.Path })
-	if !ok {
-		return errors.Wrapf(validate.ErrValidation, "no file is at %q", p.Path)
+func (m *matcher) pickDevice(
+	p impact.UnitPick,
+	free map[resource.ID]*unitRecord,
+) error {
+	c, err := m.at(p.Path)
+	if err != nil {
+		return err
 	}
-	if c.core != nil && c.core.id == *p.Device && !c.device {
+	if c.core != nil && c.core.id == *p.Device {
 		return nil
 	}
 	if !c.needsDevice() {
@@ -178,30 +175,30 @@ func (m *matcher) pickDevice(p impact.UnitPick, free freeDevices) error {
 		))
 	}
 	delete(free, r.id)
-	m.pairStored(c, r)
-	c.device = true
+	// A global device can have the name of one in the unit.
+	if at := r.place(); m.unfiled[at] == r {
+		delete(m.unfiled, at)
+	}
+	c.core, c.device = r, true
 	return nil
 }
 
 // waitForDevices leaves out l, the line of a record with a file, when the file names a
 // device that the apply leaves out. A record that the unit does not have applies by
-// default when the file names a device that came with this apply, since an earlier
-// apply
+// default when the file names a device that came with this apply, since an earlier one
 // left out the two together. waitForDevices returns a validation error when a person
-// picked the apply of a record that it leaves out.
+// picked the apply of a record that it leaves out. Call it for the devices first.
 func (w *unitApply) waitForDevices(l *unitLine) error {
-	if l.match == nil || l.target == nil {
+	if l.target == nil {
 		return nil
 	}
 	if resource.IsDevice(l.Type) {
-		if !l.applies() && l.core == nil {
-			w.leftOut[nameOf(l.target)] = l.Path
-		} else if l.applies() && (l.core == nil || l.device) {
-			w.arrived.Add(nameOf(l.target))
+		if l.core == nil || l.device {
+			w.fresh[nameOf(l.target)] = l
 		}
 		return nil
 	}
-	if len(w.leftOut) == 0 && len(w.arrived) == 0 {
+	if len(w.fresh) == 0 {
 		return nil
 	}
 	arrived, err := w.findDevices(l)
@@ -224,7 +221,7 @@ func (w *unitApply) waitForDevices(l *unitLine) error {
 	}
 	l.Choice = new(impact.UnitChoiceKeep)
 	if l.core == nil {
-		w.leftOut[nameOf(l.target)] = l.Path
+		w.fresh[nameOf(l.target)] = l
 	}
 	return nil
 }
@@ -250,11 +247,12 @@ func (w *unitApply) findDevices(l *unitLine) (arrived bool, err error) {
 		_ []string,
 		name imex.Name,
 	) (imex.Name, bool, error) {
-		at := named{typ: link.Type, path: name.Text}
-		if device, ok := w.leftOut[at]; ok {
-			l.WaitsFor = append(l.WaitsFor, device)
+		device, ok := w.fresh[named{typ: link.Type, path: name.Text}]
+		if ok && device.applies() {
+			arrived = true
+		} else if ok {
+			l.WaitsFor = append(l.WaitsFor, device.Path)
 		}
-		arrived = arrived || w.arrived.Contains(at)
 		return name, true, nil
 	})
 	l.WaitsFor = lo.Uniq(l.WaitsFor)
