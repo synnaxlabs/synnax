@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import { query } from "@/query";
 import {
   createTestClient,
   expectGroupMove,
+  expectListedStatus,
   expectLive,
   expectProjectMove,
   expectSearchRename,
@@ -122,23 +123,16 @@ describe("UDP socket", async () => {
 
     it("should update the status of a socket in a watched list", async () => {
       const s = await create();
-      const list = client.udp.sockets.watch({ rack: rack.key, includeStatus: true });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.statuses.set({
-        owner: udp.socket.resourceID(s.key),
-        name: s.name,
-        variant: "warning",
-        message: "Degraded",
-        time: TimeStamp.now(),
-        details: { rack: rack.key, socket: s.key },
+      await expectListedStatus({
+        client,
+        list: client.udp.sockets.watch({ rack: rack.key, includeStatus: true }),
+        key: s.key,
+        status: {
+          owner: udp.socket.resourceID(s.key),
+          name: s.name,
+          details: { rack: rack.key, socket: s.key },
+        },
       });
-      await expect
-        .poll(
-          () =>
-            list.getCached()?.records.find(({ key }) => key === s.key)?.status?.message,
-        )
-        .toBe("Degraded");
     });
 
     it("should filter sockets by rack", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectGroupMove,
+  expectListedStatus,
   expectLive,
   expectProjectMove,
   expectSearchRename,
@@ -187,23 +188,16 @@ describe("Modbus server", async () => {
 
     it("should update the status of a server in a watched list", async () => {
       const s = await create();
-      const list = client.modbus.servers.watch({ rack: rack.key, includeStatus: true });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.statuses.set({
-        owner: modbus.server.resourceID(s.key),
-        name: s.name,
-        variant: "warning",
-        message: "Listed server degraded",
-        time: TimeStamp.now(),
-        details: { rack: rack.key, server: s.key, connected: false },
+      await expectListedStatus({
+        client,
+        list: client.modbus.servers.watch({ rack: rack.key, includeStatus: true }),
+        key: s.key,
+        status: {
+          owner: modbus.server.resourceID(s.key),
+          name: s.name,
+          details: { rack: rack.key, server: s.key, connected: false },
+        },
       });
-      await expect
-        .poll(
-          () =>
-            list.getCached()?.records.find(({ key }) => key === s.key)?.status?.message,
-        )
-        .toBe("Listed server degraded");
     });
 
     it("should filter servers by rack", async () => {

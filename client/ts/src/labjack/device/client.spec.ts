@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import { query } from "@/query";
 import {
   createTestClient,
   expectGroupMove,
+  expectListedStatus,
   expectLive,
   expectProjectMove,
   expectSearchRename,
@@ -249,26 +250,19 @@ describe("LabJack device", async () => {
 
     it("should update the status of a device in a watched list", async () => {
       const d = await create();
-      const list = client.labjack.devices.watch({
-        rack: rack.key,
-        includeStatus: true,
+      await expectListedStatus({
+        client,
+        list: client.labjack.devices.watch({
+          rack: rack.key,
+          includeStatus: true,
+        }),
+        key: d.key,
+        status: {
+          owner: labjack.device.resourceID(d.key),
+          name: "",
+          details: { rack: rack.key, device: d.key },
+        },
       });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.statuses.set({
-        owner: labjack.device.resourceID(d.key),
-        name: "",
-        variant: "warning",
-        message: "Listed device degraded",
-        time: TimeStamp.now(),
-        details: { rack: rack.key, device: d.key },
-      });
-      await expect
-        .poll(
-          () =>
-            list.getCached()?.records.find(({ key }) => key === d.key)?.status?.message,
-        )
-        .toBe("Listed device degraded");
     });
 
     it("should throw a NotFoundError for a missing device", async () => {
