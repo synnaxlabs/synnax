@@ -14,7 +14,6 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -30,10 +29,11 @@ import {
 } from "@/server/directory";
 import { invitationPath } from "@/shell";
 import { post, reload } from "@/ui/api";
+import { Failure } from "@/ui/Failure";
 import { Modal } from "@/ui/modal";
 import { Empty, Page, Section } from "@/ui/Page";
 import { Row, Table } from "@/ui/Table";
-import { useAction } from "@/ui/useAction";
+import { useAction, useFailure } from "@/ui/useAction";
 import { useClock } from "@/ui/useClock";
 
 const path = deep.path<z.infer<typeof inviteSchema>>();
@@ -150,15 +150,16 @@ const Entry = ({
   self,
 }: EntryProps): ReactElement => {
   const path = `/api/organizations/${organization.key}/members/${m.userID}`;
+  const failure = useFailure();
   const changeRole = useAction(async (role: string) => {
     await post(`${path}/role`, { role });
     reload();
-  });
+  }, failure);
   const remove = useAction(async () => {
     await post(`${path}/remove`);
     reload();
-  });
-  const error = changeRole.error ?? remove.error;
+  }, failure);
+  const [error] = failure;
   return (
     <Row columns={MEMBER_COLUMNS}>
       <Flex.Box y gap="tiny" className="portal-list__stack">
@@ -166,9 +167,7 @@ const Entry = ({
           {m.name}
           {self ? " (you)" : ""}
         </Text.Text>
-        {error != null && (
-          <Status.Summary variant="error" level="small" message={error} />
-        )}
+        <Failure error={error} />
       </Flex.Box>
       <Text.Text level="p" color={10} overflow="fade">
         {m.email}
@@ -222,15 +221,16 @@ interface SentProps {
 const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement => {
   const clock = useClock();
   const path = `/api/organizations/${organization.key}`;
+  const failure = useFailure();
   const resend = useAction(async () => {
     await post(`${path}/invite`, { email: inv.email, role: inv.role });
     reload();
-  });
+  }, failure);
   const revoke = useAction(async () => {
     await post(`${path}/invitations/${inv.key}/revoke`);
     reload();
-  });
-  const error = resend.error ?? revoke.error;
+  }, failure);
+  const [error] = failure;
   const expired = inv.expiresAt <= now;
   return (
     <Row columns={INVITATION_COLUMNS}>
@@ -238,9 +238,7 @@ const Sent = ({ organization, invitation: inv, now }: SentProps): ReactElement =
         <Text.Text level="p" overflow="fade">
           {inv.email}
         </Text.Text>
-        {error != null && (
-          <Status.Summary variant="error" level="small" message={error} />
-        )}
+        <Failure error={error} />
       </Flex.Box>
       <Text.Text level="p" color={10}>
         {roleName(inv.role)}

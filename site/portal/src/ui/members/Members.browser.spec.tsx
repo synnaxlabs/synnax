@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { schema } from "@/server/db";
@@ -55,6 +62,16 @@ const OPEN: schema.Invitation = {
   expiresAt: new Date("2026-10-01T12:00:00Z"),
 };
 
+// Holds a button that asks for a long press. Only the timer of the press is fake.
+const hold = (button: HTMLElement): void => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  fireEvent.mouseDown(button);
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  vi.useRealTimers();
+};
+
 describe("Members", () => {
   beforeEach(() => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -96,6 +113,18 @@ describe("Members", () => {
     fireEvent.click(await screen.findByRole("option", { name: "Admin" }));
     expect((await screen.findByText("Clerk is down")).className).toContain(
       "lyra--status-error",
+    );
+  });
+
+  it("should announce the failure of the newest action", async () => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Resend invitation" })[0]);
+    await screen.findByText("Clerk is down");
+    vi.mocked(globalThis.fetch).mockImplementation(async () =>
+      Response.json({ error: "The invitation is gone" }, { status: 404 }),
+    );
+    hold(screen.getAllByRole("button", { name: "Revoke invitation" })[0]);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("The invitation is gone"),
     );
   });
 });

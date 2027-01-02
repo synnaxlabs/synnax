@@ -10,7 +10,6 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -21,6 +20,7 @@ import { statusOf } from "@/server/license/status";
 import { activatePath } from "@/shell";
 import { post } from "@/ui/api";
 import { Fact, Facts } from "@/ui/Facts";
+import { Failure } from "@/ui/Failure";
 import { type Clock, describeEvent, edition, machineName } from "@/ui/format";
 import { MachineMenu } from "@/ui/licenses/MachineMenu";
 import { MAIL_PARAM, StaffActions } from "@/ui/licenses/StaffActions";
@@ -160,15 +160,9 @@ export const License = ({
       }
     >
       {mailFailed && (
-        <Status.Summary
-          variant="error"
-          level="small"
-          message={`"${label}" is ${changed}, but the email about it failed.`}
-        />
+        <Failure error={`"${label}" is ${changed}, but the email about it failed.`} />
       )}
-      {rename.error != null && (
-        <Status.Summary variant="error" level="small" message={rename.error} />
-      )}
+      <Failure error={rename.error} />
       <LicenseFacts license={lic} held={held.length} clock={clock} />
       <Section title="Machines">
         {held.length === 0 ? (

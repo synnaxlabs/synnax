@@ -13,11 +13,11 @@ import { Form as BaseForm } from "@synnaxlabs/lyra/form";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import type { z } from "zod";
 
+import { Failure } from "@/ui/Failure";
 import { Submit } from "@/ui/Submit";
 import { useAction } from "@/ui/useAction";
 
@@ -70,7 +70,7 @@ export const Footer = ({ error, hint, children }: FooterProps): ReactElement => 
   <Modal.Footer>
     {error != null ? (
       <Nav.Bar.Start>
-        <Status.Summary variant="error" level="small" message={error} />
+        <Failure error={error} />
       </Nav.Bar.Start>
     ) : (
       hint != null && (

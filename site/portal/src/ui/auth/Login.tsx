@@ -11,7 +11,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import type { ReactElement } from "react";
 import * as z from "zod";
 
 import type { Invited } from "@/server/invitation";
@@ -22,7 +22,7 @@ import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
 import { useTwoStep } from "@/ui/auth/TwoStep";
 import { useClerk } from "@/ui/clerk";
-import { useAction } from "@/ui/useAction";
+import { useAction, useFailure } from "@/ui/useAction";
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -45,7 +45,8 @@ export interface LoginProps {
 export const Login = ({ target, invited }: LoginProps): ReactElement => {
   const clerk = useClerk();
   const second = useTwoStep(target);
-  const [oauthError, setOAuthError] = useState<string | null>(null);
+  const failure = useFailure();
+  const [error, setError] = failure;
   const methods = Form.use({
     values: { email: invited?.invitation.email ?? "", password: "" },
     schema,
@@ -56,7 +57,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
     const { email, password } = methods.value();
     const res = await clerk.client.signIn.create({ identifier: email, password });
     await second.proceed(clerk, res);
-  });
+  }, failure);
 
   if (second.card != null) return second.card;
 
@@ -68,7 +69,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
           ? "Manage your Synnax licenses"
           : `Join ${invited.team.name} on Synnax`
       }
-      error={login.error ?? oauthError}
+      error={error}
       footer={
         <>
           <ReleaseNotes />
@@ -86,7 +87,7 @@ export const Login = ({ target, invited }: LoginProps): ReactElement => {
         </>
       }
     >
-      <OAuth mode="login" target={target} onError={setOAuthError} />
+      <OAuth mode="login" target={target} onError={setError} />
       <Form.Form<typeof schema> {...methods}>
         <Fields onSubmit={login.run} disabled={clerk == null || login.loading}>
           <Form.TextField

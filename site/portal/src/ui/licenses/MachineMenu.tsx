@@ -10,12 +10,12 @@
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
 import { type ReactElement, useState } from "react";
 
 import type { schema } from "@/server/db";
 import { filename } from "@/server/license/limits";
 import { post, postFile, reload, save } from "@/ui/api";
+import { Failure } from "@/ui/Failure";
 import { machineName } from "@/ui/format";
 import { RenameDialog } from "@/ui/licenses/RenameDialog";
 import { Modal } from "@/ui/modal";
@@ -47,9 +47,7 @@ export const MachineMenu = ({
   const rename = (): void => setRenaming(true);
   return (
     <>
-      {download.error != null && (
-        <Status.Summary variant="error" level="small" message={download.error} />
-      )}
+      <Failure error={download.error} />
       <Dialog.Frame variant="floating" location={{ x: "right", y: "bottom" }}>
         <Dialog.Trigger
           variant="text"

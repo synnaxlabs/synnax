@@ -9,13 +9,13 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
 import type { Invited } from "@/server/invitation";
 import { scoped } from "@/shell";
 import { navigate, post } from "@/ui/api";
+import { Failure } from "@/ui/Failure";
 import { Section as PageSection } from "@/ui/Page";
 import { Row, Table } from "@/ui/Table";
 import { useAction } from "@/ui/useAction";
@@ -33,9 +33,7 @@ const Item = ({ invitation, team }: Invited): ReactElement => {
         <Text.Text level="p" weight={500} overflow="fade">
           {team.name}
         </Text.Text>
-        {join.error != null && (
-          <Status.Summary variant="error" level="small" message={join.error} />
-        )}
+        <Failure error={join.error} />
       </Flex.Box>
       <Button.Button
         variant="filled"

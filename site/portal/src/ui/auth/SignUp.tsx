@@ -23,7 +23,7 @@ import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
 import { start } from "@/ui/auth/session";
 import { useClerk } from "@/ui/clerk";
-import { useAction } from "@/ui/useAction";
+import { useAction, useFailure } from "@/ui/useAction";
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -50,7 +50,8 @@ export interface SignUpProps {
 export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
   const clerk = useClerk();
   const [step, setStep] = useState<Step>("details");
-  const [oauthError, setOAuthError] = useState<string | null>(null);
+  const failure = useFailure();
+  const [error, setError] = failure;
   const methods = Form.use({
     values: {
       firstName: "",
@@ -75,7 +76,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
       strategy: "email_code",
     });
     setStep("verify");
-  });
+  }, failure);
 
   const verify = useAction(async () => {
     if (clerk?.client == null || !codeMethods.validate()) return;
@@ -105,7 +106,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
           ? "Activate machines and manage licenses"
           : `Join ${invited.team.name} on Synnax`
       }
-      error={create.error ?? oauthError}
+      error={error}
       footer={
         <>
           <ReleaseNotes />
@@ -123,7 +124,7 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
         </>
       }
     >
-      <OAuth mode="sign-up" target={target} onError={setOAuthError} />
+      <OAuth mode="sign-up" target={target} onError={setError} />
       <Form.Form<typeof schema> {...methods}>
         <Fields onSubmit={create.run} disabled={clerk == null || create.loading}>
           <Names />

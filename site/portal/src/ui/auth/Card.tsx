@@ -12,10 +12,10 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Logo } from "@synnaxlabs/lyra/logo";
 import { Nebula } from "@synnaxlabs/lyra/nebula";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
+import { Failure } from "@/ui/Failure";
 import { Root } from "@/ui/Root";
 
 export interface CardProps extends PropsWithChildren {
@@ -69,14 +69,7 @@ export const Card = ({
           )}
         </Flex.Box>
         <Flex.Box y gap="medium">
-          {error != null && (
-            <Status.Summary
-              variant="error"
-              level="small"
-              message={error}
-              className="portal-auth__error"
-            />
-          )}
+          <Failure error={error} className="portal-auth__error" />
           {children}
         </Flex.Box>
         {footer != null && (

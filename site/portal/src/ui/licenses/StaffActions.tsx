@@ -10,7 +10,6 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Status } from "@synnaxlabs/lyra/status";
 import { errors } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -18,9 +17,10 @@ import type { schema } from "@/server/db";
 import { deny } from "@/server/license/deny";
 import { filename } from "@/server/license/limits";
 import { navigate, post, postFile, reload, RequestError, save } from "@/ui/api";
+import { Failure } from "@/ui/Failure";
 import { EditDialog } from "@/ui/licenses/EditDialog";
 import { Modal } from "@/ui/modal";
-import { useAction } from "@/ui/useAction";
+import { useAction, useFailure } from "@/ui/useAction";
 
 export interface StaffActionsProps {
   license: schema.License;
@@ -55,18 +55,17 @@ export const StaffActions = ({
   now,
   back,
 }: StaffActionsProps): ReactElement => {
+  const failure = useFailure();
   const floating = useAction(async () => {
     const blob = await postFile(`/api/licenses/${lic.key}/floating`);
     save(blob, filename(lic.label));
-  });
-  const restore = useAction(async () => await change(lic.key, "restore"));
+  }, failure);
+  const restore = useAction(async () => await change(lic.key, "restore"), failure);
   const enterprise = lic.edition === "enterprise";
-  const error = floating.error ?? restore.error;
+  const [error] = failure;
   return (
     <>
-      {error != null && (
-        <Status.Summary variant="error" level="small" message={error} />
-      )}
+      <Failure error={error} />
       {lic.revokedAt != null && enterprise && (
         <Button.Button
           variant="outlined"
