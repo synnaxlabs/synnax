@@ -197,6 +197,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakPasswordHashes *bool
+	// ArcSyncDebounce is the TaskSyncDebounce of arc.ServiceConfig.
+	//
+	// [OPTIONAL] - Defaults to that of arc.ServiceConfig.
+	ArcSyncDebounce telem.TimeSpan
 	// SessionIdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to 7 days.
@@ -270,6 +274,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.WeakPasswordHashes,
 		other.WeakPasswordHashes,
 	)
+	c.ArcSyncDebounce = override.Numeric(c.ArcSyncDebounce, other.ArcSyncDebounce)
 	c.SessionIdleTimeout = override.Numeric(
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
@@ -842,16 +847,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			})
 		},
 		CheckUnit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			prev, c channel.Channel,
-			moved bool,
-			deploys resource.ID,
+			ctx context.Context, tx gorp.Tx, c channel.Change, deploy bool,
 		) error {
-			return unitCheck{
-				channels: l.Channel, holders: l.TaskHolders, status: l.Status,
-				stated: l.TaskProvision.StatedUnit,
-			}.check(ctx, tx, prev, c, moved, deploys)
+			return l.TaskProvision.CheckUnit(ctx, tx, c, deploy)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
@@ -1871,6 +1869,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel: l.Channel,
 		Scale:   l.Scale,
 		Configs: taskConfigs,
+		Status:  l.Status,
+		// A Sift stream starts a new flow for a new unit.
+		AnyUnit: []string{sift.StreamTaskType},
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1906,6 +1907,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 					indexImport: imports, arcs: l.Arc,
 				}.retired(ctx, tx, a, opts)
 			},
+			TaskSyncDebounce: cfg.ArcSyncDebounce,
 		},
 	); !ok(err, l.Arc) {
 		return nil, err

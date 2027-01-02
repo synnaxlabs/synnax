@@ -221,10 +221,7 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
 const affectedProgramZSchema = z.object({
-  /**
-   * record is the Arc, the channel that the calculation writes, or the task that sends
-   * out commands.
-   */
+  /** record is the Arc, the channel that the calculation writes, or the task. */
   record: resource.idZ,
   /** name is the name of the record. */
   name: z.string(),
