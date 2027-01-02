@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -307,7 +307,7 @@ var _ = Describe("Signal", func() {
 			var (
 				counter int
 				inc1    = func(context.Context) error {
-					counter += 1
+					counter++
 					panic("panicking once")
 				}
 			)
@@ -474,7 +474,7 @@ var _ = Describe("Signal", func() {
 		It("Should NOT restart if there was not a panic - definite restart", func() {
 			var (
 				counter int
-				f       = func(context.Context) error { counter += 1; return nil }
+				f       = func(context.Context) error { counter++; return nil }
 			)
 
 			ctx, _ := signal.Isolated()
@@ -487,7 +487,7 @@ var _ = Describe("Signal", func() {
 		It("Should NOT restart if there was not a panic - infinite restart", func() {
 			var (
 				counter int
-				f       = func(context.Context) error { counter += 1; return nil }
+				f       = func(context.Context) error { counter++; return nil }
 			)
 
 			ctx, _ := signal.Isolated()
