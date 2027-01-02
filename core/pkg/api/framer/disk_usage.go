@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // DiskUsage returns the disk space of the samples of the channels of req, and the space
@@ -39,7 +38,11 @@ func (s *Service) DiskUsage(
 		return DiskUsage{}, err
 	}
 	slices.Sort(keys)
-	usage, err := s.cfg.Framer.DiskUsage(ctx, keys, req.TimeRanges...)
+	measure := s.cfg.Framer.DiskUsage
+	if req.Deletable {
+		measure = s.cfg.Framer.DeletableUsage
+	}
+	usage, err := measure(ctx, keys, req.TimeRanges...)
 	if err != nil {
 		return DiskUsage{}, err
 	}
@@ -51,30 +54,10 @@ func (s *Service) DiskUsage(
 		TimeRanges: usage.TimeRanges,
 		Unread:     channel.KeysFromUint32(usage.Unread),
 	}
-	if req.Deletable && len(req.TimeRanges) > 0 {
-		if res.TimeRanges, err = s.deletableIn(ctx, keys, req.TimeRanges); err != nil {
-			return DiskUsage{}, err
-		}
-	}
 	if disk, ok := s.cfg.Framer.DiskSpace(); ok {
 		res.Disk = &DiskSpace{Size: disk.Size, Free: disk.Free, Reserve: disk.Reserve}
 	}
 	return res, nil
-}
-
-// deletableIn returns what a delete of all the samples of keys takes in each of
-// timeRanges.
-func (s *Service) deletableIn(
-	ctx context.Context,
-	keys channel.Keys,
-	timeRanges []telem.TimeRange,
-) ([]telem.Size, error) {
-	whole := timeRanges[0]
-	for _, tr := range timeRanges[1:] {
-		whole = whole.Union(tr)
-	}
-	p, err := s.cfg.Framer.PreviewDelete(ctx, keys, whole, nil, timeRanges)
-	return p.Inside, err
 }
 
 // measurable returns the keys of the channels of req. It fails when one does not exist

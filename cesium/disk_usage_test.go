@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -572,6 +572,118 @@ var _ = Describe("Disk usage", func() {
 				To(MatchError(context.Canceled))
 			r.close(ctx)
 			Expect(r.db.DiskUsage(ctx, keys)).Error().To(MatchError(cesium.ErrDBClosed))
+		})
+	})
+
+	Describe("DeletableUsage", func() {
+		deletable := func(
+			ctx SpecContext,
+			keys []cesium.ChannelKey,
+			timeRanges ...telem.TimeRange,
+		) cesium.DiskUsage {
+			GinkgoHelper()
+			clocks := MustSucceed(r.db.Clocks(ctx, keys, telem.TimeRangeMax))
+			return MustSucceed(r.db.DeletableUsage(ctx, keys, clocks, timeRanges...))
+		}
+
+		It("Should count the stamps that no other channel uses, and change only the "+
+			"sizes in time ranges", func(ctx SpecContext) {
+			trs := []telem.TimeRange{secondsRange(0, 10), secondsRange(0, 5)}
+			one := []cesium.ChannelKey{usageAlone}
+			both := []cesium.ChannelKey{usageAlone2, usageAlone}
+			r.write(ctx, 0, 10, both...)
+			want := r.usage(ctx, one, trs...)
+			Expect(want.TimeRanges).To(Equal([]telem.Size{160, 80}))
+			want.TimeRanges = []telem.Size{80, 40}
+			Expect(deletable(ctx, one, trs...)).To(Equal(want))
+			Expect(deletable(ctx, both, trs...)).To(Equal(r.usage(ctx, both, trs...)))
+			r.delete(ctx, 0, 5, usageAlone2)
+			Expect(deletable(ctx, one, trs...).TimeRanges).
+				To(Equal([]telem.Size{120, 80}))
+		})
+
+		It("Should return the usage of all time with no time range", func(
+			ctx SpecContext,
+		) {
+			r.write(ctx, 0, 10, usageAlone)
+			keys := []cesium.ChannelKey{usageAlone}
+			Expect(deletable(ctx, keys)).To(Equal(r.usage(ctx, keys)))
+		})
+
+		It("Should name a channel whose folder Open skipped, and measure the others",
+			func(ctx SpecContext) {
+				fs := xfs.NewMem()
+				bad := MustSucceed(fs.Sub("999999"))
+				Expect(xfs.WriteFile(bad, "meta.json", nil)).To(Succeed())
+				r = createUsageRoot(ctx, fs)
+				r.write(ctx, 0, 10, usageAlone)
+				u := deletable(
+					ctx,
+					[]cesium.ChannelKey{999999, usageAlone},
+					secondsRange(0, 10),
+				)
+				Expect(u.Unread).To(Equal([]cesium.ChannelKey{999999}))
+				Expect(u.TimeRanges).To(Equal([]telem.Size{160}))
+			})
+
+		It("Should name the channels of a part that it cannot read, and measure the "+
+			"others", func(ctx SpecContext) {
+			p := createPartRoot(ctx)
+			p.reopen(ctx)
+			p.fail(".part")
+			keys := []cesium.ChannelKey{2, 4}
+			u := MustSucceed(
+				p.db.DeletableUsage(ctx, keys, nil, telem.TimeRangeMax),
+			)
+			Expect(u.Unread).To(Equal([]cesium.ChannelKey{2}))
+			Expect(u.TimeRanges).To(Equal([]telem.Size{0}))
+			p.fail("")
+			Expect(MustSucceed(
+				p.db.DeletableUsage(ctx, keys, nil, telem.TimeRangeMax),
+			).TimeRanges).To(Equal([]telem.Size{24}))
+		})
+
+		It("Should leave out the stamps, and name their channels, when it cannot read "+
+			"the samples of another channel", func(ctx SpecContext) {
+			var (
+				disk  = &unreadFS{FS: xfs.NewMem()}
+				start = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+				clock = timetestutil.NewClock(start)
+			)
+			watch, head := watchHeads()
+			r = createUsageRoot(
+				ctx,
+				disk,
+				watch,
+				cesium.WithClock(clock),
+				cesium.WithPartSize(telem.Byte),
+				cesium.WithChunkSize(1),
+			)
+			// The part holds samples only of channels that are not asked for.
+			r.write(ctx, 0, 10, usageIndex, usageInt)
+			r.write(ctx, farAhead, 10, usageIndex, usageInt)
+			switchTwice(clock, head)
+			r.write(ctx, 2*farAhead, 10, usageAlone)
+			disk.fail(".part")
+			asked := []cesium.ChannelKey{usageAlone, usageVideo}
+			Expect(r.usage(ctx, asked, telem.TimeRangeMax).Unread).To(BeEmpty())
+			u := deletable(ctx, asked, telem.TimeRangeMax)
+			Expect(u.Unread).To(Equal([]cesium.ChannelKey{usageAlone}))
+			Expect(u.TimeRanges).To(Equal([]telem.Size{80}))
+			disk.fail("")
+			u = deletable(ctx, asked, telem.TimeRangeMax)
+			Expect(u.Unread).To(BeEmpty())
+			Expect(u.TimeRanges).To(Equal([]telem.Size{160}))
+		})
+
+		It("Should return the errors of DiskUsage", func(ctx SpecContext) {
+			keys := []cesium.ChannelKey{usageInt}
+			Expect(r.db.DeletableUsage(
+				ctx, keys, nil, telem.TimeRange{Start: 2, End: 1},
+			)).Error().To(MatchError(validate.ErrValidation))
+			r.close(ctx)
+			Expect(r.db.DeletableUsage(ctx, keys, nil, telem.TimeRangeMax)).Error().
+				To(MatchError(cesium.ErrDBClosed))
 		})
 	})
 
