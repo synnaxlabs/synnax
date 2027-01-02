@@ -343,6 +343,12 @@ const OutcomeTable = ({ to, entries, outcomes }: OutcomeTableProps): ReactElemen
       <Heading isNumber>Channels</Heading>
       <Heading isNumber>New data</Heading>
       <Heading isNumber>Saved data</Heading>
+      {entries.length === 0 && (
+        <>
+          <Text.Text overflow="fade">{to.name}</Text.Text>
+          <Reason>No other Core sends here</Reason>
+        </>
+      )}
       {entries.map((entry) => (
         <EntryLine
           key={entry.sender.cluster}
