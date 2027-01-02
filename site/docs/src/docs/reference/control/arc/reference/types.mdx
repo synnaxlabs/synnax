@@ -279,9 +279,15 @@ written to. With `x := 400.0`, `x > 300psi` compares `400.0` with `300.0`.
 | `*`, `/`               | The units multiply or divide                                            |                                                                              |
 | `^`                    | The exponent has no unit. A number as the exponent also raises the unit | `incompatible dimensions: exponent in power operation must be dimensionless` |
 
-Two units convert when they measure the same. °C and °F do not convert to K in Arc, a
-gauge or absolute pressure does not convert to `psi`, a torque does not convert to an
-energy, and a unit per turn, such as mm/rev, does not convert to mm.
+Two units convert when they measure the same. A gauge or absolute pressure does not
+convert to `psi`, a torque does not convert to an energy, and a unit per turn, such as
+mm/rev, does not convert to mm.
+
+°C, °F, and K have different zeros, so only one reading converts between them: a
+literal, a channel, a parameter, or a variable with a written type. With `temp` in °C,
+`temp > 300K` and `f64 degF(temp)` convert. The result of math does not, because it can
+be a difference. Convert each reading first: `f64 K(temp) - f64 K(ambient)`. To name a
+difference, write `f64 delta_degC(temp - ambient)`.
 
 ### Units of a result
 
