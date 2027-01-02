@@ -43,8 +43,8 @@ type Provider interface {
 		except func(ID) bool,
 	) ([]Resource, error)
 	// Placed returns every record that has a place in the tree of the configuration,
-	// with its places. That is each record that List can return, and a calculation,
-	// which sits where its output does.
+	// with its places. That is each record that List can return, a calculation, which
+	// sits where its output does, and a retention rule, which sits in its target.
 	Placed(ctx context.Context, snap gorp.Snapshot) ([]Placed, error)
 }
 

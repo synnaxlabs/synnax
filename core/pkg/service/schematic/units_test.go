@@ -376,6 +376,9 @@ var _ = Describe("Units", func() {
 		Entry("in a scale with a target", `{
 			"variant":"scale","channel":%d,"target_channel":%d,"units":%q
 		}`),
+		Entry("in a tank with a target", `{
+			"variant":"tank","channel":%d,"target_channel":%d,"units":%q
+		}`),
 		Entry("in a setpoint", `{
 			"variant":"setpoint","command_channel":%d,"state_channel":%d,"units":%q
 		}`),

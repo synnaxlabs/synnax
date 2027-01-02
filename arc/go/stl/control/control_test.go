@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,17 +117,17 @@ var _ = Describe("Control", func() {
 			}
 			Expect(factory.Create(cfg)).Error().To(MatchError(query.ErrNotFound))
 		})
-		It("Should error when an input value is invalid", func() {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "set_authority",
-					Inputs: types.Params{
-						{Name: "value", Type: types.U8(), Value: []any{1}},
-					},
-				},
-				State: s.Node("set_auth"),
-			}
-			Expect(factory.Create(cfg)).Error().To(BeAValidationPathError())
+		It("Should set the authority of a graph that came as JSON", func(
+			ctx SpecContext,
+		) {
+			n := MustSucceed(factory.Create(GraphConfig(
+				ctx, NewGraphRoot(nil), "set_authority",
+				msgpack.EncodedJSON{"value": 200.0, "channel": 42.0},
+			)))
+			n.Next(nextCtx(ctx))
+			Expect(authorityState.Flush()).To(Equal([]control.AuthorityChange{
+				{Authority: 200, Channel: new(uint32(42))},
+			}))
 		})
 	})
 

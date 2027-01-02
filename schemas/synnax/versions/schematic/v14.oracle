@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -295,8 +295,8 @@ Places struct {
     sides SideLayout[] = [] {
         @doc value       """
             are the sides that a person laid out. A side with no entry stacks its items
-            above and below the symbol, sets them side by side at its left and right,
-            and centers them.
+            above, below, and in the center of the symbol, sets them side by side at its
+            left and right, and centers them.
         """
         @validate unique side
     }
@@ -335,56 +335,6 @@ ReadoutConfig struct {
     @doc value  """
         is the configuration of the readout that shows a symbol's state, beside the
         symbol. ReadoutNodeConfig is the readout that stands alone.
-    """
-    @go marshal
-}
-
-ScaleIndicatorConfig struct extends vis.NumericTelemConfig, vis.StalenessConfig {
-    bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
-        @doc value "is the numeric range the indicator maps onto its extent."
-    }
-    level_color  color.Ref?            {
-        @doc value """
-            is the color of the filled portion, the caret, and the value readout border,
-            a named color or a fixed color.
-        """
-    }
-    axis_color   color.Ref?            {
-        @doc value """
-            is the color of the axis and its ticks, a named color or a fixed color.
-        """
-    }
-    text_color   color.Ref?            {
-        @doc value "is the color of the tick labels, a named color or a fixed color."
-    }
-    units        string = "" {
-        @doc value "is the unit suffix displayed after each tick label."
-    }
-    level_hidden bool = false {
-        @doc value "hides the filled portion."
-    }
-    caret_hidden bool = false {
-        @doc value "hides the caret marking the current value."
-    }
-    scale_hidden bool = false {
-        @doc value "hides the axis and its tick labels."
-    }
-    side         spatial.OuterLocation = spatial.OuterLocationRight {
-        @doc value "is the edge the axis is drawn along."
-    }
-    caret_side   spatial.OuterLocation = spatial.OuterLocationRight {
-        @doc value "is the edge the value readout sits on."
-    }
-    text_style   text.Ref = {
-        type = "named",
-        key = "6e63e43e-025b-432c-97ff-b6c4ec14578a"
-    } {
-        @doc value "is the size and weight of the tick labels."
-    }
-
-    @doc value  """
-        is a live level indicator driven by a channel, extended by symbols that show a
-        level against a numeric range.
     """
     @go marshal
 }
@@ -598,27 +548,97 @@ GaugeSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
 }
 
 ScaleSymbolConfig struct extends LabeledConfig, vis.GaugeConfig {
-    orientation  spatial.OuterLocation = spatial.OuterLocationTop {
+    orientation    spatial.OuterLocation = spatial.OuterLocationTop {
         @doc value """
             is the axis the bar fills along: top for vertical, right for horizontal. Any
             other value reads as vertical.
         """
     }
-    size         ComponentSize = ComponentSizeMedium {
+    size           ComponentSize = ComponentSizeMedium {
         @doc value "is the rendered size preset of the text and the bar."
     }
-    length       uint16 = 160 {
+    length         uint16 = 160 {
         @doc value    "is the length of the bar in pixels."
         @validate min 1
     }
-    scale_hidden bool = false {
+    scale_hidden   bool = false {
         @doc value "hides the numbers and the ticks along the bar."
     }
-    value_hidden bool = false {
-        @doc value "hides the number."
+    readout_hidden bool = false {
+        @doc value "hides the readout."
     }
 
     @doc value  "is a straight gauge on a schematic."
+    @go marshal
+}
+
+TankSymbolConfig struct extends LabeledConfig, vis.BoundedTelemConfig {
+    stroke_color    color.Ref?          {
+        @doc value "is the color of the tank's wall, a named color or a fixed color."
+    }
+    fill_color      color.Ref?          {
+        @doc value "is the fill color of the tank body, a named color or a fixed color."
+    }
+    dimensions      spatial.Dimensions = { width = 125, height = 200 } {
+        @doc value "is the rendered size of the tank in pixels."
+    }
+    border_radius   border.Radius?      {
+        @doc value """
+            is the corner radius of the tank, drawn while it has no heads. Absent draws
+            50 by 10 percent.
+        """
+    }
+    shape           VesselShape?        {
+        @doc value "is how the tank stands. Absent stands it up."
+    }
+    heads           VesselHeads?        {
+        @doc value """
+            is how the ends of the tank close. Absent draws its corners from its border
+            radius.
+        """
+    }
+    supports        VesselSupports?     {
+        @doc value "is what the tank stands or hangs on. Absent draws none."
+    }
+    nozzles         map<string, Nozzle> = {} {
+        @doc value """
+            are the places on the tank's wall where pipes connect, by handle key. Empty
+            places the eight default points, keyed "1" to "8".
+        """
+    }
+    ends            Ends?               {
+        @doc value """
+            is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+        """
+    }
+    jacket_coverage float64?            {
+        @doc value    "is the percent of the vessel height that this jacket covers."
+        @validate max 100
+        @validate min 10
+    }
+    level_color     color.Ref?          {
+        @doc value """
+            is the color of the liquid, a named color or a fixed color. Absent takes a
+            tint of the wall's color.
+        """
+    }
+    level_hidden    bool = false {
+        @doc value "hides the liquid."
+    }
+    readout_visible bool = false {
+        @doc value "shows the level in a readout."
+    }
+    scale_visible   bool = false {
+        @doc value "shows a scale beside the tank, with the limits and the target."
+    }
+    scale_side      spatial.XLocation = spatial.XLocationRight {
+        @doc value "is the side of the tank that the scale stands on."
+    }
+    ticks_hidden    bool = false {
+        @doc value "hides the numbers and the ticks of the scale."
+    }
+
+    @doc value  "is a tank on a schematic."
     @go marshal
 }
 
@@ -987,52 +1007,8 @@ NodeConfig union on variant extends v13.NodeConfig {
     scale    ScaleSymbolConfig {
         @doc value "is the configuration for standalone scale symbols."
     }
-    tank {
-        -position
-        jacket_coverage float64?            {
-            @doc value    "is the percent of the vessel height that this jacket covers."
-            @validate max 100
-            @validate min 10
-        }
-        ends            Ends?               {
-            @doc value """
-                is how pipes join the tank's nozzles. Absent takes the schematic's ends.
-            """
-        }
-        stroke_color    color.Ref?          {
-            @doc value """
-                is the color of the tank's wall, a named color or a fixed color.
-            """
-        }
-        fill_color      color.Ref?          {
-            @doc value """
-                is the fill color of the tank body, a named color or a fixed color.
-            """
-        }
-        border_radius   border.Radius?      {
-            @doc value """
-                is the corner radius of the tank, drawn while it has no heads. Absent
-                draws 50 by 10 percent.
-            """
-        }
-        shape           VesselShape?        {
-            @doc value "is how the tank stands. Absent stands it up."
-        }
-        heads           VesselHeads?        {
-            @doc value """
-                is how the ends of the tank close. Absent draws its corners from its
-                border radius.
-            """
-        }
-        supports        VesselSupports?     {
-            @doc value "is what the tank stands or hangs on. Absent draws none."
-        }
-        nozzles         map<string, Nozzle> = {} {
-            @doc value """
-                are the places on the tank's wall where pipes connect, by handle key.
-                Empty places the eight default points, keyed "1" to "8".
-            """
-        }
+    tank     TankSymbolConfig {
+        @doc value "is the configuration for tank vessel symbols."
     }
     cylinder {
         stroke_color color.Ref? {

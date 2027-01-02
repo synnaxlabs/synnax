@@ -246,6 +246,52 @@ describe("ChangeSource", () => {
     });
   });
 
+  describe("button", () => {
+    const renderButton = async (ch: channel.Channel, as: Synnax = client) => {
+      await renderMenuItem(
+        <Task.Context>
+          <Device.ChangeSourceButton keys={[ch.key]} />
+          <span>rendered</span>
+        </Task.Context>,
+        { client: as },
+      );
+      await screen.findByText("rendered");
+    };
+
+    it("should open the dialog of the channel", async () => {
+      const on = await createRack();
+      const [ch] = await createChannels(1);
+      await createRead(on, await createLabJack(on), { AIN0: ch });
+      await renderButton(ch);
+      fireEvent.click(await screen.findByRole("button", { name: "Change source" }));
+      expect(await screen.findByText(`Change source of ${ch.name}`)).toBeVisible();
+    });
+
+    it("should name the output of a command", async () => {
+      const on = await createRack();
+      const [cmd, state] = await createChannels(2);
+      await createWrite(on, await createLabJack(on), { DAC0: [cmd, state] });
+      await renderButton(cmd);
+      expect(
+        await screen.findByRole("button", { name: "Change output" }),
+      ).toBeVisible();
+    });
+
+    it("should show nothing for a channel that no device uses", async () => {
+      const [ch] = await createChannels(1);
+      await renderButton(ch);
+      expect(screen.queryByRole("button", { name: ITEM })).toBeNull();
+    });
+
+    it("should show nothing without permission to update the task", async () => {
+      const on = await createRack();
+      const [ch] = await createChannels(1);
+      await createRead(on, await createLabJack(on), { AIN0: ch });
+      await renderButton(ch, await roles.get("Viewer"));
+      expect(screen.queryByRole("button", { name: ITEM })).toBeNull();
+    });
+  });
+
   it("should change the source of a channel to another port of its device", async () => {
     const on = await createRack();
     const device = await createLabJack(on);

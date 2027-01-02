@@ -18,7 +18,8 @@ import type { Timeline } from "@/timeline";
 const usage = `usage: pnpm film <id> [options]
   <id>              film file at films/<id>.ts (default export: the capture script,
                     edit: the shot list)
-  --url <url>       Console URL (default http://localhost:5173)
+  --url <url>       Console URL, such as a dev server (default: the Console that the
+                    capture's Core serves)
   --core-bin <path> synnax binary for the ephemeral core
   --port <n>        core port (default 9095)
   --headed          run the capture browser headed
@@ -32,7 +33,7 @@ const main = async (): Promise<void> => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      url: { type: "string", default: "http://localhost:5173" },
+      url: { type: "string" },
       "core-bin": { type: "string" },
       port: { type: "string" },
       headed: { type: "boolean", default: false },

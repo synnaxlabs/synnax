@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,7 +45,7 @@ export const ConfirmEdit = ({
   onConfirm,
   onCancel,
 }: ConfirmEditProps): ReactElement => {
-  const { data, variant } = Arc.useResultAffectedPrograms({ channel: edit });
+  const { data, variant } = Arc.useResultAffectedPrograms(edit);
   const { programs = [], hidden = 0 } = data ?? {};
   const affected = programs.length > 0 || hidden > 0;
   const blocked = Channel.isBlocked(programs);

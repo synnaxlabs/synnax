@@ -335,12 +335,12 @@ var (
 		BarColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567828"),
 		}}),
-		BarWidth:     new(uint16(42)),
-		RedlineWidth: new(uint16(43)),
-		Size:         v14.ComponentSize("tiny"),
-		Length:       45,
-		ScaleHidden:  true,
-		ValueHidden:  false,
+		BarWidth:      new(uint16(42)),
+		RedlineWidth:  new(uint16(43)),
+		Size:          v14.ComponentSize("tiny"),
+		Length:        45,
+		ScaleHidden:   true,
+		ReadoutHidden: false,
 	}
 	fullyPopulatedSetpointSymbolConfig = v14.SetpointSymbolConfig{
 		Label: v14.LabelConfig{
@@ -410,30 +410,90 @@ var (
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 		}}),
 	}
-	fullyPopulatedScaledConfig         = v14.ScaledConfig{Scale: 1.5}
-	fullyPopulatedScaleIndicatorConfig = v14.ScaleIndicatorConfig{
-		Channel:          channel.Key(2),
-		RollingAverage:   3,
-		Precision:        new(uint8(4)),
+	fullyPopulatedScaledConfig     = v14.ScaledConfig{Scale: 1.5}
+	fullyPopulatedTankSymbolConfig = v14.TankSymbolConfig{
+		Label: v14.LabelConfig{
+			Direction:     spatial.Direction("x"),
+			MaxInlineSize: 4,
+			Align:         v14.FlexAlignment("start"),
+			Text:          "test_5",
+			TextStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}},
+			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+			}}),
+			Hidden: false,
+		},
+		Orientation: spatial.OuterLocation("top"),
+		Places: v14.Places{
+			Items: []v14.PlacedItem{
+				{
+					Item:  v14.ItemKind("label"),
+					Side:  spatial.Location("top"),
+					Nudge: spatial.XY{},
+				},
+			},
+			Sides: []v14.SideLayout{
+				{
+					Side:      spatial.Location("top"),
+					Direction: spatial.Direction("x"),
+					Align:     v14.SideAlign("start"),
+				},
+			},
+		},
+		Channel:          channel.Key(22),
+		RollingAverage:   23,
+		Precision:        new(uint8(24)),
 		Notation:         notation.Notation("standard"),
-		StalenessTimeout: telem.TimeSpan(6),
-		Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
+		StalenessTimeout: telem.TimeSpan(26),
+		Bounds:           spatial.Endpoints{Lower: 27.5, Upper: 28.5},
+		Units:            "test_29",
+		Redline: xcolor.Scale{
+			Bands: []xcolor.Band{
+				{
+					Key:       "test_32",
+					Threshold: 33.5,
+					Color:     xcolor.Color{},
+					Flashing:  true,
+					Normal:    false,
+				},
+			},
+			Smooth: true,
+		},
+		TargetChannel: channel.Key(39),
+		StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567828"),
+		}}),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456782a"),
+		}}),
+		Dimensions: spatial.Dimensions{Width: 44.5, Height: 45.5},
+		BorderRadius: new(border.Radius{
+			TopLeft:     spatial.XY{X: 48.5, Y: 49.5},
+			TopRight:    spatial.XY{X: 51.5, Y: 52.5},
+			BottomLeft:  spatial.XY{X: 54.5, Y: 55.5},
+			BottomRight: spatial.XY{X: 57.5, Y: 58.5},
+		}),
+		Shape:    new(v14.VesselShape("vertical")),
+		Heads:    new(v14.VesselHeads("flat")),
+		Supports: new(v14.VesselSupports("legs")),
+		Nozzles: map[string]v14.Nozzle{
+			"test_62": {
+				Edge:  spatial.OuterLocation("top"),
+				At:    64.5,
+				Blind: true,
+				Ends:  new(v14.Ends("plain")),
+			},
+		},
+		Ends:           new(v14.Ends("plain")),
+		JacketCoverage: new(float64(68.5)),
 		LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567846"),
 		}}),
-		AxisColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-		}}),
-		TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-		}}),
-		Units:       "test_15",
-		LevelHidden: false,
-		CaretHidden: true,
-		ScaleHidden: false,
-		Side:        spatial.OuterLocation("top"),
-		CaretSide:   spatial.OuterLocation("top"),
-		TextStyle:   text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816")}},
+		LevelHidden:    true,
+		ReadoutVisible: false,
+		ScaleVisible:   true,
+		ScaleSide:      spatial.XLocation("left"),
+		TicksHidden:    true,
 	}
 	fullyPopulatedStalenessConfig = vis.StalenessConfig{StalenessTimeout: telem.TimeSpan(2)}
 )
@@ -999,57 +1059,7 @@ var _ = Describe("Codec", func() {
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
 				}}),
 			}}),
-			Entry("tank variant", v14.NodeConfig{Variant: v14.TankNodeConfig{
-				LabeledConfig:    fullyPopulatedLabeledConfig,
-				Channel:          channel.Key(2),
-				RollingAverage:   3,
-				Precision:        new(uint8(4)),
-				Notation:         notation.Notation("standard"),
-				StalenessTimeout: telem.TimeSpan(6),
-				Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
-				LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
-				}}),
-				AxisColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-				}}),
-				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-				}}),
-				Units:       "test_15",
-				LevelHidden: false,
-				CaretSide:   spatial.OuterLocation("top"),
-				TextStyle:   text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813")}},
-				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
-				}}),
-				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-				}}),
-				Dimensions: spatial.Dimensions{Width: 25.5, Height: 26.5},
-				BorderRadius: new(border.Radius{
-					TopLeft:     spatial.XY{X: 29.5, Y: 30.5},
-					TopRight:    spatial.XY{X: 32.5, Y: 33.5},
-					BottomLeft:  spatial.XY{X: 35.5, Y: 36.5},
-					BottomRight: spatial.XY{X: 38.5, Y: 39.5},
-				}),
-				Shape:    new(v14.VesselShape("vertical")),
-				Heads:    new(v14.VesselHeads("flat")),
-				Supports: new(v14.VesselSupports("legs")),
-				Nozzles: map[string]v14.Nozzle{
-					"test_43": {
-						Edge:  spatial.OuterLocation("top"),
-						At:    45.5,
-						Blind: false,
-						Ends:  new(v14.Ends("plain")),
-					},
-				},
-				CaretVisible:   false,
-				ScaleVisible:   true,
-				Side:           spatial.OuterLocation("top"),
-				JacketCoverage: new(float64(51.5)),
-				Ends:           new(v14.Ends("plain")),
-			}}),
+			Entry("tank variant", v14.NodeConfig{Variant: v14.TankNodeConfig{TankSymbolConfig: fullyPopulatedTankSymbolConfig}}),
 			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{
 				Assembly: new(bool(true)),
 				Wall: new(v14.Wall{
@@ -1252,38 +1262,6 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v14.ReadoutConfig{Hidden: nil}),
 		)
 	})
-	Describe("ScaleIndicatorConfig", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v14.ScaleIndicatorConfig) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v14.ScaleIndicatorConfig
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedScaleIndicatorConfig),
-			Entry("zero values", v14.ScaleIndicatorConfig{
-				Channel:          channel.Key(0),
-				RollingAverage:   0,
-				Precision:        nil,
-				Notation:         notation.Notation(""),
-				StalenessTimeout: telem.TimeSpan(0),
-				Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
-				LevelColor:       nil,
-				AxisColor:        nil,
-				TextColor:        nil,
-				Units:            "",
-				LevelHidden:      false,
-				CaretHidden:      false,
-				ScaleHidden:      false,
-				Side:             spatial.OuterLocation(""),
-				CaretSide:        spatial.OuterLocation(""),
-				TextStyle:        text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
-			}),
-		)
-	})
 	Describe("ScaleSymbolConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v14.ScaleSymbolConfig) {
@@ -1323,7 +1301,7 @@ var _ = Describe("Codec", func() {
 				Size:             v14.ComponentSize(""),
 				Length:           0,
 				ScaleHidden:      false,
-				ValueHidden:      false,
+				ReadoutHidden:    false,
 			}),
 		)
 	})
@@ -1599,6 +1577,109 @@ var _ = Describe("Codec", func() {
 				Match:       nil,
 				Bounds:      nil,
 				Default:     nil,
+			}),
+		)
+	})
+	Describe("TankSymbolConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.TankSymbolConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.TankSymbolConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedTankSymbolConfig),
+			Entry("zero values", v14.TankSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction(""),
+					MaxInlineSize: 0,
+					Align:         v14.FlexAlignment(""),
+					Text:          "",
+					TextStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+					TextColor:     nil,
+					Hidden:        false,
+				},
+				Orientation:      spatial.OuterLocation(""),
+				Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				Channel:          channel.Key(0),
+				RollingAverage:   0,
+				Precision:        nil,
+				Notation:         notation.Notation(""),
+				StalenessTimeout: telem.TimeSpan(0),
+				Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
+				Units:            "",
+				Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
+				TargetChannel:    channel.Key(0),
+				StrokeColor:      nil,
+				FillColor:        nil,
+				Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
+				BorderRadius:     nil,
+				Shape:            nil,
+				Heads:            nil,
+				Supports:         nil,
+				Nozzles:          map[string]v14.Nozzle{},
+				Ends:             nil,
+				JacketCoverage:   nil,
+				LevelColor:       nil,
+				LevelHidden:      false,
+				ReadoutVisible:   false,
+				ScaleVisible:     false,
+				ScaleSide:        spatial.XLocation(""),
+				TicksHidden:      false,
+			}),
+			Entry("empty collections", v14.TankSymbolConfig{
+				Label: v14.LabelConfig{
+					Direction:     spatial.Direction("x"),
+					MaxInlineSize: 4,
+					Align:         v14.FlexAlignment("start"),
+					Text:          "test_5",
+					TextStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}},
+					TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+					}}),
+					Hidden: false,
+				},
+				Orientation:      spatial.OuterLocation("top"),
+				Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+				Channel:          channel.Key(16),
+				RollingAverage:   17,
+				Precision:        new(uint8(18)),
+				Notation:         notation.Notation("standard"),
+				StalenessTimeout: telem.TimeSpan(20),
+				Bounds:           spatial.Endpoints{Lower: 21.5, Upper: 22.5},
+				Units:            "test_23",
+				Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
+				TargetChannel:    channel.Key(28),
+				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"),
+				}}),
+				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"),
+				}}),
+				Dimensions: spatial.Dimensions{Width: 33.5, Height: 34.5},
+				BorderRadius: new(border.Radius{
+					TopLeft:     spatial.XY{X: 37.5, Y: 38.5},
+					TopRight:    spatial.XY{X: 40.5, Y: 41.5},
+					BottomLeft:  spatial.XY{X: 43.5, Y: 44.5},
+					BottomRight: spatial.XY{X: 46.5, Y: 47.5},
+				}),
+				Shape:          new(v14.VesselShape("vertical")),
+				Heads:          new(v14.VesselHeads("flat")),
+				Supports:       new(v14.VesselSupports("legs")),
+				Nozzles:        map[string]v14.Nozzle{},
+				Ends:           new(v14.Ends("plain")),
+				JacketCoverage: new(float64(53.5)),
+				LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"),
+				}}),
+				LevelHidden:    false,
+				ReadoutVisible: true,
+				ScaleVisible:   false,
+				ScaleSide:      spatial.XLocation("left"),
+				TicksHidden:    false,
 			}),
 		)
 	})
@@ -2076,23 +2157,6 @@ func BenchmarkEncodeDecodeReadoutConfig(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeScaleIndicatorConfig(b *testing.B) {
-	seed := fullyPopulatedScaleIndicatorConfig
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v14.ScaleIndicatorConfig
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeScaleSymbolConfig(b *testing.B) {
 	seed := fullyPopulatedScaleSymbolConfig
 	w := orc.NewWriter(0)
@@ -2275,6 +2339,23 @@ func BenchmarkEncodeDecodeStateBinding(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v14.StateBinding
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeTankSymbolConfig(b *testing.B) {
+	seed := fullyPopulatedTankSymbolConfig
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.TankSymbolConfig
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -3389,57 +3470,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.TankNodeConfig{
-			LabeledConfig:    fullyPopulatedLabeledConfig,
-			Channel:          channel.Key(2),
-			RollingAverage:   3,
-			Precision:        new(uint8(4)),
-			Notation:         notation.Notation("standard"),
-			StalenessTimeout: telem.TimeSpan(6),
-			Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
-			LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
-			}}),
-			AxisColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
-			}}),
-			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
-			}}),
-			Units:       "test_15",
-			LevelHidden: false,
-			CaretSide:   spatial.OuterLocation("top"),
-			TextStyle:   text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567813")}},
-			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
-			}}),
-			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
-			}}),
-			Dimensions: spatial.Dimensions{Width: 25.5, Height: 26.5},
-			BorderRadius: new(border.Radius{
-				TopLeft:     spatial.XY{X: 29.5, Y: 30.5},
-				TopRight:    spatial.XY{X: 32.5, Y: 33.5},
-				BottomLeft:  spatial.XY{X: 35.5, Y: 36.5},
-				BottomRight: spatial.XY{X: 38.5, Y: 39.5},
-			}),
-			Shape:    new(v14.VesselShape("vertical")),
-			Heads:    new(v14.VesselHeads("flat")),
-			Supports: new(v14.VesselSupports("legs")),
-			Nozzles: map[string]v14.Nozzle{
-				"test_43": {
-					Edge:  spatial.OuterLocation("top"),
-					At:    45.5,
-					Blind: false,
-					Ends:  new(v14.Ends("plain")),
-				},
-			},
-			CaretVisible:   false,
-			ScaleVisible:   true,
-			Side:           spatial.OuterLocation("top"),
-			JacketCoverage: new(float64(51.5)),
-			Ends:           new(v14.Ends("plain")),
-		}}
+		seed := v14.NodeConfig{Variant: v14.TankNodeConfig{TankSymbolConfig: fullyPopulatedTankSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -3809,62 +3840,6 @@ func FuzzDecodeReadoutConfig(f *testing.F) {
 	})
 }
 
-func FuzzDecodeScaleIndicatorConfig(f *testing.F) {
-	{
-		seed := fullyPopulatedScaleIndicatorConfig
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.ScaleIndicatorConfig{
-			Channel:          channel.Key(0),
-			RollingAverage:   0,
-			Precision:        nil,
-			Notation:         notation.Notation(""),
-			StalenessTimeout: telem.TimeSpan(0),
-			Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
-			LevelColor:       nil,
-			AxisColor:        nil,
-			TextColor:        nil,
-			Units:            "",
-			LevelHidden:      false,
-			CaretHidden:      false,
-			ScaleHidden:      false,
-			Side:             spatial.OuterLocation(""),
-			CaretSide:        spatial.OuterLocation(""),
-			TextStyle:        text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v14.ScaleIndicatorConfig
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v14.ScaleIndicatorConfig
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeScaleSymbolConfig(f *testing.F) {
 	{
 		seed := fullyPopulatedScaleSymbolConfig
@@ -3902,7 +3877,7 @@ func FuzzDecodeScaleSymbolConfig(f *testing.F) {
 			Size:             v14.ComponentSize(""),
 			Length:           0,
 			ScaleHidden:      false,
-			ValueHidden:      false,
+			ReadoutHidden:    false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -4375,6 +4350,140 @@ func FuzzDecodeStateBinding(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.StateBinding
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeTankSymbolConfig(f *testing.F) {
+	{
+		seed := fullyPopulatedTankSymbolConfig
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.TankSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction(""),
+				MaxInlineSize: 0,
+				Align:         v14.FlexAlignment(""),
+				Text:          "",
+				TextStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.Nil()}},
+				TextColor:     nil,
+				Hidden:        false,
+			},
+			Orientation:      spatial.OuterLocation(""),
+			Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			Channel:          channel.Key(0),
+			RollingAverage:   0,
+			Precision:        nil,
+			Notation:         notation.Notation(""),
+			StalenessTimeout: telem.TimeSpan(0),
+			Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
+			Units:            "",
+			Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
+			TargetChannel:    channel.Key(0),
+			StrokeColor:      nil,
+			FillColor:        nil,
+			Dimensions:       spatial.Dimensions{Width: 0, Height: 0},
+			BorderRadius:     nil,
+			Shape:            nil,
+			Heads:            nil,
+			Supports:         nil,
+			Nozzles:          map[string]v14.Nozzle{},
+			Ends:             nil,
+			JacketCoverage:   nil,
+			LevelColor:       nil,
+			LevelHidden:      false,
+			ReadoutVisible:   false,
+			ScaleVisible:     false,
+			ScaleSide:        spatial.XLocation(""),
+			TicksHidden:      false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.TankSymbolConfig{
+			Label: v14.LabelConfig{
+				Direction:     spatial.Direction("x"),
+				MaxInlineSize: 4,
+				Align:         v14.FlexAlignment("start"),
+				Text:          "test_5",
+				TextStyle:     text.Ref{Variant: text.NamedRef{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807")}},
+				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
+				}}),
+				Hidden: false,
+			},
+			Orientation:      spatial.OuterLocation("top"),
+			Places:           v14.Places{Items: []v14.PlacedItem{}, Sides: []v14.SideLayout{}},
+			Channel:          channel.Key(16),
+			RollingAverage:   17,
+			Precision:        new(uint8(18)),
+			Notation:         notation.Notation("standard"),
+			StalenessTimeout: telem.TimeSpan(20),
+			Bounds:           spatial.Endpoints{Lower: 21.5, Upper: 22.5},
+			Units:            "test_23",
+			Redline:          xcolor.Scale{Bands: []xcolor.Band{}, Smooth: false},
+			TargetChannel:    channel.Key(28),
+			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781d"),
+			}}),
+			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"),
+			}}),
+			Dimensions: spatial.Dimensions{Width: 33.5, Height: 34.5},
+			BorderRadius: new(border.Radius{
+				TopLeft:     spatial.XY{X: 37.5, Y: 38.5},
+				TopRight:    spatial.XY{X: 40.5, Y: 41.5},
+				BottomLeft:  spatial.XY{X: 43.5, Y: 44.5},
+				BottomRight: spatial.XY{X: 46.5, Y: 47.5},
+			}),
+			Shape:          new(v14.VesselShape("vertical")),
+			Heads:          new(v14.VesselHeads("flat")),
+			Supports:       new(v14.VesselSupports("legs")),
+			Nozzles:        map[string]v14.Nozzle{},
+			Ends:           new(v14.Ends("plain")),
+			JacketCoverage: new(float64(53.5)),
+			LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567837"),
+			}}),
+			LevelHidden:    false,
+			ReadoutVisible: true,
+			ScaleVisible:   false,
+			ScaleSide:      spatial.XLocation("left"),
+			TicksHidden:    false,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.TankSymbolConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.TankSymbolConfig
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

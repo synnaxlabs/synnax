@@ -44,7 +44,7 @@ import {
 } from "@/schematic/node/symbol/readoutState";
 import { type Resolved, useResolved } from "@/schematic/node/symbol/resolve";
 import { Valves } from "@/schematic/node/valves";
-import { Coil } from "@/schematic/node/vessels/coil";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Synnax } from "@/synnax";
 import { Unit } from "@/unit";
 import { Command } from "@/vis/command";
@@ -559,7 +559,7 @@ const StyleForm = ({
   const ctx = Base.useContext<typeof schematic.symbolNodeConfigZ>();
   const config = useSyncExternalStore(ctx.bind, ctx.value, ctx.value);
   const ref = config.spec;
-  const fitted = Coil.useFitted().has(nodeKey);
+  const fitted = Accessories.useFitted().has(nodeKey);
   const fixed = ownsEnds(ref);
   const pair = ref.type === "builtin" ? Valves.pairOf(ref.name) : undefined;
   return (

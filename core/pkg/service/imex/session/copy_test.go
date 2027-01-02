@@ -82,6 +82,7 @@ func copierOf(c core) *session.Copier {
 	GinkgoHelper()
 	return MustSucceed(session.NewCopier(session.CopierConfig{
 		ImEx:        c.ImEx,
+		Retention:   c.Retention,
 		Channel:     c.Channel,
 		Calculation: c.Calculation,
 		Resource:    c.Resource,
@@ -496,6 +497,18 @@ var _ = Describe("Copier", func() {
 				want[at] = content
 			}
 			Expect(export(ctx, next, made.Project.Key)).To(Equal(want))
+		})
+
+		It("Should send a client the file of a project whose name is taken", func(
+			ctx SpecContext,
+		) {
+			p, _ := createStand(ctx)
+			files := export(ctx, c, p.Key)
+			Expect(create(ctx, c, files, session.CopyOptions{})).Error().To(
+				WithTransform(overWire, MatchError(ContainSubstring(
+					"projects/stand 3/project.json: name: ",
+				))),
+			)
 		})
 
 		It("Should use a global record that the Core has, and tell when it differs",
@@ -1320,12 +1333,14 @@ var _ = Describe("Copier", func() {
 		)
 
 		It("Should name each wrong file", func(ctx SpecContext) {
-			files[plot] = "{"
+			files[plot] = files[root+"project.json"]
 			files[root+"panels/operations.json"] = "{"
-			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
-				MatchError(ContainSubstring(plot)),
-				MatchError(ContainSubstring("panels/operations.json")),
-			))
+			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(ContainSubstring(plot+": type: no importer registered")),
+					MatchError(ContainSubstring(root+"panels/operations.json: ")),
+				)),
+			)
 		})
 	})
 })

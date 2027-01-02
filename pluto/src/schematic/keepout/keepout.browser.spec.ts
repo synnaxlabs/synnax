@@ -35,6 +35,15 @@ const createNode = (nameTop = -20): { el: HTMLElement; name: HTMLElement } => {
   return { el, name };
 };
 
+/** addScale gives the node the room of a scale, 5 px right of its body. */
+const addScale = (el: HTMLElement): void => {
+  const scale = document.createElement("div");
+  scale.className = Keepout.SCALE_CLASS;
+  scale.style.cssText =
+    "position: absolute; left: 55px; top: 0; width: 36px; height: 50px";
+  el.append(scale);
+};
+
 /** createFrames holds each read the store schedules until run is called. */
 const createFrames = () => {
   const reads: Array<() => void> = [];
@@ -60,6 +69,12 @@ describe("Keepout.extentOf", () => {
   it("should not widen a node for a badge, which comes and goes with live data", () => {
     const { el } = createNode();
     expect(Keepout.extentOf(el)).toMatchObject({ left: 0, right: 0 });
+  });
+
+  it("should widen a node by the scale beside it", () => {
+    const { el } = createNode();
+    addScale(el);
+    expect(Keepout.extentOf(el)).toEqual({ above: 20, below: 0, left: 0, right: 41 });
   });
 
   it("should read how far the frame of a group reaches past each side", () => {
@@ -162,6 +177,22 @@ describe("Keepout.createStore", () => {
     store.report("a", el);
     frames.run();
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should read a scale as a part of the drawing, which its own pipes may meet", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const { el } = createNode();
+    addScale(el);
+    store.report("a", el);
+    frames.run();
+    expect(store.get().get("a")).toEqual([
+      { box: NAME, drawing: false },
+      {
+        box: box.construct({ x: 55, y: 0 }, { width: 36, height: 50 }),
+        drawing: true,
+      },
+    ]);
   });
 
   it("should read each support of a tank", () => {
