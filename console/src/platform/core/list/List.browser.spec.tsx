@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,14 @@
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   afterEach,
   beforeEach,
@@ -341,21 +348,77 @@ describe("Core List with a CNSA 2.0 Core", () => {
     await waitFor(() => expect(checks()).toBeGreaterThan(before));
   });
 
-  it("should show why the proxy did not start in the status tooltip", async () => {
-    mocks.tlsProxyError = TLS_PROXY_ERROR;
-    onTestFinished(() => {
+  describe("when the proxy did not start", () => {
+    const FAILURE = ".console-core-list__proxy-failure";
+    const core = { ...BRAVO, insecure: false, cnsa2: true };
+
+    beforeEach(() => {
+      mocks.tlsProxyError = TLS_PROXY_ERROR;
+    });
+    afterEach(() => {
       mocks.tlsProxyError = undefined;
     });
-    const urls = captureFetchURLs();
-    const core = { ...BRAVO, insecure: false, cnsa2: true };
-    await renderList([core], core);
-    fireEvent.pointerOver(await screen.findByText("Unreachable"), {
-      pointerType: "mouse",
+
+    it("should show why as text under the items, and name the Core", async () => {
+      const urls = captureFetchURLs();
+      const { container } = await renderList([core], core);
+      await screen.findByText("Unreachable");
+      const failure = getBySelector<HTMLElement>(container, FAILURE);
+      expect(failure.textContent).toMatch(/^Bravo: /);
+      expectProxyReason(failure);
+      const items = getBySelector<HTMLElement>(container, ".console-core-list__items");
+      expect(items.contains(failure)).toBe(false);
+      expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
     });
-    const tooltip = await screen.findByRole("tooltip");
-    expect(within(tooltip).getByText("CNSA 2.0 proxy not running")).toBeTruthy();
-    expectProxyReason(tooltip);
-    expect(urls().filter((url) => url.includes("connectivity/check"))).toEqual([]);
+
+    it("should show why once for several Cores", async () => {
+      const others = ["Charlie", "Delta"].map((name) => ({
+        ...createCore(name),
+        insecure: false,
+        cnsa2: true,
+      }));
+      const { container } = await renderList([core, ...others], core);
+      expect(await screen.findAllByText("Unreachable")).toHaveLength(3);
+      const failures = container.querySelectorAll<HTMLElement>(FAILURE);
+      expect(failures).toHaveLength(1);
+      expect(failures[0].textContent).toMatch(/^Bravo and 2 more Cores: /);
+      expectProxyReason(failures[0]);
+    });
+
+    it("should name the first Core in the order that the user arranged", async () => {
+      const charlie = { ...createCore("Charlie"), insecure: false, cnsa2: true };
+      const { container } = await renderCoreUI(
+        <HaulProvider>
+          <Core.List value={undefined} onChange={vi.fn()} />
+        </HaulProvider>,
+        createCoreState([core, charlie]),
+      );
+      dragOnto(await screen.findByText("Bravo"), await screen.findByText("Charlie"));
+      await waitFor(() => expect(names(container)).toEqual(["Charlie", "Bravo"]));
+      const failure = getBySelector<HTMLElement>(container, FAILURE);
+      expect(failure.textContent).toMatch(/^Charlie and 1 more Core: /);
+    });
+
+    it("should show no tooltip on the status of the Core", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      await renderList([core], core);
+      fireEvent.pointerOver(await screen.findByText("Unreachable"), {
+        pointerType: "mouse",
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    it("should show nothing for a Core that needs no proxy", async () => {
+      const { container } = await renderList([ALPHA], ALPHA);
+      await screen.findByText("Alpha");
+      expect(container.querySelector(FAILURE)).toBeNull();
+    });
   });
 
   it("should report why the proxy did not start on a refresh", async () => {

@@ -373,11 +373,10 @@ In **Services**, start **Windows Defender Firewall**. Then change the setting ag
 The desktop Console reaches a `cnsa2` Core through its TLS proxy. The proxy does not
 start when the Console cannot read the file that `SYNNAX_CLIENT_CA_CERT` names, when a
 PEM block in that file is damaged, or when the file has no PEM certificate. **Security**
-then has a warning border, or a red border when **TLS (CNSA 2.0)** is selected. A
-`cnsa2` Core shows **Unreachable**, and its status tooltip says "CNSA 2.0 proxy not
-running". Hold the pointer on **Security**, or on the status of the Core, to see the
-reason. The login form and the startup screen of a `cnsa2` Core also show it. The
-Console in a browser never offers **TLS (CNSA 2.0)**.
+then has a warning border, or a red border when **TLS (CNSA 2.0)** is selected, and the
+reason shows under it. A `cnsa2` Core shows **Unreachable**, and the reason shows under
+the list of Cores. The login form and the startup screen of a `cnsa2` Core also show it.
+The Console in a browser never offers **TLS (CNSA 2.0)**.
 
 </Problem.Cause>
 <Problem.Fix>

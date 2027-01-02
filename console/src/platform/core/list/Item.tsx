@@ -22,7 +22,6 @@ import { primitive, url } from "@synnaxlabs/x";
 import { type DragEvent, memo, type ReactElement, useState } from "react";
 
 import { Connection } from "@/platform/connection";
-import { ProxyReason } from "@/platform/core/ProxyReason";
 import { CSS } from "@/platform/css";
 import { Trust } from "@/platform/trust";
 import { Version } from "@/platform/version";
@@ -72,7 +71,6 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     dispatch(Session.Core.rename({ key: item.key, name: value }));
     return true;
   };
-  const reason = Session.Core.useProxyReason(item);
   const stopped = Session.Core.useProxyStatus(item);
   const checked = Synnax.useCheckConnection(
     stopped == null ? Session.Core.reachParamsOf(item) : null,
@@ -86,6 +84,7 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     statusVariant = "loading";
     statusMessage = Connection.VARIANT_LABELS.loading;
   }
+  const summary = <Status.Summary variant={statusVariant} message={statusMessage} />;
   return (
     <List.Item
       className={CSS.B("core-list-item")}
@@ -113,23 +112,22 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
           level="h5"
           className={CSS.BE("core-list-item", "name")}
         />
-        <Tooltip.Dialog>
-          <Flex.Box y gap="tiny">
-            <Text.Text level="h5">{status?.message}</Text.Text>
-            {reason != null ? (
-              <Text.Text level="small" color={9} flow>
-                <ProxyReason parts={reason} />
-              </Text.Text>
-            ) : (
-              primitive.isNonZero(status?.description) && (
+        {/* The list says under its items why the proxy did not start. */}
+        {stopped != null ? (
+          summary
+        ) : (
+          <Tooltip.Dialog>
+            <Flex.Box y gap="tiny">
+              <Text.Text level="h5">{status?.message}</Text.Text>
+              {primitive.isNonZero(status?.description) && (
                 <Status.Description level="small" color={9}>
                   {status.description}
                 </Status.Description>
-              )
-            )}
-          </Flex.Box>
-          <Status.Summary variant={statusVariant} message={statusMessage} />
-        </Tooltip.Dialog>
+              )}
+            </Flex.Box>
+            {summary}
+          </Tooltip.Dialog>
+        )}
       </Flex.Box>
       <Flex.Box x>
         {status?.details.nodeVersion != null && (

@@ -25,6 +25,7 @@ import { type ReactElement, useState } from "react";
 import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { Item, nameID } from "@/platform/core/list/Item";
+import { ProxyFailure } from "@/platform/core/list/ProxyFailure";
 import { useConnectModal } from "@/platform/core/useConnectModal";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -169,6 +170,7 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
             ))
           )}
         </Flex.Box>
+        <ProxyFailure />
         <Button.CreateListItem size="large" onClick={() => openConnect()}>
           Add a Core
         </Button.CreateListItem>
