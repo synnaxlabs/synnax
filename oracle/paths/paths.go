@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@
 package paths
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,12 +25,16 @@ import (
 
 // RepoRoot finds the git repository root from the current working directory. It first
 // tries `git rev-parse --show-toplevel`, then falls back to walking up the directory
-// tree looking for a .git directory. Returns an error if not within a git repository.
-func RepoRoot() (string, error) {
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+// tree looking for a .git directory. Returns an error if not within a git repository,
+// or the error of ctx if ctx ends first.
+func RepoRoot(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
 	output, err := cmd.Output()
 	if err == nil {
 		return strings.TrimSpace(string(output)), nil
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 
 	cwd, err := os.Getwd()

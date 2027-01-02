@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package paths_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,24 +24,24 @@ import (
 var _ = Describe("Paths", func() {
 	var repoRoot string
 
-	BeforeEach(func() {
-		repoRoot = MustSucceed(paths.RepoRoot())
+	BeforeEach(func(ctx SpecContext) {
+		repoRoot = MustSucceed(paths.RepoRoot(ctx))
 	})
 
 	Describe("RepoRoot", func() {
-		It("Should find repo root from current directory", func() {
-			root := MustSucceed(paths.RepoRoot())
+		It("Should find repo root from current directory", func(ctx SpecContext) {
+			root := MustSucceed(paths.RepoRoot(ctx))
 			Expect(filepath.Join(root, "pnpm-workspace.yaml")).To(BeAnExistingFile())
 			Expect(filepath.Join(root, "MODULE.bazel")).To(BeAnExistingFile())
 		})
 
-		It("Should find repo root from a subdirectory", func() {
+		It("Should find repo root from a subdirectory", func(ctx SpecContext) {
 			// We're already in a subdirectory (oracle/paths)
-			root := MustSucceed(paths.RepoRoot())
+			root := MustSucceed(paths.RepoRoot(ctx))
 			Expect(root).ToNot(BeEmpty())
 		})
 
-		It("Should fall back to walking up for a .git entry", func() {
+		It("Should fall back to walking up for a .git entry", func(ctx SpecContext) {
 			// An empty .git directory is not a valid repository, so `git rev-parse`
 			// fails and RepoRoot falls back to the directory walk.
 			dir := GinkgoT().TempDir()
@@ -50,16 +51,22 @@ var _ = Describe("Paths", func() {
 			nested := filepath.Join(dir, "a", "b")
 			Expect(os.MkdirAll(nested, 0o755)).To(Succeed())
 			Expect(os.Chdir(nested)).To(Succeed())
-			root := MustSucceed(paths.RepoRoot())
+			root := MustSucceed(paths.RepoRoot(ctx))
 			Expect(filepath.Join(root, ".git")).To(BeADirectory())
 		})
 
-		It("Should error outside any git repository", func() {
+		It("Should return the error of a canceled context", func(ctx SpecContext) {
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(paths.RepoRoot(canceled)).Error().To(MatchError(context.Canceled))
+		})
+
+		It("Should error outside any git repository", func(ctx SpecContext) {
 			dir := GinkgoT().TempDir()
 			origWd := MustSucceed(os.Getwd())
 			DeferCleanup(func() { Expect(os.Chdir(origWd)).To(Succeed()) })
 			Expect(os.Chdir(dir)).To(Succeed())
-			Expect(paths.RepoRoot()).Error().
+			Expect(paths.RepoRoot(ctx)).Error().
 				To(MatchError(ContainSubstring("no .git entry found")))
 		})
 	})
@@ -291,15 +298,17 @@ var _ = Describe("Paths", func() {
 	})
 
 	Describe("Integration", func() {
-		It("Should work correctly from different working directories", func() {
+		It("Should work correctly from different working directories", func(
+			ctx SpecContext,
+		) {
 			originalWd := MustSucceed(os.Getwd())
 			defer func() { Expect(os.Chdir(originalWd)).To(Succeed()) }()
 
-			root1 := MustSucceed(paths.RepoRoot())
+			root1 := MustSucceed(paths.RepoRoot(ctx))
 
 			Expect(os.Chdir(filepath.Join(repoRoot, "oracle"))).To(Succeed())
 
-			root2 := MustSucceed(paths.RepoRoot())
+			root2 := MustSucceed(paths.RepoRoot(ctx))
 
 			Expect(root1).To(Equal(root2))
 		})

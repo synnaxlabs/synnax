@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,9 @@ import (
 var _ = Describe("TypeScript Formatter", func() {
 	var repoRoot string
 
-	BeforeEach(func() { repoRoot = MustSucceed(paths.RepoRoot()) })
+	BeforeEach(func(ctx SpecContext) {
+		repoRoot = MustSucceed(paths.RepoRoot(ctx))
+	})
 
 	Context("Outside the repository packages", func() {
 		var (
@@ -110,7 +112,7 @@ var _ = Describe("TypeScript Formatter", func() {
 			if _, err := exec.LookPath("node"); err != nil {
 				Skip("node not on PATH")
 			}
-			root := MustSucceed(paths.RepoRoot())
+			root := MustSucceed(paths.RepoRoot(ctx))
 			for _, pkg := range []string{"alamos/ts", "arc/ts"} {
 				if _, err := os.Stat(
 					filepath.Join(root, pkg, "node_modules"),

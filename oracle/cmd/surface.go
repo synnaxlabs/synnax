@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,7 @@ to see if a pull request changes a stored shape or a wire type.`,
 }
 
 func runSurface(cmd *cobra.Command) error {
-	repoRoot, err := paths.RepoRoot()
+	repoRoot, err := paths.RepoRoot(cmd.Context())
 	if err != nil {
 		return errors.Wrap(err, "surface must be run within a git repository")
 	}
