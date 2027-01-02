@@ -168,7 +168,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				ctx, db, channelSvc, prog,
 				channel.UnitUse{Channel: kept.Key(), Unit: 0},
 				channel.UnitUse{
-					Channel: ignores.Key(), Unit: channel.IgnoredUnit,
+					Channel: ignores.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
 				},
 			))
 			Expect(deps.Units).To(Equal(map[channel.Key]uint16{

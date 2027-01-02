@@ -117,7 +117,7 @@ func (w Writer) fileUses(
 	for _, c := range channels {
 		text := texts[c.Key()]
 		if text == "" {
-			uses = pinUnit(uses, c.Key(), IgnoredUnit)
+			uses = pinUnit(uses, c.Key(), ignoredUnit)
 			continue
 		}
 		found, ok := c.Distribution().FindUnit(text)

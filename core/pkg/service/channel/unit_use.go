@@ -114,12 +114,12 @@ func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 	return first
 }
 
-// IgnoreUnits returns uses with IgnoredUnit for each channel of used that is in first
+// IgnoreUnits returns uses with ignoredUnit for each channel of used that is in first
 // and that uses do not name.
 func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
 	for _, k := range used {
 		if _, ok := first[k]; ok {
-			uses = pinUnit(uses, k, IgnoredUnit)
+			uses = pinUnit(uses, k, ignoredUnit)
 		}
 	}
 	return uses
@@ -138,7 +138,7 @@ func pinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
 // program with these uses reads each of those channels in the unit that it has.
 func FollowUnits(uses []UnitUse) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
-		return u.Unit == IgnoredUnit
+		return u.Unit == ignoredUnit
 	})
 }
 

@@ -102,7 +102,7 @@ func (c Change) WriteChanges(uses []UnitUse) []ProgramChange {
 // before the first unit of the channel ignores it.
 func (c Change) uses(uses []UnitUse) []UnitUse {
 	if label, ok := labelChange(c.Prev, c.Next); ok && label.Old == "" {
-		return pinUnit(uses, c.Next.Key(), IgnoredUnit)
+		return pinUnit(uses, c.Next.Key(), ignoredUnit)
 	}
 	move, _ := unitMoveOf(c.Prev, c.Next)
 	return move.Uses(uses, c.Next.Key())

@@ -123,9 +123,8 @@ type linkDescriber struct {
 }
 
 // describe rewrites the gorp.RestrictError, gorp.OwnerError, or
-// provision.UnitTasksError
-// in err, alone or under a validate.PathError, to name the records involved. It returns
-// nil when err holds none of them.
+// provision.UnitTasksError in err, alone or under a validate.PathError, to name the
+// records involved. It returns nil when err holds none of them.
 func (d linkDescriber) describe(ctx context.Context, err error) error {
 	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
 		described := d.describe(ctx, pathErr.Err)

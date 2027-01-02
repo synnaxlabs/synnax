@@ -403,7 +403,7 @@ var _ = Describe("Units on screens", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(calc.Units).To(Equal(kept))
 	},
-		Entry("its first unit", nil, label("K"), channel.IgnoredUnit),
+		Entry("its first unit", nil, label("K"), channel.UnitKey(telem.UnknownUnit)),
 		Entry("another unit", []channel.Action{label("psi")}, set("bar"),
 			channel.UnlabeledUnit),
 		Entry("a unit of another quantity", []channel.Action{label("psi")}, set("V"),

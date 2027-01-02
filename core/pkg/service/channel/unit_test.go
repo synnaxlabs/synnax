@@ -863,7 +863,7 @@ var _ = Describe("Unit", func() {
 	Describe("UnitMove", func() {
 		const (
 			a, b    = channel.Key(1), channel.Key(2)
-			ignored = channel.IgnoredUnit
+			ignored = channel.UnitKey(telem.UnknownUnit)
 		)
 		type uses = []channel.UnitUse
 		heal := map[channel.UnitKey]channel.UnitKey{0: 9, 7: ignored}

@@ -18,7 +18,7 @@ import (
 
 var _ = Describe("Units of a program", func() {
 	const (
-		ignored = channel.IgnoredUnit
+		ignored = channel.UnitKey(telem.UnknownUnit)
 		a       = channel.Key(1)
 		b       = channel.Key(2)
 	)

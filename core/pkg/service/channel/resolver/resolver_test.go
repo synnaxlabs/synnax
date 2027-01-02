@@ -54,7 +54,7 @@ var _ = Describe("New", func() {
 	})
 
 	Describe("Units", func() {
-		const ignored = channel.IgnoredUnit
+		const ignored = channel.UnitKey(telem.UnknownUnit)
 		DescribeTable(
 			"Should give the type of a channel the unit of its samples",
 			func(

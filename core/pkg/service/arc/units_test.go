@@ -50,7 +50,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	const ignored = channel.IgnoredUnit
+	const ignored = channel.UnitKey(telem.UnknownUnit)
 	var bar, plain, out channel.Channel
 	BeforeEach(func(ctx SpecContext) {
 		chs := []channel.Channel{
@@ -1772,7 +1772,7 @@ var _ = Describe("Units", func() {
 			Entry("the unit that it reads", "lc_kept_old",
 				func(c channel.Channel) channel.UnitKey {
 					key, _ := channel.UnitOf(c, []channel.UnitUse{{
-						Channel: c.Key(), Unit: channel.IgnoredUnit,
+						Channel: c.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
 					}})
 					return key
 				}),

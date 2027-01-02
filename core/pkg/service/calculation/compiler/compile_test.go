@@ -141,7 +141,7 @@ var _ = Describe("Compile", func() {
 			record := MustSucceed(creator.CalculationOf(ctx, calc.Key()))
 			if ignored {
 				record.Units = []channel.UnitUse{
-					{Channel: calc.Key(), Unit: channel.IgnoredUnit},
+					{Channel: calc.Key(), Unit: channel.UnitKey(telem.UnknownUnit)},
 				}
 			}
 			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
@@ -875,7 +875,7 @@ var _ = Describe("CompileIn", func() {
 				Replace(format)
 			before := MustSucceed(compile(ctx, expression, channel.UnitUse{
 				Channel: in.Key(),
-				Unit:    channel.IgnoredUnit,
+				Unit:    channel.UnitKey(telem.UnknownUnit),
 			}))
 			after := MustSucceed(compile(ctx, expression))
 			Expect(before.SameCode(after)).To(Equal(same))

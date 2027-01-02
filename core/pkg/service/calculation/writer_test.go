@@ -716,7 +716,7 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Units", func() {
-		const ignored = channel.IgnoredUnit
+		const ignored = channel.UnitKey(telem.UnknownUnit)
 		var in channel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			in = createVirtual(ctx, "in")

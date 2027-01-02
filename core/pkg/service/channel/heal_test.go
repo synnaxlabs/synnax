@@ -339,7 +339,7 @@ var _ = Describe("Heal", func() {
 			)
 			const (
 				laterPSI = channel.UnitKey(33329)
-				ignored  = channel.IgnoredUnit
+				ignored  = channel.UnitKey(telem.UnknownUnit)
 			)
 			var (
 				seen []labels

@@ -97,7 +97,7 @@ var _ = Describe("WithChanges", func() {
 
 	It("Should leave a channel whose unit the program ignores", func(ctx SpecContext) {
 		sym := MustSucceed(relabeled(channel.UnitUse{
-			Channel: pressure.Key(), Unit: channel.IgnoredUnit,
+			Channel: pressure.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
 		}).Resolve(ctx, pressure.Name))
 		Expect(sym.Type.Unwrap().Unit).To(BeNil())
 	})

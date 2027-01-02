@@ -30,9 +30,9 @@ const (
 	// UnlabeledUnit is the entry of Channel.Units for the samples from before the
 	// channel had a unit, or for the first unit of a channel created with one.
 	UnlabeledUnit UnitKey = 0
-	// IgnoredUnit is the unit that a program from before the first unit of a channel
+	// ignoredUnit is the unit that a program from before the first unit of a channel
 	// names for it. The program reads the numbers as it did then.
-	IgnoredUnit = UnitKey(telem.UnknownUnit)
+	ignoredUnit = UnitKey(telem.UnknownUnit)
 	// maxUnit is the highest key that Channel.Units can have. It never has
 	// telem.NamedUnit or telem.UnknownUnit: two repairs can lose two units.
 	maxUnit = UnitKey(telem.NamedUnit) - 1
@@ -65,7 +65,7 @@ type UnitMove struct {
 	New string
 	// Healed is nil, unless the numbers move to another channel in a heal. It then maps
 	// each entry of Channel.Units of the deleted channel to the one that names the same
-	// unit in the other channel, or to IgnoredUnit for none, and Key is an entry of the
+	// unit in the other channel, or to ignoredUnit for none, and Key is an entry of the
 	// other channel.
 	Healed map[UnitKey]UnitKey
 }
@@ -82,12 +82,12 @@ func (m UnitMove) Uses(uses []UnitUse, key Key) []UnitUse {
 		}
 		return pinUnit(uses, key, m.Key)
 	}
-	if m.Healed == nil || uses[at].Unit == IgnoredUnit {
+	if m.Healed == nil || uses[at].Unit == ignoredUnit {
 		return uses
 	}
 	to, ok := m.Healed[uses[at].Unit]
 	if !ok {
-		to = IgnoredUnit
+		to = ignoredUnit
 	}
 	uses = slices.Clone(uses)
 	uses[at].Unit = to
@@ -274,7 +274,7 @@ func (w Writer) healedUnits(ctx context.Context, dead, next Channel) (UnitMove, 
 	for _, key := range slices.Sorted(maps.Keys(dead.Units)) {
 		text := dead.Units[key]
 		if !known || text == "" {
-			healed[key] = IgnoredUnit
+			healed[key] = ignoredUnit
 			continue
 		}
 		if _, ok := next.Distribution().FindUnit(text); !ok {

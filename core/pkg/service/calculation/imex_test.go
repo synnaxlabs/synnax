@@ -508,7 +508,7 @@ var _ = Describe("ImEx", func() {
 				Entry("that the channel has now", "bar"),
 				Entry("that the channel had", "psi", channel.UnitKey(0)),
 				Entry("that the calculation is older than", "",
-					channel.IgnoredUnit),
+					channel.UnitKey(telem.UnknownUnit)),
 			)
 
 			It("Should keep the units when the file has no list", func(
