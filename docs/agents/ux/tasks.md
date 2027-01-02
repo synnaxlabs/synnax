@@ -57,9 +57,10 @@
   its raw readings a new channel too.
 - The command that moves a channel to another place says **Change source**, or **Change
   output** for the command channel of an output, after the sections of the channel page.
-  The field for the place has the word of the task form: Port (LabJack, NI), Entry
-  (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix). "Change port" was
-  rejected: a register is not a port.
+  On the page itself, one pencil in the header of that section opens it. The page has no
+  other quick actions. The field for the place has the word of the task form: Port
+  (LabJack, NI), Entry (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix).
+  "Change port" was rejected: a register is not a port.
 - **Replace device** lists the same model first, then the other models of the kind, each
   with its model in gray. When channels do not fit the new model, the dialog lists only
   those, each with its reason and a port select on "No port". Synnax never picks a port
@@ -164,9 +165,24 @@
   before its location, which stays in place when the device opens. A port counts once,
   and a disabled entry still holds its port. A port that a channel needs beside its own
   counts too, such as the negative input of a differential pair. A click opens the list
-  of the free ports in short form ("AIN4–13"). A user who cannot see every task gets no
-  count, never a wrong one. Beside the count, the location gives up all of its width
-  before the name fades.
+  of the free ports: one line per bank, with its prefix and then a button for each
+  number. A user who cannot change tasks sees the numbers as text. A user who cannot see
+  every task gets no count, never a wrong one. Beside the count, the location gives up
+  all of its width before the name fades.
+- A click on a free port opens **Use port**, which gives the port a channel without the
+  form of the task:
+  - The channel is new by default. The name has the focus and starts with the folder of
+    the last channel of its kind in the task. The dialog names that channel when the new
+    one copies its settings: a digital line has none. The select above it also lists
+    each channel that the port can take. A pick of one that has a source opens **Change
+    source** with the port filled in.
+  - The channel joins the task on the device with the most channels of its kind, and the
+    dialog names that task. A select shows only when several tasks fit.
+  - With a running task, the main button is **Create and deploy**, since the channel has
+    no data before a deploy, and **Create channel** saves without one. With a stopped
+    task or none, **Create channel** is the main button: a deploy starts hardware, so it
+    takes a click on the other button.
+  - A port with a name on the terminal and an address shows both: "EIO0 (DIO8)".
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.
