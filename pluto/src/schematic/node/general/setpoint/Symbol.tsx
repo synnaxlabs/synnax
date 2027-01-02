@@ -25,7 +25,6 @@ import { Command } from "@/vis/command";
 import type { command } from "@/vis/command/aether";
 import { Readout } from "@/vis/readout";
 import { Setpoint } from "@/vis/setpoint";
-import { Value } from "@/vis/value";
 
 interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
   /** What the field shows and sent, in the unit of the field. */
@@ -61,7 +60,7 @@ const useReadback = ({
     received,
     wait,
     units: shown = units,
-  } = Value.use({
+  } = Readout.useNumeric({
     aetherKey: `${nodeKey}-readback`,
     faded,
     look,

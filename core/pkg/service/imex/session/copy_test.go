@@ -1171,10 +1171,12 @@ var _ = Describe("Copier", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`projects/stand 3/arc/interlock.json: no channel is at "valve_1"`,
+					`projects/stand 3/arc/interlock.json: units.0.channel: `+
+						`no channel is at "valve_1"`,
 				)),
 				MatchError(ContainSubstring(
-					`projects/stand 3/arc/purge.json: no channel is at "valve_1"`,
+					`projects/stand 3/arc/purge.json: units.0.channel: `+
+						`no channel is at "valve_1"`,
 				)),
 			))
 		})

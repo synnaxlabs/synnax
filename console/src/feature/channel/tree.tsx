@@ -137,7 +137,7 @@ const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
   const { data: ch } = PChannel.useResult({ key });
   if (ch == null) return null;
   // As gray as the address, so the names are what stands out in a long list.
-  return <Channel.Value channel={ch} color={9} className={CSS.BE(B, "value")} />;
+  return <Channel.Readout channel={ch} color={9} className={CSS.BE(B, "readout")} />;
 };
 
 interface EndProps extends Pick<Tree.Resource, "points"> {
@@ -159,7 +159,7 @@ const End = ({ channel: key, points = [] }: EndProps): ReactElement | null => {
       />
       {isVirtual && <Icon.Virtual color={9} />}
       {!isVirtual && !hidden.includes("value") && (
-        <Channel.Value
+        <Channel.Readout
           channel={ch}
           color={9}
           className={CSS.BE("channel-toolbar", "value")}

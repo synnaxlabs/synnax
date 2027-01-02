@@ -64,8 +64,8 @@ present value is a deliberate choice.
 
 ### 3.1 Editor
 
-`Value.RedlineForm` (`pluto/src/vis/value/RedlineForm.tsx`) has two form sections, like
-the other symbol forms:
+`Readout.RedlineForm` (`pluto/src/vis/readout/RedlineForm.tsx`) has two form sections,
+like the other symbol forms:
 
 - **Bands**: The list reads from the lowest threshold down to the highest. Its first
   entry is read-only: "Below" the lowest threshold, it shows the background or "No

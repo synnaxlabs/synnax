@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -206,11 +205,7 @@ func (s *streamer) Run(ctx context.Context) error {
 // serve connects to the relay, sends the open ack, and forwards frames until the inlet
 // closes or ctx ends.
 func (s *streamer) serve(ctx context.Context) error {
-	rp := s.relay.resolver.Load()
-	if rp == nil || *rp == nil {
-		return errors.New("cannot open a streamer: no channel resolver configured")
-	}
-	s.units = units.NewReader(*rp)
+	s.units = units.NewReader(s.relay.cfg.Resolver)
 	if err := s.units.Update(ctx, s.open.Units, s.open.Keys); err != nil {
 		return err
 	}

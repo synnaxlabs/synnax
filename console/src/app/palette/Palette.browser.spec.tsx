@@ -9,7 +9,7 @@
 
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient, newPortChannel } from "@synnaxlabs/client/testutil";
-import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
 import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -48,7 +48,7 @@ const renderAppPalette = async () => {
     additionalRegistry: {
       ...canvas.REGISTRY,
       ...latestSample.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
     },
     telemetry: true,
   });

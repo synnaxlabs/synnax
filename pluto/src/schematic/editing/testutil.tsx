@@ -41,12 +41,11 @@ import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 export const client = createTestClient();
 
@@ -552,10 +551,9 @@ export const renderSchematic = async (
       ...diagram.REGISTRY,
       ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...level.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
       ...button.REGISTRY,
       ...control?.registry,

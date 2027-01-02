@@ -103,11 +103,11 @@ const Content = (): ReactElement => {
       </Toolbar.Header>
       <Toolbar.Body>
         {/* A toolbar that closes unmounts its content. */}
-        <PlatformChannel.Values visible={!hidden.includes("value")}>
+        <PlatformChannel.Readouts visible={!hidden.includes("value")}>
           <DeviceFaults>
             <Body search={search} />
           </DeviceFaults>
-        </PlatformChannel.Values>
+        </PlatformChannel.Readouts>
       </Toolbar.Body>
     </Toolbar.Content>
   );

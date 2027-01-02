@@ -32,7 +32,7 @@ import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const path = deep.path<schematic.TankNodeConfig>();
 
@@ -395,7 +395,7 @@ export const TankForm = ({
         <Gauge.TelemForm targetVisible={indicates && scaleVisible} />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} />
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

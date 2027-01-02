@@ -25,9 +25,8 @@ import { createAsyncSynnaxWrapper, renderForm } from "@/testutil";
 import type { text as aetherText } from "@/text/aether";
 import { pickStyle } from "@/text/testutil";
 import type { Properties } from "@/vis/properties";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value as aetherValue } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -35,13 +34,11 @@ const client = createTestClient();
 const looks = new Map<string, aetherText.Look>();
 
 const REGISTRY = {
-  ...stalenessTest.createRegistry(aetherValue.Value.TYPE, aetherValue.Value.z, (s) =>
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) =>
     looks.set("value", s.look),
   ),
-  ...stalenessTest.createRegistry(
-    stringValue.StringValue.TYPE,
-    stringValue.StringValue.z,
-    (s) => looks.set("string value", s.look),
+  ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z, (s) =>
+    looks.set("string value", s.look),
   ),
 };
 

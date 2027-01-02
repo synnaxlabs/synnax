@@ -19,11 +19,10 @@ import { createSynnaxWrapper } from "@/testutil";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 const Wrapper = createSynnaxWrapper({
   client: null,
@@ -33,9 +32,8 @@ const Wrapper = createSynnaxWrapper({
     ...level.REGISTRY,
     ...setpoint.REGISTRY,
     ...stateIndicator.REGISTRY,
-    ...stringValue.REGISTRY,
+    ...readout.REGISTRY,
     ...symbolNode.REGISTRY,
-    ...value.REGISTRY,
   },
 });
 
