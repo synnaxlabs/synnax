@@ -124,8 +124,7 @@ func (s *Service) ReadPull(
 
 // followPull returns the branch that p pulls from. It fetches the branch when p names
 // no commit, or one that the branch of the last fetch does not hold, because a person
-// can
-// name a commit that came after it.
+// can name a commit that came after it.
 func (s *Service) followPull(ctx context.Context, p Pull) (remote.Followed, error) {
 	if p.Commit == "" {
 		f, err := s.cfg.Remote.Fetch(ctx)
