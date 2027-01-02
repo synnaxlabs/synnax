@@ -103,7 +103,7 @@ describe("Keepout.extentOf", () => {
       const slot = document.createElement("div");
       slot.className = "pluto-grid__item";
       const icon = document.createElement("div");
-      icon.className = "pluto-control-icon";
+      icon.className = "pluto-symbol-control-icon";
       icon.style.cssText =
         "position: absolute; left: 54px; top: 32px; width: 20px; height: 20px;" +
         `transform-origin: center left; scale: ${scale}`;
@@ -347,17 +347,14 @@ describe("Keepout.createStore", () => {
     };
     const ICON = box.construct({ x: 15, y: 60 }, { width: 20, height: 20 });
 
-    it.each([
-      ["in control", "pluto-control-icon"],
-      ["while a person edits", "pluto-symbol-control-icon"],
-    ])("should hold an icon %s apart from the parts that lines avoid", (_, name) => {
-      const { store } = setup(name, "");
+    it("should hold an icon apart from the parts that lines avoid", () => {
+      const { store } = setup("pluto-symbol-control-icon", "");
       expect(store.get().get("a")).toEqual([{ box: NAME, drawing: false }]);
       expect(store.icons().get("a")).toEqual(ICON);
     });
 
     it("should read a scaled icon at a scale of one", () => {
-      const { store, onItems, icon, read } = setup("pluto-control-icon", "");
+      const { store, onItems, icon, read } = setup("pluto-symbol-control-icon", "");
       icon.style.transformOrigin = "top center";
       icon.style.scale = "1.8";
       read();
@@ -372,14 +369,17 @@ describe("Keepout.createStore", () => {
 
     it("should ignore a hidden icon that shows for a moment", () => {
       const { store } = setup(
-        "pluto-control-icon pluto-symbol-control-icon--outside",
+        "pluto-symbol-control-icon pluto-symbol-control-icon--outside",
         "",
       );
       expect(store.icons().has("a")).toBe(false);
     });
 
     it("should ignore an icon that is on no side", () => {
-      const { store, slot, icon, read, onItems } = setup("pluto-control-icon", "");
+      const { store, slot, icon, read, onItems } = setup(
+        "pluto-symbol-control-icon",
+        "",
+      );
       slot.replaceWith(icon);
       read();
       expect(store.icons().has("a")).toBe(false);
@@ -387,7 +387,7 @@ describe("Keepout.createStore", () => {
     });
 
     it("should forget the icon of a deleted node", () => {
-      const { store, onItems } = setup("pluto-control-icon", "");
+      const { store, onItems } = setup("pluto-symbol-control-icon", "");
       store.delete("a");
       expect(store.icons().has("a")).toBe(false);
       expect(onItems).toHaveBeenCalledTimes(2);
