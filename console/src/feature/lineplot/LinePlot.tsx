@@ -46,6 +46,8 @@ import { Session } from "@/session";
 const CLEAR_OVERSCAN: xy.XY = { x: 5, y: 5 };
 const VIEWPORT_DEBOUNCE = TimeSpan.milliseconds(100);
 
+type XBoundsAnswer = ReturnType<Base.FrameRef["getXBounds"]>;
+
 interface RangeAnnotationContextMenuProps {
   range: Base.Range.MenuProps;
 }
@@ -286,15 +288,14 @@ const ContextMenuContent = ({
   const name = Base.useName({});
   const { undo, canUndo } = Base.useUndo({});
   const { redo, canRedo } = Base.useRedo({});
-  const { box: selection } = Session.LinePlot.useSelectSelection();
+  const { timeRange } = Session.LinePlot.useSelectSelection();
   const openCreateRange = Range.useCreateModal();
   const hasRangeCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
   const download = Download.use();
   const getTimeRange = async (): Promise<TimeRange> => {
-    const bounds = await linePlotRef.current?.getXBounds(box.xBounds(selection));
-    if (bounds == null) throw new Error("No bounds available");
-    return new TimeRange(bounds.x1.lower, bounds.x1.upper);
+    if (timeRange == null) throw new Error("No time range selected");
+    return new TimeRange(timeRange);
   };
   const copyText = (fmt: (tr: TimeRange) => string) => async () =>
     fmt(await getTimeRange());
@@ -323,7 +324,7 @@ const ContextMenuContent = ({
       )}
       {!breaksHidden && <BreaksMenuItems breaks={breaks} linePlotRef={linePlotRef} />}
       {compareItems}
-      {compareItems == null && !box.areaIsZero(selection) && (
+      {compareItems == null && timeRange != null && (
         <>
           <Menu.CopyItem
             itemKey="iso"
@@ -443,11 +444,22 @@ const Internal = (): ReactElement => {
 
   const handleError = Status.useErrorHandler();
 
-  const handleViewportChange = useDebouncedCallback(
-    ({ box: b, stage, mode }: Viewport.UseEvent) => {
+  const storeSelection = (b: box.Box, xBounds: XBoundsAnswer | undefined) => {
+    dispatch(Session.LinePlot.setSelection({ key, box: b }));
+    // A plot that closed takes its answer with it.
+    if (xBounds == null || linePlotRef.current == null) return;
+    handleError(async () => {
+      const bounds = await xBounds;
+      const timeRange = { start: bounds.x1.lower, end: bounds.x1.upper };
+      dispatch(Session.LinePlot.storeSelectionTimeRange({ key, box: b, timeRange }));
+    }, "Failed to select a time range");
+  };
+
+  const storeViewportChange = useDebouncedCallback(
+    ({ box: b, stage, mode }: Viewport.UseEvent, xBounds?: XBoundsAnswer) => {
       // A reset that the plot makes, such as at the end of a pause, only starts.
       if (stage !== "end" && mode !== "zoomReset") return;
-      if (mode === "select") dispatch(Session.LinePlot.setSelection({ key, box: b }));
+      if (mode === "select") storeSelection(b, xBounds);
       else
         handleError(async () => {
           const view = await linePlotRef.current?.getPersistedView(b);
@@ -458,13 +470,24 @@ const Internal = (): ReactElement => {
     [dispatch, key, handleError],
   );
 
+  const handleViewportChange = (e: Viewport.UseEvent) => {
+    let xBounds: XBoundsAnswer | undefined;
+    // The data of a live plot moves under the box, so its times are read before the
+    // debounce.
+    if (e.mode === "select" && e.stage === "end" && !box.areaIsZero(e.box))
+      xBounds = linePlotRef.current?.getXBounds(box.xBounds(e.box));
+    // A newer change can replace this one, which leaves its answer unread.
+    xBounds?.catch(() => {});
+    storeViewportChange(e, xBounds);
+  };
+
   const handleOpenBreaksChange = ({
     openBreaks: open,
     viewport,
     selection,
   }: Base.OpenBreaksChange) => {
     // A view stored after the change would hold the times of the layout before it.
-    handleViewportChange.flush();
+    storeViewportChange.flush();
     handleError(async () => {
       const view = await linePlotRef.current?.getPersistedView(viewport);
       if (view != null)

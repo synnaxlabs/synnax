@@ -21,7 +21,7 @@ import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Channel, LinePlot, Panel, Synnax } from "@synnaxlabs/pluto";
 import { aether, lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { type bounds, box, deep, id, TimeStamp } from "@synnaxlabs/x";
+import { type bounds, box, deep, id, TimeStamp, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -31,6 +31,7 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { vi } from "vitest";
 import * as z from "zod";
 
 import { COMMANDS } from "@/feature/lineplot/commands";
@@ -66,8 +67,11 @@ const leafStub = (type: string): aether.ComponentConstructor =>
 
 /** What the stubbed workers of a plot answer in place of a drawn canvas. */
 export interface WorkerAnswers {
-  /** The values of x1 that the plot reads for each span of the home view. */
-  x1Bounds?: bounds.Bounds;
+  /**
+   * The values of x1 that the plot reads for each span of the home view. A function
+   * gives the values at the time of each read, as a live plot does.
+   */
+  x1Bounds?: bounds.Bounds | (() => bounds.Bounds);
   /** Gives the view to store for a viewport. Defaults to its positions. */
   getPersistedView?: (viewport: box.Box) => pLineplot.PersistedView;
   /** What the plot gives for a break action. With it, the plot has a closed break. */
@@ -112,7 +116,8 @@ const linePlotStub = ({
         this.setState((s) => ({ ...s, breaks }));
     }
     getXBounds(): Record<string, bounds.Bounds> {
-      return x1Bounds == null ? {} : { x1: x1Bounds };
+      if (x1Bounds == null) return {};
+      return { x1: typeof x1Bounds === "function" ? x1Bounds() : x1Bounds };
     }
     getPersistedView(viewport: box.Box): pLineplot.PersistedView {
       return getPersistedView(viewport);
@@ -290,6 +295,37 @@ export const pickNamedColor = async (
   if (swatch == null) throw new Error("no color swatch rendered");
   fireEvent.click(swatch);
   fireEvent.click(await screen.findByRole("button", { name }));
+};
+
+/**
+ * Drags a selection with Alt held across the viewport of the plot in container. A drag
+ * sends its moves once per frame, so the frames run on fake timers. Fake timers that
+ * the spec already set stay, and must hold the animation frames.
+ */
+export const dragSelect = (container: HTMLElement, from: xy.XY, to: xy.XY): void => {
+  const mask = container.querySelector<HTMLElement>(".pluto-viewport-mask__container");
+  if (mask == null) throw new Error("no viewport rendered");
+  const pointer = (at: xy.XY, button: number) => ({
+    pointerId: 1,
+    isPrimary: true,
+    button,
+    altKey: true,
+    clientX: at.x,
+    clientY: at.y,
+  });
+  const faked = vi.isFakeTimers();
+  if (!faked)
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    fireEvent.pointerDown(mask, pointer(from, 0));
+    fireEvent.pointerMove(mask, pointer(to, -1));
+    act(() => {
+      vi.advanceTimersToNextFrame();
+    });
+    fireEvent.pointerUp(mask, pointer(to, 0));
+  } finally {
+    if (!faked) vi.useRealTimers();
+  }
 };
 
 /**

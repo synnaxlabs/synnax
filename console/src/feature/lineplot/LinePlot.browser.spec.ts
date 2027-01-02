@@ -14,6 +14,7 @@ import {
   lineplot,
   type ranger,
 } from "@synnaxlabs/client";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
 import {
   bounds,
@@ -63,6 +64,8 @@ const createDataChannel = async () =>
       },
     ])
   )[0];
+
+const SELECTION = box.construct({ x: 0.25, y: 0.25 }, { x: 0.5, y: 0.5 });
 
 describe("LinePlot legend", () => {
   it("should set the color of a line and not of its range with one range", async () => {
@@ -189,20 +192,46 @@ describe("LinePlot legend", () => {
 });
 
 describe("LinePlot context menu", () => {
+  // On a rolling plot the data moves under the box, so the time range at the end of the
+  // drag is the one the user selected, not the one under the box now.
+  it("should copy the time range stored at the end of the drag", async () => {
+    const writeText = stubClipboardWriteText();
+    await renderLinePlot(ContentInPointer, {
+      additionalRegistry: createStubRegistry({
+        x1Bounds: { lower: 6_000_000_000, upper: 7_000_000_000 },
+      }),
+      preloadedState: (key) =>
+        createPreloadedState(key, {
+          selection: { box: SELECTION, timeRange: TIME_RANGE.numeric },
+        }),
+    });
+    openPlotMenu();
+    fireEvent.click(await screen.findByText("Copy TypeScript time range"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("new TimeRange(1000000000, 5000000000)"),
+    );
+  });
+
+  it("should offer no selection items when no time range is stored", async () => {
+    await renderLinePlot(ContentInPointer, {
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) =>
+        createPreloadedState(key, { selection: { box: SELECTION, timeRange: null } }),
+    });
+    openPlotMenu();
+    expect(await screen.findByText("Reload Console")).toBeDefined();
+    expect(screen.queryByText("Copy TypeScript time range")).toBeNull();
+  });
+
   it("should download the selected region with the plotted channels", async () => {
     const data = await createDataChannel();
     const name = uniqueName("plot");
     await renderLinePlot(ContentInPointer, {
       linePlot: { name, channels: { y1: [data.key] } },
-      additionalRegistry: createStubRegistry({
-        x1Bounds: {
-          lower: Number(TIME_RANGE.start.valueOf()),
-          upper: Number(TIME_RANGE.end.valueOf()),
-        },
-      }),
+      additionalRegistry: STUB_REGISTRY,
       preloadedState: (key) =>
         createPreloadedState(key, {
-          selection: { box: box.construct({ x: 0.25, y: 0.25 }, { x: 0.5, y: 0.5 }) },
+          selection: { box: SELECTION, timeRange: TIME_RANGE.numeric },
         }),
     });
     openPlotMenu();

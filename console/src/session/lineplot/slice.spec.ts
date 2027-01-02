@@ -213,6 +213,53 @@ describe("LinePlot Slice", () => {
     });
   });
 
+  describe("selection", () => {
+    const A = box.construct({ x: 0.1, y: 0 }, { x: 0.2, y: 1 });
+    const B = box.construct({ x: 0.5, y: 0 }, { x: 0.6, y: 1 });
+    const TIME_RANGE = { start: 100, end: 200 };
+    const select = (b: box.Box) =>
+      store.dispatch(LinePlot.setSelection({ key: KEY, box: b }));
+    const storeTimeRange = (b: box.Box) =>
+      store.dispatch(
+        LinePlot.storeSelectionTimeRange({ key: KEY, box: b, timeRange: TIME_RANGE }),
+      );
+
+    it("should store the time range of the selected box", () => {
+      act(() => {
+        select(A);
+        storeTimeRange(A);
+      });
+      expect(docOf()?.selection).toEqual({ box: A, timeRange: TIME_RANGE });
+    });
+
+    it("should clear the time range of the last box on a new selection", () => {
+      act(() => {
+        select(A);
+        storeTimeRange(A);
+        select(B);
+      });
+      expect(docOf()?.selection).toEqual({ box: B, timeRange: null });
+    });
+
+    it("should drop a time range that arrives after a new selection", () => {
+      act(() => {
+        select(A);
+        select(B);
+        storeTimeRange(A);
+      });
+      expect(docOf()?.selection.timeRange).toBeNull();
+    });
+
+    it("should drop a time range that arrives after a view change", () => {
+      act(() => {
+        select(A);
+        store.dispatch(LinePlot.storeViewport({ key: KEY, view: HELD }));
+        storeTimeRange(A);
+      });
+      expect(docOf()?.selection.timeRange).toBeNull();
+    });
+  });
+
   describe("storeBreaks", () => {
     const SELECTION = box.construct({ x: 0.1, y: 0.2 }, { x: 0.3, y: 0.4 });
     const storeBreaks = () =>
@@ -233,6 +280,18 @@ describe("LinePlot Slice", () => {
       expect(doc?.breaks.open).toEqual([5]);
       expect(doc?.viewport).toEqual({ renderTrigger: 0, view: HELD });
       expect(doc?.selection.box).toEqual(SELECTION);
+    });
+
+    it("should keep the time range of the selection", () => {
+      const timeRange = { start: 100, end: 200 };
+      act(() => {
+        store.dispatch(LinePlot.setSelection({ key: KEY, box: SELECTION }));
+        store.dispatch(
+          LinePlot.storeSelectionTimeRange({ key: KEY, box: SELECTION, timeRange }),
+        );
+        storeBreaks();
+      });
+      expect(docOf()?.selection.timeRange).toEqual(timeRange);
     });
 
     it("should close every break on setViewport", () => {
@@ -386,6 +445,25 @@ describe("persistence", () => {
     expect(purge({ selectedRules: ["r1", "r2"] })?.selectedRules).toEqual([]);
   });
 
+  it("should clear the selection box and its time range on the way to disk", () => {
+    const selection = {
+      box: box.construct(0, 0, 1, 1),
+      timeRange: { start: 100, end: 200 },
+    };
+    expect(purge({ selection })?.selection).toEqual(LinePlot.ZERO_STATE.selection);
+  });
+
+  it("should keep the times of a held view that has a selection on the way to disk", () => {
+    const viewport = { renderTrigger: 0, view: HELD };
+    const selection = {
+      box: box.construct(0, 0, 1, 1),
+      timeRange: { start: 120, end: 180 },
+    };
+    const doc = purge({ viewport, selection });
+    expect(doc?.viewport).toEqual(viewport);
+    expect(doc?.selection).toEqual(LinePlot.ZERO_STATE.selection);
+  });
+
   it("should parse a stored slice that has no plots of tasks", () => {
     expect(LinePlot.sliceStateZ.parse({ version: 0, windows: {} }).tasks).toEqual({});
   });
@@ -416,13 +494,18 @@ describe("persistence", () => {
     };
 
     it("should parse a document that Console 0.62.2 stored", () => {
+      const STORED_BOX = {
+        one: { x: 0.1, y: 0 },
+        two: { x: 0.3, y: 1 },
+        root: { x: "left", y: "top" },
+      };
       const doc = parse({
         viewport: {
           renderTrigger: 3,
           zoom: { width: 0.5, height: 0.25 },
           pan: { x: 0.25, y: 0.5 },
         },
-        selection: { box: box.ZERO },
+        selection: { box: STORED_BOX },
         mode: "pan",
         control: { hold: true, clickMode: null, enableTooltip: false },
         toolbar: { activeTab: "axes" },
@@ -439,6 +522,7 @@ describe("persistence", () => {
           y: { lower: 0.5, upper: 0.75 },
         },
       });
+      expect(doc.selection).toEqual({ box: STORED_BOX, timeRange: null });
       expect(doc.mode).toBe("pan");
       expect(doc.control.hold).toBe(true);
       expect(doc.hiddenLines).toEqual(["l1"]);
