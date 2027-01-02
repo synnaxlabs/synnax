@@ -1,10 +1,12 @@
 ---
 title: "Create and open projects"
-description: "Create, open, rename, and delete projects in the Console."
+description: "Create, open, rename, and delete projects in the Console or in code."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Hero } from "@synnaxlabs/site-common/hero";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
@@ -28,6 +30,10 @@ stand, campaign, or operator station. To arrange the visualizations in a project
 
 ## Create a project
 
+<Client.Tabs>
+
+  <Fragment slot="console">
+
 1. At the top of the left bar, click the project selector. It shows the initials of the
    open project.
 2. Click **Create project**.
@@ -37,11 +43,32 @@ The Console opens the new project. It has one panel, **New panel**, with a **Cre
 component** tab.
 
 You can also run the "Create project" command from the
-[command palette](/reference/get-started/ui-overview#search-and-command-palette). To
-create a project from a Python or TypeScript script, see
-[visualizations in code](/reference/visualize/code#create-a-project).
+[command palette](/reference/get-started/ui-overview#search-and-command-palette).
 
 <Video id="console/workspaces/create" label="Create a project in the Console" />
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+project = client.projects.create(name="Stand 2 hotfire")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const project = await client.projects.create({ name: "Stand 2 hotfire" });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+To add line plots, logs, and panels to a project from a script, see
+[visualizations in code](/reference/visualize/code).
 
 <Divider.Divider x />
 
@@ -91,20 +118,69 @@ cannot move to another project. The error names the records in the way.
 
 ## Rename a project
 
+<Client.Tabs>
+
+  <Fragment slot="console">
+
 1. Right-click the project in the project selector.
 2. Select **Rename**.
 3. Type the new name, then press <Keys keys="Enter" />.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+client.projects.rename(project.key, "Stand 2 cold flow")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.projects.rename(project.key, "Stand 2 cold flow");
+```
+
+  </Fragment>
+
+</Client.Tabs>
 
 <Divider.Divider x />
 
 ## Delete a project
 
+<Client.Tabs>
+
+  <Fragment slot="console">
+
 1. Right-click the project in the project selector.
 2. Select **Delete**.
 3. Click **Delete** to confirm.
 
+When you delete the open project, the Console shows the **Projects** list.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+client.projects.delete(project.key)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+await client.projects.delete(project.key);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
 A delete also deletes each record that the project holds: its panels and visualizations,
 and its channels, ICDs, colors, enumerations, symbols, tasks, Arc automations, and
 devices. It also deletes all data of those channels. Global records stay. You cannot
-undo a delete. When you delete the open project, the Console shows the **Projects**
-list.
+undo a delete.
