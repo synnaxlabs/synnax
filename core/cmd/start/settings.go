@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,11 +71,7 @@ func checkSettings() error {
 func checkSetting(flag *pflag.Flag) error {
 	t, ok := settingTypes[flag.Value.Type()]
 	if !ok {
-		panic(fmt.Sprintf(
-			"settingTypes has no entry for the type %s of --%s",
-			flag.Value.Type(),
-			flag.Name,
-		))
+		panic(fmt.Sprintf("unknown type %s of --%s", flag.Value.Type(), flag.Name))
 	}
 	value := viper.Get(flag.Name)
 	text, isText := value.(string)

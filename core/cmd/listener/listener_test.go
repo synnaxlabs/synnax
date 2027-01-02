@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -122,9 +122,9 @@ var _ = Describe("Listener", func() {
 		})
 
 		DescribeTable("Should parse a boolean field, false when absent",
-			func(key string, field func(listener.Config) bool) {
+			func(key string, value any, field func(listener.Config) bool) {
 				set := listenerObj("localhost:9090", "file")
-				set[key] = true
+				set[key] = value
 				viper.Set(listener.FlagListen, []any{
 					set,
 					listenerObj("node01:9091", "file"),
@@ -133,9 +133,15 @@ var _ = Describe("Listener", func() {
 				Expect(field(configs[0])).To(BeTrue())
 				Expect(field(configs[1])).To(BeFalse())
 			},
-			Entry("loopback", "loopback",
+			Entry("advertise as text", "advertise", "true",
+				func(c listener.Config) bool { return c.Advertise }),
+			Entry("loopback", "loopback", true,
 				func(c listener.Config) bool { return c.Loopback }),
-			Entry("plain-loopback", "plain-loopback",
+			Entry("loopback as text", "loopback", "true",
+				func(c listener.Config) bool { return c.Loopback }),
+			Entry("plain-loopback", "plain-loopback", true,
+				func(c listener.Config) bool { return c.PlainLoopback }),
+			Entry("plain-loopback as text", "plain-loopback", "true",
 				func(c listener.Config) bool { return c.PlainLoopback }),
 		)
 

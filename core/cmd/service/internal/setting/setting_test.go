@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -214,6 +214,13 @@ var _ = Describe("Read", func() {
 			},
 			Driver: true,
 		}),
+		Entry("switches as text",
+			"listen: localhost:9090\ninsecure: \"true\"\nno-driver: \"true\"\n"+
+				"verbose: \"true\"\n",
+			installation.Settings{
+				Listener: &installation.ListenerSettings{Port: 9090, Networks: "all"},
+				Verbose:  true,
+			}),
 		Entry("each setting",
 			"listen:\n  - address: localhost:9091\n    loopback: true\n"+
 				"insecure: true\nno-driver: true\nverbose: true\ndisk-reserve: 2000\n",
