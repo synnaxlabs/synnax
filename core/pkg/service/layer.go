@@ -783,8 +783,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	l.TaskHolders = taskconfig.NewHolders(arc.DriftTable)
 	policies := channelPolicies(l.TaskHolders)
 	// The calculation graph corrects data types while it opens, which is before the
-	// line
-	// plot service opens.
+	// line plot service opens.
 	var linePlots linePlotHandoff
 	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
