@@ -104,6 +104,11 @@ export interface ConnParams extends SynnaxParams {
 
 export interface ProviderProps extends PropsWithChildren {
   connParams?: ConnParams;
+  /**
+   * Why the Core is out of reach, when the caller knows more than the client can see.
+   * It replaces the text of each status that says the Core is unreachable.
+   */
+  unreachableCause?: Pick<connection.ErrorStatus, "message" | "description">;
 }
 
 export const CLOCK_SKEW_EXCEEDED = "clockSkewExceeded";
@@ -182,6 +187,7 @@ export const TestProvider = ({
 export const Provider = ({
   children,
   connParams: connParamsProp,
+  unreachableCause,
 }: ProviderProps): ReactElement => {
   // The client's lifetime keys on param content: a content-equal rewrite of
   // the params object (state hydration) must not tear down the connection.
@@ -230,7 +236,15 @@ export const Provider = ({
   // only replaces such a status, so a first connection adds none.
   const failureShownRef = useRef(false);
 
-  const handleChange = (connStatus: connection.Status) => {
+  // The last status of the current client, before a known cause replaces its text.
+  const clientStatusRef = useRef<connection.Status | null>(null);
+
+  const handleChange = (next: connection.Status) => {
+    clientStatusRef.current = next;
+    const connStatus =
+      unreachableCause != null && reasonOf(next) === "unreachable"
+        ? { ...next, ...unreachableCause }
+        : next;
     const prev = ref.current.status;
     const changed =
       prev.variant !== connStatus.variant ||
@@ -275,6 +289,7 @@ export const Provider = ({
     setState({ client, params: connParams, status: client.connection.status });
     setResetKey((key) => key + 1);
     failureShownRef.current = false;
+    clientStatusRef.current = null;
     const detach = client.connection.onChange((connStatus) =>
       handleChangeRef.current(connStatus),
     );
@@ -286,6 +301,13 @@ export const Provider = ({
       setState(ZERO_STATE);
     };
   }, [connParams]);
+
+  // The cause can come after the client gives up on the Core, and the client reports
+  // nothing more until the Core answers.
+  useEffect(() => {
+    const last = clientStatusRef.current;
+    if (last != null && reasonOf(last) === "unreachable") handleChangeRef.current(last);
+  }, [unreachableCause?.message, unreachableCause?.description, handleChangeRef]);
 
   return (
     <ClientContext value={pageClient}>

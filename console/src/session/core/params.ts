@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { connection } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
 
 import type { Core } from "@/session/core/slice";
 import { Runtime } from "@/session/runtime";
@@ -61,8 +62,8 @@ export interface TextPart {
   code?: boolean;
 }
 
-const plainTextOf = (parts: TextPart[]): string =>
-  parts.map(({ text }) => text).join("");
+const descriptionOf = (parts: TextPart[]): string =>
+  parts.map(({ text, code }) => (code ? Status.inlineCode(text) : text)).join("");
 
 const causeOf = (error?: string): string =>
   (error ?? "unknown error").replace(/\.$/, "");
@@ -149,7 +150,7 @@ export const proxyMessageOf = (trust: Trust = {}): string =>
 /**
  * Returns the status of a Core that the Console cannot reach because its TLS proxy did
  * not start, or undefined when {@link useProxyReason} finds no such reason. The
- * description is plain text.
+ * description has each path and variable in backticks.
  */
 export const proxyStatusOf = (
   trust: Trust = {},
@@ -161,7 +162,7 @@ export const proxyStatusOf = (
     ...connection.DEFAULT_STATUS,
     variant: "error",
     message: proxyMessageOf(trust),
-    description: plainTextOf(reason),
+    description: descriptionOf(reason),
     details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
   };
 };

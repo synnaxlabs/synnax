@@ -28,6 +28,7 @@ const useConnParams = DESKTOP ? Embedded.useConnParams : Core.useConnParams;
 
 export const Context = (props: ContextProps) => {
   const connParams = useConnParams();
+  const proxyStatus = Session.Core.useProxyStatus(Session.Core.useSelectSelected());
   const themingProps = Session.Theme.useProviderProps();
   const haulProps = Session.Haul.useProviderProps();
   const colorProps = Session.Color.useProviderProps();
@@ -37,6 +38,12 @@ export const Context = (props: ContextProps) => {
     <Pluto.Provider
       workerEnabled
       connParams={connParams}
+      unreachableCause={
+        proxyStatus && {
+          message: proxyStatus.message,
+          description: proxyStatus.description,
+        }
+      }
       shortcut={{ bindings, preventDefaultOn: Command.PREVENT_DEFAULT_ON }}
       haul={haulProps}
       color={colorProps}

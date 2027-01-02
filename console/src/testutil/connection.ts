@@ -20,11 +20,14 @@ export const TLS_PROXY_ERROR = {
   variable: "SYNNAX_CLIENT_CA_CERT",
 } as const;
 
-/** The reason that the Console gives for {@link TLS_PROXY_ERROR}, as plain text. */
-export const TLS_PROXY_REASON =
-  "The Console's CNSA 2.0 proxy did not start. The CA file /etc/ca.der, which " +
-  "SYNNAX_CLIENT_CA_CERT names, holds no PEM certificate. Restart the Console after " +
+/** The description of the status for {@link TLS_PROXY_ERROR}. */
+export const TLS_PROXY_DESCRIPTION =
+  "The Console's CNSA 2.0 proxy did not start. The CA file `/etc/ca.der`, which " +
+  "`SYNNAX_CLIENT_CA_CERT` names, holds no PEM certificate. Restart the Console after " +
   "you fix it.";
+
+/** The text of {@link TLS_PROXY_DESCRIPTION} on the screen. */
+const TLS_PROXY_REASON = TLS_PROXY_DESCRIPTION.replaceAll("`", "");
 
 /**
  * Asserts that element holds the reason for {@link TLS_PROXY_ERROR} and shows its path

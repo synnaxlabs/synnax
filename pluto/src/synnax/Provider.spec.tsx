@@ -341,12 +341,20 @@ describe("Synnax.Provider", () => {
       },
     });
 
-    const renderLive = (params: SynnaxParams) => {
-      const control = { params };
+    const renderLive = (
+      params: SynnaxParams,
+      unreachableCause?: Synnax.ProviderProps["unreachableCause"],
+    ) => {
+      const control = { params, unreachableCause };
       const wrapper = ({ children }: PropsWithChildren): ReactElement => (
         <AetherProvider>
           <Status.Aggregator log={() => {}}>
-            <Synnax.Provider connParams={control.params}>{children}</Synnax.Provider>
+            <Synnax.Provider
+              connParams={control.params}
+              unreachableCause={control.unreachableCause}
+            >
+              {children}
+            </Synnax.Provider>
           </Status.Aggregator>
         </AetherProvider>
       );
@@ -467,6 +475,55 @@ describe("Synnax.Provider", () => {
       expect(authFailures(result.current.notifications)).toEqual([]);
       unmount();
     });
+
+    it("should give the cause that the caller knows until the Core answers", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const cause = { message: "Proxy not running", description: "No module." };
+      const { waitForSuccess, result, unmount } = renderLive(
+        {
+          ...testClientParams(),
+          ...viaProxy(proxy.port),
+          connectivityPollFrequency: TimeSpan.milliseconds(20),
+        },
+        cause,
+      );
+      try {
+        await waitFor(() => expect(result.current.status).toMatchObject(cause));
+        expect(result.current.notifications).toEqual([expect.objectContaining(cause)]);
+        await proxy.restore();
+        await waitForSuccess();
+        expect(result.current.status.message).toEqual("Connected");
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
+    it("should give a cause that comes after the client gave up", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const cause = { message: "Proxy not running", description: "No module." };
+      const { control, rerender, result, unmount } = renderLive({
+        ...testClientParams(),
+        ...viaProxy(proxy.port),
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        control.unreachableCause = cause;
+        rerender();
+        await waitFor(() => expect(result.current.status).toMatchObject(cause));
+        expect(result.current.notifications).toEqual([expect.objectContaining(cause)]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
 
     it("should add one status when a first connection clears an error", async () => {
       disableActEnvironment();
