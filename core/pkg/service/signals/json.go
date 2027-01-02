@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -77,7 +77,7 @@ func (p *Provider) PublishJSON[V any](
 	}
 	obs := observe.Translator[V, []Change]{
 		Observable: cfg.Observable,
-		Translate: func(_ context.Context, v V) ([]Change, bool) {
+		Translate: func(v V) ([]Change, bool) {
 			b, err := json.Marshal(v)
 			if err != nil {
 				p.cfg.L.Error(

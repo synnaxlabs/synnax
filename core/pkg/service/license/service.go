@@ -239,7 +239,7 @@ func (s *Service) Close() error {
 
 // OnChange calls handler with ResourceKey each time the value Retrieve returns may have
 // changed.
-func (s *Service) OnChange(handler func(context.Context, string)) observe.Disconnect {
+func (s *Service) OnChange(handler func(string)) observe.Disconnect {
 	return s.changes.OnChange(handler)
 }
 
