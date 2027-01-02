@@ -141,9 +141,10 @@ type RedeemInviteRequest struct {
 
 // RedeemInvite links the provider account that the credentials prove to the invited
 // user, spends the invite, and opens a session as a login does. It needs no session.
-// It returns [auth.ErrInvalidCredentials] for an unknown, used, or expired token, and
-// a validation error when the oidc method is off, the account is already linked, or
-// the user already has a link for the provider. A failed redeem keeps the invite.
+// It returns [auth.ErrInvalidCredentials] for an unknown, used, or expired token,
+// [auth.ErrProviderRefused] when the provider rejects the credentials, and a validation
+// error when the oidc method is off, the account is already linked, or the user already
+// has a link for the provider. A failed redeem keeps the invite.
 func (s *Service) RedeemInvite(
 	ctx context.Context,
 	req RedeemInviteRequest,

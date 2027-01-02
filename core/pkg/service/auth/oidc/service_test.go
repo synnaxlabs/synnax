@@ -12,6 +12,7 @@ package oidc_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -21,6 +22,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
@@ -32,6 +35,9 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 const redirect = "http://127.0.0.1:4242/callback"
@@ -292,7 +298,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should reject a code the provider does not know", func(ctx SpecContext) {
 			Expect(svc.Verify(ctx, credentials("idp", "unknown", "v"))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrProviderRefused))
 		})
 		It("Should reject a verifier that does not match", func(ctx SpecContext) {
 			provider.Grant(
@@ -300,14 +306,14 @@ var _ = Describe("Service", func() {
 				testutil.Grant{Subject: "ada", Verifier: "v", RedirectURI: redirect},
 			)
 			Expect(svc.Verify(ctx, credentials("idp", "pkce", "other"))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrProviderRefused))
 		})
 		It("Should reject an ID token for another client", func(ctx SpecContext) {
 			provider.Grant("aud", testutil.Grant{
 				Subject: "ada", Verifier: "v", RedirectURI: redirect, Audience: "other",
 			})
 			Expect(svc.Verify(ctx, credentials("idp", "aud", "v"))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrProviderRefused))
 		})
 		It("Should reject a token response without an ID token", func(ctx SpecContext) {
 			provider.Grant("bare", testutil.Grant{
@@ -317,7 +323,66 @@ var _ = Describe("Service", func() {
 				IDTokenOmitted: true,
 			})
 			Expect(svc.Verify(ctx, credentials("idp", "bare", "v"))).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrProviderRefused))
+		})
+		Describe("Log", func() {
+			var logs *observer.ObservedLogs
+			BeforeEach(func(ctx SpecContext) {
+				var core zapcore.Core
+				core, logs = observer.New(zapcore.InfoLevel)
+				cfg := freshIDP(ctx)
+				cfg.Providers[0].UserCreationEnabled = false
+				cfg.Instrumentation = alamos.New("test", alamos.WithLogger(
+					MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+						ZapLogger: zap.New(core),
+					})),
+				))
+				svc = run(MustOpen(oidc.OpenService(ctx, cfg)))
+			})
+			DescribeTable(
+				"Should give the cause of a refused login without a secret",
+				func(ctx SpecContext, g testutil.Grant, cause string) {
+					code, verifier := uuid.New().String(), uuid.New().String()
+					g.Subject, g.RedirectURI = "ada", redirect
+					g.Verifier = lo.CoalesceOrEmpty(g.Verifier, verifier)
+					provider.Grant(code, g)
+					Expect(svc.Verify(ctx, credentials("idp", code, verifier))).Error().
+						To(MatchError(auth.ErrProviderRefused))
+					refusals := logs.FilterMessage("OIDC provider refused a login").
+						All()
+					Expect(refusals).To(HaveLen(1))
+					fields := refusals[0].ContextMap()
+					Expect(fields).To(HaveKeyWithValue("provider", "idp"))
+					Expect(fields["error"]).To(ContainSubstring(cause))
+					Expect(fmt.Sprint(fields)).ToNot(Or(
+						ContainSubstring(code),
+						ContainSubstring(verifier),
+					))
+				},
+				Entry(
+					"a rejected code",
+					testutil.Grant{Verifier: "other"},
+					`the token endpoint answered 400 with error "invalid_grant"`,
+				),
+				Entry(
+					"no ID token",
+					testutil.Grant{IDTokenOmitted: true},
+					"the token response has no ID token",
+				),
+				Entry(
+					"an ID token for another client",
+					testutil.Grant{Audience: "other"},
+					`expected audience "synnax"`,
+				),
+			)
+			It("Should say that an account has no user", func(ctx SpecContext) {
+				Expect(logIn(svc, ctx, "idp", "ada")).Error().
+					To(MatchError(auth.ErrAccountUnlinked))
+				refusals := logs.FilterMessage("OIDC account has no linked user").All()
+				Expect(refusals).To(HaveLen(1))
+				Expect(refusals[0].ContextMap()).
+					To(Equal(map[string]any{"provider": "idp"}))
+			})
 		})
 		It("Should report a provider it cannot reach", func(ctx SpecContext) {
 			down := openOther(ctx, oidc.Provider{
@@ -731,7 +796,7 @@ var _ = Describe("Service", func() {
 		})
 		It("Should return the provider's rejection", func(ctx SpecContext) {
 			Expect(svc.Authenticate(ctx, proof(credentials("idp", "unknown", "v")))).
-				Error().To(MatchError(auth.ErrInvalidCredentials))
+				Error().To(MatchError(auth.ErrProviderRefused))
 		})
 	})
 

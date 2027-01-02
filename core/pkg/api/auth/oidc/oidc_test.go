@@ -195,7 +195,7 @@ var _ = Describe("OIDC links", func() {
 			Expect(linkOIDC(
 				authed(ctx, bobToken),
 				apioidc.LinkRequest{Credentials: creds},
-			)).Error().To(MatchError(auth.ErrInvalidCredentials))
+			)).Error().To(MatchError(auth.ErrProviderRefused))
 		})
 		It("Should refuse a caller that is not a user", func(ctx SpecContext) {
 			r := rack.Rack{Name: "rack-" + uuid.New().String()}

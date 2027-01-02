@@ -26,6 +26,7 @@ var _ = Describe("Errors", func() {
 		},
 		Entry("InvalidCredentials", auth.ErrInvalidCredentials),
 		Entry("AccountUnlinked", auth.ErrAccountUnlinked),
+		Entry("ProviderRefused", auth.ErrProviderRefused),
 		Entry("MissingCredentials", auth.ErrMissingCredentials),
 		Entry("RepeatedUsername", auth.ErrRepeatedUsername),
 		Entry("PasswordExists", auth.ErrPasswordExists),

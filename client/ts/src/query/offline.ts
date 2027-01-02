@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import {
+  AccountUnlinkedError,
   BusyError,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
   isConnectionError,
   MissingCredentialsError,
+  ProviderRefusedError,
   SessionEndedError,
   UserDisabledError,
 } from "@/errors";
@@ -21,6 +23,8 @@ import {
 const SESSION_LOST = [
   MissingCredentialsError,
   InvalidCredentialsError,
+  ProviderRefusedError,
+  AccountUnlinkedError,
   UserDisabledError,
   InvalidTokenError,
   ExpiredTokenError,

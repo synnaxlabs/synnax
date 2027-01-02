@@ -53,6 +53,8 @@
 }
 
 .console-login__error {
+    /* a provider can send a reason with a long word */
+    overflow-wrap: anywhere;
     -webkit-user-select: text;
     user-select: text;
 

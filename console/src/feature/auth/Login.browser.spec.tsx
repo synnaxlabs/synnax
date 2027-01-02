@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { auth } from "@synnaxlabs/client";
+import { type auth, connection } from "@synnaxlabs/client";
 import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -22,7 +22,7 @@ vi.mock("@/platform/core/detectConnection", () => ({
 import { Auth } from "@/feature/auth";
 import { Session } from "@/session";
 import { createCore } from "@/session/core/testutil";
-import { createSessionConsoleWrapper } from "@/testutil";
+import { createSessionConsoleWrapper, renderWithStatus } from "@/testutil";
 
 // A dead port: only the methods request is answered, by the stub below.
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
@@ -122,6 +122,84 @@ describe("auth/Login", () => {
     fireEvent.click(screen.getByText(CORE.name));
     await screen.findByText("I have an invite code");
     await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
+  });
+
+  describe("with the reason a provider login failed", () => {
+    const REASON = "Your account is not in the test stand group of this directory. ";
+
+    const renderReturn = async (error: string, reason = REASON.repeat(3)) => {
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose: "login",
+          core: CORE.key,
+          provider: "idp-0",
+          verifier: "verifier",
+          state: "state",
+          redirectUri: `${window.location.origin}/`,
+        }),
+      );
+      const { href } = window.location;
+      const query = new URLSearchParams({
+        error,
+        error_description: reason,
+        state: "state",
+      });
+      window.history.replaceState(null, "", `?${query.toString()}`);
+      onTestFinished(() => {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", href);
+      });
+      await renderWithStatus(
+        <Auth.Guard>
+          <span>workspace</span>
+        </Auth.Guard>,
+        {
+          client: null,
+          status: connection.DEFAULT_STATUS,
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: {
+              ...Session.Core.ZERO_SLICE_STATE,
+              // a Core with a password would open the workspace
+              cores: { [CORE.key]: { ...CORE, password: "" } },
+              order: [CORE.key],
+              selected: CORE.key,
+            },
+          },
+        },
+      );
+    };
+
+    it.each([
+      ["a warning", "access_denied", 1000],
+      ["a warning", "access_denied", 600],
+      ["an error", "server_error", 1000],
+      ["an error", "server_error", 600],
+    ])("should show the end of %s for %s at height %i", async (_, error, height) => {
+      const { innerWidth, innerHeight } = window;
+      await page.viewport(1280, height);
+      onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+      serveProviders(PROVIDERS.slice(0, 1));
+      await renderReturn(error);
+      await screen.findByText("Log in with idp-0");
+      const note = screen.getByText(/not in the test stand group/);
+      const box = note.closest(".console-login__error");
+      const form = note.closest(".console-login__form");
+      const card = note.closest(".console-shell__card");
+      assert(box != null && form != null && card != null);
+      const padding = parseFloat(getComputedStyle(form).paddingBottom);
+      const space = (): number =>
+        card.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+      await vi.waitFor(() => expect(space()).toBeGreaterThanOrEqual(padding - 1));
+    });
+
+    it("should wrap a long word", async () => {
+      serveProviders([]);
+      await renderReturn("server_error", "a".repeat(300));
+      const note = (await screen.findByText(/a{300}/)).closest(".console-login__error");
+      assert(note != null);
+      expect(note.scrollWidth).toBe(note.clientWidth);
+    });
   });
 
   it("should scroll a list of more Cores than the card holds", async () => {

@@ -218,8 +218,8 @@ export interface RedeemInviteParams {
  * Links a provider account to the invited user and opens a session, without a logged-in
  * client. An invite works once. With cookie set, the returned token is empty.
  * @param client - A client from {@link createTokenlessClient}.
- * @throws {InvalidCredentialsError} when the token is unknown, used, or expired, or
- * the provider rejects the credentials.
+ * @throws {InvalidCredentialsError} when the token is unknown, used, or expired.
+ * @throws {ProviderRefusedError} when the provider rejects the credentials.
  * @throws {ValidationError} when the Core does not accept the oidc method, the account
  * is already linked, or the user already has a link for the provider.
  * @throws {Unreachable} if the Core cannot be reached.

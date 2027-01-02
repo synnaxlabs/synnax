@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -402,7 +402,7 @@ describe("oidc", () => {
         "/?error=access_denied&error_description=Denied&state=s",
       );
       expect(() => Core.completeBrowserLogin()).toThrow(
-        new Core.UnfinishedLoginError("Denied"),
+        new Core.UnfinishedLoginError("Denied."),
       );
     });
 

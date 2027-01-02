@@ -12,6 +12,7 @@ import {
   connection,
   installation,
   ProviderLinkedError,
+  ProviderRefusedError,
   type Synnax as Client,
   user,
 } from "@synnaxlabs/client";
@@ -81,6 +82,7 @@ import {
   pinLocationOrigin,
   renderSuspended,
   renderWithConsole,
+  renderWithStatus,
   type TestStore,
   TLS_PROXY_ERROR,
 } from "@/testutil";
@@ -370,7 +372,7 @@ describe("auth guard", () => {
       returnFromProvider("/?error=access_denied&error_description=Denied&state=state");
       const { unfinished } = await renderReturn(server);
       await waitFor(() =>
-        expect(unfinished()).toMatchObject({ variant: "info", description: "Denied" }),
+        expect(unfinished()).toMatchObject({ variant: "info", description: "Denied." }),
       );
     });
 
@@ -397,6 +399,110 @@ describe("auth guard", () => {
       await waitFor(() => expect(statuses()).toContain("Failed to link account"));
       expect(server.linked).toEqual([]);
     });
+  });
+
+  describe("a return from the provider with no code", () => {
+    const UNFINISHED = /^You cancelled the login, or the provider refused it\./;
+
+    const renderReturn = async (
+      status: connection.Status,
+      core = LOCAL,
+      invite: Session.Link.Invite | null = null,
+      { purpose = "login", error = "access_denied" } = {},
+    ) => {
+      sessionStorage.setItem(
+        "synnax-oidc-login",
+        JSON.stringify({
+          purpose,
+          core: CORE_KEY,
+          provider: "company-sso",
+          verifier: "verifier",
+          state: "state",
+          redirectUri: "https://core.example.com/",
+        }),
+      );
+      window.history.replaceState(null, "", `/?error=${error}&state=state`);
+      onTestFinished(() => {
+        sessionStorage.clear();
+        window.history.replaceState(null, "", "/");
+      });
+      let statuses: Status.NotificationSpec[] = [];
+      const { setStatus } = await renderWithStatus(
+        <>
+          <CaptureStatuses onStatuses={(next) => (statuses = next)} />
+          <Auth.Guard>
+            <span>authenticated content</span>
+          </Auth.Guard>
+        </>,
+        {
+          client: null,
+          status,
+          preloadedState: {
+            [Session.Core.SLICE_NAME]: { ...CoreState(core), selected: CORE_KEY },
+            [Session.Link.SLICE_NAME]: { ...Session.Link.ZERO_SLICE_STATE, invite },
+          },
+        },
+      );
+      return { setStatus, statuses: () => statuses };
+    };
+
+    const CONNECTED = { ...connection.DEFAULT_STATUS, variant: "success" as const };
+
+    it("should clear the reason on the card once a session opens", async () => {
+      const { setStatus } = await renderReturn(connection.DEFAULT_STATUS);
+      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      act(() => setStatus(CONNECTED));
+      act(() => setStatus(connection.DEFAULT_STATUS));
+      expect(await screen.findByLabelText("Password")).toBeTruthy();
+      expect(screen.queryByText(UNFINISHED)).toBeNull();
+    });
+
+    it("should keep the reason on the card of an invite over an open session", async () => {
+      const { statuses } = await renderReturn(CONNECTED, TYPED, {
+        core: CORE_KEY,
+        code: "syi_code",
+      });
+      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      await expectAlways(() => {
+        expect(screen.queryByText(UNFINISHED)).not.toBeNull();
+        expect(statuses()).toEqual([]);
+      });
+    });
+
+    it("should give the reason in a status over an open session", async () => {
+      const { statuses } = await renderReturn(CONNECTED, TYPED);
+      await waitFor(() =>
+        expect(statuses()).toEqual([
+          expect.objectContaining({
+            variant: "info",
+            message: "Login not finished",
+            description: expect.stringMatching(UNFINISHED),
+          }),
+        ]),
+      );
+    });
+
+    it.each([
+      ["login", "Failed to log in"],
+      ["invite", "Failed to redeem invite code"],
+    ])(
+      "should say over an open session that the %s failed",
+      async (purpose, message) => {
+        const { statuses } = await renderReturn(CONNECTED, TYPED, null, {
+          purpose,
+          error: "server_error",
+        });
+        await waitFor(() =>
+          expect(statuses()).toEqual([
+            expect.objectContaining({
+              variant: "error",
+              message,
+              description: expect.stringContaining("server_error"),
+            }),
+          ]),
+        );
+      },
+    );
   });
 
   describe("an invite's return", () => {
@@ -585,6 +691,15 @@ describe("auth guard", () => {
       const { cores } = store.getState()[Session.Core.SLICE_NAME];
       expect(cores[CORE_KEY]).toEqual(changed);
       expect(store.getState().core.selected).toBeUndefined();
+    });
+
+    it("should say on the card that the provider refused the login", async () => {
+      const server = await serveOIDC({ loginRefusal: ProviderRefusedError.TYPE });
+      const { host, port } = server.address;
+      pinLocationOrigin(`http://${host}:${port}`, "?code=abc&state=state");
+      const { store } = await renderReturn(server);
+      expect(await screen.findByText(/^The provider refused the login\./)).toBeTruthy();
+      expect(Session.Core.selectSelected(store.getState())).toBeUndefined();
     });
 
     it("should explain a refused code and open no session", async () => {

@@ -93,6 +93,8 @@ export interface ServeOIDCParams {
   /** The type of the validation error that every link is refused with. */
   linkRefusal?: string;
   invites?: LocalInvite[];
+  /** The type of the auth error that refuses every provider login and redeem. */
+  loginRefusal?: string;
   /** Refuses every invite code, as for an unknown, expired, or used one. */
   inviteRefused?: boolean;
   /** Refuses every username a password redeem chooses, as for a taken one. */
@@ -127,6 +129,11 @@ export interface OIDCServer {
   held: number;
 }
 
+const refuseLogin = (type: string) => ({
+  status: 400,
+  body: { type, data: "login refused" },
+});
+
 /**
  * Starts a local server that answers the session, methods, policy, provider link, and
  * invite requests, because no test Core accepts a provider. Every other request fails.
@@ -139,6 +146,7 @@ export const serveOIDC = async ({
   links = [],
   linkRefusal,
   invites = [],
+  loginRefusal,
   inviteRefused = false,
   usernameTaken = false,
   passwordSet = false,
@@ -178,6 +186,7 @@ export const serveOIDC = async ({
         ? { status: 500, body: { message: "methods failed" } }
         : { body: { methods, providers } };
     if (path.endsWith("/auth/session/create")) {
+      if (loginRefusal != null) return refuseLogin(loginRefusal);
       state.sessionsCreated += 1;
       return { body: { token: "sys_local", session: SESSION, user: USER } };
     }
@@ -210,6 +219,7 @@ export const serveOIDC = async ({
     ) {
       const redeem = JSON.parse(body) as LocalRedeem;
       state.redeemed.push(redeem);
+      if (loginRefusal != null) return refuseLogin(loginRefusal);
       if (inviteRefused)
         return {
           status: 400,

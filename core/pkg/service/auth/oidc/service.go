@@ -471,9 +471,10 @@ type Account struct {
 
 // Verify exchanges the authorization code in creds with its provider and returns the
 // account that the provider's ID token names. It returns a validation error for an
-// unknown provider and [auth.ErrInvalidCredentials] when the provider rejects the code
-// or issues an ID token that fails verification. The account holds the access token in
-// memory, for [Account.DownloadPicture]. Every other provider token is discarded.
+// unknown provider and [auth.ErrProviderRefused] when the provider rejects the code or
+// issues an ID token that fails verification, and logs the cause. The account holds the
+// access token in memory, for [Account.DownloadPicture]. Every other provider token is
+// discarded.
 func (s *Service) Verify(
 	ctx context.Context,
 	creds auth.OIDCCredentials,
@@ -493,18 +494,18 @@ func (s *Service) Verify(
 	if err != nil {
 		return Account{}, err
 	}
-	tok, err := exchange(ctx, p, discovered, creds)
+	tok, err := s.exchange(ctx, p, discovered, creds)
 	if err != nil {
 		return Account{}, err
 	}
 	raw, ok := tok.Extra("id_token").(string)
 	if !ok {
-		return Account{}, auth.ErrInvalidCredentials
+		return Account{}, s.refuse(p, errors.New("the token response has no ID token"))
 	}
 	idToken, err := discovered.Verifier(&gooidc.Config{ClientID: p.ClientID}).
 		Verify(ctx, raw)
 	if err != nil {
-		return Account{}, auth.ErrInvalidCredentials
+		return Account{}, s.refuse(p, err)
 	}
 	var claims struct {
 		Name              string `json:"name"`
@@ -513,7 +514,7 @@ func (s *Service) Verify(
 		Picture           string `json:"picture"`
 	}
 	if err = idToken.Claims(&claims); err != nil {
-		return Account{}, auth.ErrInvalidCredentials
+		return Account{}, s.refuse(p, err)
 	}
 	return Account{
 		Provider: p.Name,
@@ -530,9 +531,20 @@ func (s *Service) Verify(
 	}, nil
 }
 
+// refuse logs why a login through p failed, and returns [auth.ErrProviderRefused]. The
+// cause must hold no code or token.
+func (s *Service) refuse(p *provider, cause error) error {
+	s.cfg.L.Warn(
+		"OIDC provider refused a login",
+		zap.String("provider", p.Name),
+		zap.Error(cause),
+	)
+	return auth.ErrProviderRefused
+}
+
 // exchange trades the authorization code in creds for the provider's tokens. It returns
-// [auth.ErrInvalidCredentials] when the provider rejects the code.
-func exchange(
+// [auth.ErrProviderRefused] when the provider rejects the code.
+func (s *Service) exchange(
 	ctx context.Context,
 	p *provider,
 	discovered *gooidc.Provider,
@@ -552,7 +564,12 @@ func exchange(
 	tok, err := oauth.Exchange(ctx, creds.Code, oauth2.VerifierOption(creds.Verifier))
 	var rejected *oauth2.RetrieveError
 	if errors.As(err, &rejected) {
-		return nil, auth.ErrInvalidCredentials
+		// the body and the error description can repeat the code
+		return nil, s.refuse(p, errors.Newf(
+			"the token endpoint answered %d with error %q",
+			rejected.Response.StatusCode,
+			rejected.ErrorCode,
+		))
 	}
 	if err != nil {
 		return nil, err
@@ -592,6 +609,10 @@ func (s *Service) Authenticate(
 			return err
 		}
 		if !s.providers[account.Provider].UserCreationEnabled {
+			s.cfg.L.Info(
+				"OIDC account has no linked user",
+				zap.String("provider", account.Provider),
+			)
 			return auth.ErrAccountUnlinked
 		}
 		link, err = s.createUser(ctx, tx, account)

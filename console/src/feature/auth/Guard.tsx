@@ -10,6 +10,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
 import { Login, useCompleteBrowserLogin } from "@/feature/auth/Login";
+import { NoticeProvider } from "@/feature/auth/notice";
 import { Core } from "@/platform/core";
 import { Session } from "@/session";
 
@@ -23,9 +24,9 @@ export const Guard = ({ children }: PropsWithChildren): ReactNode => {
   // An invite logs in as the invited user, so it replaces the session.
   const invited = Session.Link.useSelectInvite() != null;
   return (
-    <>
+    <NoticeProvider>
       <CompleteBrowserLogin />
       {core != null && Core.hasLogin(core) && !invited ? children : <Login />}
-    </>
+    </NoticeProvider>
   );
 };

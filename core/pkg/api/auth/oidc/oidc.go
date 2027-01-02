@@ -126,7 +126,7 @@ type LinkResponse struct {
 
 // PrepareLink verifies the provider account that the credentials of req prove. It
 // returns a validation error when the oidc method is off or the caller is not a user,
-// and [auth.ErrInvalidCredentials] when the provider rejects the credentials.
+// and [auth.ErrProviderRefused] when the provider rejects the credentials.
 func (s *Service) PrepareLink(
 	ctx context.Context,
 	req LinkRequest,

@@ -157,7 +157,10 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	if !ok ||
 		g.Verifier != r.PostFormValue("code_verifier") ||
 		g.RedirectURI != r.PostFormValue("redirect_uri") {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error":             "invalid_grant",
+			"error_description": "bad code " + r.PostFormValue("code"),
+		})
 		return
 	}
 	res := map[string]any{

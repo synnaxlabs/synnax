@@ -249,6 +249,14 @@ export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 export class InvalidCredentialsError
   extends /* @__PURE__ */ AuthError.sub("invalid-credentials") {}
 
+/** Raised when an OpenID Connect provider refuses the code of a login. */
+export class ProviderRefusedError
+  extends /* @__PURE__ */ AuthError.sub("provider_refused") {}
+
+/** Raised when no user is linked to the provider account of a login. */
+export class AccountUnlinkedError
+  extends /* @__PURE__ */ AuthError.sub("account_unlinked") {}
+
 /** Raised when a right proof belongs to a user that an administrator disabled. */
 export class UserDisabledError extends /* @__PURE__ */ AuthError.sub("user_disabled") {}
 
@@ -549,6 +557,10 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type.startsWith(AuthError.TYPE)) {
     if (payload.type.startsWith(InvalidCredentialsError.TYPE))
       return new InvalidCredentialsError(payload.data);
+    if (payload.type === ProviderRefusedError.TYPE)
+      return new ProviderRefusedError(payload.data);
+    if (payload.type === AccountUnlinkedError.TYPE)
+      return new AccountUnlinkedError(payload.data);
     if (payload.type === UserDisabledError.TYPE)
       return new UserDisabledError(payload.data);
     if (payload.type.startsWith(RepeatedUsernameError.TYPE))

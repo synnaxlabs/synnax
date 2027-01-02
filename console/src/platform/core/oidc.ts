@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { auth, AuthError, InvalidCredentialsError } from "@synnaxlabs/client";
+import {
+  AccountUnlinkedError,
+  auth,
+  AuthError,
+  InvalidCredentialsError,
+  ProviderRefusedError,
+} from "@synnaxlabs/client";
 import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
 import * as z from "zod";
@@ -87,7 +93,32 @@ export class UnfinishedLoginError extends errors.createTyped(
   "console.oidc.unfinished",
 ) {}
 
+/** Raised when the provider returns an error instead of a code. */
+class RefusedLoginError extends errors.createTyped("console.oidc.refused") {}
+
+/**
+ * @returns why the provider or the Core refused a provider login, and what to do now.
+ * Undefined for any other error.
+ */
+export const providerRefusal = (error: unknown): string | undefined => {
+  if (RefusedLoginError.matches(error))
+    return (
+      `${errors.fromUnknown(error).message} Log in again, or ask your administrator ` +
+      "for help."
+    );
+  if (ProviderRefusedError.matches(error))
+    return (
+      "The provider refused the login. Log in again. If it fails again, ask your " +
+      "administrator to read the cause in the log of the Core."
+    );
+  if (AccountUnlinkedError.matches(error))
+    return "No user is linked to this account. Ask your administrator for an invite code.";
+  return undefined;
+};
+
 const UNFINISHED = "You cancelled the login, or the provider refused it.";
+
+const asSentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 // throws when the provider refused, or when the redirect belongs to another login
 const parseCallback = (query: string, state: string): string => {
@@ -95,12 +126,14 @@ const parseCallback = (query: string, state: string): string => {
   const error = params.get("error");
   if (error === "access_denied")
     throw new UnfinishedLoginError(
-      params.get("error_description")?.trim() || UNFINISHED,
+      asSentence(params.get("error_description")?.trim() || UNFINISHED),
     );
-  if (error != null)
-    throw new Error(
-      params.get("error_description") ?? `The provider refused: ${error}`,
+  if (error != null) {
+    const reason = params.get("error_description")?.trim() || error;
+    throw new RefusedLoginError(
+      asSentence(`The provider refused the login: ${reason}`),
     );
+  }
   const code = params.get("code");
   if (params.get("state") !== state || code == null)
     throw new Error("The login redirect does not belong to this login");
@@ -117,8 +150,9 @@ interface Secrets extends PKCE {
  * in the browser and waits for it to redirect to a loopback port.
  * @returns The credentials, which the Core accepts once.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
- * @throws {Error} when the Console could not load its OpenSSL module, the person does
- * not finish within five minutes, or the provider returns another error.
+ * @throws {RefusedLoginError} when the provider returns another error.
+ * @throws {Error} when the Console could not load its OpenSSL module, or the person
+ * does not finish within five minutes.
  */
 export const authorizeDesktop = async (
   login: auth.OIDCLogin,
@@ -138,8 +172,9 @@ export const authorizeDesktop = async (
  * @param invite - The invite code.
  * @param cookie - Whether the Core keeps the session's token in a cookie.
  * @returns The session's token, which is empty when the cookie holds it.
+ * @throws {ProviderRefusedError} when the provider refuses the proof.
  * @throws {Error} with a message for the person, caused by the Core's error, when the
- * Core refuses the invite code or the proof, which it reports as one error.
+ * Core refuses the invite code.
  */
 export const redeemInvite = async (
   core: Session.Core.Reach,
@@ -156,7 +191,8 @@ export const redeemInvite = async (
     });
     return token;
   } catch (e) {
-    if (!AuthError.matches(e)) throw errors.fromUnknown(e);
+    if (!AuthError.matches(e) || ProviderRefusedError.matches(e))
+      throw errors.fromUnknown(e);
     throw new Error(INVITE_REFUSED, { cause: e });
   }
 };
@@ -217,9 +253,13 @@ export const redeemInviteWithPassword = async (
  * @param signal - Ends the login once aborted, with its abort reason: it then sends
  * nothing more to the Core and saves no token.
  * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
+ * @throws {RefusedLoginError} when the provider returns another error.
+ * @throws {ProviderRefusedError} when the provider refuses the code or its ID token is
+ * not valid.
+ * @throws {AccountUnlinkedError} when no user is linked to the account and there is no
+ * invite code.
  * @throws {Error} when the Console could not load its OpenSSL module, the person does
- * not finish within five minutes, the provider returns another error, or the Core
- * rejects the code.
+ * not finish within five minutes, or the Core refuses the invite code.
  */
 export const logInDesktop = async (
   core: Pick<Session.Core.Core, "key"> & Session.Core.Reach,
@@ -379,8 +419,9 @@ export const pendingSection = (): string | undefined =>
  * code from the address bar either way. Resolves undefined when the page did not come
  * back from a login, and then clears a saved login that is not valid.
  * @throws {UnfinishedLoginError} when the person cancelled or the provider refused.
- * @throws {Error} when the provider returned another error, the redirect belongs to
- * another login, or the saved login is not valid.
+ * @throws {RefusedLoginError} when the provider returned another error.
+ * @throws {Error} when the redirect belongs to another login, or the saved login is not
+ * valid.
  */
 export const completeBrowserLogin = (): CompletedLogin | undefined => {
   const raw = sessionStorage.getItem(PENDING_KEY);
