@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,6 +104,20 @@ func openPDChannels(ctx SpecContext, db *gorp.DB) *gorp.Table[uint32, *pdChannel
 	}))
 }
 
+// createPDChannels creates the channels with the keys from 1 to n.
+func createPDChannels(
+	ctx SpecContext,
+	db *gorp.DB,
+	channels *gorp.Table[uint32, *pdChannel],
+	n uint32,
+) {
+	GinkgoHelper()
+	for k := uint32(1); k <= n; k++ {
+		Expect(channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db)).
+			To(Succeed())
+	}
+}
+
 // openPDCalcs opens the calc table, which a delete of its output channel cascades to.
 func openPDCalcs(ctx SpecContext, db *gorp.DB) *gorp.Table[string, *pdCalc] {
 	GinkgoHelper()
@@ -175,12 +189,7 @@ var _ = Describe("PlanDelete", func() {
 				},
 			}))
 			holders = openPDHolders(ctx, db)
-			for k := uint32(1); k <= 3; k++ {
-				Expect(
-					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
-				).
-					To(Succeed())
-			}
+			createPDChannels(ctx, db, channels, 3)
 		}
 		create = func(ctx SpecContext, tx gorp.Tx, entries ...any) {
 			GinkgoHelper()
@@ -510,10 +519,7 @@ var _ = Describe("Planned delete", func() {
 				}, 0),
 			},
 		}))
-		for k := uint32(1); k <= 2; k++ {
-			Expect(channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db)).
-				To(Succeed())
-		}
+		createPDChannels(ctx, db, channels, 2)
 		Expect(
 			calcs.NewCreate().Entry(&pdCalc{Key: "c", Output: 1}).Exec(ctx, db),
 		).
