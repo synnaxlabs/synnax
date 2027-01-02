@@ -2034,10 +2034,12 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'www')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      browsers: true
       coverage_flag: www
       directory: site/www
       macos: *full
       package: www
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

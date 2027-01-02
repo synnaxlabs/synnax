@@ -31,7 +31,9 @@
     --pluto-h5-line-height: clamp(3rem, 1.5rem + 2vw, 4.5rem);
     --pluto-h5-weight: 350;
     --pluto-small-size: 2rem;
-    --pluto-small-line-height: 115%;
+
+    /* A length, because Lyra also uses it as the height of a field's error line. */
+    --pluto-small-line-height: calc(var(--pluto-small-size) * 1.15);
     --astro-code-background: transparent;
 }
 

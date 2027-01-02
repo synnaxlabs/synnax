@@ -180,13 +180,6 @@ const { page = false } = Astro.props;
         color: var(--pluto-gray-l8);
     }
 
-    .contact-form-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 3rem;
-        width: 100%;
-    }
-
     .contact-form-container .contact-message-input textarea {
         min-height: 20rem;
         resize: vertical;
@@ -210,10 +203,6 @@ const { page = false } = Astro.props;
     }
 
     @media (width <= 600px) {
-        .contact-form-row {
-            grid-template-columns: 1fr;
-        }
-
         .contact-form-error {
             min-height: 2lh;
         }
