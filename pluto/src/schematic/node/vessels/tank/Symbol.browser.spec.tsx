@@ -432,6 +432,15 @@ describe("Tank supports", () => {
     },
   );
 
+  it("should stop a wide, flat tank at its least height when a corner is dragged", async () => {
+    const stored = await resized(
+      { heads: "dished", dimensions: { width: 300, height: 20 } },
+      -400,
+      "bottom.right",
+    );
+    expect(stored).toMatchObject({ dimensions: { height: 10 } });
+  });
+
   it("should stop a tank on its legs at the height it stops a tank with none", async () => {
     const bare = await resized({ heads: "dished" }, -400);
     expect(bare).toMatchObject({ dimensions: { height: expect.any(Number) } });

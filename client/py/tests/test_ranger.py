@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -23,9 +23,55 @@ import synnax as sy
 from synnax import color as color_, label, ranger
 from synnax.state import Latest, State
 from tests.channel import RetrieveCounter, create_stored
+from tests.http_core import HTTPCore
 from tests.rig import Rig
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
+
+
+class TestConfiguration:
+    def test_slow_attach(self) -> None:
+        """Should wait longer than the read timeout for an attach, which can wait for
+        the Git host.
+        """
+        core = HTTPCore()
+        try:
+            transport = core.slow()
+            writer = ranger.Writer(
+                client=transport.unary, no_read_timeout=transport.no_read_timeout
+            )
+            core.replies = [(200, '{"warnings": []}')]
+            assert writer.attach_configuration(uuid4()) == []
+            assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
+                "/range/attach-configuration"
+            ]
+        finally:
+            core.close()
+
+    def test_commit_that_the_core_did_not_compare(self) -> None:
+        """Should read an absent ``modified`` as None, not as False."""
+        commit = {"hash": "3b4f" * 10, "path": "global"}
+        assert ranger.UnitCommit.model_validate(commit).modified is None
+        assert (
+            ranger.UnitCommit.model_validate({**commit, "modified": False}).modified
+            is False
+        )
+
+    def test_attach_warnings(self) -> None:
+        """Should read each warning of the records and the tasks of a unit."""
+        project, task = uuid4(), uuid4()
+        adapter: pydantic.TypeAdapter[ranger.AttachWarning] = pydantic.TypeAdapter(
+            ranger.AttachWarning
+        )
+        assert adapter.validate_python(
+            {"type": "modified", "project": str(project)}
+        ) == ranger.ModifiedAttachWarning(project=project)
+        assert adapter.validate_python(
+            {"type": "not_compared", "reason": "Attach the configuration again."}
+        ) == ranger.NotComparedAttachWarning(reason="Attach the configuration again.")
+        assert adapter.validate_python(
+            {"type": "changed_since_deploy", "tasks": [str(task)]}
+        ) == ranger.ChangedSinceDeployAttachWarning(tasks=[task])
 
 
 class TestWhere:

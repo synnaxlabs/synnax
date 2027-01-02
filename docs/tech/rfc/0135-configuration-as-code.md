@@ -630,15 +630,20 @@ off. The import lists the tasks of both kinds.
 A person attaches the commit of every unit to a range. The range stores the time of the
 attach and, for each unit, its project, its commit, and its folder from the root of the
 repository, since the tree can move later. On a Core that follows no repository, the
-folder starts at the root of the tree. A second attach replaces the first, and an attach
-fails when no unit has a commit. The range keeps the commit of a project that is deleted
-later. A reader sees only the commits of projects that they can retrieve.
+folder starts at the root of the tree. The range also stores whether the records of the
+unit differed from its commit, as they do before a push. The value is absent when the
+Core did not compare them, and the Console then shows "not checked". A second attach
+replaces the first, and an attach fails when no unit has a commit. The range keeps the
+commit of a project that is deleted later. A reader sees only the commits of projects
+that they can retrieve.
 
-At attach, the Core warns when a deployed task or Arc program differs from its commit.
-It also warns for each unit that has no stored commit, or whose records differ from it,
-as they do before a push. An attach waits at most 4 s for the Git host, because the
-Python client gives up on a request after 5 s. A Core that follows no repository has
-nowhere to fetch a commit from, so it does not warn of one that it lacks.
+At attach, the Core warns for each unit that has no stored commit, whose records differ
+from it, or that the Core could not compare. It also names the running tasks, Arc
+programs included, that a new deploy would change. A person waits for the attach, so the
+fetch and the compares take about 4 s together, and at most 3 s of that is for the Git
+host. A unit that the Core had no time left for counts as not compared, and so does one
+that applies a commit during the attach. A Core that follows no repository has nowhere
+to fetch a commit from, so it warns of no missing commit and compares nothing.
 
 The Console opens an old version read-only from the Core's repository, with the shared
 records as they were. A channel renamed since then is found by following each rename
@@ -703,13 +708,15 @@ Milestone 2 adds a Git repository to the Core.
 - **Pull**: A person pulls one unit, from the remote's head of the branch that the Core
   follows. The Core shows the plan of §4.4, then applies.
 - **Commit and push**: The commit dialog lists changed records by project, each with a
-  check box. A commit names the signed-in Synnax user as its author. A push is a
-  separate action. When the branch is protected, the commit goes to a new branch, and
-  the Console shows the link to open a pull request. When the remote refuses a push
-  because its branch moved, the Core fetches and makes a merge commit if the two sides
-  changed different files. If both changed one file, the push goes to a new branch, as
-  for a protected branch, and the Core's copy of the followed branch returns to the head
-  of the remote's.
+  check box. When the Core already knows that Git has another change of a checked file,
+  the commit fails with "pull first" and stores nothing. The records stay as they are,
+  and the pull shows both changes. A commit names the signed-in Synnax user as its
+  author. A push is a separate action. When the branch is protected, the commit goes to
+  a new branch, and the Console shows the link to open a pull request. When the remote
+  refuses a push because its branch moved, the Core fetches and makes a merge commit if
+  the two sides changed different files. If both changed one file, as when the branch
+  moved after the last fetch, the push goes to a new branch, as for a protected branch,
+  and the Core's copy of the followed branch returns to the head of the remote's.
 - **The stored commit after a push**: When a push reaches the branch that the Core
   follows, the pushed commit becomes the unit's stored commit, if the branch held no
   other change to the unit since the stored one. For a unit with no stored commit, this
@@ -776,7 +783,7 @@ stable release, and single files that v0.62 exported.
 | 24    | Show how far each unit is behind Git                      | `core/pkg/service/git`, `core/pkg/service/commit`, `core/pkg/api`, `schemas/synnax`, `client/ts`, `client/py`, `console/src`                                                                   | 23                           |
 | 25    | Pull a unit through the plan in the Console               | `console/src`, `core/pkg/api/imex`                                                                                                                                                             | 24                           |
 | 26    | Commit and push changed records from the Console          | `schemas/synnax`, `core/pkg/service/git`, `core/pkg/api`, `client/ts`, `client/py`, `console/src`                                                                                              | 23                           |
-| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23                       |
+| 27    | Attach the commit of every unit to a range                | `schemas/synnax/ranger.oracle`, `core/pkg/service/ranger`, `console/src`                                                                                                                       | 17, 23, 26                   |
 | 28    | Open and restore an old version                           | `core/pkg/service/git`, `core/pkg/service/imex`, `core/pkg/service/channel`, `console/src`                                                                                                     | 25, 26, 27                   |
 | 29    | Give projects, access, and credentials a handle           | `oracle/plugin/go/query`, `schemas/synnax`, `core/pkg/service/group`, `core/pkg/service`                                                                                                       | 10                           |
 | 30    | Give tasks, devices, views, items, and folders a handle   | `schemas/synnax`, `core/pkg/service`                                                                                                                                                           | 29                           |
@@ -855,8 +862,9 @@ stable release, and single files that v0.62 exported.
     applied, or last pushed to the branch it follows (§4.7), in one small record, keyed
     by its project, with a fixed key for the Global unit, as built-in records use. It
     holds the commit hash, the unit's path in the tree at that commit, the user, and the
-    time, and it deletes with its project. The path is there because a changed handle
-    moves the folder of the project, and the base is in the old one. A field on the
+    time, and it deletes with its project. The path is there because a person can move
+    the folder in Git, and a changed handle moves the folder of the project. The base is
+    then in the old one. A commit from the Core (§4.7) keeps the folder. A field on the
     project was the other option, but the Global unit has no record, so the fact would
     have two homes. AVEVA System Platform keeps a DeployedVersion on each instance for
     the same job.

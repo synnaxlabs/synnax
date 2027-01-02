@@ -16,7 +16,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, label, project as project_, resource
+from synnax import color as color_, label, project as project_, resource, task
 from synnax.resource import ID
 from x import filter, telem, validate
 from x.filter import shorthand
@@ -52,6 +52,10 @@ class UnitCommit(BaseModel):
         path: Is the folder of the unit at that commit, from the root of the repository.
             Empty for the root. It starts at the root of the tree when the Core followed
             no repository.
+        modified: Is true when the records of the unit differed from the commit just
+            before the attach. A record that the commit has no file for counts. One that
+            no file can hold, such as a device, does not. Absent when the Core did not
+            compare them.
     """
 
     project: Annotated[project_.Key, AfterValidator(validate.non_nil_uuid)] | None = (
@@ -59,6 +63,7 @@ class UnitCommit(BaseModel):
     )
     hash: str = Field(pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
     path: str
+    modified: bool | None = None
 
 
 class Order(BaseModel):
@@ -91,9 +96,39 @@ class CommitMissingAttachWarning(BaseModel):
     reason: str
 
 
-# Is a part of the configuration that an attach could not record or keep.
+class ModifiedAttachWarning(BaseModel):
+    """Means that the records of a unit differ from its commit in the range."""
+
+    type: Literal["modified"] = "modified"
+    project: project_.Key | None = None
+
+
+class NotComparedAttachWarning(BaseModel):
+    """Means that the Core could not tell whether the records of a unit differ from its
+    commit in the range.
+    """
+
+    type: Literal["not_compared"] = "not_compared"
+    project: project_.Key | None = None
+    reason: str
+
+
+class ChangedSinceDeployAttachWarning(BaseModel):
+    """Means that tasks of a unit run an older config than the one in the Core."""
+
+    type: Literal["changed_since_deploy"] = "changed_since_deploy"
+    project: project_.Key | None = None
+    tasks: list[task.Key] = Field(default_factory=list)
+
+
+# Is a way in which the commits that an attach recorded are not the whole
+# configuration of the Core at that time.
 AttachWarning = Annotated[
-    NoCommitAttachWarning | CommitMissingAttachWarning,
+    NoCommitAttachWarning
+    | CommitMissingAttachWarning
+    | ModifiedAttachWarning
+    | NotComparedAttachWarning
+    | ChangedSinceDeployAttachWarning,
     Field(discriminator="type"),
 ]
 
