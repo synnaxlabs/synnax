@@ -45,8 +45,17 @@ describe("grammar", () => {
   it("should color a name after a number as its unit", () => {
     const [unit] = JSON.parse(grammarRaw).repository.numbers.patterns;
     const pattern = new RegExp(`^${unit.match}$`);
-    for (const text of ["5ms", "2.5gpm", "1_000degC"]) expect(text).toMatch(pattern);
-    for (const text of ["5", "1_000", "1e5", "0x1F", "0b11"])
+    for (const [digits, name] of [
+      ["5", "ms"],
+      ["2.5", "gpm"],
+      ["1_000", "degC"],
+      ["0", "bar"],
+      ["0", "barg"],
+      ["0", "bit"],
+      ["0", "byte"],
+    ])
+      expect(pattern.exec(`${digits}${name}`)?.[1]).toBe(digits);
+    for (const text of ["5", "1_000", "1e5", "0x1F", "0xFF_FF", "0b11", "0b1_0"])
       expect(text).not.toMatch(pattern);
   });
 
