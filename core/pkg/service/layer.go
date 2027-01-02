@@ -527,6 +527,9 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
+	// channelGraph keeps the status and the data type of each calculated channel up to
+	// date with the channels that it reads.
+	channelGraph *calcgraph.Graph
 	// closer closes everything but siftFactory, which closes first.
 	closer xio.MultiCloser
 	// guard orders Run against Close.
@@ -560,6 +563,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Channel.Run(ctx) })
+	g.Go(func() error { return l.channelGraph.Run(ctx) })
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
@@ -783,8 +787,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l.TaskHolders = taskconfig.NewHolders(arc.DriftTable)
 	policies := channelPolicies(l.TaskHolders)
-	// The calculation graph changes data types on a goroutine of its own from the time
-	// it opens, which is before the line plot service opens.
+	// The calculation graph corrects data types while it opens, which is before the
+	// line plot service opens.
 	var linePlots linePlotHandoff
 	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
@@ -910,15 +914,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
+	if l.channelGraph, err = calcgraph.Open(ctx, calcgraph.Config{
 		Instrumentation: cfg.Child("channel.calculation.graph"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Calculation:     l.Calculation,
 		Status:          l.Status,
 		Group:           l.Group,
-	})
-	if !ok(err, channelGraph) {
+	}); !ok(err, l.channelGraph) {
 		return nil, err
 	}
 	if l.Signals, err = signals.New(signals.Config{
@@ -937,7 +940,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Framer:          cfg.Distribution.Framer,
 			Channel:         l.Channel,
 			Calculation:     l.Calculation,
-			ChannelGraph:    channelGraph,
+			ChannelGraph:    l.channelGraph,
 			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {
@@ -3124,7 +3127,7 @@ func warnSharedRootPassword(
 }
 
 // linePlotHandoff hands the line plot service to the channel data type hook, which can
-// run on another goroutine before the service opens.
+// run before the service opens.
 type linePlotHandoff struct {
 	mu     sync.Mutex
 	svc    *lineplot.Service
