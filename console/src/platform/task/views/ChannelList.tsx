@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,16 @@ export const Header = ({ title = "Channels", actions }: HeaderProps) => (
 );
 
 const HEADER = <Header />;
+
+/** The fields that name the Synnax channels of an item, for its `rowErrors`. */
+export const CHANNEL_FIELDS = {
+  name: "name",
+  channel: "channel",
+  cmdChannelName: "command name",
+  cmdChannel: "command channel",
+  stateChannelName: "state name",
+  stateChannel: "state channel",
+};
 
 const EMPTY_CONTENT = <Empty.Action message="No channels in task" />;
 

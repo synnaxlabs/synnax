@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -135,6 +135,7 @@ const Form: FC = () => {
   return (
     <Task.Views.ListAndDetails<AOChannel>
       path={root.config.channels}
+      rowName={({ port }) => `ao${port}`}
       listItem={channelListItem}
       details={channelDetails}
       detailsTitle={detailsTitle}

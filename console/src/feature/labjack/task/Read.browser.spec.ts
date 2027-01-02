@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,7 @@ import {
   clickFailedDeploy,
   createWithHook,
   deployAndAwaitTask,
+  expectNameError,
   expectRedeployTooltip,
   findChannelListItem,
   findDetailsPane,
@@ -1251,6 +1252,10 @@ describe("Read channel field", () => {
       createAnalogReadChannel("AIN1", { name: "tank..pressure" }),
     ]);
     await clickFailedDeploy(container);
+    await expectNameError(
+      "pressure",
+      /^AIN1 name: a folder in 'tank\.\.' has no name/i,
+    );
     fireEvent.click(await findChannelListItem("AIN1"));
     expect(
       await within(await findDetailsPane()).findByText(

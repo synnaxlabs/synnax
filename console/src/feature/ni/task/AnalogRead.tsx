@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import {
   AI_CHANNEL_TYPE_ICONS,
   AI_CHANNEL_TYPE_NAMES,
   type AIChannel,
+  aiName,
   ANALOG_READ_SCHEMAS,
   type analogReadConfigZ,
   type AnalogReadSchemas,
@@ -145,6 +146,7 @@ const Form: FC = () => {
   return (
     <Task.Views.ListAndDetails<AIChannel>
       path={root.config.channels}
+      rowName={aiName}
       listItem={listItem}
       details={channelDetails}
       detailsTitle={detailsTitle}

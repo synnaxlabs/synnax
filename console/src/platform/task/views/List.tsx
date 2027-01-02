@@ -18,6 +18,7 @@ import { CSS } from "@/platform/css";
 import { Port } from "@/platform/task/port";
 import type { Channel } from "@/platform/task/types";
 import {
+  CHANNEL_FIELDS,
   ChannelList,
   type ChannelListProps,
   Header,
@@ -60,16 +61,6 @@ export interface ListProps<C extends Channel>
    */
   map?: Component.RenderProp<PortsProps<C>>;
 }
-
-/** The fields that every `ListChannelItem` shows. */
-const CHANNEL_FIELDS = {
-  name: "name",
-  channel: "channel",
-  cmdChannelName: "command name",
-  cmdChannel: "command channel",
-  stateChannelName: "state name",
-  stateChannel: "state channel",
-};
 
 export const List = <C extends Channel>({
   columns,

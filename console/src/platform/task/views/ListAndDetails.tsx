@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,10 +15,12 @@ import { useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
+import type { RowErrors } from "@/platform/task/ChannelList";
 import { useInheritFolder } from "@/platform/task/nameFields";
 import { type Channel, channelToCopy } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 import {
+  CHANNEL_FIELDS,
   ChannelList,
   type ChannelListProps,
   useAdd,
@@ -34,10 +36,10 @@ export interface DetailsProps<C extends Channel> {
   path: deep.Path<C>;
 }
 
-export interface ListAndDetailsProps<C extends Channel> extends Pick<
-  ChannelListProps<C>,
-  "tareable" | "listItem" | "contextMenuItems" | "path"
-> {
+export interface ListAndDetailsProps<C extends Channel>
+  extends
+    Pick<ChannelListProps<C>, "tareable" | "listItem" | "contextMenuItems" | "path">,
+    Pick<RowErrors<C>, "rowName"> {
   details: Component.RenderProp<DetailsProps<C>>;
   /** Names the selected channel in the details header, typically by its port. */
   detailsTitle?: Component.RenderProp<DetailsProps<C>>;
@@ -51,6 +53,7 @@ export const ListAndDetails = <C extends Channel>({
   detailsTitle,
   createChannel,
   ports,
+  rowName,
   ...rest
 }: ListAndDetailsProps<C>) => {
   const { path } = rest;
@@ -86,6 +89,7 @@ export const ListAndDetails = <C extends Channel>({
           {...rest}
           grow
           header={null}
+          rowErrors={{ rowName, fields: CHANNEL_FIELDS, detailed: selected[0] }}
           ports={
             ports != null && view === "ports"
               ? ports({ path, selected, onSelect: setSelected })

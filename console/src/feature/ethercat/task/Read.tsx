@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createReadChannel,
   deployReadConfigZ,
+  getRowName,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
@@ -100,6 +101,7 @@ const Form: FC = () => {
     <Flex.Box y grow empty>
       <Task.Views.ListAndDetails<ReadChannel>
         path={path.config.channels}
+        rowName={(ch, i) => getRowName(slaves ?? [], ch, i, "inputs")}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}

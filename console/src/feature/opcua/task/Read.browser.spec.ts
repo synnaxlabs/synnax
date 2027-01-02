@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,6 +43,7 @@ import {
   clickFailedDeploy,
   commitFieldInput,
   deployAndAwaitTask,
+  expectNameError,
   pickChannel,
   preloadForms,
   renderTaskFormTab,
@@ -448,13 +449,12 @@ describe("Read", () => {
     };
     const expectRefused = async (shown: string, reason: RegExp) => {
       await clickFailedDeploy(container);
-      fireEvent.pointerOver(screen.getByText(shown), { pointerType: "mouse" });
-      expect(await screen.findByText(reason)).toBeTruthy();
+      await expectNameError(shown, reason);
     };
     await screen.findByText("New channel");
-    await expectRefused("New channel", /enter a name for the channel of node/i);
+    await expectRefused("New channel", /name: enter a name for the channel of node/i);
     await rename("tank..level");
-    await expectRefused("level", /a folder in 'tank\.\.' has no name/i);
+    await expectRefused("level", / name: a folder in 'tank\.\.' has no name/i);
     const name = uniqueName("tank");
     // A name alone keeps the folder, so a full path replaces the refused one.
     await rename(`plant.${name}`);
@@ -496,14 +496,17 @@ describe("Read", () => {
     await deployAndAwaitTask(client, container, draft.key);
     const rows = await screen.findAllByRole("option");
     expect(rows).toHaveLength(2);
-    fireEvent.pointerOver(within(rows[1]).getByText(new RegExp(first.nodeId)), {
-      pointerType: "mouse",
-    });
+    const line = await screen.findByText(
+      `${first.nodeName} (${first.nodeId}): This node ID has already been used ` +
+        "elsewhere in the configuration",
+      { ignore: "[hidden]" },
+    );
+    expect(screen.getByText("(1 more warning)")).toBeTruthy();
     expect(
-      await screen.findByText(
-        "This node ID has already been used elsewhere in the configuration",
-      ),
-    ).toBeTruthy();
+      within(rows[0])
+        .getByText(new RegExp(first.nodeId))
+        .getAttribute("aria-describedby"),
+    ).toBe(line.id);
   });
 
   it("should leave an error on a node to its item on Start", async () => {
@@ -516,13 +519,12 @@ describe("Read", () => {
     const onStatuses = vi.fn();
     const { container } = await renderRead({ client, taskKey: draft.key, onStatuses });
     await clickFailedDeploy(container);
-    const [row] = screen.getAllByRole("option");
-    fireEvent.pointerOver(within(row).getByText(`${ch.nodeName} ${ch.nodeId}`), {
-      pointerType: "mouse",
-    });
-    expect(
-      await screen.findByText("Array sampling cannot read structure fields"),
-    ).toBeTruthy();
+    await expectNameError(
+      `${ch.nodeName} ${ch.nodeId}`,
+      new RegExp(
+        `^${ch.nodeName} \\(${ch.nodeId}\\): Array sampling cannot read structure fields$`,
+      ),
+    );
     expect(onStatuses.mock.calls.flat(2)).not.toContainEqual(START_FAILURE);
   });
 

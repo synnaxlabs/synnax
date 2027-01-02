@@ -731,6 +731,13 @@ export const expectRowError = async (
   expect(field?.getAttribute("aria-describedby")).toBe(id);
 };
 
+/** Expects the line of the list to show the error, tied to the name in its item. */
+export const expectNameError = async (name: string, error: RegExp): Promise<void> => {
+  const { id } = await screen.findByText(error, { ignore: "[hidden]" });
+  const shown = await screen.findByText(name, { selector: "[role='option'] *" });
+  expect(shown.getAttribute("aria-describedby")).toBe(id);
+};
+
 /** Matches the toast of a start that failed. */
 export const START_FAILURE = expect.objectContaining({
   message: "Failed to start task",
