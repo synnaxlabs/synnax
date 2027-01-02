@@ -15,9 +15,9 @@ import { expect } from "vitest";
 const MAX_FRAMES = 60;
 
 /**
- * Waits until the browser places the open confirm, which takes no press before that, and
- * fails when it does not open. Each frame has its own act, because an act holds back the
- * render that places it, and a render outside an act fails the spec.
+ * Waits until the browser places the open confirm, which takes no press before that,
+ * and fails when it does not open. Each frame has its own act, because an act holds
+ * back the render that places it, and a render outside an act fails the spec.
  */
 export const untilAsked = async (dialog: () => HTMLElement | null): Promise<void> => {
   const isPlaced = (): boolean =>
