@@ -102,18 +102,23 @@ var _ = Describe("Monitor", func() {
 		})
 		Eventually(clock.Pending).Should(Equal(1))
 	}
-	// pass lets d go by, and calls each before each measure of that time.
-	pass := func(d time.Duration, each func(*host)) {
+	// passIn lets d go by with one measure after each step, and calls each before it.
+	// pass does so with the steps of a Core.
+	passIn := func(d, step time.Duration, each func(*host)) {
 		GinkgoHelper()
-		for range d / interval {
+		for range d / step {
 			if each != nil {
 				h.set(each)
 			}
-			clock.Advance(interval)
+			clock.Advance(step)
 			Eventually(clock.Pending).
 				WithPolling(20 * time.Microsecond).
 				Should(Equal(1))
 		}
+	}
+	pass := func(d time.Duration, each func(*host)) {
+		GinkgoHelper()
+		passIn(d, interval, each)
 	}
 
 	Describe("NewMonitor", func() {
@@ -220,8 +225,8 @@ var _ = Describe("Monitor", func() {
 		fill := func(size telem.Size) func(*host) {
 			return func(h *host) { h.disk.Free -= size }
 		}
-		// perDay is what a size in each measure makes in 24 hours.
-		const perDay = telem.Size(24 * time.Hour / interval)
+		// perDay is what a size in each minute makes in 24 hours.
+		const perDay = telem.Size(24 * 60)
 		about := func(size telem.Size) OmegaMatcher {
 			return HaveValue(BeNumerically("~", size, telem.Kilobyte))
 		}
@@ -244,27 +249,27 @@ var _ = Describe("Monitor", func() {
 			Expect(monitor.Load().Filling).To(BeNil())
 		})
 
-		It("Should tell how fast it fills after 5 minutes", func(ctx SpecContext) {
+		It("Should tell how fast it fills after an hour", func(ctx SpecContext) {
 			run(ctx)
-			pass(5*time.Minute-interval, fill(telem.Megabyte))
+			passIn(59*time.Minute, time.Minute, fill(telem.Megabyte))
 			Expect(monitor.Load().Filling).To(BeNil())
-			pass(interval, fill(telem.Megabyte))
+			passIn(time.Minute, time.Minute, fill(telem.Megabyte))
 			Expect(monitor.Load().Filling).To(about(perDay * telem.Megabyte))
 		})
 
-		It("Should go by the last hour", func(ctx SpecContext) {
+		It("Should go by the last 6 hours", func(ctx SpecContext) {
 			run(ctx)
-			pass(30*time.Minute, fill(4*telem.Megabyte))
-			pass(30*time.Minute, nil)
+			passIn(3*time.Hour, time.Minute, fill(4*telem.Megabyte))
+			passIn(3*time.Hour, time.Minute, nil)
 			Expect(monitor.Load().Filling).To(about(perDay * 2 * telem.Megabyte))
-			pass(time.Hour, fill(telem.Megabyte))
+			passIn(6*time.Hour, time.Minute, fill(telem.Megabyte))
 			Expect(monitor.Load().Filling).To(about(perDay * telem.Megabyte))
 		})
 
 		DescribeTable("Should tell zero when it does not fill",
 			func(ctx SpecContext, size telem.Size) {
 				run(ctx)
-				pass(6*time.Minute, fill(size))
+				passIn(time.Hour, time.Minute, fill(size))
 				Expect(monitor.Load().Filling).To(HaveValue(BeZero()))
 			},
 			Entry("with the same free space", telem.Size(0)),
@@ -274,10 +279,19 @@ var _ = Describe("Monitor", func() {
 		It("Should not overflow on a large disk", func(ctx SpecContext) {
 			h.disk.Free = 5_000_000 * telem.Gigabyte
 			run(ctx)
-			pass(5*time.Minute, fill(telem.Gigabyte))
+			passIn(time.Hour, time.Minute, fill(30*telem.Gigabyte))
 			Expect(monitor.Load().Filling).To(HaveValue(
-				BeNumerically("~", perDay*telem.Gigabyte, telem.Megabyte),
+				BeNumerically("~", perDay*30*telem.Gigabyte, telem.Megabyte),
 			))
+		})
+
+		It("Should tell the forecast of the disk", func(ctx SpecContext) {
+			run(ctx)
+			Expect(monitor.Load().DiskFullIn).To(BeNil())
+			pass(interval, func(h *host) { h.disk.FullIn = new(3 * telem.Hour) })
+			Expect(monitor.Load().DiskFullIn).To(HaveValue(Equal(3 * telem.Hour)))
+			pass(interval, func(h *host) { h.disk = nil })
+			Expect(monitor.Load().DiskFullIn).To(BeNil())
 		})
 	})
 })

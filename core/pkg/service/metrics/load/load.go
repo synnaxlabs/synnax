@@ -35,9 +35,9 @@ const (
 	// recordingSpan is the time that Load.Recording covers.
 	recordingSpan = 10 * time.Second
 	// fillingSpan is the longest time that Load.Filling covers, and minFillingSpan the
-	// shortest. A few minutes hold mostly the noise of files that come and go.
-	fillingSpan    = time.Hour
-	minFillingSpan = 5 * time.Minute
+	// shortest.
+	fillingSpan    = 6 * time.Hour
+	minFillingSpan = time.Hour
 	day            = 24 * time.Hour
 )
 
@@ -153,7 +153,10 @@ func (m *Monitor) measure() {
 		next.Recording = scale(stored, over, time.Second)
 	}
 	if disk, ok := m.cfg.DiskSpace(); ok {
-		next.Disk = new(framer.DiskSpace(disk))
+		next.Disk = &framer.DiskSpace{
+			Size: disk.Size, Free: disk.Free, Reserve: disk.Reserve,
+		}
+		next.DiskFullIn = disk.FullIn
 		if freed, over := m.free.change(now, disk.Free); over >= minFillingSpan {
 			next.Filling = new(max(0, scale(-freed, over, day)))
 		}
