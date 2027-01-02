@@ -46,6 +46,15 @@ describe("Ranger.HaulPreview", () => {
     );
   });
 
+  it("should take a crude current time", () => {
+    const { container } = render(
+      <Ranger.HaulPreview range={createRange({})} now={START.valueOf()} />,
+    );
+    expect(container.querySelector(".lyra-haul-preview__facts")?.textContent).toBe(
+      `${START.toString("dateTime", "local")}·2h`,
+    );
+  });
+
   it("should show the start alone for a range with no end", () => {
     const open = createRange({ timeRange: { start: START, end: TimeStamp.MAX } });
     const { container } = render(<Ranger.HaulPreview range={open} now={START} />);

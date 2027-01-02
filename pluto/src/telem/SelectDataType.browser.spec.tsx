@@ -9,7 +9,7 @@
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
-import { DataType } from "@synnaxlabs/x";
+import { type CrudeDataType, DataType } from "@synnaxlabs/x";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { RenderResult } from "vitest-browser-react";
@@ -21,7 +21,7 @@ describe("SelectDataType", () => {
 
   const SelectWrapper = (props: {
     hideVariableDensity?: boolean;
-    hideDataTypes?: DataType[];
+    hideDataTypes?: CrudeDataType[];
   }) => {
     const [value, setValue] = useState("");
     const handleChange = (key: string) => {
@@ -44,6 +44,19 @@ describe("SelectDataType", () => {
     await expect.element(text(c, "float64")).toBeInTheDocument();
     await expect.element(text(c, "int32")).toBeInTheDocument();
     await expect.element(text(c, "Timestamp")).toBeInTheDocument();
+  });
+
+  it("should hide a data type given by its name", async () => {
+    const c = await renderThemed(<SelectWrapper hideDataTypes={["int32"]} />);
+    await clickInPage(text(c, "Data type"));
+    await expect.element(text(c, "float64")).toBeInTheDocument();
+    await expect.element(text(c, "int32")).not.toBeInTheDocument();
+  });
+
+  it("should ignore a hidden data type that does not exist", async () => {
+    const c = await renderThemed(<SelectWrapper hideDataTypes={["unknown"]} />);
+    await clickInPage(text(c, "Data type"));
+    await expect.element(text(c, "int32")).toBeInTheDocument();
   });
 
   it("should display the boolean data type as Boolean", async () => {

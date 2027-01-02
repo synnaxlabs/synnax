@@ -21,8 +21,12 @@ import {
 
 import { Flux } from "@/flux";
 
-/** @returns the filter that matches the ranges `getStage` puts in `stage` at `now`. */
-export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where => {
+/** @returns the filter that matches the ranges `getStage` puts in `stage` at a time. */
+export const stageWhere = (
+  stage: ranger.Stage,
+  crudeNow: CrudeTimeStamp,
+): ranger.Where => {
+  const now = new TimeStamp(crudeNow);
   const next = now.add(TimeSpan.nanoseconds(1));
   const started: ranger.Where = { overlaps: new TimeRange(TimeStamp.MIN, next) };
   if (stage === "to_do") return { not: started };
@@ -92,7 +96,7 @@ const timeSpans = (where: ranger.Where): TimeSpan[] | null => {
 export const nextCrossing = (
   where: ranger.Where | undefined,
   ranges: ranger.Range[],
-  at: TimeStamp,
+  at: CrudeTimeStamp,
 ): TimeStamp | null => {
   const spans = where == null ? null : timeSpans(where);
   if (spans == null) return null;
@@ -130,7 +134,7 @@ const useFirst = (where: ranger.Where | null, order: ranger.Order): ranger.Range
  */
 export const useNextRanges = (
   where: ranger.Where | undefined,
-  at: TimeStamp,
+  at: CrudeTimeStamp,
 ): ranger.Range[] => {
   const timed = where != null && timeSpans(where) != null;
   const starting = useFirst(timed ? stageWhere("to_do", at) : null, STARTS);

@@ -9,7 +9,7 @@
 
 import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { type CrudeDataType, id } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -30,14 +30,20 @@ describe("useHaulFilter", () => {
     );
   });
 
-  const renderFilter = async () => {
+  const renderFilter = async (excluded: CrudeDataType[] = [DataType.VIDEO]) => {
     const wrapper = await createAsyncSynnaxWrapper({ client });
-    return renderHook(() => Channel.useHaulFilter([DataType.VIDEO]), { wrapper }).result
+    return renderHook(() => Channel.useHaulFilter(excluded), { wrapper }).result
       .current;
   };
 
   it("should leave out the channels of an excluded data type", async () => {
     const filter = await renderFilter();
+    const items = [number, video].map(({ key }) => Channel.createHaulItem(key));
+    expect(filter(items)).toEqual([items[0]]);
+  });
+
+  it("should take the name of an excluded data type", async () => {
+    const filter = await renderFilter(["video"]);
     const items = [number, video].map(({ key }) => Channel.createHaulItem(key));
     expect(filter(items)).toEqual([items[0]]);
   });

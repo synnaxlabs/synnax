@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { DataType } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Flow } from "@/schematic/flow";
@@ -24,6 +25,14 @@ const createTrack = (): Flow.Track => {
   };
 };
 const sample = { fraction: 1, stale: false };
+
+describe("showsState", () => {
+  it("should take a data type or its name", () => {
+    expect(Flow.showsState(DataType.UINT8)).toBe(true);
+    expect(Flow.showsState("boolean")).toBe(true);
+    expect(Flow.showsState("float32")).toBe(false);
+  });
+});
 
 describe("line motion", () => {
   it("should map signed rates to speed with a dead zone and a cap", () => {

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Select } from "@synnaxlabs/lyra/select";
-import { DataType } from "@synnaxlabs/x";
+import { type CrudeDataType, DataType } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { resolveDataTypeIcon } from "@/telem/resolveDataTypeIcon";
@@ -33,7 +33,7 @@ export interface SelectDataTypeProps extends Omit<
 > {
   hideVariableDensity?: boolean;
   /** The data types that are not in the list, except for the one that is selected. */
-  hideDataTypes?: DataType[];
+  hideDataTypes?: CrudeDataType[];
 }
 
 export const SelectDataType = ({
@@ -43,7 +43,8 @@ export const SelectDataType = ({
 }: SelectDataTypeProps): ReactElement => {
   const data = hideVariableDensity ? FIXED_DENSITY_DATA : DATA;
   const filteredData = data.filter(
-    ({ key }) => key === rest.value || !hideDataTypes.some((h) => h.equals(key)),
+    ({ key }) =>
+      key === rest.value || !hideDataTypes.some((h) => new DataType(key).equals(h)),
   );
   return (
     <Select.Simple<string> {...rest} resourceName="data type">
@@ -58,4 +59,4 @@ export const SelectDataType = ({
 };
 
 // A camera makes its own video channel.
-const DEFAULT_HIDDEN_DATA_TYPES: DataType[] = [DataType.VIDEO];
+const DEFAULT_HIDDEN_DATA_TYPES: CrudeDataType[] = [DataType.VIDEO];

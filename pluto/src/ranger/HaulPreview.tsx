@@ -10,13 +10,13 @@
 import type { ranger } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { color, type CrudeTimeStamp, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 export interface HaulPreviewProps {
   range: ranger.Payload;
   /** The current time. A start in another year shows its year. */
-  now: TimeStamp;
+  now: CrudeTimeStamp;
   /**
    * The color of the range, resolved by the caller: the preview renders outside the
    * Synnax provider.
@@ -40,7 +40,7 @@ export const HaulPreview = ({
   const facts: string[] = [];
   if (tr.start.equals(TimeStamp.MAX)) facts.push("Planned");
   else {
-    facts.push(tr.start.toString("dateTime", "local", now));
+    facts.push(tr.start.toString("dateTime", "local", new TimeStamp(now)));
     if (!tr.end.equals(TimeStamp.MAX)) facts.push(tr.span.toString("semantic"));
   }
   return (
