@@ -148,8 +148,8 @@ func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{gorp: s.table.NewRetrieve(), indexes: s.indexes}
 }
 
-// NewWriter opens a Writer that creates, changes, and deletes rules, and sets
-// destinations, in tx.
+// NewWriter opens a Writer that does the orders of other Cores, deletes rules, and
+// sets destinations, in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx, dispatcher: s.state.Dispatcher()}
 }

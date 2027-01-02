@@ -186,6 +186,31 @@ func (s *Service) ResolveDraft(
 	return res, err
 }
 
+// PreviewPaths returns the path of each channel that r alone would copy after a save,
+// as seen by snap: one answer for each of projects, in their order, where nil is the
+// Global
+// tier. It returns the errors of ResolveDraft.
+func (s *Service) PreviewPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	r Rule,
+	projects []*project.Key,
+) ([]ProjectPaths, error) {
+	res, err := s.ResolveDraft(ctx, snap, r)
+	if err != nil {
+		return nil, err
+	}
+	paths := make(map[project.Key][]channel.Path)
+	for _, c := range res.Copied {
+		paths[c.Path.Project] = append(paths[c.Path.Project], c.Path)
+	}
+	return lo.Map(projects, func(p *project.Key, _ int) ProjectPaths {
+		return ProjectPaths{
+			Project: p, Paths: channel.PathTexts(paths[lo.FromPtr(p)]),
+		}
+	}), nil
+}
+
 // draft returns the stored rules of the link of r, split into those that stay after a
 // save of r and those that r takes the place of.
 func (s *Service) draft(

@@ -100,8 +100,6 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
-	svcreplication "github.com/synnaxlabs/synnax/pkg/service/link/replication"
-	svcreplicationpolicy "github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
@@ -504,7 +502,7 @@ type Transport struct {
 	ReplicationRuleRetrieve freighter.UnaryServer[replication.RetrieveRequest, replication.RetrieveResponse]
 	ReplicationRuleDelete   freighter.UnaryServer[replication.DeleteRequest, struct{}]
 	// ReplicationTake does what the policies of a linked Core ask of this one.
-	ReplicationTake           freighter.UnaryServer[svcreplicationpolicy.TakeRequest, svcreplicationpolicy.TakeResponse]
+	ReplicationTake           freighter.UnaryServer[replication.TakeRequest, replication.TakeResponse]
 	ReplicationPolicyCreate   freighter.UnaryServer[replicationpolicy.CreateRequest, replicationpolicy.CreateResponse]
 	ReplicationPolicyRetrieve freighter.UnaryServer[replicationpolicy.RetrieveRequest, replicationpolicy.RetrieveResponse]
 	ReplicationPolicyDelete   freighter.UnaryServer[replicationpolicy.DeleteRequest, struct{}]
@@ -514,6 +512,8 @@ type Transport struct {
 	ReplicationRulePreview freighter.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]
 	// ReplicationRulePreviewProjects returns where the copies of a rule would go.
 	ReplicationRulePreviewProjects freighter.UnaryServer[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse]
+	// ReplicationRulePreviewPaths returns the paths of the channels that a rule copies.
+	ReplicationRulePreviewPaths freighter.UnaryServer[replication.PreviewPathsRequest, replication.PreviewPathsResponse]
 	// ReplicationRuleApplied returns what the rules of each link do with channels.
 	ReplicationRuleApplied freighter.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]
 	// ReplicationDestinationRetrieve returns what holds for other Cores as a whole.
@@ -1193,6 +1193,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ReplicationPolicyDispatch,
 		t.ReplicationRulePreview,
 		t.ReplicationRulePreviewProjects,
+		t.ReplicationRulePreviewPaths,
 		t.ReplicationRuleApplied,
 		t.ReplicationDestinationRetrieve,
 		t.ReplicationDestinationSet,
@@ -1805,6 +1806,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ReplicationRuleDelete.BindHandler(bind.Write(l.binder, l.Replication.Delete))
 	t.ReplicationRulePreview.BindHandler(l.Replication.Preview)
 	t.ReplicationRulePreviewProjects.BindHandler(l.Replication.PreviewProjects)
+	t.ReplicationRulePreviewPaths.BindHandler(l.Replication.PreviewPaths)
 	bind.Retrieve(l.binder, t.ReplicationRuleApplied, l.Replication.Applied)
 	bind.Retrieve(
 		l.binder,
@@ -2014,8 +2016,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 			svcchannel.MirrorTables(),
 			git.MirrorTables(),
 			auth.MirrorTables(),
-			svcreplication.MirrorTables(),
-			svcreplicationpolicy.MirrorTables(),
+			replication.MirrorTables(),
 		),
 		Compound:  calculation.CompoundTables(),
 		Vouched:   secret.Vouched(cfg.Service.Certificate),

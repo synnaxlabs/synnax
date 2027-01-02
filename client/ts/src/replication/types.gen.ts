@@ -44,6 +44,23 @@ export interface TakenPathZ extends TakenPathZSchema {}
 /** TakenPath is a path on the other Core that a copy needs and cannot have. */
 export const takenPathZ: TakenPathZ = takenPathZSchema;
 export interface TakenPath extends z.infer<typeof takenPathZ> {}
+const projectPathsZSchema = z.object({
+  /** project is the project on this Core. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /**
+   * paths are the paths of the channels that the rule copies. A path starts below the
+   * project.
+   */
+  paths: z
+    .string()
+    .array()
+    .default(() => []),
+});
+type ProjectPathsZSchema = typeof projectPathsZSchema;
+export interface ProjectPathsZ extends ProjectPathsZSchema {}
+/** ProjectPaths is where the channels of a project that a rule copies sit in it. */
+export const projectPathsZ: ProjectPathsZ = projectPathsZSchema;
+export interface ProjectPaths extends z.infer<typeof projectPathsZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;

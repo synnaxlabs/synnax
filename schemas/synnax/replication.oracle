@@ -402,6 +402,20 @@ ProjectPreview struct {
     """
 }
 
+ProjectPaths struct {
+    project project.Key? {
+        @doc value "is the project on this Core. Absent for the Global tier."
+    }
+    paths   string[]     {
+        @doc value """
+            are the paths of the channels that the rule copies. A path starts below the
+            project.
+        """
+    }
+
+    @doc value "is where the channels of a project that a rule copies sit in it."
+}
+
 Outcome union on type {
     copied {
         rule Key {

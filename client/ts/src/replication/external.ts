@@ -10,5 +10,6 @@
 export * from "@/replication/client";
 export * from "@/replication/policy";
 export * from "@/replication/rules";
+export * from "@/replication/shared";
 export * from "@/replication/types.gen";
 export type { WhereInput } from "@/replication/where.gen";

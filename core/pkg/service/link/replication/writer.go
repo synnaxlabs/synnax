@@ -35,13 +35,6 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// broadcasts it emits, so the client that sent the write recognizes its own echo.
-func (w Writer) WithDispatchKey(dispatchKey string) Writer {
-	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
-	return w
-}
-
 // Delete deletes the rules with the given keys. The other Core keeps its copies. Delete
 // is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
@@ -51,8 +44,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 // check returns a validation error when r cannot be saved, for each reason but those
-// that the store finds. stored is the rule whose place r takes, if any. check accepts
-// what it names already, since a move can put that where no new rule can name it.
+// that the store finds. check accepts the parts of stored as they are, since a move can
+// put them where no new rule can name them.
 func (s *Service) check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -112,6 +105,34 @@ func (s *Service) checkTargets(
 		seen.Add(id)
 	}
 	return nil
+}
+
+// CheckParts returns a validation error for the first entry of targets or except that
+// is no key of a project, a folder, or a channel. It does not look for the part.
+func CheckParts(targets, except []resource.ID) error {
+	check := func(field string, ids []resource.ID) error {
+		for i, id := range ids {
+			var err error
+			switch id.Type {
+			case resource.TypeChannel:
+				_, err = channel.ParseKey(id.Key)
+			case resource.TypeGroup, resource.TypeProject:
+				_, err = resource.ParseUUIDKey(id)
+			default:
+				err = errors.Wrap(
+					validate.ErrValidation, "must be a project, a folder, or a channel",
+				)
+			}
+			if err != nil {
+				return validate.PathedError(err, field, strconv.Itoa(i))
+			}
+		}
+		return nil
+	}
+	if err := check("targets", targets); err != nil {
+		return err
+	}
+	return check("except", except)
 }
 
 // CheckSamples returns a validation error when no slot of time has the length that the

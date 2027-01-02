@@ -16,7 +16,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // sourceOf returns what p copies from the linked Core with the cluster key core, or
@@ -27,15 +26,6 @@ func sourceOf(p Policy, core uuid.UUID) (Source, bool) {
 		return Source{Core: core, Everything: true}, true
 	}
 	return s, ok
-}
-
-// holds returns what at most one policy can copy from the Core of s. The zero ID stands
-// for everything.
-func holds(s Source) []resource.ID {
-	if s.Everything {
-		return append([]resource.ID{{}}, s.Targets...)
-	}
-	return s.Targets
 }
 
 // Orders returns what the policies, as seen by snap, ask of the Core with the cluster

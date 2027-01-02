@@ -51,6 +51,19 @@ class TakenPath(BaseModel):
     reason: str
 
 
+class ProjectPaths(BaseModel):
+    """Is where the channels of a project that a rule copies sit in it.
+
+    Attributes:
+        project: Is the project on this Core. Absent for the Global tier.
+        paths: Are the paths of the channels that the rule copies. A path starts below
+            the project.
+    """
+
+    project: project_.Key | None = None
+    paths: list[str] = Field(default_factory=list)
+
+
 class AllSamples(BaseModel):
     """Is every sample."""
 

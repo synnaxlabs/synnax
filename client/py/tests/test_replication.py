@@ -246,7 +246,7 @@ class TestPolicy:
         """Should refuse a second policy for a part of a Core."""
         part = source()
         client.replication.policies.create(cores=part)
-        with pytest.raises(sy.ValidationError, match="one of these parts"):
+        with pytest.raises(sy.ValidationError, match="already copies this part"):
             client.replication.policies.create(cores=part)
 
     def test_dispatch(self, client: sy.Synnax) -> None:

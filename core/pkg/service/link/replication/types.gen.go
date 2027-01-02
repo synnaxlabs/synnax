@@ -635,6 +635,15 @@ func (p ProjectPreview) Validate() error {
 	return v.Error()
 }
 
+// ProjectPaths is where the channels of a project that a rule copies sit in it.
+type ProjectPaths struct {
+	// Project is the project on this Core. Absent for the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Paths are the paths of the channels that the rule copies. A path starts below the
+	// project.
+	Paths []string `json:"paths" msgpack:"paths"`
+}
+
 // OutcomeType is the "type" value that selects a variant of Outcome.
 type OutcomeType string
 

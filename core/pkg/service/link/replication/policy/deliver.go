@@ -15,6 +15,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 	"uuid"
@@ -157,7 +158,8 @@ func (s *Service) follow(ctx context.Context, running *couriers) error {
 		return err
 	}
 	keep := set.New(
-		lo.Map(links, func(l link.Link, _ int) link.Key { return l.Key })...)
+		lo.Map(links, func(l link.Link, _ int) link.Key { return l.Key })...,
+	)
 	running.stop(keep)
 	for key := range keep {
 		running.mu.Lock()
@@ -463,7 +465,7 @@ func (c *courier) describe(
 
 // count returns n with the word for that many.
 func count(n int, one, many string) string {
-	return fmt.Sprint(n) + " " + lo.Ternary(n == 1, one, many)
+	return strconv.Itoa(n) + " " + lo.Ternary(n == 1, one, many)
 }
 
 // problems are the answers of a Core that need a person.
@@ -520,11 +522,12 @@ func (p problems) explain(s *shown, name string) {
 	case p.refused > 0:
 		s.variant = status.VariantError
 		s.message = name + " refused " + policies(p.refused)
-		s.description = p.reason
+		s.description = "Reason: " + p.reason
 	case p.newer > 0:
-		s.message = name + " follows a later save"
+		s.message = name + " has a later save or delete"
 		s.description = "This Core has an older version of " + policies(p.newer) +
-			", as after a restore from a backup. Save them again on this Core."
+			", as after a restore from a backup. Save those that you still want, and " +
+			"delete the others."
 	case p.unlisted > 0:
 		s.message = name + " has rules of unknown policies"
 		s.description = "It follows " + policies(p.unlisted) + " that this Core does " +

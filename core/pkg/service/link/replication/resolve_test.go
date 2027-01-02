@@ -273,6 +273,58 @@ var _ = Describe("Resolve", func() {
 		})
 	})
 
+	Describe("PreviewPaths", func() {
+		// rule is a draft for everything.
+		rule := func() replication.Rule {
+			return replication.Rule{
+				Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+			}
+		}
+		nameOf := func(ctx SpecContext, key channel.Key) string {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(core.Channel.NewRetrieve().
+				Where(channel.MatchKeys(key)).
+				Entry(&ch).
+				Exec(ctx, tx)).To(Succeed())
+			return ch.Name
+		}
+
+		It("Should give the paths of the projects it is asked for", func(
+			ctx SpecContext,
+		) {
+			other := createProject(ctx, tx)
+			Expect(svc.PreviewPaths(
+				ctx, tx, rule(), []*project.Key{&engine, nil, &other},
+			)).To(HaveExactElements(
+				replication.ProjectPaths{Project: &engine, Paths: []string{
+					"Vibration rig." + nameOf(ctx, inRig),
+					"Vibration rig.Motor." + nameOf(ctx, inMotor),
+					nameOf(ctx, inEngine),
+				}},
+				replication.ProjectPaths{Paths: []string{nameOf(ctx, global)}},
+				replication.ProjectPaths{Project: &other, Paths: []string{}},
+			))
+		})
+
+		It("Should leave out what a nearer rule copies", func(ctx SpecContext) {
+			create(ctx, plant, group.ResourceID(motor), every())
+			r := rule()
+			r.Except = []resource.ID{project.ResourceID(engine)}
+			Expect(svc.PreviewPaths(ctx, tx, r, []*project.Key{&engine})).
+				To(HaveExactElements(HaveField("Paths", BeEmpty())))
+			Expect(svc.PreviewPaths(ctx, tx, rule(), []*project.Key{&engine})).
+				To(HaveExactElements(HaveField("Paths", HaveLen(2))))
+		})
+
+		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
+			r := rule()
+			r.Link = uuid.New()
+			Expect(svc.PreviewPaths(ctx, tx, r, []*project.Key{nil})).Error().
+				To(beInvalid("link: "))
+		})
+	})
+
 	Describe("Draft", func() {
 		policyOf := func(ctx context.Context, key replication.Key) replication.PolicyKey {
 			GinkgoHelper()

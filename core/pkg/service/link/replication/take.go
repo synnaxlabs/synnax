@@ -12,6 +12,7 @@ package replication
 import (
 	"context"
 	"slices"
+	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -65,9 +66,9 @@ type Orders struct {
 
 // Take makes the rules of the link follow the orders. It does all of them in one
 // transaction, so a target can go from one policy to another. An order that is not
-// newer than the last one of its policy changes nothing, so a rule that a person
-// deleted stays deleted until its policy is saved again. A refused order changes
-// nothing, and its answer says why.
+// newer than the last one of its policy only adds the parts that were missing, so a
+// rule that a person deleted stays deleted until its policy is saved again. A refused
+// order changes nothing, and its answer says why.
 //
 // Take returns one answer for each order, in their sequence, and after them one for
 // each rule of the link that no order names. It returns an error wrapping
@@ -148,6 +149,24 @@ func (w Writer) newTaking(ctx context.Context, orders Orders) (*taking, error) {
 	return t, nil
 }
 
+// refusedFor returns the answer to an order of a policy that the link with key old has.
+func refusedFor(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	old link.Key,
+) (RefusedResult, error) {
+	var l link.Link
+	if err := gorp.NewRetrieve[link.Key, *link.Link]().
+		Where(gorp.MatchKeys[link.Key, *link.Link](old)).
+		Entry(&l).
+		Exec(ctx, snap); err != nil {
+		return RefusedResult{}, err
+	}
+	name := strconv.Quote(l.Name)
+	return RefusedResult{Reason: "That Core already copies for this policy over " +
+		"another link, " + name + ". Delete " + name + " there to use this one."}, nil
+}
+
 // judge works out the answer to o, the order with index i, as if no other rule had its
 // targets.
 func (t *taking) judge(ctx context.Context, i int, o Order) error {
@@ -155,8 +174,11 @@ func (t *taking) judge(ctx context.Context, i int, o Order) error {
 	answer := func(r ResultVariant) { t.answers[i].Result = Result{Variant: r} }
 	last, isKnown := t.taken[o.Policy]
 	if isKnown && last.Link != t.Link {
-		answer(RefusedResult{Reason: "That Core already copies for this policy over " +
-			"another link. Delete the old link there to use this one."})
+		r, err := refusedFor(ctx, t.w.tx, last.Link)
+		if err != nil {
+			return err
+		}
+		answer(r)
 		return nil
 	}
 	if isKnown && last.Saved > o.Saved {
@@ -179,12 +201,23 @@ func (t *taking) judge(ctx context.Context, i int, o Order) error {
 		}
 		return nil
 	}
+	refuse := func(err error) error {
+		if !errors.Is(err, validate.ErrValidation) {
+			return err
+		}
+		answer(RefusedResult{
+			Reason: errors.MessageWithout(err, validate.ErrValidation),
+		})
+		return nil
+	}
 	c, err := t.newChange(ctx, i, o, stored)
 	if err != nil {
-		return err
+		return refuse(err)
 	}
 	answer(FollowsResult{Missing: c.missing})
-	if !isNew {
+	// A part that was missing can be back.
+	if !isNew && slices.Equal(c.rule.Targets, stored.Targets) &&
+		slices.Equal(c.rule.Except, stored.Except) {
 		return nil
 	}
 	if allowed, err := t.Allow(c.rule); err != nil {
@@ -197,15 +230,10 @@ func (t *taking) judge(ctx context.Context, i int, o Order) error {
 		)
 		return nil
 	}
-	err = t.w.svc.check(ctx, t.w.tx, c.rule, c.accepts(stored)...)
-	if errors.Is(err, validate.ErrValidation) {
-		answer(RefusedResult{
-			Reason: errors.MessageWithout(err, validate.ErrValidation),
-		})
-		return nil
-	}
-	if err != nil {
-		return err
+	if err = t.w.svc.check(
+		ctx, t.w.tx, c.rule, c.accepts(stored)...,
+	); err != nil {
+		return refuse(err)
 	}
 	t.changes = append(t.changes, c)
 	delete(t.rules, o.Policy)
@@ -244,6 +272,9 @@ func (t *taking) newChange(
 	if c.rule.Key == uuid.Nil() {
 		c.rule.Key = uuid.New()
 	}
+	if err := CheckParts(o.Rule.Targets, o.Rule.Except); err != nil {
+		return change{}, err
+	}
 	parts, err := partsOf(
 		ctx, t.w.tx, slices.Concat(o.Rule.Targets, o.Rule.Except)...,
 	)
@@ -270,9 +301,10 @@ func (t *taking) settle() {
 		for _, r := range t.rules {
 			holders.Add(holds(r)...)
 		}
-		i := slices.IndexFunc(t.changes, func(c change) bool {
+		var clash resource.ID
+		i := slices.IndexFunc(t.changes, func(c change) (clashes bool) {
 			has := holds(c.rule)
-			if slices.ContainsFunc(has, holders.Contains) {
+			if clash, clashes = lo.Find(has, holders.Contains); clashes {
 				return true
 			}
 			holders.Add(has...)
@@ -284,7 +316,8 @@ func (t *taking) settle() {
 		c := t.changes[i]
 		t.changes = slices.Delete(t.changes, i, i+1)
 		t.answers[c.answer].Result = Result{Variant: RefusedResult{
-			Reason: "Another policy of this link already copies one of its parts.",
+			Reason: pathIn(*t.Orders.Orders[c.answer].Rule, clash) +
+				": another policy of this link already copies this part",
 		}}
 		if r, ok := t.stored[c.rule.Policy]; ok {
 			t.rules[c.rule.Policy] = r
@@ -295,6 +328,14 @@ func (t *taking) settle() {
 			Policy: c.rule.Policy, Link: t.Link, Saved: t.Orders.Orders[c.answer].Saved,
 		})
 	}
+}
+
+// pathIn returns the path in r of the part that holds returned as id.
+func pathIn(r OrderRule, id resource.ID) string {
+	if id.IsZero() {
+		return "everything"
+	}
+	return "targets." + strconv.Itoa(slices.Index(r.Targets, id))
 }
 
 // holds returns what at most one rule of a link can have. The zero ID stands for

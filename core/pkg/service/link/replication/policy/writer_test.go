@@ -13,6 +13,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,8 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -182,6 +185,11 @@ var _ = Describe("Writer", func() {
 			p.Cores[0].Targets = []resource.ID{p.Cores[0].Targets[0]}
 			p.Cores[0].Targets = append(p.Cores[0].Targets, p.Cores[0].Targets[0])
 		}, "cores.0.targets.1: must not be in the list twice"),
+		Entry("that names a malformed target", func(p *policy.Policy) {
+			p.Cores[0].Targets = []resource.ID{{
+				Type: resource.TypeChannel, Key: "speed",
+			}}
+		}, `cores.0.targets.0: "speed" is not a valid channel key`),
 		Entry("with an exception that is a target", func(p *policy.Policy) {
 			p.Cores[0].Except = []resource.ID{p.Cores[0].Targets[0]}
 		}, "cores.0.except.0: must be named only once"),
@@ -201,6 +209,36 @@ var _ = Describe("Writer", func() {
 		Entry("below one a lifetime", telem.Rate(1e-12), telem.AggregationMinMax),
 	)
 
+	It("Should save later than before when the clock goes back", func(
+		ctx SpecContext,
+	) {
+		clock := timetestutil.NewClock(time.Unix(1_000_000, 0))
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		s := MustOpen(policy.OpenService(ctx, policy.ServiceConfig{
+			DB: db, ClusterKey: core.ClusterKey, Link: core.Link, Status: core.Status,
+			Clock: clock,
+		}))
+		ownTx := DeferClose(db.OpenTx())
+		w := s.NewWriter(ownTx)
+		policies := []policy.Policy{of(plant)}
+		Expect(w.CreateMany(ctx, &policies)).To(Succeed())
+		key, first := policies[0].Key, policies[0].Saved
+		Expect(first).To(Equal(telem.NewTimeStamp(clock.Now())))
+		saved := func() telem.TimeStamp {
+			GinkgoHelper()
+			orders := MustSucceed(s.Orders(ctx, ownTx, plant))
+			Expect(orders).To(HaveLen(1))
+			return orders[0].Saved
+		}
+		clock.Advance(-time.Hour)
+		Expect(w.Apply(ctx, key, set("samples", averages()))).To(Succeed())
+		Expect(saved()).To(Equal(first + 1))
+		Expect(w.Delete(ctx, key)).To(Succeed())
+		Expect(saved()).To(Equal(first + 2))
+		Expect(w.CreateMany(ctx, &policies)).To(Succeed())
+		Expect(saved()).To(Equal(first + 3))
+	})
+
 	It("Should refuse an edit to a rate of zero", func(ctx SpecContext) {
 		p := create(ctx, of(plant))
 		Expect(writer.Apply(
@@ -213,7 +251,17 @@ var _ = Describe("Writer", func() {
 		It("Should refuse a part that the other copies", func(ctx SpecContext) {
 			create(ctx, of(plant, rig, tank))
 			refuse(ctx, of(plant, tank),
-				"cores.0: another policy already copies one of these parts")
+				"cores.0.targets.0: another policy already copies this part")
+		})
+
+		It("Should name the part of the second Core that the other copies", func(
+			ctx SpecContext,
+		) {
+			create(ctx, of(plant, tank))
+			p := of(uuid.New(), rig)
+			p.Cores = append(p.Cores, of(plant, rig, tank).Cores...)
+			refuse(ctx, p,
+				"cores.1.targets.1: another policy already copies this part")
 		})
 
 		It("Should refuse everything of one Core a second time", func(
@@ -221,7 +269,7 @@ var _ = Describe("Writer", func() {
 		) {
 			create(ctx, of(plant))
 			refuse(ctx, of(plant),
-				"cores.0: another policy already copies one of these parts")
+				"cores.0.everything: another policy already copies this part")
 		})
 
 		It("Should refuse a second policy for every Core", func(ctx SpecContext) {

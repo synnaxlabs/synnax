@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { link } from "@/link";
+import { project } from "@/project";
 import { policy } from "@/replication/policy";
 import { RuleClient, type RuleClientConfig } from "@/replication/rules";
 import {
@@ -24,6 +25,8 @@ import {
   previewZ,
   type ProjectPair,
   projectPairZ,
+  type ProjectPaths,
+  projectPathsZ,
   type ProjectPreview,
   projectPreviewZ,
   type Rule,
@@ -38,6 +41,11 @@ const previewProjectsReqZ = z.object({
   projects: projectPairZ.array().optional(),
 });
 const previewProjectsResZ = z.object({ projects: projectPreviewZ.array() });
+const previewPathsReqZ = z.object({
+  rule: ruleZ,
+  projects: project.keyZ.nullable().array(),
+});
+const previewPathsResZ = z.object({ projects: projectPathsZ.array() });
 const retrieveDestinationsReqZ = z.object({
   links: link.keyZ.array().optional(),
   cluster: z.uuid().optional(),
@@ -105,7 +113,7 @@ export class Client {
    * Returns what a rule would copy, and what it would change. The rule takes the place
    * of the saved rule of its policy. Saves and copies nothing.
    * @throws {PathError} if the rule is not valid, or if its link or one of its targets
-   * does not exist. A save fails with the same error.
+   * does not exist.
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
@@ -141,6 +149,29 @@ export class Client {
       { rule: parseRule(rule), projects },
       previewProjectsReqZ,
       previewProjectsResZ,
+    );
+    return res.projects;
+  }
+
+  /**
+   * Returns the path of each channel that a rule would copy, for the given projects of
+   * this Core. It does not ask the other Core. Saves and copies nothing.
+   * @param rule - The rule, as for {@link preview}.
+   * @param projects - The keys of the projects, with null for the Global tier.
+   * @returns One entry for each of projects, in the same order.
+   * @throws {PathError} if the rule is not valid.
+   * @throws {AccessDeniedError} if the caller may not read the link, or the samples
+   * that the rule copies.
+   */
+  async previewPaths(
+    rule: PreviewInput,
+    projects: (project.Key | null)[],
+  ): Promise<ProjectPaths[]> {
+    const res = await this.cfg.unary.send(
+      "/link/replication/rule/preview_paths",
+      { rule: parseRule(rule), projects },
+      previewPathsReqZ,
+      previewPathsResZ,
     );
     return res.projects;
   }
