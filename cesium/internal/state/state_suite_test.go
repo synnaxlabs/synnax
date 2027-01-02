@@ -81,8 +81,6 @@ func held(
 	)
 }
 
-// beginDelete begins a delete of the one time from start to end, which no key ends
-// early.
 // expectParted hands s the head of generation, whose part 7 holds the records of key.
 func expectParted(s *state.State, generation uint64, key uint32) {
 	GinkgoHelper()
@@ -96,6 +94,8 @@ func expectParted(s *state.State, generation uint64, key uint32) {
 	)).To(Succeed())
 }
 
+// beginDelete begins a delete of the one time from start to end, which no key ends
+// early.
 func beginDelete(
 	s *state.State,
 	keys []uint32,
