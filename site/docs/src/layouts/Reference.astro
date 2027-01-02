@@ -73,7 +73,7 @@ const edition = editionOf(REFERENCE_PAGES, Astro.url.pathname);
 const shown = outlined(headings);
 ---
 
-<Main frontmatter={frontmatter} headings={headings}>
+<Main frontmatter={frontmatter} headings={headings} content="article-content">
     <script is:inline slot="head" set:html={COLLAPSE} />
     <link
         slot="head"

@@ -16,6 +16,7 @@ import Analytics from "@synnaxlabs/site-common/Analytics.astro";
 import { ClientRouter } from "astro:transitions";
 import Footer from "@synnaxlabs/site-common/Footer.astro";
 import Head from "@synnaxlabs/site-common/Head.astro";
+import SkipLink from "@synnaxlabs/site-common/SkipLink.astro";
 import { sectionOf } from "@/components/nav/tree";
 import { REFERENCE_PAGES } from "@/pages/_nav";
 import { normalizeRoute } from "@synnaxlabs/site-common/util/route";
@@ -24,6 +25,8 @@ import VersionBanner from "@/components/version/Banner.astro";
 import { VERSION } from "@/version";
 const {
     frontmatter: { title, heading, description },
+    // The `id` of the content, for a page that has more than that in its `<main>`.
+    content = "main-content",
 } = Astro.props;
 // Query strings (the ?client= switcher) and trailing slashes must not split a page
 // into duplicates.
@@ -99,10 +102,11 @@ const FOOTER_COLUMNS = [
         <slot name="head" />
     </head>
     <body>
+        <SkipLink to={content} />
         <Header version={VERSION} transition:persist />
         <VersionBanner version={VERSION} />
         <slot name="subheader" />
-        <main>
+        <main id="main-content">
             <slot />
         </main>
         <Footer home="https://synnaxlabs.com" columns={FOOTER_COLUMNS} />
@@ -121,6 +125,7 @@ const FOOTER_COLUMNS = [
         import { choice as platformChoice } from "@/components/platform/choice";
         import { sync } from "@/components/tabs/sync";
         import { startPinningHashTarget } from "@synnaxlabs/site-common/util/hash";
+        import { focusStart } from "@/util/focus";
         import { startUpdatingIframeHref } from "@/util/iframe";
 
         sidebar.start();
@@ -139,6 +144,7 @@ const FOOTER_COLUMNS = [
         bindHeadingAnchors();
         startPinningHashTarget();
         document.addEventListener("astro:after-swap", () => {
+            focusStart();
             addCodeButtonListeners();
             startUpdatingIframeHref();
             bindHeadingAnchors();

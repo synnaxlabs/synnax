@@ -29,6 +29,13 @@ const canonical = (doc: Document): string | null =>
   doc.querySelector('link[rel="canonical"]')?.getAttribute("href") ?? null;
 
 describe("Layout", () => {
+  it("should let a visitor skip the header", async () => {
+    const doc = await render("https://www.synnaxlabs.com/");
+    const link = doc.querySelector("a")!;
+    expect(link.textContent?.trim()).toBe("Skip to content");
+    expect(doc.querySelector(link.getAttribute("href")!)?.tagName).toBe("MAIN");
+  });
+
   describe("title", () => {
     it("should use the home title when the page sets none", async () => {
       const doc = await render("https://www.synnaxlabs.com/");

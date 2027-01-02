@@ -12,6 +12,7 @@
     "./lostSignal.css": "./src/lostSignal.css",
     "./MenuButton.astro": "./src/MenuButton.astro",
     "./PrivacyPolicy.astro": "./src/PrivacyPolicy.astro",
+    "./SkipLink.astro": "./src/SkipLink.astro",
     "./TermsOfService.astro": "./src/TermsOfService.astro",
     "./analytics": "./src/analytics.ts",
     "./article/*.css": "./src/article/*.css",
