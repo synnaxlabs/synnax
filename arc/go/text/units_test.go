@@ -233,6 +233,10 @@ var _ = Describe("Units of channels", func() {
 			"cannot assign chan f64 psi to 'ox.pt' (type chan f64 bar)"),
 		Entry("a unit that does not convert", "temp > p_psi -> out_bool",
 			"incompatible dimensions: °C vs psi"),
+		Entry("a named output that can be a difference of two temperatures",
+			"func rise(t f64 degC) (r f64 degC) { r = t - 20degC }\n"+
+				"temp -> rise(t=temp) -> temp_k",
+			"expected f64 K, got f64 °C in edge from 'rise' output 'r'"),
 	)
 
 	DescribeTable("Should refuse an unknown unit of a literal in",

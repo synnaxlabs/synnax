@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -3908,6 +3908,12 @@ func sinkScale(
 		to = node.node.Inputs
 	}
 	if len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
+		return nodeResult{}, false
+	}
+	// The analyzer types a sink that it checked. It checks no value of a function with
+	// named outputs, which can be a difference of two temperatures.
+	if _, checked := ctx.TypeMap[ctx.AST.Identifier()]; !checked &&
+		types.TemperaturesDiffer(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
 	return buildScaleNode(from, to[0].Type, kg), true
