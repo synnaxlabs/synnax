@@ -22,21 +22,21 @@ import (
 	"golang.org/x/sync/semaphore"
 )
 
-// Formatter produces canonical bytes for a single generated file.
+// formatter produces canonical bytes for a single generated file.
 //
 // Implementations must be idempotent: Format(Format(x)) == Format(x). They
 // must also be deterministic given the same content and path; the sync
 // layer relies on byte-identical output across invocations to decide
 // whether a write is needed. ctx carries cancellation from the parent
 // sync call so long-running shell-outs terminate when the caller aborts.
-type Formatter interface {
+type formatter interface {
 	Format(ctx context.Context, content []byte, absPath string) ([]byte, error)
 }
 
 // batchFormatter formats many files at once, so a tool with a slow start runs once
 // per batch instead of once per file. It returns one Result per file, in order, and
 // holds one slot of workers while each tool process runs. It keeps the idempotence and
-// determinism contract of Formatter.
-type batchFormatter interface {
+// determinism contract of formatter.
+type batchformatter interface {
 	formatBatch(ctx context.Context, files []File, workers *semaphore.Weighted) []Result
 }
