@@ -13,6 +13,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -29,8 +30,9 @@ const PAGE = `<!doctype html><body><script>
 
 const WORKER = "setTimeout(() => requestAnimationFrame(() => {}), 200);";
 
-/** A page whose worker draws the time as a color, in more time than a frame has. */
-const SLOW_PAGE = `<!doctype html><body><canvas width="320" height="180"></canvas><script>
+/** A page whose worker draws its clock as a shade of red, slower than a frame. */
+const SLOW_PAGE = `<!doctype html><body style="margin: 0">
+<canvas width="320" height="180"></canvas><script>
   const canvas = document.querySelector("canvas").transferControlToOffscreen();
   new Worker("/slow.js").postMessage(canvas, [canvas]);
 </script></body>`;
@@ -38,15 +40,34 @@ const SLOW_PAGE = `<!doctype html><body><canvas width="320" height="180"></canva
 const SLOW_WORKER = `onmessage = ({ data }) => {
   const ctx = data.getContext("2d");
   const draw = () => {
-    const now = Math.round(Date.now());
-    ctx.fillStyle = "rgb(" + (now % 256) + ", " + ((now >> 8) % 256) + ", 0)";
+    ctx.fillStyle = "rgb(" + (Math.round(Date.now()) % 256) + ", 0, 0)";
     ctx.fillRect(0, 0, 320, 180);
     const random = new Uint8Array(65536);
-    for (let i = 0; i < 400; i++) crypto.getRandomValues(random);
+    for (let i = 0; i < 1200; i++) crypto.getRandomValues(random);
     requestAnimationFrame(draw);
   };
   setTimeout(() => requestAnimationFrame(draw), 200);
 };`;
+
+/** The type of a PNG chunk that holds pixels. */
+const PIXELS = 0x49444154;
+
+/** redOf returns the red of the first pixel of a PNG, which no row filter changes. */
+const redOf = (png: Buffer): number => {
+  const data: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const end = at + 8 + png.readUInt32BE(at);
+    if (png.readUInt32BE(at + 4) === PIXELS) data.push(png.subarray(at + 8, end));
+    at = end + 4;
+  }
+  return inflateSync(Buffer.concat(data))[1];
+};
+
+/** A page with the border width of the Console's theme. */
+const THEME_PAGE = `<!doctype html><head><style>
+  :root { --pluto-border-width: 1px; }
+  @media (resolution >= 2dppx) { :root { --pluto-border-width: 0.5px; } }
+</style></head><body></body>`;
 
 /** The page that a Core built without the Console serves. */
 const NO_CONSOLE = await readFile(
@@ -68,6 +89,8 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
         res.setHeader("Content-Type", "text/javascript").end(SLOW_WORKER);
       else if (req.url === "/slow")
         res.setHeader("Content-Type", "text/html").end(SLOW_PAGE);
+      else if (req.url === "/theme")
+        res.setHeader("Content-Type", "text/html").end(THEME_PAGE);
       else
         res
           .setHeader("Content-Type", "text/html")
@@ -104,18 +127,32 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
     expect([frame.readUInt32BE(16), frame.readUInt32BE(20)]).toEqual([640, 360]);
   });
 
-  it("should wait for a slow worker to draw each frame", async () => {
+  it("should draw the edges of the Console at one width at any scale", async () => {
+    const session = await launch({ url: `${url}/theme`, dsf: 2 });
+    const width = await session.page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue(
+        "--pluto-border-width",
+      ),
+    );
+    await session.finish();
+    expect(width).toBe("1px");
+  });
+
+  it("should show what a slow worker draws at the time of each frame", async () => {
     const session = await launch({ url: `${url}/slow` });
     await session.settleWall(500);
     session.startRecording();
-    await session.hold(200);
-    const { meta } = await session.finish();
-    const frames = await Promise.all(
-      (await readdir(path.join(dir, "frames"))).map(
-        async (name) => await readFile(path.join(dir, "frames", name), "base64"),
-      ),
+    const expected: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      await session.tick();
+      expected.push(Math.round(session.now().milliseconds) % 256);
+    }
+    await session.finish();
+    const names = (await readdir(path.join(dir, "frames"))).sort();
+    const reds = await Promise.all(
+      names.map(async (name) => redOf(await readFile(path.join(dir, "frames", name)))),
     );
-    expect(new Set(frames).size).toBe(meta.frames);
+    expect(reds).toEqual(expected);
   });
 
   it("should fail when the last frame cannot be saved", async () => {

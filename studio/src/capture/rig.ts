@@ -327,8 +327,9 @@ const workerClock = (origin: number): string => `(() => {
 })()`;
 
 /**
- * Lets a still wait for animation frames in a worker that draws. The wait asks for the
- * frames itself, because the Aether worker asks for none while it has nothing to draw.
+ * Lets a screenshot wait for animation frames in a worker that draws. The wait asks for
+ * the frames itself, because the Aether worker asks for none while it has nothing to
+ * draw.
  */
 const WORKER_FRAMES = `(() => {
   const raf = globalThis.requestAnimationFrame?.bind(globalThis);
@@ -439,8 +440,7 @@ export class CaptureSession {
       args: [
         "--force-color-profile=srgb",
         "--hide-scrollbars",
-        // Without these, each screenshot waits for the next refresh of the screen.
-        "--disable-gpu-vsync",
+        // Without this, each screenshot waits for the next refresh of the screen.
         "--disable-frame-rate-limit",
         // ignoreHTTPSErrors does not reach WebSocket TLS.
         ...(opts.insecure ? ["--ignore-certificate-errors"] : []),
@@ -483,7 +483,10 @@ export class CaptureSession {
           opts.os,
         ),
       );
-    const hideRules = [
+    const rules = [
+      // The theme halves this width at a pixel ratio of 2. The scale of a capture draws
+      // a 0.5 px shadow as it is but a 0.5 px border at 1 px, so edges would not match.
+      ":root { --pluto-border-width: 1px !important; }",
       // The renderer blinks the caret on wall time, ~6x fast against the stepped
       // virtual clock; a solid caret reads normally at any rate.
       "* { caret-animation: manual !important; }",
@@ -494,7 +497,7 @@ export class CaptureSession {
     ];
     await page.addInitScript(`document.addEventListener("DOMContentLoaded", () => {
         const style = document.createElement("style");
-        style.textContent = ${JSON.stringify(hideRules.join("\n"))};
+        style.textContent = ${JSON.stringify(rules.join("\n"))};
         document.head.appendChild(style);
       });`);
     await page.goto(opts.url, { timeout: 30_000 });
@@ -506,9 +509,8 @@ export class CaptureSession {
       );
     }
     const cdp = await context.newCDPSession(page);
-    // This session does not know the scale that the context set. Without it, a
-    // screenshot resets the page's pixel ratio to 1, and the Console then draws its
-    // plots at half resolution.
+    // A screenshot uses the scale of its own session, and this one does not know the
+    // scale that the context set. Without this, frames come at the screen's scale.
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: opts.width,
       height: opts.height,
@@ -715,7 +717,10 @@ export class CaptureSession {
     );
   }
 
-  /** drawn waits two animation frames in every worker that draws. */
+  /**
+   * drawn waits two animation frames in every worker that draws. One is not enough when
+   * the browser draws in software: the screenshot can still show the frame before.
+   */
   private async drawn(): Promise<void> {
     await this.inWorkers("globalThis.__studioFrames?.(2)");
   }
