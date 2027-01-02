@@ -183,6 +183,10 @@ var _ = Describe("Paths", Ordered, func() {
 			Entry("no name", "a..pt_1", "a folder in 'a..pt_1' has no name"),
 			Entry("no name at the top", ".pt_1", "a folder in '.pt_1' has no name"),
 			Entry("tabs alone", "a.\t.pt_1", "must hold a visible character"),
+			Entry("a space at the start", "a. b.pt_1",
+				"' b' must not start or end with a space"),
+			Entry("a space at the end", "a .pt_1",
+				"'a ' must not start or end with a space"),
 		)
 
 		It("Should find a Core-wide folder for a project", func(ctx SpecContext) {
