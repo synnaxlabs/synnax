@@ -1162,6 +1162,31 @@ var _ = Describe("Expressions", func() {
 		)
 	})
 
+	DescribeTable("Should give a caller the access of a function to its chan parameter",
+		func(specCtx SpecContext, body string, read, write map[uint32]string) {
+			ast := MustSucceed(parser.Parse(`
+			func g(c chan f32) {
+				` + body + `
+			}
+			func f() {
+				g(ch)
+			}`))
+			ctx := context.NewRoot(specCtx, ast, NewRoot(nil, symbol.Symbol{
+				Name: "ch",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   10,
+			}))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+			Expect(fn.Channels.Read).To(Equal(read))
+			Expect(fn.Channels.Write).To(Equal(write))
+		},
+		Entry("a write", "c = 1.0", map[uint32]string{}, map[uint32]string{10: "ch"}),
+		Entry("a read", "x := c", map[uint32]string{10: "ch"}, map[uint32]string{}),
+	)
+
 	Describe("Optional Parameter Function Calls", func() {
 		DescribeTable("valid optional parameter calls",
 			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },

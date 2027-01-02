@@ -365,6 +365,25 @@ a_run := fill(a_pt, a_out, 300)
 
 trig => a_run
 `),
+		Entry("a chan parameter that a function passes on", `
+func write(out chan i64, value f32) {
+    out = i64(value)
+}
+
+func report(pt chan f32, out chan i64, limit f32) {
+    write(out, pt + limit)
+}
+
+sequence fill(pt chan f32, out chan i64, limit f32) {
+    stage open {
+        report(pt, out, limit)
+    }
+}
+
+a_run := fill(a_pt, a_out, 300)
+
+trig => a_run
+`),
 		Entry("a struct parameter that the stage passes on", `
 func report(t tank) {
     t.out = i64(t.pt + t.limit)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -630,7 +630,8 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
 }
 
-// analyzeCallArguments analyzes each argument of funcCalls that is not a struct.
+// analyzeCallArguments analyzes each argument of funcCalls that is not a struct or a
+// channel that a declared function takes.
 func analyzeCallArguments(
 	ctx context.Context[parser.IPostfixExpressionContext],
 	funcCalls []parser.IFunctionCallSuffixContext,
@@ -638,14 +639,59 @@ func analyzeCallArguments(
 	for c, funcCall := range funcCalls {
 		if argList := funcCall.ArgumentList(); argList != nil {
 			for i, expr := range argList.AllExpression() {
-				// The check of the call analyzes the fields of a struct argument.
-				if c == 0 && takesStruct(ctx, i) {
+				if c == 0 && analyzeParamArgument(ctx, i, expr) {
 					continue
 				}
 				Analyze(ctx.Child(expr))
 			}
 		}
 	}
+}
+
+// analyzeParamArgument checks expr, argument i of the call in ctx, when its parameter
+// needs no analysis of it as a value, and reports whether it did.
+func analyzeParamArgument(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	i int,
+	expr parser.IExpressionContext,
+) bool {
+	callee, param, ok := calleeParam(ctx, i)
+	if !ok {
+		return false
+	}
+	// The check of the call analyzes the fields of a struct argument.
+	if param.Type.Kind == basetypes.KindStruct {
+		return true
+	}
+	n := parser.ExpressionName(expr)
+	if callee.AST == nil || param.Type.Kind != basetypes.KindChan || n.Head == "" {
+		return false
+	}
+	// The declared function reads or writes the channel, not this call.
+	sym, err := ctx.ResolveName(n)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
+		return true
+	}
+	types.CheckChannel(ctx.Child(expr), sym)
+	return true
+}
+
+// calleeParam returns the function that the call in ctx calls and its parameter i.
+func calleeParam(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	i int,
+) (*symbol.Symbol, basetypes.Param, bool) {
+	n := parser.PrimaryName(ctx.AST.PrimaryExpression())
+	if n.Head == "" {
+		return nil, basetypes.Param{}, false
+	}
+	callee, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
+	if err != nil || callee.Kind != symbol.KindFunction ||
+		i >= len(callee.Type.Inputs) {
+		return nil, basetypes.Param{}, false
+	}
+	return callee, callee.Type.Inputs[i], true
 }
 
 // analyzeStructFieldValues analyzes the values in args that a call gives to the fields
@@ -670,20 +716,6 @@ func analyzeStructFieldValues(
 			ctx.Diagnostics.Add(diagnostics.Error(err, arg.Expr))
 		}
 	}
-}
-
-// takesStruct reports whether argument i of the call in ctx is for a struct parameter.
-func takesStruct(ctx context.Context[parser.IPostfixExpressionContext], i int) bool {
-	n := parser.PrimaryName(ctx.AST.PrimaryExpression())
-	if n.Head == "" {
-		return false
-	}
-	callee, err := ctx.Scope.ResolveMember(ctx, n.Head, n.Tail)
-	if err != nil || callee.Kind != symbol.KindFunction ||
-		i >= len(callee.Type.Inputs) {
-		return false
-	}
-	return callee.Type.Inputs[i].Type.Kind == basetypes.KindStruct
 }
 
 // RejectNamedArguments reports a call of the function name that names its arguments.
