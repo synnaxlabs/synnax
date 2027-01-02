@@ -188,7 +188,10 @@ func (w *worker) waitForChange(ctx context.Context, woken <-chan struct{}) {
 // copy copies until ctx ends or a failure that a new try does not end.
 func (w *worker) copy(ctx context.Context) error {
 	there := &there{
-		Core: remote.NewCore(w.cfg.Link, w.link), here: w.cfg.ClusterKey,
+		Core:      remote.NewCore(w.cfg.Link, w.link),
+		here:      w.cfg.ClusterKey,
+		onSend:    func(size telem.Size) { w.cfg.Link.CountSent(w.link, size) },
+		onReceive: func(size telem.Size) { w.cfg.Link.CountReceived(w.link, size) },
 	}
 	defer there.Close()
 	var from *next

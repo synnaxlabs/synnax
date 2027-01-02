@@ -140,6 +140,9 @@ type there struct {
 	*remote.Core
 	// here is the cluster key of this Core.
 	here uuid.UUID
+	// onSend and onReceive get the bytes of samples that go to the other Core and that
+	// come back from it.
+	onSend, onReceive func(telem.Size)
 }
 
 var (
@@ -153,7 +156,9 @@ func (t *there) Stream(
 	path string,
 	codec http.Codec,
 ) (freighter.ClientStream[writer.Request, writer.Response], error) {
-	return t.Core.Stream[writer.Request, writer.Response](ctx, path, codec)
+	return t.Core.Stream[writer.Request, writer.Response](
+		ctx, path, countedCodec{Codec: codec, count: t.onSend},
+	)
 }
 
 // Download implements readback.Remote.
@@ -162,7 +167,11 @@ func (t *there) Download(
 	path, contentType string,
 	req readback.ReadRequest,
 ) (io.ReadCloser, error) {
-	return t.Core.Download(ctx, path, contentType, req)
+	body, err := t.Core.Download(ctx, path, contentType, req)
+	if err != nil {
+		return nil, err
+	}
+	return countedBody{ReadCloser: body, count: t.onReceive}, nil
 }
 
 // TimesWithData implements engine.Remote and readback.Remote.
