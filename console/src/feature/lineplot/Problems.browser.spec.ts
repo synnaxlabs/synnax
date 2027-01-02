@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,28 +63,41 @@ const Tab = (): ReactElement =>
 
 interface Options {
   legendHidden?: boolean;
+  /** How many lines each y axis has, each on a channel that the Core deleted. */
+  deleted?: { y1: number; y2?: number };
   as?: Synnax;
 }
 
-/** Renders a plot of one line whose channel stopped. */
-const setup = async ({ legendHidden = false, as }: Options = {}): Promise<void> => {
-  const { key: data } = await client.channels.create({
-    name: uniqueName("pressure"),
-    dataType: DataType.FLOAT32,
-    virtual: true,
-  });
+/** Renders a plot of one line whose channel stopped, or of lines that lost theirs. */
+const setup = async ({
+  legendHidden = false,
+  deleted,
+  as,
+}: Options = {}): Promise<void> => {
+  const { y1, y2 = 0 } = deleted ?? { y1: 1 };
+  const channels = await client.channels.create(
+    Array.from({ length: y1 + y2 }, () => ({
+      name: uniqueName("pressure"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    })),
+  );
+  const keys = channels.map(({ key }) => key);
   await renderLinePlot(inPointer(Tab), {
     linePlot: {
-      channels: { y1: [data] },
+      channels: { y1: keys.slice(0, y1), y2: keys.slice(y1) },
       ranges: [LAST_MINUTE],
       legend: { hidden: legendHidden },
     },
-    additionalRegistry: createStubRegistry({ loss: "stale" }),
+    additionalRegistry: createStubRegistry({
+      loss: deleted == null ? "stale" : "deleted",
+    }),
     preloadedState: (key) => createPreloadedState(key),
     visible: true,
     connectionStatus: CONNECTED,
     as,
   });
+  if (deleted != null) await client.channels.delete(keys);
 };
 
 const findCount = async (): Promise<HTMLElement> =>
@@ -128,6 +141,24 @@ describe("LinePlot problems", () => {
     await userEvent.hover(getBySelector(document.body, ".pluto-legend-entry"));
     await expect.poll(reasons, TIMEOUT).toBe(1);
   });
+
+  it.each([
+    ["no axis for one line", { y1: 1 }, "1"],
+    ["no axis for two lines on one axis", { y1: 2 }, "2"],
+    ["each axis of two", { y1: 1, y2: 1 }, "Y1, Y22"],
+  ])(
+    "should say once that a channel was deleted, and name %s",
+    async (_, deleted, text) => {
+      await setup({ deleted });
+      await userEvent.click(await findCount());
+      const line = await screen.findByRole(
+        "button",
+        { name: /Deleted channel/ },
+        TIMEOUT,
+      );
+      await expect.poll(() => line.textContent).toBe(`Deleted channel${text}`);
+    },
+  );
 
   it("should keep the count while its list is open", async () => {
     await setup();

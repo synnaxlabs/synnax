@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,7 +75,7 @@ export interface WorkerAnswers {
   /** The range that the strip of x1 reads as under the pointer. */
   hoveredRange?: Omit<LinePlot.Range.MenuProps, "zoomed" | "onZoom">;
   /** What the channel of each line lost, as the sweep of a drawn plot finds it. */
-  loss?: "stale";
+  loss?: "stale" | "deleted";
 }
 
 const plotMethodsZ = {
