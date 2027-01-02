@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -170,6 +170,24 @@ protected:
             this->mock_streamer_factory
         );
     }
+
+    /// @brief creates and starts a write task of the parsed config, and waits for it to
+    /// open its command streamer.
+    /// @returns a defer that stops the task.
+    [[nodiscard]] x::defer::defer start_write_task() {
+        std::shared_ptr<common::WriteTask> wt = this->create_write_task();
+        wt->start("start_cmd", this->cancel);
+        EXPECT_NO_FATAL_FAILURE(this->wait_for_streamer());
+        return x::defer::defer([wt] { wt->stop("stop_cmd", true); });
+    }
+
+    /// @returns the errors of task_cfg, which must fail validation.
+    x::json::json parse_errors(const x::json::json &task_cfg) const {
+        auto p = x::json::Parser(task_cfg);
+        WriteTaskConfig write_cfg(this->client, p);
+        EXPECT_TRUE(p.error().matches(x::errors::VALIDATION)) << p.error();
+        return p.error_json()["errors"];
+    }
 };
 
 /// @brief it should take the device's order for a register with no override and
@@ -213,7 +231,11 @@ TEST_F(ModbusWriteTest, testReadsCommandsInTheUnitsOfItsChannels) {
         sink.streamer_config().units,
         (synnax::framer::Units{
             {this->coil_ch.key, {}},
-            {this->reg_ch.key, {.key = this->reg_ch.unit_key, .text = "psi"}},
+            {this->reg_ch.key,
+             {.key = this->reg_ch.unit_key,
+              .text = "psi",
+              .first_key = this->reg_ch.unit_key,
+              .first_text = "psi"}},
         })
     );
 }
@@ -221,9 +243,7 @@ TEST_F(ModbusWriteTest, testReadsCommandsInTheUnitsOfItsChannels) {
 /// @brief it should write coil and register values to Modbus device.
 TEST_F(ModbusWriteTest, testBasicWrite) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-
-    auto slave = testutil::Slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -232,11 +252,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
     fr.emplace(reg_ch.key, x::telem::Series(static_cast<uint16_t>(12345)));
     this->stream(std::move(fr));
 
-    auto wt = this->create_write_task();
-
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_NO_FATAL_FAILURE(this->wait_for_streamer());
+    const auto stop = this->start_write_task();
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 12345);
 }
@@ -244,9 +260,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
 /// @brief it should write multiple data types to holding registers.
 TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-
-    auto slave = testutil::Slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto int16_ch = create_virtual_channel(*client, x::telem::INT16_T, "int16");
@@ -282,11 +296,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     fr.emplace(float64_ch.key, x::telem::Series(2.71828));
     this->stream(std::move(fr));
 
-    auto wt = this->create_write_task();
-
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_NO_FATAL_FAILURE(this->wait_for_streamer());
+    const auto stop = this->start_write_task();
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), static_cast<uint16_t>(-1234));
     uint32_t uint32_val = (static_cast<uint32_t>(slave.get_holding_register(2)) << 16) |
                           slave.get_holding_register(1);
@@ -376,9 +386,7 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
 /// @brief it should handle concurrent writes to multiple channels.
 TEST_F(ModbusWriteTest, testConcurrentWrites) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-
-    auto slave = testutil::Slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     auto coil1 = create_virtual_channel(*client, x::telem::UINT8_T, "coil1");
@@ -403,11 +411,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     fr.emplace(reg2.key, x::telem::Series(static_cast<uint16_t>(2000)));
     this->stream(std::move(fr));
 
-    auto wt = this->create_write_task();
-
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_NO_FATAL_FAILURE(this->wait_for_streamer());
+    const auto stop = this->start_write_task();
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_coil(1), 0);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), 1000);
@@ -444,16 +448,16 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 42);
 
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
 
     wt->stop("stop_cmd", true);
 
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -463,9 +467,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
 /// sample should be written to hardware.
 TEST_F(ModbusWriteTest, testLastWriteWins) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-
-    auto slave = testutil::Slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
@@ -475,11 +477,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
     fr.emplace(reg_ch.key, x::telem::Series(std::vector<uint16_t>{100, 200, 300}));
     this->stream(std::move(fr));
 
-    auto wt = this->create_write_task();
-
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_NO_FATAL_FAILURE(this->wait_for_streamer());
+    const auto stop = this->start_write_task();
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 300);
 }
@@ -488,9 +486,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
 /// including the last. The buffer size rounds density / 2 up.
 TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     this->setup_task_config();
-    testutil::SlaveConfig slave_cfg;
-
-    auto slave = testutil::Slave(slave_cfg);
+    testutil::Slave slave;
     ASSERT_NO_FATAL_FAILURE(this->serve(slave));
 
     // Create three UINT8 channels for sequential holding registers
@@ -513,11 +509,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     fr.emplace(holding2.key, x::telem::Series(static_cast<uint8_t>(150)));
     this->stream(std::move(fr));
 
-    auto wt = this->create_write_task();
-
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_NO_FATAL_FAILURE(this->wait_for_streamer());
+    const auto stop = this->start_write_task();
     // All three registers should be written correctly, including the last one
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), 50);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 100);
@@ -596,10 +588,7 @@ TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
         {holding_register(0, reg_ch.key, "float32"),
          holding_register(1, coil_ch.key, "uint16")}
     );
-    auto p = x::json::Parser(task_cfg);
-    WriteTaskConfig write_cfg(client, p);
-    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    const auto errors = p.error_json()["errors"];
+    const auto errors = this->parse_errors(task_cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.address");
     EXPECT_EQ(errors[0]["message"], "overlaps the holding register at address 0");
@@ -621,10 +610,7 @@ TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
         server.key.to_string(),
         {holding_register(0, reg_ch.key, "float32")}
     );
-    auto p = x::json::Parser(task_cfg);
-    WriteTaskConfig write_cfg(client, p);
-    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    const auto errors = p.error_json()["errors"];
+    const auto errors = this->parse_errors(task_cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.data_type");
     EXPECT_EQ(
@@ -714,10 +700,7 @@ TEST_F(ModbusWriteTest, testUnsupportedDataTypeRejected) {
         this->dev.key.to_string(),
         {holding_register(0, reg_ch.key, "string")}
     );
-    auto p = x::json::Parser(task_cfg);
-    WriteTaskConfig write_cfg(client, p);
-    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    const auto errors = p.error_json()["errors"];
+    const auto errors = this->parse_errors(task_cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.data_type");
     EXPECT_EQ(errors[0]["message"], "unsupported data type: string");
@@ -746,10 +729,7 @@ TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
          bit(third.key, 2, 1),
          bit(third.key, 3, 16)}
     );
-    auto p = x::json::Parser(task_cfg);
-    WriteTaskConfig write_cfg(client, p);
-    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    const auto errors = p.error_json()["errors"];
+    const auto errors = this->parse_errors(task_cfg);
     ASSERT_EQ(errors.size(), 3);
     EXPECT_EQ(errors[0]["path"], "channels.3.address");
     EXPECT_EQ(errors[0]["message"], "overlaps the holding register at address 0");
@@ -805,9 +785,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannel) {
         x::telem::Frame(reg_ch.key, x::telem::Series(static_cast<uint16_t>(1500)))
     );
 
-    auto wt = this->create_write_task();
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
+    const auto stop = this->start_write_task();
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(4), 0x0008);
     EXPECT_EQ(slave.get_holding_register(1), 1500);
     EXPECT_EQ(slave.get_coil(0), 1);
@@ -833,9 +811,7 @@ TEST_F(ModbusWriteTest, testSharedCommandChannelRegisterTypes) {
     ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
     this->stream(x::telem::Frame(cmd_ch.key, x::telem::Series(1.5)));
 
-    auto wt = this->create_write_task();
-    wt->start("start_cmd", this->cancel);
-    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
+    const auto stop = this->start_write_task();
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(2), 1);
     const auto bits = static_cast<uint32_t>(slave.get_holding_register(1)) << 16 |
                       slave.get_holding_register(0);

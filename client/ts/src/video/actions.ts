@@ -22,6 +22,7 @@ import type { Video } from "@/video/types.gen";
 // sends a cleared channel, range, group, or project as null.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   channel: zod.nullToUndefined(channel.keyZ),
   range: zod.nullToUndefined(ranger.keyZ),
   group: zod.nullToUndefined(group.keyZ),

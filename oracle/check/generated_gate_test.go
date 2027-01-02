@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -115,11 +115,11 @@ var _ = Describe("GeneratedGate", func() {
 		Expect(report.Status).To(Equal(check.StatusPass))
 	})
 
-	It("aborts on a canceled context", func() {
-		ctx, cancel := context.WithCancel(context.Background())
+	It("aborts on a canceled context", func(ctx SpecContext) {
+		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		gate := check.NewGeneratedGate(formatters, 1)
-		report := gate.Run(ctx, resultWith([]plugin.File{
+		report := gate.Run(canceled, resultWith([]plugin.File{
 			{Path: "out/x.gen.go", Content: []byte("hi")},
 		}), check.Env{RepoRoot: repoRoot})
 		Expect(report.Status).To(Equal(check.StatusFail))
@@ -188,6 +188,17 @@ var _ = Describe("GeneratedGate", func() {
 					To(ContainSubstring("no schema that generates it"))
 			},
 		)
+
+		It("Should pass a generated file in a testdata folder", func(ctx SpecContext) {
+			write("testdata/a/out.golden", goHeader)
+			write("out/testdata/a/out.golden", goHeader)
+			write("out/old_testdata/gone.gen.go", goHeader)
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(ConsistOf(
+				HaveField("Path", filepath.Join("out", "old_testdata", "gone.gen.go")),
+			))
+		})
 
 		It("Should find a header below a line longer than the read buffer", func(
 			ctx SpecContext,

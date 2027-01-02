@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	"github.com/synnaxlabs/synnax/pkg/service/websocket/versions"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -31,6 +32,9 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// ScanTaskType is the type of the task that tests the connection to a WebSocket server.
+const ScanTaskType = "websocket_scan"
 
 // ServiceConfig is the configuration for opening the WebSocket service.
 type ServiceConfig struct {
@@ -102,7 +106,47 @@ type Service struct {
 	*bus.Service[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]
 	// Servers stores WebSocket servers.
 	Servers *server.Service
-	closer  xio.MultiCloser
+	// Scan stores websocket_scan task configuration records.
+	Scan   *config.Service[ScanConfig, *ScanConfig]
+	closer xio.MultiCloser
+}
+
+// busConfig returns the config of the stores of read and write tasks, whose devices are
+// in servers.
+func busConfig(
+	cfg ServiceConfig,
+	servers *server.Service,
+) bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig] {
+	return bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+		DB:              cfg.DB,
+		Channels:        icd.ReadChannels(cfg.Channel),
+		ICD:             cfg.ICD,
+		Make:            "websocket",
+		ReadLadder:      versions.ReadConfigLadder,
+		WriteLadder:     versions.WriteConfigLadder,
+		ReadReferences:  readConfigReferences(),
+		WriteReferences: writeConfigReferences(),
+		Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
+		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
+		ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
+		WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
+		DeviceID:        server.ResourceID,
+		DeviceName: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			key server.Key,
+		) (string, error) {
+			var d server.Server
+			err := servers.NewRetrieve().
+				Where(server.MatchKeys(key)).
+				Entry(&d).
+				Exec(ctx, snap)
+			return d.Name, err
+		},
+		HashDevice:      servers.Hash,
+		DeviceTables:    server.HashedTables(),
+		Instrumentation: cfg.Instrumentation,
+	}
 }
 
 // OpenService opens the WebSocket service with the provided configuration. If error is
@@ -127,44 +171,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if s.Service, err = bus.OpenService(
-		ctx,
-		bus.ServiceConfig[ReadConfig, WriteConfig, *ReadConfig, *WriteConfig]{
+		ctx, busConfig(cfg, s.Servers),
+	); !ok(err, s.Service) {
+		return nil, err
+	}
+	if s.Scan, err = config.OpenService(
+		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
-			Channels:        icd.ReadChannels(cfg.Channel),
-			ICD:             cfg.ICD,
-			Make:            "websocket",
-			ReadLadder:      versions.ReadConfigLadder,
-			WriteLadder:     versions.WriteConfigLadder,
-			ReadReferences:  readConfigReferences(),
-			WriteReferences: writeConfigReferences(),
-			Entries:         func(c *ReadConfig) []bus.ReadEntry { return c.Entries },
-			Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
-			ReadDevice:      func(c *ReadConfig) *server.Key { return c.Device },
-			WriteDevice:     func(c *WriteConfig) *server.Key { return c.Device },
-			DeviceID:        server.ResourceID,
-			DeviceName: func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				key server.Key,
-			) (string, error) {
-				var d server.Server
-				err := s.Servers.NewRetrieve().
-					Where(server.MatchKeys(key)).
-					Entry(&d).
-					Exec(ctx, snap)
-				return d.Name, err
-			},
-			HashDevice:      s.Servers.Hash,
-			DeviceTables:    server.HashedTables(),
 			Instrumentation: cfg.Instrumentation,
+			Type:            ScanTaskType,
+			Ladder:          versions.ScanConfigLadder,
+			SetEntryKey:     (*ScanConfig).SetKey,
+			PatchEntry:      (*ScanConfig).Patch,
+			HashEntry:       (*ScanConfig).HashContent,
 		},
-	); !ok(
-		err,
-		s.Service,
-	) {
+	); !ok(err, s.Scan) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// Stores returns the config stores the service owns, for registry assembly.
+func (s *Service) Stores() []config.Store {
+	return append(s.Service.Stores(), s.Scan)
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

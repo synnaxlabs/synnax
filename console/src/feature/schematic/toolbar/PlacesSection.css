@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -29,6 +29,13 @@
 /* The drawing keeps its canvas size in the layout, and the scale shows it smaller. */
 .console-schematic-places__drawing {
     flex: none;
+}
+
+/* The scale of a tank, which its items go past, over, or under. */
+.console-schematic-places__scale {
+    position: absolute;
+    border-radius: var(--pluto-border-radius-tiny);
+    background: var(--pluto-gray-l6);
 }
 
 .console-schematic-places__item {

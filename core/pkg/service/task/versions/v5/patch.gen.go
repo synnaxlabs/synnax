@@ -16,14 +16,14 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (t *Task) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&t.Handle, c.Next())
 	case "rack":
 		return patch.OptionalValue(&t.Rack, c.Next())
 	case "name":
 		return patch.Value(&t.Name, c.Next())
 	case "project":
 		return patch.OptionalValue(&t.Project, c.Next())
-	case "channel_group":
-		return patch.OptionalValue(&t.ChannelGroup, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -387,6 +387,28 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Entry("with no time channel", "trig -> ai_0", false),
 	)
 
+	DescribeTable("Should move a time channel named struct as any other", func(
+		ctx SpecContext,
+		raw, want string,
+	) {
+		daqTime.Name = "struct"
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, &daqTime)).To(Succeed())
+		stored := storeArcV062(ctx, n, raw)
+		l := upgrade(ctx)
+		Expect(sourceOf(ctx, n, stored)).To(Equal(want))
+		Expect(importText(ctx, l, before, raw)).To(Equal(want))
+		Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
+	},
+		Entry("in a read", "struct -> stamp_in",
+			"import time\n\ntime.of(ai_1) -> stamp_in"),
+		Entry("in a read beside a local of the name",
+			"func log(struct f32) {\n    stamp_in = 0\n}\n"+
+				"trig -> log()\nstruct -> stamp_in",
+			"import time\n\nfunc log(struct_1 f32) {\n    stamp_in = 0\n}\n"+
+				"trig -> log()\ntime.of(ai_1) -> stamp_in"),
+	)
+
 	Describe("a graph", func() {
 		node := func(function string, ch channelv1.Channel) msgpack.EncodedJSON {
 			return msgpack.EncodedJSON{"type": function, "channel": float64(ch.Key())}

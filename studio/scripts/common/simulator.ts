@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,8 @@ export const startSimulator = (
   args: string[],
 ): { stop: () => Promise<void>; closed: Promise<void> } => {
   const sim = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
+  // A script that fails may not reach the stop.
+  process.once("exit", () => sim.kill("SIGKILL"));
   let stderr = "";
   sim.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
   let failure: Error | null = null;

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,11 +41,12 @@ import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -169,7 +170,7 @@ const STUB_SAMPLE_REGISTRY: aether.ComponentRegistry = {
 
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
   ...STUB_SAMPLE_REGISTRY,
 };
 
@@ -545,11 +546,10 @@ describe("Schematic", () => {
         expect(
           utils.queryAllByRole("menuitem", { name: /^Zoom/, hidden: true }),
         ).toHaveLength(items.length);
-        items.forEach((item) =>
+        for (const item of items)
           expect(
             utils.getByRole("menuitem", { name: new RegExp(`^${item}`), hidden: true }),
-          ).toBeTruthy(),
-        );
+          ).toBeTruthy();
       },
     );
 
@@ -761,9 +761,17 @@ describe("Schematic", () => {
     });
   });
 
-  it("should size a group box from the nodes it holds", async () => {
+  it("should size a group box of 0.62 from the nodes it holds", async () => {
     const { utils } = await renderSchematic([
-      { key: "g1", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+      {
+        key: "g1",
+        position: { x: -20, y: -40 },
+        config: {
+          variant: "group_box",
+          label: { hidden: true },
+          padding: { top: 40, right: 20, bottom: 20, left: 20 },
+        },
+      },
       {
         key: "n1",
         position: { x: 0, y: 0 },
@@ -1515,17 +1523,24 @@ describe("Schematic", () => {
   );
 
   it.each([
-    ["button", "Abort"],
-    ["setpoint", "Set"],
+    ["button", "button"],
+    ["setpoint", "textbox"],
   ] as const)(
     "should say over a grayed out %s that it has no channel",
-    async (variant, text) => {
+    async (variant, role) => {
       const { utils } = await renderSchematic(
         [{ key: "c1", name: "Abort", position: xy.ZERO, config: { variant } }],
-        { editable: false, registry: { ...button.REGISTRY, ...STALE_REGISTRY } },
+        {
+          editable: false,
+          registry: {
+            ...button.REGISTRY,
+            ...stateIndicator.REGISTRY,
+            ...STALE_REGISTRY,
+          },
+        },
       );
-      const control = await utils.findByRole("button", { name: text });
-      expect(control.classList).toContain("lyra--disabled");
+      const control = await utils.findByRole(role);
+      expect(control.closest(".lyra--disabled")).not.toBeNull();
       await userEvent.hover(control);
       const tooltip = await utils.findByRole("tooltip", {}, { timeout: 3000 });
       const reason = await within(tooltip).findByText("No channel set");

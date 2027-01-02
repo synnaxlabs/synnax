@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -266,11 +266,11 @@ func (s sentStream) SendMsg(m any) error {
 	return s.ClientStream.SendMsg(m)
 }
 
-// openStallConn holds each open of a stream until its context ends, as a client does
-// that waits for a connection.
+// openStallConn calls onStall at each open of a stream, then holds the open until its
+// context ends, as a client does that waits for a connection.
 type openStallConn struct {
 	grpc.ClientConnInterface
-	stalled chan<- struct{}
+	onStall func()
 }
 
 func (c openStallConn) NewStream(
@@ -279,17 +279,17 @@ func (c openStallConn) NewStream(
 	_ string,
 	_ ...grpc.CallOption,
 ) (grpc.ClientStream, error) {
-	c.stalled <- struct{}{}
+	c.onStall()
 	<-ctx.Done()
 	return nil, status.FromContextError(ctx.Err()).Err()
 }
 
-// confirmStallConn holds the confirm of each stream until the context of the stream
-// ends. The confirm then fails while the contexts next to that of the stream can still
-// be open.
+// confirmStallConn calls onStall at the confirm of each stream, then holds the confirm
+// until the context of the stream ends. The confirm then fails while the contexts next
+// to that of the stream can still be open.
 type confirmStallConn struct {
 	grpc.ClientConnInterface
-	stalled chan<- struct{}
+	onStall func()
 }
 
 func (c confirmStallConn) NewStream(
@@ -313,17 +313,17 @@ func (c confirmStallConn) NewStream(
 			cancel()
 		}
 	})
-	return confirmStallStream{ClientStream: s, ctx: ctx, stalled: c.stalled}, nil
+	return confirmStallStream{ClientStream: s, ctx: ctx, onStall: c.onStall}, nil
 }
 
 type confirmStallStream struct {
 	grpc.ClientStream
 	ctx     context.Context
-	stalled chan<- struct{}
+	onStall func()
 }
 
 func (s confirmStallStream) RecvMsg(any) error {
-	s.stalled <- struct{}{}
+	s.onStall()
 	<-s.ctx.Done()
 	return status.FromContextError(s.ctx.Err()).Err()
 }
@@ -720,6 +720,21 @@ var _ = Describe("Engine", func() {
 				Expect(w.Close()).To(Succeed())
 			}
 
+			move := func(ctx context.Context, unit string) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}),
+					)
+					return err
+				})).To(Succeed())
+			}
+			upload := func(ctx context.Context, tr telem.TimeRange) {
+				GinkgoHelper()
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(e.Upload(ctx, tr, nil)).To(Succeed())
+			}
+
 			It("Should send each stored sample in the unit of its channel", func(
 				ctx SpecContext,
 			) {
@@ -732,6 +747,68 @@ var _ = Describe("Engine", func() {
 					point(at(1), 150.0),
 					point(at(2), 200.0),
 				}))
+			})
+
+			It(
+				"Should send a channel that got another unit to a config of its own",
+				func(
+					ctx SpecContext,
+				) {
+					writeIn(ctx, 1, 150, "kPa")
+					upload(ctx, all)
+					move(ctx, "bar")
+					upload(ctx, all)
+					Expect(server.Points("stand", ch.Name)).
+						To(Equal([]fake.Point{point(at(1), 150.0)}))
+					Expect(server.PointsIn("stand", ch.Name, "bar")).
+						To(Equal([]fake.Point{point(at(1), 1.5)}))
+					By("Going back to the first unit")
+					move(ctx, "kPa")
+					upload(ctx, all)
+					Expect(server.IngestionConfigs()).To(HaveLen(2))
+				},
+			)
+
+			DescribeTable("Should send a channel that lost its unit in its first one",
+				func(ctx SpecContext, twice bool) {
+					rest := all
+					writeIn(ctx, 1, 150, "kPa")
+					if twice {
+						upload(ctx, all)
+						rest.Start = at(2)
+					}
+					move(ctx, "bar")
+					writeIn(ctx, 2, 2, "bar")
+					move(ctx, "")
+					upload(ctx, rest)
+					Expect(server.IngestionConfigs()).To(HaveLen(1))
+					Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+						point(at(1), 150.0),
+						point(at(2), 200.0),
+					}))
+				},
+				Entry("in one upload", false),
+				Entry("in an upload before the change and one after it", true),
+			)
+
+			It("Should send a channel that gets its first unit to the config that it "+
+				"had", func(ctx SpecContext) {
+				plain := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
+					map[channel.Key]telem.Series{plain.Key(): telem.NewSeriesV(3.0)})
+				e := open(ctx, channel.Keys{plain.Key()})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, plain.Key(),
+						channel.NewLabelUnitAction(channel.LabelUnitPayload{
+							Key: channel.UnlabeledUnit, Unit: "psi",
+						}),
+					)
+					return err
+				})).To(Succeed())
+				e = open(ctx, channel.Keys{plain.Key()})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.IngestionConfigs()).To(HaveLen(1))
 			})
 
 			It("Should leave out a channel with samples that do not convert, and send "+
@@ -1810,16 +1887,19 @@ var _ = Describe("Engine", func() {
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
-			It("Should send each live sample in the unit of its channel", func(
+			DescribeTable("Should send each live sample in the unit", func(
 				ctx SpecContext,
+				unit channel.UnitKey,
 			) {
 				ch := channel.Channel{
 					Name:     "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units: map[channel.UnitKey]string{
 						channel.UnlabeledUnit: "kPa",
-						1:                     "bar",
+						40000:                 "bar",
+						50000:                 "",
 					},
+					Unit: unit,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1854,7 +1934,10 @@ var _ = Describe("Engine", func() {
 					point(at(1), 200.0),
 					point(at(2), 300.0),
 				}))
-			})
+			},
+				Entry("of its channel", channel.UnlabeledUnit),
+				Entry("that its channel had first", channel.UnitKey(50000)),
+			)
 
 			It("Should send the samples that only storage holds before a live one",
 				func(ctx SpecContext) {
@@ -2934,42 +3017,35 @@ var _ = Describe("Engine", func() {
 
 		DescribeTable(
 			"Should say that Sift did not confirm when the stop timeout ends",
-			func(ctx SpecContext, stall func(chan<- struct{}) grpc.ClientConnInterface) {
+			func(ctx SpecContext, stall func(onStall func()) grpc.ClientConnInterface) {
 				ch := createData(ctx, telem.Float64T)
 				write(ctx, []telem.TimeStamp{at(1)}, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeriesV(1.0),
 				})
-				stalled := make(chan struct{}, 1)
 				// Contexts end in a random order, so one stop can miss the error.
 				const stops = 10
 				for range stops {
-					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
-						Conn:        stall(stalled),
-						StopTimeout: telem.Millisecond,
+					var e *ingest.Engine
+					e = open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						Conn:           stall(func() { e.Stop() }),
+						ConfirmTimeout: telem.Hour,
+						StopTimeout:    telem.Millisecond,
 					})
-					done := make(chan error, 1)
-					go func() {
-						done <- e.Upload(
-							ctx,
-							telem.TimeRange{Start: at(0), End: at(2)},
-							nil,
-						)
-					}()
-					Eventually(stalled).Should(Receive())
-					e.Stop()
-					Eventually(done).Should(Receive(
-						WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
-					))
+					Expect(e.Upload(
+						ctx,
+						telem.TimeRange{Start: at(0), End: at(2)},
+						nil,
+					)).To(WithTransform(status.Code, Equal(codes.DeadlineExceeded)))
 				}
 			},
-			Entry("while a stream opens",
-				func(stalled chan<- struct{}) grpc.ClientConnInterface {
-					return openStallConn{ClientConnInterface: conn, stalled: stalled}
+			Entry("while a stream opens", NodeTimeout(time.Minute),
+				func(onStall func()) grpc.ClientConnInterface {
+					return openStallConn{ClientConnInterface: conn, onStall: onStall}
 				},
 			),
-			Entry("while Sift confirms",
-				func(stalled chan<- struct{}) grpc.ClientConnInterface {
-					return confirmStallConn{ClientConnInterface: conn, stalled: stalled}
+			Entry("while Sift confirms", NodeTimeout(time.Minute),
+				func(onStall func()) grpc.ClientConnInterface {
+					return confirmStallConn{ClientConnInterface: conn, onStall: onStall}
 				},
 			),
 		)

@@ -21,6 +21,7 @@ import { resource } from "@/resource";
 
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   objects: resource.idZ.array(),
   actions: access.actionZ.array(),
   role: z.string(),
@@ -33,7 +34,7 @@ const handlers: Handlers = {
 
 /**
  * Applies actions to a policy in order. Path actions edit only the policy's name,
- * objects, actions, and role.
+ * handle, objects, actions, and role.
  * @throws {Error} if the policy cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);

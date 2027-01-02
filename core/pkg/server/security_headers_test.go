@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -39,6 +40,7 @@ var _ = Describe("Security headers", func() {
 		fs := xfs.NewMem()
 		prov := secureProvider(fs)
 		src := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),
@@ -70,7 +72,7 @@ var _ = Describe("Security headers", func() {
 				ctx,
 				http.MethodGet,
 				scheme+"://"+xnet.HostPort(s.Addresses()[0], 0)+"/",
-				nil,
+				http.NoBody,
 			)),
 		)).Header
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 import { Channel } from "@/channel";
 import { Enumeration } from "@/enumeration";
 import { type Kind, useKind } from "@/vis/readout/kind";
-import { Value } from "@/vis/value";
+import { AveragingField, CHANNEL_QUERY, FormatSection } from "@/vis/readout/TelemForm";
 
 const path = deep.path<vis.ReadoutConfig>();
 
@@ -48,16 +48,16 @@ export const SourceSections = ({ draftName }: SourceSectionsProps): ReactElement
           <Channel.SelectSingle
             allowNone
             value={value}
-            query={Value.CHANNEL_QUERY}
+            query={CHANNEL_QUERY}
             onChange={(key: channel.Key | null) => onChange(key ?? 0)}
           />
         </Input.Item>
         {(named || kind !== "text") && (
           <Enumeration.Field path={path.enumeration} draftName={draftName} />
         )}
-        {kind === "number" && <Value.AveragingField />}
+        {kind === "number" && <AveragingField />}
       </Form.Section>
-      {kind === "number" && <Value.FormatSection />}
+      {kind === "number" && <FormatSection />}
     </>
   );
 };

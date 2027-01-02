@@ -47,9 +47,11 @@ project that your colleague has open. Synnax Desktop does not show **Copy link**
 
 <Note.Note variant="info">
   A link copied in the Console app holds the address that the app uses to connect to the
-  Core. If that address is `localhost`, the link opens only on your computer. To share
-  links, connect to the Core with an address that your colleagues can reach. A browser
-  cannot open a link to a Core that uses CNSA 2.0 key exchange.
+  Core. If that address is `localhost`, the link opens only on your computer, and the
+  Console shows a warning. To share links, connect to the Core with an address that your
+  colleagues can reach. Only Edge and Firefox, with a [policy that offers
+  MLKEM1024](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core), can open
+  a link to a Core that uses CNSA 2.0 key exchange.
 </Note.Note>
 
 <Divider.Divider x />
@@ -73,8 +75,16 @@ open project and opens it in a tab.
 
 To export, run the "Export current project" command, or right-click a project in the
 project selector and select **Export**. The Console saves a `.zip` file. It holds each
-panel and visualization of the project, and each task and Arc automation that a panel
-has open in a tab.
+panel, visualization, task, and Arc program of the project, its channels and
+calculations, and its colors, enumerations, custom symbols, and ICDs. It also holds the
+global ones that the project uses, such as a task that a panel shows or an Arc module
+that a program imports, but no global channel. It holds no recorded data. Each item is
+text in a folder for its type. To keep these files in Git and apply them again, see
+[configuration in Git](/reference/client/git).
+
+A link that no path names, such as a tab with a range, is not in the file. The Console
+shows a warning with a line for each one. When the list is long, the copy button of the
+warning gives all of it.
 
 To import, run the "Import project" command, then drop a `.zip` file or its unzipped
 folder on the dialog. You can also drop the file or the folder on the panels area. The
@@ -99,16 +109,17 @@ the same `.zip` file as the Console.
 projects = client.projects.retrieve(search_term="Engine test")
 if not projects:
     raise ValueError("No project matches Engine test")
-client.projects.export(projects[0].key, "engine-test.zip")
+for link in client.projects.export(projects[0].key, "engine-test.zip"):
+    print("Left out:", link.path, link.field, link.name)
 
 copy = client.projects.import_("engine-test.zip", rename_if_taken=True)
 print(copy.name)
 ```
 
-`export` writes the project to the file. The path must end in `.zip`. `import_` creates
-a new project from the file and returns it. When a project has the name, the import
-fails. With `rename_if_taken=True`, the import adds a number to the name, such as
-`Engine test (1)`.
+`export` writes the project to the file and returns each link that the file leaves out,
+such as a tab with a range. `import_` creates a new project from the file and returns
+it. The path must end in `.zip`. When a project has the name, the import fails. With
+`rename_if_taken=True`, the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 
@@ -120,8 +131,12 @@ import { readFile, writeFile } from "node:fs/promises";
 const file = "engine-test.zip";
 const [project] = await client.projects.retrieve({ searchTerm: "Engine test" });
 if (project == null) throw new Error("No project matches Engine test");
-const stream = await client.projects.export(project.key, { encoding: "JSON" });
+const { stream, unnamed } = await client.projects.export(project.key, {
+  encoding: "JSON",
+});
 await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
+for (const { path, field, name } of unnamed)
+  console.log("Left out:", path, field, name);
 
 const bundle = new Uint8Array(await readFile(file));
 const copy = await client.projects.import(bundle, {
@@ -130,9 +145,10 @@ const copy = await client.projects.import(bundle, {
 });
 ```
 
-`export` returns the project as a stream of bytes. `import` creates a new project from
-the bytes and returns it. When a project has the name, the import fails. With
-`renameIfTaken: true`, the import adds a number to the name, such as `Engine test (1)`.
+`export` returns the project as a stream of bytes, and each link that the file leaves
+out, such as a tab with a range. `import` creates a new project from the bytes and
+returns it. When a project has the name, the import fails. With `renameIfTaken: true`,
+the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 
@@ -149,16 +165,36 @@ An import always makes a new copy. It does not change the original, so importing
 same file two times makes two copies. Files from older versions of the Console also
 import.
 
+An imported project uses each global item that this Core already has at the same place,
+such as a color with the same name. It gets its own copy of each other one. A status
+tells you when an item of this Core is not the same as the one in the file.
+
+The project gets its own channels and calculations, with no recorded data. The import
+fails when a global channel, Arc program, or folder of either has the same name as one
+at the top of the project.
+
+A device, a secret, or a certificate does not come with a project. The import links the
+one with the same name on this Core. When there is none, the link stays empty, and a
+status lists it. An imported Arc automation is not deployed, so it does not start by
+itself. A status lists each one that was deployed on the Core that made the file. Deploy
+those that this Core must run.
+
+An imported task keeps its auto start setting, so it can start the next time the Driver
+starts. When a task of this Core already starts on the same device, the import turns
+auto start off on the new one. A status lists the tasks of both kinds.
+
 A file does not hold the ranges of a line plot or the range of a video view, because
 they belong to the Core that made the file. After an import, the plot has no ranges and
 the video view shows live video. Add the ranges again.
 
 <Note.Note variant="warning">
   A file names each channel by its path, such as `Plant.pt_01`. An import binds each
-  path to the channel at that path on this Core, and fails with a list of each path that
-  names no channel. A file names a channel by its key when the user who exported it
-  could not see that channel, and a file from Synnax 0.62 or older names every channel
-  by its key. On a different Core, a key can belong to a different channel.
+  path to the channel of the project or the global channel at that path, and fails when
+  a link or a calculation names a path with no channel. So create the global channels
+  that the project uses before you import it on a different Core. A file names a channel
+  by its key when the user who exported it could not see that channel, and a file from
+  Synnax 0.62 or older names every channel by its key. On a different Core, a key can
+  belong to a different channel.
 </Note.Note>
 
 When a `.json` file names a channel by its key, the Console opens a dialog before the

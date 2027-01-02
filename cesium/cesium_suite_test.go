@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -77,6 +77,41 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 			heldIdentity(fs),
 		}, opts...)...,
 	))
+}
+
+// runDB runs db until cancel or the end of the spec, and sends the error of Run on the
+// returned channel.
+func runDB(db *cesium.DB) (context.CancelFunc, chan error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	DeferCleanup(cancel)
+	ran := make(chan error, 1)
+	go func() { ran <- db.Run(ctx) }()
+	return cancel, ran
+}
+
+// readAuto reads the series of key from i in auto spans, backward from its end or
+// forward from its start, and returns them in time order.
+func readAuto(
+	ctx context.Context,
+	i *cesium.Iterator,
+	key cesium.ChannelKey,
+	backward bool,
+) []telem.Series {
+	GinkgoHelper()
+	var got []telem.Series
+	if backward {
+		Expect(i.SeekLast(ctx)).To(BeTrue())
+		for i.Prev(ctx, cesium.AutoSpan) {
+			got = slices.Concat(i.Value().Get(key).Series, got)
+		}
+	} else {
+		Expect(i.SeekFirst(ctx)).To(BeTrue())
+		for i.Next(ctx, cesium.AutoSpan) {
+			got = append(got, i.Value().Get(key).Series...)
+		}
+	}
+	Expect(i.Error()).To(Succeed())
+	return got
 }
 
 func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
@@ -316,15 +351,18 @@ func segments(fs fs.FS, key cesium.ChannelKey) []string {
 
 // segmentNames returns the names of the segment files of key in fs. A missing
 // directory has none.
-func segmentNames(fs fs.FS, key cesium.ChannelKey) []string {
-	GinkgoHelper()
+func segmentNames(fs fs.FS, key cesium.ChannelKey) ([]string, error) {
+	infos, err := listDir(fs, channelKeyToPath(key))
+	if err != nil {
+		return nil, err
+	}
 	var names []string
-	for _, info := range MustSucceed(listDir(fs, channelKeyToPath(key))) {
+	for _, info := range infos {
 		if strings.HasSuffix(info.Name(), ".seg") {
 			names = append(names, info.Name())
 		}
 	}
-	return names
+	return names, nil
 }
 
 // segmentSync matches a sync of a segment file.

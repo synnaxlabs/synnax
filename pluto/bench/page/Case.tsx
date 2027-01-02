@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import { Log } from "@/log";
 import { table } from "@/table/aether";
 import { telem } from "@/telem/aether";
 import { diagram } from "@/vis/diagram/aether";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 import type { Case as CaseSpec, CaseName } from "./cases";
 import {
@@ -138,15 +138,15 @@ const Contend = ({ keys }: { keys: channel.Key[] }): ReactElement => (
   </Flex.Box>
 );
 
-interface ValueNodeProps {
+interface ReadoutNodeProps {
   aetherKey: string;
   box: box.Box;
   telem: telem.NumberSourceSpec;
   cell: boolean;
 }
 
-const ValueNode = ({ aetherKey, box: b, telem: t, cell }: ValueNodeProps): null => {
-  Value.use({
+const ReadoutNode = ({ aetherKey, box: b, telem: t, cell }: ReadoutNodeProps): null => {
+  Readout.useNumeric({
     aetherKey,
     box: b,
     telem: t,
@@ -186,7 +186,7 @@ const Values = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   return (
     <Aether.Composite path={path}>
       {Array.from({ length: VALUES }, (_, i) => (
-        <ValueNode
+        <ReadoutNode
           key={i}
           aetherKey={`value-${i}`}
           box={cellBox(grid, i)}
@@ -213,7 +213,7 @@ const Table = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   return (
     <Aether.Composite path={path}>
       {keys.map((key, i) => (
-        <ValueNode
+        <ReadoutNode
           key={key}
           aetherKey={`cell-${key}`}
           box={cellBox(grid, i)}

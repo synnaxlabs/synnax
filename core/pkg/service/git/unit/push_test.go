@@ -11,21 +11,17 @@ package unit_test
 
 import (
 	"context"
-	"encoding/pem"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -49,49 +45,13 @@ var _ = Describe("Push", func() {
 		e = openEnv(ctx)
 		svc = e.open()
 		repository = testutil.NewRepository()
-		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: e.db}))
-		viewer := role.Role{Name: "viewer"}
-		e.write(ctx, func(tx gorp.Tx) (err error) {
-			if err = roles.NewWriter(tx, false).Create(ctx, &viewer); err != nil {
-				return err
-			}
-			ana, err = e.users.NewWriter(tx).Create(
-				ctx, user.User{Name: "Ana Ruiz", Role: viewer.Key},
-			)
-			return err
-		})
+		ana = e.user(ctx, "Ana Ruiz")
 	})
 
 	// connect makes the Core follow the branch main of the repository.
 	connect := func(ctx context.Context, folder string) {
 		GinkgoHelper()
-		s := repository.ServeHTTPS(nil)
-		trusted := certificate.Certificate{Variant: certificate.StoredCertificate{
-			Base: certificate.Base{Name: "Git host"},
-			Pem: string(pem.EncodeToMemory(&pem.Block{
-				Type: "CERTIFICATE", Bytes: s.Certificate().Raw,
-			})),
-		}}
-		e.write(ctx, func(tx gorp.Tx) error {
-			return e.certs.NewWriter(tx).Create(ctx, &trusted, nil)
-		})
-		r := remote.Remote{
-			URL:    s.Repository().String(),
-			Branch: "main",
-			Folder: folder,
-			Auth: remote.Auth{Variant: remote.TokenAuth{
-				TLS: tls.TLS{ServerTrust: tls.ServerTrust{
-					Variant: tls.CertificateAuthorityServerTrust{
-						Certificate: trusted.Base().Key,
-					},
-				}},
-				Username: testutil.Username,
-				Token:    e.secret(ctx, testutil.Password),
-			}},
-		}
-		e.write(ctx, func(tx gorp.Tx) error {
-			return e.remote.NewWriter(tx).Create(ctx, &r)
-		})
+		e.connect(ctx, repository, folder)
 		Expect(svc.Push(ctx, ana.Key)).
 			To(Equal(remote.Push{Variant: remote.UpToDatePush{}}))
 	}
@@ -99,7 +59,7 @@ var _ = Describe("Push", func() {
 		GinkgoHelper()
 		p := project.Project{Name: name}
 		e.write(ctx, func(tx gorp.Tx) error {
-			return e.projects.NewWriter(tx).Create(ctx, &p)
+			return e.Project.NewWriter(tx).Create(ctx, &p)
 		})
 		return &p.Key
 	}
@@ -107,7 +67,7 @@ var _ = Describe("Push", func() {
 	change := func(ctx context.Context, changed files, removed ...string) {
 		GinkgoHelper()
 		e.write(ctx, func(tx gorp.Tx) error {
-			_, err := e.git.NewWriter(tx).Commit(ctx, "main", git.Change{
+			_, err := e.Git.NewWriter(tx).Commit(ctx, "main", git.Change{
 				Author:  git.Author{Name: "Ana Ruiz"},
 				Message: "Change the rig",
 				Files:   changed,
@@ -128,7 +88,7 @@ var _ = Describe("Push", func() {
 	stored := func(ctx context.Context, p *project.Key) []commit.Commit {
 		GinkgoHelper()
 		var commits []commit.Commit
-		Expect(e.commit.NewRetrieve().
+		Expect(e.Commit.NewRetrieve().
 			Where(commit.MatchUnit(p)).
 			Entries(&commits).
 			Exec(ctx, e.db)).To(Or(Succeed(), MatchError(query.ErrNotFound)))
@@ -168,7 +128,7 @@ var _ = Describe("Push", func() {
 		Expect(stored(ctx, p)).To(Equal(at(p, to, rig)))
 		Expect(stored(ctx, other)).To(Equal(applied(other, first, stand)))
 		var c commit.Commit
-		Expect(e.commit.NewRetrieve().
+		Expect(e.Commit.NewRetrieve().
 			Where(commit.MatchUnit(p)).
 			Entry(&c).
 			Exec(ctx, e.db)).To(Succeed())
@@ -361,7 +321,7 @@ var _ = Describe("Push", func() {
 			})
 			e.apply(ctx, renamed, first, rig)
 			e.write(ctx, func(tx gorp.Tx) error {
-				return e.projects.NewWriter(tx).Rename(ctx, *renamed, "Fridge B")
+				return e.Project.NewWriter(tx).Rename(ctx, *renamed, "Fridge B")
 			})
 			p := create(ctx, "Fridge A")
 			connect(ctx, "")

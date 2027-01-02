@@ -74,6 +74,7 @@ class Streamer:
         self._frame: dict[str, int | float | str] = {}
         self._cond = threading.Condition()
         self._thread: threading.Thread = threading.Thread()
+        self._started = False
         self._should_stop = False
 
     @property
@@ -90,6 +91,16 @@ class Streamer:
         *,
         timeout: sy.CrudeTimeSpan = 10 * sy.TimeSpan.SECOND,
     ) -> None:
+        """Adds channels to the stream that start opens.
+
+        :raises RuntimeError: If start was called.
+        :raises TimeoutError: If the channels do not exist within timeout.
+        """
+        if self._started:
+            raise RuntimeError(
+                f"Cannot subscribe to {channels}: the test stream opened after setup. "
+                "Call subscribe in setup."
+            )
         timeout_span = sy.TimeSpan.from_seconds(timeout)
         self._log(f"Subscribing to channels: {channels} ({timeout_span} timeout)")
         names = [channels] if isinstance(channels, str) else channels
@@ -172,6 +183,7 @@ class Streamer:
         """Opens the stream and reads it in the background. Returns once the Core
         reports the stream live, so the stream sees every later write.
         """
+        self._started = True
         if not self._channels:
             return
         stream = self._client.open_streamer(list(self._channels))

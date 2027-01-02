@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -334,6 +334,48 @@ describe("remote", () => {
       await expect
         .poll(() => source.value().data, POLL)
         .toBe(`valve ${NEWEST}: open, 3.5 bar!`);
+    });
+
+    describe("sample", () => {
+      const createSample = (
+        core: SyntheticCore,
+        ch: channel.Key,
+        units?: string,
+      ): telem.Source<number | string> => {
+        const spec = telem.streamChannelSample({ channel: ch, units });
+        const source = new telem.RemoteFactory(connect(core), BREAKER).create(
+          spec,
+        ) as telem.Source<number | string>;
+        closers.push(() => source.cleanup?.());
+        return source;
+      };
+
+      it("should read a number as a number", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        const source = createSample(core, key);
+        await expect
+          .poll(() => source.value().data, POLL)
+          .toBe(newest(core, key).at(-1));
+      });
+
+      it("should convert a number to the unit asked", async () => {
+        const core = createCore();
+        const { key } = core.data[0];
+        core.setUnit(key, "bar");
+        const delta = 4.2 - Number(newest(core, key).at(-1, true));
+        core.rewrite(key, new TimeRange(START, core.now()), delta);
+        const source = createSample(core, key, "kPa");
+        await expect.poll(() => source.value().data, POLL).toBe(420);
+      });
+
+      it("should read a string as text", async () => {
+        const core = createCore({ text: (i) => `sample ${i}` });
+        const { key } = core.data[0];
+        core.retype(key, DataType.STRING);
+        const source = createSample(core, key);
+        await expect.poll(() => source.value().data, POLL).toBe(`sample ${NEWEST}`);
+      });
     });
 
     it("should read a bytes channel as text", async () => {
@@ -750,9 +792,10 @@ describe("remote", () => {
     };
 
     it("should convert the newest sample from its own unit", async () => {
-      const { source, recordedValue } = await setup("bar", { units: "kPa" });
-      const { data, unit, converted, mismatched } = source.value();
-      expect(data).toBeCloseTo(recordedValue() * 100, 6);
+      const { core, key, source, recordedValue } = await setup("bar", { units: "kPa" });
+      core.rewrite(key, new TimeRange(START, core.now()), 4.2 - recordedValue());
+      await expect.poll(() => source.value().data, POLL).toBe(420);
+      const { unit, converted, mismatched } = source.value();
       expect({ unit, converted, mismatched }).toEqual({
         unit: "kPa",
         converted: true,
@@ -767,11 +810,31 @@ describe("remote", () => {
       });
       const { data } = source.value();
       const toBar = unit.Conversion.between("psi", "bar");
-      expect(data).toBe(toBar?.float32Setting(recordedValue()));
+      expect(data).toBe(toBar?.storedSetting(recordedValue(), DataType.FLOAT32));
       expect(String(data).length).toBeLessThan(
         String(toBar?.value(recordedValue())).length,
       );
       expect(Math.fround(toBar?.invert().value(data) ?? NaN)).toBe(recordedValue());
+    });
+
+    it("should drop the digits that a whole number and a conversion add on request", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      core.setUnit(key, "psi");
+      // The synthetic Core cuts the fraction of a sample to store it in an int32.
+      const delta = 145.5 - Number(newest(core, key).at(-1, true));
+      core.rewrite(key, new TimeRange(START, core.now()), delta);
+      core.retype(key, DataType.INT32);
+      const factory = new telem.RemoteFactory(connect(core), BREAKER);
+      const read = (shortest: boolean): (() => number) => {
+        const source = factory.create(
+          telem.streamChannelValue({ channel: key, units: "bar", shortest }),
+        ) as telem.NumberSource;
+        closers.push(() => source.cleanup?.());
+        return () => source.value().data;
+      };
+      await expect.poll(read(true), POLL).toBe(10);
+      await expect.poll(read(false), POLL).toBeCloseTo(9.9974, 4);
     });
 
     it("should drop the digits that a conversion adds to a float64 on request", async () => {

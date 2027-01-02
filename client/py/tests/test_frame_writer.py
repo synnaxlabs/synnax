@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -19,12 +19,16 @@ import pytest
 
 import synnax as sy
 from freighter import EOF, UnaryClient
-from synnax.channel.payload import Payload
 from synnax.framer.frame import FramePayload
 from synnax.framer.writer import AsyncWriter, WriterCommand
 from tests.channel import RetrieveCounter, create_stored
 from tests.fake_core import FakeCore, connect
-from tests.framer import ChannelUnaryClient, HeldUnaryClient, SlowUnaryClient
+from tests.framer import (
+    ChannelUnaryClient,
+    HeldUnaryClient,
+    SlowUnaryClient,
+    float_channels,
+)
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
 
@@ -931,11 +935,7 @@ async def _open(
         yield w
 
 
-_TIMED_CHANNELS = [
-    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64),
-    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64),
-    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64),
-]
+_TIMED_CHANNELS = float_channels("a", "b", "source")
 
 
 @pytest.mark.framer
@@ -968,6 +968,26 @@ class TestWriterCommitResult:
 
         async with connect(core) as client:
             await asyncio.to_thread(commit, client)
+
+    async def test_rejected_write_frees_connection(self) -> None:
+        """Should raise the error of the Core on each later call and close, and free
+        the connection."""
+        core = _WriterCore()
+
+        def write(client: sy.framer.Client) -> None:
+            w = client.open_writer(channels=1)
+            w.write(1, [-1.0])
+            with pytest.raises(Exception, match="negative sample"):
+                while True:
+                    w.write(1, [1.0])
+            for call in (w.commit, w.close, w.close):
+                with pytest.raises(Exception, match="negative sample"):
+                    call()
+
+        async with connect(core) as client:
+            await asyncio.to_thread(write, client)
+            async with asyncio.timeout(5):
+                await core.closed.wait()
 
     async def test_writer_closed(self) -> None:
         def commit(client: sy.framer.Client) -> None:

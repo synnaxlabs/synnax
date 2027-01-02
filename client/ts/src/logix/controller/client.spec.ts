@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import {
   createTestClient,
   describeNameOrder,
   expectGroupMove,
+  expectListedStatus,
   expectLive,
   expectProjectMove,
   expectSearchRename,
@@ -193,26 +194,15 @@ describe("Logix controller", async () => {
 
     it("should update the status of a controller in a watched list", async () => {
       const c = await create();
-      const list = client.logix.controllers.watch({
-        rack: rack.key,
-        includeStatus: true,
-      });
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
-      await client.statuses.set({
+      await expectListedStatus({
+        client,
+        list: client.logix.controllers.watch({
+          rack: rack.key,
+          includeStatus: true,
+        }),
         owner: logix.controller.resourceID(c.key),
-        name: c.name,
-        variant: "warning",
-        message: "Listed controller degraded",
-        time: TimeStamp.now(),
         details: { rack: rack.key, controller: c.key, connected: false },
       });
-      await expect
-        .poll(
-          () =>
-            list.getCached()?.records.find(({ key }) => key === c.key)?.status?.message,
-        )
-        .toBe("Listed controller degraded");
     });
 
     it("should filter controllers by rack", async () => {

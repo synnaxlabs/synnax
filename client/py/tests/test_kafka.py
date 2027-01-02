@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Iterator
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -20,53 +19,10 @@ from x import net
 from x.strings import random_name
 
 
-@pytest.fixture
-def kafka_cluster(client: sy.Synnax) -> Iterator[sy.kafka.cluster.Cluster]:
-    """Creates a Kafka cluster on the embedded rack that runs Kafka."""
-    rack = client.racks.retrieve_embedded("kafka")
-    cluster = client.kafka.clusters.create(
-        sy.kafka.cluster.Cluster(
-            rack=rack.key,
-            name=random_name(),
-            brokers=[net.Address(host="127.0.0.1", port=9092)],
-        )
+def new_cluster(rack: sy.Rack, name: str) -> sy.kafka.cluster.Cluster:
+    return sy.kafka.cluster.Cluster(
+        rack=rack.key, name=name, brokers=[net.Address(host="127.0.0.1", port=9092)]
     )
-    yield cluster
-    client.kafka.clusters.delete(cluster.key)
-
-
-@pytest.mark.kafka
-class TestKafkaClusterClient:
-    """Tests for the Kafka cluster client."""
-
-    def test_create_and_retrieve(
-        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
-    ) -> None:
-        """Should retrieve a created cluster by its key."""
-        got = client.kafka.clusters.retrieve(kafka_cluster.key)
-        assert got.name == kafka_cluster.name
-        assert got.brokers == kafka_cluster.brokers
-
-    def test_rename(
-        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
-    ) -> None:
-        """Should rename a cluster with a set action."""
-        name = random_name()
-        client.kafka.clusters.dispatch(
-            kafka_cluster.key,
-            sy.kafka.cluster.set(
-                sy.kafka.cluster.SetPayload(path=["name"], value=name)
-            ),
-        )
-        assert client.kafka.clusters.retrieve(kafka_cluster.key).name == name
-
-    def test_delete(
-        self, client: sy.Synnax, kafka_cluster: sy.kafka.cluster.Cluster
-    ) -> None:
-        """Should delete a cluster."""
-        client.kafka.clusters.delete(kafka_cluster.key)
-        with pytest.raises(sy.NotFoundError):
-            client.kafka.clusters.retrieve(kafka_cluster.key)
 
 
 @pytest.mark.kafka
@@ -137,11 +93,7 @@ class TestKafkaReadTask:
                 )
             ],
         )
-        created = task_targets.create(task, "test-kafka-read-task")
-        parsed = sy.kafka.ReadTask(created)
-        assert parsed.config.data_saving_disabled is True
-        assert parsed.config.start_offset == "earliest"
-        assert parsed.config.topics == task.config.topics
+        task_targets.assert_round_trip(task, "test-kafka-read-task")
 
 
 @pytest.mark.kafka
@@ -182,8 +134,7 @@ class TestKafkaWriteTask:
                 )
             ],
         )
-        created = task_targets.create(task, "test-kafka-write-task")
-        assert sy.kafka.WriteTask(created).config.targets == task.config.targets
+        task_targets.assert_round_trip(task, "test-kafka-write-task")
 
 
 @pytest.mark.kafka

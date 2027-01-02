@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,11 +23,11 @@ import { Cell } from "@/table/cells";
 import { useSingleDispatch } from "@/table/dispatch";
 import { lookOf } from "@/table/format";
 import { growTo } from "@/table/insert";
-import { findCellPosition, layoutOf } from "@/table/layout";
 import { Merge } from "@/table/merge";
 import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
+import { needsMoreRoom } from "@/table/room";
 import { Scope } from "@/table/scope";
 
 const MIME = `${Clipboard.MIME_PREFIX}table+json`;
@@ -50,8 +50,8 @@ export interface UseClipboardParams extends Paste.UseTextParams {
   selected: string[];
   /**
    * @returns the value that a cell shows, for a cell whose config holds none, or null
-   * until the table has read it. A copy gives it to other programs. Without it, these
-   * cells are empty there.
+   * while the table has not read it. A copy gives it to other programs. Without it,
+   * these cells are empty there.
    */
   textOf?: (cellKey: string) => string | null;
   /** Receives the cells that a cut copied, to erase them. Without it, a cut copies. */
@@ -138,15 +138,15 @@ const useClipboardBase = ({
     if (marked != null && marked.length > 0) return [];
     const t = getTable();
     if (client == null || t == null) return [];
-    const rows = layoutOf(t);
+    const places = Merge.placesOf(t);
     const shown = Borders.shown(t.rows);
     const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
     const keys: string[] = [];
     const copied: CellPayload[] = [];
     for (const cellKey of selectedRef.current) {
-      const p = findCellPosition(rows, cellKey);
+      const p = places.get(cellKey);
       if (p == null) continue;
-      const cell = t.rows[p.y].cells[p.x];
+      const { cell } = p;
       const borders = shown.get(cellKey) ?? {};
       const merge = held.get(cellKey)?.mark;
       keys.push(cellKey);
@@ -219,6 +219,8 @@ const useClipboardBase = ({
     const merges = Merge.mergesOf(grown);
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
       const { config, borders } = cell;
+      const { config: old } = targets[i];
+      const keepsWidth = config.variant === old.variant && !needsMoreRoom(old, config);
       const linesAt = (place: xy.XY): table.Borders => ({
         ...outerLinesOf(grown, place),
         ...borders,
@@ -230,8 +232,7 @@ const useClipboardBase = ({
         ...lookOf(cell),
         borders: linesAt({ x, y }),
         merge: marks[i],
-        width:
-          config.variant === targets[i].config.variant ? 0 : Cell.minWidthOf(config),
+        width: keepsWidth ? 0 : Cell.minWidthOf(config),
       };
       const merged = merges.get(targets[i].key);
       if (cells.length > 1 || merged == null) return [copy];

@@ -569,8 +569,8 @@ TEST_F(TestReadTask, testBasicReadTask) {
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -578,7 +578,7 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_EVENTUALLY_GE(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop_cmd", true);
-    const auto second_state = ctx->statuses[1];
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -1179,7 +1179,10 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
+    const auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    // The task warns of a fraction that a scaled integer channel drops, not the source.
+    EXPECT_TRUE(res.truncated.empty());
     ASSERT_EQ(fr.size(), 3);
     EXPECT_TRUE(std::isnan(fr.at<double>(this->float_channel.key, 0)));
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
@@ -1237,6 +1240,55 @@ TEST_F(TestReadTask, testReadsScaledArray) {
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_EQ(fr.size(), 1);
     EXPECT_EQ(fr.series->at(0).data_type(), x::telem::FLOAT64_T);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should name each integer channel that drops the fraction of a float node
+/// or of a float member of a structure, and still write their values.
+TEST_F(TestReadTask, testNamesChannelsThatDropFractions) {
+    auto cfg = this->mixed_cfg("NS=1;S=TestFloat", false);
+    cfg["channels"][1]["channel"] = this->int32_channel.key;
+    cfg["channels"].push_back({
+        {"node_id", "NS=1;S=TestMotor"},
+        {"field", "Position.Y"},
+        {"channel", this->int16_channel.key},
+    });
+    const auto source = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    const auto [fr, res] = read_once(*source);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(fr.at<std::int32_t>(this->int32_channel.key, 0), 2);
+    EXPECT_EQ(fr.at<std::int16_t>(this->int16_channel.key, 0), 2);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_THAT(
+        res.truncated,
+        testing::UnorderedElementsAre(
+            this->int32_channel.name + " (int32)",
+            this->int16_channel.name + " (int16)"
+        )
+    );
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should name an integer channel that drops the fractions of a float array.
+TEST_F(TestReadTask, testNamesArrayChannelsThatDropFractions) {
+    auto cfg = this->create_array_cfg();
+    cfg["channels"][0]["channel"] = this->int32_channel.key;
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto res = source.read(breaker, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_THAT(
+        res.truncated,
+        testing::ElementsAre(this->int32_channel.name + " (int32)")
+    );
     ASSERT_NIL(source.stop());
 }
 
@@ -1662,9 +1714,9 @@ TEST_F(TestReadTask, testRapidStartStop) {
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     rt->stop("stop_cmd", true);
 
-    ASSERT_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
 }
 
 /// @brief it should reuse connections from pool across task starts.
@@ -1889,7 +1941,7 @@ TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
     rt->stop("stop_cmd", true);
 
     // Check that the task started successfully despite potential data errors
-    ASSERT_GE(ctx->statuses.size(), 1);
+    ASSERT_GE(ctx->snapshot().size(), 1);
 }
 
 /// @brief it should skip frames with invalid data in unary mode.
@@ -1905,11 +1957,11 @@ TEST_F(TestReadTask, testInvalidDataSkipsFrameInUnaryMode) {
     rt->stop("stop_cmd", true);
 
     // Verify task lifecycle worked correctly
-    ASSERT_GE(ctx->statuses.size(), 2);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[0].message, "Started task");
-    EXPECT_EQ(ctx->statuses[1].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[1].message, "Stopped task");
+    ASSERT_GE(ctx->snapshot().size(), 2);
+    EXPECT_EQ(ctx->snapshot()[0].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    EXPECT_EQ(ctx->snapshot()[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(ctx->snapshot()[1].message, "Stopped task");
 }
 
 /// @brief it should not write empty frames in unary mode.
@@ -2026,7 +2078,7 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
     rt->stop("stop_cmd", true);
 
     // Task should handle multiple channels without crashing
-    ASSERT_GE(ctx->statuses.size(), 1);
+    ASSERT_GE(ctx->snapshot().size(), 1);
 }
 
 /// @brief it should include channel information in warning messages.
@@ -2043,7 +2095,7 @@ TEST_F(TestReadTask, testWarningMessagesContainChannelInfo) {
     // If any warnings were generated, they should be informative
     // We can't force an error in this test without a mock server that returns bad data,
     // but we verify the task runs successfully
-    ASSERT_GE(ctx->statuses.size(), 2);
+    ASSERT_GE(ctx->snapshot().size(), 2);
 }
 
 /// @brief it should skip samples with invalid boolean data.

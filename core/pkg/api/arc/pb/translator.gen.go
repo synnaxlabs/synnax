@@ -28,6 +28,9 @@ func CursorToPB(r arc.Cursor) (*Cursor, error) {
 	if r.Name != nil {
 		pb.Name = r.Name
 	}
+	if r.Handle != nil {
+		pb.Handle = r.Handle
+	}
 	return pb, nil
 }
 
@@ -44,6 +47,9 @@ func CursorFromPB(pb *Cursor) (arc.Cursor, error) {
 	}
 	if pb.Name != nil {
 		r.Name = pb.Name
+	}
+	if pb.Handle != nil {
+		r.Handle = pb.Handle
 	}
 	return r, nil
 }
@@ -300,6 +306,8 @@ func OrderFieldToPB(v arc.OrderField) (OrderField, error) {
 	switch v {
 	case arc.OrderFieldName:
 		return OrderField_ORDER_FIELD_NAME, nil
+	case arc.OrderFieldHandle:
+		return OrderField_ORDER_FIELD_HANDLE, nil
 	default:
 		return 0, errors.Newf("unrecognized arc.OrderField value: %v", v)
 	}
@@ -310,6 +318,8 @@ func OrderFieldFromPB(v OrderField) (arc.OrderField, error) {
 	switch v {
 	case OrderField_ORDER_FIELD_NAME:
 		return arc.OrderFieldName, nil
+	case OrderField_ORDER_FIELD_HANDLE:
+		return arc.OrderFieldHandle, nil
 	default:
 		return arc.OrderField(""), errors.Newf("unrecognized OrderField value: %v", v)
 	}

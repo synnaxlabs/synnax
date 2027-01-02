@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,8 @@ export default defineConfig({
   test: {
     globals: true,
     testTimeout: 15_000,
+    // Polls wait as long as Testing Library does.
+    expect: { poll: { timeout: 5000 } },
     coverage: {
       include: ["src/**/*.ts", "src/**/*.tsx"],
       exclude: ["src/**/*.spec.ts", "src/**/*.spec.tsx"],

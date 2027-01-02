@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,8 +41,10 @@ const (
 	maxReconnectInterval = 30 * time.Second
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
 	disconnectQuiesce = 250 * time.Millisecond
-	// stateTimeout bounds the offline STATE message of a connection that stops, and the
-	// NDEATH message of an edge node that stops.
+	// stateTimeout bounds the offline STATE message of a connection that stops, the
+	// NDEATH message of an edge node that stops, and the drain of a session. A session
+	// ends this time after its context, so a blocked client cannot hold a stop or an
+	// edit of the broker longer.
 	stateTimeout = time.Second
 )
 
@@ -117,7 +119,7 @@ type connection struct {
 		// nodes holds the attachments that follow each edge node.
 		nodes map[sparkplug.NodeID]set.Set[*attachment]
 		// client is nil while the connection is down.
-		client paho.Client
+		client *session
 		// session counts the connects of the client. Each connect starts a Sparkplug B
 		// session that needs a new birth from each edge node.
 		session uint64
@@ -210,7 +212,7 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 	c.publishOffline(client, cfg.hostID)
 }
 
-// connect keeps one client connected to the broker of cfg until ctx is cancelled, and
+// connect keeps one client connected to the broker of cfg until ctx is canceled, and
 // returns what reconnect returns. Paho can connect again on its own, but its backoff
 // sleeps cannot be interrupted, so a stopped connection would hold its goroutines for
 // up to the maximum interval. connect calls settle when its first attempt ends.
@@ -236,7 +238,7 @@ func (c *connection) connect(
 				SetOrderMatters(true).
 				SetDefaultPublishHandler(c.onMessage)
 		},
-		serve: func(ctx context.Context, client paho.Client, lost <-chan error) {
+		serve: func(ctx context.Context, client *session, lost <-chan error) {
 			if err := c.setClient(ctx, client); err != nil {
 				if ctx.Err() == nil {
 					c.ins.L.Warn("failed to subscribe after connect", zap.Error(err))
@@ -256,13 +258,12 @@ func (c *connection) connect(
 // publishOffline publishes the offline STATE of hostID through client, and waits up to
 // stateTimeout for the broker to take it. The broker sends the last will only for a
 // connection that drops, so a client that leaves cleanly publishes it first.
-func (c *connection) publishOffline(client paho.Client, hostID string) {
+func (c *connection) publishOffline(client *session, hostID string) {
 	if hostID == "" {
 		return
 	}
 	pub := sparkplug.EncodeState(hostID, false, telem.Now())
-	token := client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload)
-	if err := waitTimeout(token, stateTimeout); err != nil {
+	if err := waitTimeout(client.publishLast(pub), stateTimeout); err != nil {
 		c.ins.L.Warn("failed to publish the offline STATE message", zap.Error(err))
 	}
 }
@@ -277,13 +278,13 @@ type reconnectHooks struct {
 	reconnectInterval time.Duration
 	// options builds the options of one connection attempt.
 	options func() *paho.ClientOptions
-	// serve uses one connected client until ctx is cancelled or lost fires.
-	serve func(ctx context.Context, client paho.Client, lost <-chan error)
+	// serve uses one connected client until ctx is canceled or lost fires.
+	serve func(ctx context.Context, client *session, lost <-chan error)
 	// failed runs after an attempt that could not connect. Optional.
 	failed func()
 }
 
-// reconnect connects with a backoff until ctx is cancelled, and connects again after
+// reconnect connects with a backoff until ctx is canceled, and connects again after
 // each connection that drops. When ctx ends while serve uses a client, it returns that
 // client, and the caller must call disconnect. Otherwise both results are nil.
 func reconnect(
@@ -340,8 +341,8 @@ func reconnect(
 }
 
 // serve sends the rebirth requests of the host session through client until ctx is
-// cancelled or the connection is lost.
-func (c *connection) serve(ctx context.Context, client paho.Client, lost <-chan error) {
+// canceled or the connection is lost.
+func (c *connection) serve(ctx context.Context, client *session, lost <-chan error) {
 	held := time.NewTimer(time.Hour)
 	held.Stop()
 	defer held.Stop()
@@ -383,7 +384,7 @@ func withStateWill(
 
 func (c *connection) publishOnline(
 	ctx context.Context,
-	client paho.Client,
+	client *session,
 	hostID string,
 	stamp telem.TimeStamp,
 ) {
@@ -393,7 +394,7 @@ func (c *connection) publishOnline(
 	pub := sparkplug.EncodeState(hostID, true, stamp)
 	err := wait(
 		ctx,
-		client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
+		client.Publish(ctx, pub.Topic, pub.QoS, pub.Retained, pub.Payload),
 		c.operationTimeout,
 	)
 	if err != nil && ctx.Err() == nil {
@@ -412,14 +413,14 @@ func (c *connection) wakeRebirths() {
 // requestRebirth sends a rebirth request to node.
 func (c *connection) requestRebirth(
 	ctx context.Context,
-	client paho.Client,
+	client *session,
 	node sparkplug.NodeID,
 ) {
 	pub, err := sparkplug.EncodeRebirth(node, telem.Now())
 	if err == nil {
 		err = wait(
 			ctx,
-			client.Publish(pub.Topic, pub.QoS, pub.Retained, pub.Payload),
+			client.Publish(ctx, pub.Topic, pub.QoS, pub.Retained, pub.Payload),
 			c.operationTimeout,
 		)
 	}
@@ -436,7 +437,7 @@ func (c *connection) requestRebirth(
 // asks every edge node for a birth, because the host session missed the messages of the
 // outage. When the broker does not answer the subscribe, it returns the error and
 // leaves the connection down.
-func (c *connection) setClient(ctx context.Context, client paho.Client) error {
+func (c *connection) setClient(ctx context.Context, client *session) error {
 	c.subscribing.Lock()
 	defer c.subscribing.Unlock()
 	c.mu.Lock()
@@ -645,7 +646,7 @@ func (a *attachment) enqueue(msg message) {
 }
 
 // next blocks until a message arrives, the health of the attachment changes, the
-// connection starts a new session, or ctx is cancelled. For a change of health or
+// connection starts a new session, or ctx is canceled. For a change of health or
 // session it returns a message with only its session set, and the error of the
 // attachment.
 func (a *attachment) next(ctx context.Context) (message, error) {
@@ -781,7 +782,7 @@ func (a *attachment) publish(
 	if client == nil {
 		return errNotConnected
 	}
-	token := client.Publish(topic, qos, retained, payload)
+	token := client.Publish(ctx, topic, qos, retained, payload)
 	if err := wait(ctx, token, c.operationTimeout); err != nil {
 		return errors.Mark(err, driver.ErrTemporary)
 	}
@@ -897,6 +898,13 @@ type session struct {
 	end func()
 	// over is the token of a call that the session ended under.
 	over *delivery
+	// sending counts the messages that Publish took and the client does not hold yet.
+	sending sync.WaitGroup
+	mu      struct {
+		sync.Mutex
+		// drained is true once drain runs, after which sending cannot grow.
+		drained bool
+	}
 }
 
 func newSession(
@@ -921,19 +929,35 @@ func newSession(
 	return s
 }
 
-// Publish implements paho.Client. It returns once the client holds the message, so
-// messages leave in the order of their calls, or once the session ends. A token ends
-// with errNotConnected when the session ends before it completes.
+// Publish publishes a message like paho.Client. It returns once the client holds the
+// message, so messages leave in the order of their calls, or once ctx or the session
+// ends. The client can still send a message whose ctx ended. A token ends with
+// errNotConnected when the session ends before it completes, or when drain ran first.
 func (s *session) Publish(
+	ctx context.Context,
 	topic string,
 	qos byte,
 	retained bool,
 	payload any,
 ) paho.Token {
-	select {
-	case <-s.ended:
+	return s.publish(ctx.Done(), topic, qos, retained, payload)
+}
+
+// publishLast publishes pub after the context of the session ended. Only the session
+// bounds it, which ends stateTimeout after that context.
+func (s *session) publishLast(pub sparkplug.Publication) paho.Token {
+	return s.publish(nil, pub.Topic, pub.QoS, pub.Retained, pub.Payload)
+}
+
+func (s *session) publish(
+	stop <-chan struct{},
+	topic string,
+	qos byte,
+	retained bool,
+	payload any,
+) paho.Token {
+	if !s.startSend() {
 		return s.over
-	default:
 	}
 	var (
 		d      = &delivery{done: make(chan struct{})}
@@ -944,6 +968,7 @@ func (s *session) Publish(
 		// A drop during this call can block it for the write timeout of the client, or
 		// leave its token incomplete for good.
 		token := s.Client.Publish(topic, qos, retained, payload)
+		s.sending.Done()
 		close(queued)
 		timer := time.NewTimer(s.timeout)
 		defer timer.Stop()
@@ -959,8 +984,48 @@ func (s *session) Publish(
 	select {
 	case <-queued:
 		return d
+	case <-stop:
+		return d
 	case <-s.ended:
 		return s.over
+	}
+}
+
+// startSend adds one message to sending. It returns false when the session ended or
+// drain ran.
+func (s *session) startSend() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.ended:
+		return false
+	default:
+	}
+	if s.mu.drained {
+		return false
+	}
+	s.sending.Add(1)
+	return true
+}
+
+// drain blocks until the client holds each message that Publish took, until the session
+// ends, or for stateTimeout. A client that disconnects while it takes a message drops
+// the message, and blocks that call for its write timeout.
+func (s *session) drain() {
+	s.mu.Lock()
+	s.mu.drained = true
+	s.mu.Unlock()
+	held := make(chan struct{})
+	go func() {
+		s.sending.Wait()
+		close(held)
+	}()
+	select {
+	case <-held:
+	case <-s.ended:
+	case <-time.After(stateTimeout):
+		// No timer ends the session of a connection that failed before its context
+		// ended.
 	}
 }
 
@@ -1079,7 +1144,7 @@ func (d *delivery) Done() <-chan struct{} { return d.done }
 // Error implements paho.Token.
 func (d *delivery) Error() error { return d.err }
 
-// wait blocks until token completes, ctx is cancelled, or timeout passes.
+// wait blocks until token completes, ctx is canceled, or timeout passes.
 func wait(ctx context.Context, token paho.Token, timeout time.Duration) error {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -1201,6 +1266,24 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	conn.mu.Lock()
 	defer conn.mu.Unlock()
 	return conn.mu.loop != nil, conn.mu.client != nil, conn.mu.configErr
+}
+
+// holds reports whether an open connection logs in with the client ID of cfg, either to
+// the broker key or at the address of cfg.
+func (p *pool) holds(key broker.Key, cfg clientConfig) bool {
+	p.mu.Lock()
+	conns := maps.Clone(p.conns)
+	p.mu.Unlock()
+	for k, conn := range conns {
+		conn.mu.Lock()
+		held := conn.mu.loop != nil && conn.mu.cfg.clientID == cfg.clientID &&
+			(k == key || conn.mu.cfg.url == cfg.url)
+		conn.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
 }
 
 // keys returns the keys of the brokers that have an open connection.
@@ -1340,8 +1423,9 @@ func (n *network) close() {
 	}
 }
 
-// open connects a new client with opts. It makes one attempt, and cancelling ctx
-// aborts that attempt. The caller calls disconnect when it is done with the client.
+// open connects a new client with opts. It makes one attempt, and canceling ctx aborts
+// that attempt. The caller calls disconnect when it is done with the client, whose
+// calls return at the latest stateTimeout after ctx ends.
 func open(
 	ctx context.Context,
 	ins alamos.Instrumentation,
@@ -1363,7 +1447,18 @@ func open(
 		},
 	)
 	client = newSession(newClient, opts, operationTimeout)
+	end := client.end
+	release := context.AfterFunc(ctx, func() { time.AfterFunc(stateTimeout, end) })
 	disconnect = func() {
+		release()
+		select {
+		case <-client.ended:
+			// The last message may not have left, and the broker drops the last will of
+			// a client that leaves cleanly.
+			nc.close()
+		default:
+			client.drain()
+		}
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()
 		client.end()
@@ -1398,8 +1493,8 @@ func describeRefusal(err error) error {
 	}
 }
 
-// dial opens the network connection of a client. Cancelling ctx aborts the dial. It
-// does not close a connection that dial returned.
+// dial opens the network connection of a client. Canceling ctx aborts the dial. It does
+// not close a connection that dial returned.
 func dial(
 	ctx context.Context,
 	uri *url.URL,

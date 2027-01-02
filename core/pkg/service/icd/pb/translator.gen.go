@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	filterpb "github.com/synnaxlabs/x/filter/pb"
 	httppb "github.com/synnaxlabs/x/http/pb"
 	"github.com/synnaxlabs/x/payload"
 	payloadpb "github.com/synnaxlabs/x/payload/pb"
@@ -630,6 +631,7 @@ func ICDToPB(r icd.ICD) (*ICD, error) {
 		return nil, err
 	}
 	pb := &ICD{
+		Handle:   r.Handle,
 		Name:     r.Name,
 		Key:      r.Key.String(),
 		Messages: messagesVal,
@@ -670,6 +672,7 @@ func ICDFromPB(pb *ICD) (icd.ICD, error) {
 	if err != nil {
 		return icd.ICD{}, err
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	if pb.Framing != nil {
 		val, err := FramingFromPB(pb.Framing)
@@ -818,6 +821,13 @@ func WhereToPB(r icd.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return pb, nil
 }
 
@@ -854,6 +864,13 @@ func WhereFromPB(pb *Where) (icd.Where, error) {
 			return icd.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return icd.Where{}, err
+		}
+		r.Handle = &val
 	}
 	return r, nil
 }

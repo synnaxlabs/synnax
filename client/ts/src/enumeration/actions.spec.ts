@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { enumeration } from "@/enumeration";
@@ -41,7 +42,7 @@ describe("enumeration.reduceAll", () => {
       const { next, targets } = enumeration.reduceAll(createValve(), [
         enumeration.set({ path: ["entries", "open", "name"], value: "Opened" }),
       ]);
-      expect(next.entries[1].name).toBe("Opened");
+      expect(mustAt(next.entries, 1).name).toBe("Opened");
       expect(targets).toEqual(["entries.open.name"]);
     });
 
@@ -52,7 +53,7 @@ describe("enumeration.reduceAll", () => {
           value: { type: "fixed", value: "#ff0000" },
         }),
       ]);
-      expect(next.entries[0].color).toEqual({
+      expect(mustAt(next.entries, 0).color).toEqual({
         type: "fixed",
         value: color.construct("#ff0000"),
       });
@@ -74,7 +75,7 @@ describe("enumeration.reduceAll", () => {
       const { next, inverse } = enumeration.reduceAll(prev, [
         enumeration.set({ path: ["entries", "open", "abnormal"], value: true }),
       ]);
-      expect(next.entries[1].abnormal).toBe(true);
+      expect(mustAt(next.entries, 1).abnormal).toBe(true);
       expect(enumeration.reduceAll(next, inverse).next).toEqual(prev);
     });
 
@@ -131,7 +132,7 @@ describe("enumeration.reduceAll", () => {
       const { next } = enumeration.reduceAll(createValve(), [
         enumeration.remove({ path: ["entries", "open"], key: "color" }),
       ]);
-      expect(next.entries[1].color).toBeUndefined();
+      expect(mustAt(next.entries, 1).color).toBeUndefined();
     });
   });
 

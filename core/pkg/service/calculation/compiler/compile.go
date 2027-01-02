@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,11 +75,12 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Clocks map[channel.Key]channel.Key
-	// Relabeled is a channel with other texts of its units than the store has. The
-	// calculation compiles as if the store had them.
+	// Changes are changes of channels that the store does not have. The calculation
+	// compiles as if it had them, so its output has the type of the expression, as the
+	// Core then gives it.
 	//
 	// [OPTIONAL]
-	Relabeled *channel.Channel
+	Changes channel.Changes
 }
 
 var _ config.Config[Config] = Config{}
@@ -89,7 +90,7 @@ func (c Config) Override(other Config) Config {
 	c.Calculation = other.Calculation
 	c.ChannelService = override.Nil(c.ChannelService, other.ChannelService)
 	c.Clocks = override.Nil(c.Clocks, other.Clocks)
-	c.Relabeled = override.Nil(c.Relabeled, other.Relabeled)
+	c.Changes = override.Slice(c.Changes, other.Changes)
 	return c
 }
 
@@ -124,10 +125,8 @@ func outputType(cfg Config, result AnalysisResult) types.Type {
 	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
 		return t
 	}
-	if in := arcunits.In(
-		t,
-		channel.UnitOf(cfg.Channel, cfg.Calculation.Units),
-	); in.Unit != nil {
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	if in := arcunits.In(t, unit); in.Unit != nil {
 		return in
 	}
 	return t
@@ -198,21 +197,17 @@ func CompileIn(
 // reads through snap.
 func consistentSymbols(snap gorp.Snapshot, cfg Config) arc.SymbolResolver {
 	return resolver.NewConsistent(
-		cfg.relabel(resolver.New(
-			cfg.ChannelService,
-			snap,
-			cfg.Channel.Project,
+		resolver.WithChanges(
+			resolver.New(
+				cfg.ChannelService,
+				snap,
+				cfg.Channel.Project,
+				cfg.Calculation.Units...,
+			),
+			cfg.Changes,
 			cfg.Calculation.Units...,
-		)),
+		),
 	)
-}
-
-// relabel returns symbols with the units of c.Relabeled.
-func (c Config) relabel(symbols arc.SymbolResolver) arc.SymbolResolver {
-	if c.Relabeled == nil {
-		return symbols
-	}
-	return resolver.Relabeled(symbols, *c.Relabeled, c.Calculation.Units...)
 }
 
 // Compile builds a full execution Module for the given calculated channel. The module
@@ -232,13 +227,17 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 			ctx,
 			snap,
 			cfg,
-			cfg.relabel(resolver.NewChecked(
-				cfg.ChannelService,
-				snap,
-				cfg.Channel.Project,
-				lookups,
+			resolver.WithChanges(
+				resolver.NewChecked(
+					cfg.ChannelService,
+					snap,
+					cfg.Channel.Project,
+					lookups,
+					cfg.Calculation.Units...,
+				),
+				cfg.Changes,
 				cfg.Calculation.Units...,
-			)),
+			),
 			lookups,
 		)
 	})
@@ -497,6 +496,23 @@ func compile(
 	return compileAnalyzed(ctx, snap, cfg, symbols, result)
 }
 
+// joinInputs returns the channel of each of inputs, and the positions of the ones that
+// time the output, or nil when none does.
+func joinInputs(inputs []input) ([]channel.Channel, set.Set[int]) {
+	channels := make([]channel.Channel, len(inputs))
+	var times set.Set[int]
+	for i, in := range inputs {
+		channels[i] = in.channel
+		if in.times {
+			if times == nil {
+				times = make(set.Set[int])
+			}
+			times.Add(i)
+		}
+	}
+	return channels, times
+}
+
 // compileAnalyzed compiles the calculation of cfg, which result analyzes.
 func compileAnalyzed(
 	ctx context.Context,
@@ -505,6 +521,12 @@ func compileAnalyzed(
 	symbols arc.SymbolResolver,
 	result AnalysisResult,
 ) (Module, error) {
+	if len(cfg.Changes) > 0 && cfg.Channel.DataType != result.ChanDataType {
+		cfg.Channel.DataType = result.ChanDataType
+		symbols = resolver.WithChanges(
+			symbols, channel.Changes{{Next: cfg.Channel}}, cfg.Calculation.Units...,
+		)
+	}
 	g := newGraph(cfg, outputType(cfg, result))
 	inputs, err := inputsOf(ctx, snap, cfg, symbols, result)
 	if err != nil {
@@ -526,7 +548,13 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	deps, err := runtime.NewDependencies(ctx, snap, cfg.ChannelService, program)
+	deps, err := runtime.NewDependencies(
+		ctx,
+		snap,
+		cfg.ChannelService,
+		program,
+		cfg.Calculation.Units...,
+	)
 	if err != nil {
 		return Module{}, err
 	}
@@ -543,17 +571,7 @@ func compileAnalyzed(
 		Primary:      primary,
 	}
 	if join != nil {
-		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {
-			return in.channel
-		})
-		for i, in := range inputs {
-			if in.times {
-				if mod.JoinTimes == nil {
-					mod.JoinTimes = make(set.Set[int])
-				}
-				mod.JoinTimes.Add(i)
-			}
-		}
+		mod.JoinInputs, mod.JoinTimes = joinInputs(inputs)
 	}
 	return mod, nil
 }

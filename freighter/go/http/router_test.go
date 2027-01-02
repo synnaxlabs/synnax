@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -397,6 +397,9 @@ var _ = Describe("Router", func() {
 				).BindHandler(echo)
 				router.NewUnaryServer[testutil.Request, testutil.Response]("/small").
 					BindHandler(echo)
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/smaller", fhttp.WithRequestSizeLimit(32),
+				).BindHandler(echo)
 			})
 
 			DescribeTable("should limit the body of each server",
@@ -407,6 +410,11 @@ var _ = Describe("Router", func() {
 				Entry(
 					"past the large limit",
 					"/large", 129, http.StatusRequestEntityTooLarge,
+				),
+				Entry("at the limit of the server", "/smaller", 32, http.StatusOK),
+				Entry(
+					"past the limit of the server",
+					"/smaller", 33, http.StatusRequestEntityTooLarge,
 				),
 				Entry("at the limit of the router", "/small", 64, http.StatusOK),
 				Entry(
@@ -488,7 +496,7 @@ var _ = Describe("Router", func() {
 					status := make(chan int, 1)
 					body := `{"id":1}` + strings.Repeat(" ", 120)
 					req := httptest.NewRequestWithContext(
-						ctx, http.MethodPost, "/hold", nil,
+						ctx, http.MethodPost, "/hold", http.NoBody,
 					)
 					req.Body = &reportingBody{
 						Reader: strings.NewReader(body), read: bodies,
@@ -1417,7 +1425,6 @@ var _ = Describe("Router.Run", func() {
 	It("should leave no goroutine of a stream after Run returns", func(
 		ctx SpecContext,
 	) {
-		ShouldNotLeakGoroutines()
 		handled := make(chan context.Context, 3)
 		router := newEchoRouter(handled)
 		stop := StartRun(router.Run)

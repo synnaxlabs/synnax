@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package http
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -281,7 +282,10 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 		unaryServerOptions: options,
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
-		bodyLimit:          r.cfg.RequestSizeLimit,
+		bodyLimit: cmp.Or(
+			options.sizeLimit,
+			r.cfg.RequestSizeLimit,
+		),
 		responseTypes: lo.Map(
 			options.responseEncoders,
 			func(e Encoder, _ int) string { return e.ContentType() },

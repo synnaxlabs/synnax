@@ -339,6 +339,19 @@
         }
     }
 
+    /* A tag with its name under edit lifts the same way, and grows with the name. */
+    & > .lyra-flex.lyra-btn.lyra-tag:not([data-last]):has([contenteditable="true"]) {
+        z-index: 2;
+        flex: 0 0 auto;
+        max-width: 100%;
+        margin-right: calc(var(--lyra-tag-shrunk, 0px) - var(--lyra-tag-full, 0px));
+        clip-path: none;
+
+        &::before {
+            width: calc(100% + 2px);
+        }
+    }
+
     & > .lyra-flex.lyra-btn[data-last] {
         flex-shrink: 1e-6;
         clip-path: none;

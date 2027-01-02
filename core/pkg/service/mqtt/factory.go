@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -499,6 +499,7 @@ func (f *Factory) configureRead(
 	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
+	src.units, src.unitKeys = task.UnitsOf(t, w.keys)
 	rt, err := f.openRead(t, src, w, scaler, cfg.DataSavingDisabled)
 	return rt, cfg.AutoStart, err
 }
@@ -791,6 +792,33 @@ func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) er
 	return nil
 }
 
+// newEdgeNode returns the edge node that t runs with cfg on the broker with key. It has
+// no tags yet.
+func (f *Factory) newEdgeNode(
+	t task.Task,
+	cfg EdgeConfig,
+	key broker.Key,
+	node sparkplug.NodeID,
+) *edgeNode {
+	return &edgeNode{
+		ins:               f.cfg.Child(t.Key.String()),
+		broker:            key,
+		brokers:           f.brokers,
+		newClient:         f.cfg.NewClient,
+		loops:             f.pool.loops,
+		operationTimeout:  f.cfg.OperationTimeout,
+		reconnectInterval: f.cfg.ReconnectInterval,
+		command:           sparkplug.CommandTopic(node, "").String(),
+		tags:              make(map[channel.Key][]publishedTag),
+		byName:            make(map[string]publishedTag),
+		framer:            f.cfg.Framer,
+		task:              t,
+		authority:         cfg.Authority,
+		clock:             telem.MonoClock{Source: f.cfg.Now},
+		turn:              make(chan struct{}, 1),
+	}
+}
+
 func (f *Factory) configureEdge(
 	ctx context.Context,
 	t task.Task,
@@ -815,28 +843,13 @@ func (f *Factory) configureEdge(
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	edge := &edgeNode{
-		ins:               f.cfg.Child(t.Key.String()),
-		broker:            b.Key,
-		brokers:           f.brokers,
-		newClient:         f.cfg.NewClient,
-		loops:             f.pool.loops,
-		operationTimeout:  f.cfg.OperationTimeout,
-		reconnectInterval: f.cfg.ReconnectInterval,
-		command:           sparkplug.CommandTopic(node, "").String(),
-		tags:              make(map[channel.Key][]publishedTag),
-		byName:            make(map[string]publishedTag),
-		framer:            f.cfg.Framer,
-		task:              t,
-		authority:         cfg.Authority,
-		clock:             telem.MonoClock{Source: f.cfg.Now},
-	}
+	edge := f.newEdgeNode(t, cfg, b.Key, node)
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	edge.edge = sparkplug.NewEdge(node, declared)
-	edge.mu.seq = sparkplug.NewSequence(edge.edge)
+	edge.seq = sparkplug.NewSequence(edge.edge)
 	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
 		Instrumentation: edge.ins,
 		Sink:            edge,

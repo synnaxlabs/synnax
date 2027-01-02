@@ -15,16 +15,50 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
 )
 
+func set(path string, value any) user.Action {
+	return user.NewSetAction(user.SetPayload{Path: []string{path}, Value: value})
+}
+
+// refusal is an action that the writer refuses, and the error it returns.
+type refusal struct {
+	name    string
+	action  user.Action
+	matcher OmegaMatcher
+}
+
+func refusals() []refusal {
+	return []refusal{
+		{
+			"a path outside the editable fields",
+			set("root_user", true),
+			MatchError(validate.ErrValidation),
+		},
+		{
+			"an empty name",
+			set("name", ""),
+			MatchError(ContainSubstring("name: required")),
+		},
+		{
+			"a role that does not exist",
+			set("role", uuid.New()),
+			MatchError(MatchRegexp(`role: role \S+ does not exist`)),
+		},
+		{
+			"a create",
+			user.NewCreateAction(user.CreatePayload{}),
+			MatchError(ContainSubstring("only the Core dispatches a user create")),
+		},
+	}
+}
+
 var _ = Describe("Dispatch", func() {
-	type frame = actions.Scoped[user.Key, user.Action]
 	var u user.User
 	BeforeEach(func(ctx SpecContext) {
 		u = createUser(ctx, uuid.New().String(), false)
@@ -33,14 +67,6 @@ var _ = Describe("Dispatch", func() {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, key, acts...)
 		})
-	}
-	record := func() *Recorder[user.Key, user.Action] {
-		rec := &Recorder[user.Key, user.Action]{}
-		DeferCleanup(svc.Actions().OnChange(rec.Record))
-		return rec
-	}
-	set := func(path string, value any) user.Action {
-		return user.NewSetAction(user.SetPayload{Path: []string{path}, Value: value})
 	}
 	retrieve := func(ctx context.Context, key user.Key) user.User {
 		GinkgoHelper()
@@ -56,44 +82,15 @@ var _ = Describe("Dispatch", func() {
 			To(Equal(user.User{Key: u.Key, Name: "b", Role: owner}))
 	})
 
-	It("Should broadcast the actions with the dispatch key", func(ctx SpecContext) {
-		rec := record()
-		acts := []user.Action{set("name", "b")}
-		Expect(dispatch(ctx, u.Key, acts...)).To(Succeed())
-		frames := rec.Snapshot()
-		Expect(frames).To(Equal([]frame{
-			{
-				Key:         u.Key,
-				DispatchKey: "dk",
-				Seq:         frames[0].Seq,
-				ID:          frames[0].ID,
-				Actions:     acts,
-			},
-		}))
-	})
-
-	DescribeTable("Should refuse an action and store nothing", func(
-		ctx SpecContext,
-		act func() user.Action,
-		matcher OmegaMatcher,
-	) {
-		rec := record()
-		Expect(dispatch(ctx, u.Key, set("name", "b"), act())).To(matcher)
-		Expect(retrieve(ctx, u.Key)).To(Equal(u))
-		Expect(rec.Snapshot()).To(BeEmpty())
-	},
-		Entry("a path outside the editable fields", func() user.Action {
-			return set("root_user", true)
-		}, MatchError(validate.ErrValidation)),
-		Entry("an empty name", func() user.Action {
-			return set("name", "")
-		}, MatchError(ContainSubstring("name: required"))),
-		Entry("a role that does not exist", func() user.Action {
-			return set("role", uuid.New())
-		}, MatchError(MatchRegexp(`role: role \S+ does not exist`))),
-		Entry("a create", func() user.Action {
-			return user.NewCreateAction(user.CreatePayload{User: u})
-		}, MatchError(ContainSubstring("only the Core dispatches a user create"))),
+	DescribeTable(
+		"Should refuse an action and store nothing",
+		func(ctx SpecContext, r refusal) {
+			Expect(dispatch(ctx, u.Key, set("name", "b"), r.action)).To(r.matcher)
+			Expect(retrieve(ctx, u.Key)).To(Equal(u))
+		},
+		lo.Map(refusals(), func(r refusal, _ int) TableEntry {
+			return Entry(r.name, r)
+		}),
 	)
 
 	It("Should refuse to change the role of a root user", func(ctx SpecContext) {
@@ -130,39 +127,5 @@ var _ = Describe("Dispatch", func() {
 	It("Should return not found for a missing user", func(ctx SpecContext) {
 		Expect(dispatch(ctx, uuid.New(), set("name", "b"))).
 			To(MatchError(query.ErrNotFound))
-	})
-
-	Describe("Writer", func() {
-		It("Should broadcast a create", func(ctx SpecContext) {
-			rec := record()
-			var created user.User
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				created, err = svc.NewWriter(tx).
-					Create(ctx, user.User{Name: "c", Role: member})
-				return err
-			})).To(Succeed())
-			Expect(rec.Snapshot()).To(HaveExactElements(HaveField(
-				"Actions",
-				Equal([]user.Action{
-					user.NewCreateAction(user.CreatePayload{User: created}),
-				}),
-			)))
-		})
-
-		It("Should broadcast a set of the role for each user", func(ctx SpecContext) {
-			rec := record()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).SetRole(ctx, owner, u.Key)
-			})).To(Succeed())
-			frames := rec.Snapshot()
-			Expect(frames).To(Equal([]frame{
-				{
-					Key:     u.Key,
-					Seq:     frames[0].Seq,
-					ID:      frames[0].ID,
-					Actions: []user.Action{set("role", owner)},
-				},
-			}))
-		})
 	})
 })

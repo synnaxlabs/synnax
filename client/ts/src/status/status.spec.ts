@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1292,6 +1292,15 @@ describe("fromException", () => {
   ])("should start the text of an error at the path %j with a word", (path, text) => {
     const err = new PathError(path, new Error("required"));
     expect(status.fromException(err, HEADING).description).toBe(text);
+  });
+
+  it("should not call the file before a path a field", () => {
+    const err = new PathError(["channels", "0"], new Error("required"), {
+      prefix: "events.json",
+    });
+    expect(status.fromException(err, HEADING).description).toBe(
+      "events.json: channels.0: required",
+    );
   });
 
   it("should keep the text of a status that a person or a script wrote", () => {
