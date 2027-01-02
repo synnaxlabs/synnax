@@ -39,6 +39,12 @@ describe("NotFound", () => {
     expect(code != null && text(code)).toBe("/reference/channles");
   });
 
+  it("should not style its label as code", async () => {
+    const find = await render("/reference/channel");
+    expect(text(find("not-found__code")[0])).toBe("Error 404");
+    expect(find("lyra-text--code")).toEqual([]);
+  });
+
   it("should link the likely page by its name in the sidebar", async () => {
     const find = await render("/reference/channles");
     const [page] = find("not-found__page");

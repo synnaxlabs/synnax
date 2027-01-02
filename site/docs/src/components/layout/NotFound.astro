@@ -26,7 +26,7 @@ const similar = suggest(route, [...names.keys()]);
 <section>
     <Flex.Box y className="not-found">
         <Flex.Box y gap="large" className="not-found__text">
-            <Text.Text level="small" variant="code" className="not-found__code">
+            <Text.Text level="small" className="not-found__code">
                 Error 404
             </Text.Text>
             <Text.Text level="h1">Page not found</Text.Text>
@@ -131,7 +131,6 @@ const similar = suggest(route, [...names.keys()]);
     }
 
     .not-found__route {
-        font-family: var(--pluto-code-font-family);
         font-size: var(--pluto-small-size);
         overflow: hidden;
         text-overflow: ellipsis;
