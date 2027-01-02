@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -259,7 +259,7 @@ func rootOf(files []session.TreeFile) string {
 
 func kindOf(f session.Compared) ChangeKind {
 	switch {
-	case f.File == nil:
+	case f.File == nil && len(f.Write) == 0:
 		return ChangeKindRemoved
 	case f.Exists:
 		return ChangeKindChanged

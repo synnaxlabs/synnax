@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,9 +53,9 @@ func (t tree) in(folder string) tree {
 	return lo.MapKeys(t, func(_, p string) string { return path.Join(folder, p) })
 }
 
-// emptied returns the path of the name file of each folder that holds no other file
-// once t has files and lacks removed. Some folders have no name file.
-func (t tree) emptied(files tree, removed []string) []string {
+// inUse returns the folders that hold a file other than the one of a folder once t has
+// files and lacks removed.
+func (t tree) inUse(files tree, removed []string) set.Set[string] {
 	kept := make(set.Set[string])
 	keep := func(p string) {
 		if path.Base(p) == imex.FolderFilename {
@@ -74,6 +74,12 @@ func (t tree) emptied(files tree, removed []string) []string {
 	for p := range files {
 		keep(p)
 	}
+	return kept
+}
+
+// emptied returns the path of the file of each folder above removed that is not in
+// kept. Some folders have no such file.
+func emptied(kept set.Set[string], removed []string) []string {
 	var names []string
 	for _, p := range removed {
 		for dir := path.Dir(p); dir != "." && !kept.Contains(dir); dir = path.Dir(dir) {
