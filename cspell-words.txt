@@ -51,6 +51,7 @@ autosequence
 aveva
 awst
 azerty
+backchannel
 backplane
 backslashreplace
 backticked
@@ -305,6 +306,7 @@ gomega
 gomod
 gomoddirectives
 gomodguard
+gooidc
 gopls
 goproxy
 gopsutil
@@ -819,6 +821,7 @@ thermowell
 thingpb
 thrmcpl
 thrmstr
+thttp
 timegroup
 timerslack
 timespan
