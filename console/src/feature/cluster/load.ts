@@ -66,7 +66,7 @@ const leftText = (left: TimeSpan): string =>
 /** @returns when the disk of a Core is full, or null while nobody must act on it. */
 export const diskNoteOf = ({ diskFullIn }: metrics.Load): DiskNote | null => {
   if (diskFullIn == null) return null;
-  if (diskFullIn.valueOf() === 0n)
+  if (diskFullIn.isZero)
     return { text: "Disk full", short: "Disk full", variant: "error" };
   // The color goes by the number that a person reads, so one text has one color.
   const hours = Math.round(diskFullIn.hours);
