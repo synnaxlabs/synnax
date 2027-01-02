@@ -1176,10 +1176,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				framer.UnitSelection{Keys: map[channel.Key]uint16{ch.Key(): key}},
 				map[channel.Key]distchannel.Channel{ch.Key(): ch.Distribution()},
 			)).To(Succeed())
-			var (
-				parts  []stljoin.Part
-				stamps []telem.TimeStamp
-			)
+			var stamps []telem.TimeStamp
+			parts := make([]stljoin.Part, 0, len(series))
 			for _, data := range series {
 				first := len(stamps)
 				for range data.Len() {
