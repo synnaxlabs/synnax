@@ -13,15 +13,20 @@ import { Client } from "@/components/client";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
-The Console exports channel data as a CSV file or an NI TDMS file. You can export the
-data of a [range](/reference/ranges), of a [line plot](/reference/visualize/line-plots),
-of a region that you select on a line plot, or of [channels](/reference/channels) and
-their folders. Each way opens the same download dialog. To send data to Sift instead,
-see [Send data to Sift](/reference/ranges/sift).
+Export channel data as a CSV file or an NI TDMS file, in the Console or in code. In the
+Console, you can export the data of a [range](/reference/ranges), of a
+[line plot](/reference/visualize/line-plots), of a region that you select on a line
+plot, or of [channels](/reference/channels) and their folders. Each way opens the same
+[download dialog](#download-dialog). To send data to Sift instead, see
+[Send data to Sift](/reference/ranges/sift).
 
 <Divider.Divider x />
 
 ## Export a range
+
+<Client.Tabs>
+
+  <Fragment slot="console">
 
 1. Open the [range overview](/reference/ranges/find#range-overview).
 2. Right-click the overview, or click <Icon.KebabMenu /> at its top, and select
@@ -36,6 +41,37 @@ does not hold a list of channels.
 To export several ranges, select them, right-click one, and select **Download data**.
 The dialog lists each range, with a button to leave it out. The file holds only the data
 in those ranges, in time order.
+
+  </Fragment>
+
+  <Fragment slot="python">
+
+```python
+rng = client.ranges.retrieve(name="Oct 10 Burst Test")
+client.read_csv(rng.time_range, ["tank_pressure", "tank_temperature"], dest="test.csv")
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { createWriteStream } from "node:fs";
+import { Writable } from "node:stream";
+
+const rng = await client.ranges.retrieve("Oct 10 Burst Test");
+const csv = await client.readCSV(rng.timeRange, ["tank_pressure", "tank_temperature"]);
+await csv.pipeTo(Writable.toWeb(createWriteStream("test.csv")));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+A file from code has the same format as a Console export. The Core writes the file, so a
+script never holds the whole export in memory. For the other options in code, see
+[export to CSV](/reference/client/read-data#export-to-csv) and
+[export to TDMS](/reference/client/read-data#export-to-tdms).
 
 <Divider.Divider x />
 
@@ -146,45 +182,3 @@ A TDMS file opens in NI tools such as LabVIEW and DIAdem.
 - A float channel holds NaN where it has no sample. NI tools read NaN as no value.
 - Each channel of a different data type gets a group of its own, with a `time` channel
   of the timestamps of its samples, then the samples.
-
-<Divider.Divider x />
-
-## Export data in code
-
-A script exports data on a schedule, or as the last step of a test. The Core writes the
-file, so the script never holds the whole export in memory.
-
-<Client.Tabs
-  unavailable={{
-    console: 'The Console steps are in "Export a range" and "Export from a line plot".',
-  }}
->
-
-  <Fragment slot="python">
-
-```python
-rng = client.ranges.retrieve(name="Oct 10 Burst Test")
-client.read_csv(rng.time_range, ["tank_pressure", "tank_temperature"], dest="test.csv")
-```
-
-  </Fragment>
-
-  <Fragment slot="typescript">
-
-```typescript
-import { createWriteStream } from "node:fs";
-import { Writable } from "node:stream";
-
-const rng = await client.ranges.retrieve("Oct 10 Burst Test");
-const csv = await client.readCSV(rng.timeRange, ["tank_pressure", "tank_temperature"]);
-await csv.pipeTo(Writable.toWeb(createWriteStream("test.csv")));
-```
-
-  </Fragment>
-
-</Client.Tabs>
-
-The file has the same format as a Console export. See
-[export to CSV](/reference/client/read-data#export-to-csv) and
-[export to TDMS](/reference/client/read-data#export-to-tdms), which use the Python or
-TypeScript client.
