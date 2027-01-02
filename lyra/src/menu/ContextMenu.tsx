@@ -87,7 +87,7 @@ const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
 
 // A click on one of these chooses it: a menu item that opens no submenu, or an element
 // that closes the menu.
-const CHOOSABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
+const SELECTABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
 
 // A click on a disabled item chooses nothing, so the menu stays open.
 const DISABLED = '[role="menuitem"][aria-disabled="true"]';
@@ -359,7 +359,7 @@ const Surface = ({
       onClickCapture={(e) => {
         if (
           e.target instanceof Element &&
-          e.target.closest(CHOOSABLE) != null &&
+          e.target.closest(SELECTABLE) != null &&
           !disabled(e.target)
         )
           returnFocus();
