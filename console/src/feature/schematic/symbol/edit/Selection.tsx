@@ -170,9 +170,10 @@ export const MenuItems = ({ members, actions }: MenuItemsProps): ReactElement =>
                 <Menu.Item
                   key={p.key}
                   itemKey={`move-${p.key}`}
+                  textValue={p.name}
                   onClick={() => actions.moveInto(members, p.key)}
                 >
-                  {p.name}
+                  <Text.Text overflow="fade">{p.name}</Text.Text>
                 </Menu.Item>
               ))}
             </Menu.Menu>

@@ -9,7 +9,16 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
-import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { Dialog } from "@/dialog";
@@ -194,6 +203,108 @@ describe("Menu.Sub", () => {
       // A resize of the window places the submenu again.
       await page.viewport(820, 600);
       await expect.poll(() => top(row.element())).toBe(top(item("Long")));
+    });
+
+    describe("in a window with no room for the whole submenu on either side", () => {
+      const WIDE = 420;
+
+      /** Opens a submenu that wants {@link WIDE} px from a menu 192 px wide. */
+      const openBetween = async (
+        left: number,
+        content: ReactElement,
+      ): Promise<{ menu: DOMRect; sub: DOMRect }> => {
+        const { fontSize } = document.documentElement.style;
+        onTestFinished(() => {
+          document.documentElement.style.fontSize = fontSize;
+        });
+        document.documentElement.style.fontSize = "6px";
+        await page.viewport(625, 425);
+        await renderThemed(
+          <div style={{ position: "fixed", left, top: 60 }}>
+            <Dialog.Frame initialVisible>
+              <Dialog.Trigger>Filter</Dialog.Trigger>
+              <Menu.Dialog aria-label="Filter">
+                <Menu.Menu>
+                  <Menu.Sub itemKey="wide" textValue="Wide">
+                    <Menu.SubTrigger>Wide</Menu.SubTrigger>
+                    {content}
+                  </Menu.Sub>
+                </Menu.Menu>
+              </Menu.Dialog>
+            </Dialog.Frame>
+          </div>,
+        );
+        await shown("Filter");
+        await userEvent.click(item("Wide"));
+        const sub = (await shown("Wide")).getBoundingClientRect();
+        return { menu: dialog("Filter").getBoundingClientRect(), sub };
+      };
+
+      const options = (
+        <Select.Frame<string, undefined> multiple value={[]} onChange={() => {}}>
+          <Select.Dialog
+            surface="menu"
+            aria-label="Wide"
+            style={{
+              minWidth: `min(${WIDE}px, var(--pluto-dialog-available-width, 100vw))`,
+            }}
+          >
+            <Select.List>
+              <Select.Item<string> itemKey="alpha">alpha</Select.Item>
+            </Select.List>
+          </Select.Dialog>
+        </Select.Frame>
+      );
+
+      it("should narrow to the room on the right of the menu", async () => {
+        const { menu, sub } = await openBetween(190, options);
+        expect(menu.right - sub.left).toBe(4);
+        expect(sub.right).toBe(innerWidth - 6);
+      });
+
+      it("should narrow to the room on the left of the menu", async () => {
+        const { menu, sub } = await openBetween(240, options);
+        expect(sub.right - menu.left).toBe(4);
+        expect(sub.left).toBe(6);
+      });
+
+      it.each([
+        ["right", 190],
+        ["left", 240],
+      ])("should widen again from the %s when the window does", async (_, left) => {
+        await openBetween(left, options);
+        await page.viewport(1000, 425);
+        await expect
+          .poll(() => dialog("Wide").getBoundingClientRect().width)
+          .toBe(WIDE);
+      });
+
+      it("should move to the side with room for content that grows", async () => {
+        const { menu } = await openBetween(
+          230,
+          <Menu.Dialog aria-label="Wide">
+            <Menu.Menu>
+              <Menu.Item itemKey="up">Up</Menu.Item>
+            </Menu.Menu>
+          </Menu.Dialog>,
+        );
+        expect(menu.right - dialog("Wide").getBoundingClientRect().left).toBe(4);
+        item("Up").style.width = "205px";
+        await expect
+          .poll(() => dialog("Wide").getBoundingClientRect().right - menu.left)
+          .toBe(4);
+      });
+
+      it("should keep the width of content that is not a list", async () => {
+        const { sub } = await openBetween(
+          190,
+          <Menu.Dialog itemless aria-label="Wide">
+            <div style={{ width: WIDE }}>Picker</div>
+          </Menu.Dialog>,
+        );
+        expect(sub.width).toBeGreaterThan(WIDE);
+        expect(sub.right).toBe(innerWidth - 6);
+      });
     });
 
     it("should open with its first item level with its own item on the left", async () => {

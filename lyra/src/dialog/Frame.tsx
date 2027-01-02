@@ -58,6 +58,13 @@ export interface FrameProps extends Omit<
    * read from the open dialog each time the frame places it.
    */
   alignOffset?: (dialog: HTMLElement) => xy.Crude;
+  /**
+   * The least width in pixels that a dialog beside its target can take. A dialog wider
+   * than the room beside its target narrows to that room, down to this width, and so
+   * never covers the target. With less room, or by default, it keeps its width and can
+   * cover the target.
+   */
+  minBesideWidth?: (dialog: HTMLElement) => number;
   variant?: Variant;
   maxHeight?: Component.Size | number;
   /**
@@ -218,6 +225,18 @@ const positionsEqual = (next: box.Box, prev?: box.Box | null): boolean => {
   );
 };
 
+const AVAILABLE_WIDTH = CSS.variable("dialog-available-width");
+
+/** @returns the layout size the dialog takes when it can be as wide as maxWidth. */
+const measure = (dialog: HTMLElement, maxWidth: number): box.Box => {
+  const current = dialog.style.getPropertyValue(AVAILABLE_WIDTH);
+  const capped = current !== "" && parseFloat(current) < maxWidth;
+  if (capped) dialog.style.setProperty(AVAILABLE_WIDTH, `${maxWidth}px`);
+  const { offsetWidth, offsetHeight } = dialog;
+  if (capped) dialog.style.setProperty(AVAILABLE_WIDTH, current);
+  return box.construct(0, 0, offsetWidth, offsetHeight);
+};
+
 const BELOW: position.Preference[] = [
   {
     targetCorner: location.BOTTOM_LEFT,
@@ -286,6 +305,7 @@ export const Frame = ({
   children,
   location: propsLocation,
   alignOffset,
+  minBesideWidth,
   onPointerEnter,
   className,
   variant = "floating",
@@ -362,16 +382,17 @@ export const Frame = ({
     else if (atTag) openedAtBox.current = target;
     else if (box.areaIsZero(target)) return close();
 
-    // Layout size, not the painted box: the entrance animation scales the dialog.
-    const { offsetWidth, offsetHeight } = dialogRef.current;
-    let dialog = box.construct(0, 0, offsetWidth, offsetHeight);
+    const windowBox = box.construct(0, 0, window.innerWidth, window.innerHeight);
+    let availableWidth = box.width(windowBox) - 2 * WINDOW_MARGIN;
+    // Layout size, not the painted box: the entrance animation scales the dialog. A
+    // dialog that an earlier placement narrowed can now have room for its whole width.
+    let dialog = measure(dialogRef.current, availableWidth);
     if (variant === "connected") {
       // A CSS min-width widens a connected dialog past a narrow trigger.
       const minWidth = parseFloat(getComputedStyle(dialogRef.current).minWidth);
       const width = Math.max(box.width(target), Number.isNaN(minWidth) ? 0 : minWidth);
       dialog = box.resize(dialog, "x", width);
     }
-    const windowBox = box.construct(0, 0, window.innerWidth, window.innerHeight);
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
       prefer = [prevLocationPreference.current, ...PREFERENCES];
@@ -379,7 +400,7 @@ export const Frame = ({
     // leads.
     if (
       prevAvailableHeight.current != null &&
-      offsetHeight >= prevAvailableHeight.current - 1
+      box.height(dialog) >= prevAvailableHeight.current - 1
     ) {
       const roomAbove = box.top(target);
       const roomBelow = box.height(windowBox) - box.bottom(target);
@@ -398,6 +419,22 @@ export const Frame = ({
     prevLocationPreference.current = locations;
     const { targetCorner, dialogCorner } = locations;
     let roundedDialog = box.round(adjustedDialog);
+    if (minBesideWidth != null && targetCorner.x !== dialogCorner.x) {
+      const onRight = targetCorner.x === "right";
+      const room = onRight
+        ? box.width(windowBox) - WINDOW_MARGIN - box.left(roundedDialog)
+        : box.right(roundedDialog) - WINDOW_MARGIN;
+      const excess = box.width(roundedDialog) - room;
+      if (excess > 0 && room >= minBesideWidth(dialogRef.current)) {
+        availableWidth = room;
+        roundedDialog = box.construct(
+          box.left(roundedDialog) + (onRight ? 0 : excess),
+          box.top(roundedDialog),
+          box.width(roundedDialog) - excess,
+          box.height(roundedDialog),
+        );
+      }
+    }
     if (atTag) {
       const left = heldLeft.current ?? box.left(roundedDialog);
       heldLeft.current = left;
@@ -432,8 +469,7 @@ export const Frame = ({
       availableHeight = windowHeight - top - WINDOW_MARGIN;
     }
     prevAvailableHeight.current = availableHeight;
-    style[CSS.variable("dialog-available-width")] =
-      `${windowWidth - 2 * WINDOW_MARGIN}px`;
+    style[AVAILABLE_WIDTH] = `${availableWidth}px`;
     style[CSS.variable("dialog-available-height")] = `${availableHeight}px`;
     if (variant === "connected") style.width = box.width(roundedDialog);
     if (typeof maxHeight === "number")

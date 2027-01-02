@@ -33,7 +33,7 @@ export const Items = ({ sources, ...rest }: ItemsProps): ReactElement[] =>
       {...rest}
     >
       {symbol}
-      <Text.Text color={9} className={CSS.BE("unit-items", "name")}>
+      <Text.Text color={9} overflow="fade" className={CSS.BE("unit-items", "name")}>
         {name}
       </Text.Text>
     </Select.Item>
