@@ -40,6 +40,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -61,6 +62,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db             *gorp.DB
 	channelSvc     *channel.Service
+	retentionSvc   *retention.Service
 	calculationSvc *calculation.Service
 	resourceSvc    *resource.Service
 	svc            *bundle.Service
@@ -163,6 +165,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx:        imexSvc,
 	}))
 	StartRun(arcSvc.Run)
+	retentionSvc = MustOpen(
+		retention.OpenService(ctx, retention.ServiceConfig{DB: db}),
+	)
+	Expect(imexSvc.RegisterImportExporter(retentionSvc)).To(Succeed())
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: db,
 	}))
@@ -176,24 +182,26 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	resourceSvc = MustSucceed(resource.NewService(resource.ServiceConfig{
 		Providers: map[resource.Type]resource.Provider{
-			resource.TypeArc:         arcSvc.Resources(),
-			resource.TypeArcFolder:   arcSvc.FolderResources(),
-			resource.TypeCalculation: calculationSvc.Resources(),
-			resource.TypeChannel:     channelSvc.Resources(),
-			resource.TypeColor:       colorSvc.Resources(),
-			resource.TypeGroup:       groupSvc.Resources(),
-			resource.TypeICD:         icdSvc.Resources(),
-			resource.TypeLabel:       labelSvc.Resources(),
-			resource.TypeLineplot:    lineplotSvc.Resources(),
-			resource.TypeLog:         logSvc.Resources(),
-			resource.TypePanel:       panelSvc.Resources(),
-			resource.TypeProject:     projectSvc.Resources(),
-			resource.TypeRack:        rackSvc.Resources(),
-			resource.TypeStatus:      statusSvc.Resources(),
-			resource.TypeTask:        taskSvc.Resources(),
+			resource.TypeArc:           arcSvc.Resources(),
+			resource.TypeArcFolder:     arcSvc.FolderResources(),
+			resource.TypeCalculation:   calculationSvc.Resources(),
+			resource.TypeChannel:       channelSvc.Resources(),
+			resource.TypeRetentionRule: retentionSvc.Resources(),
+			resource.TypeColor:         colorSvc.Resources(),
+			resource.TypeGroup:         groupSvc.Resources(),
+			resource.TypeICD:           icdSvc.Resources(),
+			resource.TypeLabel:         labelSvc.Resources(),
+			resource.TypeLineplot:      lineplotSvc.Resources(),
+			resource.TypeLog:           logSvc.Resources(),
+			resource.TypePanel:         panelSvc.Resources(),
+			resource.TypeProject:       projectSvc.Resources(),
+			resource.TypeRack:          rackSvc.Resources(),
+			resource.TypeStatus:        statusSvc.Resources(),
+			resource.TypeTask:          taskSvc.Resources(),
 		},
 	}))
 	svc = MustSucceed(bundle.NewService(bundle.Config{
+		Retention:   retentionSvc,
 		Resource:    resourceSvc,
 		Project:     projectSvc,
 		Group:       groupSvc,
