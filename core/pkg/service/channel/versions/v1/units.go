@@ -354,7 +354,15 @@ func (w *unitWriter) rates() []text.Edit {
 		used      = namesIn(w.renames, []Source{{Text: w.src}})
 		functions = make(map[string]string)
 		end       = len(w.runes)
+		solved    = constraints.New()
 	)
+	// By the rule of today, a literal keeps its unit in a generic function, so that
+	// unit reaches the derivative.
+	for _, c := range w.ctx.Constraints.Constraints {
+		if solved.UnifyConstraint(c) != nil {
+			continue // A rate goes into another unit. The edit below takes it off.
+		}
+	}
 	for _, c := range w.ctx.Constraints.Constraints {
 		fn, ok := c.Source.(parser.IFunctionContext)
 		if !ok {
@@ -367,7 +375,7 @@ func (w *unitWriter) rates() []text.Edit {
 		}) {
 			continue
 		}
-		from := types.Concrete(w.ctx.Constraints.ApplySubstitutions(c.Left))
+		from := types.Concrete(solved.ApplySubstitutions(c.Left))
 		if from.Unit == nil {
 			continue
 		}

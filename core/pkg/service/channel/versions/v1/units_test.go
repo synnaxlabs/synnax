@@ -654,6 +654,10 @@ var _ = Describe("Units in Casts", func() {
 				"true: f64 V(sensor) -> no_unit() -> math.derivative() -> twice() -> "+
 				"total\n        }",
 			"\nfunc no_unit() {v f64 V} f64 { return f64(v) }\n"),
+		Entry("of a literal through a generic function",
+			"2um -> math.max() -> math.derivative() -> twice() -> total",
+			"2um -> math.max() -> no_unit() -> math.derivative() -> twice() -> total",
+			"\nfunc no_unit() {v f64 um} f64 { return f64(v) }\n"),
 		Entry("only when it has one",
 			"sensor -> math.derivative() -> math.avg() -> twice() -> total",
 			"sensor -> math.derivative() -> math.avg() -> twice() -> total", ""),
