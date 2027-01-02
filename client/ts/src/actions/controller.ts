@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1557,6 +1557,45 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         };
       },
       applyResponse: () => finish(true),
+    };
+  }
+
+  /**
+   * Builds a batch request that creates the docs, as {@link createDocs} does: its apply
+   * holds the docs in the store, and its response sets the docs that the Core returns.
+   * @param payload - Returns the payload of the endpoint for the dispatch key.
+   * @param created - Returns the created docs of the endpoint's response.
+   * @param hold - Makes other changes for the create before the store holds the docs,
+   * and returns their undo.
+   */
+  createDocsRequest<P>(
+    endpoint: string,
+    docs: Array<query.Keyed<Key, State>>,
+    payload: (dispatchKey: string) => P,
+    created: (res: unknown) => Array<query.Keyed<Key, State>>,
+    hold: () => destructor.Destructor = () => destructor.NOOP,
+  ): batch.Request<P> {
+    const req = this.createRequest(
+      endpoint,
+      docs.map(({ key }) => key),
+      payload,
+    );
+    return {
+      ...req,
+      apply: () => {
+        const release = hold();
+        const unset = this.docs.set(docs);
+        const untrack = req.apply();
+        return () => {
+          untrack();
+          unset();
+          release();
+        };
+      },
+      applyResponse: (res) => {
+        req.applyResponse(res);
+        this.docs.set(created(res));
+      },
     };
   }
 

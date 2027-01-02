@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type patch, zod } from "@synnaxlabs/x";
+import { deep, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -68,9 +68,6 @@ const documentZ = z.object({
   group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
-
-const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
 
 // Handlers report the narrowest resource each action touches as its target,
 // type-prefixed to keep the key spaces (numeric channels, "y1" axes, uuid lines/rules,
@@ -649,7 +646,7 @@ const handlers: Handlers = {
     rule.position = payload.position;
     return { inverse, targets: [`rule:${payload.key}`] };
   },
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 export const reduceAll = createReduceAll(handlers);
