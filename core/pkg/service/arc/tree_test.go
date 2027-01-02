@@ -278,6 +278,32 @@ var _ = Describe("Files of a tree", func() {
 					To(ConsistOf(channel.UnitUse{Channel: b, Unit: ignored}))
 			})
 
+			It("Should compare in the unit that the Arc reads the channel in", func(
+				ctx SpecContext,
+			) {
+				high := channel.Channel{
+					Name: "tree_high", Virtual: true, DataType: telem.BooleanT,
+				}
+				Expect(channelSvc.NewWriter(tx).Create(ctx, &high)).To(Succeed())
+				old := strings.Replace(
+					file("arc-automation", "tree_a -> gt(b=5) -> tree_high\n", ""),
+					`"version":5`, `"version":4`, 1,
+				)
+				id := MustSucceed(write(ctx, old, inProject()))
+				Expect(textOf(retrieve(ctx, id)).Materialize().Raw).
+					To(ContainSubstring("func gt_f64(b f64) {a f64} bool"))
+				By("Changing an Arc that reads the channel in the unit of now")
+				purge := func(content string) string {
+					return strings.Replace(content, "interlock", "purge", 1)
+				}
+				id = MustSucceed(write(ctx, purge(
+					file("arc-automation", "tree_a -> tree_a\n", ""),
+				), inProject()))
+				Expect(write(ctx, purge(old), update(id))).To(Equal(id))
+				Expect(textOf(retrieve(ctx, id)).Materialize().Raw).
+					To(ContainSubstring("func gt_f64(b f64 bar) {a f64 bar} bool"))
+			})
+
 			It("Should keep the units of the Arc when the file has no list", func(
 				ctx SpecContext,
 			) {

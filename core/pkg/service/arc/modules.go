@@ -193,22 +193,46 @@ func (s *Service) importLoader(tx gorp.Tx, reader *project.Key) *arctext.Loader 
 			snap:         tx,
 		}
 	}
-	return newLoader(s.moduleSource(tx, reader, channels), nil, true)
+	return newLoader(
+		s.moduleSource(tx, reader, channels), nil, NewStoredSymbols, true,
+	)
 }
 
 // StoredModules returns a source of the text of each Core-wide module in tx, for a
 // migration that runs before FillHandles. It reads each segment of a path as a name, as
 // a v0.62 Core did.
 func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
-	named := func(name string) Filter { return MatchNames(name) }
 	return func(ctx context.Context, path string) (string, error) {
-		a, err := s.retrieveAt(ctx, tx, nil, path, folder.MatchNames, named)
-		if err != nil {
-			return "", err
-		}
-		m, err := moduleTextOf(a, path)
+		m, err := s.storedModuleText(ctx, tx, path)
 		return m.text.Raw, err
 	}
+}
+
+// storedModuleSource returns a loader source of the modules that StoredModules reads.
+func (s *Service) storedModuleSource(
+	tx gorp.Tx,
+	channels unitChannels,
+) func(context.Context, string) (arctext.Module, error) {
+	return func(ctx context.Context, path string) (arctext.Module, error) {
+		m, err := s.storedModuleText(ctx, tx, path)
+		if err != nil {
+			return arctext.Module{}, err
+		}
+		return m.in(channels), nil
+	}
+}
+
+func (s *Service) storedModuleText(
+	ctx context.Context,
+	tx gorp.Tx,
+	path string,
+) (moduleText, error) {
+	named := func(name string) Filter { return MatchNames(name) }
+	a, err := s.retrieveAt(ctx, tx, nil, path, folder.MatchNames, named)
+	if err != nil {
+		return moduleText{}, err
+	}
+	return moduleTextOf(a, path)
 }
 
 func (s *Service) retrieveModuleText(

@@ -1183,6 +1183,17 @@ var _ = Describe("Rack", Ordered, func() {
 				Expect(res.Integrations).To(Equal([]rack.Integration{"arc"}))
 			},
 		)
+		It("Should tell the own rack of a Core from the racks of its Drivers",
+			func(ctx SpecContext) {
+				name := rack.CoreName(svc.HostKey)
+				core := MustSucceed(svc.RetrieveOrCreateEmbedded(ctx, name))
+				driver := MustSucceed(
+					svc.RetrieveOrCreateEmbedded(ctx, name+" Embedded Driver"),
+				)
+				Expect(svc.IsCore(ctx, db, core.Key)).To(BeTrue())
+				Expect(svc.IsCore(ctx, db, driver.Key)).To(BeFalse())
+				Expect(svc.IsCore(ctx, db, rack.NewKey(99, 1))).To(BeFalse())
+			})
 		It(
 			"Should apply the actions to an existing embedded rack",
 			func(ctx SpecContext) {

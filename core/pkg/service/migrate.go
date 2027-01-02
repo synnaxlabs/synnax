@@ -18,15 +18,11 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
-	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -386,14 +382,7 @@ func updateArcs(
 }
 
 // storedArcSymbols returns the symbols that a stored Arc reads with no import.
-func storedArcSymbols() []*symbol.Symbol {
-	return slices.Concat(
-		stl.NewSymbols(),
-		arcstatus.NewSymbols(),
-		program.NewSymbols(),
-		ranges.NewSymbols(),
-	)
-}
+func storedArcSymbols() []*symbol.Symbol { return arc.NewStoredSymbols() }
 
 // moduleClashMigration renames each top-level channel folder through which a stored Arc
 // reads a module member: the folder is named like the module and holds a channel named

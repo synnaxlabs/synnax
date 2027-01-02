@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -38,30 +39,29 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	if !ok {
 		return nil
 	}
-	r := &pathResolver{
-		Resolver: resolver.New(s.cfg.Channel, tx, b.Project, b.Units...),
-		channels: s.cfg.Channel,
-		snap:     tx,
-	}
+	r := s.newPathResolver(tx, b.Project, b.Units)
 	newRoot := func() *symbol.Symbol {
 		return symbol.NewRoot(
 			r, standardSymbols(), symbol.WithChannelNamesHidden(true),
 		)
 	}
-	raw, textErr := graph.ToText(ctx, src.Graph, newRoot())
-	_, graphErr := arc.CompileGraph(ctx, src.Graph, newRoot())
-	if r.err != nil {
-		return r.err
+	prog, err := arc.CompileGraph(ctx, src.Graph, newRoot())
+	if *r.err != nil {
+		return *r.err
 	}
-	if graphErr != nil {
-		return errors.Wrap(ErrGraphCompile, graphErr.Error())
+	if err != nil {
+		return errors.Wrap(ErrGraphCompile, err.Error())
 	}
-	if textErr != nil {
-		return textErr
+	raw, err := graph.ToText(ctx, src.Graph, prog.Nodes, newRoot())
+	if *r.err != nil {
+		return *r.err
 	}
-	_, err := arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
-	if r.err != nil {
-		return r.err
+	if err != nil {
+		return err
+	}
+	_, err = arc.CompileText(ctx, arc.Text{Raw: raw}, newRoot())
+	if *r.err != nil {
+		return *r.err
 	}
 	if err != nil {
 		return errors.Wrapf(
@@ -81,9 +81,24 @@ type pathResolver struct {
 	symbol.Resolver
 	channels *channel.Service
 	snap     gorp.Snapshot
-	// err is the first failed read of snap. A compile reports one only as the text of a
-	// diagnostic.
-	err error
+	// err holds the first failed read of snap. A compile reports one only as the text
+	// of a diagnostic. The resolvers of the modules of one Arc share it.
+	err *error
+}
+
+// newPathResolver returns a pathResolver of the channels of tx that a program of the
+// project reader sees, in units.
+func (s *Service) newPathResolver(
+	tx gorp.Tx,
+	reader *project.Key,
+	units []channel.UnitUse,
+) *pathResolver {
+	return &pathResolver{
+		Resolver: resolver.New(s.cfg.Channel, tx, reader, units...),
+		channels: s.cfg.Channel,
+		snap:     tx,
+		err:      new(error),
+	}
 }
 
 func (r *pathResolver) Resolve(
@@ -114,8 +129,8 @@ func (r *pathResolver) ResolveKey(
 
 // keep returns err, and keeps it when it is the first failed read.
 func (r *pathResolver) keep(err error) error {
-	if r.err == nil && errors.Skip(err, query.ErrNotFound) != nil {
-		r.err = err
+	if *r.err == nil && errors.Skip(err, query.ErrNotFound) != nil {
+		*r.err = err
 	}
 	return err
 }

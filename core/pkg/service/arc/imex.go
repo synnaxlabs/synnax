@@ -239,8 +239,9 @@ func (s *Service) writeAlone(
 }
 
 // convertOld changes a, the Arc of a file older than versions.PathVersion, so that its
-// texts name each channel by its path and use no index channel that the upgrade
-// removed. It returns the lists that writePaths returns.
+// texts name each channel by its path, use no index channel that the upgrade removed,
+// and call no function that only the compiler can call now. It returns the lists that
+// writePaths returns.
 func (s *Service) convertOld(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -255,10 +256,88 @@ func (s *Service) convertOld(
 	}
 	if reads, writes, err = s.writePaths(
 		ctx, tx, a, retired.Names, opts,
-	); err != nil || retired.Convert == nil {
-		return reads, writes, err
+	); err != nil {
+		return nil, nil, err
 	}
-	return reads, writes, retired.Convert(ctx, a)
+	if retired.Convert != nil {
+		if err = retired.Convert(ctx, a); err != nil {
+			return nil, nil, err
+		}
+	}
+	return reads, writes, s.convertFileCalls(ctx, tx, a, opts)
+}
+
+// convertFileCalls is ConvertCalls for a, the Arc of a file older than
+// versions.PathVersion. It reads the channels and the modules as the Arc that the
+// import writes does, and writes a warning status when that Arc does something else.
+func (s *Service) convertFileCalls(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+	opts imex.ImportOptions,
+) error {
+	read, reader, err := s.fileReader(ctx, tx, *a, opts)
+	if err != nil {
+		return err
+	}
+	calls, err := s.convertCalls(
+		ctx, tx, &read, func(channels unitChannels) moduleReader {
+			return s.moduleSource(tx, reader, channels)
+		},
+	)
+	if err != nil {
+		return err
+	}
+	b := a.Base()
+	b.Source = read.Base().Source
+	a.SetBase(b)
+	message, description := calls.Warning()
+	if message == "" {
+		return nil
+	}
+	return s.report(ctx, tx, opts, status.Status[any]{
+		Name:        b.Name,
+		Variant:     status.VariantWarning,
+		Message:     message,
+		Description: description,
+	})
+}
+
+// fileReader returns a, the Arc of a file older than versions.PathVersion, with the
+// project and the units that the import with opts gives it, and that project.
+func (s *Service) fileReader(
+	ctx context.Context,
+	tx gorp.Tx,
+	a Arc,
+	opts imex.ImportOptions,
+) (Arc, *project.Key, error) {
+	b := a.Base()
+	var err error
+	if b.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
+		return Arc{}, nil, err
+	}
+	a.SetBase(b)
+	var prev *Arc
+	if opts.Record != nil {
+		key, err := resource.ParseUUIDKey(*opts.Record)
+		if err != nil {
+			return Arc{}, nil, err
+		}
+		prev = new(Arc)
+		if err = s.NewRetrieve().
+			Where(MatchKeys(key)).
+			Entry(prev).
+			Exec(ctx, tx); err != nil {
+			return Arc{}, nil, err
+		}
+	}
+	if b.Units, err = s.unitsOfFile(
+		ctx, tx, a, treeFields{old: true}, prev,
+	); err != nil {
+		return Arc{}, nil, err
+	}
+	a.SetBase(b)
+	return a, b.Project, nil
 }
 
 // decodeFile returns the Arc of env, and the fields that a file of a tree adds to it.
@@ -314,7 +393,7 @@ func (s *Service) writePaths(
 	if err != nil {
 		return nil, nil, err
 	}
-	w := channelv1.Rewriter{Renames: renames, Ambient: standardSymbols()}
+	w := channelv1.Rewriter{Renames: renames, Ambient: NewStoredSymbols()}
 	used := make(set.Set[channel.Key])
 	done := func(src channelv1.Source, res channelv1.Result) error {
 		r, wr, err := w.Held(ctx, src, res)
@@ -369,7 +448,7 @@ func (s *Service) upgradeText(
 	if err != nil {
 		return err
 	}
-	name, ambient := a.Base().Name, standardSymbols()
+	name, ambient := a.Base().Name, NewStoredSymbols()
 	report := func(src channelv1.Source, res channelv1.Result) error {
 		for _, site := range res.TextSites(a.ResourceID(), src.Function) {
 			message, description := site.Report(name)

@@ -282,3 +282,24 @@ var _ = Describe("STL Symbols", func() {
 			[]string{"value"}, symbol.TriggerOnly),
 	)
 })
+
+var _ = Describe("NewStoredSymbols", func() {
+	It("Should let text call only the functions that have equal text now", func() {
+		var (
+			current = stl.NewSymbols()
+			stored  = stl.NewStoredSymbols()
+			opened  []string
+		)
+		Expect(stored).To(HaveLen(len(current)))
+		for i, s := range stored {
+			Expect(s.Name).To(Equal(current[i].Name))
+			if s.Internal != current[i].Internal {
+				Expect(s.Internal).To(BeFalse())
+				opened = append(opened, s.Name)
+			}
+		}
+		Expect(opened).To(ConsistOf(
+			"on", "write", "gt", "ge", "lt", "le", "eq", "ne", "and", "or", "not",
+		))
+	})
+})

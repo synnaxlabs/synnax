@@ -35,6 +35,13 @@ var textChannels = StaticResolver{
 	{Name: "ok", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 6},
 	{Name: "fault", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 7},
 	{Name: "negate", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 8},
+	{Name: "count", Kind: symbol.KindChannel, Type: types.Chan(types.I64()), ID: 9},
+	{
+		Name: "stamp",
+		Kind: symbol.KindChannel,
+		Type: types.Chan(types.TimeStamp()),
+		ID:   10,
+	},
 }
 
 func textRoot() *symbol.Symbol { return NewRoot(textChannels) }
@@ -44,12 +51,22 @@ func textRoot() *symbol.Symbol { return NewRoot(textChannels) }
 func convert(ctx context.Context, g graph.Graph) string {
 	GinkgoHelper()
 	fromGraph := MustSucceed(arc.CompileGraph(ctx, g, textRoot()))
-	text := MustSucceed(graph.ToText(ctx, g, textRoot()))
+	text := MustSucceed(graph.ToText(ctx, g, fromGraph.Nodes, textRoot()))
 	fromText := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: text}, textRoot()))
 	Expect(
 		graphtestutil.Diff(textRoot(), fromGraph.IR, fromText.IR),
 	).To(BeEmpty(), text)
 	return text
+}
+
+// toText converts g with the nodes of its program, or with none when it does not
+// compile.
+func toText(ctx context.Context, g graph.Graph, root *symbol.Symbol) (string, error) {
+	var nodes ir.Nodes
+	if program, err := arc.CompileGraph(ctx, g, root); err == nil {
+		nodes = program.Nodes
+	}
+	return graph.ToText(ctx, g, nodes, root)
 }
 
 func edge(src, srcParam, tgt, tgtParam string) graph.Edge {
@@ -190,50 +207,6 @@ var _ = Describe("ToText", func() {
 			),
 			"ok -> select() -> { true: armed, true: alarm }\n",
 		),
-		// The Driver has no node for a comparison, so it starts neither the graph nor a
-		// call. It starts an expression such as sensor > 10.5.
-		Entry("a comparison that one edge feeds, as a call and not as an expression",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "a"),
-					edge("b", "output", "c", "output"),
-					edge("c", "true", "d", "input"),
-				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 10.5}},
-				nodeSpec{key: "c", typ: "select"},
-				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
-			),
-			"sensor -> gt(b=10.5) -> select() -> armed\n",
-		),
-		Entry("a float param too large for an integer literal",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "a"),
-					edge("b", "output", "c", "output"),
-					edge("c", "true", "d", "input"),
-				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
-				nodeSpec{key: "c", typ: "select"},
-				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
-			),
-			"sensor -> gt(b=1000000000000000000000.0) -> select() -> armed\n",
-		),
-		Entry("a float param too large for a signed integer literal",
-			flow(
-				[]graph.Edge{
-					edge("a", "output", "b", "a"),
-					edge("b", "output", "c", "output"),
-					edge("c", "true", "d", "input"),
-				},
-				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
-				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
-				nodeSpec{key: "c", typ: "select"},
-				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
-			),
-			"sensor -> gt(b=10000000000000000000.0) -> select() -> armed\n",
-		),
 		Entry("a function of the graph",
 			func() graph.Graph {
 				g := flow(
@@ -334,9 +307,86 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
+	DescribeTable("Should call a function that it declares for a comparison",
+		func(ctx SpecContext, g graph.Graph, text string) {
+			Expect(toText(ctx, g, textRoot())).To(Equal(text))
+			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: text}, textRoot()))
+		},
+		Entry("a comparison that one edge feeds, as a call of a declared function",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 10.5}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
+				"sensor -> gt_f32(b=10.5) -> select() -> armed\n",
+		),
+		Entry("a float param too large for a signed integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
+				"sensor -> gt_f32(b=10000000000000000000.0) -> select() -> armed\n",
+		),
+		Entry("a float param too large for an integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"func gt_f32(b f32) {a f32} bool {\n\treturn a > b\n}\n\n"+
+				"sensor -> gt_f32(b=1000000000000000000000.0) -> select() -> armed\n",
+		),
+	)
+
+	It("Should give comparisons of types that differ by unit their own functions", func(
+		ctx SpecContext,
+	) {
+		text := MustSucceed(toText(ctx, flow(
+			[]graph.Edge{
+				edge("a", "output", "b", "a"),
+				edge("b", "output", "c", "input"),
+				edge("d", "output", "e", "a"),
+				edge("e", "output", "f", "input"),
+			},
+			nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 9}},
+			nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 5}},
+			nodeSpec{key: "c", typ: "write", cfg: map[string]any{"channel": 6}},
+			nodeSpec{key: "d", typ: "on", cfg: map[string]any{"channel": 10}},
+			nodeSpec{key: "e", typ: "gt", cfg: map[string]any{"b": 5}},
+			nodeSpec{key: "f", typ: "write", cfg: map[string]any{"channel": 7}},
+		), textRoot()))
+		Expect(text).To(SatisfyAll(
+			ContainSubstring("func gt_i64(b i64) {a i64} bool"),
+			ContainSubstring("func gt_i64_1(b i64 ns) {a i64 ns} bool"),
+			ContainSubstring("stamp -> gt_i64_1(b=5) -> fault"),
+		))
+		MustSucceed(arc.CompileText(ctx, arc.Text{Raw: text}, textRoot()))
+	})
+
 	DescribeTable("Should not write text for a graph that has no text form",
 		func(ctx SpecContext, g graph.Graph, problem string) {
-			Expect(graph.ToText(ctx, g, textRoot())).Error().To(SatisfyAll(
+			Expect(toText(ctx, g, textRoot())).Error().To(SatisfyAll(
 				MatchError(graph.ErrNoText),
 				MatchError(ContainSubstring(problem)),
 			))
@@ -484,9 +534,13 @@ var _ = Describe("ToText", func() {
 			sensorTo("stable_for", "duration", nil),
 			"an edge feeds param duration of node b (stable.for), not its trigger",
 		),
-		Entry("a param with no literal",
+		Entry("a comparison that does not compile",
 			sensorTo("gt", "a", map[string]any{"b": math.NaN()}),
-			"param b of node b (gt) has no text form",
+			"node b (gt) has no type",
+		),
+		Entry("a param with no literal",
+			sensorTo("stable_for", "input", map[string]any{"duration": []any{}}),
+			"param duration of node b (stable.for) has no text form",
 		),
 		Entry("a constant with no literal",
 			flow(
@@ -592,7 +646,7 @@ var _ = Describe("ToText", func() {
 				ID:   20,
 			}))
 			g := readTo(20, "stable_for", "input", map[string]any{"duration": 0})
-			raw := MustSucceed(graph.ToText(ctx, g, root))
+			raw := MustSucceed(toText(ctx, g, root))
 			Expect(raw).To(ContainSubstring(text + " -> "))
 			Expect(arc.CompileText(ctx, arc.Text{Raw: raw}, root)).
 				Error().ToNot(HaveOccurred())
@@ -614,7 +668,7 @@ var _ = Describe("ToText", func() {
 				Type: types.Chan(types.F32()),
 				ID:   20,
 			}))
-			Expect(graph.ToText(ctx, readTo(20, "select", "output", nil), root)).
+			Expect(toText(ctx, readTo(20, "select", "output", nil), root)).
 				Error().To(SatisfyAll(
 				MatchError(graph.ErrNoText),
 				MatchError(ContainSubstring(
@@ -629,7 +683,7 @@ var _ = Describe("ToText", func() {
 		func(ctx SpecContext, ch symbol.Symbol, g graph.Graph) {
 			ch.Kind, ch.Type = symbol.KindChannel, types.Chan(types.F32())
 			root := NewRoot(textChannels.With(ch))
-			Expect(graph.ToText(ctx, g, root)).
+			Expect(toText(ctx, g, root)).
 				To(ContainSubstring("'" + ch.Name + "' -> "))
 		},
 		Entry("a channel whose name is not an identifier",
@@ -656,7 +710,7 @@ var _ = Describe("ToText", func() {
 
 	DescribeTable("Should return a lookup error that is not about a missing symbol",
 		func(ctx SpecContext, r symbol.Resolver) {
-			Expect(graph.ToText(ctx, sensorTo("select", "output", nil), NewRoot(r))).
+			Expect(toText(ctx, sensorTo("select", "output", nil), NewRoot(r))).
 				Error().To(MatchError(errStorage))
 		},
 		Entry("a lookup by key", failingResolver{textChannels}),

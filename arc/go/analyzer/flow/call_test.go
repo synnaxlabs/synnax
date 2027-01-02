@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/flow"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
@@ -1964,4 +1965,32 @@ var _ = Describe("A go to in a stage or sequence", func() {
 				"parameter",
 		),
 	)
+})
+
+var _ = Describe("CallInputType", func() {
+	callType := func(ctx SpecContext, source, name, param string) types.Type {
+		GinkgoHelper()
+		root := NewStoredRoot(nil, symbol.Symbol{
+			Name: "x", Kind: symbol.KindChannel, Type: types.Chan(types.F32()), ID: 1,
+		})
+		program := analyzeProgram(ctx, source, root)
+		fn := program.AST.TopLevelItem(0).FlowStatement().FlowNode(1).Function()
+		sym := MustSucceed(root.Resolve(ctx, name))
+		return flow.CallInputType(program, fn, sym, param)
+	}
+
+	It("Should return the type that the node before the call gives", func(
+		ctx SpecContext,
+	) {
+		Expect(
+			callType(ctx, "x -> gt(b=5)", "gt", ir.LHSInputParam),
+		).To(Equal(types.F32()))
+	})
+
+	It("Should return a type variable when nothing sets the type", func(
+		ctx SpecContext,
+	) {
+		Expect(callType(ctx, "x -> on(channel=gone)", "on", "channel").Unwrap().Kind).
+			To(Equal(types.KindVariable))
+	})
 })

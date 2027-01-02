@@ -102,6 +102,8 @@ type UndefinedSymbolError struct {
 	// keyword is true for a dotted name with a keyword segment, which is the path of a
 	// channel only in quotes.
 	keyword bool
+	// callee is true when a call names Name.
+	callee bool
 	// before returns the source on the line of Name before Name, if it has a source.
 	before func() string
 }
@@ -121,7 +123,8 @@ func isUndefined(err error) bool {
 
 // GetHint implements the hint interface of diagnostics. For a bare name that channels
 // in folders have, it lists the text that names each. Otherwise it suggests similar
-// names in scope ("did you mean ...?"), or the import that a module name needs. When
+// names in scope ("did you mean ...?"), the import that a module name needs, or what to
+// write in place of a call that only the compiler makes. When
 // the root hides channel names, the hint names no channel, path, or folder that the
 // text does not write: it says that channels in folders have a bare name, quotes a path
 // as the text spells it, or says that only channels have similar names, which the
@@ -140,6 +143,11 @@ func (e *UndefinedSymbolError) GetHint() string {
 			head,
 			head,
 		)
+	}
+	if e.callee {
+		if hint := e.scope.insteadOf(e.Name); hint != "" {
+			return hint
+		}
 	}
 	hidden := e.scope.ChannelNamesHidden()
 	if head == e.Name {
@@ -239,6 +247,20 @@ func (e *UndefinedSymbolError) holderHint(hidden bool) string {
 		func(a, b *Symbol) int { return strings.Compare(a.Name, b.Name) },
 	)
 	return e.didYouMean(holders)
+}
+
+// insteadOf returns what source writes in place of a call of name, an Internal function
+// of the ambient prelude of s, or "" when there is no such function.
+func (s *Symbol) insteadOf(name string) string {
+	for cur := s; cur != nil; cur = cur.Parent {
+		if cur.Kind != KindAmbient {
+			continue
+		}
+		if child := cur.FindChild(name); child != nil && child.Internal {
+			return child.Instead
+		}
+	}
+	return ""
 }
 
 // IsAmbientModule reports whether name matches a non-Internal KindModule

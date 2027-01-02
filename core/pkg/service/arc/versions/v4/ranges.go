@@ -66,7 +66,7 @@ func castRanges(ctx context.Context, src string) string {
 	program, diag := text.Analyze(
 		ctx,
 		t,
-		symbol.NewRoot(nil, stl.NewSymbols()),
+		symbol.NewRoot(nil, stl.NewStoredSymbols()),
 		cfg,
 	)
 	c := rangeCaster{types: program.TypeMap, diag: diag, insert: map[int]string{}}

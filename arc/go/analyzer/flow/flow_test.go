@@ -2751,7 +2751,7 @@ sequence main() {
 					Type: types.Chan(types.F64()),
 					ID:   90,
 				}}
-				ctx := context.NewRoot(bCtx, ast, NewRoot(channels, resolver...))
+				ctx := context.NewRoot(bCtx, ast, NewStoredRoot(channels, resolver...))
 				analyzer.AnalyzeProgram(ctx)
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},

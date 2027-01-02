@@ -10,6 +10,7 @@
 package graph
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl/op"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -32,18 +34,26 @@ import (
 var ErrNoText = errors.New("graph has no text form")
 
 // ToText returns Arc text whose program, compiled against root, writes the values that
-// the program of g writes. root must resolve the channels that the nodes of g name. The
-// text leaves out each node with no edges that reads a channel, holds a constant, or
-// writes a channel. A constant that an edge carries into a param other than the trigger
-// becomes a value of that param, a comparison of a constant with a node turns around,
-// and a not becomes a call of a function that the text declares, so the programs then
-// differ. ToText returns an error that wraps ErrNoText and names each node and function
-// with no text form. It returns a lookup error of root that is not about a missing
-// symbol as it is.
-func ToText(ctx context.Context, g Graph, root *symbol.Symbol) (string, error) {
+// the program of g writes. nodes holds the nodes of the program of g, which give the
+// types of its comparisons. root must resolve the channels that the nodes of g name.
+// The text leaves out each node with no edges that reads a channel, holds a constant,
+// or writes a channel. A constant that an edge carries into a param other than the
+// trigger becomes a value of that param, a comparison of a constant with a node turns
+// around, and a comparison and a not become calls of functions that the text declares,
+// so the programs then differ. The Driver starts no graph with a comparison, and it
+// starts the text. ToText returns an error that wraps ErrNoText and names each node and
+// function with no text form. It returns a lookup error of root that is not about a
+// missing symbol as it is.
+func ToText(
+	ctx context.Context,
+	g Graph,
+	nodes ir.Nodes,
+	root *symbol.Symbol,
+) (string, error) {
 	w := textWriter{
 		ctx:     ctx,
 		g:       g,
+		typed:   nodes,
 		root:    root,
 		nodes:   make(map[string]*textNode, len(g.Nodes)),
 		imports: make(set.Set[string]),
@@ -91,13 +101,20 @@ type textNode struct {
 	sym    *symbol.Symbol
 	// name is the name that instantiates the function in text.
 	name string
-	in   []Edge
-	out  []Edge
+	// compares is the comparison that the function name in text does, or empty.
+	compares string
+	in       []Edge
+	out      []Edge
 }
 
+// title returns the name of the function of n for a message.
+func (n *textNode) title() string { return cmp.Or(n.compares, n.name) }
+
 type textWriter struct {
-	ctx       context.Context
-	g         Graph
+	ctx context.Context
+	g   Graph
+	// typed holds the nodes of the program of g.
+	typed     ir.Nodes
 	root      *symbol.Symbol
 	nodes     map[string]*textNode
 	imports   set.Set[string]
@@ -185,9 +202,9 @@ func (w *textWriter) resolveNodes() {
 		}
 		w.nodes[n.Key] = tn
 	}
-	// The Driver has no node for not or for a comparison, so it refuses a graph with
-	// one. It takes the function that replaces not, so text would start there, unless a
-	// comparison stops the text too.
+	// The Driver has no node for not, so it refuses a graph with one, and would start
+	// the text. The same is true of a comparison, and the caller handles that start, so
+	// a graph with both gets text.
 	if !compares {
 		for _, key := range negations {
 			w.failf(
@@ -207,6 +224,7 @@ func (w *textWriter) resolveNodes() {
 	}
 	w.turnComparisons()
 	w.inlineConstants()
+	w.declareComparisons()
 }
 
 // turned maps each comparison to the one that gives the same result when its inputs
@@ -231,6 +249,53 @@ func (w *textWriter) turnComparisons() {
 				n.in[i].Target.Param = ir.LHSInputParam
 			}
 		}
+	}
+}
+
+// declareComparisons makes each comparison a call of a function that the text declares
+// for its operator and type. An operator in the flow would read only the newest sample
+// of a batch, where the node compares each sample.
+func (w *textWriter) declareComparisons() {
+	names := make(map[string]string)
+	for _, key := range w.order() {
+		n := w.nodes[key]
+		if !op.IsComparison(n.name) || w.isFunction(n.name) {
+			continue
+		}
+		node, _ := w.typed.Find(key)
+		p, ok := node.Inputs.Get(ir.LHSInputParam)
+		if !ok {
+			w.failf("node %s (%s) has no type", n.key, n.name)
+			continue
+		}
+		call := n.name + " " + p.Type.String()
+		if _, ok = names[call]; !ok {
+			names[call] = w.freeName(
+				op.DeclarationName(n.name, p.Type), slices.Collect(maps.Values(names)),
+			)
+			w.functions = append(
+				w.functions, op.Declaration(n.name, names[call], p.Type),
+			)
+		}
+		n.compares, n.name = n.name, names[call]
+	}
+}
+
+// freeName returns base, or base with a number at its end, that names no function of
+// the graph, no symbol of root, and is not in used.
+func (w *textWriter) freeName(base string, used []string) string {
+	name := base
+	for i := 1; ; i++ {
+		if !w.isFunction(name) && !slices.Contains(used, name) {
+			_, err := w.root.Resolve(w.ctx, name)
+			if err != nil {
+				if !missing(err) && w.err == nil {
+					w.err = err
+				}
+				return name
+			}
+		}
+		name = fmt.Sprintf("%s_%d", base, i)
 	}
 }
 
@@ -431,14 +496,14 @@ func (w *textWriter) checkEdges() {
 	for _, key := range w.order() {
 		n := w.nodes[key]
 		if len(n.in) > 1 {
-			w.failf("edges feed %d params of node %s (%s)", len(n.in), n.key, n.name)
+			w.failf("edges feed %d params of node %s (%s)", len(n.in), n.key, n.title())
 			continue
 		}
 		if len(n.in) == 1 && n.sym.Trigger.Target != "" &&
 			n.in[0].Target.Param != n.sym.Trigger.Target {
 			w.failf(
 				"an edge feeds param %s of node %s (%s), not its trigger",
-				n.in[0].Target.Param, n.key, n.name,
+				n.in[0].Target.Param, n.key, n.title(),
 			)
 		}
 	}
@@ -464,7 +529,7 @@ func (w *textWriter) writeFlows() {
 		}
 		if len(n.out) == 0 {
 			if !inert(n.name) {
-				w.failf("node %s (%s) has no edges", n.key, n.name)
+				w.failf("node %s (%s) has no edges", n.key, n.title())
 			}
 			written.Add(key)
 			continue
@@ -532,7 +597,11 @@ func (w *textWriter) downstream(
 		return w.edge(n.out[0], written, inTable)
 	}
 	if inTable {
-		w.failf("node %s (%s) needs a routing table in a routing table", n.key, n.name)
+		w.failf(
+			"node %s (%s) needs a routing table in a routing table",
+			n.key,
+			n.title(),
+		)
 		return "", false
 	}
 	entries := make([]string, len(n.out))
@@ -564,7 +633,7 @@ func (w *textWriter) target(
 ) (string, bool) {
 	n := w.nodes[e.Target.Node]
 	if e.Kind == ir.EdgeKindConditional {
-		w.failf("a conditional edge enters node %s (%s)", n.key, n.name)
+		w.failf("a conditional edge enters node %s (%s)", n.key, n.title())
 		return "", false
 	}
 	written.Add(n.key)
@@ -580,7 +649,7 @@ func (w *textWriter) target(
 		}
 		head, ok = w.channel(n, "channel")
 	case "on", "constant":
-		w.failf("an edge enters node %s (%s)", n.key, n.name)
+		w.failf("an edge enters node %s (%s)", n.key, n.title())
 		return "", false
 	default:
 		head, ok = w.call(n)
@@ -596,7 +665,7 @@ func (w *textWriter) target(
 // that no edge feeds.
 func (w *textWriter) call(n *textNode) (string, bool) {
 	if !callable(n.name) {
-		w.failf("node %s (%s) names a function that text cannot call", n.key, n.name)
+		w.failf("node %s (%s) names a function that text cannot call", n.key, n.title())
 		return "", false
 	}
 	var args []string
@@ -614,7 +683,12 @@ func (w *textWriter) call(n *textNode) (string, bool) {
 		if p.Type.Kind == types.KindChan {
 			text, ok = w.channel(n, p.Name)
 		} else if text, ok = literalText(v, p.Type); !ok {
-			w.failf("param %s of node %s (%s) has no text form", p.Name, n.key, n.name)
+			w.failf(
+				"param %s of node %s (%s) has no text form",
+				p.Name,
+				n.key,
+				n.title(),
+			)
 		}
 		if !ok {
 			return "", false
@@ -648,7 +722,12 @@ func token(s string) int {
 func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	k, ok := ChannelKey(n.inputs[param])
 	if !ok {
-		w.failf("param %s of node %s (%s) is not a channel key", param, n.key, n.name)
+		w.failf(
+			"param %s of node %s (%s) is not a channel key",
+			param,
+			n.key,
+			n.title(),
+		)
 		return "", false
 	}
 	ch, err := w.root.ResolveChannelKey(w.ctx, k)
@@ -659,7 +738,7 @@ func (w *textWriter) channel(n *textNode, param string) (string, bool) {
 	if !w.names(ch.Name, k) {
 		w.failf(
 			"the name %s of the channel of node %s (%s) does not resolve to it",
-			ch.Name, n.key, n.name,
+			ch.Name, n.key, n.title(),
 		)
 		return "", false
 	}

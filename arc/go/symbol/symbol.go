@@ -297,6 +297,9 @@ type Symbol struct {
 	// reference them, but remain visible to the compiler's resolve.Resolver
 	// which passes IncludeInternal to bypass the filter.
 	Internal bool
+	// Instead says what source writes in place of a call of an Internal function, for
+	// the hint of the error. Empty when source has no form of it.
+	Instead string
 	// Exported marks a declaration of a user-defined module that importers can see.
 	Exported bool
 	// UserDefined marks a module built from Arc source. Importers see only its
@@ -1484,7 +1487,9 @@ func (s *Symbol) resolveLexical(
 		return s.Parent.resolveLexical(ctx, name, opts, origin)
 	}
 	return nil, codes.SymbolUndefined.Mark(
-		&UndefinedSymbolError{ctx: ctx, Name: name, scope: origin},
+		&UndefinedSymbolError{
+			ctx: ctx, Name: name, scope: origin, callee: opts.excludeGlobals,
+		},
 	)
 }
 

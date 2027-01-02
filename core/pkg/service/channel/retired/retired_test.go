@@ -93,7 +93,7 @@ func facts() retired.Facts {
 			channelSymbol("rig.daq time", spaced, types.TimeStamp()),
 			channelSymbol("lone_time", alone, types.TimeStamp()),
 		}, kept...),
-		Ambient: stl.NewSymbols(),
+		Ambient: stl.NewStoredSymbols(),
 	}
 }
 
@@ -105,7 +105,7 @@ func program(text string) retired.Program {
 
 // after is the root of the cluster after the upgrade, with the channel for marks.
 func after() *symbol.Symbol {
-	return symtestutil.NewRoot(append(symtestutil.StaticResolver{
+	return symtestutil.NewStoredRoot(append(symtestutil.StaticResolver{
 		channelSymbol("daq_time_extra", extra, types.TimeStamp()),
 		channelSymbol("rig.daq extra", extra, types.TimeStamp()),
 	}, kept...))

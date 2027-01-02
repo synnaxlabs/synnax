@@ -10,62 +10,67 @@
 package op
 
 import (
+	"fmt"
+
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/lsp/doc"
 )
 
-func binaryOp(name string, inputs, outputs types.Params, body doc.Doc) *symbol.Symbol {
+// binaryOp returns the function that the compiler and graphs make a node of for the
+// operator sign.
+func binaryOp(name, sign string, inputs, outputs types.Params) *symbol.Symbol {
 	return &symbol.Symbol{
-		Name: name,
-		Kind: symbol.KindFunction,
-		Exec: symbol.ExecFlow,
+		Name:     name,
+		Kind:     symbol.KindFunction,
+		Exec:     symbol.ExecFlow,
+		Internal: true,
+		Instead:  "write the operator: `a " + sign + " b`",
 		Type: types.Function(types.FunctionProperties{
 			Inputs:  inputs,
 			Outputs: outputs,
 		}),
 		Trigger: symbol.TriggerInput(ir.LHSInputParam),
-		Doc:     body,
 	}
 }
 
-func comparison(name string, body doc.Doc) *symbol.Symbol {
+func comparison(name string) *symbol.Symbol {
 	constraint := types.NumericConstraint()
 	return binaryOp(
 		name,
+		signs[name],
 		types.Params{
 			{Name: ir.LHSInputParam, Type: types.Variable("T", &constraint)},
 			{Name: ir.RHSInputParam, Type: types.Variable("T", &constraint)},
 		},
 		types.Params{{Name: ir.DefaultOutputParam, Type: types.Bool()}},
-		body,
 	)
 }
 
-func logical(name string, body doc.Doc) *symbol.Symbol {
+func logical(name string) *symbol.Symbol {
 	return binaryOp(
+		name,
 		name,
 		types.Params{
 			{Name: ir.LHSInputParam, Type: types.Bool()},
 			{Name: ir.RHSInputParam, Type: types.Bool()},
 		},
 		types.Params{{Name: ir.DefaultOutputParam, Type: types.Bool()}},
-		body,
 	)
 }
 
-func not(name string, body doc.Doc) *symbol.Symbol {
+func not(name string) *symbol.Symbol {
 	return &symbol.Symbol{
-		Name: name,
-		Kind: symbol.KindFunction,
-		Exec: symbol.ExecFlow,
+		Name:     name,
+		Kind:     symbol.KindFunction,
+		Exec:     symbol.ExecFlow,
+		Internal: true,
+		Instead:  "write the operator: `not a`",
 		Type: types.Function(types.FunctionProperties{
 			Inputs:  types.Params{{Name: ir.DefaultInputParam, Type: types.Bool()}},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.Bool()}},
 		}),
 		Trigger: symbol.TriggerInput(ir.DefaultInputParam),
-		Doc:     body,
 	}
 }
 
@@ -81,89 +86,53 @@ const (
 	notSymbolName = "not"
 )
 
-var (
-	geDoc = doc.New(
-		doc.Paragraph(
-			"Greater-than-or-equal comparison. Returns `true` if `a >= b`, `false` "+
-				"otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "ge(a, b)  // equivalent to: a >= b"),
-	)
-	gtDoc = doc.New(
-		doc.Paragraph(
-			"Greater-than comparison. Returns `true` if `a > b`, `false` otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "gt(a, b)  // equivalent to: a > b"),
-	)
-	leDoc = doc.New(
-		doc.Paragraph(
-			"Less-than-or-equal comparison. Returns `true` if `a <= b`, `false` "+
-				"otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "le(a, b)  // equivalent to: a <= b"),
-	)
-	ltDoc = doc.New(
-		doc.Paragraph(
-			"Less-than comparison. Returns `true` if `a < b`, `false` otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "lt(a, b)  // equivalent to: a < b"),
-	)
-	eqDoc = doc.New(
-		doc.Paragraph(
-			"Equality comparison. Returns `true` if `a == b`, `false` otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "eq(a, b)  // equivalent to: a == b"),
-	)
-	neDoc = doc.New(
-		doc.Paragraph(
-			"Inequality comparison. Returns `true` if `a != b`, `false` otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "ne(a, b)  // equivalent to: a != b"),
-	)
-	andDoc = doc.New(
-		doc.Paragraph(
-			"Logical AND. Returns `true` if both inputs are `true`, `false` "+
-				"otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "and(a, b)  // equivalent to: a and b"),
-	)
-	orDoc = doc.New(
-		doc.Paragraph(
-			"Logical OR. Returns `true` if either input is `true`, `false` "+
-				"otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "or(a, b)  // equivalent to: a or b"),
-	)
-	notDoc = doc.New(
-		doc.Paragraph(
-			"Logical NOT. Returns `true` if the input is `false`, `false` otherwise.",
-		),
-		doc.Divider(),
-		doc.Code("arc", "not(a)  // equivalent to: not a"),
-	)
-)
+// signs maps the name of each comparison to its operator.
+var signs = map[string]string{
+	geSymbolName: ">=",
+	gtSymbolName: ">",
+	leSymbolName: "<=",
+	ltSymbolName: "<",
+	eqSymbolName: "==",
+	neSymbolName: "!=",
+}
 
-// NewSymbols returns a fresh slice of ambient prelude symbols this package
-// contributes. Operators are root-level (no module) — they install directly
-// at the root scope so lowering passes can emit calls without imports.
+// IsComparison reports whether name is the name of a function that compares a with b.
+func IsComparison(name string) bool {
+	_, ok := signs[name]
+	return ok
+}
+
+// DeclarationName returns a name for the Declaration of the comparison name for typ,
+// such as gt_f32.
+func DeclarationName(name string, typ types.Type) string {
+	return name + "_" + types.WithUnit(typ, nil).String()
+}
+
+// Declaration returns a function of Arc text, named as, that gives the result of the
+// comparison name for each sample of its trigger, which holds values of type typ. The
+// operator in a flow would read only the newest sample of a batch.
+func Declaration(name, as string, typ types.Type) string {
+	return fmt.Sprintf(
+		"func %s(%s %s) {%s %s} bool {\n\treturn %s %s %s\n}",
+		as,
+		ir.RHSInputParam, typ,
+		ir.LHSInputParam, typ,
+		ir.LHSInputParam, signs[name], ir.RHSInputParam,
+	)
+}
+
+// NewSymbols returns a fresh slice of the ambient symbols of the operators. They are
+// Internal: a graph makes a node of one, and source writes the operator.
 func NewSymbols() []*symbol.Symbol {
 	return []*symbol.Symbol{
-		comparison(geSymbolName, geDoc),
-		comparison(gtSymbolName, gtDoc),
-		comparison(leSymbolName, leDoc),
-		comparison(ltSymbolName, ltDoc),
-		comparison(eqSymbolName, eqDoc),
-		comparison(neSymbolName, neDoc),
-		logical(andSymbolName, andDoc),
-		logical(orSymbolName, orDoc),
-		not(notSymbolName, notDoc),
+		comparison(geSymbolName),
+		comparison(gtSymbolName),
+		comparison(leSymbolName),
+		comparison(ltSymbolName),
+		comparison(eqSymbolName),
+		comparison(neSymbolName),
+		logical(andSymbolName),
+		logical(orSymbolName),
+		not(notSymbolName),
 	}
 }

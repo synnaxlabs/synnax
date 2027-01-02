@@ -217,7 +217,7 @@ func (s *Service) loadEmbeddedRack(ctx context.Context) error {
 		return err
 	}
 	return s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		r, err := s.retrieveEmbedded(ctx, tx, name)
+		r, err := s.retrieveEmbedded(ctx, tx, s.HostKey, name)
 		if errors.Is(err, query.ErrNotFound) {
 			return nil
 		}
@@ -236,14 +236,16 @@ func (s *Service) loadEmbeddedRack(ctx context.Context) error {
 	})
 }
 
-// retrieveEmbedded returns the embedded rack of this Core that was created with name.
+// retrieveEmbedded returns the embedded rack of the Core host that was created with
+// name.
 func (s *Service) retrieveEmbedded(
 	ctx context.Context,
 	tx gorp.Tx,
+	host node.Key,
 	name string,
 ) (r Rack, err error) {
 	q := s.NewRetrieve().Entry(&r)
-	b, closer, err := tx.Get(s.embeddedBindingKey(name))
+	b, closer, err := tx.Get(embeddedBindingKey(host, name))
 	switch {
 	case err == nil:
 		q = q.Where(MatchKeys(Key(binary.LittleEndian.Uint32(b))))
@@ -254,15 +256,15 @@ func (s *Service) retrieveEmbedded(
 		q = q.
 			Where(MatchNames(name)).
 			Where(MatchEmbedded(true)).
-			Where(MatchNode(s.HostKey))
+			Where(MatchNode(host))
 	default:
 		return r, err
 	}
 	return r, q.Exec(ctx, tx)
 }
 
-func (s *Service) embeddedBindingKey(name string) []byte {
-	return []byte(s.HostKey.String() + ".rack.embedded." + name)
+func embeddedBindingKey(host node.Key, name string) []byte {
+	return []byte(host.String() + ".rack.embedded." + name)
 }
 
 // RetrieveOrCreateEmbedded returns the embedded rack of this Core that was created with
@@ -276,7 +278,7 @@ func (s *Service) RetrieveOrCreateEmbedded(
 ) (r Rack, err error) {
 	err = s.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.NewWriter(tx)
-		r, err = s.retrieveEmbedded(ctx, tx, name)
+		r, err = s.retrieveEmbedded(ctx, tx, s.HostKey, name)
 		switch {
 		case errors.Is(err, query.ErrNotFound):
 			if r, err = Reduce(Rack{Name: name, Embedded: true}, acts...); err != nil {
@@ -300,7 +302,7 @@ func (s *Service) RetrieveOrCreateEmbedded(
 		}
 		return tx.Set(
 			ctx,
-			s.embeddedBindingKey(name),
+			embeddedBindingKey(s.HostKey, name),
 			binary.LittleEndian.AppendUint32(nil, uint32(r.Key)),
 		)
 	})
@@ -308,6 +310,19 @@ func (s *Service) RetrieveOrCreateEmbedded(
 		return Rack{}, err
 	}
 	return r, nil
+}
+
+// CoreName returns the name that the Core host gives its own rack when it creates it.
+// The rack runs the tasks that the Core runs itself, so no Driver uses it.
+func CoreName(host node.Key) string { return fmt.Sprintf("Node %d", host) }
+
+// IsCore reports whether the rack with key is the own rack of a Core (CoreName).
+func (s *Service) IsCore(ctx context.Context, tx gorp.Tx, key Key) (bool, error) {
+	r, err := s.retrieveEmbedded(ctx, tx, key.Node(), CoreName(key.Node()))
+	if errors.Is(err, query.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && r.Key == key, err
 }
 
 // Run marks each rack that sends no status within one HealthCheckInterval as not
