@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,7 +52,7 @@ const useLengthResize = (
 export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElement => {
   const {
     onConfigChange,
-    config: { orientation, length, scaleHidden, valueHidden },
+    config: { orientation, length, scaleHidden, readoutHidden },
   } = props;
   const direction = location.direction(orientation);
   const resize = useLengthResize(length, direction, (length) =>
@@ -61,7 +61,7 @@ export const Symbol = (props: NodeProps<schematic.ScaleNodeConfig>): ReactElemen
   return (
     <Gauge.Gauge
       {...props}
-      track={{ variant: "straight", direction, length, valueHidden }}
+      track={{ variant: "straight", direction, length, readoutHidden }}
       numbered={!scaleHidden}
       grid={{
         orientation,

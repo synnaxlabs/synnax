@@ -14,8 +14,8 @@ import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas, specTextRedraws } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 import { value } from "@/vis/value/aether";
 
@@ -126,7 +126,7 @@ describe("diagram render counts", () => {
     [value.Value.TYPE, numberSource, boxed],
     [stringValue.StringValue.TYPE, stringSource, boxed],
     [gauge.Gauge.TYPE, numberSource, ring],
-    [scale.Scale.TYPE, numberSource, vessel],
+    [level.Level.TYPE, numberSource, vessel],
   ])("should clear only near a %s that changes", (type, source, place) => {
     const m = mountCanvas({
       region: REGION,
@@ -135,7 +135,7 @@ describe("diagram render counts", () => {
         ...value.REGISTRY,
         ...stringValue.REGISTRY,
         ...gauge.REGISTRY,
-        ...scale.REGISTRY,
+        ...level.REGISTRY,
       },
     });
     const path = [...m.path, "diagram"];

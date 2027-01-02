@@ -107,6 +107,28 @@ const TargetField = (): ReactElement => {
   );
 };
 
+export interface TelemFormProps {
+  /** Whether the symbol draws a target now. */
+  targetVisible?: boolean;
+}
+
+/** TelemForm edits what a value on a track reads: its channel, its range, and its
+ * target. */
+export const TelemForm = ({ targetVisible = true }: TelemFormProps): ReactElement => (
+  <Base.Sections x>
+    <Value.TelemForm>
+      <Base.Section title="Range">
+        <NodeForm.RangeField path={path.bounds} unordered />
+      </Base.Section>
+      {targetVisible && (
+        <Base.Section title="Target">
+          <TargetField />
+        </Base.Section>
+      )}
+    </Value.TelemForm>
+  </Base.Sections>
+);
+
 export interface FormProps extends NodeFormProps {
   /** The fields of the shape and of what shows, which go before the colors. */
   children: ReactNode;
@@ -144,16 +166,7 @@ export const Form = ({
       <NodeForm.LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
-      <Base.Sections x>
-        <Value.TelemForm>
-          <Base.Section title="Range">
-            <NodeForm.RangeField path={path.bounds} unordered />
-          </Base.Section>
-          <Base.Section title="Target">
-            <TargetField />
-          </Base.Section>
-        </Value.TelemForm>
-      </Base.Sections>
+      <TelemForm />
     </Tabs.Content>
     <Tabs.Content itemKey="redline">
       <Value.RedlineForm path={path.redline} />

@@ -98,19 +98,18 @@ export interface SettableConfigZ extends SettableConfigZSchema {}
 export const settableConfigZ: SettableConfigZ = settableConfigZSchema;
 export interface SettableConfig extends z.infer<typeof settableConfigZ> {}
 
-const gaugeConfigZSchema = numericTelemConfigZ.extend(stalenessConfigZ.shape).extend({
-  bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
-  units: z.string().default(""),
-  redline: xcolor.scaleZ.prefault({}),
-  targetChannel: channel.keyZ.default(0),
-  barColor: zod.nullToUndefined(color.refZ),
-  barWidth: zod.nullToUndefined(zod.uint16.min(1)),
-  redlineWidth: zod.nullToUndefined(zod.uint16.min(1)),
-});
-type GaugeConfigZSchema = typeof gaugeConfigZSchema;
-export interface GaugeConfigZ extends GaugeConfigZSchema {}
-export const gaugeConfigZ: GaugeConfigZ = gaugeConfigZSchema;
-export interface GaugeConfig extends z.infer<typeof gaugeConfigZ> {}
+const boundedTelemConfigZSchema = numericTelemConfigZ
+  .extend(stalenessConfigZ.shape)
+  .extend({
+    bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
+    units: z.string().default(""),
+    redline: xcolor.scaleZ.prefault({}),
+    targetChannel: channel.keyZ.default(0),
+  });
+type BoundedTelemConfigZSchema = typeof boundedTelemConfigZSchema;
+export interface BoundedTelemConfigZ extends BoundedTelemConfigZSchema {}
+export const boundedTelemConfigZ: BoundedTelemConfigZ = boundedTelemConfigZSchema;
+export interface BoundedTelemConfig extends z.infer<typeof boundedTelemConfigZ> {}
 
 const selectConfigZSchema = settableConfigZ.extend({
   enumeration: zod.nullToUndefined(enumeration.keyZ),
@@ -137,3 +136,13 @@ type SetpointConfigZSchema = typeof setpointConfigZSchema;
 export interface SetpointConfigZ extends SetpointConfigZSchema {}
 export const setpointConfigZ: SetpointConfigZ = setpointConfigZSchema;
 export interface SetpointConfig extends z.infer<typeof setpointConfigZ> {}
+
+const gaugeConfigZSchema = boundedTelemConfigZ.extend({
+  barColor: zod.nullToUndefined(color.refZ),
+  barWidth: zod.nullToUndefined(zod.uint16.min(1)),
+  redlineWidth: zod.nullToUndefined(zod.uint16.min(1)),
+});
+type GaugeConfigZSchema = typeof gaugeConfigZSchema;
+export interface GaugeConfigZ extends GaugeConfigZSchema {}
+export const gaugeConfigZ: GaugeConfigZ = gaugeConfigZSchema;
+export interface GaugeConfig extends z.infer<typeof gaugeConfigZ> {}

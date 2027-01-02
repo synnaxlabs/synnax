@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,7 @@ import { color, type text } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 
 const getUnits = (container: HTMLElement): HTMLElement => {
   const el = container.querySelector<HTMLElement>(".pluto-readout__units .lyra-text");
