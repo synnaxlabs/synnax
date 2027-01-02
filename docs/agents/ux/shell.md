@@ -158,11 +158,11 @@
 - "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
 
-## Bottom toolbar
+## Component toolbar
 
-- The bottom toolbar keeps the height that the user set, also when it has nothing to
-  show, such as "No properties to configure" on Settings. Rejected: a toolbar that
-  shrinks to its header.
+- The component toolbar at the bottom keeps the height that the user set, also when it
+  has nothing to show, such as "No properties to configure" on Settings. Rejected: a
+  toolbar that shrinks to its header.
 
 ## Channels toolbar
 
