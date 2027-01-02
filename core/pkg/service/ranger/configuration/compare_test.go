@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,7 +79,7 @@ var _ = Describe("The compare of an attach", func() {
 		GinkgoHelper()
 		files := make(map[string]string)
 		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			written, _, err := l.Applier.Export(ctx, snap, session.Units{}, nil)
+			written, err := l.Applier.Export(ctx, snap, session.Units{}, nil)
 			if err != nil {
 				return err
 			}

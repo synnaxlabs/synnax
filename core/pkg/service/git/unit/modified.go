@@ -69,7 +69,7 @@ func (s *Service) Modified(
 	if p == nil {
 		stored = stored.unit("")
 	}
-	files, _, err := s.cfg.Applier.Export(ctx, snap, units, nil)
+	files, err := s.cfg.Applier.Export(ctx, snap, units, nil)
 	if err != nil {
 		return false, err
 	}

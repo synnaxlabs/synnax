@@ -931,7 +931,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		DescribeTable("Should plan the delete of a device whose file is gone",
 			func(ctx SpecContext, d typedDevice) {
 				id := create(ctx, d, &stand3)
-				files, _ := MustSucceed2(layer.Applier.Export(ctx, db, session.Units{
+				files := MustSucceed(layer.Applier.Export(ctx, db, session.Units{
 					Projects: []project.Key{stand3},
 				}, nil))
 				at, _ := file(ctx, id.Type, stand3)

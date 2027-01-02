@@ -75,7 +75,7 @@ var _ = Describe("Applier with device files", func() {
 
 	export := func(ctx SpecContext, p project.Project) map[string]string {
 		GinkgoHelper()
-		files, _ := MustSucceed2(applier.Export(
+		files := MustSucceed(applier.Export(
 			ctx, c.db, session.Units{Projects: []project.Key{p.Key}}, nil,
 		))
 		out := contents(files)
@@ -122,7 +122,7 @@ var _ = Describe("Applier with device files", func() {
 	// appliedGlobal does the same with the files of the Global tier.
 	appliedGlobal := func(ctx SpecContext) session.Unit {
 		GinkgoHelper()
-		files, _ := MustSucceed2(applier.Export(
+		files := MustSucceed(applier.Export(
 			ctx, c.db, session.Units{Global: true}, nil,
 		))
 		base := contents(files)
@@ -602,7 +602,7 @@ var _ = Describe("Applier with device files", func() {
 		) {
 			id := password.ResourceID()
 			readable := func(other resource.ID) bool { return other != id }
-			files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+			files := MustSucceed(applier.Export(ctx, c.db, session.Units{
 				Projects: []project.Key{proj.Key},
 			}, readable))
 			file := MustBeOK(lo.Find(files, func(f session.TreeFile) bool {
