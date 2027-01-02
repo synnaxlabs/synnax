@@ -154,4 +154,21 @@ var _ = Describe("Lone value upgrade", func() {
 		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
+
+	It("Should give a value of a stage whose unit the casts take off a function that "+
+		"takes it, and compile", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		const volts = "func volts() f64 V {\n    return 2.0V\n}\n"
+		key := storeArcV062(ctx, n, volts+
+			"s := stage {\n    volts() * 2.0A\n    volts() *\n        3.0A\n}\n"+
+			"func f(v f64 V) f64 {\n    return v *\n        2.0A\n}\n")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).To(Equal(
+			volts + "s := stage {\n    f64(volts() * 2.0A) -> unused_value()\n" +
+				"    (f64(volts() *\n        3.0A)) -> unused_value()\n}\n" +
+				"func f(v f64 V) f64 {\n    return (f64(v *\n        2.0A))\n}\n" +
+				"\nfunc unused_value() {v f64} {}\n",
+		))
+		MustSucceed(l.Arc.CompileProgram(ctx, key))
+	})
 })

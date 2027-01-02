@@ -306,6 +306,18 @@ var _ = Describe("LoneValues", func() {
 			v1.UnusedKept),
 	)
 
+	It("Should report when a value that passes a channel to a function runs", func(
+		ctx SpecContext,
+	) {
+		const level = "func level(c chan f32) f64 {\n    return f64(c)\n}\n"
+		res := rewrite(ctx, v1.FormProgram, level+"stage s {\n    level(pt) + 1.0\n}")
+		Expect(res.Text).To(Equal(level + "stage s {\n    level(pt) + 1.0" +
+			" -> unused_value()\n}\n\nfunc unused_value() {v f64} {}\n"))
+		Expect(res.Unused).To(Equal([]v1.UnusedLine{
+			{Unused: v1.UnusedSampled, Line: 5, Column: 4},
+		}))
+	})
+
 	It("Should report the same effect for a value that reads a channel only through "+
 		"a variable of the stage", func(ctx SpecContext) {
 		res := rewrite(ctx, v1.FormProgram, bump+
