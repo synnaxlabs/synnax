@@ -143,6 +143,8 @@ class UnitPick(BaseModel):
             where the Core has it, or where the last apply had it. Absent leaves the
             file a new record.
         rack: Is the rack of a new record that needs one.
+        device: Is the device that the file is, one of the devices of its line. The
+            apply writes the file to that device and moves a global one into the unit.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -151,6 +153,7 @@ class UnitPick(BaseModel):
     choice: UnitChoice | None = None
     from_: str | None = Field(default=None, alias="from")
     rack: rack_.Key | None = Field(default=None, ge=0, le=4294967295)
+    device: resource.ID | None = None
 
 
 class ImportPlanParams(BaseModel):
@@ -355,7 +358,9 @@ class UnitLine(BaseModel):
         change: Is what the files ask for.
         side: Is where the record changed.
         record: Is the record that changes. Absent for a new one.
-        from_: Is the path that the record has now, for a rename.
+        from_: Is the path that the record has now, for a rename. That of a global
+            device that the apply moves into the unit is its path among the global
+            records.
         before: Is the file of the record now. Absent for a new one.
         before_text: Is the text beside the file of the record now, such as the source
             of an Arc.
@@ -365,12 +370,20 @@ class UnitLine(BaseModel):
             rename of, when the plan cannot tell. A pick can name one of them.
         racks: Are the racks that a person can pick for a new record that needs one,
             when more than one fits.
-        unmatched: Are the secrets and the certificates that the file of a device names
-            and that the Core does not have. An apply does not set such a link: a new
-            device has none, and a stored device keeps the one that it has, if any.
+        devices: Are the devices that the file of a found device can be, when it has
+            none yet: each device of its type that the unit holds with no file, and each
+            global one.
+        waits_for: Are the paths of the devices that the record uses and that the apply
+            leaves out. The apply then leaves out the record too.
+        unmatched: Are the links of the file to records that the Core does not have: the
+            secrets and the certificates of a device, and the records that an apply
+            leaves out of the tabs of a panel. An apply does not set such a link. A new
+            device has none, a stored device keeps the one that it has, if any, and a
+            panel has no such tab.
         choice: Is what the apply does: the pick, or else the default. Absent when a
-            person must pick, and then the apply fails: one of racks, the delete of a
-            channel with recorded data, or a line with shortened above zero.
+            person must pick, and then the apply fails: one of racks, the device of a
+            file that has none yet, the delete of a channel with recorded data, or a
+            line with shortened above zero.
         shortened: Is how many channels with recorded data the Core keeps for less time
             because of the line, such as a shorter retention rule. Above zero, a person
             must pick.
@@ -395,6 +408,8 @@ class UnitLine(BaseModel):
     racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )
+    devices: list[resource.ID] = Field(default_factory=list)
+    waits_for: list[str] = Field(default_factory=list)
     unmatched: list[UnmatchedLink] = Field(default_factory=list)
     choice: UnitChoice | None = None
     shortened: int = Field(ge=0, le=4294967295)

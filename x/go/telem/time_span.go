@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,7 +60,7 @@ type spanUnit struct {
 
 // spanUnits holds lowercase names, matched in any case. The TypeScript TimeSpan.parse
 // holds the same table.
-var spanUnits = [...]spanUnit{
+var spanUnits = []spanUnit{
 	{"y", year},
 	{"yr", year},
 	{"yrs", year},

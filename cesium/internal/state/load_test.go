@@ -307,13 +307,13 @@ var _ = Describe("Cuts", func() {
 			w  *state.Writer
 			id uint64
 		)
-		BeforeEach(func() {
+		BeforeEach(func(ctx SpecContext) {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), sample()))
 			a.s, a.seq = s, sample().Sequence
 			run(s)
 			w = MustSucceed(
-				s.OpenWriter(context.Background(), clockWriter(100, false, 9)),
+				s.OpenWriter(ctx, clockWriter(100, false, 9)),
 			)
 			id = MustSucceed(w.NewSegment(9))
 		})

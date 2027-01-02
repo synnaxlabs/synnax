@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -6270,7 +6270,7 @@ var _ = Describe("Repair", func() {
 			}))
 			c.Head(at, &s)
 			// The owner writes the queued head, then stops, once its context is done.
-			done, cancel := context.WithCancel(context.Background())
+			done, cancel := context.WithCancel(GinkgoT().Context())
 			cancel()
 			c.Run(done)
 			Expect(failed).ToNot(Receive())

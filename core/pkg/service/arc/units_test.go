@@ -2096,7 +2096,40 @@ var _ = Describe("Units", func() {
 					Record: arc.ResourceID(module),
 					Name:   "lc_exporter",
 					Changes: []channel.ProgramChange{{
-						Message: "the module converts other numbers, or exports one " +
+						Message: "the module, or a module that it imports, " +
+							"converts other numbers, or exports one " +
+							"in another unit",
+					}},
+				},
+			))
+		})
+
+		It("Should name what changes in a module that imports a module", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_chained")
+			label(ctx, &ch, "psi")
+			inner := create(ctx, arc.TypeModule, "lc_inner",
+				"export func high() bool { return lc_chained > 50psi }")
+			used(ctx, inner, ch.Key())
+			outer := create(ctx, arc.TypeModule, "lc_outer",
+				"import lc_inner\n\n"+
+					"export func alarm() bool { return lc_inner.high() }")
+			used(ctx, outer, ch.Key())
+			Expect(affected(ctx, labeled(ch, "bar"))).To(ConsistOf(
+				channel.AffectedProgram{
+					Record: arc.ResourceID(inner),
+					Name:   "lc_inner",
+					Changes: []channel.ProgramChange{
+						{Line: 1, Message: "50psi is 3.44738 bar"},
+					},
+				},
+				channel.AffectedProgram{
+					Record: arc.ResourceID(outer),
+					Name:   "lc_outer",
+					Changes: []channel.ProgramChange{{
+						Message: "the module, or a module that it imports, " +
+							"converts other numbers, or exports one " +
 							"in another unit",
 					}},
 				},

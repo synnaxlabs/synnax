@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -106,6 +106,17 @@ describe("Decoder", () => {
     await flushed;
     await d.flush();
     expect(errors).toEqual([]);
+  });
+
+  it("should end a flush of a decoder that it replaces", async () => {
+    const d = open(false);
+    feed(d, H264.slice(0, 4));
+    const flushed = d.flush();
+    // Another level in the sequence parameter set needs another decoder.
+    const data = H264[4].data.slice();
+    data[data.indexOf(0x67) + 3] = 11;
+    decode(d, { ...H264[4], data }, 10_000);
+    await expect(flushed).resolves.toBeUndefined();
   });
 
   it("should give each picture the tag of its sample, in any order of tags", async () => {

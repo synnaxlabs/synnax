@@ -10,6 +10,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -297,10 +298,8 @@ func (s *streamer) forward(ctx context.Context) error {
 		case r, ok := <-s.responses:
 			if !ok {
 				// The select can take the closed responses before a pending signal.
-				if _, err = s.sendMissed(received, send); err != nil {
-					return err
-				}
-				return s.err
+				_, err = s.sendMissed(received, send)
+				return cmp.Or(err, s.err)
 			}
 			received++
 			fr := s.filter(r)
