@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1000,6 +1000,41 @@ var _ = Describe("Go Query Plugin", func() {
 					)
 			})
 
+			It("Should compare only the parts that a unique index names", func() {
+				source := `
+					@go output "core/pkg/service/device"
+
+					Port struct {
+						rack   uuid
+						number uint32
+						speed  float64?
+						tags   string[]
+					}
+
+					Device struct {
+						key  uuid {
+							@key
+						}
+						port Port? {
+							@index unique rack number
+						}
+						home Port {
+							@index unique number
+						}
+						@resource type "device"
+						@retrieve
+					}
+				`
+				resp := MustGenerate(source, "device", loader, p)
+				ExpectContent(resp, "retrieve.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"port *gorp.UniqueIndex[uuid.UUID, *Device, Port]",
+						"				return Port{Rack: e.Port.Rack, Number: e.Port.Number}, true",
+						"return Port{Number: e.Home.Number}, true",
+					)
+			})
+
 			It("Should give each type its own unique space", func() {
 				source := `
 					@go output "core/pkg/service/device"
@@ -1094,6 +1129,22 @@ var _ = Describe("Go Query Plugin", func() {
 				Entry("over a generic struct",
 					"span Generic<string> { @index unique }",
 					"cannot hold the field span, which is not a string"),
+				Entry(
+					"over an optional part",
+					"span Loose { @index unique start end }",
+					"a unique index cannot hold the field span, whose field end is not "+
+						"a required string",
+				),
+				Entry(
+					"over a part that is not there",
+					"span Loose { @index unique start stop }",
+					"a unique index cannot hold the field span, which has no field stop",
+				),
+				Entry(
+					"over a part of a string",
+					"name string { @index unique start }",
+					"a unique index cannot hold the field name, which has no field start",
+				),
 				Entry("over an array of structs",
 					"spans Span[] { @index unique }",
 					"cannot hold the field spans, which is not a string"),
