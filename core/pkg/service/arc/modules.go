@@ -200,7 +200,7 @@ func (s *Service) importLoader(tx gorp.Tx) *arctext.Loader {
 // migration that runs before FillHandles. It reads each segment of a path as a name, as
 // a v0.62 Core did.
 func (s *Service) StoredModules(tx gorp.Tx) channelv1.ModuleSource {
-	named := func(name string) Filter { return MatchNames(resource.Name(name)) }
+	named := func(name string) Filter { return MatchNames(name) }
 	return func(ctx context.Context, path string) (string, error) {
 		a, err := s.retrieveAt(ctx, tx, nil, path, folder.MatchNames, named)
 		if err != nil {
