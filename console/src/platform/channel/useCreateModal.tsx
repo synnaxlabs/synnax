@@ -172,35 +172,33 @@ const Create = ({
       ...placed,
       virtual: initialKind === "virtual",
     },
-    afterSave: ({ reset, get }) => {
+    afterSave: ({ reset, value }) => {
       capture("channel_created", { calculated: false });
       if (!createMore) {
         close();
         return;
       }
-      // The next channel has the same kind and goes into the same folder.
-      reset({
-        ...Channel.ZERO_FORM_VALUES,
-        project: open,
-        group: get(path.group).value,
-        virtual: get(path.virtual).value,
-      });
+      // The next channel copies the saved one, except its name. The open project can
+      // have changed since.
+      reset({ ...value(), key: 0, name: "", project: open });
       nameRef.current?.focus();
     },
   });
   const calculated = Channel.useCalculatedForm({
     query: null,
     initialValues: { ...Channel.ZERO_CALCULATED_FORM_VALUES, ...placed },
-    afterSave: ({ reset, get }) => {
+    afterSave: ({ reset, value }) => {
       capture("channel_created", { calculated: true });
       if (!createMore) {
         close();
         return;
       }
       reset({
-        ...Channel.ZERO_CALCULATED_FORM_VALUES,
+        ...value(),
+        key: 0,
+        calculation: undefined,
+        name: "",
         project: open,
-        group: get(calculatedPath.group).value,
       });
       nameRef.current?.focus();
     },

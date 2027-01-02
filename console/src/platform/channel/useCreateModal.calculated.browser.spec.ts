@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, type group, type project } from "@synnaxlabs/client";
+import {
+  type calculation,
+  type channel,
+  DataType,
+  type group,
+  type project,
+} from "@synnaxlabs/client";
 import { createChannelGroup, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -45,12 +51,16 @@ import {
 
 const client = createTestClient();
 
-/** @returns the expression of the calculation that writes the channel. */
-const expressionOf = async (name: string): Promise<string> => {
+/** @returns the calculation that writes the channel. */
+const calculationOf = async (name: string): Promise<calculation.Calculation> => {
   const { payload } = await client.channels.retrieve(name);
   if (payload.calculation == null) throw new Error("the channel has no calculation");
-  return (await client.calculations.retrieve({ key: payload.calculation })).expression;
+  return await client.calculations.retrieve({ key: payload.calculation });
 };
+
+/** @returns the expression of the calculation that writes the channel. */
+const expressionOf = async (name: string): Promise<string> =>
+  (await calculationOf(name)).expression;
 
 interface OpenModalOptions {
   analytics?: Analytics.Sink;
@@ -84,13 +94,6 @@ const openModal = async (
     { timeout: MONACO_TIMEOUT },
   );
   return handle;
-};
-
-// Create more clears the name before Monaco clears the expression, so a spec that
-// types again waits for both.
-const expectCleared = (): void => {
-  expect(nameInput().value).toBe("");
-  expect(expressionText()).toBe("");
 };
 
 /** @returns the text layer of the open expression editor. */
@@ -331,18 +334,29 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
   });
 
   describe("create more", () => {
-    it("should clear the form and focus the name for the next channel", async () => {
+    it("should copy each field but the name to the next channel, and focus the name", async () => {
       await openModal();
-      const name = uniqueName("calc_more");
-      typeName(name);
+      const first = uniqueName("calc_more");
+      typeName(first);
       await typeExpression("return 1");
+      fireEvent.click(await screen.findByText("Derivative"));
+      fireEvent.change(screen.getByRole("textbox", { name: "Description" }), {
+        target: { value: "Across the filter" },
+      });
       fireEvent.click(getSwitch("Create more"));
       await pressCreate();
-      await waitFor(async () => {
-        expect(await expressionOf(name)).toBe("return 1");
-      });
-      await waitFor(() => expectCleared());
+      await waitFor(() => expect(nameInput().value).toBe(""));
       await waitFor(() => expect(document.activeElement).toBe(nameInput()));
+      expect(expressionText()).toBe("return 1");
+      const second = uniqueName("calc_more");
+      typeName(second);
+      await pressCreate();
+      const created = await waitFor(async () => await client.channels.retrieve(second));
+      expect(created.description).toBe("Across the filter");
+      const saved = await calculationOf(second);
+      expect(saved.expression).toBe("return 1");
+      expect(saved.operations.map(({ type }) => type)).toEqual(["derivative"]);
+      expect(saved.key).not.toBe((await calculationOf(first)).key);
     });
   });
 
@@ -483,9 +497,9 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       await fill(first);
       await pressCreate();
       await waitFor(async () => expect(await folderOf(first)).toEqual(folder.key));
-      await waitFor(() => expectCleared());
+      await waitFor(() => expect(nameInput().value).toBe(""));
       const second = uniqueName("calc_folder");
-      await fill(second);
+      typeName(second);
       await pressCreate();
       await waitFor(async () => expect(await folderOf(second)).toEqual(folder.key));
     });
