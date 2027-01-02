@@ -10,10 +10,6 @@
  */
 
 .console-shell {
-    /* Fits the login form, so the card keeps one height from the Core list to the
-       projects. */
-    --console-shell-card-height: 548px;
-
     position: relative;
     overflow: hidden;
 }
@@ -58,21 +54,18 @@
     border-radius: calc(var(--pluto-border-radius-huge) + 5.5rem);
 }
 
-/* One fixed size, so guard handoffs read as content changes, not page swaps. */
+/* One fixed size for every card, so guard handoffs read as content changes, not page
+   swaps. It fits the tallest login, a linked invite with providers and a five-line
+   note, and clears the islands' 8rem above and below in the default 810px window. A
+   shorter window scrolls the card's content. */
 .console-shell__card {
     position: relative;
     width: 420px;
-    height: var(--console-shell-card-height);
-    overflow: hidden;
+    height: 700px;
+    max-height: calc(100vh - 16rem);
+    overflow: hidden auto;
     border-radius: var(--pluto-border-radius-huge);
-    transition:
-        width 0.25s ease,
-        height 0.25s ease;
-}
-
-/* A card that scrolls its own list shrinks with a short window, as the login does. */
-.console-shell__card:has(> .console-shell__list) {
-    height: min(var(--console-shell-card-height), 100vh - 24rem);
+    transition: width 0.25s ease;
 }
 
 /* Clears the islands: their 2rem inset and 6rem height. */
@@ -80,8 +73,10 @@
     padding-top: 8rem;
 }
 
-/* Keeps sub-250ms transients faint by fading them in. */
+/* Keeps sub-250ms transients faint by fading them in. A body taller than the card keeps
+   its height, so the card scrolls. */
 .console-shell__card > * {
+    flex-shrink: 0;
     animation: console-shell-reveal 0.25s ease;
 }
 

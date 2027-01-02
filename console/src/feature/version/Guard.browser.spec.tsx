@@ -11,7 +11,16 @@ import { connection, installation, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { page } from "vitest/browser";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
 
@@ -33,6 +42,7 @@ import {
 } from "@/session/core/testutil";
 import {
   createTestClientWithGrants,
+  getBySelector,
   INCOMPATIBLE_UNLICENSED_STATUS,
   renderWithStatus,
   type StatusHarness,
@@ -155,6 +165,31 @@ describe("Version.Guard", () => {
       "https://docs.synnaxlabs.com/reference/enterprise/upgrade#update-the-console-and-drivers",
     );
     expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("should scroll the whole card only in a window too short for it", async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await page.viewport(1280, 800);
+    await renderGuard(INCOMPATIBLE_STATUS);
+    const card = getBySelector<HTMLElement>(document, ".console-shell__card");
+    // Code can scroll a card that hides its overflow, but a person cannot.
+    const scrolls = (): boolean =>
+      getComputedStyle(card).overflowY !== "hidden" &&
+      card.scrollHeight > card.clientHeight;
+    expect(scrolls()).toBe(false);
+    // the update check can end during the resize
+    await act(async () => await page.viewport(1280, 425));
+    expect(scrolls()).toBe(true);
+    const mark = getBySelector(card, ".lyra-logo-mark");
+    expect(mark.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      card.getBoundingClientRect().top,
+    );
+    card.scrollTop = card.scrollHeight;
+    const button = findButton("Choose another Core");
+    expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      card.getBoundingClientRect().bottom,
+    );
   });
 
   it("should show the Cores list to choose another Core", async () => {

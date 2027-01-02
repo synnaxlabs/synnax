@@ -9,21 +9,24 @@
  * included in the file licenses/APL.txt.
  */
 
-/* The login card grows with its content, so it scrolls only in a window that is too short
-   for it. */
-.console-login.console--step-login .console-shell__card {
-    height: auto;
-    min-height: min(var(--console-shell-card-height), 100vh - 24rem);
-    max-height: calc(100vh - 24rem);
-}
-
 .console-login__form {
     --pluto-status-inset: 0rem;
 
     width: 100%;
-    min-height: 0;
-    padding: 7rem calc(8rem - var(--pluto-scrollbar-width)) 7rem 8rem;
+    height: 100%;
+    padding: 2rem calc(4rem - var(--pluto-scrollbar-width)) 2rem 4rem;
     overflow-y: var(--pluto-scrollbar-overflow);
+}
+
+/* the tallest login fits the card only with a smaller mark */
+.console-login__content .console-login__mark {
+    width: 9rem;
+    height: 9rem;
+    margin: 0;
+}
+
+.console-login__content .console-login__mark svg {
+    height: 4.5rem;
 }
 
 /* never shrinks below its content, so a long provider list scrolls instead of being cut
@@ -32,11 +35,14 @@
     flex-shrink: 0;
 }
 
-/* a window of three whole buttons that settles on a button when a scroll stops */
+/* A window of three whole buttons that settles on a button when a scroll stops. Its
+   scroll bar sits in the form's padding, so the buttons are as wide as the other rows. */
 .console-login__providers {
     flex-shrink: 0;
+    width: calc(100% + var(--pluto-scrollbar-width));
+    margin-right: calc(-1 * var(--pluto-scrollbar-width));
     max-height: calc(3 * var(--pluto-height-large) + 2 * 1rem);
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
     scroll-snap-type: y mandatory;
 
     & > * {
@@ -53,6 +59,8 @@
 }
 
 .console-login__error {
+    padding: 1.5rem 2rem;
+    overflow-wrap: anywhere;
     -webkit-user-select: text;
     user-select: text;
 
