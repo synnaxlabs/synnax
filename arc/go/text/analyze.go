@@ -1373,7 +1373,7 @@ func bindVariable[T antlr.ParserRuleContext](
 		from     = sym.Type.UnwrapChan()
 		converts = types.UnitsConvertible(from.Unit, param.Type.Unit) ||
 			types.TemperaturesDiffer(from.Unit, param.Type.Unit)
-		write    = expression.Write{
+		write = expression.Write{
 			AST: expr, Value: expr, Source: sym.Type, Target: param.Type,
 		}
 	)

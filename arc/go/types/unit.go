@@ -181,7 +181,7 @@ func UnitsReciprocal(from, to *Unit) bool {
 }
 
 // TemperaturesDiffer reports whether a and b are two temperatures that count from two
-// zeros, such as °C and K. One reading converts between them, and a difference does not.
+// zeros, such as °C and K. A reading converts between them, and a difference does not.
 func TemperaturesDiffer(a, b *Unit) bool {
 	return unitsDiffer(a, b) && UnitKind(a) == unit.KindTemperature &&
 		UnitKind(b) == unit.KindTemperature && (a.Scale == 0 || b.Scale == 0)

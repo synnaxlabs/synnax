@@ -366,7 +366,7 @@ var _ = Describe("Literal Parser", func() {
 					"1.5s", "ms", telem.TimeSpan(1500), false),
 				Entry("a remainder far under the value",
 					"10000000999ns", "us", telem.TimeSpan(10000000), true),
-				Entry("a temperature that stays whole", "10degC", "°F", int64(50), false),
+				Entry("a temperature, still whole", "10degC", "°F", int64(50), false),
 				Entry("a temperature with a fraction", "300K", "°C", int64(26), true),
 			)
 

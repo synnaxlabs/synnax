@@ -28,8 +28,8 @@ import (
 
 var _ = Describe("Units of a calculation", func() {
 	const outKey = 1
-	// inputs holds the unit of each input channel. Each channel has the value 50, except
-	// those in values.
+	// inputs holds the unit of each input channel. Each channel has the value 50, or the
+	// one in values.
 	inputs := map[string]string{
 		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",

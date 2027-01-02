@@ -116,8 +116,8 @@ func checkTemperature[T antlr.ParserRuleContext](
 		value,
 		"only one reading converts from %s to %s, because math can give a difference",
 		source.Name, target.Name,
-	).WithNote("hint: convert each reading first, such as f64 "+
-		types.SourceUnit(target).Name+"(reading)"))
+	).WithNote("hint: convert each reading first, such as f64 " +
+		types.SourceUnit(target).Name + "(reading)"))
 	return false
 }
 
