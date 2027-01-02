@@ -158,14 +158,7 @@ func readFiles(
 	files map[string]string,
 	lift *lifter,
 ) ([]unitFiles, error) {
-	r := fileReader{
-		registry: registry,
-		lift:     lift,
-		files:    files,
-		units:    map[string]*unitFiles{"": {}},
-		folders:  make(map[string]string),
-	}
-	paths := slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
+	r, paths := newFileReader(registry, files, lift)
 	if err := r.each(paths, r.readNames); err != nil {
 		return nil, err
 	}
@@ -194,6 +187,22 @@ type fileReader struct {
 	units    map[string]*unitFiles
 	// folders holds the true name of each folder that has a file with one.
 	folders map[string]string
+}
+
+// newFileReader returns a reader of files, and the sorted paths of those to read. Read
+// the names of every path before the records.
+func newFileReader(
+	registry *imex.Service,
+	files map[string]string,
+	lift *lifter,
+) (r *fileReader, paths []string) {
+	return &fileReader{
+		registry: registry,
+		lift:     lift,
+		files:    files,
+		units:    map[string]*unitFiles{"": {}},
+		folders:  make(map[string]string),
+	}, slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
 }
 
 // each calls read with each of paths and joins the errors, each with its path.
