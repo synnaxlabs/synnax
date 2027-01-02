@@ -829,6 +829,19 @@ class TestTimesWithData:
         cut = sy.TimeRange(6 * sy.TimeSpan.SECOND, 40 * sy.TimeSpan.SECOND)
         assert client.times_with_data(cut, ch.name) == [_held(6, 7)]
 
+    def test_channel_object(
+        self, stored_channel: sy.Channel, client: sy.Synnax
+    ) -> None:
+        """Should take a channel object"""
+        _write(client, stored_channel, [0, 1, 2], first=5)
+        assert client.times_with_data(sy.TimeRange.MAX, stored_channel) == [_held(5, 7)]
+
+    def test_channel_object_with_no_key(self, client: sy.Synnax) -> None:
+        """Should refuse a channel object with no key"""
+        ch = sy.Channel(name="no_key", data_type=sy.DataType.FLOAT32)
+        with pytest.raises(sy.ValidationError, match="has no key"):
+            client.times_with_data(sy.TimeRange.MAX, ch)
+
     def test_no_samples(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
         """Should give no time ranges for a channel with no stored samples"""
         assert client.times_with_data(sy.TimeRange.MAX, stored_channel.key) == []

@@ -613,7 +613,7 @@ class Client:
     def times_with_data(
         self,
         tr: CrudeTimeRange,
-        channel: channel.Key | str,
+        channel: channel.Key | str | channel.Payload,
         *,
         project: project_.Lookup | None = None,
     ) -> list[TimeRange]:
@@ -623,7 +623,7 @@ class Client:
         recording does not start one.
 
         :param tr: The time range to look in.
-        :param channel: The key or name of the channel.
+        :param channel: The channel, its key, or its name.
         :param project: The project to read each channel name in: its key, its name, or
         the project. A name starts at the top of the project or of the Global tier.
         Without it, a name that several projects hold fails with a MultipleFoundError. A
@@ -632,8 +632,8 @@ class Client:
         touch. It is empty when the channel stores nothing in tr.
         :raises NotFoundError: If the channel does not exist.
         :raises AccessDenied: If the caller may not read the channel.
-        :raises ValidationError: If the channel is calculated, since it stores no
-        samples.
+        :raises ValidationError: If a channel object has no key, or if the channel is
+        calculated, since it stores no samples.
         """
         return times_with_data(
             self._unary_client, self._channels.in_project(project), tr, channel

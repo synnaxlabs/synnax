@@ -18,8 +18,9 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, expectTypeOf, it, vi } from "vitest";
 
+import { framer } from "@/framer";
 import {
   NotCachedError,
   NotFoundError,
@@ -401,7 +402,7 @@ describe("range", () => {
       const series = await r.read(data.key);
       expect(Array.from(series)).toEqual([1, 2]);
     });
-    it("should read one channel object as a MultiSeries", async () => {
+    it("should read one channel object as a MultiSeries, and a list of one as a Frame", async () => {
       const data = await newStoredChannel(client, DataType.FLOAT32);
       const start = TimeStamp.now();
       const r = await client.ranges.create({
@@ -412,7 +413,12 @@ describe("range", () => {
       await r.write(data, new Float32Array([1, 2]), { time });
       const series = await r.read(data);
       expect(series).toBeInstanceOf(MultiSeries);
+      expectTypeOf(series).toEqualTypeOf<MultiSeries>();
       expect(Array.from(series)).toEqual([1, 2]);
+      const frame = await r.read([data]);
+      expect(frame).toBeInstanceOf(framer.Frame);
+      expectTypeOf(frame).toEqualTypeOf<framer.Frame>();
+      expect(Array.from(frame.get(data.key))).toEqual([1, 2]);
     });
     it("should write a list of the time and channel objects", async () => {
       const data = await newStoredChannel(client, DataType.FLOAT32);

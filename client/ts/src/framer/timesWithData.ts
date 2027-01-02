@@ -25,11 +25,12 @@ export const timesWithData = async (
   client: UnaryClient,
   retrieveChannels: ChannelRetriever,
   tr: CrudeTimeRange,
-  lookup: channel.Key | channel.Name,
+  ch: channel.Lookup | channel.Payload,
   project?: project.Lookup,
 ): Promise<TimeRange[]> => {
-  checkNoTime([lookup]);
-  const [{ key }] = await retrieveChannels([lookup], { project });
+  const lookups = channel.lookups(ch);
+  checkNoTime(lookups);
+  const [{ key }] = await retrieveChannels(lookups, { project });
   const { timeRanges } = await client.send(
     "/frame/times-with-data",
     { key, bounds: new TimeRange(tr) },

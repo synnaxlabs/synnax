@@ -9,7 +9,7 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { id, MultiSeries, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, expectTypeOf, it, onTestFinished } from "vitest";
 import * as z from "zod";
 
 import type { channel } from "@/channel";
@@ -174,9 +174,11 @@ describe("Client", () => {
       await client.write(start, data, [1, 2], { time: secondsAfter(start, 2) });
       const series = await client.read(TimeRange.MAX, data);
       expect(series).toBeInstanceOf(MultiSeries);
+      expectTypeOf(series).toEqualTypeOf<MultiSeries>();
       expect(Array.from(series)).toEqual([1, 2]);
       const frame = await client.read(TimeRange.MAX, [data]);
       expect(frame).toBeInstanceOf(framer.Frame);
+      expectTypeOf(frame).toEqualTypeOf<framer.Frame>();
       expect(Array.from(frame.get(data.key))).toEqual([1, 2]);
     });
     it("should write and read a list that mixes objects, names, and keys", async () => {
@@ -262,9 +264,11 @@ describe("Client", () => {
       await client.write(start, data, [1, 2, 3], { time: secondsAfter(start, 3) });
       const series = await client.readLatest(data, 2);
       expect(series).toBeInstanceOf(MultiSeries);
+      expectTypeOf(series).toEqualTypeOf<MultiSeries>();
       expect(Array.from(series)).toEqual([2, 3]);
       const frame = await client.readLatest([data], 2);
       expect(frame).toBeInstanceOf(framer.Frame);
+      expectTypeOf(frame).toEqualTypeOf<framer.Frame>();
       expect(Array.from(frame.get(data.key))).toEqual([2, 3]);
     });
 
