@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,11 +10,10 @@
 package function
 
 import (
-	"regexp"
-
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -80,11 +79,12 @@ func structFieldUse(ctx acontext.Context[parser.IProgramContext]) (
 		fields := make(map[string]set.Set[string])
 		for _, param := range fn.Type.Inputs {
 			if param.Type.Kind == types.KindStruct {
-				fields[param.Name] = namedFields(decl.Block(), param.Name)
+				fields[param.Name] = namedFields(ctx.Config, decl.Block(), param.Name)
 			}
 		}
 		if len(fields) > 0 {
-			used[fn], passes[fn] = fields, passedStructs(decl.Block(), fields)
+			used[fn] = fields
+			passes[fn] = passedStructs(ctx.Config, decl.Block(), fields)
 		}
 	}
 	return used, passes
@@ -116,41 +116,35 @@ func calleeFields(
 }
 
 // namedFields returns each field of the struct parameter param that node names.
-func namedFields(node antlr.Tree, param string) set.Set[string] {
+func namedFields(cfg parser.Config, node antlr.Tree, param string) set.Set[string] {
 	var (
 		fields = set.New[string]()
 		tokens []antlr.Token
-		inText = regexp.MustCompile(
-			`\b` + regexp.QuoteMeta(param) + `\.([A-Za-z_][A-Za-z0-9_]*)`,
-		)
 	)
-	walk(node, func(n antlr.Tree) {
+	walk(cfg, node, func(n antlr.Tree) {
 		if terminal, ok := n.(antlr.TerminalNode); ok {
 			tokens = append(tokens, terminal.GetSymbol())
 		}
 	})
 	for i, tok := range tokens {
-		switch tok.GetTokenType() {
-		case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
-			// A format string names a field inside its text.
-			for _, match := range inText.FindAllStringSubmatch(tok.GetText(), -1) {
-				fields.Add(match[1])
-			}
-		case parser.ArcLexerIDENTIFIER:
-			if tok.GetText() == param && i+2 < len(tokens) &&
-				tokens[i+1].GetTokenType() == parser.ArcLexerDOT &&
-				tokens[i+2].GetTokenType() == parser.ArcLexerIDENTIFIER {
-				fields.Add(tokens[i+2].GetText())
-			}
+		if tok.GetTokenType() == parser.ArcLexerIDENTIFIER && tok.GetText() == param &&
+			i+2 < len(tokens) &&
+			tokens[i+1].GetTokenType() == parser.ArcLexerDOT &&
+			tokens[i+2].GetTokenType() == parser.ArcLexerIDENTIFIER {
+			fields.Add(tokens[i+2].GetText())
 		}
 	}
 	return fields
 }
 
 // passedStructs returns each call in node that passes one of the struct parameters on.
-func passedStructs(node antlr.Tree, params map[string]set.Set[string]) []passedStruct {
+func passedStructs(
+	cfg parser.Config,
+	node antlr.Tree,
+	params map[string]set.Set[string],
+) []passedStruct {
 	var passes []passedStruct
-	walk(node, func(n antlr.Tree) {
+	walk(cfg, node, func(n antlr.Tree) {
 		postfix, ok := n.(parser.IPostfixExpressionContext)
 		if !ok || len(postfix.AllFunctionCallSuffix()) == 0 {
 			return
@@ -172,10 +166,49 @@ func passedStructs(node antlr.Tree, params map[string]set.Set[string]) []passedS
 	return passes
 }
 
-// walk calls visit for node and for each node below it.
-func walk(node antlr.Tree, visit func(antlr.Tree)) {
+// walk calls visit for node and for each node below it, with the placeholders of each
+// format string.
+func walk(cfg parser.Config, node antlr.Tree, visit func(antlr.Tree)) {
 	visit(node)
-	for _, child := range node.GetChildren() {
-		walk(child, visit)
+	if terminal, ok := node.(antlr.TerminalNode); ok {
+		for _, expr := range placeholders(cfg, terminal) {
+			walk(cfg, expr, visit)
+		}
+		return
 	}
+	for _, child := range node.GetChildren() {
+		walk(cfg, child, visit)
+	}
+}
+
+// placeholders returns the expression of each placeholder that parses in the format
+// string terminal. A placeholder that does not parse has its own error.
+func placeholders(
+	cfg parser.Config,
+	terminal antlr.TerminalNode,
+) []parser.IExpressionContext {
+	switch terminal.GetSymbol().GetTokenType() {
+	case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
+	default:
+		return nil
+	}
+	body, flags, ok := literal.StripQuotes(terminal.GetText())
+	if !ok || !flags.Format {
+		return nil
+	}
+	segments, err := literal.FmtStrSplit(body, flags)
+	if err != nil {
+		return nil
+	}
+	var exprs []parser.IExpressionContext
+	for _, seg := range segments {
+		if !seg.IsPlaceholder || seg.Text == "" {
+			continue
+		}
+		if expr, diags := parser.ParseExpression(seg.Text, cfg); expr != nil &&
+			(diags == nil || diags.Ok()) {
+			exprs = append(exprs, expr)
+		}
+	}
+	return exprs
 }

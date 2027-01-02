@@ -24,6 +24,8 @@ type Conversion struct {
 	up, down float64
 	// from and to are the zeros of the two units, or 0 when the ratio alone converts.
 	from, to float64
+	// offset is what zero in the old unit is in the new unit.
+	offset float64
 }
 
 // NewConversion returns the conversion of values in the unit from into the unit to. It
@@ -40,7 +42,7 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 	// with one zero convert by the ratio alone.
 	shift := to.Zero - from.Zero*c.up/c.down
 	if math.Abs(shift) > 1e-12*math.Abs(to.Zero) {
-		c.from, c.to = from.Zero, to.Zero
+		c.from, c.to, c.offset = from.Zero, to.Zero, shift
 	}
 	return c, true
 }
@@ -70,8 +72,20 @@ func Converts(from, to string) bool {
 	return ok
 }
 
-func (c Conversion) value(v float64) float64 {
-	return (v-c.from)*c.up/c.down + c.to
+// As shares of a size: how far stray digits can move an answer, and half a step of a
+// float32 sample, within which the sample can stand for the exact value.
+const maxStray, halfStep32 = 1e-15, 0x1p-24
+
+// value returns v in the new unit. halfStep is halfStep32 for a float32 sample, else 0.
+// A whole answer has no stray digits: 4.1 bar is 410 kPa, and not 409.99999999999994.
+func (c Conversion) value(v, halfStep float64) float64 {
+	next := (v-c.from)*c.up/c.down + c.to
+	whole := math.RoundToEven(next)
+	stray := maxStray * (math.Abs(whole) + math.Abs(c.offset))
+	if math.Abs(next-whole) <= stray+halfStep*math.Abs(whole-c.offset) {
+		return whole
+	}
+	return next
 }
 
 // Measures reports whether samples of dt can have a unit. Every number type can. Text,
@@ -132,8 +146,18 @@ func convert[S telem.NumericSample, T float32 | float64](
 	s.DataType = telem.InferDataType[T]()
 	s.Data = make([]byte, len(src)*int(s.DataType.Density()))
 	dst := unsafe.CastSlice[byte, T](s.Data)
-	for i, v := range src {
-		dst[i] = T(c.value(float64(v)))
+	var halfStep float64
+	if s.DataType == telem.Float32T {
+		halfStep = halfStep32
+	}
+	var wide [128]float64 // Widening in blocks halves the time for float32.
+	for i := range src {
+		if i%len(wide) == 0 {
+			for j, v := range src[i:min(i+len(wide), len(src))] {
+				wide[j] = float64(v)
+			}
+		}
+		dst[i] = T(c.value(wide[i%len(wide)], halfStep))
 	}
 	return s
 }

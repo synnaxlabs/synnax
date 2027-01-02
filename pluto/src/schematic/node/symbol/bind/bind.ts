@@ -141,7 +141,7 @@ export const sources = (bindings: Sourced[]): Record<string, telem.NumberSourceS
             .filter((channel) => channel != null)
             .map((channel) => [
               channelKey(channel, units),
-              telem.streamChannelValue({ channel, units }),
+              telem.streamChannelValue({ channel, units, shortest: true }),
             ])
         : [],
     ),

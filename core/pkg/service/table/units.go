@@ -83,6 +83,9 @@ func unitTexts(t *Table) []vis.UnitText {
 			case SetpointCellConfig:
 				kind, text = SetpointCellConfigType, cfg.Units
 				channels = []channel.Key{cfg.CommandChannel, cfg.StateChannel}
+			case SelectCellConfig:
+				kind, text = SelectCellConfigType, cfg.Units
+				channels = []channel.Key{cfg.CommandChannel, cfg.StateChannel}
 			}
 			if channels == nil {
 				continue

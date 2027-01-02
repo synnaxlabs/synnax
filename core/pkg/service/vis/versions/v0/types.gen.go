@@ -282,6 +282,8 @@ type SelectConfig struct {
 	SettableConfig
 	// Enumeration is the enumeration whose entries the select offers.
 	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
+	// Units is the unit of the entry values. Empty follows the command channel.
+	Units string `json:"units" msgpack:"units"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

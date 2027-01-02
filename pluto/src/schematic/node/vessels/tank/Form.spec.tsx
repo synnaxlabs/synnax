@@ -16,6 +16,8 @@ import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Flow } from "@/schematic/flow";
+import { Accessories } from "@/schematic/node/vessels/accessories";
+import { Coil } from "@/schematic/node/vessels/coil";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 import type { Properties } from "@/vis/properties";
@@ -92,6 +94,38 @@ describe("Tank shape and heads form", () => {
     expect(queryByText("Heads")).toBeNull();
     expect(queryByLabelText("X border radius")).toBeNull();
   });
+});
+
+describe("Tank size form", () => {
+  const wrapper = createSynnaxWrapper({ client: null });
+
+  it.each([
+    ["Width", "no coil", path.dimensions.width, 10],
+    ["Height", "no coil", path.dimensions.height, 10],
+    ["Width", "a coil", path.dimensions.width, Coil.minTankWidth("vertical")],
+    ["Height", "a coil", path.dimensions.height, Coil.MIN_TANK_HEIGHT],
+  ])(
+    "should stop the %s of a tank with %s at its least size",
+    (label, coil, field, least) => {
+      const hosts: Accessories.Hosts = {
+        coiled: new Set(coil === "a coil" ? ["t1"] : []),
+        jacketed: new Set(),
+        fitted: new Set(),
+      };
+      const { getByLabelText, value } = renderForm(
+        <Accessories.HostsProvider value={hosts}>
+          <Tank.spec.Form nodeKey="t1" />
+        </Accessories.HostsProvider>,
+        schematic.tankNodeConfigZ.parse({ variant: "tank" }),
+        schematic.tankNodeConfigZ,
+        wrapper,
+      );
+      const input = getByLabelText(label);
+      fireEvent.change(input, { target: { value: "0" } });
+      fireEvent.blur(input);
+      expect(value(field)).toBe(least);
+    },
+  );
 });
 
 describe("Tank supports form", () => {

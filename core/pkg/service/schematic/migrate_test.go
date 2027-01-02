@@ -1547,6 +1547,43 @@ var _ = Describe("Stored v13 selects", func() {
 			{Key: "on", Name: "On", Value: 1},
 		}))
 	})
+
+	It("Should send the same quantity once its channel gets a unit and moves to "+
+		"another one", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("valve_panel_a.hex")
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		svc := openService(ctx, db)
+		const command channel.Key = 1048588
+		// expectUnits checks the unit of each select that the panel has.
+		expectUnits := func(unit string) {
+			GinkgoHelper()
+			var units []string
+			for _, n := range retrieveSchematic(ctx, db, stored.Key).Nodes {
+				if c, ok := n.Config.Variant.(schematic.SelectNodeConfig); ok {
+					Expect(c.CommandChannel).To(Equal(command))
+					units = append(units, c.Units)
+				}
+			}
+			Expect(units).To(HaveLen(7))
+			Expect(units).To(HaveEach(unit))
+		}
+		expectUnits("")
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+				command: {New: "psi"},
+			}, nil)
+		})).To(Succeed())
+		expectUnits("")
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.KeepUnits(ctx, tx, command, channel.UnitMove{
+				Old: "psi", New: "bar",
+			}, nil)
+		})).To(Succeed())
+		expectUnits("psi")
+	})
 })
 
 var _ = Describe("Controls from core/v0.62.2", func() {

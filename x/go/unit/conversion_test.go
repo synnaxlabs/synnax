@@ -231,6 +231,30 @@ var _ = Describe("Conversion", func() {
 			Entry("text", telem.NewSeriesV("1500", "5")),
 		)
 
+		// A float32 is only near the number that a person typed.
+		DescribeTable("Should give a float32 the whole number that it stands for",
+			func(in float32, from, to string, want float32) {
+				Expect(conversion(from, to).Series(telem.NewSeriesV(in))).
+					To(Equal(telem.NewSeriesV(want)))
+			},
+			Entry("below it", float32(4.2), "bar", "kPa", float32(420)),
+			Entry("above it", float32(4.3), "bar", "kPa", float32(430)),
+			Entry("with an offset", float32(33.8), "°F", "°C", float32(1)),
+			Entry("half a step of the sample from it",
+				float32(1.9999999), "bar", "kPa", float32(200)),
+			Entry("but keep a fraction that is further from it",
+				float32(118.149979), "K", "°F", float32(-247.000046)),
+		)
+
+		It("Should convert every sample of a long series", func() {
+			in, want := make([]float32, 300), make([]float32, 300)
+			for i := range in {
+				in[i], want[i] = float32(i), float32(1000*i)
+			}
+			Expect(conversion("kV", "V").Series(telem.NewSeries(in))).
+				To(Equal(telem.NewSeries(want)))
+		})
+
 		It("Should convert the zero of a temperature", func() {
 			Expect(
 				conversion("°C", "°F").Series(telem.NewSeriesV[float32](0, 100, -40)),
