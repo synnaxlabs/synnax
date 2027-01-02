@@ -442,14 +442,21 @@ func importLogAs(fctx freighter.Context, link string) (resource.ID, error) {
 	return importEnvelope(fctx, env)
 }
 
-// logChannels returns the channels of the entries of the log at id.
-func logChannels(ctx SpecContext, id resource.ID) []channel.Key {
+// retrieveLog returns the log at id.
+func retrieveLog(ctx SpecContext, id resource.ID) log.Log {
 	GinkgoHelper()
 	var l log.Log
 	Expect(logSvc.NewRetrieve().
 		Where(log.MatchKeys(uuid.MustParse(id.Key))).
 		Entry(&l).
 		Exec(ctx, db)).To(Succeed())
+	return l
+}
+
+// logChannels returns the channels of the entries of the log at id.
+func logChannels(ctx SpecContext, id resource.ID) []channel.Key {
+	GinkgoHelper()
+	l := retrieveLog(ctx, id)
 	keys := make([]channel.Key, len(l.Channels))
 	for i, e := range l.Channels {
 		keys[i] = e.Channel
@@ -553,7 +560,7 @@ var _ = Describe("Channel links", func() {
 		Expect(statusSvc.NewRetrieve[any]().Entries(&statuses).Exec(ctx, db)).
 			To(Succeed())
 		Expect(statuses).To(ContainElement(SatisfyAll(
-			HaveField("Name", "Pressures"),
+			HaveField("Name", retrieveLog(ctx, id).Name),
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", "Imported with links by channel key"),
 			HaveField("Description", HaveSuffix(
