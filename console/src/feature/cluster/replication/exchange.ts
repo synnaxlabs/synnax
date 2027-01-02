@@ -87,6 +87,13 @@ const ruleOf = ({
 export const retrievePreview = async (request: Request): Promise<replication.Preview> =>
   await request.client.replication.preview(ruleOf(request));
 
+type Option = Pick<project.Project, "key" | "name">;
+
+/** A project, or the Global tier, which has no key. */
+type Holder = Pick<Option, "name"> & Partial<Pick<Option, "key">>;
+
+const GLOBAL_TIER = "the Global channels";
+
 /** A project whose channels cannot go where they should until a person picks one. */
 export interface Question {
   key: string;
@@ -98,7 +105,9 @@ export interface Question {
   /** Why, and what else a person can do. */
   reason?: string;
   /** The projects of the Core that gets the copies. */
-  options: Pick<project.Project, "key" | "name">[];
+  options: Option[];
+  /** What holds copies of these channels there already. */
+  holders: Holder[];
 }
 
 /** The projects that a person picked, by the key of the question. */
@@ -180,8 +189,8 @@ const retrieveAnswered = async (
   return { request, previews };
 };
 
-/** A question before the projects to choose from are read. */
-type OpenQuestion = Omit<Question, "options">;
+/** A question before the projects of the Core that gets the copies are read. */
+type OpenQuestion = Omit<Question, "options" | "holders">;
 
 const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
   previews
@@ -195,7 +204,7 @@ const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
     }));
 
 const targetName = (to: replication.ProjectTarget): string =>
-  to.type === "existing" || to.type === "made" ? to.name : "the Global channels";
+  to.type === "existing" || to.type === "made" ? to.name : GLOBAL_TIER;
 
 /**
  * @param senders - The Cores that send to one Core.
@@ -238,15 +247,52 @@ const retrieveShared = async (senders: Answered[]): Promise<OpenQuestion[]> =>
     ),
   );
 
-const withOptions = async (questions: OpenQuestion[]): Promise<Question[]> => {
-  const byCore = [...Map.groupBy(questions, ({ pair }) => pair.to)];
-  const all = await Promise.all(
-    byCore.map(async ([to, asked]) => {
-      const options = (await to.client?.projects.retrieve({})) ?? [];
-      return asked.map((question) => ({ ...question, options }));
+/** @returns what holds the copies of the given channels now. */
+export const holdersOf = (
+  sent: readonly Pick<channel.Channel, "key">[],
+  copies: readonly Pick<channel.Channel, "origin" | "project">[],
+  projects: readonly Option[],
+): Holder[] => {
+  const keys = new Set(sent.map(({ key }) => key));
+  const holders = new Set(
+    copies
+      .filter(({ origin }) => origin != null && keys.has(origin.channel))
+      .map(({ project }) => project),
+  );
+  const named = projects.filter(({ key }) => holders.has(key));
+  return holders.has(undefined) ? [...named, { name: GLOBAL_TIER }] : named;
+};
+
+/** @returns what a pick does not do, or undefined when no copy is somewhere else. */
+export const pickText = (
+  { options, holders }: Pick<Question, "options" | "holders">,
+  pick?: project.Key,
+): string | undefined => {
+  const picked = options.find(({ key }) => key === pick);
+  const others = holders.filter(({ key }) => key !== pick);
+  if (picked == null || others.length === 0) return undefined;
+  const names = strings.naturalLanguageJoin(others.map(({ name }) => name));
+  return `New copies go to ${picked.name}. Copies that are there already stay in ${names}.`;
+};
+
+/** Reads what a person needs to answer the questions about one pair of Cores. */
+const withOptions = async (
+  { client, from, to }: Pair,
+  questions: readonly OpenQuestion[],
+): Promise<Question[]> => {
+  const [options = [], copies = []] = await Promise.all([
+    to.client?.projects.retrieve({}),
+    to.client?.channels.retrieve({ originCore: from.cluster ?? undefined }),
+  ]);
+  return await Promise.all(
+    questions.map(async (question) => {
+      const { project } = question;
+      const sent = await client.channels.retrieve({
+        where: project == null ? { global: true } : { projects: [project] },
+      });
+      return { ...question, options, holders: holdersOf(sent, copies, options) };
     }),
   );
-  return all.flat();
 };
 
 export interface Check {
@@ -299,12 +345,15 @@ export const check = async (
   const open = new Map(
     [...shared.flat(2), ...answered.flatMap(takenQuestions)].map((q) => [q.key, q]),
   );
+  const pairs = Map.groupBy(open.values(), ({ pair }) => pair.key);
   const questions = await sync.withTimeout(
-    withOptions([...open.values()]),
+    Promise.all(
+      [...pairs.values()].map(async (asked) => await withOptions(asked[0].pair, asked)),
+    ),
     LIMIT,
-    () => new Error("The Core that gets the copies did not answer in time"),
+    () => new Error("A Core did not say in time which projects it has"),
   );
-  return { questions, unchecked: [...unchecked] };
+  return { questions: questions.flat(), unchecked: [...unchecked] };
 };
 
 /** Stores the picks of a pair of Cores, and keeps what else its link has. */

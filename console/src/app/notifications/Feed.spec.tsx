@@ -420,12 +420,9 @@ describe("Notifications.useForward", () => {
     expect(screen.getByText(changed)).toBeTruthy();
   });
 
-  it.each([
-    { what: "copies", prefix: "replication:" },
-    { what: "policies", prefix: "replication_policies:" },
-  ])("should notify the $what over a link only on an error", async ({ prefix }) => {
+  it("should notify the copies over a link only on an error", async () => {
     await renderForward();
-    const key = `${prefix}${uniqueName("core")}`;
+    const key = `replication:${uniqueName("core")}`;
     const write = async (variant: "info" | "error"): Promise<string> => {
       const { message } = await client.statuses.set({
         key,

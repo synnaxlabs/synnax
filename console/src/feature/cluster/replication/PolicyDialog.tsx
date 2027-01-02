@@ -65,6 +65,7 @@ import {
   type Contents,
   type Pair,
   pickedFor,
+  pickText,
   type Picks,
   type Question,
   type Request,
@@ -368,33 +369,42 @@ interface QuestionFieldProps {
 }
 
 const QuestionField = ({
-  question: { key, text, reason, options },
+  question,
   value,
   onChange,
-}: QuestionFieldProps): ReactElement => (
-  <Flex.Box y gap="small">
-    <Text.Text>{text}</Text.Text>
-    {reason != null && (
-      <Status.Description level="small" color={9}>
-        {reason}
-      </Status.Description>
-    )}
-    <Select.Simple<string>
-      resourceName="project"
-      allowNone={false}
-      variant="floating"
-      value={value}
-      onChange={(next: string) => onChange(key, next)}
-      className={CSS.BE(B, "project")}
-    >
-      {options.map(({ key, name }) => (
-        <Select.Item key={key} itemKey={key}>
-          {name}
-        </Select.Item>
-      ))}
-    </Select.Simple>
-  </Flex.Box>
-);
+}: QuestionFieldProps): ReactElement => {
+  const { key, text, reason, options } = question;
+  const note = pickText(question, value);
+  return (
+    <Flex.Box y gap="small">
+      <Text.Text>{text}</Text.Text>
+      {reason != null && (
+        <Status.Description level="small" color={9}>
+          {reason}
+        </Status.Description>
+      )}
+      <Select.Simple<string>
+        resourceName="project"
+        allowNone={false}
+        variant="floating"
+        value={value}
+        onChange={(next: string) => onChange(key, next)}
+        className={CSS.BE(B, "project")}
+      >
+        {options.map(({ key, name }) => (
+          <Select.Item key={key} itemKey={key}>
+            {name}
+          </Select.Item>
+        ))}
+      </Select.Simple>
+      {note != null && (
+        <Text.Text level="small" color={9}>
+          {note}
+        </Text.Text>
+      )}
+    </Flex.Box>
+  );
+};
 
 /** @returns the entries of the table of one Core, and why some of them cannot send. */
 const entriesFor = (

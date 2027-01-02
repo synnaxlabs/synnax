@@ -14,7 +14,12 @@ import { describe, expect, it } from "vitest";
 
 import type { OpenCore } from "@/feature/cluster/replication/Cores";
 import { EVERYTHING } from "@/feature/cluster/replication/draft";
-import { type Answered, sharedQuestions } from "@/feature/cluster/replication/exchange";
+import {
+  type Answered,
+  holdersOf,
+  pickText,
+  sharedQuestions,
+} from "@/feature/cluster/replication/exchange";
 
 const client = createTestClient();
 const TEST: replication.ProjectTarget = {
@@ -93,5 +98,38 @@ describe("sharedQuestions", () => {
       "Pump room and Boiler house have 1 path in common in Test on Office. " +
         "Choose another project there for Test 2 on Boiler house.",
     ]);
+  });
+});
+
+describe("a project that has copies already", () => {
+  const ENGINE = { key: uuid.create(), name: "Engine 1.2" };
+  const HALL = { key: uuid.create(), name: "Hall" };
+  const options = [ENGINE, HALL];
+
+  it("should find where the copies of the given channels are", () => {
+    const copyOf = (channel: number, project?: string) => ({
+      project,
+      origin: { core: uuid.create(), channel, reduced: false },
+    });
+    const copies = [copyOf(1, ENGINE.key), copyOf(7, HALL.key), copyOf(2)];
+    expect(holdersOf([{ key: 1 }], copies, options)).toEqual([ENGINE]);
+    expect(holdersOf([{ key: 1 }, { key: 2 }], copies, options)).toEqual([
+      ENGINE,
+      { name: "the Global channels" },
+    ]);
+  });
+
+  it("should say that the copies stay when a person picks another project", () => {
+    expect(pickText({ options, holders: [ENGINE] }, HALL.key)).toBe(
+      "New copies go to Hall. Copies that are there already stay in Engine 1.2.",
+    );
+  });
+
+  it.each([
+    { title: "before a pick", holders: [ENGINE], pick: undefined },
+    { title: "with no copies", holders: [], pick: HALL.key },
+    { title: "when they are in the picked one", holders: [HALL], pick: HALL.key },
+  ])("should say nothing $title", ({ holders, pick }) => {
+    expect(pickText({ options, holders }, pick)).toBeUndefined();
   });
 });
