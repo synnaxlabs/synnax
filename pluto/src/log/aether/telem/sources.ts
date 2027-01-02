@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// cspell:ignore metas
+
 import {
   channel,
   framer,
@@ -318,11 +320,20 @@ export class StreamMultiChannelLog
 
   /** Whether the entries hold the oldest stored sample of each channel. */
   get exhausted(): boolean {
-    const metas = [...this.metas.values()];
-    return (
-      metas.length > 0 &&
-      metas.every((m) => m.exhausted && m.pending.length === 0 && m.held == null)
-    );
+    // A log with no client or no channels has nothing to read.
+    if (this.client == null || this._channels.length === 0) return true;
+    return this._channels.every((key) => {
+      const m = this.metas.get(key);
+      // A channel that failed for good has no page to read. One that resolves waits.
+      if (m == null) return this.unresolved.get(key)?.definitive === true;
+      // A channel whose first read found no sample with a time has no older page.
+      // Held samples are newer than any older page.
+      return (
+        (m.exhausted || (m.read && m.oldest == null)) &&
+        m.pending.length === 0 &&
+        m.held == null
+      );
+    });
   }
 
   /** Returns whether samples that the filter keeps streamed in after the first read of
