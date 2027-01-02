@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -496,6 +496,23 @@ func compile(
 	return compileAnalyzed(ctx, snap, cfg, symbols, result)
 }
 
+// joinInputs returns the channel of each of inputs, and the positions of the ones that
+// time the output, or nil when none does.
+func joinInputs(inputs []input) ([]channel.Channel, set.Set[int]) {
+	channels := make([]channel.Channel, len(inputs))
+	var times set.Set[int]
+	for i, in := range inputs {
+		channels[i] = in.channel
+		if in.times {
+			if times == nil {
+				times = make(set.Set[int])
+			}
+			times.Add(i)
+		}
+	}
+	return channels, times
+}
+
 // compileAnalyzed compiles the calculation of cfg, which result analyzes.
 func compileAnalyzed(
 	ctx context.Context,
@@ -554,17 +571,7 @@ func compileAnalyzed(
 		Primary:      primary,
 	}
 	if join != nil {
-		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {
-			return in.channel
-		})
-		for i, in := range inputs {
-			if in.times {
-				if mod.JoinTimes == nil {
-					mod.JoinTimes = make(set.Set[int])
-				}
-				mod.JoinTimes.Add(i)
-			}
-		}
+		mod.JoinInputs, mod.JoinTimes = joinInputs(inputs)
 	}
 	return mod, nil
 }
