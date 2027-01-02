@@ -188,8 +188,7 @@ func (s *Service) ResolveDraft(
 
 // PreviewPaths returns the path of each channel that r alone would copy after a save,
 // as seen by snap: one answer for each of projects, in their order, where nil is the
-// Global
-// tier. It returns the errors of ResolveDraft.
+// Global tier. It returns the errors of ResolveDraft.
 func (s *Service) PreviewPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,

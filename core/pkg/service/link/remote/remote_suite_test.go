@@ -11,9 +11,10 @@ package remote_test
 
 import (
 	"context"
-	"net/http/httptest"
-	"strings"
+	stdnet "net"
+	stdhttp "net/http"
 	"testing"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -77,9 +78,20 @@ func serve(ctx context.Context, name string) served {
 	router := MustSucceed(http.NewRouter(http.RouterConfig{Errors: errs}))
 	transport.Bind(routes, router)
 	StartRun(router.Run)
-	server := httptest.NewServer(router)
-	DeferCleanup(server.Close)
-	c.address = MustSucceed(net.Parse(strings.TrimPrefix(server.URL, "http://")))
+	front := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
+	c.address = MustSucceed(net.Parse(front.Addr().String()))
+	// The calls of a Core that dialed this one come over the connection of its link.
+	for _, l := range []stdnet.Listener{front, c.Link.Listener()} {
+		server := &stdhttp.Server{Handler: router, ReadHeaderTimeout: time.Minute}
+		ended := make(chan error, 1)
+		go func() { ended <- server.Serve(l) }()
+		DeferCleanup(func() {
+			Expect(server.Close()).To(Succeed())
+			Eventually(ended).Should(Receive(Or(
+				MatchError(stdhttp.ErrServerClosed), MatchError(stdnet.ErrClosed),
+			)))
+		})
+	}
 	return c
 }
 

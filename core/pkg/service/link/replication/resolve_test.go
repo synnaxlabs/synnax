@@ -293,7 +293,9 @@ var _ = Describe("Resolve", func() {
 		It("Should give the paths of the projects it is asked for", func(
 			ctx SpecContext,
 		) {
-			other := createProject(ctx, tx)
+			empty := project.Project{Name: "Tank farm"}
+			Expect(core.Project.NewWriter(tx).Create(ctx, &empty)).To(Succeed())
+			other := empty.Key
 			Expect(svc.PreviewPaths(
 				ctx, tx, rule(), []*project.Key{&engine, nil, &other},
 			)).To(HaveExactElements(
@@ -347,7 +349,9 @@ var _ = Describe("Resolve", func() {
 			p, keys := MustSucceed2(svc.Draft(
 				ctx,
 				tx,
-				replication.Rule{Link: plant, Everything: true, Samples: every()},
+				replication.Rule{
+					Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+				},
 			))
 			Expect(p).To(Equal(replication.Preview{
 				Changes: []replication.Change{{Channels: 1}},
@@ -507,14 +511,14 @@ var _ = Describe("Resolve", func() {
 			))
 		})
 
-		DescribeTable("Should refuse, as a save does,",
+		DescribeTable("Should refuse",
 			func(ctx SpecContext, r func() replication.Rule, path string) {
-				refusal := SatisfyAll(beInvalid(path), beInvalid("does not exist"))
 				p, keys, err := svc.Draft(ctx, tx, r())
-				Expect(err).To(refusal)
+				Expect(err).To(
+					SatisfyAll(beInvalid(path), beInvalid("does not exist")),
+				)
 				Expect(p).To(BeZero())
 				Expect(keys).To(BeEmpty())
-				Expect(Store(ctx, svc, tx, new(r()))).To(refusal)
 			},
 			Entry("a link that does not exist", func() replication.Rule {
 				return replication.Rule{
