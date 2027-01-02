@@ -22,11 +22,10 @@ import (
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
+	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
@@ -48,7 +47,6 @@ func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 			git.MirrorTables(),
 			apiauth.MirrorTables(),
 			replication.MirrorTables(),
-			policy.MirrorTables(),
 		),
 	}))
 }

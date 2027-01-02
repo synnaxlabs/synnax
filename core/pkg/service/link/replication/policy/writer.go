@@ -44,9 +44,9 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // CreateMany creates the policies, and gives a key to each that has none. It sets when
 // each was saved. It returns an error wrapping validate.ErrValidation in these cases: a
 // policy has the key; the policy names no Core and not every one, names a Core twice,
-// or names this Core; it names nothing to copy from a Core, or a part twice; another
-// policy copies the same part of a Core; or groups of samples cannot give a minimum and
-// a maximum.
+// or names this Core; it names nothing to copy from a Core, a part twice, or what is no
+// part; another policy copies the same part of a Core; or the rate of the samples gives
+// no slot of time.
 func (w Writer) CreateMany(ctx context.Context, policies *[]Policy) error {
 	for i := range *policies {
 		if err := w.create(ctx, &(*policies)[i]); err != nil {
@@ -180,9 +180,12 @@ func refuse(reason string, path ...string) error {
 	return validate.PathedError(errors.Wrap(validate.ErrValidation, reason), path...)
 }
 
-// checkParts returns a validation error for the first part that s names twice. Only the
-// other Core knows which parts it has.
+// checkParts returns a validation error for the first part of s that is malformed, or
+// that s names twice. Only the other Core knows which parts it has.
 func checkParts(s Source) error {
+	if err := replication.CheckParts(s.Targets, s.Except); err != nil {
+		return err
+	}
 	seen := make(set.Set[resource.ID], len(s.Targets)+len(s.Except))
 	for i, id := range s.Targets {
 		if seen.Contains(id) {
@@ -197,6 +200,19 @@ func checkParts(s Source) error {
 		seen.Add(id)
 	}
 	return nil
+}
+
+// clash returns the path in s of the first part that other copies too, or nil when
+// there is none.
+func clash(s, other Source) []string {
+	if s.Everything && other.Everything {
+		return []string{"everything"}
+	}
+	i := slices.IndexFunc(s.Targets, set.New(other.Targets...).Contains)
+	if i < 0 {
+		return nil
+	}
+	return []string{"targets", strconv.Itoa(i)}
 }
 
 // checkOthers returns a validation error when another policy copies a part of a Core
@@ -218,11 +234,11 @@ func (s *Service) checkOthers(
 			return refuse("another policy already copies every Core", "every")
 		}
 		for i, from := range p.Cores {
-			other, ok := sourceOf(o, from.Core)
-			if ok && lo.Some(holds(from), holds(other)) {
+			other, _ := sourceOf(o, from.Core)
+			if part := clash(from, other); part != nil {
 				return refuse(
-					"another policy already copies one of these parts",
-					"cores", strconv.Itoa(i),
+					"another policy already copies this part",
+					append([]string{"cores", strconv.Itoa(i)}, part...)...,
 				)
 			}
 		}
@@ -230,7 +246,7 @@ func (s *Service) checkOthers(
 			continue
 		}
 		for _, other := range o.Cores {
-			if from, _ := sourceOf(p, other.Core); lo.Some(holds(from), holds(other)) {
+			if from, _ := sourceOf(p, other.Core); from.Everything && other.Everything {
 				return refuse(
 					"another policy already copies everything of one Core", "every",
 				)

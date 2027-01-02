@@ -11,6 +11,7 @@ package policy_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -284,7 +285,7 @@ var _ = Describe("Run", func() {
 			})
 			lookAgain(ctx, plant, l.Here)
 			eventually(shown(ctx, plant, l.Here)).Should(says(
-				status.VariantWarning, "Test bench follows a later save",
+				status.VariantWarning, "Test bench has a later save or delete",
 				"This Core has an older version of 1 policy",
 			))
 			Expect(copied(ctx, bench, l.There)()).To(Equal(copies{p.Key: {rig}}))
@@ -332,15 +333,23 @@ var _ = Describe("Run", func() {
 		eventually(copied(ctx, bench, l.There)).
 			Should(Equal(copies{p.Key: everything}))
 		eventually(shown(ctx, plant, l.Here)).Should(follows)
+		lookAgain(ctx, plant, other.Here)
+		Consistently(ctx, shown(ctx, plant, other.Here), "1s").Should(BeEmpty())
 		Expect(copied(ctx, bench, other.There)()).To(BeEmpty())
-		Expect(shown(ctx, plant, other.Here)()).To(BeEmpty())
 		Expect(plant.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return plant.Link.NewWriter(tx).Delete(ctx, l.Here)
 		})).To(Succeed())
 		eventually(shown(ctx, plant, l.Here)).Should(BeEmpty())
 		// The bench still has its own link, and the rule on it.
+		var old link.Link
+		Expect(bench.Link.NewRetrieve().
+			Where(link.MatchKeys(l.There)).
+			Entry(&old).
+			Exec(ctx, bench.DB)).To(Succeed())
 		eventually(shown(ctx, plant, other.Here)).Should(HaveExactElements(
-			HaveField("Description", ContainSubstring("Delete the old link there")),
+			HaveField("Description", ContainSubstring(
+				"Delete "+strconv.Quote(old.Name)+" there",
+			)),
 		))
 		Expect(bench.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return bench.Link.NewWriter(tx).Delete(ctx, l.There)

@@ -31,6 +31,9 @@ type ReadBack = versions.ReadBack
 // the other one what it holds and sends the rest, also what a person deleted there.
 type Memory = versions.Memory
 
+// Detail is in what detail some channels are copied.
+type Detail = versions.Detail
+
 // Details are the details of the status that tells a person how far the copies over a
 // link are. The Core never reads them back.
 type Details struct {

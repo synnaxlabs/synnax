@@ -10,6 +10,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -140,4 +141,40 @@ func without(ranges, held []telem.TimeRange) []telem.TimeRange {
 		}
 	}
 	return parts
+}
+
+// newest returns the times still to send of each span before the limit of its channel,
+// and the newest part of them, which is at most length long. The part is empty when
+// there are none.
+func (o *owed) newest(
+	limits map[channel.Key]telem.TimeStamp, length telem.TimeSpan,
+) (free [][]telem.TimeRange, part telem.TimeRange) {
+	free = make([][]telem.TimeRange, len(o.spans))
+	for i, sp := range o.spans {
+		free[i] = within(sp.ranges, telem.TimeRange{End: limits[sp.Channel]})
+		if n := len(free[i]); n > 0 {
+			part.End = max(part.End, free[i][n-1].End)
+		}
+	}
+	part.Start = max(0, part.End-telem.TimeStamp(length))
+	return free, part
+}
+
+// join returns ranges in time order, with those that touch as one.
+func join(ranges []telem.TimeRange) []telem.TimeRange {
+	if len(ranges) == 0 {
+		return ranges
+	}
+	slices.SortFunc(ranges, func(a, b telem.TimeRange) int {
+		return cmp.Compare(a.Start, b.Start)
+	})
+	joined := ranges[:1]
+	for _, r := range ranges[1:] {
+		if last := &joined[len(joined)-1]; r.Start <= last.End {
+			last.End = max(last.End, r.End)
+		} else {
+			joined = append(joined, r)
+		}
+	}
+	return joined
 }

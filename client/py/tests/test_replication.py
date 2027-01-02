@@ -246,7 +246,7 @@ class TestPolicy:
         """Should refuse a second policy for a part of a Core."""
         part = source()
         client.replication.policies.create(cores=part)
-        with pytest.raises(sy.ValidationError, match="one of these parts"):
+        with pytest.raises(sy.ValidationError, match="already copies this part"):
             client.replication.policies.create(cores=part)
 
     def test_dispatch(self, client: sy.Synnax) -> None:
@@ -258,12 +258,12 @@ class TestPolicy:
             policy.set(
                 policy.SetPayload(
                     path=["samples"],
-                    value={"type": "reduced", "every": 10, "aggregation": "decimate"},
+                    value={"type": "reduced", "rate": 10, "aggregation": "decimate"},
                 )
             ),
         )
         got = policies.retrieve(key=made.key)
-        assert got.samples == replication.ReducedSamples(every=10)
+        assert got.samples == replication.ReducedSamples(rate=sy.Rate(10))
         assert got.saved > made.saved
 
     def test_delete(self, client: sy.Synnax) -> None:

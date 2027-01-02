@@ -10,16 +10,22 @@
 package replication_test
 
 import (
+	"math"
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,6 +59,72 @@ var _ = Describe("Writer", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return r
 	}
+
+	DescribeTable("SlotOf",
+		func(samples replication.Samples, length telem.TimeSpan) {
+			Expect(MustBeOK(replication.SlotOf(samples))).
+				To(Equal(slot.Slot(length)))
+		},
+		Entry("Should be zero for every sample", every(), telem.TimeSpan(0)),
+		Entry("Should hold one value of an average",
+			reduced(10, telem.AggregationAverage), 100*telem.Millisecond),
+		Entry("Should hold both values of extremes",
+			reduced(10, telem.AggregationMinMax), 200*telem.Millisecond),
+	)
+
+	It("Should give no slots for a rate of zero", func() {
+		Expect(lo.T2(
+			replication.SlotOf(reduced(0, telem.AggregationAverage)),
+		)).To(Equal(lo.T2(slot.Slot(0), false)))
+	})
+
+	DescribeTable("CheckSamples should refuse a rate that gives no slots",
+		func(rate telem.Rate, aggregation telem.Aggregation) {
+			Expect(replication.CheckSamples(reduced(rate, aggregation))).
+				To(beInvalid("samples.rate: must be above 0"))
+		},
+		Entry("of zero", telem.Rate(0), telem.AggregationDecimate),
+		Entry("below zero", telem.Rate(-1), telem.AggregationAverage),
+		Entry("that is no number", telem.Rate(math.NaN()), telem.AggregationMinMax),
+		Entry("without end", telem.Rate(math.Inf(1)), telem.AggregationAverage),
+		Entry("above one a nanosecond", 2*telem.MaxRate, telem.AggregationAverage),
+		Entry("below one a lifetime", telem.Rate(1e-12), telem.AggregationMinMax),
+	)
+
+	DescribeTable("CheckSamples should accept",
+		func(samples replication.Samples) {
+			Expect(replication.CheckSamples(samples)).To(Succeed())
+		},
+		Entry("every sample", every()),
+		Entry("one a nanosecond", reduced(telem.MaxRate, telem.AggregationDecimate)),
+		Entry("one a day", reduced(1.0/86400, telem.AggregationAverage)),
+		Entry("a few a second", reduced(2.5, telem.AggregationMinMax)),
+	)
+
+	It("CheckParts should accept parts that do not exist", func() {
+		folder := group.ResourceID(uuid.New())
+		Expect(replication.CheckParts(
+			[]resource.ID{project.ResourceID(uuid.New()), folder},
+			[]resource.ID{channel.ResourceID(5)},
+		)).To(Succeed())
+	})
+
+	DescribeTable("CheckParts should refuse what is no part",
+		func(id resource.ID, reason string) {
+			part := group.ResourceID(uuid.New())
+			Expect(replication.CheckParts([]resource.ID{part, id}, nil)).
+				To(beInvalid("targets.1: " + reason))
+			Expect(replication.CheckParts([]resource.ID{part}, []resource.ID{id})).
+				To(beInvalid("except.0: " + reason))
+		},
+		Entry("of another type", resource.ID{Type: resource.TypeUser, Key: "a"},
+			"must be a project, a folder, or a channel"),
+		Entry("with a malformed channel key",
+			resource.ID{Type: resource.TypeChannel, Key: "speed"},
+			`"speed" is not a valid channel key`),
+		Entry("with a malformed folder key",
+			resource.ID{Type: resource.TypeGroup, Key: "Motor"}, "invalid group key"),
+	)
 
 	DescribeTable("Should find the rules for everything, or the others",
 		func(ctx SpecContext, everything bool) {

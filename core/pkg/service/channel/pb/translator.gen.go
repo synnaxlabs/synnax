@@ -81,23 +81,38 @@ func UnitUsesFromPB(pbs []*UnitUse) ([]channel.UnitUse, error) {
 func OriginToPB(r channel.Origin) (*Origin, error) {
 	pb := &Origin{
 		Channel: uint32(r.Channel),
+		Reduced: r.Reduced,
 		Core:    r.Core.String(),
+	}
+	if r.Rate != nil {
+		v := float64(*r.Rate)
+		pb.Rate = &v
 	}
 	return pb, nil
 }
 
 // OriginFromPB converts Origin to Origin.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func OriginFromPB(pb *Origin) (channel.Origin, error) {
 	var r channel.Origin
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Core, err = uuid.Parse(pb.Core)
 	if err != nil {
 		return channel.Origin{}, err
 	}
 	r.Channel = channel.Key(pb.Channel)
+	r.Reduced = pb.Reduced
+	if pb.Rate != nil {
+		v := telem.Rate(*pb.Rate)
+		r.Rate = &v
+	}
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -135,7 +150,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		DataType:    string(r.DataType),
 		Virtual:     r.Virtual,
 		Description: r.Description,
-		Reduced:     r.Reduced,
 		Unit:        uint32(r.Unit),
 	}
 	if r.Group != nil {
@@ -182,7 +196,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.DataType = telem.DataType(pb.DataType)
 	r.Virtual = pb.Virtual
 	r.Description = pb.Description
-	r.Reduced = pb.Reduced
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
 		if err != nil {

@@ -27,9 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/ranges"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
@@ -266,6 +266,7 @@ func (r *Runtime) onConnected(_ context.Context, key link.Key) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if w, ok := r.workers[key]; ok {
+		w.cameUp.Store(true)
 		w.waker.wake()
 	}
 }
@@ -525,14 +526,17 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 // ReadBack brings back the samples in tr that the Core at the other end of the link
 // with key holds and this Core does not, also without a policy. It takes each copy
 // there of a channel of this Core, and goes on after a restart. A nil tr is all time.
-// It takes the place of a read-back that still works. It returns an error that wraps
-// link.ErrDown when this Core has copied nothing over the link yet and the link is
-// down, and validate.ErrValidation when tr is empty, when the link leads back to this
-// Core, or when another link copies to the same Core.
+// Without incomplete it leaves out each copy that a policy ever gave less than every
+// sample, also when it holds all of them now. It takes the place of a read-back that
+// still works. It returns an error that wraps link.ErrDown when this Core has copied
+// nothing over the link yet and the link is down, and validate.ErrValidation when tr is
+// empty, when the link leads back to this Core, or when another link copies to the same
+// Core.
 func (r *Runtime) ReadBack(
 	ctx context.Context,
 	key link.Key,
 	tr *telem.TimeRange,
+	incomplete bool,
 ) error {
 	if tr == nil {
 		tr = new(telem.TimeRangeMax)
@@ -550,7 +554,7 @@ func (r *Runtime) ReadBack(
 			return refusal(err)
 		}
 	}
-	p.askBack(tr)
+	p.askBack(&ReadBack{TimeRange: *tr, Incomplete: incomplete})
 	p.save(ctx)
 	r.wakeWorker(key)
 	return nil

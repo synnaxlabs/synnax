@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/link/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/telem"
 )

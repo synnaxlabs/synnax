@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -286,6 +286,9 @@ type indexInfo struct {
 	// Optional is true when a unique index holds an optional field, whose entries
 	// without a value it skips.
 	Optional bool
+	// Parts holds the Go names of the sub-fields that a unique index compares. It is
+	// empty when the index compares the whole value.
+	Parts []string
 }
 
 // IsSorted reports whether the index is a sorted index. Used by the template
@@ -302,6 +305,19 @@ func (i indexInfo) Order() string {
 
 // IsUnique reports whether the index refuses a value that another entry holds.
 func (i indexInfo) IsUnique() bool { return i.Kind == "unique" }
+
+// Value returns the Go expression of the value that a unique index holds of an entry.
+func (i indexInfo) Value() string {
+	if len(i.Parts) == 0 {
+		return lo.Ternary(i.Optional, "*", "") + "e." + i.Access
+	}
+	return i.GoType + "{" + strings.Join(
+		lo.Map(i.Parts, func(part string, _ int) string {
+			return part + ": e." + i.Access + "." + part
+		}),
+		", ",
+	) + "}"
+}
 
 // Type returns the name of the Gorp type of the index.
 func (i indexInfo) Type() string {
@@ -1282,9 +1298,11 @@ func (c *fieldCollector) addIndexes(
 		return "", false, nil
 	}
 	if unique {
-		if err := c.checkUnique(field, sorted || sibling); err != nil {
+		parts, err := c.uniqueParts(field, sorted || sibling)
+		if err != nil {
 			return "", false, err
 		}
+		fieldIndexes[0].Parts = parts
 		fieldIndexes[0].Kind = "unique"
 		fieldIndexes[0].Space = c.typ.QualifiedName + "." + field.Name
 		fieldIndexes[0].Optional = field.Optional
@@ -1302,7 +1320,8 @@ func (c *fieldCollector) addIndexes(
 		// Unexported, because the indexes struct itself is unexported.
 		idx.StructField = naming.LowerFirst(idx.GoName)
 		// A ranked index holds text after the member, so it cannot match on the field.
-		if idx.Access == access && idx.Then == nil {
+		// An index on parts of the value cannot either.
+		if idx.Access == access && idx.Then == nil && len(idx.Parts) == 0 {
 			indexField, textual = idx.StructField, idx.Textual
 		}
 		c.indexes = append(c.indexes, idx)
@@ -1310,11 +1329,15 @@ func (c *fieldCollector) addIndexes(
 	return indexField, textual, nil
 }
 
-// checkUnique returns an error when a unique index cannot hold field. other is true
-// when the field takes a sorted or a sibling index.
-func (c *fieldCollector) checkUnique(field resolution.Field, other bool) error {
-	fail := func(reason string) error {
-		return errors.Newf(
+// uniqueParts returns the Go names of the sub-fields that the unique index of field
+// names, or none when it compares the whole value. It returns an error when a unique
+// index cannot hold field. other is true when the field takes a sorted or a sibling
+// index.
+func (c *fieldCollector) uniqueParts(
+	field resolution.Field, other bool,
+) ([]string, error) {
+	fail := func(reason string) ([]string, error) {
+		return nil, errors.Newf(
 			"%s: a unique index cannot hold the field %s, %s",
 			c.typ.QualifiedName,
 			field.Name,
@@ -1324,21 +1347,49 @@ func (c *fieldCollector) checkUnique(field resolution.Field, other bool) error {
 	if other || plugindomain.HasExprFromField(field, "index", "lookup") {
 		return fail("which takes another index")
 	}
+	var names []string
+	if expr, ok := field.Domains["index"].Expressions.Find("unique"); ok {
+		names = lo.Map(expr.Values, func(v resolution.ExpressionValue, _ int) string {
+			return v.IdentValue
+		})
+	}
 	if isScalar(field.Type, c.table) {
-		return nil
+		if len(names) > 0 {
+			return fail("which has no field " + names[0])
+		}
+		return nil, nil
 	}
 	typ, _, ok := resolution.Dealias(field.Type, c.table)
 	form, isStruct := typ.Form.(resolution.StructForm)
 	if !ok || !isStruct || form.IsGeneric() {
 		return fail("which is not a string, number, bool, UUID, enum, or flat struct")
 	}
-	for _, f := range resolution.UnifiedFields(typ, c.table) {
+	fields := resolution.UnifiedFields(typ, c.table)
+	compared := fields
+	if len(names) > 0 {
+		compared = make([]resolution.Field, 0, len(names))
+		for _, name := range names {
+			f, ok := lo.Find(fields, func(f resolution.Field) bool {
+				return f.Name == name
+			})
+			if !ok {
+				return fail("which has no field " + name)
+			}
+			compared = append(compared, f)
+		}
+	}
+	for _, f := range compared {
 		if f.Optional || !isScalar(f.Type, c.table) {
 			return fail("whose field " + f.Name +
 				" is not a required string, number, bool, UUID, or enum")
 		}
 	}
-	return nil
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return lo.Map(compared, func(f resolution.Field, _ int) string {
+		return naming.GetFieldName(f)
+	}), nil
 }
 
 // isScalar reports whether ref, through aliases and distinct types, is a string,
@@ -1608,10 +1659,10 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 					var none {{$idx.GoType}}
 					return none, false
 				}
-				return *e.{{$idx.Access}}, true
+				return {{$idx.Value}}, true
 			},
 {{- else}}
-			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
+			func({{$ret.Param}}) ({{$idx.GoType}}, bool) { return {{$idx.Value}}, true },
 {{- end}}
 {{- else if $idx.Then}}
 			func({{$ret.Param}}) string {

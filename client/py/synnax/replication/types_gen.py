@@ -51,6 +51,19 @@ class TakenPath(BaseModel):
     reason: str
 
 
+class ProjectPaths(BaseModel):
+    """Is where the channels of a project that a rule copies sit in it.
+
+    Attributes:
+        project: Is the project on this Core. Absent for the Global tier.
+        paths: Are the paths of the channels that the rule copies. A path starts below
+            the project.
+    """
+
+    project: project_.Key | None = None
+    paths: list[str] = Field(default_factory=list)
+
+
 class AllSamples(BaseModel):
     """Is every sample."""
 
@@ -58,10 +71,10 @@ class AllSamples(BaseModel):
 
 
 class ReducedSamples(BaseModel):
-    """Is a part of the samples of each group of samples."""
+    """Is at most a given number of samples a second."""
 
     type: Literal["reduced"] = "reduced"
-    every: int = Field(ge=2, le=4294967295)
+    rate: telem.Rate = Field(ge=0, allow_inf_nan=False)
     aggregation: telem.Aggregation = "decimate"
 
 

@@ -58,8 +58,8 @@ func (as *AllSamples) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (rs *ReducedSamples) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "every":
-		return patch.Value(&rs.Every, c.Next())
+	case "rate":
+		return patch.Value(&rs.Rate, c.Next())
 	case "aggregation":
 		return patch.Defaulted(&rs.Aggregation, c.Next(), func(def *ReducedSamples) {
 			rs.Aggregation = def.Aggregation

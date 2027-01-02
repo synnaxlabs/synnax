@@ -13,6 +13,7 @@ package replication
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -108,23 +110,36 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	return &Service{cfg: cfg}, nil
 }
 
+// MirrorTables returns the names of the tables that the writes of rules and policies
+// keep, for bind.ServiceConfig.Mirrors.
+func MirrorTables() []string {
+	return slices.Concat(replication.MirrorTables(), policy.MirrorTables())
+}
+
+// TakeRequest is what a Core sends to a linked one, which makes the copies.
+type TakeRequest = policy.TakeRequest
+
+// TakeResponse is a response to a TakeRequest.
+type TakeResponse = policy.TakeResponse
+
 // Take does the orders of req, which another Core sends for its replication policies.
 // The link of that Core is the one whose user the subject is, so no Core can speak for
 // another one. Take refuses each order that makes or changes a rule unless the subject
 // has create and update on replication rules, and retrieve on the samples that the rule
-// copies. A Core needs no right to end its own copies. Take returns a validation error
-// when the orders are for another Core, or when no link or several have the user.
+// copies. A Core needs no right to end its own copies, also when another of its rules
+// then copies more of the samples. Take returns a validation error when the orders are
+// for another Core, or when no link has the user.
 func (s *Service) Take(
 	ctx context.Context,
-	req policy.TakeRequest,
-) (policy.TakeResponse, error) {
+	req TakeRequest,
+) (TakeResponse, error) {
 	if req.Core != s.cfg.ClusterKey {
-		return policy.TakeResponse{}, validate.PathedError(
+		return TakeResponse{}, validate.PathedError(
 			errors.Wrap(validate.ErrValidation, "the orders are for another Core"),
 			"core",
 		)
 	}
-	var res policy.TakeResponse
+	var res TakeResponse
 	err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		key, err := s.linkOf(ctx, tx, auth.GetSubject(ctx))
 		if err != nil {
@@ -145,7 +160,7 @@ func (s *Service) Take(
 		return err
 	})
 	if err != nil {
-		return policy.TakeResponse{}, err
+		return TakeResponse{}, err
 	}
 	return res, nil
 }
@@ -289,6 +304,39 @@ func (s *Service) PreviewProjects(
 	}
 	projects, err := s.cfg.Runtime.PreviewProjects(ctx, req.Rule, req.Projects)
 	return PreviewProjectsResponse{Projects: projects}, err
+}
+
+// PreviewPathsRequest is a request for the paths of the channels that a rule copies.
+type PreviewPathsRequest struct {
+	// Rule is the rule to preview, as in PreviewRequest.
+	Rule replication.Rule `json:"rule"`
+	// Projects are the projects of this Core to answer for. Null is the Global tier.
+	Projects []*project.Key `json:"projects"`
+}
+
+// PreviewPathsResponse is a response to a PreviewPathsRequest.
+type PreviewPathsResponse struct {
+	// Projects holds one entry for each project of the request, in the same order.
+	Projects []replication.ProjectPaths `json:"projects"`
+}
+
+// PreviewPaths returns the path of each channel of the projects of req that its rule
+// copies. It asks the other Core nothing, and changes nothing. The subject needs the
+// rights of Preview.
+func (s *Service) PreviewPaths(
+	ctx context.Context,
+	req PreviewPathsRequest,
+) (res PreviewPathsResponse, err error) {
+	if err = s.enforcePreview(ctx, req.Rule); err != nil {
+		return PreviewPathsResponse{}, err
+	}
+	err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		res.Projects, err = s.cfg.Replication.PreviewPaths(
+			ctx, snap, req.Rule, req.Projects,
+		)
+		return err
+	})
+	return res, err
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -554,6 +602,8 @@ type ReadBackRequest struct {
 	Link link.Key `json:"link"`
 	// TimeRange holds the samples to bring back. Absent for all time.
 	TimeRange *telem.TimeRange `json:"time_range,omitzero"`
+	// Incomplete also brings back copies that did not always get every sample.
+	Incomplete bool `json:"incomplete"`
 }
 
 // ReadBack brings back the samples that the Core at the other end of the link holds and
@@ -567,7 +617,9 @@ func (s *Service) ReadBack(
 	if err := s.enforceDestination(ctx, req.Link); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, s.cfg.Runtime.ReadBack(ctx, req.Link, req.TimeRange)
+	return struct{}{}, s.cfg.Runtime.ReadBack(
+		ctx, req.Link, req.TimeRange, req.Incomplete,
+	)
 }
 
 // StopReadBackRequest is a request to end a read-back.

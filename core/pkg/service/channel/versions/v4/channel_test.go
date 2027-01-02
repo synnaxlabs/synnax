@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -94,13 +94,6 @@ var _ = Describe("Channel", func() {
 		ch.Origin = &v4.Origin{Core: uuid.New(), Channel: channel.NewKey(1, 3)}
 		Expect(ch.ToPayload()).To(HaveKeyWithValue("origin", *ch.Origin))
 		Expect(stored.ToPayload()).ToNot(HaveKey("origin"))
-	})
-
-	It("Should give signals that a copy held averages, minimums, or maximums", func() {
-		ch := stored
-		ch.Reduced = true
-		Expect(ch.ToPayload()).To(HaveKeyWithValue("reduced", true))
-		Expect(stored.ToPayload()).ToNot(HaveKey("reduced"))
 	})
 
 	DescribeTable(

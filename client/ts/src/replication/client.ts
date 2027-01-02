@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { link } from "@/link";
+import { project } from "@/project";
 import { policy } from "@/replication/policy";
 import { RuleClient, type RuleClientConfig } from "@/replication/rules";
 import {
@@ -24,6 +25,8 @@ import {
   previewZ,
   type ProjectPair,
   projectPairZ,
+  type ProjectPaths,
+  projectPathsZ,
   type ProjectPreview,
   projectPreviewZ,
   type Rule,
@@ -38,6 +41,11 @@ const previewProjectsReqZ = z.object({
   projects: projectPairZ.array().optional(),
 });
 const previewProjectsResZ = z.object({ projects: projectPreviewZ.array() });
+const previewPathsReqZ = z.object({
+  rule: ruleZ,
+  projects: project.keyZ.nullable().array(),
+});
+const previewPathsResZ = z.object({ projects: projectPathsZ.array() });
 const retrieveDestinationsReqZ = z.object({
   links: link.keyZ.array().optional(),
   cluster: z.uuid().optional(),
@@ -48,7 +56,17 @@ const copyAgainReqZ = z.object({ link: link.keyZ });
 const readBackReqZ = z.object({
   link: link.keyZ,
   timeRange: TimeRange.z.optional(),
+  incomplete: z.boolean(),
 });
+
+/** The options of {@link Client.readBack}. */
+export interface ReadBackOptions {
+  /** The time of the samples. Absent for all time. */
+  timeRange?: CrudeTimeRange;
+  /** Also brings back copies that did not always get every sample. False by default. */
+  incomplete?: boolean;
+}
+
 const stopReadBackReqZ = z.object({ link: link.keyZ });
 const emptyResZ = z.object({});
 
@@ -95,7 +113,7 @@ export class Client {
    * Returns what a rule would copy, and what it would change. The rule takes the place
    * of the saved rule of its policy. Saves and copies nothing.
    * @throws {PathError} if the rule is not valid, or if its link or one of its targets
-   * does not exist. A save fails with the same error.
+   * does not exist.
    * @throws {AccessDeniedError} if the caller may not read the link, or the samples
    * that the rule copies.
    */
@@ -131,6 +149,29 @@ export class Client {
       { rule: parseRule(rule), projects },
       previewProjectsReqZ,
       previewProjectsResZ,
+    );
+    return res.projects;
+  }
+
+  /**
+   * Returns the path of each channel that a rule would copy, for the given projects of
+   * this Core. It does not ask the other Core. Saves and copies nothing.
+   * @param rule - The rule, as for {@link preview}.
+   * @param projects - The keys of the projects, with null for the Global tier.
+   * @returns One entry for each of projects, in the same order.
+   * @throws {PathError} if the rule is not valid.
+   * @throws {AccessDeniedError} if the caller may not read the link, or the samples
+   * that the rule copies.
+   */
+  async previewPaths(
+    rule: PreviewInput,
+    projects: (project.Key | null)[],
+  ): Promise<ProjectPaths[]> {
+    const res = await this.cfg.unary.send(
+      "/link/replication/rule/preview_paths",
+      { rule: parseRule(rule), projects },
+      previewPathsReqZ,
+      previewPathsResZ,
     );
     return res.projects;
   }
@@ -211,17 +252,22 @@ export class Client {
    * Starts to bring back the samples that the other Core holds a copy of and this Core
    * does not have. It needs no rule. The status of the copies shows how far it is.
    * @param link - The key of the link to the Core that holds the copies.
-   * @param timeRange - The time of the samples. Absent for all time.
+   * @param options.timeRange - The time of the samples. Absent for all time.
+   * @param options.incomplete - Also brings back copies that did not always get every
+   * sample, such as averages. False by default.
    * @throws {ValidationError} if the time range is empty, if the link leads back to
    * this Core, or if another link copies to the same Core.
    * @throws {LinkDownError} if the link is down and only the other Core can tell which
    * Core it is.
    * @throws {AccessDeniedError} if the caller may not update what holds for the link.
    */
-  async readBack(link: link.Key, timeRange?: CrudeTimeRange): Promise<void> {
+  async readBack(
+    link: link.Key,
+    { timeRange, incomplete = false }: ReadBackOptions = {},
+  ): Promise<void> {
     await this.cfg.unary.send(
       "/link/replication/read_back",
-      { link, timeRange: timeRange && new TimeRange(timeRange) },
+      { link, timeRange: timeRange && new TimeRange(timeRange), incomplete },
       readBackReqZ,
       emptyResZ,
     );

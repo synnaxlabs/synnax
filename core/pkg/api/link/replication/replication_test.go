@@ -11,6 +11,7 @@ package replication_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -173,6 +175,12 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	It("MirrorTables should name the tables of rules and of policies", func() {
+		Expect(apireplication.MirrorTables()).To(ConsistOf(
+			slices.Concat(replication.MirrorTables(), policy.MirrorTables()),
+		))
+	})
+
 	Describe("Take", func() {
 		// orderOf returns the order of a new policy to copy targets.
 		orderOf := func(targets ...resource.ID) replication.Order {
@@ -189,9 +197,11 @@ var _ = Describe("Service", func() {
 			orders ...replication.Order,
 		) []replication.Result {
 			GinkgoHelper()
-			res := MustSucceed(apiSvc.Take(AuthedCtx(ctx, u), policy.TakeRequest{
-				Core: clusterKey, Orders: orders,
-			}))
+			res := MustSucceed(
+				apiSvc.Take(AuthedCtx(ctx, u), apireplication.TakeRequest{
+					Core: clusterKey, Orders: orders,
+				}),
+			)
 			return lo.Map(res.Answers, func(
 				a replication.Answer, _ int,
 			) replication.Result {
@@ -259,7 +269,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should refuse orders for another Core", func(ctx SpecContext) {
-			Expect(apiSvc.Take(AuthedCtx(ctx, u), policy.TakeRequest{
+			Expect(apiSvc.Take(AuthedCtx(ctx, u), apireplication.TakeRequest{
 				Core: uuid.New(), Orders: []replication.Order{orderOf(folder)},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -270,7 +280,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse a user whom no link names", func(ctx SpecContext) {
 			caller := CreateUser(ctx, db, svc)
 			Expect(apiSvc.Take(
-				AuthedCtx(ctx, caller), policy.TakeRequest{Core: clusterKey},
+				AuthedCtx(ctx, caller), apireplication.TakeRequest{Core: clusterKey},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("no link here names the user")),
@@ -412,8 +422,7 @@ var _ = Describe("Service", func() {
 
 	Describe("PreviewProjects", func() {
 		It("Should answer an empty rule without the other Core", func(ctx SpecContext) {
-			r := newRule(line)
-			r.Everything = true
+			r := newRule(line, createFolder(ctx))
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),
 				link.ResourceID(line), allSamples)
 			Expect(apiSvc.PreviewProjects(
@@ -427,6 +436,37 @@ var _ = Describe("Service", func() {
 				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), link.ResourceID(line))
 			Expect(apiSvc.PreviewProjects(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, allSamples))
+		})
+	})
+
+	Describe("PreviewPaths", func() {
+		It("Should answer for each project of the request", func(ctx SpecContext) {
+			target := channel.ResourceID(createChannel(ctx))
+			grant(ctx, access.ActionRetrieve, u.ResourceID(),
+				link.ResourceID(line), samplesOf(target))
+			other := uuid.New()
+			Expect(apiSvc.PreviewPaths(
+				AuthedCtx(ctx, u), apireplication.PreviewPathsRequest{
+					Rule:     newRule(line, target),
+					Projects: []*project.Key{&other, nil},
+				},
+			)).To(HaveField("Projects", HaveExactElements(
+				SatisfyAll(
+					HaveField("Project", Equal(&other)), HaveField("Paths", BeEmpty()),
+				),
+				SatisfyAll(
+					HaveField("Project", BeNil()), HaveField("Paths", HaveLen(1)),
+				),
+			)))
+		})
+
+		It("Should need the link and the samples", func(ctx SpecContext) {
+			req := apireplication.PreviewPathsRequest{Rule: newRule(line)}
+			Expect(apiSvc.PreviewPaths(AuthedCtx(ctx, u), req)).Error().
+				To(Denied(u, access.ActionRetrieve, link.ResourceID(line)))
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), link.ResourceID(line))
+			Expect(apiSvc.PreviewPaths(AuthedCtx(ctx, u), req)).Error().
 				To(Denied(u, access.ActionRetrieve, allSamples))
 		})
 	})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import {
   setUnit,
   type Stored,
 } from "@/channel/actions";
-import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
+import { type Key, originZ, type Payload, payloadZ } from "@/channel/types.gen";
 import { findUnit, nextUnit } from "@/channel/unit";
 import { group } from "@/group";
 import type { node } from "@/node";
@@ -72,12 +72,12 @@ const documentZ = z.object({
   project: zod.nullToUndefined(project.keyZ),
   group: zod.nullToUndefined(group.keyZ),
   description: z.string(),
-  reduced: z.boolean(),
+  origin: zod.nullToUndefined(originZ),
 });
 
 /**
  * Applies actions to a channel in order. Path actions edit only the channel's data
- * type, calculated flag, calculation, project, group, description, and reduced flag.
+ * type, calculated flag, calculation, project, group, description, and origin.
  * @throws {Error} if the channel cannot hold an action, such as a set of its key.
  */
 export const reduceAll = actions.createReduceAll<Payload, Action>((state, action) => {

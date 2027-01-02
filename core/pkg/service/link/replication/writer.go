@@ -19,11 +19,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -35,13 +35,6 @@ type Writer struct {
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
-// broadcasts it emits, so the client that sent the write recognizes its own echo.
-func (w Writer) WithDispatchKey(dispatchKey string) Writer {
-	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
-	return w
-}
-
 // Delete deletes the rules with the given keys. The other Core keeps its copies. Delete
 // is idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
@@ -51,8 +44,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 }
 
 // check returns a validation error when r cannot be saved, for each reason but those
-// that the store finds. stored is the rule whose place r takes, if any. check accepts
-// what it names already, since a move can put that where no new rule can name it.
+// that the store finds. check accepts the parts of stored as they are, since a move can
+// put them where no new rule can name them.
 func (s *Service) check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -114,20 +107,59 @@ func (s *Service) checkTargets(
 	return nil
 }
 
-// CheckSamples returns a validation error when the groups of samples cannot give a
-// minimum and a maximum, which take the place of two samples of their group.
+// CheckParts returns a validation error for the first entry of targets or except that
+// is no key of a project, a folder, or a channel. It does not look for the part.
+func CheckParts(targets, except []resource.ID) error {
+	check := func(field string, ids []resource.ID) error {
+		for i, id := range ids {
+			var err error
+			switch id.Type {
+			case resource.TypeChannel:
+				_, err = channel.ParseKey(id.Key)
+			case resource.TypeGroup, resource.TypeProject:
+				_, err = resource.ParseUUIDKey(id)
+			default:
+				err = errors.Wrap(
+					validate.ErrValidation, "must be a project, a folder, or a channel",
+				)
+			}
+			if err != nil {
+				return validate.PathedError(err, field, strconv.Itoa(i))
+			}
+		}
+		return nil
+	}
+	if err := check("targets", targets); err != nil {
+		return err
+	}
+	return check("except", except)
+}
+
+// CheckSamples returns a validation error when no slot of time has the length that the
+// rate of samples gives.
 func CheckSamples(s Samples) error {
-	reduced, ok := s.Variant.(ReducedSamples)
-	if !ok || reduced.Aggregation != telem.AggregationMinMax ||
-		(reduced.Every > 2 && reduced.Every%2 == 0) {
+	if _, ok := SlotOf(s); ok {
 		return nil
 	}
 	return validate.PathedError(
 		errors.Wrap(
 			validate.ErrValidation,
-			"must be an even number above 2 for a minimum and maximum",
+			"must be above 0 and at most 1 billion samples a second, "+
+				"and not lower than one sample in 292 years",
 		),
-		"samples", "every",
+		"samples", "rate",
+	)
+}
+
+// SlotOf returns the slots of time of which a copy with s holds a value, which are zero
+// for a copy of every sample. It returns false when s has a rate that no slots fit.
+func SlotOf(s Samples) (slot.Slot, bool) {
+	reduced, ok := s.Variant.(ReducedSamples)
+	if !ok {
+		return 0, true
+	}
+	return slot.New(
+		reduced.Rate, int(reduced.Aggregation.PointsPerGroup()),
 	)
 }
 

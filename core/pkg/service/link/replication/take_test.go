@@ -239,11 +239,23 @@ var _ = Describe("Take", func() {
 			take(ctx, plant, order(first, 1, rig))
 			Expect(take(ctx, plant, order(first, 1, rig), order(second, 1, rig))).
 				To(HaveExactElements(
-					Equal(follows()), refused("Another policy of this link"),
+					Equal(follows()), refused("targets.0: another policy of this link"),
 				))
 			Expect(targets(ctx, plant)).To(Equal(rules{first: {rig}}))
 			Expect(take(ctx, plant, order(first, 2), order(second, 1, rig))).
 				To(HaveExactElements(replication.StoppedResult{}, follows()))
+		})
+
+		It("Should count the parts that it does not have in the path", func(
+			ctx SpecContext,
+		) {
+			take(ctx, plant, order(first, 1, rig))
+			gone := group.ResourceID(uuid.New())
+			Expect(take(
+				ctx, plant, order(first, 1, rig), order(second, 1, gone, tank, rig),
+			)).To(HaveExactElements(
+				Equal(follows()), refused("targets.2: another policy"),
+			))
 		})
 
 		It("Should refuse an order for a part that a refused one keeps", func(
@@ -255,7 +267,9 @@ var _ = Describe("Take", func() {
 				ctx, plant,
 				order(first, 1, rig), order(second, 2, rig), order(third, 1, tank),
 			)).To(HaveExactElements(
-				Equal(follows()), refused("Another policy"), refused("Another policy"),
+				Equal(follows()),
+				refused("targets.0: another policy"),
+				refused("targets.0: another policy"),
 			))
 			Expect(targets(ctx, plant)).To(Equal(rules{first: {rig}, second: {tank}}))
 		})
@@ -267,7 +281,7 @@ var _ = Describe("Take", func() {
 				return o
 			}
 			Expect(take(ctx, plant, all(first), all(second))).
-				To(HaveExactElements(Equal(follows()), refused("Another policy")))
+				To(HaveExactElements(Equal(follows()), refused("everything: another policy")))
 		})
 
 		It("Should let the policies of two links copy one part", func(
@@ -335,19 +349,20 @@ var _ = Describe("Take", func() {
 		) {
 			r.Except = []resource.ID{inner, inner}
 		}, "except.1: must not be in the list twice"),
+		Entry("with a link", func(_ SpecContext, r *replication.OrderRule) {
+			r.Targets = append(r.Targets, link.ResourceID(plant))
+		}, "targets.1: must be a project, a folder, or a channel"),
+		Entry("with a malformed exception", func(
+			_ SpecContext, r *replication.OrderRule,
+		) {
+			r.Except = []resource.ID{{Type: resource.TypeChannel, Key: "speed"}}
+		}, `except.0: "speed" is not a valid channel key`),
 		Entry("that names nothing", func(_ SpecContext, r *replication.OrderRule) {
 			r.Targets = nil
 		}, "targets: must name something to copy"),
-		Entry("with groups of one sample", func(
-			_ SpecContext, r *replication.OrderRule,
-		) {
-			r.Samples = reduced(1, telem.AggregationDecimate)
-		}, "samples.every"),
-		Entry("with an odd group for a minimum and maximum", func(
-			_ SpecContext, r *replication.OrderRule,
-		) {
-			r.Samples = reduced(5, telem.AggregationMinMax)
-		}, "samples.every: must be an even number above 2"),
+		Entry("with a rate of zero", func(_ SpecContext, r *replication.OrderRule) {
+			r.Samples = reduced(0, telem.AggregationDecimate)
+		}, "samples.rate: must be above 0"),
 	)
 
 	It("Should accept an exception that a move took out of the target", func(
@@ -364,10 +379,32 @@ var _ = Describe("Take", func() {
 		Expect(take(ctx, plant, o)).To(HaveExactElements(follows()))
 	})
 
+	It("Should follow the orders beside a malformed one", func(ctx SpecContext) {
+		malformed := resource.ID{Type: resource.TypeChannel, Key: "speed"}
+		Expect(take(
+			ctx, plant, order(first, 1, malformed), order(second, 1, tank),
+		)).To(HaveExactElements(refused("not a valid channel key"), follows()))
+		Expect(targets(ctx, plant)).To(Equal(rules{second: {tank}}))
+	})
+
+	It("Should copy a part that comes back, with no new save", func(
+		ctx SpecContext,
+	) {
+		g := group.Group{
+			Key: uuid.New(), Name: "Pump room", Scope: resource.TypeChannel,
+		}
+		o := order(first, 1, rig, g.ResourceID())
+		Expect(take(ctx, plant, o)).To(HaveExactElements(follows(g.ResourceID())))
+		Expect(targets(ctx, plant)).To(Equal(rules{first: {rig}}))
+		Expect(core.Group.NewWriter(tx).Create(ctx, &g)).To(Succeed())
+		Expect(take(ctx, plant, o)).To(HaveExactElements(follows()))
+		Expect(targets(ctx, plant)).To(Equal(rules{first: {rig, g.ResourceID()}}))
+	})
+
 	It("Should refuse a policy that another link has", func(ctx SpecContext) {
 		take(ctx, plant, order(first, 1, rig))
 		Expect(take(ctx, cloud, order(first, 2, tank))).
-			To(HaveExactElements(refused("Delete the old link there")))
+			To(HaveExactElements(refused(`Delete "Plant Core" there to use this one.`)))
 		Expect(targets(ctx, cloud)).To(BeEmpty())
 	})
 

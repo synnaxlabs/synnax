@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
+import { Rate, TimeRange, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
@@ -147,13 +147,17 @@ describe("replication", () => {
       await waitForStreamLive(reader.connection);
       const first = await take({ targets: [target] });
       await expect.poll(() => list.getCached()?.records).toEqual([first]);
-      const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+      const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
       const second = await take(
         { targets: [target], except: [part], samples },
         2,
         first.policy,
       );
-      expect(second).toMatchObject({ key: first.key, except: [part], samples });
+      expect(second).toMatchObject({
+        key: first.key,
+        except: [part],
+        samples: { ...samples, rate: new Rate(10) },
+      });
       await expect.poll(() => list.getCached()?.records).toEqual([second]);
     });
 

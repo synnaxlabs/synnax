@@ -86,7 +86,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svcreplicationpolicy "github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
@@ -1128,7 +1127,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/backup/delete",
 		),
-		ReplicationTake: unary[svcreplicationpolicy.TakeRequest, svcreplicationpolicy.TakeResponse](
+		ReplicationTake: unary[replication.TakeRequest, replication.TakeResponse](
 			router,
 			"/api/v1/link/replication/take",
 		),
@@ -1163,6 +1162,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ReplicationRulePreviewProjects: unary[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse](
 			router,
 			"/api/v1/link/replication/rule/preview_projects",
+		),
+		ReplicationRulePreviewPaths: unary[replication.PreviewPathsRequest, replication.PreviewPathsResponse](
+			router,
+			"/api/v1/link/replication/rule/preview_paths",
 		),
 		ReplicationRuleApplied: unary[replication.AppliedRequest, replication.AppliedResponse](
 			router,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"unicode/utf8"
@@ -585,29 +586,49 @@ func validateUpdate(prev, next Channel) error {
 	if err := validateDescription(next); err != nil {
 		return err
 	}
-	return checkReduced(prev, next)
+	return checkOrigin(prev, next)
 }
 
-// checkReduced returns a validation error when next takes reduced of prev back, or when
-// next is reduced and no copy.
-func checkReduced(prev, next Channel) error {
-	if prev.Reduced && !next.Reduced {
+// checkOrigin returns a validation error when next is a copy of another channel than
+// prev, or when its origin takes back what prev says of the samples that the copy got.
+func checkOrigin(prev, next Channel) error {
+	from, to := prev.Origin, next.Origin
+	if from == nil && to == nil {
+		return nil
+	}
+	if from == nil || to == nil || from.Core != to.Core || from.Channel != to.Channel {
+		return validate.PathedError(
+			validate.Errorf("is set by a create only, and never changes"), "origin",
+		)
+	}
+	if from.Reduced && !to.Reduced {
 		return validate.PathedError(
 			validate.Errorf("cannot be taken back, since the channel held other "+
 				"values than the samples of its origin"),
-			"reduced",
+			"origin", "reduced",
 		)
 	}
-	return validateReduced(next)
+	if from.Rate != nil && (to.Rate == nil || *to.Rate > *from.Rate) {
+		return validate.PathedError(
+			validate.Errorf("can only go down from %v, since the channel once got "+
+				"no more samples than that", *from.Rate),
+			"origin", "rate",
+		)
+	}
+	return validateOrigin(next)
 }
 
-// validateReduced returns a validation error when ch is reduced and no copy.
-func validateReduced(ch Channel) error {
-	if !ch.Reduced || ch.Origin != nil {
+// validateOrigin returns a validation error when the origin of ch holds a rate at which
+// no sample comes.
+func validateOrigin(ch Channel) error {
+	if ch.Origin == nil || ch.Origin.Rate == nil {
+		return nil
+	}
+	if rate := float64(*ch.Origin.Rate); rate > 0 && !math.IsInf(rate, 1) {
 		return nil
 	}
 	return validate.PathedError(
-		validate.Errorf("must be false for a channel that is no copy"), "reduced",
+		validate.Errorf("must be a number above 0"), "origin", "rate",
 	)
 }
 
@@ -622,7 +643,7 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 		}
 		if err := errors.Join(
 			validateDescription(ch),
-			validateReduced(ch),
+			validateOrigin(ch),
 		); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}

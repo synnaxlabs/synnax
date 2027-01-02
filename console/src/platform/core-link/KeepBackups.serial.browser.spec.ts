@@ -250,11 +250,13 @@ describe("CoreLink.useKeepBackupsModal", () => {
     expect(screen.queryByRole("textbox", { name: /Username/ })).toBeNull();
   });
 
-  it("should warn and still save when the other Core does not say the right", async () => {
+  it("should warn and still save when the other Core does not answer", async () => {
     const [hall] = await createIdleLinks("Hall");
     // The link went down after the page read it.
     await open(leadTo(hall, uuid.create(), "connected"));
-    await screen.findByText(new RegExp(`^${hall.name} does not say whether`));
+    // The client sends the read again for several seconds before it gives up.
+    await screen.findByText(`No answer from ${hall.name} yet`);
+    screen.getByText("You can save without it.");
     expect(findButton("Save").className).not.toContain("disabled");
   });
 

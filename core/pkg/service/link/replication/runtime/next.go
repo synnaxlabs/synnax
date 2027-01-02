@@ -54,7 +54,7 @@ func (w *worker) ahead(ctx context.Context, there *there, to target) (*next, err
 	for _, c := range p.here {
 		// The other Core refuses these changes while the copy has a writer.
 		if ch, ok := held.copies[c.Key()]; ok &&
-			(ch.DataType != c.DataType || c.isReduced() && !ch.Reduced) {
+			(ch.DataType != c.DataType || len(c.marks(*ch.Origin)) > 0) {
 			return nil, errChanged
 		}
 	}
@@ -100,7 +100,7 @@ func (w *worker) adopt(ctx context.Context, n *next) (target, error) {
 	}
 	n.progress = progress
 	progress.cover(n.placement)
-	unknown := progress.know(n.here, n.stored, n.held, n.adopted)
+	unknown := progress.know(n.here, n.stored, n.held)
 	progress.begin(n.pairs(), lo.Filter(unknown, func(c copied, _ int) bool {
 		return lo.HasKey(n.held.copies, c.Key())
 	}), n.adopted)

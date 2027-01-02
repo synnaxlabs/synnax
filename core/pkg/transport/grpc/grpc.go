@@ -80,7 +80,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	apiwebsocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
-	svcreplicationpolicy "github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
@@ -418,7 +417,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		linkbackup.DownloadResponse,
 	]{}
 	t.LinkBackupDelete = noop.UnaryServer[linkbackup.DeleteRequest, struct{}]{}
-	t.ReplicationTake = noop.UnaryServer[svcreplicationpolicy.TakeRequest, svcreplicationpolicy.TakeResponse]{}
+	t.ReplicationTake = noop.UnaryServer[replication.TakeRequest, replication.TakeResponse]{}
 	t.ReplicationPolicyCreate = noop.UnaryServer[replicationpolicy.CreateRequest, replicationpolicy.CreateResponse]{}
 	t.ReplicationPolicyRetrieve = noop.UnaryServer[replicationpolicy.RetrieveRequest, replicationpolicy.RetrieveResponse]{}
 	t.ReplicationPolicyDelete = noop.UnaryServer[replicationpolicy.DeleteRequest, struct{}]{}
@@ -427,6 +426,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ReplicationRuleDelete = noop.UnaryServer[replication.DeleteRequest, struct{}]{}
 	t.ReplicationRulePreview = noop.UnaryServer[replication.PreviewRequest, replication.PreviewResponse]{}
 	t.ReplicationRulePreviewProjects = noop.UnaryServer[replication.PreviewProjectsRequest, replication.PreviewProjectsResponse]{}
+	t.ReplicationRulePreviewPaths = noop.UnaryServer[replication.PreviewPathsRequest, replication.PreviewPathsResponse]{}
 	t.ReplicationRuleApplied = noop.UnaryServer[replication.AppliedRequest, replication.AppliedResponse]{}
 	t.ReplicationDestinationRetrieve = noop.UnaryServer[replication.RetrieveDestinationsRequest, replication.RetrieveDestinationsResponse]{}
 	t.ReplicationDestinationSet = noop.UnaryServer[replication.SetDestinationRequest, struct{}]{}

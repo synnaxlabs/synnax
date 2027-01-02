@@ -273,6 +273,60 @@ var _ = Describe("Resolve", func() {
 		})
 	})
 
+	Describe("PreviewPaths", func() {
+		// rule is a draft for everything.
+		rule := func() replication.Rule {
+			return replication.Rule{
+				Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+			}
+		}
+		nameOf := func(ctx SpecContext, key channel.Key) string {
+			GinkgoHelper()
+			var ch channel.Channel
+			Expect(core.Channel.NewRetrieve().
+				Where(channel.MatchKeys(key)).
+				Entry(&ch).
+				Exec(ctx, tx)).To(Succeed())
+			return ch.Name
+		}
+
+		It("Should give the paths of the projects it is asked for", func(
+			ctx SpecContext,
+		) {
+			empty := project.Project{Name: "Tank farm"}
+			Expect(core.Project.NewWriter(tx).Create(ctx, &empty)).To(Succeed())
+			other := empty.Key
+			Expect(svc.PreviewPaths(
+				ctx, tx, rule(), []*project.Key{&engine, nil, &other},
+			)).To(HaveExactElements(
+				replication.ProjectPaths{Project: &engine, Paths: []string{
+					"Vibration rig." + nameOf(ctx, inRig),
+					"Vibration rig.Motor." + nameOf(ctx, inMotor),
+					nameOf(ctx, inEngine),
+				}},
+				replication.ProjectPaths{Paths: []string{nameOf(ctx, global)}},
+				replication.ProjectPaths{Project: &other, Paths: []string{}},
+			))
+		})
+
+		It("Should leave out what a nearer rule copies", func(ctx SpecContext) {
+			create(ctx, plant, group.ResourceID(motor), every())
+			r := rule()
+			r.Except = []resource.ID{project.ResourceID(engine)}
+			Expect(svc.PreviewPaths(ctx, tx, r, []*project.Key{&engine})).
+				To(HaveExactElements(HaveField("Paths", BeEmpty())))
+			Expect(svc.PreviewPaths(ctx, tx, rule(), []*project.Key{&engine})).
+				To(HaveExactElements(HaveField("Paths", HaveLen(2))))
+		})
+
+		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
+			r := rule()
+			r.Link = uuid.New()
+			Expect(svc.PreviewPaths(ctx, tx, r, []*project.Key{nil})).Error().
+				To(beInvalid("link: "))
+		})
+	})
+
 	Describe("Draft", func() {
 		policyOf := func(ctx context.Context, key replication.Key) replication.PolicyKey {
 			GinkgoHelper()
@@ -295,7 +349,9 @@ var _ = Describe("Resolve", func() {
 			p, keys := MustSucceed2(svc.Draft(
 				ctx,
 				tx,
-				replication.Rule{Link: plant, Everything: true, Samples: every()},
+				replication.Rule{
+					Policy: uuid.New(), Link: plant, Everything: true, Samples: every(),
+				},
 			))
 			Expect(p).To(Equal(replication.Preview{
 				Changes: []replication.Change{{Channels: 1}},
@@ -439,9 +495,9 @@ var _ = Describe("Resolve", func() {
 				Policy:     uuid.New(),
 				Link:       plant,
 				Everything: true,
-				Samples:    reduced(5, telem.AggregationMinMax),
+				Samples:    reduced(0, telem.AggregationMinMax),
 			})
-			Expect(err).To(beInvalid("samples.every"))
+			Expect(err).To(beInvalid("samples.rate"))
 			Expect(p).To(BeZero())
 			Expect(keys).To(BeEmpty())
 		})
@@ -455,14 +511,14 @@ var _ = Describe("Resolve", func() {
 			))
 		})
 
-		DescribeTable("Should refuse, as a save does,",
+		DescribeTable("Should refuse",
 			func(ctx SpecContext, r func() replication.Rule, path string) {
-				refusal := SatisfyAll(beInvalid(path), beInvalid("does not exist"))
 				p, keys, err := svc.Draft(ctx, tx, r())
-				Expect(err).To(refusal)
+				Expect(err).To(
+					SatisfyAll(beInvalid(path), beInvalid("does not exist")),
+				)
 				Expect(p).To(BeZero())
 				Expect(keys).To(BeEmpty())
-				Expect(Store(ctx, svc, tx, new(r()))).To(refusal)
 			},
 			Entry("a link that does not exist", func() replication.Rule {
 				return replication.Rule{

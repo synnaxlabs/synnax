@@ -14,7 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
-from synnax import channel, link
+from synnax import channel, link, project
 from synnax.replication import policy as policy_
 from synnax.replication.rules import RuleClient, Target, make_rule
 from synnax.replication.types_gen import (
@@ -23,6 +23,7 @@ from synnax.replication.types_gen import (
     PolicyKey,
     Preview,
     ProjectPair,
+    ProjectPaths,
     ProjectPreview,
     Rule,
     Samples,
@@ -43,6 +44,15 @@ class _PreviewProjectsRequest(BaseModel):
 
 class _PreviewProjectsResponse(BaseModel):
     projects: list[ProjectPreview] = Field(default_factory=list)
+
+
+class _PreviewPathsRequest(BaseModel):
+    rule: Rule
+    projects: list[project.Key | None]
+
+
+class _PreviewPathsResponse(BaseModel):
+    projects: list[ProjectPaths] = Field(default_factory=list)
 
 
 class _AppliedRequest(BaseModel):
@@ -73,6 +83,7 @@ class _CopyAgainRequest(BaseModel):
 class _ReadBackRequest(BaseModel):
     link: link.Key
     time_range: TimeRange | None
+    incomplete: bool
 
 
 class _StopReadBackRequest(BaseModel):
@@ -142,7 +153,7 @@ class Client:
         :param policy: The policy whose saved rule this one replaces when ``rule`` is
             omitted. None is a new policy.
         :raises ValidationError: If the rule is not valid, or if its link or one of its
-            targets does not exist. A save fails with the same error.
+            targets does not exist.
         :raises AccessDeniedError: If the caller may not read the link, or the samples
             that the rule copies.
         """
@@ -203,6 +214,27 @@ class Client:
             "/link/replication/rule/preview_projects",
             _PreviewProjectsRequest(rule=rule, projects=projects),
             _PreviewProjectsResponse,
+        ).projects
+
+    def preview_paths(
+        self, rule: Rule, projects: list[project.Key | None]
+    ) -> list[ProjectPaths]:
+        """Returns the path of each channel that a rule would copy, for the given
+        projects of this Core. It does not ask the other Core. It saves and copies
+        nothing.
+
+        :param rule: The rule to preview. It takes the place of the saved rule of its
+            policy, if any.
+        :param projects: The keys of the projects, with None for the Global tier.
+        :returns: One entry for each of ``projects``, in the same order.
+        :raises ValidationError: If the rule is not valid.
+        :raises AccessDeniedError: If the caller may not read the link, or the samples
+            that the rule copies.
+        """
+        return self._client.send(
+            "/link/replication/rule/preview_paths",
+            _PreviewPathsRequest(rule=rule, projects=projects),
+            _PreviewPathsResponse,
         ).projects
 
     def applied(
@@ -285,13 +317,21 @@ class Client:
             "/link/replication/copy_again", _CopyAgainRequest(link=link), Empty
         )
 
-    def read_back(self, link: link.Key, time_range: TimeRange | None = None) -> None:
+    def read_back(
+        self,
+        link: link.Key,
+        time_range: TimeRange | None = None,
+        *,
+        incomplete: bool = False,
+    ) -> None:
         """Starts to bring back the samples that the other Core holds a copy of and this
         Core does not have. It needs no rule. The status of the copies shows how far it
         is.
 
         :param link: The key of the link to the Core that holds the copies.
         :param time_range: The time of the samples. None is all time.
+        :param incomplete: Also brings back copies that did not always get every
+            sample, such as averages.
         :raises ValidationError: If the time range is empty, if the link leads back to
             this Core, or if another link copies to the same Core.
         :raises LinkDown: If the link is down and only the other Core can tell which
@@ -301,7 +341,7 @@ class Client:
         """
         self._client.send(
             "/link/replication/read_back",
-            _ReadBackRequest(link=link, time_range=time_range),
+            _ReadBackRequest(link=link, time_range=time_range, incomplete=incomplete),
             Empty,
         )
 
