@@ -17,7 +17,7 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, beforeEach, describe, expect, it } from "vitest";
@@ -79,9 +79,9 @@ await preloadForms(EtherCAT.Task.FORMS);
 let testRack: rack.Rack;
 
 // The Core marks each device of a rack disconnected once the rack is silent for 5 s, so
-// each test gets a new rack.
+// each test gets a rack that reports until the test finishes.
 beforeEach(async () => {
-  testRack = await client.racks.create({ name: uniqueName("ecat_rack") });
+  testRack = await createRunningRack(client);
 });
 
 // Drafts carry no key; the created row mints its own.
@@ -124,8 +124,7 @@ const deployRead = async (config: z.infer<EtherCAT.Task.ReadSchemas["config"]>) 
   return deployed;
 };
 
-const createRack = async () =>
-  await client.racks.create({ name: uniqueName("ecat_rack") });
+const createRack = async () => await createRunningRack(client);
 
 const THREE_INPUTS: ethercat.slave.InputEntry[] = [
   { name: "Status", index: 0x6000, subIndex: 1, bitLength: 16, dataType: "uint16" },
