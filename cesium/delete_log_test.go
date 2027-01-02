@@ -40,7 +40,7 @@ import (
 func deleteKeys(db *cesium.DB, keys ...cesium.ChannelKey) {
 	GinkgoHelper()
 	Expect(db.Delete(keys)).To(Succeed())
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(GinkgoT().Context(), 10*time.Second)
 	defer cancel()
 	Expect(db.WaitRemoved(ctx, keys)).To(Succeed())
 }

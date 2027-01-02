@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,7 +86,7 @@ func (o *ownerErrs) err() error {
 // its cleanup, before the cleanup of the executor that they share. The cleanup fails
 // on an error of errs.
 func runOwners(errs *ownerErrs, runs ...func(context.Context) error) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	var wg sync.WaitGroup
 	for _, run := range runs {
 		wg.Go(func() { errs.add(run(ctx)) })

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -147,11 +147,11 @@ var _ = Describe("Preloads", func() {
 	)
 
 	It("Should take the records of the segments that parts hold from the preload "+
-		"alone", func() {
+		"alone", func(ctx SpecContext) {
 		records[6] = []state.Segment{six}
-		Expect(s.OpenWriter(context.Background(), writer(20))).Error().To(inside)
+		Expect(s.OpenWriter(ctx, writer(20))).Error().To(inside)
 		records[6] = nil
-		w := MustSucceed(s.OpenWriter(context.Background(), writer(20)))
+		w := MustSucceed(s.OpenWriter(ctx, writer(20)))
 		Expect(w.Close()).To(Succeed())
 		Expect(loads).To(HaveExactElements(needs(20, 6), needs(20, 6)))
 	})
@@ -170,48 +170,58 @@ var _ = Describe("Preloads", func() {
 		expectClaimFrom(ctx, s, 6, 31)
 	})
 
-	It("Should load nothing for a step after the last stamp of a key", func() {
-		w := MustSucceed(s.OpenWriter(context.Background(), writer(31)))
+	It("Should load nothing for a step after the last stamp of a key", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(s.OpenWriter(ctx, writer(31)))
 		Expect(w.Close()).To(Succeed())
 		Expect(loads).To(BeEmpty())
 	})
 
-	It("Should refuse a step over a key that parts hold with no Preload", func() {
+	It("Should refuse a step over a key that parts hold with no Preload", func(
+		ctx SpecContext,
+	) {
 		open(nil)
-		Expect(s.OpenWriter(context.Background(), writer(20))).Error().To(SatisfyAll(
+		Expect(s.OpenWriter(ctx, writer(20))).Error().To(SatisfyAll(
 			refused(),
 			MatchError(ContainSubstring("no preload of key 6, which parts hold")),
 		))
 	})
 
-	It("Should return the error of a Preload", func() {
+	It("Should return the error of a Preload", func(ctx SpecContext) {
 		failed = errors.New("part read failed")
-		Expect(s.OpenWriter(context.Background(), writer(20))).Error().
+		Expect(s.OpenWriter(ctx, writer(20))).Error().
 			To(MatchError(failed))
 		Expect(beginDelete(s, []uint32{6}, s.Drops(), 15, 25)).Error().
 			To(MatchError(failed))
 	})
 
-	It("Should load again when the parts of a key change during a load", func() {
+	It("Should load again when the parts of a key change during a load", func(
+		ctx SpecContext,
+	) {
 		records[6] = []state.Segment{six}
 		after = func() { parted(6); records[6] = nil }
-		w := MustSucceed(s.OpenWriter(context.Background(), writer(20)))
+		w := MustSucceed(s.OpenWriter(ctx, writer(20)))
 		Expect(w.Close()).To(Succeed())
 		Expect(loads).To(HaveLen(2))
 	})
 
-	It("Should load again when the kills of a key change during a load", func() {
+	It("Should load again when the kills of a key change during a load", func(
+		ctx SpecContext,
+	) {
 		records[6] = []state.Segment{six}
 		after = kill
-		w := MustSucceed(s.OpenWriter(context.Background(), writer(20)))
+		w := MustSucceed(s.OpenWriter(ctx, writer(20)))
 		Expect(w.Close()).To(Succeed())
 		Expect(loads).To(HaveLen(2))
 	})
 
-	It("Should commit against the stamps of a clock that only a part holds", func() {
+	It("Should commit against the stamps of a clock that only a part holds", func(
+		ctx SpecContext,
+	) {
 		open(load, func(d *draft) { d.five = d.five[1:] })
 		records[5] = []state.Segment{five}
-		w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+		w := MustSucceed(s.OpenWriter(ctx, writer(5)))
 		id := MustSucceed(w.NewSegment(6))
 		Expect(
 			w.Commit(nil, commit(1, 1, 1, 20, 20, slot(id, 8))),
@@ -220,11 +230,13 @@ var _ = Describe("Preloads", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
-	It("Should delete an unwritten clock without loading unrelated parts", func() {
+	It("Should delete an unwritten clock without loading unrelated parts", func(
+		ctx SpecContext,
+	) {
 		open(func([]state.Preload, state.Needs) ([]state.Preload, error) {
 			return nil, errors.New("requested users of an unwritten clock")
 		})
-		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(1, false, 42)))
+		w := MustSucceed(s.OpenWriter(ctx, clockWriter(1, false, 42)))
 		Expect(w.Close()).To(Succeed())
 		Expect(s.Channel(42)).To(BeNil())
 		d := MustSucceed(beginDelete(s, []uint32{42}, s.Drops(), 0, telem.TimeStampMax))
@@ -255,8 +267,7 @@ var _ = Describe("Preloads", func() {
 	})
 
 	It("Should refuse a writer that starts inside preloaded records before it "+
-		"checks the claims on its key", func() {
-		ctx := context.Background()
+		"checks the claims on its key", func(ctx SpecContext) {
 		held := MustSucceed(s.OpenWriter(ctx, writer(40)))
 		DeferCleanup(func() { Expect(held.Close()).To(Succeed()) })
 		records[5], records[6] = []state.Segment{five}, []state.Segment{six}
@@ -268,8 +279,8 @@ var _ = Describe("Preloads", func() {
 			w  *state.Writer
 			id uint64
 		)
-		BeforeEach(func() {
-			w = MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+		BeforeEach(func(ctx SpecContext) {
+			w = MustSucceed(s.OpenWriter(ctx, writer(5)))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			id = MustSucceed(w.NewSegment(6))
 			records[5], records[6] = []state.Segment{five}, []state.Segment{six}
@@ -298,7 +309,7 @@ var _ = Describe("Preloads", func() {
 		DescribeTable(
 			"Should refuse a commit between a preloaded record and a later one "+
 				"only when the later one goes on with its stretch",
-			func(number, index uint32, want types.GomegaMatcher) {
+			func(ctx SpecContext, number, index uint32, want types.GomegaMatcher) {
 				// Segment 3, which a part holds, ends at 30 with sample (1, 2).
 				open(load, func(d *draft) {
 					d.six = append(d.six, state.Segment{
@@ -308,7 +319,7 @@ var _ = Describe("Preloads", func() {
 						),
 					})
 				})
-				w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+				w := MustSucceed(s.OpenWriter(ctx, writer(5)))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				id = MustSucceed(w.NewSegment(6))
 				Expect(w.Commit(nil, commit(1, 2, 0, 40, 40, slot(id, 4)))).
@@ -331,7 +342,7 @@ var _ = Describe("Preloads", func() {
 		)
 
 		It("Should load every key of a commit again when the records of one change",
-			func() {
+			func(ctx SpecContext) {
 				// The delete of segment 8 lies before the claim of the writer.
 				open(load, func(d *draft) {
 					d.six = append(d.six, state.Segment{
@@ -341,7 +352,7 @@ var _ = Describe("Preloads", func() {
 						),
 					})
 				})
-				w := MustSucceed(s.OpenWriter(context.Background(), writer(5)))
+				w := MustSucceed(s.OpenWriter(ctx, writer(5)))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				id = MustSucceed(w.NewSegment(6))
 				loads = nil
@@ -366,14 +377,16 @@ var _ = Describe("Preloads", func() {
 				))
 			})
 
-		It("Should check a stretch across two preloaded clock segments", func() {
+		It("Should check a stretch across two preloaded clock segments", func(
+			ctx SpecContext,
+		) {
 			left, right := five, five
 			left.ID = 7
 			left.Pointers = state.NewPointers(pointer(1, 0, 10, 10, 0, 8, 1))
 			right.Pointers = state.NewPointers(pointer(1, 1, 20, 30, 0, 16, 2))
 			cfg := writer(5)
 			cfg.Keys[0].Key = 42
-			data := MustSucceed(s.OpenWriter(context.Background(), cfg))
+			data := MustSucceed(s.OpenWriter(ctx, cfg))
 			DeferCleanup(func() { Expect(data.Close()).To(Succeed()) })
 			seg := MustSucceed(data.NewSegment(42))
 			rec := commit(3, 1, 0, 10, 30, slot(seg, 12))
@@ -421,9 +434,9 @@ var _ = Describe("Preloads", func() {
 		})
 
 		It("Should load again for a parked wait whose stamps a new head parts in part",
-			func() {
+			func(ctx SpecContext) {
 				c := MustSucceed(
-					s.OpenWriter(context.Background(), clockWriter(100, false, 5)),
+					s.OpenWriter(ctx, clockWriter(100, false, 5)),
 				)
 				DeferCleanup(func() { Expect(c.Close()).To(Succeed()) })
 				first, number := MustSucceed(
@@ -446,7 +459,7 @@ var _ = Describe("Preloads", func() {
 				loaded := make(chan struct{})
 				after = func() { close(loaded) }
 				waited := make(chan error, 1)
-				go func() { waited <- w.WaitStamps(context.Background(), 5, both) }()
+				go func() { waited <- w.WaitStamps(ctx, 5, both) }()
 				Eventually(loaded).Should(BeClosed())
 				Consistently(waited, 50*time.Millisecond).ShouldNot(Receive())
 				// A wait that does not load again finds the stamps of first gone.
@@ -656,7 +669,7 @@ var _ = Describe("Preloads", func() {
 		)
 		// The state holds a later pointer of clock 5, so a part can reach the gap
 		// between the kept stretch, which ends at 120, and the next session.
-		BeforeEach(func() {
+		BeforeEach(func(ctx SpecContext) {
 			open(load, func(d *draft) {
 				d.five = append(d.five, state.Segment{
 					ID: 7, Clock: 5, Version: 1, DataType: 7, Sealed: true, Length: 16,
@@ -664,7 +677,7 @@ var _ = Describe("Preloads", func() {
 				})
 			})
 			w := MustSucceed(
-				s.OpenWriter(context.Background(), clockWriter(100, true, 5)),
+				s.OpenWriter(ctx, clockWriter(100, true, 5)),
 			)
 			id, number := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewAlignment())
 			c := commit(3, number, 0, 100, 120, slot(id, 24))
@@ -673,7 +686,7 @@ var _ = Describe("Preloads", func() {
 			kept = state.Stretch{Number: number, Next: 3, Last: 120, Step: 10}
 			Expect(w.CloseKeeping(kept)).To(Succeed())
 			next = MustSucceed(
-				s.OpenWriter(context.Background(), clockWriter(130, false, 5)),
+				s.OpenWriter(ctx, clockWriter(130, false, 5)),
 			)
 			DeferCleanup(func() { Expect(next.Close()).To(Succeed()) })
 			loads = nil

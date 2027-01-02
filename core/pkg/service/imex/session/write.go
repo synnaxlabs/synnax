@@ -401,7 +401,8 @@ func (w *writer) link(
 			return false, nil
 		}
 		left, err := leave(rec, l.Type, at, name)
-		if left {
+		if left && !l.Item {
+			// An item with no link is not in the file, so an update keeps none.
 			w.left.Add(l.Path)
 		}
 		return left, err

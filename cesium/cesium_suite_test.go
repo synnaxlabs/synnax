@@ -82,7 +82,7 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 // runDB runs db until cancel or the end of the spec, and sends the error of Run on the
 // returned channel.
 func runDB(db *cesium.DB) (context.CancelFunc, chan error) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	DeferCleanup(cancel)
 	ran := make(chan error, 1)
 	go func() { ran <- db.Run(ctx) }()

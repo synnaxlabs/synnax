@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"math/rand/v2"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -40,7 +39,7 @@ func emptySealed(chs ...*state.Channel) []uint64 {
 
 var _ = Describe("Check: a sealed segment with no pointer", func() {
 	It("Should leave none in the state after each event and after the replay of a "+
-		"crash at each point", func() {
+		"crash at each point", func(ctx SpecContext) {
 		for runKey := range uint64(8) {
 			rnd := rand.New(rand.NewPCG(runKey, 1))
 			fs, images := crashImages(runKey)
@@ -93,7 +92,7 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				start := telem.TimeStamp(1000 * (i + 1))
 				w := MustSucceed(
 					st.OpenWriter(
-						context.Background(),
+						ctx,
 						clockWriter(int64(start), true, 5),
 					),
 				)
