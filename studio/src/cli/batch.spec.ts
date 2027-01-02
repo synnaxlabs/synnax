@@ -9,30 +9,35 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import videos from "../../videos";
 
 describe("batch", { timeout: 30_000 }, () => {
+  let out: string;
+  beforeEach(async () => {
+    out = await mkdtemp(path.join(tmpdir(), "studio-batch-"));
+  });
+  afterEach(async () => {
+    await rm(out, { recursive: true, force: true });
+  });
+
   it("should write the ids of a rehearsal that played and failed", async () => {
-    const file = path.join(import.meta.dirname, "../../out/rehearsal.json");
-    await rm(file, { force: true });
     const { id } = videos[0];
     // Node is no Core, so it exits at once and the script fails.
-    const args = ["--rehearse", "--exact", id, "--core-bin", process.execPath];
+    const args = ["--rehearse", "--out", out, "--core-bin", process.execPath];
     const proc = spawn(
       process.execPath,
-      ["--import", "tsx", path.join(import.meta.dirname, "batch.ts"), ...args],
+      ["--import", "tsx", "src/cli/batch.ts", id, "--exact", ...args],
       { stdio: "ignore" },
     );
     const [code] = (await once(proc, "close")) as [number | null];
     expect(code).toBe(1);
-    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
-      played: [],
-      failed: [id],
-    });
+    const result = await readFile(path.join(out, "rehearsal.json"), "utf8");
+    expect(JSON.parse(result)).toEqual({ played: [], failed: [id] });
   });
 });
