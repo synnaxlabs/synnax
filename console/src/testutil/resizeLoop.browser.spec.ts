@@ -97,15 +97,15 @@ describe("traceResizeLoops", () => {
   });
 
   it("should name an element that a callback resized by under a pixel", async () => {
-    // Each size is exact in six digits and in 1/64 of a pixel.
-    const element = box(root, "shrinker", 100.25);
+    // Each size is exact in six digits, in 1/64 of a pixel, and in the 1/60 of Firefox.
+    const element = box(root, "shrinker", 100.5);
     element.style.width = "10px";
     observe(element, () => {
-      element.style.height = `${element.getBoundingClientRect().height - 0.125}px`;
+      element.style.height = `${element.getBoundingClientRect().height - 0.25}px`;
     });
     await frames(3);
     expect(reports.length).toBeGreaterThan(0);
-    expect(reports[0]).toContain("div.shrinker changed from 10x100.25 to 10x100.125");
+    expect(reports[0]).toContain("div.shrinker changed from 10x100.5 to 10x100.25");
   });
 
   it("should name an element whose content size a callback changed", async () => {

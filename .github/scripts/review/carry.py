@@ -12,9 +12,11 @@ change, as after a merge of the base, so the head needs no review of its own."""
 
 import re
 
+from review import render
 from review.post import (
     GH,
     Target,
+    announce,
     authority,
     current,
     json_lines,
@@ -58,6 +60,8 @@ def carry(t: Target, gh: GH, *, key: str) -> bool:
     }
     done = {"status": "completed", "conclusion": "success", "output": output}
     write(gh, "PATCH", f"repos/{t.repo}/check-runs/{t.check_run}", done)
+    if output["title"] == render.scored(5):
+        announce(t, gh)
     recheck(t, gh, authority(t, gh))
     return True
 

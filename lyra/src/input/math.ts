@@ -18,6 +18,7 @@ const OHMS = [OHM, OHM_SIGN];
 // shared mathjs instance stays as it is.
 const createMath = async () => {
   const { all, create, Unit } = await import("mathjs");
+  if (all == null) throw new Error("mathjs exports no functions");
   const math = create(all);
   math.Unit.isValidAlpha = (c) => OHMS.includes(c) || Unit.isValidAlpha(c);
   math.createUnit(OHM, { definition: "1 ohm", prefixes: "short", aliases: [OHM_SIGN] });

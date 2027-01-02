@@ -15,7 +15,10 @@ cc_library(
     srcs = ["curl.cpp"],
     hdrs = ["curl.h"],
     visibility = ["//visibility:public"],
-    deps = ["@curl"],
+    deps = [
+        "//driver/version",
+        "@curl",
+    ],
 )
 
 cc_test(
@@ -24,6 +27,7 @@ cc_test(
     srcs = ["curl_test.cpp"],
     deps = [
         ":curl",
+        "//driver/version",
         "@googletest//:gtest_main",
     ],
 )

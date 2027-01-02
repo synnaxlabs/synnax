@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,30 +11,40 @@ import type { schematic } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, color, type dimensions, primitive, xy } from "@synnaxlabs/x";
-import { type ReactElement, useRef } from "react";
+import { type PropsWithChildren, type ReactElement, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Flow } from "@/schematic/flow";
 import { Lens } from "@/schematic/lens";
 import { Border } from "@/schematic/node/common/border";
-import { Scale } from "@/schematic/node/common/scale";
+import type { Places } from "@/schematic/node/common/places";
+import { Readout } from "@/schematic/node/common/readout";
 import { Shell } from "@/schematic/node/common/shell";
 import type { NodeProps } from "@/schematic/node/spec";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Coil } from "@/schematic/node/vessels/coil";
+import {
+  INSIDE,
+  readoutStart,
+  showsReadout,
+  showsScale,
+} from "@/schematic/node/vessels/tank/display";
+import { isJacket } from "@/schematic/node/vessels/tank/jacket";
 import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
 import {
   Drawing,
   type Geometry,
   useGeometry,
 } from "@/schematic/node/vessels/tank/Primitive";
+import { type Measured, roomOf, Scale } from "@/schematic/node/vessels/tank/Scale";
 import { vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { floor } from "@/schematic/node/vessels/tank/supports";
 import { contents, level } from "@/schematic/node/vessels/tank/wall";
 import { Tube } from "@/schematic/tube";
 import { telem } from "@/telem/aether";
-import { Readout } from "@/vis/readout";
-import { Scale as VisScale } from "@/vis/scale";
+import { Level } from "@/vis/level";
+import type { Problem } from "@/vis/problem";
 
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
 // aimed at the middle of the stroke. Half the stroke absorbs the difference.
@@ -46,48 +56,38 @@ const MIN_HEIGHT = 10;
 interface VesselProps extends NodeProps<schematic.TankNodeConfig> {
   geometry: Geometry;
 }
-interface BodyProps extends VesselProps {
+
+interface BodyProps extends VesselProps, Partial<Problem.Lost> {
+  /** live is true while the canvas paints the level. */
   live?: boolean;
-  staleIndicated: boolean;
-  /** Whether a sample of the level has arrived. */
-  received: boolean;
+  /** scale is the room of the scale beside the tank. */
+  scale?: Places.Scale;
 }
 
-const Body = (props: BodyProps): ReactElement => {
-  const { nodeKey, onConfigChange, config, staleIndicated, received, geometry, live } =
-    props;
-  const resolve = Color.useResolve();
-  const {
-    fillColor,
-    strokeColor,
-    dimensions = Border.DEFAULT_DIMENSIONS,
-    shape,
-    supports,
-  } = config;
-  const deleted = Channel.useDeleted(config.channel);
-  Lens.useReport(nodeKey, {
-    lost: Lens.isLost({
-      channel: config.channel,
-      stale: staleIndicated,
-      received,
-      deleted,
-    }),
-  });
-  const showsLevel = live === true && !deleted;
+const Body = ({
+  live = false,
+  scale,
+  children,
+  ...props
+}: PropsWithChildren<BodyProps>): ReactElement => {
+  const { nodeKey, onConfigChange, config, geometry } = props;
+  const { fillColor, strokeColor, dimensions, shape, supports } = config;
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   // The node's box holds the supports below the tank, which keep their height.
-  const hasCoil = Coil.useIsHost(nodeKey);
+  const hasCoil = Accessories.useHasCoil(nodeKey);
   const below = floor(shape, supports);
   const start = useRef({ box: dimensions, tank: dimensions });
   return (
     <Shell.Shell
       {...props}
       grid={{
-        allowCenter: true,
+        inside: INSIDE,
         allowRotate: false,
-        resizeHandles: config.jacketCoverage == null ? undefined : [],
+        resizeHandles: isJacket(config) ? [] : undefined,
         keepAspectRatio: shape === "sphere",
         minHeight: (hasCoil ? Coil.MIN_TANK_HEIGHT : MIN_HEIGHT) + below,
         foot: below,
+        scale,
         onResizeStart: (from) => {
           start.current = { box: from, tank: dimensions };
         },
@@ -108,68 +108,65 @@ const Body = (props: BodyProps): ReactElement => {
           return { width: size.width, height: size.height + below };
         },
       }}
-      stale={staleIndicated ? [config.channel] : []}
-      missing={received ? [] : [config.channel]}
-      deleted={deleted ? [config.channel] : []}
     >
+      {children}
       <Drawing
-        strokeColor={resolve(strokeColor)}
+        strokeColor={stroke}
         // The canvas paints the fill under a live level, which the DOM would cover.
-        fillColor={showsLevel ? undefined : resolve(fillColor)}
+        fillColor={live ? undefined : fill}
         geometry={geometry}
-        live={showsLevel}
-        tint={fillColor == null && !showsLevel ? Flow.TINT.rest : undefined}
+        live={live}
+        tint={fillColor == null && !live ? Flow.TINT.rest : undefined}
       />
     </Shell.Shell>
   );
 };
 
-// Filled draws the level of the tank's channel and reports when it goes stale.
+// Filled draws the level of the tank's channel, its scale, and its readout.
 const Filled = (props: VesselProps): ReactElement => {
-  const { nodeKey, position, config } = props;
+  const { nodeKey, position = xy.ZERO, config, geometry } = props;
   const {
     channel,
     rollingAverage,
-    caretVisible,
-    scaleVisible,
     units,
-    dimensions: dims = Border.DEFAULT_DIMENSIONS,
+    bounds,
+    precision,
+    notation,
+    stalenessTimeout,
+    redline,
+    targetChannel,
+    levelHidden,
+    scaleSide,
+    dimensions: dims,
   } = config;
-  const vis = Scale.useVisProps({
-    ...config,
-    caretHidden: !caretVisible,
-    scaleHidden: !scaleVisible,
-  });
   const t = Theming.use();
-  const resolve = Color.useResolve();
-  const stroke = resolve(config.strokeColor);
+  const [stroke, fill, levelColor] = Color.useValues([
+    config.strokeColor,
+    config.fillColor,
+    config.levelColor,
+  ]);
   // An unset fill or level color is Auto: the medium in the color the wall draws in,
   // mixed over the ground so the canvas paints it opaque.
   const wall = theme.symbolColor(t, stroke);
   const ground = t.colors.gray.l0;
   const autoLevel = config.levelColor == null;
-  const { outer, covers, coverPath } = props.geometry;
-  const origin = position ?? xy.ZERO;
+  const { outer, covers, coverPath } = geometry;
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received } = VisScale.use({
+  const { stale, received } = Level.use({
+    aetherKey: nodeKey,
     faded,
-    ...vis,
-    units: Readout.useUnit(channel, units).unit,
-    color: autoLevel ? autoLevelColor(t, stroke) : vis.color,
+    hidden: levelHidden,
+    bounds,
+    stalenessTimeout,
+    color: autoLevel ? autoLevelColor(t, stroke) : levelColor,
     surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
     backgroundColor:
-      config.fillColor == null
-        ? color.over(wall, ground, Flow.TINT.rest)
-        : resolve(config.fillColor),
+      config.fillColor == null ? color.over(wall, ground, Flow.TINT.rest) : fill,
     telem: telem.streamChannelValue({ channel, rollingAverage, units }),
-    aetherKey: nodeKey,
-    box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {
+    box: box.construct(xy.translate(position, OVERLAP), {
       width: dims.width - OVERLAP * 2,
       height: dims.height - OVERLAP * 2,
     }),
-    direction: "y",
-    externalScale: true,
-    showSurface: true,
     outline:
       covers.length === 0
         ? level(outer, dims, Tube.WALL)
@@ -178,26 +175,88 @@ const Filled = (props: VesselProps): ReactElement => {
       covers.length === 0
         ? undefined
         : {
-            origin,
+            origin: position,
             box: box.translate(
               box.bound([box.construct(xy.ZERO, dims), ...covers.map((c) => c.box)]),
-              origin,
+              position,
             ),
           },
   });
+  const scaled = showsScale(config);
+  const hasReadout = showsReadout(config);
+  const jacketed = Accessories.useHasJacket(nodeKey);
+  const [measured, setMeasured] = useState<Measured>({
+    numberWidth: 0,
+    offNominal: false,
+  });
+  const [pastStrip, setPastStrip] = useState(false);
+  const scale = scaled ? roomOf(scaleSide, measured.numberWidth, jacketed) : undefined;
+  // The bar of the scale shows the limits. With no scale, a strip under the readout
+  // does.
+  const stripped = hasReadout && !scaled && redline.bands.length > 0;
+  const deleted = Channel.useDeleted(channel);
+  const targetDeleted = Channel.useDeleted(targetChannel) && scaled;
+  Lens.useReport(nodeKey, {
+    reading: scaled || hasReadout,
+    offNominal: (scaled && measured.offNominal) || (stripped && pastStrip),
+    lost: Lens.isLost({ channel, stale, received, deleted }),
+  });
   return (
-    <Body {...props} live={vis.showFill} staleIndicated={stale} received={received} />
+    <Body
+      {...props}
+      live={!levelHidden && !deleted}
+      scale={scale}
+      stale={stale ? [channel] : []}
+      missing={received ? [] : [channel]}
+      deleted={[
+        ...(deleted ? [channel] : []),
+        ...(targetDeleted ? [targetChannel] : []),
+      ]}
+    >
+      {hasReadout && (
+        <Readout.Item
+          nodeKey={nodeKey}
+          start={readoutStart(config)}
+          name={null}
+          channel={channel}
+          rollingAverage={rollingAverage}
+          stalenessTimeout={stalenessTimeout}
+          units={units}
+          range={bounds}
+          precision={precision}
+          notation={notation}
+          redline={stripped ? redline : undefined}
+          onOffNominalChange={setPastStrip}
+          layout={`${dims.width} ${dims.height}`}
+        />
+      )}
+      {scale != null && (
+        <Scale
+          nodeKey={nodeKey}
+          position={position}
+          config={config}
+          geometry={geometry}
+          inset={OVERLAP}
+          gap={scale.gap}
+          onMeasure={setMeasured}
+        />
+      )}
+    </Body>
   );
+};
+
+// Empty draws a tank that reads no channel.
+const Empty = (props: VesselProps): ReactElement => {
+  Lens.useReport(props.nodeKey, {});
+  return <Body {...props} />;
 };
 
 export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
   const geometry = useGeometry(props.config);
-  return primitive.isNonZero(props.config.channel) ? (
-    <Filled {...props} geometry={geometry} />
-  ) : (
-    <Body {...props} geometry={geometry} staleIndicated={false} received={false} />
-  );
+  const Vessel = primitive.isNonZero(props.config.channel) ? Filled : Empty;
+  return <Vessel {...props} geometry={geometry} />;
 };
+
 /**
  * previewBox returns the box a preview draws a tank in: the default box, turned for its
  * shape, and as wide as it is tall for a sphere. Each shape then draws its wall at one
@@ -220,14 +279,14 @@ export const Preview = ({
   dimensions: _dimensions,
   ...rest
 }: schematic.TankNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const geometry = useGeometry({ ...rest, dimensions: previewBox(rest.shape) });
   return (
     <Drawing
       preview
       geometry={geometry}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      strokeColor={stroke}
+      fillColor={fill}
       tint={fillColor == null ? Flow.TINT.rest : undefined}
     />
   );

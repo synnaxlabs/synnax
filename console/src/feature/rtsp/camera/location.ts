@@ -11,9 +11,10 @@ import type { rtsp, tls } from "@synnaxlabs/client";
 
 import { Device } from "@/platform/device";
 
-const SCHEMES: Record<tls.TransportType, string> = {
-  tls: "rtsps://",
-  plaintext: "rtsp://",
+/** The scheme of the URL of each transport. */
+export const SCHEMES: Record<tls.TransportType, string> = {
+  tls: "rtsps",
+  plaintext: "rtsp",
 };
 
 /** @returns the address of the camera. The location of the camera hides its scheme. */
@@ -21,4 +22,4 @@ export const formatLocation = ({
   transport,
   address,
 }: Pick<rtsp.camera.Camera, "transport" | "address">): string =>
-  `${SCHEMES[transport.type]}${Device.formatAddress(address.host, address.port)}`;
+  `${SCHEMES[transport.type]}://${Device.formatAddress(address.host, address.port)}`;

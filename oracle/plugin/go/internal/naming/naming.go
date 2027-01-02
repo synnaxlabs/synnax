@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -127,11 +127,14 @@ var majorVersion = regexp.MustCompile(`^v\d+$`)
 // version. An alias equal to this is redundant, and goimports strips it from
 // hand-written code; one that differs is required, and goimports adds it back.
 func AssumedImportName(path string) string {
-	base := filepath.Base(path)
-	if majorVersion.MatchString(base) {
-		return filepath.Base(filepath.Dir(path))
+	return filepath.Base(trimMajorVersion(path))
+}
+
+func trimMajorVersion(path string) string {
+	if majorVersion.MatchString(filepath.Base(path)) {
+		return filepath.Dir(path)
 	}
-	return base
+	return path
 }
 
 // DerivePackageAlias creates a unique alias for an imported package to avoid conflicts.
@@ -185,7 +188,7 @@ func ImportAliases(paths []string, currentPath string) map[string]string {
 		dir := filepath.Dir(p)
 		if filepath.Base(dir) != "versions" ||
 			!majorVersion.MatchString(filepath.Base(p)) {
-			name := filepath.Base(p)
+			name := AssumedImportName(p)
 			plainByName[name] = append(plainByName[name], p)
 			continue
 		}
@@ -205,7 +208,8 @@ func ImportAliases(paths []string, currentPath string) map[string]string {
 			continue
 		}
 		for _, p := range plain {
-			aliases[p] = keywords.Escape(filepath.Base(filepath.Dir(p)) + name)
+			parent := filepath.Base(filepath.Dir(trimMajorVersion(p)))
+			aliases[p] = keywords.Escape(parent + name)
 		}
 	}
 	for root, versions := range byResource {

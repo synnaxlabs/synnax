@@ -33,7 +33,7 @@ describe("deal", () => {
     const fs = [...files("chromium", [5, 4, 3, 2, 1]), ...files("console", [2, 1])];
     const shards = deal(fs, 3);
     expect(shards).toHaveLength(fs.length);
-    shards.forEach((s) => expect(s).toBeOneOf([0, 1, 2]));
+    for (const s of shards) expect(s).toBeOneOf([0, 1, 2]);
   });
 
   it("should give each shard the same count of each project, plus or minus one", () => {
@@ -42,10 +42,10 @@ describe("deal", () => {
       ...files("console", [50, 40, 30, 20, 10, 5, 5]),
     ];
     const shards = deal(fs, 3);
-    ["chromium", "console"].forEach((project) => {
+    for (const project of ["chromium", "console"]) {
       const counts = [0, 1, 2].map((s) => count(shards, fs, s, project));
       expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
-    });
+    }
   });
 
   it("should give a shard its share of files when one file outweighs the rest", () => {
@@ -86,10 +86,10 @@ describe("deal", () => {
       ...files("console", [100, 100, 100, 100]),
     ];
     const shards = deal(fs, 2);
-    [0, 1].forEach((s) => {
+    for (const s of [0, 1]) {
       expect(sum(shards, fs, s, "chromium")).toBe(200);
       expect(sum(shards, fs, s, "console")).toBe(200);
-    });
+    }
   });
 
   it("should give a file the same shard for the files in any order", () => {

@@ -353,64 +353,16 @@ describe("Task", async () => {
       await client.tasks.configure({ key, name, config, type, rack: other.key });
       expect((await createTestClient().tasks.retrieve(m.key)).rack).toBe(other.key);
     });
-    describe("channel folder", () => {
-      const createFolder = async () =>
-        await client.groups.create({ name: `Folder ${id.create()}`, scope: "channel" });
-      const base = () => ({
-        name: `task-configure-folder ${id.create()}`,
+    it("should create a task that was deleted after the read", async () => {
+      const held = await client.tasks.configure({
+        name: `task-configure-deleted ${id.create()}`,
         rack: testRack.key,
         config: { routingKey: ROUTING_KEY },
         type: "pagerduty_alert",
       });
-      const storedFolder = async (key: task.Key) =>
-        (await createTestClient().tasks.retrieve(key)).channelGroup;
-
-      it("should set each folder that the caller gives", async () => {
-        const [first, second] = [await createFolder(), await createFolder()];
-        const { key } = await client.tasks.configure({
-          ...base(),
-          channelGroup: first.key,
-        });
-        expect(await storedFolder(key)).toBe(first.key);
-        await client.tasks.configure({ ...base(), key, channelGroup: second.key });
-        expect(await storedFolder(key)).toBe(second.key);
-      });
-      it("should keep a folder that another user set after the read", async () => {
-        const [first, second] = [await createFolder(), await createFolder()];
-        const held = await client.tasks.configure({
-          ...base(),
-          channelGroup: first.key,
-        });
-        await writer.tasks.configure({
-          ...base(),
-          key: held.key,
-          channelGroup: second.key,
-        });
-        await client.tasks.configure(held);
-        expect(await storedFolder(held.key)).toBe(second.key);
-      });
-      it("should create a task that was deleted after the read in its folder", async () => {
-        const folder = await createFolder();
-        const held = await client.tasks.configure({
-          ...base(),
-          channelGroup: folder.key,
-        });
-        await client.tasks.delete(held.key);
-        await client.tasks.configure(held);
-        expect(await storedFolder(held.key)).toBe(folder.key);
-      });
-      it("should save a task whose folder was deleted after the read", async () => {
-        const folder = await createFolder();
-        const held = await client.tasks.configure({
-          ...base(),
-          channelGroup: folder.key,
-        });
-        await writer.groups.delete(folder.key);
-        held.config = { routingKey: OTHER_ROUTING_KEY };
-        const { config } = await client.tasks.configure(held);
-        expect(config).toMatchObject({ routingKey: OTHER_ROUTING_KEY });
-        expect(await storedFolder(held.key)).toBeUndefined();
-      });
+      await client.tasks.delete(held.key);
+      await client.tasks.configure(held);
+      expect((await createTestClient().tasks.retrieve(held.key)).name).toBe(held.name);
     });
     describe("with schemas", () => {
       const schemas = {
@@ -577,21 +529,27 @@ describe("Task", async () => {
         expect((await client.channels.retrieve(b)).name).toBe(`${dev.identifier}_AIN1`);
       });
 
-      it("should make new channels in the folder of the task", async () => {
+      it("should make a new channel in the folder that its name gives", async () => {
         const dev = await createDevice();
-        const folder = await client.groups.create({
-          name: `task-folder ${id.create()}`,
-          scope: "channel",
-        });
+        const folder = `folder_${id.create()}`;
         const configured = await client.tasks.configure({
-          name: `task-provision-folder ${id.create()}`,
+          name: `task-provision-path ${id.create()}`,
           type: "labjack_read",
-          channelGroup: folder.key,
-          config: { device: dev.key, channels: [analog("a", "AIN0")] },
+          config: {
+            device: dev.key,
+            channels: [
+              analog("a", "AIN0", { name: `${folder}.fuel.level` }),
+              analog("b", "AIN1", { name: `${folder}.fuel.` }),
+            ],
+          },
         });
-        expect(configured.channelGroup).toBe(folder.key);
-        const [made] = channelsOf(configured);
-        expect((await client.channels.retrieve(made)).group).toBe(folder.key);
+        const made = await client.channels.lookUp(channelsOf(configured), {
+          includePath: true,
+        });
+        expect(made.map(({ path }) => path)).toEqual([
+          `${folder}.fuel.level`,
+          `${folder}.fuel.${dev.identifier}_AIN1`,
+        ]);
       });
 
       it("should keep neither the edit nor a channel when a provision fails", async () => {
@@ -625,6 +583,31 @@ describe("Task", async () => {
         await expect(client.tasks.provision(uuid.create())).rejects.toThrow(
           NotFoundError,
         );
+      });
+
+      it.each([
+        { samples: "keep the unit of", correctUnits: undefined, units: ["psi", "V"] },
+        { samples: "correct the unit of", correctUnits: true, units: ["V"] },
+      ])("should $samples the stored samples", async ({ correctUnits, units }) => {
+        const dev = await createDevice();
+        const pressure = await client.channels.create({
+          name: `pressure_${id.create()}`,
+          dataType: "float64",
+          virtual: true,
+        });
+        await client.channels.dispatch(pressure.key, channel.setUnit({ unit: "psi" }));
+        const t = await testRack.createTask({
+          name: `task-provision-unit ${id.create()}`,
+          type: "labjack_read",
+          config: {
+            device: dev.key,
+            channels: [analog("a", "AIN0", { channel: pressure.key })],
+          },
+        });
+        await client.tasks.provision(t.key, [], { correctUnits });
+        const moved = await createTestClient().channels.retrieve(pressure.key);
+        expect(moved.unit).toBe("V");
+        expect(Object.values(moved.units ?? {}).sort()).toEqual(units.sort());
       });
 
       it("should send a start to a task that a deploy refuses", async () => {
@@ -873,6 +856,32 @@ describe("Task", async () => {
             await expect.poll(nameHeld).toBe(`${name}_2`);
             await client.channels.delete(taken);
             await expect.poll(nameHeld).toBe(name);
+          });
+
+          it("should follow a folder that takes the path of the channel", async () => {
+            const { key, channelSlots, subscribe, nameHeld } = await createReader();
+            subscribe();
+            await channelSlots.retrieve(key);
+            const folder = await client.groups.create({
+              name: `slots_${id.create()}`,
+              scope: "channel",
+            });
+            await client.channels.create({
+              name: "level",
+              dataType: "float32",
+              group: folder.key,
+            });
+            const taken = `slots_${id.create()}`;
+            await client.tasks.dispatch(
+              key,
+              task.set({
+                path: ["config", "channels", "a", "name"],
+                value: `${taken}.level`,
+              }),
+            );
+            await expect.poll(nameHeld).toBe(`${taken}.level`);
+            await client.groups.rename(folder.key, taken);
+            await expect.poll(nameHeld).toBe(`${taken}.level_2`);
           });
 
           it("should end at the newest config when edits come during a read", async () => {
@@ -4024,6 +4033,7 @@ describe("drifted", () => {
     } = overrides;
     return {
       key,
+      handle: "test",
       rack: 1,
       name: "test",
       type: "test",

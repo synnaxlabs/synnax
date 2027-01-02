@@ -11,11 +11,11 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+import "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 
 // Key is a unique identifier for a group, represented as a UUID.
-type Key = v1.Key
+type Key = v2.Key
 
 // Group is a named folder that holds records of the types its scope allows. A group
 // sits in its parent, or at the top of its tree when it has none.
-type Group = v1.Group
+type Group = v2.Group

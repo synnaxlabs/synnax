@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package v1
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/samber/lo"
@@ -25,8 +26,9 @@ import (
 )
 
 // CalculationTextMigration rewrites the expression of each calculated channel: a name
-// with a '-' as Dashes does, and then the name of each renamed channel (TextRename). It
-// runs after the name and clash passes, and before anything compiles a calculation.
+// struct as Structs does, a name with a '-' as Dashes does, a cast as Casts does, and
+// then the name of each renamed channel (TextRename). It runs after the name and clash
+// passes, and before anything compiles a calculation.
 var CalculationTextMigration = migrate.New(
 	"v63_rename_calculation_channels",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -48,11 +50,19 @@ var CalculationTextMigration = migrate.New(
 			srcs = append(srcs, Source{Text: c.Expression, Form: FormCalculation})
 		}
 		ambient := stl.NewSymbols()
+		structs := NewStructs(stored, ambient, srcs)
+		if srcs, err = rewriteEach(ctx, structs, srcs); err != nil {
+			return err
+		}
 		dashes, err := NewDashes(ctx, stored, ambient, srcs)
 		if err != nil {
 			return err
 		}
-		rewriters := []TextRewriter{dashes}
+		rewriters := []TextRewriter{
+			structs,
+			dashes,
+			Casts{Renames: stored, Ambient: ambient},
+		}
 		renames, err := TextRename(tx, channelTexts)
 		if err != nil {
 			return err
@@ -83,6 +93,23 @@ var CalculationTextMigration = migrate.New(
 		return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, lo.ToSlicePtr(changed)...)
 	},
 )
+
+// rewriteEach returns srcs with the text that w makes of each.
+func rewriteEach(
+	ctx context.Context,
+	w TextRewriter,
+	srcs []Source,
+) ([]Source, error) {
+	results, err := w.RewriteAll(ctx, srcs)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(srcs)
+	for i, res := range results {
+		out[i].Text = res.Text
+	}
+	return out, nil
+}
 
 // TextRename returns how text that a v0.62 Core stored reads each channel name, or nil
 // when no name reads a renamed channel or needs quotes. A name that needs quotes, such

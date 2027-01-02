@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import {
 } from "./common/blog-labjack";
 
 export { desktop, driver, integrations } from "./common/blog-labjack";
+export const live = true;
 
 /**
  * How long the shot records after the reading starts to rise, in wall time, so the

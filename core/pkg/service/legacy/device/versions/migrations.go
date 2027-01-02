@@ -43,6 +43,7 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 			v2.NewUnknownStatusMigration(cfg.Status),
 			v2.NIHardwareMigration,
 			v2.HTTPEmptyPointerMigration,
+			v2.NameMigration,
 		},
 	)
 }

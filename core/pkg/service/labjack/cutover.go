@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,16 +51,12 @@ func (s *Service) legacyMigration(
 			if err := fillFromPorts(ctx, tx, channels, rows); err != nil {
 				return err
 			}
-			var renames legacy.Renames
-			for _, d := range rows {
-				if err := s.move(ctx, tx, ins, statuses, d, &renames); err != nil {
-					return err
-				}
-				if err := devices.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, statuses)
+			return devices.Move(
+				ctx, tx, ins, statuses, rows,
+				func(d legacy.Device, renames *legacy.Renames) error {
+					return s.move(ctx, tx, ins, statuses, d, renames)
+				},
+			)
 		},
 	)
 }
@@ -118,7 +114,7 @@ func (s *Service) move(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true)
+	w := s.Devices.NewWriter(tx).WithRenameIfTaken(true).WithHandlesLater()
 	next.Key = legacy.TypedKey(d.Key)
 	if next.Group, err = legacy.KeepGroup(
 		ctx, tx, ins, d, resource.TypeLabjackDevice, next.Rack.ResourceID(),
@@ -132,7 +128,6 @@ func (s *Service) move(
 		return err
 	}
 	renames.Add(next.ResourceID(), d.Name, next.Name)
-	d.Name = next.Name
 	if len(found) > 0 && found[0].Key != next.Key {
 		if err = w.Delete(ctx, found[0].Key); err != nil {
 			return err

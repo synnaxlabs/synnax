@@ -127,6 +127,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -140,6 +141,11 @@ func (s *Service) NumberDuplicateNames(
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
+// FillHandles gives each stored video with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
+}
+
 // Idempotency returns the idempotency index of video views.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
@@ -151,9 +157,9 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// MoveGroups moves the video views in groups into the project top, in tx, after those
-// groups move under top. It returns a validation error when one of the groups holds a
-// video view and top is not a project.
+// MoveGroups moves the video views in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns a validation
+// error when one of the groups holds a video view and top is neither.
 func (s *Service) MoveGroups(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -172,5 +178,5 @@ func (s *Service) MoveGroups(
 		return err
 	}
 	keys := lo.Map(moved, func(e Video, _ int) Key { return e.Key })
-	return s.NewWriter(tx).setProject(ctx, *p, keys...)
+	return s.NewWriter(tx).setProject(ctx, p, keys...)
 }

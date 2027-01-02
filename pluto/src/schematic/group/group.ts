@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,19 +8,32 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { type dimensions, map, patch, unique, uuid, xy } from "@synnaxlabs/x";
+import {
+  box,
+  deep,
+  type dimensions,
+  map,
+  patch,
+  unique,
+  uuid,
+  xy,
+} from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
 
 const {
-  PADDING,
-  TOP_PADDING,
   ancestorsOf,
+  cornerOf,
+  createConfig,
   depthOf,
   isAssembly,
   isConfig,
   isContainer,
+  isLaidOut,
+  isPlain,
+  isSeen,
+  paddingOf,
 } = Node.GroupBox;
 
 /** buildParentOf maps the key of each grouped node to the key of its group. */
@@ -118,11 +131,10 @@ export const createActions = ({
   }
   const key = uuid.create();
   const members = memberNodes.map((n) => n.key);
-  // Not Node.createConfig: it reads every symbol, and this file loads at startup.
-  const config = { variant: Node.GroupBox.VARIANT };
+  const config = createConfig();
   const node = {
     key,
-    position: { x: minX - PADDING, y: minY - TOP_PADDING },
+    position: cornerOf(config, { x: minX, y: minY }),
     zIndex: -1,
     config,
   };
@@ -287,6 +299,19 @@ export const unitsOf = (
 };
 
 /**
+ * wholeOf returns the key of the one plain group that the keys select as a whole, or
+ * null when they select anything else.
+ */
+export const wholeOf = (
+  selected: readonly string[],
+  { nodes, edges }: Pick<schematic.Schematic, "nodes" | "edges">,
+): string | null => {
+  const units = unitsOf(selected, buildParentOf(nodes), edges);
+  if (units.length !== 1) return null;
+  return isPlain(nodes.find((n) => n.key === units[0])?.config) ? units[0] : null;
+};
+
+/**
  * pinnedOf returns the keys of the pinned items. An item is pinned when a lock holds it
  * in place: a locked node, a node inside a locked group, or a line that a locked group
  * holds. Locked is the stored field of a node, and pinned is what its lock holds.
@@ -370,6 +395,15 @@ export const lockHolderOf = (
 /** lockedOf returns the keys of the locked nodes. */
 export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
   new Set(nodes.filter((n) => n.locked).map((n) => n.key));
+
+/** seenOf returns, for each group that fits its parts, whether it draws something of
+ * its own. */
+export const seenOf = (nodes: readonly schematic.Node[]): Map<string, boolean> =>
+  new Map(
+    nodes.flatMap(({ key, config, name }) =>
+      isConfig(config) && !isContainer(config) ? [[key, isSeen(config, name)]] : [],
+    ),
+  );
 
 // The symbols and groups among the keys that act alone. Only nodes take a lock.
 const lockUnitsOf = (
@@ -544,39 +578,33 @@ const reparentedOf = (action: schematic.Action): string | null => {
     : null;
 };
 
-// The keys of the nodes that are containers once the batch applies: those that the
-// document holds, with the walls that the batch sets or removes, and the nodes it sets.
-const containersAfter = (
+// Whether the action can change the config of a node that the document holds.
+const reconfigures = (a: schematic.Action): boolean => {
+  if (a.type === "set_node") return true;
+  if (a.type !== "set" && a.type !== "remove") return false;
+  const [root, , field] = patch.pathOf(a);
+  return root === "nodes" && field === "config";
+};
+
+// The configs of the nodes once the batch applies. The frame of a drag changes none.
+const configsAfter = (
   current: schematic.Schematic,
   actions: schematic.Action[],
-): Set<string> => {
-  const out = new Set(
-    current.nodes.filter((n) => isContainer(n.config)).map((n) => n.key),
-  );
-  for (const a of actions) {
-    if (a.type === "set_node") {
-      const { key, config } = a.setNode.node;
-      if (isContainer(config)) out.add(key);
-      else out.delete(key);
-      continue;
-    }
-    if (a.type !== "set" && a.type !== "remove") continue;
-    const path = patch.pathOf(a);
-    if (path.length !== 4 || path[0] !== "nodes" || path[2] !== "config") continue;
-    if (path[3] !== "wall") continue;
-    if (a.type === "set" && a.set.value != null) out.add(path[1]);
-    else out.delete(path[1]);
-  }
-  return out;
+): Map<string, schematic.NodeConfig> => {
+  const { nodes } = actions.some(reconfigures)
+    ? schematic.reduceAll(current, actions).next
+    : current;
+  return new Map(nodes.map((n) => [n.key, n.config]));
 };
 
 /**
  * refitBoxes moves each group box to the top left of its members after the batch moves
- * a member without its box, or moves a node into or out of the group. The box sizes
- * itself from its members, so it then fits them on all four sides. The boxes above it
- * refit in turn, the innermost first. Every move of a member refits its box, so each
- * frame of a drag targets the same keys. A box that the batch adds or removes does not
- * refit, and a container never refits, since its wall sets its size.
+ * a member without its box, moves a node into or out of the group, or changes the
+ * padding of the group. The box sizes itself from its members, so it then fits them on
+ * all four sides. The boxes above it refit in turn, the innermost first. Every move of
+ * a member refits its box, so each frame of a drag targets the same keys. A box that
+ * the batch adds or removes does not refit. Neither does a container, since its wall
+ * sets its size, nor a group with a layout, which {@link layOut} places.
  */
 export const refitBoxes = (
   current: schematic.Schematic,
@@ -613,8 +641,17 @@ export const refitBoxes = (
         );
     }
   }
-  if (moved.size === 0 && reparented.size === 0) return actions;
-  const containers = containersAfter(current, actions);
+  const configs = configsAfter(current, actions);
+  const refitted = current.nodes.flatMap(({ key, config: prev }) => {
+    const next = configs.get(key);
+    if (next === prev || !isConfig(prev) || !isConfig(next)) return [];
+    const same =
+      isLaidOut(prev) === isLaidOut(next) &&
+      deep.equal(paddingOf(prev), paddingOf(next));
+    return same ? [] : [key];
+  });
+  if (moved.size === 0 && reparented.size === 0 && refitted.length === 0)
+    return actions;
   const parentOf = buildParentOf(current.nodes);
   const nextParentOf = new Map(parentOf);
   for (const [key, parent] of reparented)
@@ -629,10 +666,11 @@ export const refitBoxes = (
   const climb = (start: string | undefined): void => {
     if (start == null) return;
     for (const g of [start, ...ancestorsOf(start, nextParentOf)]) {
-      if (moved.has(g) || !existing.has(g) || containers.has(g)) return;
-      if (!removed.has(g)) boxes.add(g);
+      if (moved.has(g) || !existing.has(g) || isContainer(configs.get(g))) return;
+      if (!removed.has(g) && !isLaidOut(configs.get(g))) boxes.add(g);
     }
   };
+  for (const key of refitted) climb(key);
   for (const key of moved.keys()) climb(nextParentOf.get(key));
   for (const key of reparented.keys()) {
     climb(parentOf.get(key));
@@ -654,8 +692,9 @@ export const refitBoxes = (
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y);
     }
-    if (!Number.isFinite(minX)) continue;
-    const position = { x: minX - PADDING, y: minY - TOP_PADDING };
+    const config = configs.get(g);
+    if (!Number.isFinite(minX) || !isConfig(config)) continue;
+    const position = cornerOf(config, { x: minX, y: minY });
     at.set(g, position);
     out.push(schematic.setNodePosition({ key: g, position }));
   }
@@ -668,39 +707,54 @@ export interface SettleParams {
   moved: readonly string[];
   /** centerOf returns the center of a node as drawn, or null before it has a size. */
   centerOf: (key: string) => xy.XY | null;
+  boxOf: BoxOf;
+  /** held is true while a person still drags the nodes. A wall then takes no node yet,
+   * but a group with a layout does, so that it makes room. */
+  held?: boolean;
 }
 
-// holds returns whether the wall of a container whose top left is at position holds the
-// point.
-const holds = (position: xy.XY, wall: schematic.Wall, at: xy.XY): boolean => {
-  const { x, y } = position;
-  const { width, height } = wall.dimensions;
-  return at.x >= x && at.x <= x + width && at.y >= y && at.y <= y + height;
-};
+/** BoxOf returns the box that a node draws in, or null while the canvas draws none. */
+export interface BoxOf {
+  (key: string): box.Box | null;
+}
+
+// holds returns whether the point is in the box, its edges included.
+const holds = (b: box.Box, { x, y }: xy.XY): boolean =>
+  x >= box.left(b) && x <= box.right(b) && y >= box.top(b) && y <= box.bottom(b);
+
+const NOWHERE: BoxOf = () => null;
+
+/** takesParts returns whether a part that lands inside the group joins it: a container
+ * and a group with a layout do, and the other groups never do. */
+const takesParts = (config: schematic.NodeConfig | undefined): boolean =>
+  isContainer(config) || isLaidOut(config);
 
 /**
- * containerAt returns the key of the nearest container whose wall holds the point, or
- * null when none does. The nearest is the one inside the most groups, then the
- * smallest. A container never holds itself or a node inside it, so skip names the node
- * that looks for a container. A pinned container takes no node, as a locked one acts
- * as the canvas.
+ * containerAt returns the key of the nearest group that takes parts where the point is:
+ * a container whose wall holds the point, or a group with a layout that draws around
+ * it. The nearest is the one inside the most groups, then the smallest. A group never
+ * holds itself or a node inside it, so skip names the node that looks for a group. A
+ * pinned group takes no node, as a locked one acts as the canvas.
  */
 export const containerAt = (
   nodes: readonly schematic.Node[],
   at: xy.XY,
+  boxOf: BoxOf,
   skip?: string,
 ): string | null => {
   const parentOf = buildParentOf(nodes);
   const locked = lockedOf(nodes);
   let best: { key: string; depth: number; area: number } | null = null;
-  for (const node of nodes) {
-    const { config, key } = node;
-    if (!isContainer(config) || key === skip) continue;
+  for (const { config, key, position } of nodes) {
+    if (!takesParts(config) || key === skip) continue;
     if (skip != null && isInside(key, skip, parentOf)) continue;
     if (locked.has(key) || isInsideAny(key, locked, parentOf)) continue;
-    if (!holds(node.position, config.wall, at)) continue;
+    const b = isContainer(config)
+      ? box.construct(position, config.wall.dimensions)
+      : boxOf(key);
+    if (b == null || !holds(b, at)) continue;
     const depth = depthOf(key, parentOf);
-    const area = config.wall.dimensions.width * config.wall.dimensions.height;
+    const area = box.area(b);
     if (
       best == null ||
       depth > best.depth ||
@@ -719,28 +773,37 @@ const reparent = (key: string, parent: string | null): schematic.Action =>
 
 /**
  * settleActions returns the actions that put each moved node in the nearest container
- * whose wall holds its center, and take it out of a container whose wall no longer
- * holds it. A member of a group that is not a container stays in its group, as a drag
- * inside a group moves its member within it, and so does a member that moved with its
- * container.
+ * or group with a layout that holds its center, and take it out of one that no longer
+ * does. A member of any other group stays in its group, as a drag inside a group moves
+ * its member within it, and so does a member that moved with its group. A tee joins no
+ * layout, as it is part of its lines.
  */
 export const settleActions = ({
   nodes,
   moved,
   centerOf,
+  boxOf,
+  held = false,
 }: SettleParams): schematic.Action[] => {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const configOf = (key: string | null): schematic.NodeConfig | undefined =>
+    key == null ? undefined : byKey.get(key)?.config;
   const traveled = new Set(moved);
   return unique.unique(moved).flatMap((key) => {
     const node = byKey.get(key);
     if (node == null) return [];
     const parent = node.parent ?? null;
     if (parent != null && traveled.has(parent)) return [];
-    if (parent != null && !isContainer(byKey.get(parent)?.config)) return [];
+    if (parent != null && !takesParts(configOf(parent))) return [];
+    const junction = Node.isJunction(node.config);
+    const isPart = isLaidOut(configOf(parent));
+    if (isPart && junction) return [];
     const center = centerOf(key);
     if (center == null) return [];
-    const next = containerAt(nodes, center, key);
-    return next === parent ? [] : [reparent(key, next)];
+    const next = containerAt(nodes, center, junction ? NOWHERE : boxOf, key);
+    if (next === parent) return [];
+    if (held && !isPart && !isLaidOut(configOf(next))) return [];
+    return [reparent(key, next)];
   });
 };
 
@@ -786,7 +849,7 @@ export const convertActions = ({
       node: {
         ...node,
         zIndex: -1,
-        config: { variant: Node.GroupBox.VARIANT, wall },
+        config: createConfig({ wall }),
       },
     });
   else return null;
@@ -794,7 +857,8 @@ export const convertActions = ({
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;
     const center = centerOf(n.key);
-    return center != null && holds(node.position, wall, center);
+    const walled = box.construct(node.position, size);
+    return center != null && holds(walled, center);
   });
   return [converted, ...adopted.map((n) => reparent(n.key, key))];
 };
