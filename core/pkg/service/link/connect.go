@@ -93,6 +93,8 @@ type peer struct {
 	done chan struct{}
 	// guests are the sessions of the people here on the other Core.
 	guests guests
+	// sent and received count the bytes of copies over the link.
+	sent, received meter
 }
 
 // canHold reports whether p can stay connected for l.
