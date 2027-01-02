@@ -326,9 +326,9 @@ ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
 `arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
 
 An angle, a percent, or a ratio such as mV/V stays in the result. With `valve` in %,
-`valve * p_psi / 50psi` is in %. With `bridge` in mV/V, `bridge * dt / tau` goes to a
-channel in mV/V. `counts / (4096count / 1rev)` is in rev, and
-`(loop_ma - 4mA) / (16mA / 100pct)` is in %.
+`valve * p_psi / 50psi` is in %, and so is `(loop_ma - 4mA) / (16mA / 100pct)`. With
+`bridge` in mV/V and `sense` in mV/V/psi, `bridge * dt / tau` and `sense * p_psi` go to
+a channel in mV/V. `counts / (4096count / 1rev)` is in rev.
 
 A channel or a parameter in °C or °F does not compile in math that gives another unit,
 such as `temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. It also does

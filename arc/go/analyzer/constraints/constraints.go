@@ -209,11 +209,10 @@ func (s *System) applyUnitOf(t types.Type, visited set.Set[string]) types.Type {
 	if bound.Kind == types.KindVariable && bound.Unit == nil {
 		return t
 	}
-	unit, per := bound.Unwrap().Unit, t.Elem.Unit
-	if per != nil && s.LateUnits {
-		unit = nil
+	if s.LateUnits {
+		return types.WithUnit(*t.Elem, nil)
 	}
-	return types.WithUnit(*t.Elem, types.UnitPer(unit, per))
+	return types.WithUnit(*t.Elem, types.UnitPer(bound.Unwrap().Unit, t.Elem.Unit))
 }
 
 func (s *System) applySubstitutions(t types.Type, visited set.Set[string]) types.Type {

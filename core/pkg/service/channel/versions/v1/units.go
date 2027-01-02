@@ -14,7 +14,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -355,34 +354,37 @@ func (w *unitWriter) rates() []text.Edit {
 		used      = namesIn(w.renames, []Source{{Text: w.src}})
 		functions = make(map[string]string)
 		end       = len(w.runes)
+		solved    = constraints.New()
 	)
+	// By the rule of today, a literal keeps its unit in a generic function, so that
+	// unit reaches the derivative. With the edits, the rate that comes out has none.
+	for _, c := range w.ctx.Constraints.Constraints {
+		if types.HasUnitOf(c.Right) {
+			continue
+		}
+		if solved.UnifyConstraint(c) != nil {
+			continue // The analysis of the new text reports it.
+		}
+	}
 	for _, c := range w.ctx.Constraints.Constraints {
 		fn, ok := c.Source.(parser.IFunctionContext)
 		if !ok {
 			continue
 		}
-		scope := symbol.ScopeAt(
-			w.Scope,
-			fn.GetStart().GetLine(),
-			fn.GetStart().GetColumn(),
-		)
 		head, tail := parser.FunctionNameParts(fn)
-		callee, err := scope.ResolveCallee(w.ctx, head, tail)
+		callee, err := w.Scope.ResolveCallee(w.ctx, head, tail)
 		if err != nil || !lo.ContainsBy(callee.Type.Outputs, func(p types.Param) bool {
 			return types.HasUnitOf(p.Type)
 		}) {
 			continue
 		}
-		from := types.Concrete(w.ctx.Constraints.ApplySubstitutions(c.Left))
+		from := types.Concrete(solved.ApplySubstitutions(c.Left))
 		if from.Unit == nil {
 			continue
 		}
 		name, ok := functions[from.String()]
 		if !ok {
-			name = "no_unit"
-			for i := 2; used.Contains(name); i++ {
-				name = "no_unit_" + strconv.Itoa(i)
-			}
+			name = FreeName("no_unit", used.Contains)
 			used.Add(name)
 			functions[from.String()] = name
 			number := types.WithUnit(from, nil).String()
@@ -390,11 +392,8 @@ func (w *unitWriter) rates() []text.Edit {
 				"\nfunc %s() {v %s} %s { return %s(v) }\n", name, from, number, number,
 			)})
 		}
-		start, _ := w.span(fn)
-		edits = append(
-			edits,
-			text.Edit{Start: start, End: start, Text: name + "() -> "},
-		)
+		at, _ := w.span(fn)
+		edits = append(edits, text.Edit{Start: at, End: at, Text: name + "() -> "})
 	}
 	return joined(edits)
 }

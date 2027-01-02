@@ -302,6 +302,19 @@ var _ = Describe("CheckCancelledUnits", func() {
 	)
 })
 
+var _ = DescribeTable("CountsFromOffset",
+	func(unit string, want bool) {
+		Expect(expression.CountsFromOffset(types.ReadUnit(unit))).To(Equal(want))
+	},
+	Entry("°C", "°C", true),
+	Entry("°F", "°F", true),
+	Entry("K, which counts from absolute zero", "K", false),
+	Entry("a difference in °C", "Δ°C", false),
+	Entry("a rate in °C", "°C/s", false),
+	Entry("another unit", "psi", false),
+	Entry("no unit", "", false),
+)
+
 var _ = Describe("IsReading", func() {
 	degC, psi := types.ReadUnit("degC"), types.ReadUnit("psi")
 	root := func() *symbol.Symbol {

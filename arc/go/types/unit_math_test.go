@@ -355,6 +355,10 @@ var _ = Describe("Unit math", func() {
 			"psi·m", "psi·m²/mm", 1000.0),
 		Entry("more below the line", "/", read("psi·m"), read("mm²"),
 			"psi/mm", "psi·m/mm²", 1000.0),
+		Entry("a volume and the cube of a length",
+			"*", read("kg/m³"), read("L"), "kg", "kg·L/m³", 0.001),
+		Entry("a volume and more than the cube of a length",
+			"/", read("psi·m^5"), read("L"), "psi·m²", "psi·m^5/L", 1000.0),
 		Entry("a percent of it", "/", read("%·s"), read("ms"), "%", "%·s/ms", 1000.0),
 		Entry("a ratio that a channel names",
 			"/", read("(mV/V)·s"), read("ms"), "mV/V", "(mV/V)·s/ms", 1000.0),
@@ -379,6 +383,8 @@ var _ = Describe("Unit math", func() {
 			"*", read("m·psi"), read("mm"), "m·psi·mm"),
 		Entry("units of one kind below the line",
 			"/", read("m/s"), read("ms"), "m/(s·ms)"),
+		Entry("a volume and the square of a length",
+			"/", read("L"), read("m²·h"), "L/(m²·h)"),
 		Entry("a pressure and a gauge pressure",
 			"/", read("psig·s"), read("kPa"), "psig·s/kPa"),
 		Entry("two texts of a person",
@@ -422,6 +428,10 @@ var _ = Describe("Unit math", func() {
 		Entry("a name as Arc source has it", "kg/m/s^3", "kg/(m·s³)", "Pa/s"),
 		Entry("space around it", " psi * s ", "psi·s", "psi·s"),
 		Entry("an alias of a quotient below", "psi/lpm", "psi·min/L", "psi*min/L"),
+		Entry("a ratio over a unit", "mV/V/psi", "(mV/V)/psi", "mV/(V·psi)"),
+		Entry("a ratio over a unit, with a power",
+			"mL/(s·m³)", "(mL/m³)/s", "mL/m³/s"),
+		Entry("two units above the line", "mV*s/V", "ms", "ms"),
 	)
 
 	DescribeTable("Text of a channel that Arc gives no size",
@@ -588,6 +598,7 @@ var _ = Describe("Unit math", func() {
 		Entry("a product", "psi·s", "psi*s"),
 		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
 		Entry("a ratio", "µm/m", "um/m"),
+		Entry("a ratio over a unit", "mV/(V·psi)", "mV/V/psi"),
 	)
 
 	It("Should have a source name for each listed unit", func() {
@@ -608,6 +619,7 @@ var _ = Describe("Unit math", func() {
 		Entry("for the text of a person", "widgets"),
 		Entry("for a product with the text of a person", "widgets·s"),
 		Entry("for a ratio times a unit, which mV*s/V does not keep", "(mV/V)·s"),
+		Entry("for a power of a ratio", "(mV/V)²"),
 	)
 
 	It("Should have a name after a number for a unit of one name only", func() {

@@ -34,8 +34,8 @@ var _ = Describe("Units of a calculation", func() {
 		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
 		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
-		"bridge": "mV/V", "p_gauge": "psig", "t0": "°C", "tk": "K", "tk0": "K",
-		"tf": "°F",
+		"bridge": "mV/V", "p_gauge": "psig", "sense": "mV/V/psi", "rate": "g/(kg·s)",
+		"t0": "°C", "tk": "K", "tk0": "K", "tf": "°F",
 	}
 	values := map[string]float64{"rho": 1000, "t0": 30, "tk": 300, "tk0": 280}
 	// write returns what source writes to the channel out, which has the unit unit.
@@ -253,7 +253,14 @@ var _ = Describe("Units of a calculation", func() {
 			"tc * 2hz * 500ms", "2hz * 500ms * tc"),
 		Entry("the root of a value", "psi^0.5", 25*math.Sqrt(50),
 			"p_psi ^ 0.5 * t_s / 2000ms", "t_s / 2000ms * p_psi ^ 0.5"),
+		Entry("a ratio over a pressure, times a pressure", "mV/V", 2500.0,
+			"sense * p_psi", "p_psi * sense", "sense * 2psi / 4psi * 100psi", `
+			func f(s f64 mV/V/psi, p f64 psi) f64 mV/V { return s * p }
+			f(sense, p_psi)`),
+		Entry("a pressure from a ratio", "psi", 1.0, "bridge / sense"),
+		Entry("a ratio that a rate adds", "g/kg", 2500.0, "rate * t_s", "t_s * rate"),
 		Entry("a volume from a flow", "L", 50*50/60.0, "q_lpm * t_s", "t_s * q_lpm"),
+		Entry("the flow of a mass", "kg/min", 50.0, "rho * q_lpm", "q_lpm * rho"),
 		Entry("a distance from a speed", "km", 50*50/3600.0,
 			"d_km / 1h * t_s", "d_km * t_s / 1h", "t_s / 1h * d_km"),
 		Entry("a rate times a time", "psi", 100000.0,

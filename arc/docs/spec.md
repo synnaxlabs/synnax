@@ -215,7 +215,7 @@ timestamp := time.now() // i64 ns
   below the line cancel, and the operator converts its result: psi·s over ms is in psi,
   and Hz times ms is a plain number. A quotient keeps an angle or a ratio that only one
   of them names: mm over mm/rev is in rev, and %·V over V is in %. So does a product:
-  mV/V times s, over s, is in mV/V
+  mV/V times s, over s, is in mV/V, and so is mV/V/psi times psi
 - **Exponentiation**: The exponent must have no unit. An exponent that is a literal
   raises the unit, and with any other exponent the result has no unit
 
