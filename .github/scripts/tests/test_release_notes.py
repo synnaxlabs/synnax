@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -221,6 +221,13 @@ class Train(Harness):
         self.git("tag", "core/v0.60.1")
         self.gh.serve("api */pulls/13/commits", list(commits))
 
+    def cherry_pick(self, *commits: str) -> None:
+        """Cherry-picks commits onto release/0.60 in order and tags it core/v0.60.1."""
+        self.git("checkout", "-q", "release/0.60")
+        for commit in commits:
+            self.git("cherry-pick", "-x", commit)
+        self.git("tag", "core/v0.60.1")
+
     def serve_message(self, sha: str, message: str = "") -> None:
         """Serves the message of a commit that is not in the clone."""
         self.gh.serve(f"api */commits/{sha}", {"commit": {"message": message}})
@@ -273,8 +280,7 @@ class TestCherryPicks:
         assert f"* Fix a leak by @someone in {PULL}/12" in notes
 
     def test_leaves_out_a_fix_picked_with_its_trailer(self, train: Train) -> None:
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stall)
         notes = train.run("core/v0.61.0-rc.1", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11" not in notes
         assert f"* Fix a leak by @someone in {PULL}/12" in notes
@@ -285,8 +291,7 @@ class TestCherryPicks:
         assert notes.strip() == MINOR.strip()
 
     def test_leaves_out_a_category_whose_fixes_all_shipped(self, train: Train) -> None:
-        train.git("cherry-pick", "-x", train.stage)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stage)
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert "### Arc" not in notes
         assert f"### Core\n* Fix a stall by @someone in {PULL}/11" in notes
@@ -311,9 +316,7 @@ class TestCherryPicks:
     def test_leaves_out_a_fix_picked_from_a_kept_pr_branch(self, train: Train) -> None:
         train.git("checkout", "-q", "-b", "fix-stall", "main~3")
         branch = train.commit("Fix a stall")
-        train.git("checkout", "-q", "release/0.60")
-        train.git("cherry-pick", "-x", branch)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(branch)
         train.gh.serve(f"api */commits/{branch}/pulls", MERGED_11)
         train.gh.serve("api */pulls/11/commits", [pr_commit(branch)])
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
@@ -349,8 +352,7 @@ class TestCherryPicks:
         assert f"* Fix a leak by @someone in {PULL}/12" in notes
 
     def test_reads_no_pr_commits_for_a_pick_with_a_trailer(self, train: Train) -> None:
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stall)
         train.gh.serve(
             "api */pulls/11/commits", [picked("Fix a leak (#12)", train.leak)]
         )
@@ -439,10 +441,7 @@ class TestCherryPicks:
         train.git("checkout", "-q", "-b", "later", "main")
         train.git("revert", "--no-edit", train.stall)
         revert = train.git("rev-parse", "HEAD")
-        train.git("checkout", "-q", "release/0.60")
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("cherry-pick", "-x", revert)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stall, revert)
         train.gh.serve(f"api */commits/{revert}/pulls")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"* Fix a stall by @someone in {PULL}/11" in notes
@@ -454,14 +453,10 @@ class TestCherryPicks:
         train.git("revert", "--no-edit", train.stall)
         revert = train.git("rev-parse", "HEAD")
         train.git("revert", "--no-edit", revert)
-        reland = train.git("rev-parse", "HEAD")
-        train.git("checkout", "-q", "release/0.60")
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("cherry-pick", "-x", revert)
-        train.git("cherry-pick", "-x", reland)
-        train.git("tag", "core/v0.60.1")
+        restore = train.git("rev-parse", "HEAD")
+        train.cherry_pick(train.stall, revert, restore)
         train.gh.serve(f"api */commits/{revert}/pulls")
-        train.gh.serve(f"api */commits/{reland}/pulls")
+        train.gh.serve(f"api */commits/{restore}/pulls")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11" not in notes
         assert f"* Fix a leak by @someone in {PULL}/12" in notes
@@ -470,11 +465,7 @@ class TestCherryPicks:
         train.git("checkout", "-q", "main")
         train.git("revert", "--no-edit", train.stall)
         revert = train.git("rev-parse", "HEAD")
-        train.git("checkout", "-q", "release/0.60")
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("cherry-pick", "-x", revert)
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stall, revert, train.stall)
         train.gh.serve(f"api */commits/{revert}/pulls")
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11" not in notes
@@ -517,10 +508,7 @@ class TestCherryPicks:
         revert = train.commit(
             f'Revert "Fix a stall (#11)" (#16)\n\nThis reverts commit {train.stall}.'
         )
-        train.git("checkout", "-q", "release/0.60")
-        train.git("cherry-pick", "-x", train.stall)
-        train.git("cherry-pick", "-x", revert)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stall, revert)
         train.gh.serve("api */releases/generate-notes", {"body": WITH_REVERTS})
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/11\n" in notes
@@ -531,13 +519,10 @@ class TestCherryPicks:
         revert = train.commit(
             f'Revert "Fix a stall (#11)" (#16)\n\nThis reverts commit {train.stall}.'
         )
-        reland = train.commit(
+        restore = train.commit(
             f"Re-land the stall fix (#17)\n\nThis reverts commit {revert}."
         )
-        train.git("checkout", "-q", "release/0.60")
-        for commit in (train.stall, revert, reland):
-            train.git("cherry-pick", "-x", commit)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stall, revert, restore)
         train.gh.serve("api */releases/generate-notes", {"body": WITH_REVERTS})
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         for pr in (11, 16, 17):
@@ -565,8 +550,7 @@ class TestCherryPicks:
         assert f"* Fix a stage by @someone in {PULL}/14" in notes
 
     def test_leaves_out_the_section_when_every_fix_shipped(self, train: Train) -> None:
-        train.git("cherry-pick", "-x", train.stage)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(train.stage)
         train.gh.serve("api */releases/generate-notes", {"body": ONLY_STAGE})
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert "What's Changed" not in notes
@@ -593,9 +577,7 @@ class TestCherryPicks:
         revert = train.commit(
             f"Revert a stall fix (#16)\n\nThis reverts commit {base}."
         )
-        train.git("checkout", "-q", "release/0.60")
-        train.git("cherry-pick", "-x", revert)
-        train.git("tag", "core/v0.60.1")
+        train.cherry_pick(revert)
         train.gh.serve("api */releases/generate-notes", {"body": WITH_REVERTS})
         notes = train.run("core/v0.61.0", "main", "c.yml", "core/v0.60.1")
         assert f"{PULL}/16\n" not in notes

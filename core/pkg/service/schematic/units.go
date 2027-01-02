@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,10 +74,12 @@ func (s *Service) editUnits(
 	if err := gorp.BindValues(s.table.NewRetrieve().
 		Where(gorp.Or(
 			s.indexes.nodesConfigChannel.Filter(keys...),
+			s.indexes.nodesConfigTargetChannel.Filter(keys...),
 			s.indexes.nodesConfigCommandChannel.Filter(keys...),
 			s.indexes.nodesConfigStateChannel.Filter(keys...),
 			s.indexes.nodesConfigStatesSourceKey.Filter(keys...),
 			s.indexes.nodesConfigStatesSourceCommand.Filter(keys...),
+			s.indexes.nodesConfigCommandsChannel.Filter(keys...),
 			s.indexes.edgesConfigStatesSourceKey.Filter(keys...),
 			s.indexes.edgesConfigStatesSourceCommand.Filter(keys...),
 		)), &using).
@@ -150,8 +152,8 @@ func setUnits(sch *Schematic, sets []patch.Set) error {
 	return nil
 }
 
-// unitTexts returns the place for the unit of each symbol and line of s that shows a
-// number of a channel.
+// unitTexts returns the place for the unit of each symbol and line of s that shows or
+// commands a number of a channel.
 func unitTexts(s Schematic) []vis.UnitText {
 	var texts []vis.UnitText
 	add := func(
@@ -185,15 +187,22 @@ func unitTexts(s Schematic) []vis.UnitText {
 		case ReadoutNodeConfig:
 			node(ReadoutNodeConfigType, c.Units, c.Channel)
 		case GaugeNodeConfig:
-			node(GaugeNodeConfigType, c.Units, c.Channel)
+			node(GaugeNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case ScaleNodeConfig:
-			node(ScaleNodeConfigType, c.Units, c.Channel)
+			node(ScaleNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case TankNodeConfig:
-			node(TankNodeConfigType, c.Units, c.Channel)
+			node(TankNodeConfigType, c.Units, c.Channel, c.TargetChannel)
 		case SetpointNodeConfig:
 			node(SetpointNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
+		case SelectNodeConfig:
+			node(SelectNodeConfigType, c.Units, c.CommandChannel, c.StateChannel)
 		case SymbolNodeConfig:
-			addStates("nodes", n.Key, string(SymbolNodeConfigType), c.States)
+			kind := string(SymbolNodeConfigType)
+			addStates("nodes", n.Key, kind, c.States)
+			for _, b := range c.Commands {
+				add("nodes", n.Key, kind, lo.FromPtr(b.Units),
+					[]string{"commands", b.Key}, b.Channel)
+			}
 		}
 	}
 	for _, e := range s.Edges {

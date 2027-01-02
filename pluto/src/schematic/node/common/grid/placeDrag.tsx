@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,9 +130,10 @@ export interface UsePlaceDragProps<I extends Places.Placeable> {
   sides: Places.Sides<I>;
   places: schematic.Places;
   frame: Places.Frame;
-  allowCenter: boolean;
+  inside: Places.Inside;
   inset?: Custom.Placement["inset"];
   foot?: number;
+  scale?: Places.Scale;
   onChange: (next: schematic.Places) => void;
 }
 
@@ -174,9 +175,10 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   sides,
   places,
   frame,
-  allowCenter,
+  inside,
   inset,
   foot,
+  scale,
   onChange,
 }: UsePlaceDragProps<I>): UsePlaceDragReturn<I> => {
   const [drawn, setDrawn] = useState<Drawn | null>(null);
@@ -229,7 +231,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     const settled = items.map((i) =>
       i.itemKey === itemKey ? { ...i, floating: false } : i,
     );
-    return Places.arrange(settled, places, frame, allowCenter);
+    return Places.arrange(settled, places, frame, inside);
   };
 
   const start = Cursor.useDrag({
@@ -266,10 +268,10 @@ export const usePlaceDrag = <I extends Places.Placeable>({
         spots: Places.spots(
           all,
           itemKey,
-          { box: drawing, foot },
+          { box: drawing, foot, scale },
           sizes,
           SPACING,
-          allowCenter,
+          inside,
         ),
         pointer: box.construct(loc, loc),
         free: isFree(e),
@@ -326,7 +328,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   };
 
   let shown = sides;
-  if (preview != null) shown = Places.arrange(items, preview, frame, allowCenter);
+  if (preview != null) shown = Places.arrange(items, preview, frame, inside);
   else if (drawn != null) shown = shift(sides, drawn.itemKey, drawn.offset);
   return {
     sides: shown,

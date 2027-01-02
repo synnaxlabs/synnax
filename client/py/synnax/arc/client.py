@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -77,6 +77,20 @@ class _AffectedProgramsRequest(BaseModel):
     channel: channel_.Key | None = None
     actions: list[channel_.Action] | None = None
     tasks: list[task_.Key] | None = None
+    correct_units: bool = False
+
+
+class UnitMove(BaseModel):
+    """A channel whose new samples get another unit."""
+
+    channel: channel_.Key
+    """The key of the channel."""
+    name: str
+    """The name of the channel."""
+    old: str
+    """The unit of the stored samples."""
+    new: str
+    """The unit of the new samples."""
 
 
 class AffectedPrograms(BaseModel):
@@ -86,6 +100,8 @@ class AffectedPrograms(BaseModel):
     """Each record that you may read, with what changes in its program."""
     hidden: int = 0
     """The number of records that you may not read."""
+    unit_moves: list[UnitMove] = Field(default_factory=list)
+    """Each channel that you may read and that gets another unit."""
 
 
 class Automation(AutomationPayload):
@@ -516,7 +532,7 @@ class Client:
 
     @overload
     def retrieve_affected_programs(
-        self, *, tasks: Sequence[task_.Key]
+        self, *, tasks: Sequence[task_.Key], correct_units: bool = False
     ) -> AffectedPrograms: ...
 
     def retrieve_affected_programs(
@@ -526,6 +542,7 @@ class Client:
         channel: channel_.Key | None = None,
         actions: Sequence[channel_.Action] | None = None,
         tasks: Sequence[task_.Key] | None = None,
+        correct_units: bool = False,
     ) -> AffectedPrograms:
         """Retrieves the records whose programs take other numbers, lose samples, or do
         not compile after a change. Changes nothing.
@@ -536,6 +553,8 @@ class Client:
         :param actions: The edits of the channel, as for client.channels.dispatch.
         :param tasks: The keys of tasks to deploy. A task that a deploy would refuse
             adds no record.
+        :param correct_units: Checks a deploy of tasks with correct_units, as in
+            client.tasks.configure.
         :returns: The records whose programs the change affects.
         :raises NotFoundError: When the Arc, the channel, or a task does not exist.
         :raises ValidationError: When an action is not valid.
@@ -547,6 +566,7 @@ class Client:
                 channel=channel,
                 actions=None if actions is None else list(actions),
                 tasks=None if tasks is None else list(tasks),
+                correct_units=correct_units,
             ),
             AffectedPrograms,
         )

@@ -365,7 +365,11 @@ export interface BaseAOChannel extends z.infer<typeof baseAOChannelZ> {}
 const diChannelZSchema = z.object({
   /** key uniquely identifies the channel within the task. */
   key: z.string().default(id.create),
-  /** name is the human-readable channel name. */
+  /**
+   * name is the path of the channel that a deploy creates, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from acquisition. */
   disabled: z.boolean().default(false),
@@ -392,9 +396,17 @@ const doChannelZSchema = z.object({
   cmdChannel: channel.keyZ.default(0),
   /** stateChannel is the Synnax channel the output state is written to. */
   stateChannel: channel.keyZ.default(0),
-  /** cmdChannelName is the human-readable name of the command channel. */
+  /**
+   * cmdChannelName is the path of the command channel that a deploy creates, such as
+   * engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
   cmdChannelName: z.string().default(""),
-  /** stateChannelName is the human-readable name of the state channel. */
+  /**
+   * stateChannelName is the path of the state channel that a deploy creates, such as
+   * engine.fuel.valve_state: its folders, then its name. Empty, or a path that ends in
+   * a dot, gives the channel its default name.
+   */
   stateChannelName: z.string().default(""),
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),

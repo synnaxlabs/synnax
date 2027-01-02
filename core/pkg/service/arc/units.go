@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package arc
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -59,17 +60,17 @@ func (s *Service) AdoptUnits(
 	if len(first) == 0 {
 		return nil
 	}
-	arcs, err := s.users(ctx, tx, slices.Collect(maps.Keys(first))...)
+	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(first))...)
 	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
-	for _, a := range arcs {
-		b := a.Base()
+	for _, u := range users {
+		b := u.arc.Base()
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(b.Units, w.held.all(b), first)
+		units := channel.IgnoreUnits(b.Units, u.channels, first)
 		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
@@ -87,13 +88,13 @@ func (s *Service) KeepUnits(
 	move channel.UnitMove,
 	keep func(holder gorp.Target) bool,
 ) error {
-	arcs, err := s.users(ctx, tx, key)
+	users, err := s.unitUsers(ctx, tx, key)
 	if err != nil {
 		return err
 	}
 	w := s.NewWriter(tx)
-	for _, a := range arcs {
-		b := a.Base()
+	for _, u := range users {
+		b := u.arc.Base()
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
@@ -233,25 +234,31 @@ func (s *Service) analyzeUnits(
 	if err != nil {
 		return nil, err
 	}
+	return analyzeSource(ctx, scope.root, a), nil
+}
+
+// analyzeSource returns the diagnostics of the source of a against root.
+func analyzeSource(
+	ctx context.Context,
+	root *symbol.Symbol,
+	a Arc,
+) diagnostics.Diagnostics {
 	var found *diagnostics.Diagnostics
 	switch src := a.Base().Source.Variant.(type) {
 	case TextSource:
 		parsed, diag := arctext.Parse(src.Text.Materialize())
 		if diag != nil && !diag.Ok() {
-			return *diag, nil
+			return *diag
 		}
 		if a.Type() == TypeModule {
-			_, found = arctext.AnalyzeModule(ctx, parsed, scope.root)
+			_, found = arctext.AnalyzeModule(ctx, parsed, root)
 		} else {
-			_, found = arctext.Analyze(ctx, parsed, scope.root)
+			_, found = arctext.Analyze(ctx, parsed, root)
 		}
 	case GraphSource:
-		_, found = graph.Analyze(ctx, src.Graph, scope.root)
+		_, found = graph.Analyze(ctx, src.Graph, root)
 	}
-	if found == nil {
-		return nil, nil
-	}
-	return *found, nil
+	return lo.FromPtr(found)
 }
 
 // unitChanges returns what differs in after, the diagnostics of a source with other
@@ -365,7 +372,7 @@ func (s *Service) AffectedBy(
 		}
 		if base := a.Base(); len(found) > 0 {
 			programs = append(programs, channel.AffectedProgram{
-				Record: ResourceID(base.Key), Name: base.Name, Changes: found,
+				Record: ResourceID(base.Key), Name: base.Name, Changes: lo.Uniq(found),
 			})
 		}
 	}
@@ -505,10 +512,39 @@ func (s *Service) changesOf(
 			if len(next.Units) == len(base.Units) {
 				return program, nil
 			}
+			if program.Changes, err = s.movedUnits(
+				ctx, snap, base.Units, next.Units,
+			); err != nil {
+				return program, err
+			}
 		}
-		program.Changes, err = s.compareUnits(ctx, snap, lookups, a, next, view)
+		changes, err := s.compareUnits(ctx, snap, lookups, a, next, view)
+		program.Changes = append(program.Changes, changes...)
 		return program, err
 	})
+}
+
+// movedUnits returns a change for each channel that a program takes in another unit
+// with after than with before.
+func (s *Service) movedUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	before, after []channel.UnitUse,
+) (changes []channel.ProgramChange, err error) {
+	channels, err := s.retrieveChannels(ctx, snap, lo.Map(
+		before, func(u channel.UnitUse, _ int) channel.Key { return u.Channel },
+	))
+	for _, c := range channels {
+		// An ignored unit has no text in UnitOf, but its key names the first unit.
+		was, _ := channel.UnitOf(c, before)
+		now, _ := channel.UnitOf(c, after)
+		if c.Units[was] != c.Units[now] {
+			changes = append(changes, channel.ProgramChange{Message: fmt.Sprintf(
+				"takes %s in %s, not in %s", c.Name, c.Units[now], c.Units[was],
+			)})
+		}
+	}
+	return changes, err
 }
 
 // compareUnits returns what changes in a as if next were its base, with the units of

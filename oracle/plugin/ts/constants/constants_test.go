@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,6 +46,20 @@ var _ = Describe("TS Constants Plugin", func() {
 			}
 		`, "unit", loader, p)
 		Expect(resp.Files).To(BeEmpty())
+	})
+
+	It("Should import a type of a module outside the known packages", func() {
+		resp := MustGenerate(`
+			@ts output "console/src/unit"
+
+			Unit struct {
+				symbol string
+			}
+
+			Units const Unit[] = [{ symbol = "m" }]
+		`, "unit", loader, p)
+		ExpectContent(resp, "constants.gen.ts").
+			ToContain(`import { Unit } from "./types.gen";`)
 	})
 
 	It("Should skip a constant that TypeScript omits", func() {

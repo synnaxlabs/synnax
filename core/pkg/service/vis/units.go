@@ -13,7 +13,6 @@ package vis
 
 import (
 	"context"
-	"maps"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -176,11 +175,13 @@ func ImportUnits(
 	if err != nil {
 		return nil, err
 	}
-	first := maps.Clone(has)
-	for key, move := range moves {
-		first[key] = move.Old
+	labels := make(map[channel.Key]channel.UnitLabel, len(has))
+	for key, text := range has {
+		labels[key] = channel.UnitLabel{New: text}
 	}
-	labels := FirstLabels(first)
+	for key, move := range moves {
+		labels[key] = channel.UnitLabel{New: move.Old}
+	}
 	return setTexts(texts, func(t UnitText) (string, bool) {
 		changed := false
 		if !converts {
@@ -203,15 +204,6 @@ func channelsOf(texts []UnitText) []channel.Key {
 		keys = append(keys, t.Channels...)
 	}
 	return keys
-}
-
-// FirstLabels returns the labels that give each channel of units its first unit.
-func FirstLabels(units map[channel.Key]string) map[channel.Key]channel.UnitLabel {
-	labels := make(map[channel.Key]channel.UnitLabel, len(units))
-	for key, text := range units {
-		labels[key] = channel.UnitLabel{New: text}
-	}
-	return labels
 }
 
 // Follows reports whether text, a unit that shows beside the numbers of a channel, must

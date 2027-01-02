@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1079,6 +1079,8 @@ describe("range/explorer/Explorer", () => {
         await renderExplorer();
         await search(token);
         fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+        // The bar moves from under the pointer if the search lands after the hover.
+        await findSearchedItem(rng.name, token);
         const bar = await screen.findByLabelText(`Zoom to ${rng.name}`);
         const parsed = theme.themeZ.parse(spec);
         CSS.applyVars(bar, Theming.toCSSVars(parsed));

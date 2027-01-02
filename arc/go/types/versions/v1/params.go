@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,13 +40,6 @@ func (p Params) Positional(trigger string) Params {
 		return p
 	}
 	return lo.Filter(p, func(param Param, _ int) bool { return param.Name != trigger })
-}
-
-// ValueMap returns a map of parameter names to their values.
-func (p Params) ValueMap() map[string]any {
-	return lo.SliceToMap(p, func(param Param) (string, any) {
-		return param.Name, param.Value
-	})
 }
 
 // String returns the params as "name (type), name (type), ...", appending "= value" for

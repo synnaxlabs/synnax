@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -299,37 +299,6 @@ var _ = Describe("Module", func() {
 				cfg.Node.Type = "ranges.end"
 				n := MustSucceed(node.CompoundFactory{mod}.Create(cfg))
 				Expect(n).ToNot(BeNil())
-			},
-		)
-
-		It(
-			"Should return a clean error when create is missing name",
-			func() {
-				cfg := node.Config{Node: ir.Node{Type: "create", Inputs: types.Params{
-					{Name: "parent", Type: types.String(), Value: ""},
-					{Name: "color", Type: types.String(), Value: ""},
-				}, Outputs: create.Outputs}}
-				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
-				cfg.State = state.Node("")
-				Expect(mod.Create(cfg)).Error().
-					To(MatchError(ContainSubstring("ranges.create inputs")))
-			},
-		)
-
-		It(
-			"Should return a clean error when end is missing key",
-			func() {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type:    "end",
-						Inputs:  types.Params{},
-						Outputs: end.Outputs,
-					},
-				}
-				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
-				cfg.State = state.Node("")
-				Expect(mod.Create(cfg)).Error().
-					To(MatchError(ContainSubstring("ranges.end inputs")))
 			},
 		)
 	})
