@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -463,6 +464,43 @@ var _ = Describe("Copier", func() {
 			Expect(slices.Sorted(maps.Keys(files))).To(Equal([]string{
 				"projects/stand 3/project.json",
 				"projects/stand 3/scales/pt-104.json",
+				"synnax.json",
+			}))
+			next := openCore(ctx)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
+			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
+		})
+
+		It("Should copy each text style of the project and no global one", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			own := []servicetext.Style{
+				{Name: "Banner", Size: 24, Weight: 700, Project: &p.Key},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Text.NewWriter(tx)
+				if err := w.CreateMany(ctx, []servicetext.Style{
+					{Name: "Caption", Size: 10, Weight: 400},
+				}); err != nil {
+					return err
+				}
+				if err := w.CreateMany(ctx, own); err != nil {
+					return err
+				}
+				return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
+					Name:    "Events",
+					Project: &p.Key,
+					TextStyle: servicetext.Ref{
+						Variant: servicetext.NamedRef{Key: own[0].Key},
+					},
+				})))
+			})
+			files := export(ctx, c, p.Key)
+			Expect(slices.Sorted(maps.Keys(files))).To(Equal([]string{
+				"projects/stand 3/logs/events.json",
+				"projects/stand 3/project.json",
+				"projects/stand 3/text-styles/banner.json",
 				"synnax.json",
 			}))
 			next := openCore(ctx)
