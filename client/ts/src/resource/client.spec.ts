@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, Series, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -291,9 +292,9 @@ describe("Resource", () => {
           resource.Channels | null
         >,
       });
-      const [{ listen }] = createTable.mock.calls[0];
+      const [{ listen }] = mustAt(createTable.mock.calls, 0);
       const listener = listen
-        ?.map((spec) => spec.bind(createTable.mock.results[0].value))
+        ?.map((spec) => spec.bind(mustAt(createTable.mock.results, 0).value))
         .find(({ channel }) => channel === "table_set");
       const readActions = vi.fn(() => []);
       const sample = {

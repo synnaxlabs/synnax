@@ -15,9 +15,7 @@ fails on its own. The drop is synthesized through CDP so the dropped items
 resolve real file-system entries, exactly like an OS drag.
 """
 
-import json
 import os
-import shutil
 from contextlib import ExitStack
 
 from console.case import ConsoleCase
@@ -121,8 +119,8 @@ class FileDrop(ConsoleCase):
         self.console.notifications.close_all()
 
     def test_drop_project_directory(self) -> None:
-        """Drop an exported project bundle directory and verify it imports."""
-        self.log("Dropping a project bundle directory")
+        """Drop the directory of an exported project and verify it imports."""
+        self.log("Dropping the directory of an exported project")
         # The drop leaves the imported project active, where the base page
         # cleanup cannot see the earlier drops, so they are flushed first.
         self.console.pages.delete_many(self._cleanup_pages)
@@ -135,16 +133,7 @@ class FileDrop(ConsoleCase):
         export_dir = self.console.project.export(source)
 
         imported = f"DropImported_{self.suffix}"
-        imported_dir = os.path.join(os.path.dirname(export_dir), imported)
-        if os.path.isdir(imported_dir):
-            shutil.rmtree(imported_dir)
-        os.rename(export_dir, imported_dir)
-        manifest_path = os.path.join(imported_dir, "manifest.json")
-        with open(manifest_path, encoding="utf-8") as f:
-            manifest = json.load(f)
-        manifest["name"] = imported
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f)
+        imported_dir = self.console.project.rename_export(export_dir, imported)
 
         page.close()
         self.console.layout.drop_files([imported_dir])

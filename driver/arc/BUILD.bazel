@@ -103,6 +103,7 @@ cc_test(
         "//driver/arc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
+        "//driver/common",
         "//driver/control",
         "//driver/journal",
         "//driver/outbox",

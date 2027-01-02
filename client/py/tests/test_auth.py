@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import base64
 import json
 import pathlib
 import threading
@@ -216,6 +217,63 @@ class TestAuthRetry:
         assert auth.token == "abc"
         logins = [r for r in login.requests if isinstance(r, _SessionCreateRequest)]
         assert [r.proof for r in logins] == [proof, proof]
+
+    def test_tries_each_unanswered_password(self) -> None:
+        """Should log in with the first password that the Core accepts after it lost the
+        answers to several changes, and start with that one on the next login.
+        """
+        auth, login = _unanswered_auth(sy.AuthError("no"), sy.AuthError("no"), None)
+        auth.authenticate()
+        auth.authenticate()
+        assert _passwords(login) == ["first", "second", "third", "third"]
+
+    def test_every_unanswered_password_refused(self) -> None:
+        """Should raise the refusal of the stored password when the Core refuses the
+        others too, and try them all again on the next login.
+        """
+        no = sy.AuthError("no")
+        auth, login = _unanswered_auth(sy.AuthError("stored"), no, no, no, no, None)
+        with pytest.raises(sy.AuthError, match="stored"):
+            auth.authenticate()
+        assert not auth.authenticated
+        auth.authenticate()
+        assert _passwords(login) == ["first", "second", "third"] * 2
+
+    def test_busy_while_trying_unanswered_passwords(self) -> None:
+        """Should raise Busy without trying the passwords after it, and keep them all
+        for the next login.
+        """
+        no = sy.AuthError("no")
+        auth, login = _unanswered_auth(no, sy.Busy("busy"), no, no, None)
+        with pytest.raises(sy.Busy):
+            auth.authenticate()
+        auth.authenticate()
+        assert _passwords(login) == ["first", "second", "first", "second", "third"]
+
+
+def _unanswered_auth(
+    *errors: Exception | None,
+) -> tuple[sy.auth.Client, MockUnaryClient]:
+    """Returns an auth client with the password "first" that lost the answers to
+    changes to "second" and "third", and the transport its logins go through. Login i
+    fails with errors[i], and the logins past the errors succeed.
+    """
+    auth, login = _rejecting_auth(10)
+    login.response_errors = [*errors, *[None] * (10 - len(errors))]
+    auth.proof = sy.auth.PasswordProof(username="synnax", password="first")
+    for password in ("second", "third"):
+        auth._on_unanswered(password, None)
+    return auth, login
+
+
+def _passwords(login: MockUnaryClient) -> list[str]:
+    """Returns the password of each login that went through the transport."""
+    return [
+        r.proof.password
+        for r in login.requests
+        if isinstance(r, _SessionCreateRequest)
+        and isinstance(r.proof, sy.auth.PasswordProof)
+    ]
 
 
 def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
@@ -834,6 +892,34 @@ class TestAPIKeys:
             sy.Synnax(
                 host=host, port=port, api_key=f"syk_{uuid4()}secret", insecure=True
             )
+
+
+@pytest.mark.auth
+class TestAPIKeyID:
+    def test_returns_the_record_key(self) -> None:
+        """Should return the key of the record that the token names."""
+        key = uuid4()
+        body = base64.urlsafe_b64encode(key.bytes + bytes(32)).decode().rstrip("=")
+        assert sy.auth.api_key_id(f"syk_{body}") == key
+
+    @pytest.mark.parametrize("length", [47, 49])
+    def test_refuses_another_length(self, length: int) -> None:
+        """Should refuse a token one byte shorter or longer than an API key."""
+        body = base64.urlsafe_b64encode(bytes(length)).decode().rstrip("=")
+        with pytest.raises(sy.InvalidToken, match="malformed API key"):
+            sy.auth.api_key_id(f"syk_{body}")
+
+    @pytest.mark.parametrize(
+        ("token", "message"),
+        [
+            pytest.param("sys_token", "not an API key", id="another prefix"),
+            pytest.param("syk_a", "malformed API key", id="not base64"),
+        ],
+    )
+    def test_refuses(self, token: str, message: str) -> None:
+        """Should refuse a token that is not an API key."""
+        with pytest.raises(sy.InvalidToken, match=message):
+            sy.auth.api_key_id(token)
 
 
 @pytest.mark.auth

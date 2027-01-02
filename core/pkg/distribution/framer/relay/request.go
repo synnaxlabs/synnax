@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -25,6 +26,9 @@ type Request struct {
 	// time. A frame holds the time series of a clock only beside a series of a key
 	// outside them that names the clock.
 	UntimedKeys channel.Keys
+	// DataTypes holds the data type of each of Keys, in order, when a transport encodes
+	// the responses. The streamer only passes them on in the KeyUpdate.
+	DataTypes []telem.DataType
 	// Units names the unit that the streamer sends each channel of Keys in. A channel
 	// that it does not name keeps its unit from before the request, and a new one comes
 	// in the unit that it has now.
@@ -75,15 +79,58 @@ type Response struct {
 	// Applied is the total of the requests from the inlet that the streamer applied
 	// before this response. The open request is not one of them, since it reaches the
 	// streamer through its config. The frames from this response on pass the keys of
-	// the last request that the total counts. A transport stages the keys of each
-	// request after the open and applies the stages up to the total, so a layer that
-	// rewrites the keys of a request keeps the pairing, and a layer that drops or
-	// merges a response carries nothing. A response that a layer above the relay adds
-	// holds zero. It never leaves the Core.
+	// the last request that the total counts. A layer that drops or merges a response
+	// carries nothing. A response that a layer above the relay adds holds zero. It
+	// never leaves the Core.
 	Applied int `json:"-"`
+	// KeyUpdate holds what the requests that Applied counts did to the keys. It is nil
+	// when Applied is zero. It never leaves the Core.
+	KeyUpdate *KeyUpdate `json:"-"`
 	// owed holds the clocks whose time series in Frame a streamer keeps although no
 	// series of Frame names them. The relay sets it for each streamer.
 	owed channel.Keys
 	// accepted holds the channels of the streamer when the relay buffered the response.
 	accepted *keySets
+}
+
+// KeyUpdate is what the requests to a streamer since its open did to its keys. It holds
+// only the last keys, so an update that no response carries leaves nothing behind. Do
+// not change it, since several responses share it.
+type KeyUpdate struct {
+	// Since maps each channel of the last request to the total of the requests when the
+	// streamer last got the channel. Zero is the open.
+	Since map[channel.Key]int
+	// Named is the number of the requests that name keys.
+	Named int
+	// Keys are the keys of the last request that names keys.
+	Keys channel.Keys
+	// DataTypes are the DataTypes of that request.
+	DataTypes []telem.DataType
+}
+
+// next returns the update that also counts req, which makes the total applied. held
+// holds the channels of the streamer before req.
+func (u *KeyUpdate) next(
+	req Request,
+	held set.Set[channel.Key],
+	applied int,
+) *KeyUpdate {
+	var n KeyUpdate
+	if u != nil {
+		n = *u
+	}
+	since := make(map[channel.Key]int, len(req.Keys))
+	for _, key := range req.Keys {
+		if held.Contains(key) {
+			since[key] = n.Since[key]
+		} else {
+			since[key] = applied
+		}
+	}
+	n.Since = since
+	if len(req.Keys) > 0 {
+		n.Named++
+		n.Keys, n.DataTypes = req.Keys, req.DataTypes
+	}
+	return &n
 }

@@ -47,6 +47,7 @@ describe("Arc.ContextMenu", () => {
     await renderMenu(await createArc(), await roles.get("Engineer"));
     expect(await screen.findByText("Edit")).toBeTruthy();
     expect(await screen.findByText("Rename")).toBeTruthy();
+    expect(await screen.findByText("Change handle")).toBeTruthy();
     expect(await screen.findByText("Delete")).toBeTruthy();
   });
 
@@ -102,6 +103,7 @@ describe("Arc.ContextMenu", () => {
       expect(await screen.findByText("Copy link")).toBeTruthy();
       expect(screen.queryByText("Edit")).toBeNull();
       expect(screen.queryByText("Rename")).toBeNull();
+      expect(screen.queryByText("Change handle")).toBeNull();
       expect(screen.queryByText("Delete")).toBeNull();
     },
   );

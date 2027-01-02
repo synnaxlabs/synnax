@@ -192,9 +192,10 @@ package or needing broader context:
 
 <!-- R-19aefd ruled Q2149 Q2156 -->
 
-- You SHOULD use the existing word for a thing, not a new one: "schematic", not "sheet".
-  You SHOULD NOT reuse a word that already means something here. "Stream" means live
-  data, and "range" means a Synnax range, so numeric limits are "bounds".
+- You SHOULD use the existing word for a thing, not a new one: "schematic", not "sheet",
+  and "readout", not "value", for what shows the live data of a channel on a screen. You
+  SHOULD NOT reuse a word that already means something here. "Stream" means live data,
+  and "range" means a Synnax range, so numeric limits are "bounds".
 
 ### Comments
 

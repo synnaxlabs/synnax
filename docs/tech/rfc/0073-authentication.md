@@ -222,8 +222,7 @@ to create an invite that no accepted method can redeem.
 ### 4.2 OpenID Connect
 
 A provider is an entry in the Core config file: a name, an issuer URL, a client ID, and
-a client secret when the provider requires one. A change needs a restart, and every node
-needs the same entries.
+a client secret when the provider requires one. A change needs a restart.
 
 Only the Console logs in this way, following
 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252). It reads the provider's login
@@ -250,6 +249,16 @@ copy, and stores no provider token.
    there.
 3. A logged-in user links their own provider account. With user creation off, only this
    or an invite lets an account in.
+
+A provider can end the sessions of an account through
+[back-channel logout](https://openid.net/specs/openid-connect-backchannel-1_0.html). It
+sends a signed logout token to `/api/v1/auth/oidc/backchannel-logout`, which needs no
+session. The Core makes each token check of the standard and revokes the sessions of the
+link that `sub` names (§4.4), so a client does not log in again by itself. It remembers
+the ID of each token it used until the age of the token refuses it, at most 10 minutes
+from its issue time. Each Core node keeps this in memory. The Core stores no provider
+session ID, so it refuses a token with only `sid`. Keycloak supports this, and Entra
+does not.
 
 ### 4.3 The interface
 
@@ -304,11 +313,11 @@ Session struct {
 }
 ```
 
-A session is a Gorp record, so it survives a restart and every node sees it. It replaces
-the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a signing
-key on every node. The cost is one replicated write per login. `credential` and
-`credential_version` let a deleted, changed, or expired credential end its sessions. The
-Core replaces a SHA-256 hash from an earlier release when its token is next used.
+A session is a Gorp record, so it survives a restart. It replaces the JWT, which cannot
+be revoked and gives a stream nothing to watch. The cost is one transaction per login.
+`credential` and `credential_version` let a deleted, changed, or expired credential end
+its sessions. The Core replaces a SHA-256 hash from an earlier release when its token is
+next used.
 
 A token is `sys_`, the session key, and 32 random bytes, the same layout as an API key.
 That exceeds the [64 bit minimum](https://pages.nist.gov/800-63-4/sp800-63b.html) for a
@@ -329,7 +338,7 @@ A session ends in three ways:
    the user is enabled. A caller learns that a user is disabled only after a right
    proof. The root user cannot be disabled.
 2. **Idle timeout**: No activity for 7 days, by default. Any request or open stream
-   counts, and a client with nothing to send calls a renew endpoint. A node tracks
+   counts, and a client with nothing to send calls a renew endpoint. The Core tracks
    activity in memory and writes `last_active` only when the stored value is older than
    a quarter of the timeout: at most four writes per session per period.
 3. **Key expiry**: A session that logged in with an API key ends when the key expires. A
@@ -337,8 +346,7 @@ A session ends in three ways:
 
 The timeout measures the client, not the person. An open Console holds streams, so it
 never times out. When a client is gone and comes back, a Driver or script logs in again
-with its key, and a Console user logs in by hand. Revocations and new sessions reach
-other nodes when Aspen replicates them.
+with its key, and a Console user logs in by hand.
 
 The Core tells a client when a person ended its session, because that end needs a
 different answer. A client logs in again after an idle timeout. After a revocation, only
@@ -359,6 +367,11 @@ Every other end writes no ended session, so the old token gets a plain
 sets its own password, an expired key, a method that `auth-methods` no longer accepts,
 the disable of a user, and the delete of a user or a rack. The client asked for the
 first two, and a new login with the same credential fails after the others.
+
+An idle timeout writes none either. The first request after it gets
+`sy.auth.expired_token` and deletes the session, and each later one gets a plain
+`sy.auth.invalid_token`. When the sweep deletes the idle session first, every request
+gets the plain error.
 
 A session has no absolute lifetime of its own. So it can live forever, a stolen token
 works while someone uses it, a person disabled at the provider keeps access until their
@@ -576,20 +589,15 @@ The config file the Core writes for the embedded Driver changes the same way.
 
 - **A service account**: One row in the subject map. The authentication service does not
   change.
-- **A certificate**: A smart card without a provider, or a Core node calling a peer,
-  adds one package with a table and an authenticator, and one `Proof` variant. It also
-  needs the Core to request client certificates, which RFC 0045 §4.6 deferred.
-- **Back-channel logout**: Keycloak can
-  [call an endpoint](https://www.keycloak.org/docs/latest/server_admin/index.html) when
-  a user is logged out or disabled. One endpoint validates the signed logout token and
-  deletes the sessions of the matching link. Entra does not support this.
+- **A certificate**: A smart card without a provider adds one package with a table and
+  an authenticator, and one `Proof` variant. It also needs the Core to request client
+  certificates, which RFC 0045 §4.6 deferred.
 
 ## 5 What this RFC does not cover
 
 - Roles, policies, and scoped API keys.
 - Mapping a provider's `groups` claim to roles.
 - The audit log.
-- Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
 - Second factors. One-time codes can be phished, and passkeys do not work on a Core
   reached by IP address or with an untrusted certificate. A site with strict rules

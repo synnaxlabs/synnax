@@ -356,7 +356,7 @@ var _ = Describe("Task", Ordered, func() {
 			Secret: secrets,
 			Rack:   secrettestutil.CoreRack,
 		}))
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: stat}))
 		a := arc.Arc{
 			Variant: arc.AutomationArc{
 				Base: arc.Base{

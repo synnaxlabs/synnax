@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,9 +29,6 @@ const GAPS = 3;
  */
 export const timeoutOf = (spacing: number): number =>
   Math.max(DEFAULT_TIMEOUT, GAPS * spacing);
-
-/** The opacity of stale data that keeps its own color. */
-export const OPACITY = 0.4;
 
 /**
  * stateZ is the staleness config and reported staleness that every source-backed

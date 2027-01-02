@@ -100,6 +100,7 @@ var _ = Describe("Check: the stored compile hint of a misspelled channel name", 
 			})
 			client := &hintClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
 				TextDocument: protocol.TextDocumentItem{
 					URI:  uri.URI("arc://block/hidden_hint"),

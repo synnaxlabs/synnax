@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,9 +12,10 @@ import "@/main.css";
 
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { isTauri } from "@tauri-apps/api/core";
-import { StrictMode } from "react";
+import { type ReactElement, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
+import { Menu } from "@/menu";
 import { Native } from "@/native";
 import { Panel } from "@/panel";
 import { Window } from "@/window";
@@ -29,7 +30,12 @@ const root = document.getElementById("root");
 if (root == null) throw new Error("the page has no root");
 
 // The native side opens each surface at its own fragment.
-const Surface = window.location.hash === "#panel" ? Panel : Window;
+const SURFACES: Record<string, () => ReactElement | null> = {
+  "#menu": Menu,
+  "#panel": Panel,
+};
+
+const Surface = SURFACES[window.location.hash] ?? Window;
 
 createRoot(root).render(
   <StrictMode>

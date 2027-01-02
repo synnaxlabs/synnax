@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -125,8 +126,10 @@ describe("Tabs", () => {
       const tabs = getByRole("tab").elements();
       const widths = (): string[] => tabs.map((tab) => computed(tab, "width"));
       expect(widths()).toEqual(keys.map(() => width));
-      await clickInPage(tabs[1]);
-      await expect.poll(() => tabs[1].getAttribute("aria-selected")).toBe("true");
+      await clickInPage(mustAt(tabs, 1));
+      await expect
+        .poll(() => mustAt(tabs, 1).getAttribute("aria-selected"))
+        .toBe("true");
       expect(widths()).toEqual(keys.map(() => width));
     });
   });
@@ -173,16 +176,18 @@ describe("Tabs", () => {
       const { tabs, names } = await renderElastic(410);
       const widths = (): string[] => tabs.map((tab) => computed(tab, "width"));
       const before = widths();
-      await userEvent.dblClick(names[2]);
-      await expect.poll(() => names[2].getAttribute("contenteditable")).toBe("true");
+      await userEvent.dblClick(mustAt(names, 2));
+      await expect
+        .poll(() => mustAt(names, 2).getAttribute("contenteditable"))
+        .toBe("true");
       expect(widths()).toEqual(before);
     });
 
     it("should break the rows of a wrapping strip by the full labels", async () => {
       const { tabs, names } = await renderElastic(380, { wrap: true });
       expect(cut(names)).toEqual([false, false, false]);
-      const [first, , last] = tabs.map((tab) => tab.getBoundingClientRect().top);
-      expect(last).toBeGreaterThan(first);
+      const topOf = (i: number): number => mustAt(tabs, i).getBoundingClientRect().top;
+      expect(topOf(2)).toBeGreaterThan(topOf(0));
     });
   });
 

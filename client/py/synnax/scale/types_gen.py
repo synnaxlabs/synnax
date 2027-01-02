@@ -78,7 +78,7 @@ class Scale(BaseModel):
     handle: handle_.Handle = Field(
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     raw_unit: str = ""
     scaled_unit: str = ""
     curve: curve_.Curve
@@ -152,7 +152,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class RetrieveResponse(BaseModel):

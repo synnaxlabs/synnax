@@ -34,11 +34,11 @@ const usesProxy = ({ cnsa2, ca }: Trust): boolean => cnsa2 === true || ca != nul
  * Returns the TLS proxy that reaches a Core, or undefined to reach it directly. The
  * loopback proxy of the desktop Console reaches a CNSA 2.0 Core, because no webview
  * offers ML-KEM-1024, and a Core whose CA a person accepted, because no webview trusts
- * that CA.
+ * that CA. The path of the proxy names its mode, which picks the algorithms.
  */
 export const tlsProxyOf = (trust: Trust = {}): string | undefined => {
   if (Runtime.TLS_PROXY == null || !usesProxy(trust)) return undefined;
-  if (trust.cnsa2 === true) return Runtime.TLS_PROXY;
+  if (trust.cnsa2 === true) return `${Runtime.TLS_PROXY}/cnsa2`;
   return `${Runtime.TLS_PROXY}/ca=${trust.ca}`;
 };
 

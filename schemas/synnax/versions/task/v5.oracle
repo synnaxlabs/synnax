@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v0"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/channel/v3"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v2"
 import "schemas/synnax/versions/status/v2"
@@ -83,9 +82,10 @@ ChannelSlot struct {
     }
     name      string = "" {
         @doc value """
-            is the name of the channel that a deploy creates for the slot. A slot that
-            the task skips has the name that it gets once it is enabled. Empty when the
-            slot holds a channel, or when the name is not known yet.
+            is the path of the channel that a deploy creates for the slot: the folders
+            that its entry names, then its name. A slot that the task skips has the path
+            that it gets once it is enabled. Empty when the slot holds a channel, or
+            when the name is not known yet.
         """
     }
     data_type telem.DataType?  {
@@ -96,6 +96,21 @@ ChannelSlot struct {
     }
     accepts   telem.DataType[] {
         @doc value "holds the data types that a channel of the slot may have."
+    }
+    channel   channel.Key?     {
+        @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    unit      string = "" {
+        @doc value """
+            is the unit that the task gives the samples of the channel in, or takes them
+            in. Empty when the task does not know it.
+        """
+    }
+    unit_key  channel.UnitKey? {
+        @doc value """
+            is the key of unit on the channel, or of the unit that the channel has now
+            when unit is empty. Absent when the channel never had the unit, or has none.
+        """
     }
 
     @doc value "is a place in the config of a task that holds the key of a channel."
@@ -160,14 +175,6 @@ Task struct<
     project       project.Key?        {
         @doc value """
             is the project that holds the task. Absent when the task is global.
-        """
-    }
-    channel_group group.Key?          {
-        @doc value """
-            is the group that takes the channels a deploy creates for the task. Without
-            one, they go to the top of the channel tree. An exported task file does not
-            carry it, and a task that creates no channels, such as an Arc or a scan
-            task, does not read it.
         """
     }
     channel_slots ChannelSlot[]?      {

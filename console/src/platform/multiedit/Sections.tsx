@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,6 +65,7 @@ export const TelemetrySections = ({
   const timeouts = selection
     .values("stalenessTimeout")
     .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
+  const timeout = common(timeouts);
   const notations = selection.values("notation").map((n) => n ?? "standard");
   const precisions = selection.values("precision").map((p) => p ?? 2);
   return (
@@ -77,8 +78,8 @@ export const TelemetrySections = ({
           <Input.Item label="Timeout" align="start" padHelpText={false}>
             <Input.TimeSpan
               inline
-              value={common(timeouts)}
-              placeholder={common(timeouts) == null ? "Mixed" : undefined}
+              value={timeout}
+              placeholder={timeout == null ? "Mixed" : undefined}
               onChange={(v: number) => selection.set("stalenessTimeout", v)}
               check={Staleness.checkTimeout}
             />
