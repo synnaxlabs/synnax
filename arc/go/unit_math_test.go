@@ -342,6 +342,28 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("from °F to °C", "tf -> out", "°C", 10.0),
 		Entry("from °F to K", "tf -> out", "K", 283.15),
 		Entry("in a literal", "300K -> out", "°C", 26.85),
+		Entry("in a negative literal", "-10degC -> out", "°F", 14.0),
+		Entry("in a cast of a negative literal",
+			"f64 degF(-10degC) -> out", "°F", 14.0),
+		Entry("in a negative literal argument", `
+			func f(t f64 degF) f64 { return f64(t) }
+			tc -> f(t=-10degC) -> out`, "", 14.0),
+		Entry("in a negative argument of a call", `
+			func g(t f64 degF) f64 { return f64(t) }
+			func f(t f64 degC) f64 { return g(-10degC) }
+			tc -> f(t=tc) -> out`, "", 14.0),
+		Entry("in a declaration of a negative literal", `
+			func f(t f64 degC) f64 { x f64 degF := -10degC return f64(x) }
+			tc -> f(t=tc) -> out`, "", 14.0),
+		Entry("in an assignment of a negative literal", `
+			func f(t f64 degC) f64 { x := 0degF x = -10degC return f64(x) }
+			tc -> f(t=tc) -> out`, "", 14.0),
+		Entry("in a result that is a negative literal", `
+			func f(t f64 degC) f64 degF { return -10degC }
+			tc -> f(t=tc) -> out`, "°F", 14.0),
+		Entry("in a negative constant of the program", `
+			limit f64 degF := -10degC
+			f64(limit) -> out`, "", 14.0),
 		Entry("in a cast", "f64 K(tc) -> out", "K", 323.15),
 		Entry("in a cast of a cast", "f64 degF(f64 K(tc)) -> out", "°F", 122.0),
 		Entry("in a cast of a literal", "f64 K(50degC) -> out", "K", 323.15),
@@ -387,11 +409,11 @@ var _ = Describe("Units of a calculation", func() {
 	DescribeTable("Should compare readings of two temperatures in the unit of the left",
 		func(ctx SpecContext, comparison string, expected float64) {
 			Expect(write(ctx, `
-				func f(c f64 degC, k f64 K, i i32 degC, j i32 K) f64 {
+				func f(c f64 degC, k f64 K, h f64 degF, i i32 degC, j i32 K) f64 {
 					if `+comparison+` { return 1 }
 					return 0
 				}
-				tc -> f(c=tc, k=300K, i=27degC, j=300K) -> out`, "")).To(Equal(expected))
+				tc -> f(c=tc, k=300K, h=15degF, i=27degC, j=300K) -> out`, "")).To(Equal(expected))
 		},
 		Entry("°C over K", "c > k", 1.0),
 		Entry("K over °C", "k > c", 0.0),
@@ -405,6 +427,8 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("whole numbers, with the fraction that a conversion gives", "i > j", 1.0),
 		Entry("whole numbers in the other order", "j < i", 1.0),
 		Entry("equal readings", "c == 323.15K", 1.0),
+		Entry("over a negative literal", "h > -10degC", 1.0),
+		Entry("under a negative literal", "h < -9degC", 1.0),
 	)
 
 	DescribeTable("Should compile to the same code as with no units",
