@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -189,6 +190,70 @@ var _ = Describe("Modules", func() {
 		It("Should report an unknown module", func(ctx SpecContext) {
 			Expect(compileImport(ctx, "rm_nope", "rm_nope")).
 				To(MatchError(ContainSubstring(`import failed: unknown module "rm_nope"`)))
+		})
+	})
+
+	Describe("StoredModules", func() {
+		read := func(ctx SpecContext, path string) (string, error) {
+			tx := db.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			return svc.StoredModules(tx)(ctx, path)
+		}
+
+		It("Should return the text of a module directly under Arcs", func(
+			ctx SpecContext,
+		) {
+			createArc(ctx, arc.TypeModule, "sm_m", textSource(source))
+			Expect(read(ctx, "sm_m")).To(Equal(source))
+		})
+
+		It("Should return the text of a module in a folder", func(ctx SpecContext) {
+			root := rootFolder(ctx, db).Key
+			lib := createFolder(ctx, "sm_lib", root)
+			a := createArc(ctx, arc.TypeModule, "sm_m", textSource(source))
+			write(ctx, func(w arc.Writer) error {
+				return w.Move(ctx, root, lib.Key, a.ResourceID())
+			})
+			Expect(read(ctx, "sm_lib.sm_m")).To(Equal(source))
+		})
+
+		It("Should find a folder and a module that have no handle yet", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			root := rootFolder(ctx, tx).Key
+			lib := folder.Folder{Key: uuid.New(), Name: "sm_old", Parent: &root}
+			Expect(gorp.WrapWriter[folder.Key, *folder.Folder](tx).Set(ctx, &lib)).
+				To(Succeed())
+			m := newArc(arc.TypeModule, arc.Base{
+				Key:    uuid.New(),
+				Name:   "sm_m",
+				Folder: &lib.Key,
+				Source: arc.Source{Variant: arc.TextSource{
+					Text: text.Text{Doc: text.Create(source)},
+				}},
+			})
+			Expect(gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &m)).To(Succeed())
+			Expect(svc.StoredModules(tx)(ctx, "sm_old.sm_m")).To(Equal(source))
+		})
+
+		It("Should return an error for a path with no module", func(ctx SpecContext) {
+			Expect(read(ctx, "sm_nope")).Error().
+				To(MatchError(symbol.ErrModuleNotFound))
+		})
+
+		It("Should refuse an automation", func(ctx SpecContext) {
+			createArc(ctx, arc.TypeAutomation, "sm_a", textSource(source))
+			Expect(read(ctx, "sm_a")).Error().
+				To(MatchError(ContainSubstring("is an automation")))
+		})
+
+		It("Should refuse a graph module", func(ctx SpecContext) {
+			createArc(
+				ctx, arc.TypeModule, "sm_g", arc.Source{Variant: arc.GraphSource{}},
+			)
+			Expect(read(ctx, "sm_g")).Error().
+				To(MatchError(ContainSubstring("is a graph")))
 		})
 	})
 

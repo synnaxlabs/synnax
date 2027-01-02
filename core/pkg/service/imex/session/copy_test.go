@@ -1313,7 +1313,7 @@ var _ = Describe("Copier", func() {
 			}, "plots/pressure.json: a tree has no such file or folder"),
 			Entry("the file of a device, which no copy reads", func() {
 				files[root+"devices/mod1.json"] = `{"type":"ni_device","name":"Mod 1"}`
-			}, "devices/mod1.json: a copy or an apply does not read device files yet"),
+			}, "devices/mod1.json: a copy holds no device, and this file is a ni_device"),
 			Entry("a name for the folder of a type", func() {
 				files[root+"lineplots/folder.json"] = `{"name":"Plots"}`
 			}, "only a folder of records can have a name"),

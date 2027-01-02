@@ -268,6 +268,22 @@ func InferFromUnaryExpression(
 func InferPostfix(
 	ctx context.Context[parser.IPostfixExpressionContext],
 ) types.Type {
+	return inferPostfix(ctx, nil)
+}
+
+// InferIndexed calls visit with each index or slice of ctx and the type of the value
+// that it indexes. An untyped numeric literal has its default type.
+func InferIndexed(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	visit func(op parser.IIndexOrSliceContext, operand types.Type),
+) {
+	inferPostfix(ctx, visit)
+}
+
+func inferPostfix(
+	ctx context.Context[parser.IPostfixExpressionContext],
+	visit func(op parser.IIndexOrSliceContext, operand types.Type),
+) types.Type {
 	primary := ctx.AST.PrimaryExpression()
 	if primary == nil {
 		return types.Type{}
@@ -290,6 +306,14 @@ func InferPostfix(
 				t = bound
 			}
 		case parser.IIndexOrSliceContext:
+			// The compiler reads a channel as its value before it indexes it.
+			t = t.UnwrapChan()
+			if visit != nil {
+				visit(
+					op,
+					resolveLiteralConstraint(ctx.Constraints.ApplySubstitutions(t)),
+				)
+			}
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem
 			}

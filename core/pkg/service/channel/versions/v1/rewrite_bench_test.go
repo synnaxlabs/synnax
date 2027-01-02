@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,6 +36,40 @@ func BenchmarkRewrite(b *testing.B) {
 				for range b.N {
 					if _, err := w.Rewrite(ctx, src); err != nil {
 						b.Fatal(err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// BenchmarkCasts rewrites a calculation of lines statements, 100 of which cast a rate
+// to a time span, or a series whose elements the text writes.
+func BenchmarkCasts(b *testing.B) {
+	ctx := context.Background()
+	for _, cast := range []struct{ kind, text string }{
+		{kind: "rate", text: "i64 ms(10hz)"},
+		{kind: "series", text: "series i64 ms(xs)"},
+	} {
+		for _, lines := range []int{100, 1_000, 10_000} {
+			b.Run(fmt.Sprintf("%s/lines=%d", cast.kind, lines), func(b *testing.B) {
+				w, src := benchRewrite(ctx, b, lines-100, 0)
+				var head strings.Builder
+				head.WriteString("xs series i64 := [1, 2]\n")
+				for i := range 100 {
+					fmt.Fprintf(&head, "d%d := %s\n", i, cast.text)
+				}
+				src.Text = head.String() + "xs[0] = 3\n" + src.Text
+				c := v1.Casts{Renames: w.Renames, Ambient: w.Ambient}
+				b.ReportAllocs()
+				b.ResetTimer()
+				for range b.N {
+					res, err := c.RewriteAll(ctx, []v1.Source{src})
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(res[0].Casts) != 100 {
+						b.Fatalf("rewrote %d casts, not 100", len(res[0].Casts))
 					}
 				}
 			})
