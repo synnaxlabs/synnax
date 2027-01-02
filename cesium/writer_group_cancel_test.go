@@ -94,8 +94,7 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 		g.Expect(opened).To(Receive(MatchError(context.Canceled)))
 
 		// A writer of free that stayed open would claim the time from 11 s, and a
-		// bounded
-		// writer cannot start inside that claim.
+		// bounded writer cannot start inside that claim.
 		cfg.Groups, cfg.Bounded, cfg.Start = cfg.Groups[:1], true, 12*telem.SecondTS
 		w, err := db.OpenWriter(ctx, cfg)
 		g.Expect(err).NotTo(HaveOccurred())
