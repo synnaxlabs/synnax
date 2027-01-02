@@ -19,6 +19,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { CSSProperties } from "react";
 import { afterEach, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { Cluster } from "@/feature/cluster";
@@ -73,7 +74,20 @@ const createShutDown = async (): Promise<link.Link> => {
 /** @returns whether a request goes on to a linked Core. */
 const isForLinked = (target: string): boolean => /\/link\/[0-9a-f-]{36}\//.test(target);
 
-const renderTopology = async (as: Synnax = client): Promise<void> => {
+const SMALL_HEIGHT = 560;
+/** A box smaller than the one that each spec gets, and that scrolls as a page does. */
+const SMALL: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  width: 700,
+  height: SMALL_HEIGHT,
+  overflow: "auto",
+};
+
+const renderTopology = async (
+  as: Synnax = client,
+  style?: CSSProperties,
+): Promise<void> => {
   const connected = await as.connect();
   assert(connected.variant !== "error");
   const connectionStatus = {
@@ -81,7 +95,8 @@ const renderTopology = async (as: Synnax = client): Promise<void> => {
     details: { ...connected.details, coreName: "Engine" },
   };
   const { wrapper } = await createConsoleWrapper({ client: as, connectionStatus });
-  render(<Cluster.Topology />, { wrapper });
+  const topology = <Cluster.Topology />;
+  render(style == null ? topology : <div style={style}>{topology}</div>, { wrapper });
 };
 
 const findCore = async (name: string): Promise<HTMLElement> =>
@@ -286,9 +301,8 @@ describe("Cluster.Topology", () => {
   });
 
   it("should keep the names readable in a small window", async () => {
-    await resizePage(700, 560);
     await Promise.all(Array.from({ length: 7 }, createIdle));
-    await renderTopology();
+    await renderTopology(client, SMALL);
     const core = await findCore(names[0]);
     const text = within(core).getByText(names[0]);
     const tiny = getComputedStyle(core).getPropertyValue("--pluto-tiny-size");
@@ -303,6 +317,18 @@ describe("Cluster.Topology", () => {
         least - 0.1,
       ),
     );
+  });
+
+  it("should keep the picture and show the panel under it in a small window", async () => {
+    await Promise.all(Array.from({ length: 7 }, createIdle));
+    await renderTopology(client, SMALL);
+    const core = await findCore(names[0]);
+    const sizeOf = (): string[] => [core.getBoundingClientRect().width.toFixed(1)];
+    const [before] = await settled(sizeOf);
+    fireEvent.click(core);
+    const panel = await findPanel(names[0]);
+    expect(await settled(sizeOf)).toEqual([before]);
+    expect(panel.getBoundingClientRect().top).toBeLessThan(SMALL_HEIGHT);
   });
 
   it("should keep many Cores apart and inside the picture", async () => {

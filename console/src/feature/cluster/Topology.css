@@ -25,6 +25,7 @@
 }
 
 .console-cluster-topology--narrow {
+    flex: none;
     flex-direction: column;
 }
 

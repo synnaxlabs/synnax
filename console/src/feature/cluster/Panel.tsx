@@ -50,14 +50,16 @@ interface LoadFactsProps {
 const LoadFacts = ({ load }: LoadFactsProps): ReactElement => {
   const { disk } = load;
   const { memory, cpu } = sharesOf(load);
-  const used =
-    disk && Size.bytes(disk.size.valueOf() - disk.free.valueOf()).toString("semantic");
+  // The Core keeps its samples in memory, or it cannot read the size of its disk.
+  let space = "Not reported";
+  if (disk != null) {
+    const used = Size.bytes(disk.size.valueOf() - disk.free.valueOf());
+    space = `${used.toString("semantic")} of ${disk.size.toString("semantic")}`;
+  }
   return (
     <Flex.Box y gap="medium" className={CSS.BE(B, "part")}>
       <Fact name="Recording" value={`${load.recording.toString("semantic")}/s`} />
-      {disk != null && (
-        <Fact name="Disk" value={`${used} of ${disk.size.toString("semantic")}`} />
-      )}
+      <Fact name="Disk" value={space} />
       <Fact name="Memory" value={`${Math.round((memory?.now ?? 0) * 100)}%`} />
       <Fact name="CPU" value={`${Math.round((cpu?.now ?? 0) * 100)}%`} />
     </Flex.Box>

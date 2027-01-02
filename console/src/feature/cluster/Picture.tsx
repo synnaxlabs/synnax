@@ -167,7 +167,8 @@ const NAMES: Record<Focus["metric"], string> = {
 const valueOf = (load: Load, focus: Focus | null): string => {
   if (focus == null) return `${load.recording.toString("semantic")}/s`;
   const share = sharesOf(load)[focus.metric];
-  if (share == null) return "";
+  if (share == null) return `${NAMES[focus.metric]} not reported`;
+  if (focus.isNext && load.filling == null) return "Not known yet";
   if (focus.isNext) return `+${percent(share.next)} in 24 h`;
   return `${NAMES[focus.metric]} ${percent(share.now)}`;
 };
@@ -205,8 +206,11 @@ const Core = ({
     { key: "note", text, variant },
   ].filter(({ text }) => text !== "");
   const room = size < TWO_LINES ? 0 : size < THREE_LINES ? 1 : 2;
-  // With one line to spare, a problem goes before a number.
-  const shown = room === 1 && variant != null ? lines.slice(-1) : lines.slice(0, room);
+  // With one line to spare, a problem goes before a number that nobody points at.
+  const shown =
+    room === 1 && variant != null && focus == null
+      ? lines.slice(-1)
+      : lines.slice(0, room);
   return (
     <button
       type="button"

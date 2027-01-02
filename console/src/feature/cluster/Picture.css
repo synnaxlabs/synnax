@@ -15,6 +15,11 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+
+    .console-cluster-topology--narrow > & {
+        flex: none;
+        height: var(--console-cluster-narrow-height);
+    }
 }
 
 .console-cluster-picture__stage {
