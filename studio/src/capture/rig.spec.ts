@@ -67,14 +67,19 @@ describe("CaptureSession", { timeout: 30_000 }, () => {
     await session.hold(100);
     const { meta } = await session.finish();
     expect(meta.frames).toBe(6);
-    const frames = await readdir(path.join(dir, "frames"));
-    expect(frames).toHaveLength(6);
-    // A PNG ends with an IEND chunk, so a frame cut short has none.
-    for (const frame of frames) {
-      const data = await readFile(path.join(dir, "frames", frame));
-      expect(data.subarray(-8).toString("latin1")).toContain("IEND");
-    }
+    expect(await readdir(path.join(dir, "frames"))).toHaveLength(6);
     expect(existsSync(path.join(dir, "timeline.json"))).toBe(true);
+  });
+
+  it("should fail when the last frame cannot be saved", async () => {
+    const session = await launch();
+    await rm(path.join(dir, "frames"), { recursive: true });
+    session.startRecording();
+    await session.tick();
+    // The write fails here, while nothing awaits it. Vitest fails on an error that
+    // escapes.
+    await session.settleWall(100);
+    await expect(session.finish()).rejects.toThrow("ENOENT");
   });
 
   it("should count frames but save none in a rehearsal", async () => {

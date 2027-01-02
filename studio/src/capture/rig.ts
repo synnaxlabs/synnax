@@ -634,6 +634,8 @@ export class CaptureSession {
         path.join(this.opts.outDir, "frames", `${name}.png`),
         data,
       );
+      // The next frame and finish await the write, so a failure still throws there.
+      this.written.catch(() => undefined);
     }
     this.frame++;
   }
@@ -1131,7 +1133,6 @@ export class CaptureSession {
   async finish(): Promise<Timeline> {
     this.endZoom();
     this.clampZoomEnds();
-    await this.written;
     const meta: Meta = {
       version: 1,
       fps: this.opts.fps,
@@ -1156,6 +1157,7 @@ export class CaptureSession {
       ? await this.page.evaluate(() => (window as any).__studioDesktop.unanswered)
       : [];
     await this.browser.close();
+    await this.written;
     if (unanswered.length > 0)
       throw new Error(
         `the Console asked the Desktop shell for ${unanswered.join(", ")}, which ` +

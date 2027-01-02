@@ -31,6 +31,7 @@ import {
   type ShotProps,
   type StillShotProps,
 } from "@/remotion/Mail";
+import type { StudioVideoProps } from "@/remotion/StudioVideo";
 import { parse, type Timeline } from "@/timeline";
 
 export interface VideoScript {
@@ -230,40 +231,18 @@ export const withCompositor = async <T>(
 };
 
 /**
- * withCapture links a capture into the public directory of the compositor while render
- * settles, and calls render with the path of the link there. Renders of different
- * captures can share one compositor.
+ * linkCapture links a capture into the public directory of the compositor and returns
+ * the path of the link there, so one compositor can render any number of captures. The
+ * link is deleted with the compositor.
  */
-const withCapture = async <T>(
-  compositor: string,
-  captureDir: string,
-  render: (capture: string) => Promise<T>,
-): Promise<T> => {
+const linkCapture = async (compositor: string, captureDir: string): Promise<string> => {
   const capture = id.create();
-  const link = path.join(compositor, "public", capture);
-  await mkdir(path.dirname(link), { recursive: true });
+  const publicDir = path.join(compositor, "public");
+  await mkdir(publicDir, { recursive: true });
   // A junction needs no privilege on Windows. Other systems ignore the type.
-  await symlink(path.resolve(captureDir), link, "junction");
-  try {
-    return await render(capture);
-  } finally {
-    await rm(link);
-  }
+  await symlink(path.resolve(captureDir), path.join(publicDir, capture), "junction");
+  return capture;
 };
-
-/** withFrames builds the compositor for the frames of one capture. */
-const withFrames = async <T>(
-  captureDir: string,
-  render: (serveUrl: string, capture: string) => Promise<T>,
-): Promise<T> =>
-  await withCompositor(
-    async (compositor) =>
-      await withCapture(
-        compositor,
-        captureDir,
-        async (capture) => await render(compositor, capture),
-      ),
-  );
 
 const nativeWidth = ({ meta }: Timeline): number => Math.round(meta.width * meta.dsf);
 
@@ -273,8 +252,8 @@ const outputWidth = (timeline: Timeline, target?: string): number => {
   return target == null ? Math.min(1920, native) : parseTarget(target, native);
 };
 
-/** Remotion draws in software by default. CI draws on Linux, which has no GPU there. */
-const GPU: ChromiumOptions = { gl: process.platform === "linux" ? null : "angle" };
+/** Renders draw on the GPU, except on Linux, because the machines of CI have none. */
+const CHROMIUM: ChromiumOptions = { gl: process.platform === "linux" ? null : "angle" };
 
 /** runRender directs the timeline and renders the video through Remotion. */
 export const runRender = async (opts: RenderRunOptions): Promise<void> => {
@@ -282,30 +261,27 @@ export const runRender = async (opts: RenderRunOptions): Promise<void> => {
   const native = nativeWidth(timeline);
   const targetWidth = outputWidth(timeline, opts.target);
   const scale = targetWidth / native;
-  const tracks = direct(timeline, targetWidth);
-  await withCapture(serveUrl, opts.captureDir, async (capture) => {
-    const inputProps = {
-      capture,
-      meta: timeline.meta,
-      tracks,
-      events: timeline.events,
-    };
-    const composition = await selectComposition({ serveUrl, id: "studio", inputProps });
-    await renderMedia({
-      composition,
-      serveUrl,
-      chromiumOptions: GPU,
-      codec: "h264",
-      crf: draft ? 22 : 20,
-      x264Preset: draft ? "veryfast" : "slow",
-      scale,
-      pixelFormat: "yuv420p",
-      colorSpace: "bt709",
-      imageFormat: "png",
-      inputProps,
-      outputLocation,
-      onProgress: ({ progress }) => opts.onProgress?.(progress),
-    });
+  const inputProps: StudioVideoProps = {
+    capture: await linkCapture(serveUrl, opts.captureDir),
+    meta: timeline.meta,
+    tracks: direct(timeline, targetWidth),
+    events: timeline.events,
+  };
+  const composition = await selectComposition({ serveUrl, id: "studio", inputProps });
+  await renderMedia({
+    composition,
+    serveUrl,
+    chromiumOptions: CHROMIUM,
+    codec: "h264",
+    crf: draft ? 22 : 20,
+    x264Preset: draft ? "veryfast" : "slow",
+    scale,
+    pixelFormat: "yuv420p",
+    colorSpace: "bt709",
+    imageFormat: "png",
+    inputProps,
+    outputLocation,
+    onProgress: ({ progress }) => opts.onProgress?.(progress),
   });
 };
 
@@ -327,13 +303,14 @@ export interface FilmRenderOptions extends FilmOptions {
 }
 
 /** filmProps stages the edit against its capture into the film's input props. */
-const filmProps = (
-  { edit, format, timeline, ...opts }: FilmOptions,
-  capture: string,
-): FilmProps => {
+const filmProps = ({
+  edit,
+  format,
+  timeline,
+  ...opts
+}: FilmOptions): Omit<FilmProps, "capture"> => {
   const plan = stage(edit, timeline, format);
   return {
-    capture,
     meta: timeline.meta,
     plan,
     overlays: overlay(opts.overlays, plan.samples, timeline),
@@ -345,13 +322,17 @@ const filmProps = (
 /** runFilmRender stages the edit against its capture and renders the film. */
 export const runFilmRender = async (opts: FilmRenderOptions): Promise<void> => {
   const { captureDir, outputLocation, draft = false } = opts;
-  await withFrames(captureDir, async (serveUrl, capture) => {
-    const inputProps = filmProps(opts, capture);
+  const props = filmProps(opts);
+  await withCompositor(async (serveUrl) => {
+    const inputProps: FilmProps = {
+      ...props,
+      capture: await linkCapture(serveUrl, captureDir),
+    };
     const composition = await selectComposition({ serveUrl, id: "film", inputProps });
     await renderMedia({
       composition,
       serveUrl,
-      chromiumOptions: GPU,
+      chromiumOptions: CHROMIUM,
       codec: "h264",
       crf: draft ? 22 : 18,
       x264Preset: draft ? "veryfast" : "slow",
@@ -378,10 +359,14 @@ export interface FilmStillsOptions extends FilmOptions {
  * falls outside the film.
  */
 export const runFilmStills = async (opts: FilmStillsOptions): Promise<string[]> => {
+  const props = filmProps(opts);
+  const frames = props.plan.samples.length;
   const paths: string[] = [];
-  await withFrames(opts.captureDir, async (serveUrl, capture) => {
-    const inputProps = filmProps(opts, capture);
-    const frames = inputProps.plan.samples.length;
+  await withCompositor(async (serveUrl) => {
+    const inputProps: FilmProps = {
+      ...props,
+      capture: await linkCapture(serveUrl, opts.captureDir),
+    };
     const composition = await selectComposition({ serveUrl, id: "film", inputProps });
     for (const seconds of opts.seconds) {
       const frame = Math.round(seconds * inputProps.plan.fps);
@@ -471,9 +456,9 @@ export const runMailShot = async (shot: MailShot): Promise<void> => {
       `region ${x},${y},${w} falls outside the ${width}x${Math.round(height)} video`,
     );
   const k = nativeWidth(timeline) / width;
-  await withFrames(shot.captureDir, async (serveUrl, capture) => {
+  await withCompositor(async (serveUrl) => {
     const inputProps: ShotProps = {
-      capture,
+      capture: await linkCapture(serveUrl, shot.captureDir),
       meta,
       tracks: direct(timeline, width),
       events,
