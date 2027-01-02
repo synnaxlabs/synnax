@@ -241,7 +241,8 @@ func numericLiteralType(ctx context.Context[parser.INumericLiteralContext]) type
 	}
 	targetType = targetType.Unwrap()
 	// A literal beside a value of another dimension keeps its number.
-	if types.UnitsIncompatible(inferred.Unit, targetType.Unit) {
+	if types.UnitsIncompatible(inferred.Unit, targetType.Unit) &&
+		!types.TemperaturesDiffer(inferred.Unit, targetType.Unit) {
 		targetType.Unit = nil
 	}
 	return targetType

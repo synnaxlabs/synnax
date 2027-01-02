@@ -276,7 +276,7 @@ func convertInteger(
 	if to == nil {
 		to = from
 	}
-	if types.UnitsReciprocal(from, to) {
+	if types.UnitsReciprocal(from, to) || types.TemperaturesDiffer(from, to) {
 		return ParsedValue{}, false, nil
 	}
 	factor, err := units.ScaleFactor(from, to)
@@ -488,13 +488,18 @@ func convertFloat(
 		parsed.Truncated = nonZero && value == 0
 		return parsed, err
 	}
-	factor, err := units.ScaleFactor(from, targetType.Unit)
-	if err != nil {
-		return ParsedValue{}, err
+	fraction := types.TemperaturesDiffer(from, targetType.Unit)
+	if fraction {
+		value = types.Temperature(value, from, targetType.Unit)
+	} else {
+		factor, err := units.ScaleFactor(from, targetType.Unit)
+		if err != nil {
+			return ParsedValue{}, err
+		}
+		value *= factor
+		fraction = factor != math.Trunc(factor)
 	}
-	value *= factor
-	truncated := targetType.IsInteger() && factor != math.Trunc(factor) &&
-		!nearInteger(value)
+	truncated := targetType.IsInteger() && fraction && !nearInteger(value)
 	if truncated {
 		value = math.Trunc(value)
 	}

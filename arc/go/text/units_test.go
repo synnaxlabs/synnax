@@ -231,8 +231,8 @@ var _ = Describe("Units of channels", func() {
 			"struct tank {\n    pt chan f64 bar,\n}\n"+
 				"ox := tank{pt = p_psi}\nox.pt -> out",
 			"cannot assign chan f64 psi to 'ox.pt' (type chan f64 bar)"),
-		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
-			"incompatible dimensions: °C vs K"),
+		Entry("a unit that does not convert", "temp > p_psi -> out_bool",
+			"incompatible dimensions: °C vs psi"),
 	)
 
 	DescribeTable("Should refuse an unknown unit of a literal in",
@@ -461,6 +461,9 @@ var _ = Describe("Units of channels", func() {
 			"cannot write K/°C to 'x' (K)"),
 		Entry("a product", "x := c\ny := 1 / k\nx *= y\nreturn f64(x)",
 			"cannot write °C*1/K to 'x' (°C)"),
+		Entry("a sum", "x := k\nx += c\nreturn f64(x)", "K vs °C"),
+		Entry("a difference", "x := c\nx -= k\nreturn f64(x)", "°C vs K"),
+		Entry("a remainder", "x := c\nx %= k\nreturn f64(x)", "°C vs K"),
 	)
 
 	// inFunc returns a program with body in a function that has a parameter t in °C.
@@ -522,6 +525,52 @@ var _ = Describe("Units of channels", func() {
 		Entry("a ramp rate", inFunc("return f64(10degC / 1min)")),
 		Entry("a cast of a number", inFunc("return f64(f64 degC(plain) * 2s)")),
 		Entry("a variable of a flow", "dt := temp - 20degC\nf64(dt / 1s) -> out"),
+	)
+
+	DescribeTable("Should refuse math in the unit of another temperature",
+		func(ctx SpecContext, raw, from, to, name string) {
+			diag := diagnose(ctx, raw)
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			d := diag.Errors()[0]
+			Expect(d.Message).To(Equal(fmt.Sprintf(
+				"incompatible dimensions: only one reading converts from %s to %s, "+
+					"because math can give a difference", from, to,
+			)))
+			Expect(d.Notes).To(ConsistOf(HaveField("Message", fmt.Sprintf(
+				"hint: convert each reading first, such as f64 %s(reading)", name,
+			))))
+			Expect(d.Fixes).To(BeEmpty())
+		},
+		Entry("a difference", "temp - out_temp -> temp_k", "°C", "K", "K"),
+		Entry("a difference in K", "temp_k - 280K -> out_temp", "K", "°C", "degC"),
+		Entry("a cast of a difference",
+			"f64 K(temp - out_temp) -> temp_k", "°C", "K", "K"),
+		Entry("a comparison of a difference",
+			"temp - out_temp > 5K -> out_bool", "°C", "K", "K"),
+		Entry("a comparison with a difference",
+			"temp_k > temp - out_temp -> out_bool", "°C", "K", "K"),
+		Entry("a conversion by hand", "temp * 1.8 + 32 -> temp_f", "°C", "°F", "degF"),
+		Entry("an average", "(temp + out_temp) / 2 -> temp_f", "°C", "°F", "degF"),
+		Entry("the opposite", "-temp -> temp_k", "°C", "K", "K"),
+		Entry("the average of a flow",
+			"import math\ntemp -> math.avg() -> temp_k", "°C", "K", "K"),
+		Entry("the result of a function",
+			"func rise(t f64 degC) f64 degC { return t - 20degC }\n"+
+				"f64 K(rise(temp)) -> temp_k", "°C", "K", "K"),
+		Entry("the result of a function in a flow",
+			"func rise(t f64 degC) f64 degC { return t - 20degC }\n"+
+				"temp -> rise(t=temp) -> temp_k", "°C", "K", "K"),
+		Entry("a variable that starts as math",
+			"func f(t f64 degC) f64 K {\nd := t - 20degC\nreturn d\n}",
+			"°C", "K", "K"),
+		Entry("a variable of a variable, which can hold a difference later",
+			"func f(t f64 degC) f64 K {\nd := t\nd = t - 20degC\nreturn d\n}",
+			"°C", "K", "K"),
+		Entry("an element", "func f(t f64 degC) f64 K { return [t, 5degC][0] }",
+			"°C", "K", "K"),
+		Entry("a series",
+			"func f(t f64 degC) f64 K {\nx series f64 K := [t]\nreturn x[0]\n}",
+			"°C", "K", "K"),
 	)
 
 	DescribeTable("Should not convert a value with no unit",

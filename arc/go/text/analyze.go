@@ -1371,8 +1371,11 @@ func bindVariable[T antlr.ParserRuleContext](
 ) (argument, bool) {
 	var (
 		from     = sym.Type.UnwrapChan()
-		converts = types.UnitsConvertible(from.Unit, param.Type.Unit)
-		write    = expression.Write{AST: expr, Source: sym.Type, Target: param.Type}
+		converts = types.UnitsConvertible(from.Unit, param.Type.Unit) ||
+			types.TemperaturesDiffer(from.Unit, param.Type.Unit)
+		write    = expression.Write{
+			AST: expr, Value: expr, Source: sym.Type, Target: param.Type,
+		}
 	)
 	outer, constant := shell.args[sym]
 	if register := shell.varNodes[sym].register; !constant && register != nil {
@@ -4278,7 +4281,8 @@ func (p *inputParser) parseVariable(
 	}
 	if check || truncated {
 		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: truncated,
+			AST: expr, Value: expr, Source: sym.Type, Target: paramType,
+			RoundsToZero: truncated,
 		})
 	}
 	if rn == nil {

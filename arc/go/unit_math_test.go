@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/stl"
@@ -27,14 +28,16 @@ import (
 
 var _ = Describe("Units of a calculation", func() {
 	const outKey = 1
-	// inputs holds the unit of each input channel. Each channel has the value 50, and
-	// rho has 1000.
+	// inputs holds the unit of each input channel. Each channel has the value 50, except
+	// those in values.
 	inputs := map[string]string{
 		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
 		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
-		"bridge": "mV/V", "p_gauge": "psig",
+		"bridge": "mV/V", "p_gauge": "psig", "t0": "°C", "tk": "K", "tk0": "K",
+		"tf": "°F",
 	}
+	values := map[string]float64{"rho": 1000, "t0": 30, "tk": 300, "tk0": 280}
 	// write returns what source writes to the channel out, which has the unit unit.
 	write := func(ctx SpecContext, source, unit string) float64 {
 		GinkgoHelper()
@@ -59,11 +62,7 @@ var _ = Describe("Units of a calculation", func() {
 		h := newRuntimeHarness(ctx, source, channelSymbols(defs), digests...)
 		defer h.Close(ctx)
 		for name, key := range keys {
-			value := 50.0
-			if name == "rho" {
-				value = 1000
-			}
-			h.Step(ctx, key, telem.NewSeriesV(value))
+			h.Step(ctx, key, telem.NewSeriesV(lo.ValueOr(values, name, 50)))
 		}
 		fr, _ := h.Flush()
 		written := readAll[float64](fr, outKey)
@@ -328,6 +327,84 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("units that cancel", "x := 4.0hz", "x", "*", "500ms", "x", 2.0),
 		Entry("two times that cancel",
 			"x := p\ny f64 hz*ms := 500.0", "x", "*", "y", "x", 25.0),
+	)
+
+	// The numbers come from Pint 0.26.2. A plot shows the same ones.
+	DescribeTable("Should convert one reading of a temperature",
+		func(ctx SpecContext, source, unit string, expected float64) {
+			Expect(write(ctx, source, unit)).
+				To(BeNumerically("~", expected, 1e-9))
+		},
+		Entry("from °C to K", "tc -> out", "K", 323.15),
+		Entry("from °C to °F", "tc -> out", "°F", 122.0),
+		Entry("from °C to a small unit", "tc -> out", "mK", 323150.0),
+		Entry("from K to °C", "tk -> out", "°C", 26.85),
+		Entry("from °F to °C", "tf -> out", "°C", 10.0),
+		Entry("from °F to K", "tf -> out", "K", 283.15),
+		Entry("in a literal", "300K -> out", "°C", 26.85),
+		Entry("in a cast", "f64 K(tc) -> out", "K", 323.15),
+		Entry("in a cast of a cast", "f64 degF(f64 K(tc)) -> out", "°F", 122.0),
+		Entry("in a cast of a literal", "f64 K(50degC) -> out", "K", 323.15),
+		Entry("in an average of two casts",
+			"(f64 degF(tc) + f64 degF(t0)) / 2 -> out", "°F", 104.0),
+		Entry("in a difference of two casts",
+			"f64 K(tc) - f64 K(t0) -> out", "K", 20.0),
+		Entry("in a product", "f64 K(tc) * 2 -> out", "K", 646.3),
+		Entry("in a whole number, with no fraction",
+			"f64(i32 K(tc)) -> out", "", 323.0),
+		Entry("in a declaration", `
+			func f(t f64 degC) f64 { x f64 K := t return f64(x) }
+			tc -> f(t=tc) -> out`, "", 323.15),
+		Entry("in an assignment", `
+			func f(t f64 degC) f64 { x f64 K := 0.0 x = t return f64(x) }
+			tc -> f(t=tc) -> out`, "", 323.15),
+		Entry("in an argument of a flow", `
+			func f(t f64 K) f64 { return f64(t) }
+			tc -> f(t=tc) -> out`, "", 323.15),
+		Entry("in an argument of a call", `
+			func g(t f64 K) f64 { return f64(t) }
+			func f(t f64 degC) f64 { return g(t) }
+			tc -> f(t=tc) -> out`, "", 323.15),
+		Entry("in a literal argument", `
+			func f(t f64 K) f64 { return f64(t) }
+			tc -> f(t=50degC) -> out`, "", 323.15),
+		Entry("in a result", `
+			func f(t f64 degC) f64 K { return t }
+			tc -> f(t=tc) -> out`, "K", 323.15),
+		Entry("in a write of a function", `
+			func f(t f64 degC) { out = t }
+			tc -> f(t=tc)`, "K", 323.15),
+		Entry("in a constant of the program", `
+			limit f64 K := 300.0
+			limit -> out`, "°C", 26.85),
+		Entry("in a name for a difference", `
+			func f(a f64 degC, b f64 degC) f64 K { d f64 degC := a - b return d }
+			tc -> f(a=tc, b=30degC) -> out`, "K", 293.15),
+		Entry("not in a difference with a name of its own",
+			"f64 delta_degC(tc - t0) -> out", "ΔK", 20.0),
+	)
+
+	DescribeTable("Should compare readings of two temperatures in the unit of the left",
+		func(ctx SpecContext, comparison string, expected float64) {
+			Expect(write(ctx, `
+				func f(c f64 degC, k f64 K, i i32 degC, j i32 K) f64 {
+					if `+comparison+` { return 1 }
+					return 0
+				}
+				tc -> f(c=tc, k=300K, i=27degC, j=300K) -> out`, "")).To(Equal(expected))
+		},
+		Entry("°C over K", "c > k", 1.0),
+		Entry("K over °C", "k > c", 0.0),
+		Entry("°C over a literal in K", "c > 300K", 1.0),
+		Entry("°C under a literal in K", "c > 324K", 0.0),
+		Entry("°C over a literal in °F", "c > 121degF", 1.0),
+		Entry("°C under a literal in °F", "c > 123degF", 0.0),
+		Entry("a literal under °C", "80degF < c", 1.0),
+		Entry("K over a literal in °C", "k > 26degC", 1.0),
+		Entry("K under a literal in °C", "k > 27degC", 0.0),
+		Entry("whole numbers, with the fraction that a conversion gives", "i > j", 1.0),
+		Entry("whole numbers in the other order", "j < i", 1.0),
+		Entry("equal readings", "c == 323.15K", 1.0),
 	)
 
 	DescribeTable("Should compile to the same code as with no units",

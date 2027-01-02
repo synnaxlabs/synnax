@@ -20,6 +20,7 @@ import (
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 )
 
@@ -65,6 +66,59 @@ func ReportConversion[T antlr.ParserRuleContext](
 		d = d.WithFix(value, number+target.Name)
 	}
 	ctx.Diagnostics.Add(d)
+}
+
+// statesReading reports whether value is one reading whose unit the source states: a
+// number, or the name of a channel, a parameter, or a typed variable. Math is not one,
+// because it can give a difference.
+func statesReading[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	value antlr.ParserRuleContext,
+) bool {
+	if value == nil {
+		return false
+	}
+	var name parser.Name
+	if id, ok := value.(parser.IIdentifierContext); ok {
+		name = parser.IdentifierName(id)
+	} else if primary, negated := parser.SoleOperand(value); primary == nil {
+		return false
+	} else if primary.Literal() != nil {
+		return true
+	} else if name = parser.PrimaryName(primary); negated {
+		return false
+	}
+	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil {
+		return false
+	}
+	decl, ok := sym.AST.(declaration)
+	return sym.Kind == symbol.KindInput || tracksChannelRead(sym) ||
+		ok && (decl.Type_() != nil || parser.IsLiteral(decl.Expression()))
+}
+
+// checkTemperature reports value, of type from, when it cannot convert to the
+// temperature of to, and returns whether it can.
+func checkTemperature[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	value antlr.ParserRuleContext,
+	from, to types.Type,
+) bool {
+	if from.Kind != types.KindSeries && to.Kind != types.KindSeries &&
+		statesReading(ctx, value) {
+		return true
+	}
+	source, target := from.Unwrap().Unit, to.Unwrap().Unit
+	if value == nil {
+		value = ctx.AST
+	}
+	ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+		value,
+		"only one reading converts from %s to %s, because math can give a difference",
+		source.Name, target.Name,
+	).WithNote("hint: convert each reading first, such as f64 "+
+		types.SourceUnit(target).Name+"(reading)"))
+	return false
 }
 
 // reportWrite reports the conversion of the value of w to the unit of its target.

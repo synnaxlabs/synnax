@@ -56,7 +56,11 @@ func CheckUnits[T antlr.ParserRuleContext](
 	w Write,
 ) (converts, ok bool) {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
-	if types.UnitsIncompatible(from, to) &&
+	if types.TemperaturesDiffer(from, to) {
+		if !checkTemperature(ctx, valueOf(w), w.Source, w.Target) {
+			return false, false
+		}
+	} else if types.UnitsIncompatible(from, to) &&
 		(w.SameDimension || w.Target.Kind == types.KindSeries ||
 			!types.UnitsReciprocal(from, to)) {
 		refuseUnit(ctx, w, codes.DimensionMismatch.Atf(
