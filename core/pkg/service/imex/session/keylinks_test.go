@@ -82,6 +82,22 @@ var _ = Describe("KeyLinks", func() {
 		))
 	})
 
+	It("Should list each raw key once for a file that it decodes twice", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewUpgradedNode(ctx)
+		l, chs := open(ctx, n)
+		imp := session.NewImport(ctx, l.ImEx, l.Channel, n.DB, uuid.Nil(), nil)
+		decode(imp, "A.json", chs[0].Key())
+		decode(imp, "B.json", chs[1].Key())
+		decode(imp, "A.json", chs[0].Key(), chs[1].Key())
+		Expect(imp.KeyLinks()).To(ConsistOf(
+			session.KeyLink{File: "A.json", Key: chs[0].Key(), Path: chs[0].Name},
+			session.KeyLink{File: "A.json", Key: chs[1].Key(), Path: chs[1].Name},
+			session.KeyLink{File: "B.json", Key: chs[1].Key(), Path: chs[1].Name},
+		))
+	})
+
 	It("Should drop each raw key on a new Core", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		l, chs := open(ctx, n)
