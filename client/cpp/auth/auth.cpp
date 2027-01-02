@@ -76,6 +76,11 @@ Middleware::Middleware(
 
 Middleware::Middleware(const x::errors::Error &err): no_proof_err(err) {}
 
+bool Middleware::uses_api_key() {
+    std::lock_guard lock(this->mu);
+    return this->proof != nullptr && this->proof->method() == METHOD_API_KEY;
+}
+
 Middleware::~Middleware() = default;
 
 bool Middleware::keyed() {
@@ -139,6 +144,7 @@ x::errors::Error Middleware::delete_sessions(const std::vector<SessionKey> &keys
 std::pair<apikey::New, x::errors::Error> Middleware::rotate_api_key(
     const std::function<x::errors::Error(const std::string &token)> &save
 ) {
+    std::lock_guard rotate_lock(this->rotate_mu);
     if (!this->authenticated)
         if (const auto err = this->log_in({}, nullptr, true)) return {{}, err};
     const auto sent = this->current_token();

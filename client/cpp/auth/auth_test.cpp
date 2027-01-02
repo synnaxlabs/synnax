@@ -10,9 +10,11 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <latch>
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "gtest/gtest.h"
 #include <grpcpp/security/server_credentials.h>
@@ -711,6 +713,42 @@ TEST(TestAuth, RotateAPIKeySave) {
     ASSERT_EQ(saved, (std::vector<std::string>{"syk_new", "syk_new"}));
     ASSERT_NIL_P(mw->rotate_api_key());
     ASSERT_EQ(sent->requests[2].token(), "syk_new");
+}
+
+/// @brief it should send each rotation with the token of the one before it when several
+/// threads rotate the key at once.
+TEST(TestAuth, RotateAPIKeyFromSeveralThreads) {
+    constexpr int COUNT = 8;
+    std::vector<grpc::auth::APIKeyCreateResponse> responses;
+    std::vector<std::string> expected{"syk_old"};
+    for (int i = 0; i < COUNT; i++) {
+        responses.emplace_back();
+        responses.back().set_token("syk_" + std::to_string(i));
+        responses.back().mutable_key()->set_key(CREDENTIAL);
+        expected.push_back(responses.back().token());
+    }
+    expected.pop_back();
+    auto rotate = std::make_unique<MockRotateClient>(
+        responses,
+        std::vector<x::errors::Error>(COUNT, x::errors::NIL)
+    );
+    const auto *sent = rotate.get();
+    const auto mw = rotating_middleware(std::move(rotate));
+    std::latch start(COUNT);
+    std::vector<std::thread> threads;
+    threads.reserve(COUNT);
+    for (int i = 0; i < COUNT; i++)
+        threads.emplace_back([&] {
+            start.arrive_and_wait();
+            ASSERT_NIL_P(mw->rotate_api_key());
+        });
+    for (auto &thread: threads)
+        thread.join();
+    std::vector<std::string> tokens;
+    tokens.reserve(sent->requests.size());
+    for (const auto &req: sent->requests)
+        tokens.push_back(req.token());
+    ASSERT_EQ(tokens, expected);
 }
 
 /// @brief it should forget its session when the Core no longer holds it.

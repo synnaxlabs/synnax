@@ -9,7 +9,6 @@
 
 #pragma once
 #include "driver/arc/arc.h"
-#include "driver/rack/key/key.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -34,6 +33,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/auth/renewer/renewer.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/rack/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -359,7 +359,7 @@ struct Config {
     /// the Driver can save the key that replaces it.
     bool api_key_persisted = false;
     /// @brief settings for the renewal of the API key.
-    key::Config key_renewal;
+    synnax::auth::renewer::Config key_renewal;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
     /// @brief the state directory of the Driver. Integrations keep their own files,
