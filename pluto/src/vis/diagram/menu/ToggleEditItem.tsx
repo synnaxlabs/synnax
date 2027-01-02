@@ -32,6 +32,7 @@ export const ToggleEditItem = ({
       itemKey="toggle-edit"
       onClick={() => onEditableChange(!editable)}
       disabled={disabled || controlled}
+      aria-description={controlled ? CONTROLLED_TOOLTIP : undefined}
       tooltip={controlled ? CONTROLLED_TOOLTIP : undefined}
       tooltipLocation="right"
       {...rest}

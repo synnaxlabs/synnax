@@ -35,6 +35,7 @@ export const ToggleEdit = ({
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
       aria-label={action}
+      aria-description={controlled ? CONTROLLED_TOOLTIP : undefined}
       tooltip={controlled ? CONTROLLED_TOOLTIP : action}
       disabled={disabled || controlled}
       {...rest}

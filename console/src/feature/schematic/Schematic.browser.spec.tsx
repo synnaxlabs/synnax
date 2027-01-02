@@ -1408,6 +1408,20 @@ describe("Schematic tab content", () => {
       );
     });
 
+    it("should say on the edit menu item how to edit while the schematic holds control", async () => {
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] }, 1);
+      fireEvent.click(await screen.findByText("Take control"));
+      await screen.findByRole("button", { name: "Release control" });
+      fireEvent.contextMenu(getCanvas());
+      const edit = await screen.findByRole("menuitem", { name: "Enable editing" });
+      expect(edit.getAttribute("aria-disabled")).toBe("true");
+      expect(edit.getAttribute("aria-description")).toBe("Release control to edit");
+      fireEvent.pointerOver(edit, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "Release control to edit",
+      );
+    });
+
     it("should leave the snap controls out of view mode", async () => {
       await renderControls(false);
       expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();

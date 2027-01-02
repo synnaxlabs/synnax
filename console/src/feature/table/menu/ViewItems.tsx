@@ -23,6 +23,7 @@ export const ViewItems = (): ReactElement => {
           itemKey="toggleEdit"
           onClick={view.toggleEditing}
           disabled={view.isAcquired}
+          aria-description={view.isAcquired ? CONTROLLED_TOOLTIP : undefined}
           tooltip={view.isAcquired ? CONTROLLED_TOOLTIP : undefined}
           tooltipLocation="right"
         >

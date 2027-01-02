@@ -104,6 +104,7 @@ const TableControls = (props: ProblemsProps): ReactElement => {
             size="small"
             tooltipLocation={location.BOTTOM_LEFT}
             aria-label={`${editing ? "Disable" : "Enable"} editing`}
+            aria-description={isAcquired ? CONTROLLED_TOOLTIP : undefined}
             tooltip={
               isAcquired
                 ? CONTROLLED_TOOLTIP
