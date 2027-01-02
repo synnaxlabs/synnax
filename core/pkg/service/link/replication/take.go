@@ -154,13 +154,13 @@ func refusedFor(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	old link.Key,
-) (RefusedResult, error) {
+) (ResultVariant, error) {
 	var l link.Link
 	if err := gorp.NewRetrieve[link.Key, *link.Link]().
 		Where(gorp.MatchKeys[link.Key, *link.Link](old)).
 		Entry(&l).
 		Exec(ctx, snap); err != nil {
-		return RefusedResult{}, err
+		return nil, err
 	}
 	name := strconv.Quote(l.Name)
 	return RefusedResult{Reason: "That Core already copies for this policy over " +
@@ -170,25 +170,29 @@ func refusedFor(
 // judge works out the answer to o, the order with index i, as if no other rule had its
 // targets.
 func (t *taking) judge(ctx context.Context, i int, o Order) error {
-	t.answers[i].Policy = o.Policy
-	answer := func(r ResultVariant) { t.answers[i].Result = Result{Variant: r} }
+	r, err := t.follow(ctx, i, o)
+	if errors.Is(err, validate.ErrValidation) {
+		r, err = RefusedResult{
+			Reason: errors.MessageWithout(err, validate.ErrValidation),
+		}, nil
+	}
+	t.answers[i] = Answer{Policy: o.Policy, Result: Result{Variant: r}}
+	return err
+}
+
+// follow notes what the order o with index i changes, and returns the answer to it. A
+// validation error refuses the order.
+func (t *taking) follow(ctx context.Context, i int, o Order) (ResultVariant, error) {
 	last, isKnown := t.taken[o.Policy]
 	if isKnown && last.Link != t.Link {
-		r, err := refusedFor(ctx, t.w.tx, last.Link)
-		if err != nil {
-			return err
-		}
-		answer(r)
-		return nil
+		return refusedFor(ctx, t.w.tx, last.Link)
 	}
 	if isKnown && last.Saved > o.Saved {
-		answer(NewerResult{})
-		return nil
+		return NewerResult{}, nil
 	}
 	isNew := !isKnown || last.Saved < o.Saved
 	stored, hasRule := t.stored[o.Policy]
 	if o.Rule == nil || (!isNew && !hasRule) {
-		answer(StoppedResult{})
 		if isNew {
 			t.noted = append(
 				t.noted,
@@ -199,45 +203,35 @@ func (t *taking) judge(ctx context.Context, i int, o Order) error {
 				delete(t.rules, o.Policy)
 			}
 		}
-		return nil
-	}
-	refuse := func(err error) error {
-		if !errors.Is(err, validate.ErrValidation) {
-			return err
-		}
-		answer(RefusedResult{
-			Reason: errors.MessageWithout(err, validate.ErrValidation),
-		})
-		return nil
+		return StoppedResult{}, nil
 	}
 	c, err := t.newChange(ctx, i, o, stored)
 	if err != nil {
-		return refuse(err)
+		return nil, err
 	}
-	answer(FollowsResult{Missing: c.missing})
+	follows := FollowsResult{Missing: c.missing}
 	// A part that was missing can be back.
 	if !isNew && slices.Equal(c.rule.Targets, stored.Targets) &&
 		slices.Equal(c.rule.Except, stored.Except) {
-		return nil
+		return follows, nil
 	}
 	if allowed, err := t.Allow(c.rule); err != nil {
-		return err
+		return nil, err
 	} else if !allowed {
-		answer(
-			RefusedResult{Reason: "The user of the link may not make these copies. " +
-				"It needs `create` and `update` on replication rules, and `retrieve` on " +
-				"the samples."},
-		)
-		return nil
+		return RefusedResult{
+			Reason: "The user of the link may not make these copies. It needs " +
+				"`create` and `update` on replication rules, and `retrieve` on the " +
+				"samples.",
+		}, nil
 	}
 	if err = t.w.svc.check(
 		ctx, t.w.tx, c.rule, c.accepts(stored)...,
 	); err != nil {
-		return refuse(err)
+		return nil, err
 	}
 	t.changes = append(t.changes, c)
 	delete(t.rules, o.Policy)
-	return nil
+	return follows, nil
 }
 
 // accepts returns the rules whose parts the check of c takes as they are: stored, the
