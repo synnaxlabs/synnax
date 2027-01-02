@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,7 @@ export const useCommand = (): ((
     const keys = tasks.map(({ key }) => key);
     // An open form can hold an edit that the Core has not stored yet.
     await Promise.all(keys.map(async (key) => await client.tasks.settled(key)));
-    return await confirmDeploy(client, keys);
+    return await confirmDeploy(client, keys, { takes: true });
   };
 
   const deploy = async (

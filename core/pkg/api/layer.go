@@ -1587,7 +1587,7 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Task.PrepareDelete, l.Task.Delete),
 	)
 	t.TaskDispatch.BindHandler(bind.Write(l.binder, l.Task.Dispatch))
-	t.TaskProvision.BindHandler(bind.Write(l.binder, l.Task.Provision))
+	t.TaskProvision.BindHandler(bind.WriteRetrievable(l.binder, l.Task.Provision))
 	t.TaskChangeSource.BindHandler(bind.WriteRetrievable(l.binder, l.Task.ChangeSource))
 	t.TaskTare.BindHandler(bind.Write(l.binder, l.Task.Tare))
 
@@ -2352,6 +2352,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		),
 		Stopper:   cfg.Service.TaskStopper,
 		Provision: cfg.Service.TaskProvision,
+		Move:      cfg.Service.TaskMove,
 	}); err != nil {
 		return nil, err
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,17 +21,25 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
-/** A task channel that does not exist yet, or no longer does. */
-type State = "new" | "missing";
+/**
+ * A task channel that does not exist yet, that no longer does, or that another task
+ * writes too.
+ */
+type State = "new" | "missing" | "shared";
 
 /** What deploying the task does with a channel that does not exist. */
 export type Deploy = "creates" | "skips";
 
-const ICONS: Record<State, Icon.FC> = { new: Icon.New, missing: Icon.None };
+const ICONS: Record<State, Icon.FC> = {
+  new: Icon.New,
+  missing: Icon.None,
+  shared: Icon.About,
+};
 
 export const STATE_MESSAGES: Record<State, string> = {
   new: "New channel",
   missing: "Channel not found",
+  shared: "Another task writes this channel",
 };
 
 export const NEW_DESCRIPTION = "Deploying the task creates it.";

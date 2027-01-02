@@ -264,6 +264,27 @@ describe("Channel select", () => {
       expect(document.querySelectorAll(`.${FOLDER_CLASS}`)).toHaveLength(2);
     });
 
+    it("should show what the caller renders after the folder of each channel", async () => {
+      const folder = await createChannelGroup(client);
+      const ch = await newVirtualChannel(client, folder);
+      const c = await render(
+        <Channel.SelectSingle
+          value={ch.key}
+          onChange={vi.fn()}
+          query={{ where: { key: { in: [ch.key] } } }}
+          renderItemEnd={({ key }) => <i>{`end of ${key}`}</i>}
+        />,
+        { wrapper: Wrapper },
+      );
+      const trigger = c.getByRole("button");
+      await expect.element(trigger).toHaveTextContent(ch.name);
+      await clickInPage(trigger);
+      await expect
+        .element(page.getByRole("option"))
+        .toHaveTextContent(`${ch.name}${folder.name}end of ${ch.key}`);
+      await expect.element(trigger).not.toHaveTextContent("end of");
+    });
+
     it.each([Theming.SYNNAX_LIGHT, Theming.SYNNAX_DARK])(
       "should keep the folder legible on the highlighted channel in $key",
       async (theme) => {

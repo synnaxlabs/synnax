@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -122,6 +122,34 @@ var _ = Describe("Resolver.Slots", func() {
 			status, saving(bind(temp, 20), 21), bind(state, 22),
 		)}))
 		Expect(rm).To(Equal(readOf(status, saving(bind(temp, 0), 0), bind(state, 0))))
+	})
+
+	It("Should drop each field with the ones before it, and keep the config", func(
+		ctx SpecContext,
+	) {
+		off := readOf(status, bind(temp, 20), bind(state, 21))
+		off.DisabledBindings = []icd.ReadBinding{bind(temp, 22)}
+		slots := slotsOf(ctx, []icd.Message{status}, off)
+		Expect(slots).To(HaveLen(2))
+		path, value := slots[1].Drop()
+		Expect(path).To(Equal([]string{"reads", "a", "messages"}))
+		left := readOf(status, bind(temp, 20))
+		left.DisabledBindings = []icd.ReadBinding{bind(temp, 22)}
+		Expect(value).To(Equal([]icd.ReadMessage{left}))
+		path, value = slots[0].Drop()
+		Expect(path).To(Equal([]string{"reads", "a", "messages"}))
+		Expect(value).To(BeNil())
+		Expect(off.Bindings).To(HaveLen(2))
+	})
+
+	It("Should drop raw readings with their input", func(ctx SpecContext) {
+		slots := slotsOf(ctx, []icd.Message{status}, readOf(
+			status, saving(bind(temp, 20), 21), bind(state, 22),
+		))
+		Expect(slots).To(HaveLen(3))
+		Expect(slots[1].Drop).To(BeNil())
+		_, value := slots[0].Drop()
+		Expect(value).To(Equal([]icd.ReadMessage{readOf(status, bind(state, 22))}))
 	})
 
 	It("Should give the unit of each field, on its raw readings too", func(

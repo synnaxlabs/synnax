@@ -21,6 +21,7 @@ import { createIntegerCopier } from "@/platform/arc/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { createScale } from "@/platform/scale/testutil";
 import { Task } from "@/platform/task";
+import { reportTaskRunning } from "@/platform/task/testutil";
 
 describe("useConfirmDeploy", () => {
   const client = createTestClient();
@@ -43,49 +44,52 @@ describe("useConfirmDeploy", () => {
     },
   );
 
+  const createChannel = async (unit: string): Promise<channel.Channel> =>
+    await client.channels.create({
+      name: uniqueName("inlet"),
+      dataType: "float64",
+      virtual: true,
+      unit,
+    });
+
+  /** Creates a stored task of type with entry, on a LabJack of its own. */
+  const createTask = async (type: string, ...entries: object[]): Promise<task.Task> => {
+    const { key: rack } = await client.racks.create({ name: uniqueName("rack") });
+    const { key: device } = await client.labjack.devices.create({
+      rack,
+      name: uniqueName("t7"),
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+    });
+    return await client.tasks.create({
+      name: uniqueName("task"),
+      type,
+      config: {
+        device,
+        channels: entries.map((entry, i) => ({
+          key: `${i}`,
+          type: "analog",
+          ...entry,
+        })),
+      },
+    });
+  };
+
+  const ask = async (
+    tsk: task.Task,
+    as: Synnax = client,
+    options?: Task.ConfirmDeployOptions,
+  ) =>
+    await renderModalOpener(Task.useConfirmDeploy, [as, [tsk.key], options], {
+      client: as,
+    });
+
+  /** Creates a stored task whose port gives the channel volts. */
+  const createRead = async (ch: channel.Channel): Promise<task.Task> =>
+    await createTask("labjack_read", { port: "AIN0", range: 10, channel: ch.key });
+
   describe("another unit", () => {
-    const createChannel = async (unit: string): Promise<channel.Channel> =>
-      await client.channels.create({
-        name: uniqueName("inlet"),
-        dataType: "float64",
-        virtual: true,
-        unit,
-      });
-
-    /** Creates a stored task of type with entry, on a LabJack of its own. */
-    const createTask = async (
-      type: string,
-      ...entries: object[]
-    ): Promise<task.Task> => {
-      const { key: rack } = await client.racks.create({ name: uniqueName("rack") });
-      const { key: device } = await client.labjack.devices.create({
-        rack,
-        name: uniqueName("t7"),
-        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-        connection: "LJM_ctUSB",
-        model: "t7",
-      });
-      return await client.tasks.create({
-        name: uniqueName("task"),
-        type,
-        config: {
-          device,
-          channels: entries.map((entry, i) => ({
-            key: `${i}`,
-            type: "analog",
-            ...entry,
-          })),
-        },
-      });
-    };
-
-    const ask = async (tsk: task.Task, as: Synnax = client) =>
-      await renderModalOpener(Task.useConfirmDeploy, [as, [tsk.key]], { client: as });
-
-    /** Creates a stored task whose port gives the channel volts. */
-    const createRead = async (ch: channel.Channel): Promise<task.Task> =>
-      await createTask("labjack_read", { port: "AIN0", range: 10, channel: ch.key });
-
     it.each([
       { pick: "New samples are in V", correctUnits: false },
       { pick: "It was always V", correctUnits: true },
@@ -214,6 +218,126 @@ describe("useConfirmDeploy", () => {
     it("should not ask when nothing changes", async () => {
       const tsk = await createRead(await createChannel("V"));
       const { result } = await ask(tsk);
+      await expect(result()).resolves.toEqual({});
+    });
+  });
+
+  describe("channels that another task writes", () => {
+    const askToTake = async (tsk: task.Task) => await ask(tsk, client, { takes: true });
+
+    it.each([
+      { button: "Deploy", takes: true },
+      { button: "Keep in both", takes: false },
+      { button: "Cancel", takes: null },
+    ])("should ask to take one, and take $button", async ({ button, takes }) => {
+      const ch = await createChannel("V");
+      const old = await createRead(ch);
+      const { result } = await askToTake(await createRead(ch));
+      await screen.findByText(`Take ${ch.name} from ${old.name}?`);
+      screen.getByText(`Loses ${ch.name}, and has no channels left`);
+      fireEvent.click(findButton(button));
+      const taken = takes === true ? { takeFrom: [old.key] } : {};
+      await expect(result()).resolves.toEqual(takes == null ? null : taken);
+    });
+
+    it.each([
+      { left: 0, effect: "and stops, because it has no channels left" },
+      { left: 1, effect: "and restarts" },
+    ])(
+      "should say that a running task with $left channels left loses it $effect",
+      async ({ left, effect }) => {
+        const [ch, other] = [await createChannel("V"), await createChannel("V")];
+        const entries = [ch, other].map(({ key }, i) => ({
+          port: `AIN${i}`,
+          range: 10,
+          channel: key,
+        }));
+        const old = await createTask("labjack_read", ...entries.slice(0, 1 + left));
+        await reportTaskRunning(client, old);
+        await askToTake(await createRead(ch));
+        await screen.findByText(`Loses ${ch.name} ${effect}`);
+        // The deployed task cannot start while the other one holds the channel.
+        expect(screen.queryByText("Keep in both")).toBeNull();
+      },
+    );
+
+    it("should count the channels and the tasks when there are several", async () => {
+      const [a, b] = [await createChannel("V"), await createChannel("V")];
+      const olds = [await createRead(a), await createRead(b)];
+      const { result } = await askToTake(
+        await createTask(
+          "labjack_read",
+          { port: "AIN0", range: 10, channel: a.key },
+          { port: "AIN1", range: 10, channel: b.key },
+        ),
+      );
+      await screen.findByText("Take 2 channels from other tasks?");
+      fireEvent.click(findButton("Deploy"));
+      const answer = await result();
+      expect(new Set(answer?.takeFrom)).toEqual(new Set(olds.map(({ key }) => key)));
+    });
+
+    it("should not deploy when the other task cannot give up only one", async () => {
+      const [command, state] = await client.channels.create(
+        ["command", "state"].map((name) => ({
+          name: uniqueName(name),
+          dataType: "uint8",
+          virtual: true,
+        })),
+      );
+      const old = await createTask("labjack_write", {
+        type: "digital",
+        port: "DIO4",
+        cmdChannel: command.key,
+        stateChannel: state.key,
+      });
+      const tsk = await createTask("labjack_read", {
+        type: "digital",
+        port: "DIO4",
+        channel: state.key,
+      });
+      await askToTake(tsk);
+      await screen.findByText(`Cannot take ${state.name} from ${old.name}`);
+      expect(findButton("Deploy")).toHaveAttribute("aria-disabled", "true");
+      expect(findButton("Keep in both")).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("should ask about it below a change of the unit", async () => {
+      const ch = await createChannel("psi");
+      const old = await createRead(ch);
+      const { result } = await askToTake(await createRead(ch));
+      await screen.findByText("Change the unit of a channel?");
+      screen.getByText(`Take ${ch.name} from ${old.name}?`);
+      fireEvent.click(findButton("Deploy"));
+      await expect(result()).resolves.toEqual({
+        correctUnits: false,
+        takeFrom: [old.key],
+      });
+    });
+
+    // The old task loses the channel before the Core checks its new unit.
+    it("should take one that gets its first unit from a running task", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: "float64",
+      });
+      const old = await createTask("labjack_read", {
+        type: "digital",
+        port: "DIO4",
+        channel: ch.key,
+      });
+      await reportTaskRunning(client, old);
+      const { result } = await askToTake(await createRead(ch));
+      await screen.findByText(`Take ${ch.name} from ${old.name}?`);
+      expect(findButton("Deploy")).not.toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(findButton("Deploy"));
+      await expect(result()).resolves.toEqual({ takeFrom: [old.key] });
+    });
+
+    it("should not ask without the option", async () => {
+      const ch = await createChannel("V");
+      await createRead(ch);
+      const { result } = await ask(await createRead(ch));
       await expect(result()).resolves.toEqual({});
     });
   });

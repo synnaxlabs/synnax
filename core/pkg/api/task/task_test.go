@@ -415,6 +415,148 @@ var _ = Describe("Provision", func() {
 		Expect(named(ctx, name)).To(Equal(1))
 	})
 
+	Describe("TakeFrom", func() {
+		var (
+			ch        channel.Channel
+			old, into task.Task
+		)
+		BeforeEach(func(ctx SpecContext) {
+			ch = channel.Channel{
+				Name: "c" + uuid.New().String()[:8], DataType: telem.Float32T,
+			}
+			old, into = *newTask(), *newTask()
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
+					return err
+				}
+				for _, t := range []*task.Task{&old, &into} {
+					t.Config["channels"] = []any{map[string]any{
+						"key": "a", "type": "digital", "port": "DIO8",
+						"channel": ch.Key(),
+					}}
+				}
+				return svc.Task.NewWriter(tx).Create(ctx, &old)
+			})).To(Succeed())
+			allow(
+				ctx,
+				resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+				resource.TypeRack, resource.TypeLabjackDevice,
+			)
+		})
+		entriesOf := func(ctx SpecContext, key task.Key) []any {
+			GinkgoHelper()
+			var t task.Task
+			Expect(svc.Task.NewRetrieve().
+				Where(task.MatchKeys(key)).
+				Entry(&t).
+				Exec(ctx, node.DB)).To(Succeed())
+			entries, ok := t.Config["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			return entries
+		}
+
+		It("Should give a new task the channel of an old one", func(ctx SpecContext) {
+			res := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+				Task: &into, TakeFrom: []task.Key{old.Key},
+			}))
+			Expect(res.Task.Name).To(Equal(into.Name))
+			Expect(res.Task.Status).ToNot(BeNil())
+			Expect(res.Stop).To(BeEmpty())
+			Expect(res.Deploy).To(BeEmpty())
+			Expect(entriesOf(ctx, old.Key)).To(BeEmpty())
+			Expect(entriesOf(ctx, res.Task.Key)).To(HaveLen(1))
+		})
+
+		It("Should take the channel and its unit while the old task runs", func(
+			ctx SpecContext,
+		) {
+			into.Config["channels"] = []any{}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Task.NewWriter(tx).Create(ctx, &into); err != nil {
+					return err
+				}
+				return svc.Status.NewWriter(tx).Set(ctx, &task.Status{
+					Owner:   new(old.ResourceID()),
+					Variant: status.VariantSuccess,
+					Message: "Running",
+					Time:    telem.Now(),
+					Details: task.StatusDetails{Running: true},
+				})
+			})).To(Succeed())
+			add := task.NewInsertAction(task.InsertPayload{
+				Path: []string{"config", "channels"},
+				Value: map[string]any{
+					"key": "a", "type": "thermocouple", "port": "AIN1",
+					"channel": ch.Key(), "units": "C",
+				},
+			})
+			req := apitask.ProvisionRequest{Key: into.Key, Actions: []task.Action{add}}
+			Expect(provision(AuthedCtx(ctx, u), req)).Error().
+				To(MatchError(ContainSubstring("Stop each running task")))
+			req.TakeFrom = []task.Key{old.Key}
+			res := MustSucceed(provision(AuthedCtx(ctx, u), req))
+			Expect(res.Stop).To(Equal([]task.Key{old.Key}))
+			Expect(res.Deploy).To(BeEmpty())
+			var unit channel.Channel
+			Expect(svc.Channel.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&unit).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(unit.UnitText()).ToNot(BeEmpty())
+		})
+
+		It("Should change no task when the config does not fit", func(ctx SpecContext) {
+			entries, ok := into.Config["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			into.Config["channels"] = append(entries, map[string]any{
+				"key": "b", "type": "digital", "port": "DIO9", "channel": ch.Key(),
+			})
+			Expect(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
+				Task: &into, TakeFrom: []task.Key{old.Key},
+			})).Error().To(MatchError(validate.ErrValidation))
+			Expect(entriesOf(ctx, old.Key)).To(HaveLen(1))
+		})
+
+		It("Should take nothing for a subject that cannot see the old task", func(
+			ctx SpecContext,
+		) {
+			other := createUser(ctx)
+			Expect(provision(AuthedCtx(ctx, other), apitask.ProvisionRequest{
+				Task: &into, TakeFrom: []task.Key{old.Key},
+			})).Error().
+				To(denied(other, access.ActionRetrieve, old.ResourceID()))
+			Expect(entriesOf(ctx, old.Key)).To(HaveLen(1))
+		})
+
+		It("Should take nothing for a subject that cannot update the old task", func(
+			ctx SpecContext,
+		) {
+			other := createUser(ctx)
+			for _, t := range []resource.Type{
+				resource.TypeTask, resource.TypeChannel, resource.TypeStatus,
+				resource.TypeRack, resource.TypeLabjackDevice,
+			} {
+				grant(
+					ctx,
+					access.ActionRetrieve,
+					other.ResourceID(),
+					resource.ID{Type: t},
+				)
+				grant(
+					ctx, access.ActionCreate, other.ResourceID(), resource.ID{Type: t},
+				)
+			}
+			grant(
+				ctx, access.ActionUpdate, other.ResourceID(),
+				resource.ID{Type: resource.TypeRack},
+			)
+			Expect(provision(AuthedCtx(ctx, other), apitask.ProvisionRequest{
+				Task: &into, TakeFrom: []task.Key{old.Key},
+			})).Error().To(denied(other, access.ActionUpdate, old.ResourceID()))
+			Expect(entriesOf(ctx, old.Key)).To(HaveLen(1))
+		})
+	})
+
 	DescribeTable(
 		"Should refuse a request with",
 		func(

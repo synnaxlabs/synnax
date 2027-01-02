@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,6 +32,7 @@ import {
   STATE_MESSAGES,
   StateIcon,
 } from "@/platform/task/ChannelState";
+import { describeOtherWriters, useOtherWriters } from "@/platform/task/OtherWriters";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 
 export interface ChannelNameProps extends optional.Optional<
@@ -166,6 +167,7 @@ const Resolved = ({
 }: ResolvedProps) => {
   const canRename = Access.useUpdateGranted(clientChannel.TYPE_RESOURCE_ID);
   const plan = Impact.useDialog();
+  const writers = useOtherWriters(channel);
   const result = PChannel.useResultName({ key: channel });
   if (result.variant === "success") {
     const names = [result.data];
@@ -173,7 +175,17 @@ const Resolved = ({
       ? async (name: string) =>
           (await plan({ change: impact.renameChannel(channel, name), names })) != null
       : undefined;
-    return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
+    const name = <Name {...rest} name={result.data} onRename={handleRename} />;
+    if (writers.length === 0) return lead(icon, name);
+    return (
+      <Message
+        variant="info"
+        message={STATE_MESSAGES.shared}
+        description={`${describeOtherWriters(writers)}.`}
+      >
+        {lead(<StateIcon state="shared" />, name)}
+      </Message>
+    );
   }
   const unresolved = { ...rest, path, namePath, unnamed: NO_CHANNEL };
   if (isMissing(result))

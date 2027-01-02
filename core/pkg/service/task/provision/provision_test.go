@@ -2624,6 +2624,21 @@ var _ = Describe("Service", func() {
 			Expect(answers(ctx, t)).To(Equal([]answer{{}, {}}))
 		})
 
+		It("Should mark the channels that the task reads as commands", func(
+			ctx SpecContext,
+		) {
+			dev := createDevice(ctx, newIdentifier())
+			write := writeTask(dev, digital("a", "DIO4"))
+			store(ctx, &write)
+			Expect(plan(ctx, write)).To(HaveExactElements(
+				HaveField("Command", true), HaveField("Command", false),
+			))
+			read := readTask(dev, analog("a", "AIN0"))
+			store(ctx, &read)
+			Expect(plan(ctx, read)).
+				To(HaveExactElements(HaveField("Command", false)))
+		})
+
 		It("Should plan the edit of a transaction, with the key of each channel", func(
 			ctx SpecContext,
 		) {

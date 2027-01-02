@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,8 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/scale"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xhttp "github.com/synnaxlabs/x/http"
@@ -179,6 +181,216 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		create(ctx, kafka.ReadTaskType, readOf(topic, bindings...), &stored)
 		return stored.Topics[0].Records[0].Messages[0].Bindings
 	}
+
+	DescribeTable(
+		"Should take a channel out of",
+		func(
+			ctx SpecContext,
+			taskType string,
+			config func(ctx SpecContext, taken, kept channel.Key) any,
+			remaining func(config msgpack.EncodedJSON, taken, kept channel.Key),
+		) {
+			taken := createVirtual(ctx, telem.Float64T)
+			kept := createVirtual(ctx, telem.StringT)
+			store := func(taskType string, config any) task.Task {
+				GinkgoHelper()
+				t := task.Task{
+					Name:   uuid.New().String(),
+					Rack:   new(plant.Rack),
+					Type:   taskType,
+					Config: MustSucceed(msgpack.NewEncodedJSON(config)),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Task.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				return t
+			}
+			old := store(taskType, config(ctx, taken.Key(), kept.Key()))
+			into := store(kafka.ReadTaskType, readOf(
+				"into", icd.ReadBinding{Field: temp, Channel: taken.Key()},
+			))
+			Expect(layer.TaskMove.Takes(ctx, db, []task.Key{into.Key}, nil)).
+				To(Equal([]move.Take{{
+					Task: into.Key, From: old.Key, Name: old.Name,
+					Channels: []string{taken.Name},
+				}}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := layer.TaskMove.NewWriter(tx, nil).
+					Take(ctx, into.Key, []task.Key{old.Key})
+				return err
+			})).To(Succeed())
+			Expect(layer.TaskMove.Takes(ctx, db, []task.Key{into.Key}, nil)).
+				To(BeEmpty())
+			var left task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(old.Key)).
+				Entry(&left).
+				Exec(ctx, db)).To(Succeed())
+			remaining(left.Config, taken.Key(), kept.Key())
+		},
+		Entry("a message of a Kafka task", kafka.ReadTaskType,
+			func(_ SpecContext, taken, kept channel.Key) any {
+				return readOf("old",
+					icd.ReadBinding{Field: temp, Channel: taken},
+					icd.ReadBinding{Field: mode, Channel: kept},
+				)
+			},
+			func(config msgpack.EncodedJSON, _, kept channel.Key) {
+				GinkgoHelper()
+				var c kafka.ReadConfig
+				Expect(config.Unmarshal(&c)).To(Succeed())
+				Expect(c.Topics[0].Records[0].Messages[0].Bindings).
+					To(Equal([]icd.ReadBinding{{Field: mode, Channel: kept}}))
+			},
+		),
+		Entry("an MQTT task that reads a message and a tag", mqtt.ReadTaskType,
+			func(_ SpecContext, taken, kept channel.Key) any {
+				message := mqtt.PlainReadEntry{
+					Key: "message", Topic: "a", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
+					Messages: []icd.ReadMessage{{
+						Message: ic.Messages[0].Key,
+						Bindings: []icd.ReadBinding{
+							{Field: temp, Channel: taken},
+						},
+					}},
+				}
+				tag := mqtt.SparkplugReadEntry{
+					Key: "tag", Group: "g", EdgeNode: "n", Tag: "t", Channel: kept,
+				}
+				return mqtt.ReadConfig{Device: &site.Key, Entries: []mqtt.ReadEntry{
+					{Variant: message}, {Variant: tag},
+				}}
+			},
+			func(config msgpack.EncodedJSON, _, kept channel.Key) {
+				GinkgoHelper()
+				var c mqtt.ReadConfig
+				Expect(config.Unmarshal(&c)).To(Succeed())
+				Expect(c.Entries).To(HaveExactElements(
+					HaveField("Variant.Key", "tag"),
+				))
+			},
+		),
+		Entry("a Sparkplug tag of an MQTT task", mqtt.ReadTaskType,
+			func(_ SpecContext, taken, kept channel.Key) any {
+				entries := make([]mqtt.ReadEntry, 2)
+				for i, ch := range []channel.Key{taken, kept} {
+					tag := mqtt.SparkplugReadEntry{
+						Key: ch.String(), Group: "g", EdgeNode: "n", Tag: ch.String(),
+						Channel: ch,
+					}
+					entries[i] = mqtt.ReadEntry{Variant: tag}
+				}
+				return mqtt.ReadConfig{Device: &site.Key, Entries: entries}
+			},
+			func(config msgpack.EncodedJSON, _, kept channel.Key) {
+				GinkgoHelper()
+				var c mqtt.ReadConfig
+				Expect(config.Unmarshal(&c)).To(Succeed())
+				Expect(c.Entries).To(HaveExactElements(
+					HaveField("Variant.Key", kept.String()),
+				))
+			},
+		),
+		Entry("the command of a Sparkplug edge node", mqtt.EdgeTaskType,
+			func(_ SpecContext, taken, kept channel.Key) any {
+				command := mqtt.ChannelEdgeCommand{Channel: taken}
+				return mqtt.EdgeConfig{
+					Device: &site.Key, Group: "g", EdgeNode: "n",
+					Tags: []mqtt.EdgeTag{{
+						Key: "a", Channel: kept,
+						TagType: mqtt.SparkplugDataTypeString,
+						Command: mqtt.EdgeCommand{Variant: command},
+					}, {
+						Key: "b", Channel: kept,
+						TagType: mqtt.SparkplugDataTypeString,
+						Command: mqtt.EdgeCommand{Variant: mqtt.ChannelEdgeCommand{
+							Channel: kept,
+						}},
+					}},
+				}
+			},
+			func(config msgpack.EncodedJSON, _, kept channel.Key) {
+				GinkgoHelper()
+				var c mqtt.EdgeConfig
+				Expect(config.Unmarshal(&c)).To(Succeed())
+				Expect(c.Tags).To(HaveLen(2))
+				Expect(c.Tags[0].Channel).To(Equal(kept))
+				Expect(c.Tags[0].Command.Variant).To(Equal(mqtt.NoneEdgeCommand{}))
+				Expect(c.Tags[1].Command.Variant).
+					To(Equal(mqtt.ChannelEdgeCommand{Channel: kept}))
+			},
+		),
+		Entry("an endpoint of an HTTP task", "http_read",
+			func(ctx SpecContext, taken, kept channel.Key) any {
+				var site server.Server
+				site.SetDefaults()
+				site.Rack, site.Name = plant.Rack, uuid.New().String()
+				site.Address.Host = "weather.example.com"
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.HTTP.Servers.NewWriter(tx).Create(ctx, &site)
+				})).To(Succeed())
+				endpoint := func(
+					key string, field icd.FieldKey, ch channel.Key,
+				) http.ReadEndpoint {
+					return http.ReadEndpoint{
+						Key: key, ICD: &ic.Key, Messages: []icd.ReadMessage{{
+							Message:  ic.Messages[0].Key,
+							Bindings: []icd.ReadBinding{{Field: field, Channel: ch}},
+						}},
+					}
+				}
+				return http.ReadConfig{
+					Rate:   1,
+					Device: &site.Key,
+					Endpoints: []http.ReadEndpoint{
+						endpoint("a", temp, taken), endpoint("b", mode, kept),
+					},
+				}
+			},
+			func(config msgpack.EncodedJSON, _, kept channel.Key) {
+				GinkgoHelper()
+				var c http.ReadConfig
+				Expect(config.Unmarshal(&c)).To(Succeed())
+				Expect(c.Endpoints).To(HaveExactElements(HaveField("Key", "b")))
+			},
+		),
+		Entry("a CAN signal and its raw readings", "can_read",
+			func(ctx SpecContext, taken, kept channel.Key) any {
+				raw := createVirtual(ctx, telem.Float64T)
+				b := canbus.Bus{
+					Name: uuid.New().String(),
+					Rack: plant.Rack,
+					Adapter: canbus.Adapter{
+						Variant: canbus.SocketcanAdapter{Interface: "can0"},
+					},
+				}
+				b.SetDefaults()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.CAN.Buses.NewWriter(tx).Create(ctx, &b)
+				})).To(Succeed())
+				return can.ReadConfig{Device: new(b.Key), Entries: []bus.ReadEntry{{
+					Key: "entry", ICD: ic.Key, Messages: []icd.ReadMessage{{
+						Message: ic.Messages[0].Key,
+						Bindings: []icd.ReadBinding{
+							{
+								Field: temp, Channel: taken,
+								Raw: &scale.RawReadings{Channel: raw.Key()},
+							},
+							{Field: mode, Channel: kept},
+						},
+					}},
+				}}}
+			},
+			func(config msgpack.EncodedJSON, _, kept channel.Key) {
+				GinkgoHelper()
+				var c can.ReadConfig
+				Expect(config.Unmarshal(&c)).To(Succeed())
+				Expect(c.Entries[0].Messages[0].Bindings).To(Equal([]icd.ReadBinding{
+					{Field: mode, Channel: kept},
+				}))
+			},
+		),
+	)
 
 	It("Should store a new text channel beside a new number", func(ctx SpecContext) {
 		bound := deploy(

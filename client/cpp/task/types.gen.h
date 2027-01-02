@@ -139,6 +139,9 @@ struct ChannelSlot {
     std::vector<::x::telem::DataType> accepts;
     /// @brief channel is the channel in the slot. Absent when it holds none.
     std::optional<::synnax::channel::Key> channel;
+    /// @brief command is true when the task reads the channel and sends its samples
+    /// out.
+    bool command = false;
     /// @brief unit is the unit that the task gives the samples of the channel in, or
     /// takes them in. Empty when the task does not know it.
     std::string unit = "";

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -269,3 +269,68 @@ class TestChangeSource:
         change_source: Any = client.tasks.change_source
         with pytest.raises(TypeError, match="needs the new address"):
             change_source(rig.a.key)
+
+
+@pytest.mark.task
+class TestTakeFrom:
+    def pair(
+        self, rig: Rig, **ports: sy.Channel
+    ) -> tuple[sy.labjack.ReadTask, sy.labjack.ReadTask]:
+        """Returns a task that reads the ports, and one that is not stored yet and reads
+        rig.a from another device."""
+        new = sy.labjack.ReadTask(
+            name=random_name(),
+            device=rig.device().key,
+            sample_rate=10,
+            stream_rate=10,
+            channels=[sy.labjack.AnalogReadChannel(port="AIN3", channel=rig.a.key)],
+        )
+        return rig.read(None, **ports), new
+
+    @pytest.mark.parametrize("by_key", [True, False])
+    def test_take(self, client: sy.Synnax, rig: Rig, by_key: bool) -> None:
+        """Should take the channel of an old task for a task that is new."""
+        old, new = self.pair(rig, AIN0=rig.a, AIN1=rig.b)
+        client.tasks.configure(new, take_from=[old.key if by_key else old])
+        assert rig.ports(old.key) == {rig.b.key: "AIN1"}
+        assert rig.ports(new.key) == {rig.a.key: "AIN3"}
+
+    def test_find(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should find what a deploy can take."""
+        old, new = self.pair(rig, AIN0=rig.a)
+        client.tasks.configure(new)
+        assert rig.ports(old.key) == {rig.a.key: "AIN0"}
+        [take] = client.arcs.retrieve_affected_programs(tasks=[new.key]).takes
+        assert (take.task, take.from_, take.name) == (new.key, old.key, old.name)
+        assert take.channels == [rig.a.name]
+        assert (take.running, take.emptied, take.refusal) == (False, True, "")
+
+    def test_restart(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should restart a running task that keeps a channel."""
+        old, new = self.pair(rig, AIN0=rig.a, AIN1=rig.b)
+        rig.set_running(old.key)
+
+        def driver(ready: threading.Event) -> None:
+            cmd = read_command(client, ready)
+            assert (cmd.task, cmd.type) == (old.key, "start")
+            set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
+
+        d = Driver(driver)
+        client.tasks.configure(new, take_from=[old])
+        d.join()
+
+    def test_restart_fails(self, client: sy.Synnax, rig: Rig) -> None:
+        """Should name the old task when it does not stop, and keep the change."""
+        old, new = self.pair(rig, AIN0=rig.a)
+        rig.set_running(old.key)
+
+        def driver(ready: threading.Event) -> None:
+            cmd = read_command(client, ready)
+            assert (cmd.task, cmd.type) == (old.key, "stop")
+            set_reply(client, cmd, sy.status.VARIANT_ERROR)
+
+        d = Driver(driver)
+        with pytest.raises(RuntimeError, match=f"Failed to stop {old.name}: "):
+            client.tasks.configure(new, take_from=[old])
+        d.join()
+        assert rig.ports(old.key) == {}

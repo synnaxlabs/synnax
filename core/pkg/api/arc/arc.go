@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -99,6 +100,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Provision *provision.Service
+	// Move knows which channels a deploy can take from other tasks.
+	//
+	// [REQUIRED]
+	Move *move.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -115,6 +120,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DispatchChannel = override.Nil(c.DispatchChannel, other.DispatchChannel)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
 	c.Provision = override.Nil(c.Provision, other.Provision)
+	c.Move = override.Nil(c.Move, other.Move)
 	return c
 }
 
@@ -130,6 +136,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("dispatch_channel", c.DispatchChannel)
 	v.NotNil("stopper", c.Stopper)
 	v.NotNil("provision", c.Provision)
+	v.NotNil("move", c.Move)
 	return v.Error()
 }
 
@@ -146,6 +153,7 @@ type Service struct {
 	]
 	stopper   *task.Stopper
 	provision *provision.Service
+	move      *move.Service
 	alamos.Instrumentation
 }
 
@@ -165,6 +173,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		dispatchChannel: cfg.DispatchChannel,
 		stopper:         cfg.Stopper,
 		provision:       cfg.Provision,
+		move:            cfg.Move,
 	}, nil
 }
 

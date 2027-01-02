@@ -23,6 +23,7 @@ import {
   createThermocoupleReadChannel,
 } from "@/feature/labjack/testutil";
 import { createIntegerCopier } from "@/platform/arc/testutil";
+import { findButton } from "@/platform/modals/testutil";
 import {
   awaitScaleOf,
   clickNewScale,
@@ -36,6 +37,7 @@ import {
   awaitTare,
   clickDeploy,
   clickFailedDeploy,
+  createTaskStatus,
   createWithHook,
   deployAndAwaitTask,
   expectRedeployTooltip,
@@ -1036,6 +1038,8 @@ describe("Read ports", () => {
         LabJack.Task.READ_SCHEMAS,
       );
       first.unmount();
+      // A task that stays would ask the second one to take its channels.
+      await client.tasks.delete(firstDraft.key);
       const secondDraft = await createDraft(client, config);
       const second = await renderRead({ client, taskKey: secondDraft.key });
       await deployAndAwaitTask(client, second.container, secondDraft.key);
@@ -1121,7 +1125,7 @@ describe("Read channel field", () => {
     expect(config.channels[0].channel).toBe(picked.key);
   });
 
-  it("should offer no channel of another data type, task, or input", async () => {
+  it("should name the task that writes a channel, and hide what does not fit", async () => {
     // A search for the tag finds all four.
     const tag = uniqueName("lj_offer");
     const create = async (suffix: string, dataType = "float32") =>
@@ -1131,7 +1135,7 @@ describe("Read channel field", () => {
     const held = await create("held");
     const sibling = await create("sibling");
     const other = await createLabJackDevice(client);
-    await createDraft(
+    const writer = await createDraft(
       client,
       createConfig(other.key, [createAnalogReadChannel("AIN0", { channel: held.key })]),
     );
@@ -1146,9 +1150,102 @@ describe("Read channel field", () => {
     await waitFor(() =>
       expect(list.getAllByRole("option").map((o) => o.textContent)).toEqual([
         fits.name,
+        `${held.name}${writer.name}`,
         "Create channel",
       ]),
     );
+  });
+
+  describe("a channel that another task writes", () => {
+    /** Opens a form on the channel of a task that reads it too, from another device. */
+    const openShared = async (...others: LabJack.Task.ReadChannel[]) => {
+      const { key, name } = await createFloat();
+      const other = await createLabJackDevice(client);
+      const old = await createDraft(
+        client,
+        createConfig(other.key, [
+          createAnalogReadChannel("AIN3", { channel: key }),
+          ...others,
+        ]),
+      );
+      const dev = await createLabJackDevice(client);
+      const draft = await createDraft(
+        client,
+        createConfig(dev.key, [createAnalogReadChannel("AIN0", { channel: key })]),
+      );
+      const { container } = await renderRead({ client, taskKey: draft.key });
+      fireEvent.click(await findChannelListItem("AIN0"));
+      return { name, old, draft, container };
+    };
+
+    const portsOf = async (key: task.Key): Promise<string[]> => {
+      const { config } = await client.tasks.retrieve({
+        key,
+        schemas: LabJack.Task.READ_SCHEMAS,
+      });
+      return config.channels.map(({ port }) => port);
+    };
+
+    it("should say that a deploy can take it, and mark it in the list", async () => {
+      const { old } = await openShared();
+      await screen.findByText(`Deploying this task can take it from ${old.name}`);
+      screen.getByRole("img", { name: "Another task writes this channel" });
+    });
+
+    it("should take it on Deploy", async () => {
+      const { name, old, draft, container } = await openShared();
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      await clickDeploy(container);
+      await screen.findByText(`Take ${name} from ${old.name}?`);
+      fireEvent.click(findButton("Deploy"));
+      await awaitCommand(streamer, draft.key, "start");
+      expect(await portsOf(old.key)).toEqual([]);
+      expect(await portsOf(draft.key)).toEqual(["AIN0"]);
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("img", { name: "Another task writes this channel" }),
+        ).toBeNull(),
+      );
+    });
+
+    it("should not start when the other task fails to restart", async () => {
+      const { key: text } = await client.channels.create({
+        name: uniqueName("lj_text"),
+        dataType: "string",
+      });
+      const { old, draft, container } = await openShared(
+        createAnalogReadChannel("AIN4", { channel: text }),
+      );
+      await reportTaskRunning(client, old);
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      await clickDeploy(container);
+      await screen.findByText(/and restarts$/);
+      fireEvent.click(findButton("Deploy"));
+      await screen.findAllByText(`Failed to restart ${old.name}:`, { exact: false });
+      expect(await portsOf(old.key)).toEqual(["AIN4"]);
+      // Commands arrive in order, so a start of the form would come before this stop.
+      await client.tasks.executeCommand({ task: draft.key, type: "stop" });
+      await awaitCommand(streamer, draft.key, "stop");
+    });
+
+    it("should ask nothing to start a config that the task ran before", async () => {
+      const { old, draft, container } = await openShared();
+      await client.statuses.set(
+        createTaskStatus({
+          owner: task.resourceID(draft.key),
+          details: { running: false, configHash: draft.configHash, rack: draft.rack },
+        }),
+      );
+      await waitFor(async () =>
+        expect(
+          (await client.tasks.retrieve(draft.key)).status?.details.configHash,
+        ).toBe(draft.configHash),
+      );
+      await deployAndAwaitTask(client, container, draft.key);
+      expect(await portsOf(old.key)).toEqual(["AIN3"]);
+    });
   });
 
   it("should list the channels by name", async () => {

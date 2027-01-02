@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -93,6 +93,7 @@ func (s *Service) Slots(
 			Path:    slices.Concat([]string{"config"}, st.slot.Path),
 			Accepts: st.slot.Accepts,
 			Unit:    st.slot.Unit,
+			Command: st.slot.Command,
 		}
 		if key := st.channel.Key(); key != 0 {
 			out.Channel, out.DataType = new(key), new(types[key])

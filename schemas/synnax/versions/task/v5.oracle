@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,6 +99,9 @@ ChannelSlot struct {
     }
     channel   channel.Key?     {
         @doc value "is the channel in the slot. Absent when it holds none."
+    }
+    command   bool = false {
+        @doc value "is true when the task reads the channel and sends its samples out."
     }
     unit      string = "" {
         @doc value """

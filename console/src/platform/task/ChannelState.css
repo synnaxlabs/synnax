@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -15,6 +15,10 @@
 
 .console-task__channel-icon--missing {
     color: var(--pluto-warning-z);
+}
+
+.console-task__channel-icon--shared {
+    color: var(--pluto-gray-l9);
 }
 
 /* An input's start content takes no pointer, but the icon shows a tooltip. */

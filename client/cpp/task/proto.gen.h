@@ -183,6 +183,7 @@ ChannelSlot::to_proto() const {
         pb.add_accepts(item.to_proto());
     }
     if (this->channel.has_value()) pb.set_channel(*this->channel);
+    pb.set_command(this->command);
     pb.set_unit(this->unit);
     if (this->unit_key.has_value()) pb.set_unit_key(*this->unit_key);
     return {pb, x::errors::NIL};
@@ -200,6 +201,7 @@ ChannelSlot::from_proto(const ::service::task::pb::ChannelSlot &pb) {
         cpp.accepts.push_back(::x::telem::DataType::from_proto(item));
     }
     if (pb.has_channel()) cpp.channel = pb.channel();
+    cpp.command = pb.command();
     cpp.unit = pb.unit();
     if (pb.has_unit_key()) {
         auto [v, err] = x::pb::narrow<std::uint16_t>(pb.unit_key());

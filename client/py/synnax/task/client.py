@@ -61,6 +61,7 @@ from synnax.task.types_gen import (
 from synnax.telem import CrudeRate, CrudeTimeSpan, Rate, TimeSpan
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter, timer as timer_
+from x.exceptions import Error
 from x.lists import normalize
 from x.params import deprecate_positional
 
@@ -81,10 +82,13 @@ class _ProvisionRequest(BaseModel):
     key: Key | None = None
     actions: list[actions_gen.Action] = []
     correct_units: bool = False
+    take_from: list[Key] = []
 
 
 class _ProvisionResponse(BaseModel):
     task: Payload
+    stop: list[Key] = []
+    deploy: list[Key] = []
 
 
 _RETRIEVE_ENDPOINT = "/task/retrieve"
@@ -759,7 +763,13 @@ class Client:
         pld.rack = rack
         return pld
 
-    def configure(self, task: P, *, correct_units: bool = False) -> P:
+    def configure(
+        self,
+        task: P,
+        *,
+        correct_units: bool = False,
+        take_from: Sequence[Key | Protocol] = (),
+    ) -> P:
         """Saves the task's configuration to the cluster. The config is deployed
         to the Driver on the next start command. A task that names devices, in its
         config or its channels, goes on their rack, whatever rack it holds. A task
@@ -774,13 +784,20 @@ class Client:
         :param correct_units: Whether the task states the right name of the unit that a
             channel has already. The stored samples then have the new unit too, and no
             number changes. By default, only new samples get the new unit.
+        :param take_from: The tasks, or their keys, that give up each channel that they
+            write and that this task writes too. The channel keeps its name and its
+            data. A running one of them restarts, or stops when it has no channels left.
+            By default, no task gives up a channel, and both write it.
         :returns: The saved task with its key and rack populated.
         :raises NotFoundError: If the task needs an embedded rack and none runs its
-            integration.
+            integration, or if a task in take_from does not exist.
         :raises ValidationError: If the config names a device that does not exist, if
             the devices are on different racks, if another task in the same project has
             the name, or if the task exists and the config has a field that its type
-            does not declare.
+            does not declare. Also if a task in take_from uses a channel together with
+            one that this task does not use.
+        :raises RuntimeError: If a task in take_from gave up its channels but did not
+            restart or stop. The Core keeps the change.
         """
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
@@ -791,9 +808,29 @@ class Client:
         else:
             req = _ProvisionRequest(task=pld)
         req.correct_units = correct_units
+        req.take_from = [t if isinstance(t, UUID) else t.key for t in take_from]
         res = self._client.send("/task/provision", req, _ProvisionResponse)
         task.set_internal(self.sugar([res.task])[0])
+        self._release(res)
         return task
+
+    def _release(self, res: _ProvisionResponse) -> None:
+        """Stops and restarts the tasks that gave up channels, each on its own, so that
+        one that fails keeps no other one on its old config."""
+        failures: list[tuple[str, Exception]] = []
+        for key in res.stop + res.deploy:
+            try:
+                self._deploy(
+                    stop=[k for k in res.stop if k == key],
+                    deploy=[k for k in res.deploy if k == key],
+                )
+            except (Error, RuntimeError, TimeoutError) as e:
+                action = "stop" if key in res.stop else "restart"
+                name = self.retrieve(key).name
+                failures.append((f"Failed to {action} {name}: {e}", e))
+        if failures:
+            message = "\n".join(text for text, _ in failures)
+            raise RuntimeError(message) from failures[0][1]
 
     @overload
     def change_source(
@@ -904,19 +941,19 @@ class Client:
             SourceChanges,
         )
         if deploy and not dry_run:
-            self._deploy(res)
+            self._deploy(stop=res.stop, deploy=res.deploy)
         return res
 
-    def _deploy(self, changes: SourceChanges) -> None:
+    def _deploy(self, *, stop: Sequence[Key], deploy: Sequence[Key]) -> None:
         """Deploys the tasks to start, then stops and starts the tasks. Each step goes
         one task at a time, because two deploys can want one name for a new channel, and
         a task lets go of a channel before the next one takes it.
         """
-        for key in changes.deploy:
+        for key in deploy:
             req = _ProvisionRequest(key=key)
             self._client.send("/task/provision", req, _ProvisionResponse)
-        commands = [NewCommand(task=k, type="stop") for k in changes.stop]
-        commands += [NewCommand(task=k, type="start") for k in changes.deploy]
+        commands = [NewCommand(task=k, type="stop") for k in stop]
+        commands += [NewCommand(task=k, type="start") for k in deploy]
         for command in commands:
             _raise_if_failed(self.execute_commands_sync([command])[0])
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 )
 
@@ -39,6 +40,7 @@ var _ = Describe("ServiceConfig", func() {
 			RBAC:            &rbac.Service{},
 			Stopper:         &task.Stopper{},
 			Provision:       &provision.Service{},
+			Move:            &move.Service{},
 			DispatchChannel: func(
 				context.Context,
 				apichannel.DispatchRequest,
@@ -104,6 +106,11 @@ var _ = Describe("ServiceConfig", func() {
 				"provision",
 				func(c *apiarc.ServiceConfig) { c.Provision = nil },
 				"provision: must be non-nil",
+			),
+			Entry(
+				"move",
+				func(c *apiarc.ServiceConfig) { c.Move = nil },
+				"move: must be non-nil",
 			),
 		)
 	})

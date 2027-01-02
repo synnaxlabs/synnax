@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,10 +151,37 @@ const unitMoveZ = z.object({
  */
 export interface UnitMove extends z.infer<typeof unitMoveZ> {}
 
+const takeZ = z.object({
+  task: task.keyZ,
+  from: task.keyZ,
+  name: z.string(),
+  channels: z.string().array(),
+  running: z.boolean(),
+  emptied: z.boolean(),
+  refusal: z.string(),
+});
+/**
+ * The channels that a task writes and that another task, from, writes too. A provision
+ * with the option takeFrom takes them out of it.
+ */
+export interface Take extends z.infer<typeof takeZ> {
+  /** The name of the task from. */
+  name: string;
+  /** The names of the channels. */
+  channels: string[];
+  /** Whether from runs, so that the provision restarts or stops it. */
+  running: boolean;
+  /** Whether from keeps no channels, so that it cannot run. */
+  emptied: boolean;
+  /** Why the Core refuses to take the channels, or empty when it does not. */
+  refusal: string;
+}
+
 const affectedProgramsZ = z.object({
   programs: channel.affectedProgramZ.array(),
   hidden: z.number(),
   unitMoves: unitMoveZ.array(),
+  takes: takeZ.array(),
 });
 
 /**
@@ -172,6 +199,11 @@ export interface AffectedPrograms {
   hidden: number;
   /** The channels that get another unit, without those the user cannot retrieve. */
   unitMoves: UnitMove[];
+  /**
+   * What a deploy can take from the other tasks that write the same channels, without
+   * the tasks that the user cannot retrieve.
+   */
+  takes: Take[];
 }
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
@@ -559,7 +591,8 @@ export class Client extends query.Retriever<
 
   /**
    * The records whose programs take other numbers, lose samples, or do not compile
-   * after a change. Changes nothing. A task that a deploy would refuse adds no record.
+   * after a change, and for a deploy of tasks, the channels that it can take from other
+   * tasks. Changes nothing. A task that a deploy would refuse adds no record.
    */
   async retrieveAffectedPrograms(
     params: AffectedProgramsParams,

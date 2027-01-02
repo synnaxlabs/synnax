@@ -115,11 +115,12 @@
   when the form is below its maximum width. Its menu still names each option.
 - A task channel's icon shows its state, in place of the flow arrow in a record table:
   the arrow for a channel that exists, a green `Icon.New` for one that deploying will
-  create, and an amber `Icon.None` for one that is missing, with its name in gray. The
-  two state circles look the same size: the tinted `Icon.New` disc is drawn a little
-  wider than the dashed ring, because a faint fill looks smaller. Each state but the
-  first has a tooltip that says what deploying does, below the name at its left edge.
-  The name never takes a state color.
+  create, an amber `Icon.None` for one that is missing, with its name in gray, and a
+  gray `Icon.About` for one that another task writes too. The two state circles look the
+  same size: the tinted `Icon.New` disc is drawn a little wider than the dashed ring,
+  because a faint fill looks smaller. Each state but the first has a tooltip that says
+  what deploying does, below the name at its left edge. The name never takes a state
+  color.
 - A channel that deploying will create shows its typed name, or else the name that the
   Core plans for it. "New channel" in gray is only for a channel whose name nobody knows
   yet, such as before the first answer of the Core. The form opens without that answer,

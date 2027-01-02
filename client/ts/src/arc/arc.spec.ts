@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -379,6 +379,7 @@ describe("arc", () => {
           ],
           hidden: 0,
           unitMoves: [],
+          takes: [],
         });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
     });
@@ -409,6 +410,7 @@ describe("arc", () => {
           ],
           hidden: 0,
           unitMoves: [{ channel: input.key, name: input.name, old: "psi", new: "V" }],
+          takes: [],
         });
       expect(await retrieve("bar")).toMatchObject({ programs: [], hidden: 0 });
       expect((await client.channels.retrieve(input.key)).unit).toBe("psi");
@@ -470,6 +472,7 @@ describe("arc", () => {
         ],
         hidden: 0,
         unitMoves: [],
+        takes: [],
       });
 
       it("should name what an edit of the type stops", async () => {
@@ -504,6 +507,7 @@ describe("arc", () => {
         programs: [],
         hidden: 0,
         unitMoves: [],
+        takes: [],
       });
     });
   });

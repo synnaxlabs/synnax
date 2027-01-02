@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,7 @@ import {
 } from "@/platform/task/types";
 import { useConfirmDeploy } from "@/platform/task/useConfirmDeploy";
 import { useDeploy } from "@/platform/task/useDeploy";
+import { undeployed } from "@/platform/task/useDrifted";
 import { useStatus } from "@/platform/task/useStatus";
 import { UtilityButtons } from "@/platform/task/UtilityButtons";
 import { Session } from "@/session";
@@ -391,7 +392,11 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
           if (!(await flush())) return;
           await client.tasks.settled(taskKey);
         }
-        const options = await confirmDeploy(client, [taskKey]);
+        // A start of a config that the task ran before changes no other task.
+        const { payload } = await client.tasks.retrieve(taskKey);
+        const options = await confirmDeploy(client, [taskKey], {
+          takes: undeployed(payload),
+        });
         if (options == null || signal.aborted) return;
         await provision(client, taskKey, schemas.config, options);
       }
