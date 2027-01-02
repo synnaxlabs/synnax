@@ -192,6 +192,12 @@ const retrieveAnswered = async (
 /** A question before the projects of the Core that gets the copies are read. */
 type OpenQuestion = Omit<Question, "options" | "holders">;
 
+/** A project that is gone needs none, as the question says it. */
+const reasonOf = ({ to, first }: replication.ProjectPreview): string | undefined =>
+  to.type === "gone" || first == null
+    ? undefined
+    : `\`${first.path}\`: ${first.reason}`;
+
 const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
   previews
     .filter(({ to, taken }) => to.type === "gone" || taken > 0)
@@ -200,7 +206,7 @@ const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
       pair: request,
       project: preview.project,
       text: questionText(preview, request),
-      reason: preview.first && `\`${preview.first.path}\`: ${preview.first.reason}`,
+      reason: reasonOf(preview),
     }));
 
 const targetName = (to: replication.ProjectTarget): string =>
