@@ -348,9 +348,11 @@ export class Client<
         commit,
         (created) => created.map(strip),
       );
-    const created = await commit();
-    this.store.set(created.map(strip));
-    return created;
+    return await this.store.track(async (since) => {
+      const created = await commit();
+      this.store.set(created.map(strip), { since });
+      return created;
+    });
   }
 
   /**
