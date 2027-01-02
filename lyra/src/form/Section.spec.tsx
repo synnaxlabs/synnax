@@ -40,9 +40,8 @@ describe("Form.Sections", () => {
         set: (v: number) => (scrollLeft = v),
         configurable: true,
       });
-      Object.entries(metrics).forEach(([k, value]) =>
-        Object.defineProperty(el, k, { value, configurable: true }),
-      );
+      for (const [k, value] of Object.entries(metrics))
+        Object.defineProperty(el, k, { value, configurable: true });
     };
 
     const wheel = (

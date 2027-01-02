@@ -225,7 +225,6 @@ folder, then start the Core. The Core makes a new CA, so
 | The Driver and the C++ client        | Yes, with version 0.63 or later. Earlier versions fail the TLS handshake.                                               |
 | Console and Safari on macOS          | No.                                                                                                                     |
 | Console on Windows, Chrome, and Edge | Not confirmed.                                                                                                          |
-| Console on Linux                     | Only when the system has GnuTLS 3.8.10 or later, built with ML-DSA support.                                             |
 
 To see the OpenSSL version of Python, run
 `python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. On macOS, the operating system
@@ -347,7 +346,11 @@ that each listener serves as a status. A CA status is named `CA certificate <hex
 the first 8 hex digits of the CA's SHA-256 fingerprint, and a listener status is named
 `Certificate of <address>`. Each status is "Certificate valid" until 30 days before the
 certificate expires, then "Certificate expires soon", and then "Certificate expired".
-The description gives the date.
+The description gives the date. When you replace the files of a listener and the new
+ones do not load, the status is "Failed to load new certificate", and the description
+gives the error too. If the status already shows another problem, such as "Certificate
+expires soon" or "CA uses a P-256 key", it keeps that message, and only the description
+tells about the files.
 
 A CA that the Core makes is valid for 20 years. A CA from a version before 0.63 is valid
 for one year, and the Core keeps it. The certificates that the Core signs are valid for

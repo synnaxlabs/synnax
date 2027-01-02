@@ -147,14 +147,24 @@ var _ = Describe("Codec", func() {
 				Name:    "test_2",
 				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-				Labeled: true,
+				Unit:    v2.UnitKey(6),
+				Units:   map[v2.UnitKey]string{v2.UnitKey(7): "test_6"},
 			}),
 			Entry("zero values", v2.Tombstone{
 				Key:     v2.Key(0),
 				Name:    "",
 				Group:   nil,
 				Project: nil,
-				Labeled: false,
+				Unit:    v2.UnitKey(0),
+				Units:   map[v2.UnitKey]string{},
+			}),
+			Entry("empty collections", v2.Tombstone{
+				Key:     v2.Key(2),
+				Name:    "test_2",
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				Unit:    v2.UnitKey(6),
+				Units:   map[v2.UnitKey]string{},
 			}),
 		)
 		It("should keep the stored name", func() {
@@ -440,7 +450,8 @@ func BenchmarkEncodeDecodeTombstone(b *testing.B) {
 		Name:    "test_2",
 		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-		Labeled: true,
+		Unit:    v2.UnitKey(6),
+		Units:   map[v2.UnitKey]string{v2.UnitKey(7): "test_6"},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -772,7 +783,8 @@ func FuzzDecodeTombstone(f *testing.F) {
 			Name:    "test_2",
 			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
-			Labeled: true,
+			Unit:    v2.UnitKey(6),
+			Units:   map[v2.UnitKey]string{v2.UnitKey(7): "test_6"},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -786,7 +798,23 @@ func FuzzDecodeTombstone(f *testing.F) {
 			Name:    "",
 			Group:   nil,
 			Project: nil,
-			Labeled: false,
+			Unit:    v2.UnitKey(0),
+			Units:   map[v2.UnitKey]string{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v2.Tombstone{
+			Key:     v2.Key(2),
+			Name:    "test_2",
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			Unit:    v2.UnitKey(6),
+			Units:   map[v2.UnitKey]string{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

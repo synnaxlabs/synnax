@@ -44,6 +44,13 @@ class TestGroupClient:
         assert g.key == key
         assert client.groups.retrieve(key).name == g.name
 
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create a group with the given handle, and retrieve it by it."""
+        handle = f"g_{uuid4().hex}"
+        g = client.groups.create(str(uuid4()), scope="color", handle=handle)
+        assert g.handle == handle
+        assert client.groups.retrieve(handle=handle) == g
+
     def test_retrieve(self, client: sy.Synnax) -> None:
         """Should retrieve a group by its key."""
         g = client.groups.create(str(uuid4()), scope="channel")

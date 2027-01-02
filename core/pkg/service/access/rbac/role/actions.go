@@ -11,6 +11,7 @@ package role
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -42,17 +43,21 @@ func (p MovePayload) Handle(r Role) (Role, error) {
 
 // document is the part of a role that path actions edit.
 type document struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Handle      handle.Handle `json:"handle"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
 }
 
 // edit applies a path action to a copy of the role's document. An action outside the
 // document, such as a path to internal, is rejected.
 func edit(r Role, a patch.Action) (Role, error) {
-	d, err := patch.Edit(document{Name: r.Name, Description: r.Description}, a)
+	d, err := patch.Edit(
+		document{Handle: r.Handle, Name: r.Name, Description: r.Description},
+		a,
+	)
 	if err != nil {
 		return Role{}, err
 	}
-	r.Name, r.Description = d.Name, d.Description
+	r.Handle, r.Name, r.Description = d.Handle, d.Name, d.Description
 	return r, nil
 }

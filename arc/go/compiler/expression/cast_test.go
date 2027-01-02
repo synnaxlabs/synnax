@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	aexpression "github.com/synnaxlabs/arc/analyzer/expression"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/compiler/expression"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
@@ -772,5 +773,45 @@ var _ = Describe("EmitCast", func() {
 			OpF64Const, float64(1), OpF64Mul, OpF32DemoteF64),
 		Entry("a time span to a rate keeps the number",
 			in(types.I32(), s), in(types.I64(), hz), OpI64ExtendI32S),
+		Entry("a series by a whole factor",
+			types.Series(in(types.I64(), s)), types.Series(in(types.I64(), ms)),
+			OpI64Const, int64(1000), OpCall, uint32(0)),
+		Entry("a series to the same unit",
+			types.Series(in(types.I64(), s)), types.Series(in(types.I64(), s))),
+		Entry("a narrow series by a divisor that its type cannot hold",
+			types.Series(in(types.I8(), ms)), types.Series(in(types.I8(), s)),
+			OpF64Const, float64(0.001), OpCall, uint32(0)),
 	)
+})
+
+var _ = Describe("CompileWrite", func() {
+	seconds := types.Series(
+		types.WithUnit(types.I64(), MustBeOK(units.Resolve("s"))),
+	)
+	millis := types.Series(
+		types.WithUnit(types.I64(), MustBeOK(units.Resolve("ms"))),
+	)
+	DescribeTable("should give a lone series literal the type of the target",
+		func(bCtx SpecContext, source string, target, expected types.Type) {
+			ctx := NewContext(bCtx)
+			expr := MustSucceed(parser.ParseExpression(source))
+			if lit := parser.GetLiteral(
+				expr,
+			); lit != nil &&
+				lit.SeriesLiteral() != nil {
+				ctx.TypeMap[lit.SeriesLiteral()] = seconds
+			}
+			Expect(expression.CompileWrite(ctx.Child(expr), target)).To(Equal(expected))
+		},
+		Entry("a series literal", "[1s, 2s]", millis, millis),
+		Entry("a series literal for a scalar", "[1s, 2s]", types.I64(), seconds),
+		Entry("a scalar literal", "42", millis, types.I64()),
+	)
+
+	It("should add a number to a series in the unit of the series", func(
+		bCtx SpecContext,
+	) {
+		_, t := compileWithAnalyzerAndHint(bCtx, "[1s, 2s] + 500", millis, nil)
+		Expect(t.Elem.Unit.Name).To(Equal("s"))
+	})
 })

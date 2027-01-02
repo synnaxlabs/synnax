@@ -17,7 +17,7 @@ import (
 var templateFuncs = template.FuncMap{
 	"needsSemicolon": func(s string) bool {
 		trimmed := strings.TrimSpace(s)
-		if len(trimmed) == 0 {
+		if trimmed == "" {
 			return true
 		}
 		lastChar := trimmed[len(trimmed)-1]

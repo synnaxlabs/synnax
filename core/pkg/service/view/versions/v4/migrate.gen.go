@@ -18,29 +18,50 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-func autoMigrateView(_ context.Context, old v3.View) (View, error) {
+func autoMigrateView(ctx context.Context, old v3.View) (View, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return View{}, nil
 	case v3.RangeView:
+		base, err := MigrateBase(ctx, variant.Base)
+		if err != nil {
+			return View{}, err
+		}
 		return View{Variant: RangeView{
-			Base:   variant.Base,
+			Base:   base,
 			Where:  variant.Where,
 			Sort:   variant.Sort,
 			Layout: variant.Layout,
 		}}, nil
 	case v3.StatusView:
+		base, err := MigrateBase(ctx, variant.Base)
+		if err != nil {
+			return View{}, err
+		}
 		return View{Variant: StatusView{
-			Base:  variant.Base,
+			Base:  base,
 			Where: variant.Where,
 		}}, nil
 	case v3.ChannelView:
+		base, err := MigrateBase(ctx, variant.Base)
+		if err != nil {
+			return View{}, err
+		}
 		return View{Variant: ChannelView{
-			Base:     variant.Base,
+			Base:     base,
 			Where:    variant.Where,
 			Grouping: variant.Grouping,
 		}}, nil
 	default:
 		return View{}, errors.Newf("unknown View variant %T", variant)
 	}
+}
+
+func autoMigrateBase(_ context.Context, old v3.Base) (Base, error) {
+	return Base{
+		Key:   old.Key,
+		Name:  old.Name,
+		Icon:  old.Icon,
+		Color: old.Color,
+	}, nil
 }

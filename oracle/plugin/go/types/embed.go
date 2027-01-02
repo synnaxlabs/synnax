@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package types
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/domain/omit"
@@ -74,6 +75,127 @@ func promotedGoNames(parent resolution.Type, table *resolution.Table) []string {
 		}
 	}
 	return names
+}
+
+// FieldSelector returns the selector that reaches the field f on a value of the struct
+// t: the Go name of f, or the path through its parents, such as "Other.Meta", when the
+// type name of an embedded parent hides the promoted f.
+func FieldSelector(
+	t resolution.Type,
+	f resolution.Field,
+	table *resolution.Table,
+) string {
+	name := naming.GetFieldName(f)
+	path := EmbedPath(t, f.Name, table)
+	if len(path) == 0 || !embedsName(t, name, len(path), table) {
+		return name
+	}
+	return strings.Join(append(path, name), ".")
+}
+
+// embedsName reports whether the Go struct of t embeds a type named goName, itself or
+// through at most depth embedded parents.
+func embedsName(
+	t resolution.Type,
+	goName string,
+	depth int,
+	table *resolution.Table,
+) bool {
+	form, ok := t.Form.(resolution.StructForm)
+	if !ok || !CanEmbed(form, table) {
+		return false
+	}
+	return slices.ContainsFunc(form.Extends, func(ref resolution.TypeRef) bool {
+		if embedded, ok := ref.Resolve(table); ok &&
+			naming.GetGoName(embedded) == goName {
+			return true
+		}
+		base, _, ok := resolution.Dealias(ref, table)
+		return ok && depth > 0 && embedsName(base, goName, depth-1, table)
+	})
+}
+
+// EmbedPath returns the names of the embedded parents that a value of t reaches the
+// field named name through.
+func EmbedPath(t resolution.Type, name string, table *resolution.Table) []string {
+	form, ok := t.Form.(resolution.StructForm)
+	if !ok || len(form.Extends) == 0 || !CanEmbed(form, table) {
+		return nil
+	}
+	if declares(form.Extends, form.Fields, name, table) {
+		return nil
+	}
+	return throughBases(form.Extends, name, table)
+}
+
+// VariantPath returns the names of the embedded types that a value of the variant v of
+// form reaches the field named name through.
+func VariantPath(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	name string,
+	table *resolution.Table,
+) []string {
+	payload, ok := v.Type.Resolve(table)
+	if !ok {
+		return throughBases(form.Extends, name, table)
+	}
+	if !v.Inline {
+		if path := throughBases(form.Extends, name, table); path != nil {
+			return path
+		}
+		return append(
+			[]string{naming.GetGoName(payload)},
+			EmbedPath(payload, name, table)...,
+		)
+	}
+	pform := resolution.MustForm[resolution.StructForm](payload)
+	inherited, flattened := resolver.VariantBases(form, v, "go", table)
+	if declares(inherited, slices.Concat(flattened, pform.Fields), name, table) {
+		return nil
+	}
+	return throughBases(inherited, name, table)
+}
+
+// declares reports whether a struct that embeds bases declares the field named name
+// itself, rather than through a base.
+func declares(
+	bases []resolution.TypeRef,
+	fields []resolution.Field,
+	name string,
+	table *resolution.Table,
+) bool {
+	return !resolver.DefaultOnlyOverrides(bases, fields, table).Contains(name) &&
+		slices.ContainsFunc(fields, named(name))
+}
+
+// throughBases returns the embedded path to the field named name through the first of
+// bases that holds it.
+func throughBases(
+	bases []resolution.TypeRef,
+	name string,
+	table *resolution.Table,
+) []string {
+	for _, ref := range bases {
+		embedded, ok := ref.Resolve(table)
+		if !ok {
+			continue
+		}
+		base, _, ok := resolution.Dealias(ref, table)
+		if !ok ||
+			!slices.ContainsFunc(resolution.UnifiedFields(base, table), named(name)) {
+			continue
+		}
+		return append(
+			[]string{naming.GetGoName(embedded)},
+			EmbedPath(base, name, table)...,
+		)
+	}
+	return nil
+}
+
+func named(name string) func(resolution.Field) bool {
+	return func(f resolution.Field) bool { return f.Name == name }
 }
 
 // embedKey identifies a generated Go type across every version of its package, so a

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,10 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/net/v0"
 
 Key = uuid {
@@ -40,13 +42,20 @@ Controller struct {
         @doc value "uniquely identifies the controller."
         @key
     }
-    rack    rack.Key     {
+    handle  handle.Handle = "" {
+        @doc value """
+            names the controller in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+    }
+    rack    rack.Key      {
         @doc value "is the key of the rack whose Driver connects to the controller."
     }
-    name    string       {
-        @doc value "is a human-readable name for the controller."
+    name    resource.Name {
+        @doc value           "is a human-readable name for the controller."
+        @validate min_length 1
     }
-    address net.Address  {
+    address net.Address   {
         @doc value """
             is the address of the controller, or of the Ethernet module in its chassis.
             An absent port takes 44818.
@@ -58,14 +67,14 @@ Controller struct {
             an address. 1,0 is the backplane and slot 0.
         """
     }
-    status  Status?      {
+    status  Status?       {
         @doc value  "is the current connection status of the controller."
         @go marshal omit
     }
-    group   group.Key?   {
+    group   group.Key?    {
         @doc value "is the group the controller sits in, if any."
     }
-    project project.Key? {
+    project project.Key?  {
         @doc value """
             is the project that holds the controller. Absent when the controller is
             global.
@@ -77,6 +86,7 @@ Controller struct {
         connects to over EtherNet/IP.
     """
     @go entry      "logix_controller"
+    @go imex
     @go marshal
     @go migrate
     @resource type "logix_controller"

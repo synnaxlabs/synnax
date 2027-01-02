@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -88,13 +88,15 @@ const samplesOf = async ({ key }: channel.Channel): Promise<number[]> =>
 const expectSamples = async (ch: channel.Channel, samples: number[]): Promise<void> =>
   await waitFor(async () => expect(await samplesOf(ch)).toEqual(samples));
 
+const getSizedDelete = (): HTMLElement => {
+  const button = findButton(/^Delete \d/);
+  expect(button.getAttribute("aria-disabled")).toBeNull();
+  return button;
+};
+
 /** Waits until the delete button shows the size and takes a click or its shortcut. */
 const findSizedDelete = async (): Promise<HTMLElement> => {
-  const button = await waitFor(() => {
-    const found = findButton(/^Delete \d/);
-    expect(found.getAttribute("aria-disabled")).toBeNull();
-    return found;
-  });
+  const button = await waitFor(getSizedDelete);
   // The shortcut registers in an effect, after the button shows.
   await act(async () => {});
   return button;
@@ -104,9 +106,9 @@ const isDisabled = (button: HTMLElement): boolean =>
   button.getAttribute("aria-disabled") === "true";
 
 const pressDelete = async (): Promise<void> => {
-  const button = await findSizedDelete();
-  await act(async () => {
-    fireEvent.click(button);
+  // One step, because each new size disables the button for a moment.
+  await waitFor(() => {
+    fireEvent.click(getSizedDelete());
   });
   await waitFor(() => expect(screen.queryByText("This cannot be undone.")).toBeNull());
 };
@@ -183,6 +185,20 @@ describe("useDeleteDataModal", () => {
     await typeTime(await screen.findByText("Set an end time"), at(6));
     await pressDelete();
     await expectSamples(ch, [1, 2, 6, 7, 8, 9, 10]);
+  });
+
+  it("should follow a time that changes by one nanosecond", async () => {
+    const { ch, at } = await createWritten();
+    await open({ channels: [ch.key] });
+    await chooseTime("Between");
+    await typeTime(await screen.findByText("Set a start time"), at(3));
+    await typeTime(await screen.findByLabelText("End time"), at(6));
+    expect((await findSizedDelete()).textContent).toContain("Delete 48 B");
+    await typeTime(
+      await screen.findByLabelText("End time"),
+      at(6).add(TimeSpan.NANOSECOND),
+    );
+    expect(await screen.findByText("Delete 64 B")).toBeTruthy();
   });
 
   it("should not take an end that is before the start", async () => {
@@ -563,6 +579,17 @@ describe("useDeleteDataModal", () => {
     expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
     await pressDelete();
     await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("should start with the time that it opens on, and show it up close", async () => {
+    const { ch, at, between } = await createWritten();
+    await client.write(at(1000), { time: [at(1000)], [ch.key]: [11] });
+    await open({ channels: [ch.key], timeRange: between(3, 5) });
+    expect((await findSizedDelete()).textContent).toContain("Delete 32 B");
+    // With all the time in view, each bar would be a few seconds or more.
+    expect(await screen.findByText("Saved data per second")).toBeTruthy();
+    await pressDelete();
+    await expectSamples(ch, [1, 2, 5, 6, 7, 8, 9, 10, 11]);
   });
 
   it("should start with the channels in a folder, at any depth", async () => {

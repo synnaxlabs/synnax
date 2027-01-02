@@ -154,6 +154,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	imexAPI := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
+		Resource: MustSucceed(resource.NewService(resource.ServiceConfig{
+			Providers: map[resource.Type]resource.Provider{
+				resource.TypeChannel: channelSvc.Resources(),
+			},
+		})),
 	}))
 	importFile = bind.WriteRights(binder, imexAPI.Import)
 	author = MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{

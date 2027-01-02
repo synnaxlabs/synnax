@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
@@ -90,9 +91,32 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		statuses:     s.cfg.Status,
 		table:        s.table,
 		named:        s.indexes.named(s.table),
+		handled:      s.handled(),
 		dispatcher:   s.state.Dispatcher(),
 		onProjectSet: s.onProjectSet,
 	}
+}
+
+// handled returns the table of the records with the rule that gives them handles.
+// On a clash, the name of the rack goes into the handle.
+func (s *Service) handled() group.HandledTable[Key, *Master] {
+	t := s.indexes.handled(s.table)
+	t.SourceOf = func(
+		ctx context.Context,
+		tx gorp.Tx,
+		m *Master,
+	) (group.HandleSource, error) {
+		return hardware.HandleSource(ctx, tx, m.Rack, hardware.ScannedName(m.Name))
+	}
+	t.OrderOf = func(m *Master) string {
+		return hardware.HandleOrder(m.Rack, "")
+	}
+	return t
+}
+
+// FillHandles gives each stored master with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.handled().Fill(ctx, tx, nil)
 }
 
 // Idempotency returns the idempotency index of EtherCAT masters.
