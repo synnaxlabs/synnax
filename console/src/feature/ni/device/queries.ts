@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,38 +32,16 @@ export const useTypedByKeys = (keys: ni.device.Key[]): ni.device.Device[] | unde
 
 const RESOURCE_NAME = "NI device";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
 export type RetrieveQuery = ni.device.RetrieveSingleParams;
 
-/** The NI device with the key, with its status, from the typed device table. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  ni.device.Device
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.ni.devices.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.ni.devices.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.ni.devices.watch(query).getCached(),
-});
-
-/** The NI devices that the request selects, with their statuses. */
-export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
-  ni.device.RetrieveRequest,
-  ni.device.Device[]
->({
-  name: "NI devices",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.ni.devices.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.ni.devices.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) => client.ni.devices.watch(query).getCached()?.records,
-});
-
-export interface RenameParams extends Pick<ni.device.Device, "key" | "name"> {}
+/** The NI devices, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useRetrieveMultiple, useRename, useDelete } =
+  Device.createQueries<ni.device.Device, ni.device.RetrieveRequest, ni.device.Action>({
+    name: RESOURCE_NAME,
+    pluralName: "NI devices",
+    table: (client) => client.ni.devices,
+    set: ni.device.set,
+  });
 
 /**
  * Sets the name or identifier of an NI device. Each field is its own set action, so a
@@ -80,16 +58,6 @@ const configure = async (
       ni.device.set({ path: [path], value }),
     ),
   );
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.ni.devices.rename(key, name);
-    return data;
-  },
-});
 
 export interface SaveParams extends Pick<ni.device.Device, "key" | "name"> {
   identifier: string;
@@ -174,14 +142,3 @@ export const planReplace = async (
   { key, replacement, ports }: Device.ReplaceParams,
 ): Promise<task.Refit> =>
   await client.ni.devices.replace(key, replacement, { ports, dryRun: true });
-
-export type DeleteParams = ni.device.Key | ni.device.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.ni.devices.delete(data);
-    return data;
-  },
-});

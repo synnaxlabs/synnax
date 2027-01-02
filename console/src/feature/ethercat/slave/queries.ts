@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,36 +20,24 @@ import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "EtherCAT slave";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
 export type RetrieveQuery = ethercat.slave.RetrieveSingleParams;
 
-/** The EtherCAT slave with the key, with its status. */
-export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  ethercat.slave.Slave
+/** The EtherCAT slaves, with their statuses. `useSuspended` waits for one to load. */
+export const {
+  use: useSuspended,
+  useRetrieve,
+  useRetrieveMultiple,
+  useRename,
+  useDelete,
+} = Device.createQueries<
+  ethercat.slave.Slave,
+  ethercat.slave.RetrieveRequest,
+  ethercat.slave.Action
 >({
   name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.ethercat.slaves.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.ethercat.slaves.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.ethercat.slaves.watch(query).getCached(),
-});
-
-/** The EtherCAT slaves that the request selects, with their statuses. */
-export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
-  ethercat.slave.RetrieveRequest,
-  ethercat.slave.Slave[]
->({
-  name: "EtherCAT slaves",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.ethercat.slaves.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.ethercat.slaves.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.ethercat.slaves.watch(query).getCached()?.records,
+  pluralName: "EtherCAT slaves",
+  table: (client) => client.ethercat.slaves,
+  set: ethercat.slave.set,
 });
 
 type Field = keyof Omit<ethercat.slave.Slave, "key" | "status">;
@@ -84,21 +72,6 @@ export const useRetrieveOnRack = (
   rack: rack.Key | undefined,
 ): Flux.Result<ethercat.slave.Slave[]> =>
   useRetrieveMultiple(rack == null ? null : { where: { rack: { eq: rack } } });
-
-export interface RenameParams extends Pick<ethercat.slave.Slave, "key" | "name"> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.ethercat.slaves.dispatch(
-      key,
-      ethercat.slave.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
 
 /**
  * @throws {ValidationError} if another slave or device, legacy or typed, has an
@@ -164,17 +137,5 @@ export const useReplace = Device.createUseReplace({
       where: { master: { eq: master } },
     });
     return slaves.map((s) => ethercat.slave.resourceID(s.key));
-  },
-});
-
-export type DeleteParams = ethercat.slave.Key | ethercat.slave.Key[];
-
-/** Deletes EtherCAT slaves. */
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.ethercat.slaves.delete(data);
-    return data;
   },
 });
