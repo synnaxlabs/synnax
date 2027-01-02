@@ -33,8 +33,7 @@ import (
 // stateUnits sets the Unit of each of slots to the unit that the task gives the samples
 // of its channel, or to an empty string when the task does not know it. The scale of a
 // slot decides before its port does, except for raw readings. A disabled input writes
-// no
-// samples, so it states no unit. A task has one writer, so two slots that share a
+// no samples, so it states no unit. A task has one writer, so two slots that share a
 // channel in two units state none, and a disabled one follows those that are on.
 func (s *Service) stateUnits(
 	ctx context.Context,
@@ -225,37 +224,40 @@ func (s *Service) unitUses(
 	return lo.PartitionBy(uses, func(u unitUse) task.Key { return u.task }), nil
 }
 
-// checkUnits returns what changes do to the tasks that use their channels, and the
-// tasks that refuse them. deploy is whether deploys make the changes.
+// checkUnits returns what changes do to the tasks that use their channels, and adds the
+// tasks that refuse them to refused. deploy is whether deploys make the changes.
 func (s *Service) checkUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	changes channel.Changes,
 	deploy bool,
-) (affected []channel.AffectedProgram, refused UnitTasksError, err error) {
+	refused *UnitTasksError,
+) (affected []channel.AffectedProgram, err error) {
 	tasks, err := s.unitUses(ctx, snap, changes)
+	if err != nil || len(tasks) == 0 {
+		return nil, err
+	}
+	running, err := task.Running(ctx, snap, s.cfg.Status, lo.Map(
+		tasks, func(uses []unitUse, _ int) task.Key { return uses[0].task },
+	))
 	if err != nil {
-		return nil, refused, err
+		return nil, err
 	}
 	for _, uses := range tasks {
 		t, slots, err := s.stated(ctx, snap, uses[0].task)
 		if err != nil {
-			return nil, refused, err
+			return nil, err
 		}
 		if slices.Contains(s.cfg.AnyUnit, t.Type) {
 			continue
-		}
-		running, err := task.Running(ctx, snap, s.cfg.Status, []task.Key{t.Key})
-		if err != nil {
-			return nil, refused, err
 		}
 		var found []channel.ProgramChange
 		for _, u := range uses {
 			slot, _ := lo.Find(slots, func(s config.Slot) bool {
 				return s.Channel == u.change.Next.Key()
 			})
-			u.stated, u.running = slot.Unit, len(running) > 0
-			message, by := u.effect(deploy, &refused)
+			u.stated, u.running = slot.Unit, slices.Contains(running, t.Key)
+			message, by := u.effect(deploy, refused)
 			if by != nil {
 				*by = append(*by, t.ResourceID())
 			}
@@ -270,7 +272,7 @@ func (s *Service) checkUnits(
 			})
 		}
 	}
-	return affected, refused, nil
+	return affected, nil
 }
 
 // CheckUnit returns a UnitTasksError when a task refuses the unit that c gives its
@@ -281,7 +283,8 @@ func (s *Service) CheckUnit(
 	c channel.Change,
 	deploy bool,
 ) error {
-	_, e, err := s.checkUnits(ctx, tx, channel.Changes{c}, deploy)
+	var e UnitTasksError
+	_, err := s.checkUnits(ctx, tx, channel.Changes{c}, deploy, &e)
 	if err != nil || len(e.Sources)+len(e.Running)+len(e.Outputs) == 0 {
 		return err
 	}
@@ -299,8 +302,7 @@ func (s *Service) AffectedBy(
 	changes channel.Changes,
 	deploy bool,
 ) ([]channel.AffectedProgram, error) {
-	affected, _, err := s.checkUnits(ctx, snap, changes, deploy)
-	return affected, err
+	return s.checkUnits(ctx, snap, changes, deploy, &UnitTasksError{})
 }
 
 // describeCommands returns what a task that states a unit does with commands in has, or

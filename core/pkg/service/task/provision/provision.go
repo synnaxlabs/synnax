@@ -217,8 +217,7 @@ func (s *Service) retrieve(
 
 // makeChannels creates and changes the channels that steps, the plan of a task, name.
 // It returns the actions that put the key of each new channel in its slot. The folders
-// that
-// a new channel needs go in the project unit, or in the Core-wide part for nil.
+// that a new channel needs go in the project unit, or in the Core-wide part for nil.
 func (w Writer) makeChannels(
 	ctx context.Context,
 	unit *project.Key,
