@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/constraints"
@@ -1273,5 +1274,65 @@ var _ = Describe("Series operand inference", func() {
 			"s != 1",
 			types.Series(types.Bool()),
 		),
+	)
+})
+
+// firstPostfix returns the first postfix expression in a depth-first walk of tree.
+func firstPostfix(tree antlr.Tree) parser.IPostfixExpressionContext {
+	if postfix, ok := tree.(parser.IPostfixExpressionContext); ok {
+		return postfix
+	}
+	for _, child := range tree.GetChildren() {
+		if postfix := firstPostfix(child); postfix != nil {
+			return postfix
+		}
+	}
+	return nil
+}
+
+var _ = Describe("InferIndexed", func() {
+	resolver := []symbol.Symbol{
+		{Name: "s", Kind: symbol.KindVariable, Type: types.Series(types.I32())},
+		{Name: "f", Kind: symbol.KindVariable, Type: types.F64()},
+		{
+			Name: "c",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.Series(types.F32())),
+			ID:   1,
+		},
+	}
+
+	DescribeTable("Should visit each index or slice with the type it indexes",
+		func(bCtx SpecContext, expr string, expected []types.Type) {
+			parsed := MustSucceed(parser.ParseExpression(expr))
+			ctx := acontext.NewRoot(bCtx, parsed, NewRoot(nil, resolver...))
+			var operands []types.Type
+			atypes.InferIndexed(
+				ctx.Child(firstPostfix(parsed)),
+				func(_ parser.IIndexOrSliceContext, operand types.Type) {
+					operands = append(operands, operand)
+				},
+			)
+			Expect(operands).To(Equal(expected))
+		},
+		Entry("an index of a series", "s[0]", []types.Type{types.Series(types.I32())}),
+		Entry(
+			"an index of an element",
+			"s[0][1]",
+			[]types.Type{types.Series(types.I32()), types.I32()},
+		),
+		Entry(
+			"an index of a slice",
+			"s[0:2][1]",
+			[]types.Type{types.Series(types.I32()), types.Series(types.I32())},
+		),
+		Entry("an index of a number", "f[0]", []types.Type{types.F64()}),
+		Entry(
+			"an index of a channel of series",
+			"c[0][1]",
+			[]types.Type{types.Series(types.F32()), types.F32()},
+		),
+		Entry("an index of an integer literal", "1[0]", []types.Type{types.I64()}),
+		Entry("a slice of a float literal", "2.5[0:1]", []types.Type{types.F64()}),
 	)
 })

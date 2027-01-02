@@ -637,7 +637,6 @@ func checkIndexed(ctx context.Context[parser.IPostfixExpressionContext]) {
 		return
 	}
 	types.InferIndexed(ctx, func(op parser.IIndexOrSliceContext, t basetypes.Type) {
-		t = t.UnwrapChan()
 		if t.Kind == basetypes.KindSeries || t.Kind == basetypes.KindVariable ||
 			!t.IsValid() {
 			return
