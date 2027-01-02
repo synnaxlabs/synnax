@@ -7,14 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { log as clientLog } from "@synnaxlabs/client";
+import { DataType, log as clientLog } from "@synnaxlabs/client";
+import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
-import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { box, color, sleep, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import { log, type LogEntry } from "@/log/aether";
+import { log, type LogEntry, StreamMultiChannelLog } from "@/log/aether";
 import { logTest } from "@/log/aether/testutil";
 import { telem } from "@/telem/aether";
+import { telemTest } from "@/telem/aether/testutil";
 import { type Handle, renderAether } from "@/testutil/internal";
 import { render } from "@/vis/render";
 import { canvasTest } from "@/vis/render/testutil";
@@ -322,6 +333,15 @@ describe("log/aether/Log", () => {
       source.notify();
       expect(leaf.state.loading).toBe(true);
       expect(leaf.state.empty).toBe(false);
+    });
+
+    it("should not be empty while a filter has older samples to search", () => {
+      const { leaf, source, updateState } = setup([]);
+      updateState({ search: { text: "err", filtered: true } });
+      expect(leaf.state.empty).toBe(false);
+      source.exhausted = true;
+      source.notify();
+      expect(leaf.state.empty).toBe(true);
     });
 
     it("should set empty to true when the source loads no entries", () => {
@@ -707,6 +727,31 @@ describe("log/aether/Log", () => {
       updateState(filtered);
       expect(leaf.state.scrolling).toBe(true);
       expect(source.resumeCalls).toBe(0);
+    });
+
+    it("should stay paused on the older matches that a read past its time finds", () => {
+      const entries = Array.from({ length: 400 }, (_, i) => makeEntry(i, (i % 2) + 1));
+      const { leaf, source, updateState } = setup(entries);
+      const base = { region: REGION_500, empty: false, visible: true };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 2000, scrolling: true });
+      source.setEntries([]);
+      const filtered = { ...base, wheelPos: 2000, scrolling: true, search: FILTERED };
+      updateState(filtered);
+      // The reads pass the time of the view with no match, so the log reads on.
+      source.reached = entries[0].timestamp;
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+      const older = Array.from({ length: 100 }, (_, i) => makeEntry(i - 100));
+      source.setEntries(older);
+      source.notify();
+      updateState(filtered);
+      expect(leaf.state.scrolling).toBe(true);
+      expect(source.resumeCalls).toBe(0);
+      expect(leaf.scrollState.offset).toBe(older.length);
     });
 
     it("should resume on a scroll down after a reload lands on the newest entry", () => {
@@ -1889,6 +1934,85 @@ describe("log/aether/Log", () => {
       expect(source.loadOlderCalls).toBeGreaterThan(calls);
     });
 
+    it("should read on through a stalled page while matches do not fill the view", () => {
+      const entries = Array.from({ length: 3 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = {
+        region: REGION_500,
+        empty: false,
+        visible: true,
+        search: { text: "1", filtered: true },
+      };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBeGreaterThan(calls);
+    });
+
+    it("should wait for a scroll after a stalled page when wrapped matches fill the view", () => {
+      const entries = Array.from({ length: 3 }, (_, i) => ({
+        ...makeEntry(i),
+        value: "1".repeat(2_000),
+      }));
+      const { source, updateState } = setup(entries);
+      const base = {
+        region: REGION_500,
+        empty: false,
+        visible: true,
+        search: { text: "1", filtered: true },
+      };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+    });
+
+    it("should count day rows when matches on different days fill the view", () => {
+      const { leaf, source, updateState } = setup([]);
+      const capacity = Math.floor((500 - 12) / leaf.lineHeight);
+      // Fewer lines than the view holds, which their day rows fill.
+      const entries = Array.from({ length: Math.ceil(capacity / 2) }, (_, i) => ({
+        ...makeEntry(i),
+        timestamp: TimeStamp.days(i).add(TimeSpan.hours(12)),
+        value: "1",
+      }));
+      source.setEntries(entries);
+      const base = {
+        region: REGION_500,
+        empty: false,
+        visible: true,
+        search: { text: "1", filtered: true },
+      };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+    });
+
+    it("should wait for a scroll after a stalled page when matches fill the view", () => {
+      const entries = Array.from({ length: 1000 }, (_, i) => makeEntry(i));
+      const { source, updateState } = setup(entries);
+      const base = {
+        region: REGION_500,
+        empty: false,
+        visible: true,
+        search: { text: "1", filtered: true },
+      };
+      updateState({ ...base, wheelPos: 0, scrolling: false });
+      updateState({ ...base, wheelPos: 0, scrolling: true });
+      updateState({ ...base, wheelPos: 100_000, scrolling: true });
+      source.stalled = true;
+      const calls = source.loadOlderCalls;
+      source.notify();
+      expect(source.loadOlderCalls).toBe(calls);
+    });
+
     it("should read newer entries when the paused view nears the newest", () => {
       expect(pause(0).loadNewerCalls).toBeGreaterThan(0);
     });
@@ -1931,6 +2055,88 @@ describe("log/aether/Log", () => {
       const { source } = setup(entries);
       source.notify();
       expect(source.loadOlderCalls).toBe(0);
+    });
+  });
+
+  describe("filtered stored samples", () => {
+    // More stored samples than a log reads when it opens.
+    const STORED = 12_500;
+    const START = TimeStamp.seconds(1_000_000);
+    const FEED = {
+      batchDebounce: TimeSpan.milliseconds(5),
+      removalDelay: TimeSpan.ZERO,
+    };
+    const POLL = { timeout: 5000, interval: 5 };
+    const closers: Array<() => Promise<void> | void> = [];
+    afterEach(async () => {
+      for (const close of closers.splice(0).reverse()) await close();
+    });
+
+    // Opens a live log that shows only the lines with ERROR, over a channel whose
+    // sample i holds text(i).
+    const open = (text: (i: number) => string, visible = true) => {
+      const core = new SyntheticCore({
+        rate: 10,
+        start: START,
+        now: START.add(TimeSpan.seconds(STORED / 10)),
+        text,
+      });
+      const [{ key }] = core.data;
+      core.retype(key, DataType.STRING);
+      const client = telemTest.createClient(core, FEED);
+      closers.push(async () => await client.feed.close());
+      const source = new StreamMultiChannelLog(client, { channels: [] });
+      closers.push(() => source.cleanup());
+      const testId = `log-test-${++testIdCounter}`;
+      closers.push(telemTest.registerInstance(testId, source));
+      const { component: leaf } = renderAether(log.Log, {
+        state: log.logStateZ.parse(
+          baseInput(testId, REGION_500, {
+            visible,
+            channels: [clientLog.channelEntryZ.parse({ channel: key })],
+            search: { text: "ERROR", filtered: true },
+          }),
+        ),
+        theming: { theme: THEME, fontURLs: [] },
+        render: canvasTest.record(),
+      });
+      return { core, source, leaf };
+    };
+
+    it("should show the matching lines older than the newest samples", async () => {
+      const { leaf } = open((i) => (i < 100 ? `ERROR ${i}` : `ok ${i}`));
+      await expect
+        .poll(() => leaf.entries.map(({ value }) => value), POLL)
+        .toEqual(Array.from({ length: 100 }, (_, i) => `ERROR ${i}`));
+      expect(leaf.state.empty).toBe(false);
+    });
+
+    it("should read back to the first sample when no line matches", async () => {
+      const { core, source, leaf } = open((i) => `ok ${i}`);
+      // Every state the log sends while it reads must show it loading.
+      let gap = false;
+      const setState = leaf.setState.bind(leaf);
+      vi.spyOn(leaf, "setState").mockImplementation((next) => {
+        setState(next);
+        if (!leaf.state.blank && !source.exhausted) gap = true;
+      });
+      await expect.poll(() => source.exhausted, POLL).toBe(true);
+      expect(gap).toBe(false);
+      const { reads } = core;
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(core.reads).toBe(reads);
+      expect(leaf.entries).toEqual([]);
+      expect(leaf.state.empty).toBe(true);
+    });
+
+    it("should read no older samples while out of view", async () => {
+      const { core, source } = open((i) => (i < 100 ? `ERROR ${i}` : `ok ${i}`), false);
+      // The first read of the channel finds how far back its samples go.
+      await expect.poll(() => source.reached, POLL).not.toBeNull();
+      const { reads } = core;
+      await sleep.sleep(TimeSpan.milliseconds(50));
+      expect(core.reads).toBe(reads);
+      expect(source.exhausted).toBe(false);
     });
   });
 
