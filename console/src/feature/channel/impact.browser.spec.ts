@@ -670,6 +670,28 @@ describe("impact dialog", () => {
       expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
+    it("keeps the label of a status after a rename by another client and a new pick", async () => {
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await pickChoice(task.name, REMOVE);
+      await settle();
+      const renamed = uniqueName("ch");
+      const rename = impact.renameChannel(ch.key, renamed);
+      const { token } = await client.impact.plan(rename);
+      await client.impact.apply(rename, { token });
+      await createAlarm(client, ch.key, renamed);
+      await clickDelete();
+      await screen.findByText(CHANGED);
+      await screen.findByText(`Status of ${renamed}`);
+      await settle();
+      const second = await createReadTask(client, [ch.key]);
+      await pickChoice(task.name, DELETE_TASK);
+      // The plan of the new pick lists the second task, so it shows that it landed.
+      await screen.findByText(second.name);
+      expect(screen.getByText(`Status of ${renamed}`)).toBeVisible();
+    });
+
     it("names the channel as it is now when the Core denies the delete after a refusal", async () => {
       const ch = await createVirtualChannel(client);
       const userClient = await createDeleter(
