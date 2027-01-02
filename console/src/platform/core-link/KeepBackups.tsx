@@ -57,12 +57,17 @@ const SHORTEST = { lower: TimeSpan.hours(1) };
 const KEEP_INPUT_PROPS = { bounds: { lower: 1, upper: 10001 } };
 const DEFAULT: link.Backups = { interval: TimeSpan.days(1), keep: 7 };
 
+/** How long the dialog holds the save back for the answer of the other Core. */
+const PATIENCE = TimeSpan.seconds(2);
+
 interface UseRightReturn {
   /** Null until the other Core says it. */
   right: Right | null;
   /** Why the other Core did not say it. */
   error: Error | null;
-  /** Whether the answer can still come. */
+  /** Whether the answer takes so long that the save no longer waits for it. */
+  isLate: boolean;
+  /** Whether the save waits for the answer. */
   isReading: boolean;
 }
 
@@ -75,6 +80,15 @@ const useRight = ({ key, status }: link.Link): UseRightReturn => {
   const { client, error: openError } = useLinkedClient(key, isConnected);
   const [right, setRight] = useState<Right | null>(null);
   const [readError, setReadError] = useState<Error | null>(null);
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    if (!isConnected) return;
+    const timeout = setTimeout(() => setIsLate(true), PATIENCE.milliseconds);
+    return () => {
+      clearTimeout(timeout);
+      setIsLate(false);
+    };
+  }, [isConnected]);
   useEffect(() => {
     if (client == null) return;
     let isStale = false;
@@ -93,7 +107,8 @@ const useRight = ({ key, status }: link.Link): UseRightReturn => {
     };
   }, [client]);
   const error = right == null ? (readError ?? openError) : null;
-  return { right, error, isReading: isConnected && right == null && error == null };
+  const isPending = isConnected && right == null && error == null;
+  return { right, error, isLate: isPending && isLate, isReading: isPending && !isLate };
 };
 
 interface KeepBackupsParams {
@@ -113,7 +128,7 @@ const KeepBackups = ({
   const { key, name, route, backups } = target;
   const here = Synnax.use();
   const hereName = useHereName();
-  const { right, error: rightError, isReading } = useRight(target);
+  const { right, error: rightError, isLate, isReading } = useRight(target);
   const cores = Session.Core.useSelectMany();
   const known = route.type === "dial" ? findKnown(cores, route) : undefined;
   const isSaved = useHasSavedLogin(known);
@@ -252,6 +267,14 @@ const KeepBackups = ({
             >
               Stop backups
             </Button.Button>
+          )}
+          {variant === "success" && isLate && (
+            <Status.Summary variant="warning" center={false}>
+              {`No answer from ${name} yet`}
+              <Status.Description el="span">
+                You can save without it.
+              </Status.Description>
+            </Status.Summary>
           )}
           {variant === "success" && rightError != null && (
             <Status.Summary variant="warning" center={false}>
