@@ -26,6 +26,7 @@ import { createArcBeforeUnits } from "@/platform/arc/testutil";
 import {
   awaitCommand,
   clickRedeploy,
+  expectButtonTooltip,
   expectRedeployTooltip,
   reportTaskRunning,
 } from "@/platform/task/testutil";
@@ -95,6 +96,15 @@ describe("TaskControls", () => {
     });
     await waitFor(() =>
       expect(getIconButton(container, "play").getAttribute("aria-disabled")).toBeNull(),
+    );
+  });
+
+  it("should say why Start is disabled while no Driver is bound", async () => {
+    const a = await createAutomation();
+    await renderControls(a.key);
+    await expectButtonTooltip(
+      "Start",
+      "No Driver selected. Select a Driver to run the automation.",
     );
   });
 

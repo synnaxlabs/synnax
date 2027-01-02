@@ -29,8 +29,8 @@ export interface BarProps extends Flex.BoxProps {
   redeployTooltip?: ReactNode;
   /** Hides the action row entirely, for a caller that cannot command the task. */
   hideActions?: boolean;
-  /** Disables the deploy and start/stop actions. */
-  disabled?: boolean;
+  /** Disables the deploy and start/stop actions, and is their tooltip. */
+  disabledReason?: string;
   /** Shown when the status message is empty. */
   fallbackMessage?: string;
   /** Status variant of the start/stop button. A loading one leaves an enabled Stop. */
@@ -46,6 +46,10 @@ export interface BarProps extends Flex.BoxProps {
   onStop?: () => void;
 }
 
+// Says why Redeploy is disabled on a task that loads.
+const loadingReason = (stat?: status.Status): string =>
+  stat?.variant === "loading" && stat.message !== "" ? stat.message : "Task is loading";
+
 /**
  * Presentational task controls bar: an expandable status next to the task settings, the
  * redeploy action, and the start/stop action.
@@ -57,7 +61,7 @@ export const Bar = ({
   startDeploys = false,
   redeployTooltip,
   hideActions = false,
-  disabled = false,
+  disabledReason,
   fallbackMessage,
   startStopVariant,
   extraActions,
@@ -74,6 +78,7 @@ export const Bar = ({
   const loading = startStopVariant === "loading";
   const stoppable = running || loading;
   const handleStartStop = () => (stoppable ? onStop?.() : onDeploy?.());
+  const disabled = disabledReason != null;
   return (
     <Frame expanded={expanded} onContract={handleContract} {...props}>
       <Status
@@ -90,7 +95,9 @@ export const Bar = ({
               {extraActions}
               <RedeployButton
                 visible={drifted}
-                tooltip={redeployTooltip}
+                tooltip={
+                  disabledReason ?? (loading ? loadingReason(stat) : redeployTooltip)
+                }
                 onClick={() => onRedeploy?.()}
                 disabled={disabled || loading}
               />
@@ -99,6 +106,7 @@ export const Bar = ({
                 deploys={startDeploys}
                 onClick={handleStartStop}
                 disabled={disabled}
+                tooltip={disabledReason}
                 statusVariant={loading ? undefined : startStopVariant}
               />
             </>
