@@ -42,6 +42,7 @@ export interface UseProps
         | "channelDataTypes"
         | "channelColors"
         | "position"
+        | "searchedTo"
       >,
       "visible"
     >,
@@ -87,6 +88,7 @@ export const use = ({
   timestampPrecision = DEFAULT_TIMESTAMP_PRECISION,
   timeZone = "local",
   channels: rawChannels,
+  search,
   telem,
   hold,
   onHold,
@@ -124,6 +126,7 @@ export const use = ({
     channelDataTypes,
     channelColors,
     channels,
+    search,
   });
 
   // The worker alone pauses and resumes the view, so each change of scrolling it pushes

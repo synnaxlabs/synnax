@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { box, strings, type xy } from "@synnaxlabs/x";
+import { box, strings, TimeStamp, type xy } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
@@ -38,6 +38,14 @@ const [UnseenContext, useUnseen] = context.create({
   displayName: "Log.Unseen",
 });
 export { useUnseen };
+
+// Holds the oldest time a filtered log has read back to, in the log's time zone. Empty
+// when no filter runs or the reads hold every stored sample.
+const [SearchedToContext, useSearchedTo] = context.create({
+  defaultValue: "",
+  displayName: "Log.SearchedTo",
+});
+export { useSearchedTo };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -84,6 +92,7 @@ export const Base = ({
   timestampPrecision,
   timeZone,
   channels,
+  search,
   emptyContent = EMPTY_CONTENT,
   telem,
   extraContextMenuItems,
@@ -104,6 +113,7 @@ export const Base = ({
     timestampPrecision,
     timeZone,
     channels,
+    search,
     telem,
     hold,
     onHold,
@@ -111,8 +121,16 @@ export const Base = ({
     onLeave,
   });
 
-  const { scrolling, empty, loading, blank, selectionStart, selectionEnd, unseen } =
-    state;
+  const {
+    scrolling,
+    empty,
+    loading,
+    blank,
+    selectionStart,
+    selectionEnd,
+    unseen,
+    searchedTo,
+  } = state;
 
   const resizeRef = Canvas.useRegion((b) => setState((s) => ({ ...s, region: b })));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -279,7 +297,18 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        <UnseenContext value={unseen}>{empty ? emptyContent : children}</UnseenContext>
+        <UnseenContext value={unseen}>
+          <SearchedToContext
+            value={
+              searchedTo === ""
+                ? ""
+                : new TimeStamp(BigInt(searchedTo)).toString("dateTime", timeZone)
+            }
+          >
+            {empty && emptyContent}
+            {children}
+          </SearchedToContext>
+        </UnseenContext>
       </div>
     </Menu.ContextMenu>
   );

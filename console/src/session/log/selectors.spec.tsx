@@ -22,6 +22,7 @@ const customState: Log.State = {
   hold: true,
   position: "",
   toolbar: { selectedTab: "properties" },
+  search: { text: "err", mode: "regex", filtered: true },
 };
 
 const storeWith = (slice: Log.SliceState) =>
@@ -75,6 +76,13 @@ describe("log selector hooks", () => {
       wrapper: wrapperFor(createCustomStore(), KEY),
     });
     expect(result.current).toBe("");
+  });
+
+  it("should read the search", () => {
+    const { result } = renderHook(() => Log.useSelectSearch(), {
+      wrapper: wrapperFor(createCustomStore(), KEY),
+    });
+    expect(result.current).toEqual({ text: "err", mode: "regex", filtered: true });
   });
 
   it("should track hold across dispatches", () => {
