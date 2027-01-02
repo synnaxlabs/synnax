@@ -9,14 +9,16 @@
 
 import "@/feature/cluster/Panel.css";
 
+import type { metrics } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { primitive, type TimeStamp } from "@synnaxlabs/x";
+import { primitive, Size, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
+import { percentText, sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -24,6 +26,7 @@ import {
   type Pair,
 } from "@/feature/cluster/members";
 import type { Target } from "@/feature/cluster/Picture";
+import { delayText } from "@/feature/cluster/step";
 import { CoreLink } from "@/platform/core-link";
 import { CSS } from "@/platform/css";
 import { Version } from "@/platform/version";
@@ -33,14 +36,45 @@ const B = "cluster-panel";
 interface FactProps {
   name: string;
   value: string;
+  /** Numeric for a value that changes in place. */
+  variant?: Text.Variant;
 }
 
-const Fact = ({ name, value }: FactProps): ReactElement => (
+const Fact = ({ name, value, variant }: FactProps): ReactElement => (
   <Flex.Box x justify="between" gap="large">
     <Text.Text color={9}>{name}</Text.Text>
-    <Text.Text overflow="fade">{value}</Text.Text>
+    <Text.Text variant={variant} overflow="fade">
+      {value}
+    </Text.Text>
   </Flex.Box>
 );
+
+interface LoadFactsProps {
+  load: metrics.Load;
+}
+
+const LoadFacts = ({ load }: LoadFactsProps): ReactElement => {
+  const { disk } = load;
+  const { memory, cpu } = sharesOf(load);
+  // The Core keeps its samples in memory, or it cannot read the size of its disk.
+  let space = "Not reported";
+  if (disk != null) {
+    const used = Size.bytes(disk.size.valueOf() - disk.free.valueOf());
+    space = `${used.toString("semantic")} of ${disk.size.toString("semantic")}`;
+  }
+  return (
+    <Flex.Box y gap="medium" className={CSS.BE(B, "part")}>
+      <Fact
+        name="Recording"
+        value={`${load.recording.toString("semantic")}/s`}
+        variant="numeric"
+      />
+      <Fact name="Disk" value={space} variant="numeric" />
+      <Fact name="Memory" value={percentText(memory?.now ?? 0)} variant="numeric" />
+      <Fact name="CPU" value={percentText(cpu?.now ?? 0)} variant="numeric" />
+    </Flex.Box>
+  );
+};
 
 interface FrameProps extends PropsWithChildren {
   title: string;
@@ -109,8 +143,18 @@ const CorePanel = ({
   onChoose,
   onLit,
 }: CorePanelProps): ReactElement => {
-  const { key, name, state, message, description, since, version, address, failed } =
-    member;
+  const {
+    key,
+    name,
+    state,
+    message,
+    description,
+    since,
+    version,
+    address,
+    failed,
+    load,
+  } = member;
   const isUp = state === "connected";
   const names = new Map(members.map(({ key, name }) => [key, name]));
   const links = pairs.filter(({ ends }) => ends.includes(key));
@@ -134,6 +178,7 @@ const CorePanel = ({
           )}
         </Flex.Box>
       ))}
+      {load != null && <LoadFacts load={load} />}
       {(primitive.isNonZero(version) || primitive.isNonZero(address)) && (
         <Flex.Box y gap="medium" className={CSS.BE(B, "part")}>
           {primitive.isNonZero(version) && (
@@ -187,7 +232,7 @@ interface LinkPanelProps extends Pick<PanelProps, "cluster" | "onChoose"> {
 }
 
 const LinkPanel = ({
-  pair: { ends, state, message, description },
+  pair: { ends, state, message, description, delay },
   cluster: { members },
   onChoose,
 }: LinkPanelProps): ReactElement => {
@@ -199,7 +244,13 @@ const LinkPanel = ({
       isBroken={isBroken(state)}
       description={description}
       onClose={() => onChoose(null)}
-    />
+    >
+      {delay != null && (
+        <div className={CSS.BE(B, "part")}>
+          <Fact name="Delay" value={delayText(delay)} variant="numeric" />
+        </div>
+      )}
+    </Frame>
   );
 };
 
