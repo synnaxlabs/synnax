@@ -333,7 +333,7 @@ func (d *disk) update(usage vfs.DiskUsage) {
 		d.reported = now
 		d.onError(DiskFullError{Since: telem.NewTimeStamp(d.since)})
 	case !full:
-		d.updateLow(diskReading{at: now, free: free}, space)
+		d.updateLow(diskReading{at: now, free: free - d.reserve}, space)
 	}
 }
 
@@ -342,8 +342,8 @@ func (d *disk) updateLow(r diskReading, space *DiskSpace) {
 	if !d.forecast.add(r) {
 		return
 	}
-	left, over, ok := d.forecast.fullIn(d.reserve)
-	room := float64(r.free - d.reserve)
+	left, over, ok := d.forecast.fullIn()
+	room := float64(r.free)
 	space.FullIn = nil
 	if ok {
 		space.FullIn = new(telem.TimeSpan(left))

@@ -31,7 +31,7 @@ const (
 	cleanupSpan = 90 * time.Minute
 )
 
-// diskReading is the free space at a time.
+// diskReading is the free space above the reserve at a time.
 type diskReading struct {
 	at   time.Time
 	free uint64
@@ -81,9 +81,9 @@ func (f *diskForecast) fallsFrom() uint64 {
 }
 
 // fullIn returns the shortest time in which a fall until the last reading takes the
-// free space to reserve, and how long the longest of these falls took. It returns false
-// when no fall tells. It needs a reading, and the last one above reserve.
-func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool) {
+// disk to its reserve, and how long the longest of these falls took. It returns false
+// when no fall tells. It needs a reading, and the last one above the reserve.
+func (f *diskForecast) fullIn() (left, over time.Duration, ok bool) {
 	now := f.readings[len(f.readings)-1]
 	for i, r := range f.readings {
 		span := now.at.Sub(r.at)
@@ -94,7 +94,7 @@ func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool
 			continue
 		}
 		rate := float64(r.from-now.free) / float64(span)
-		until := float64(now.free-reserve) / rate
+		until := float64(now.free) / rate
 		if until >= float64(forecastReach*span) || !f.keepsFalling(i) {
 			continue
 		}
