@@ -42,9 +42,9 @@ stand must not reach the others.
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
   devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
-  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
-  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
-  that the Driver finds.
+  scales, text styles, custom symbols, ICDs, labels, roles, policies, certificates, and
+  secret names. Not ranges, statuses, recorded data, users, API keys, secret values, or
+  hardware facts that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -790,8 +790,8 @@ stable release, and single files that v0.62 exported.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
-   device. Views and panels have the field today.
+   channels, enumerations, named colors, scales, text styles, custom symbols, ICDs, and
+   every typed device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.

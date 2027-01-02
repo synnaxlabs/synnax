@@ -50,39 +50,42 @@ func (w Writer) create(ctx context.Context, s *Style) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	if err := w.handled.Take(ctx, w.tx, s, w.named.RenameIfTaken); err != nil {
-		return err
-	}
-	if err := w.named.Create(ctx, w.tx, s); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Style: *s}))
-	return nil
+	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, s)
+	})
 }
 
 // replace gives s the key and the handle of the stored text style id and writes s in
 // its place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
 // when there is none, and one wrapping validate.ErrValidation when a built-in would
-// move into
-// a project.
+// move into a project.
 func (w Writer) replace(ctx context.Context, id resource.ID, s *Style) (err error) {
 	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
 		return err
 	}
-	if err = s.Validate(); err != nil {
-		return err
-	}
-	if err = w.table.NewUpdate().
+	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Style](s.Key)).
 		ChangeErr(func(_ gorp.Context, stored *Style) (*Style, error) {
 			s.Handle = stored.Handle
 			return s, checkBuiltinMove(*stored, s.Project)
 		}).
-		Exec(ctx, w.tx); err != nil {
-		return group.SiblingError(err)
+		Exec))
+}
+
+// write checks s, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	s *Style,
+	store func(context.Context, gorp.Tx) error,
+) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if err := store(ctx, w.tx); err != nil {
+		return err
 	}
 	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Style: *s}))
 	return nil

@@ -324,6 +324,8 @@ var _ = Describe("Copier", func() {
 				"projects/stand 3/panels/operations.json",
 				"projects/stand 3/project.json",
 				"synnax.json",
+				"text-styles/heading.json",
+				"text-styles/note.json",
 			}))
 			Expect(contents(files)["colors/alarms/colors.json"]).To(SatisfyAll(
 				ContainSubstring("Alarm red"), Not(ContainSubstring("Unused")),
@@ -430,6 +432,7 @@ var _ = Describe("Copier", func() {
 						"schematics/detail.json",
 						"schematics/overview.json",
 						"synnax.json",
+						"text-styles/label.json",
 					},
 				))
 			},
@@ -507,6 +510,67 @@ var _ = Describe("Copier", func() {
 			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
 			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
 		})
+
+		It("Should copy a global text style that the project uses, and keep a built-in",
+			func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				caption := []servicetext.Style{{Name: "Caption", Size: 10, Weight: 400}}
+				label := MustBeOK(lo.Find(
+					servicetext.Builtins(),
+					func(s servicetext.Style) bool { return s.Name == "Label" },
+				))
+				c.write(ctx, func(tx gorp.Tx) error {
+					w := c.Text.NewWriter(tx)
+					if err := w.CreateMany(ctx, caption); err != nil {
+						return err
+					}
+					if err := w.Apply(ctx, label.Key, servicetext.NewSetAction(
+						servicetext.SetPayload{Path: []string{"size"}, Value: 20},
+					)); err != nil {
+						return err
+					}
+					logs := c.Log.NewWriter(tx)
+					for name, key := range map[string]servicetext.Key{
+						"Events": caption[0].Key, "Alarms": label.Key,
+					} {
+						if err := logs.Create(ctx, new(defaults.Fill(log.Log{
+							Name:    name,
+							Project: &p.Key,
+							TextStyle: servicetext.Ref{
+								Variant: servicetext.NamedRef{Key: key},
+							},
+						}))); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+				next := openCore(ctx)
+				made := MustSucceed(create(
+					ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+				))
+				Expect(made.Kept).To(Equal([]session.Kept{{
+					File: "text-styles/label.json",
+					Type: resource.TypeTextStyle,
+					Name: "Label",
+				}}))
+				var styles []servicetext.Style
+				Expect(next.Text.NewRetrieve().
+					Entries(&styles).
+					Exec(ctx, next.db)).To(Succeed())
+				Expect(styles).To(HaveLen(len(servicetext.Builtins()) + 1))
+				Expect(styles).To(ContainElements(
+					SatisfyAll(
+						HaveField("Name", "Caption"),
+						HaveField("Project", HaveValue(Equal(made.Project.Key))),
+					),
+					SatisfyAll(
+						HaveField("Key", label.Key),
+						HaveField("Size", label.Size),
+					),
+				))
+			},
+		)
 
 		It("Should make each record on an empty Core, with every link", func(
 			ctx SpecContext,

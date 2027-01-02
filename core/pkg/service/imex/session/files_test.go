@@ -660,6 +660,32 @@ var _ = Describe("Tree", func() {
 			To(Equal(len(color.Builtins())))
 	})
 
+	It("Should find a built-in text style that a person renamed", func(
+		ctx SpecContext,
+	) {
+		builtin := text.Builtins()[0]
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.Text.NewWriter(tx).Apply(ctx, builtin.Key, text.NewSetAction(
+				text.SetPayload{Path: []string{"name"}, Value: "Banner"},
+			))
+		})
+		files := c.files(ctx, resource.ID{}, nil, resource.TypeTextStyle)
+		Expect(texts(files)["text-styles/banner.json"]).To(SatisfyAll(
+			ContainSubstring(`"name":"Banner"`),
+			ContainSubstring(`"builtin":"Title"`),
+		))
+		next := openCore(ctx)
+		next.apply(ctx, files, resource.ID{}, resource.TypeTextStyle)
+		var got text.Style
+		Expect(next.Text.NewRetrieve().
+			Where(text.MatchKeys(builtin.Key)).
+			Entry(&got).
+			Exec(ctx, next.db)).To(Succeed())
+		Expect(got.Name).To(Equal("Banner"))
+		Expect(next.Text.NewRetrieve().Count(ctx, next.db)).
+			To(Equal(len(text.Builtins())))
+	})
+
 	It("Should leave out and list each object that no path can name", func(
 		ctx SpecContext,
 	) {
