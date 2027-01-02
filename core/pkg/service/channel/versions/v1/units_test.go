@@ -604,6 +604,54 @@ var _ = Describe("Units in Casts", func() {
 		Expect(execute(ctx, res, "expression_1")).To(Equal(14.0))
 	})
 
+	// A v0.62 Core gave a derivative no unit, so each program took its number. Each of
+	// these executes in 0.62.2, and stops now when the unit stays.
+	DescribeTable("Should take the unit off a value that flows into a derivative",
+		func(ctx SpecContext, source, expected, helpers string) {
+			src := func(flow string) string {
+				return "import math\n" +
+					"func speed() {v f32} f64 m { return f64 m(v) }\n" +
+					"func clock() {v f32} i64 ms { return i64 ms(v) }\n" +
+					"func twice() {v f64} f64 { return v * 2 }\n" +
+					"func volts() {v f64 V} f64 { return f64(v) * 2 }\n" +
+					"sequence main() {\n    total $= 0.0\n    stage first {\n" +
+					"        " + flow + "\n    }\n}\nsensor => main()"
+			}
+			res := rewrite(ctx, src(source))
+			Expect(res).To(Equal(src(expected) + helpers))
+			Expect(rewrite(ctx, res)).To(Equal(res))
+			program := symbol.NewRoot(sensor, stl.NewSymbols())
+			MustSucceed(arc.CompileText(ctx, arc.Text{Raw: res}, program))
+		},
+		Entry("of a function into a parameter with no unit",
+			"sensor -> speed() -> math.derivative() -> twice() -> total",
+			"sensor -> speed() -> no_unit() -> math.derivative() -> twice() -> total",
+			"\nfunc no_unit() {v f64 m} f64 { return f64(v) }\n"),
+		Entry("of an expression into a parameter in another unit",
+			"f64 A(sensor) -> math.derivative() -> volts() -> total",
+			"f64 A(sensor) -> no_unit() -> math.derivative() -> volts() -> total",
+			"\nfunc no_unit() {v f64 A} f64 { return f64(v) }\n"),
+		Entry(
+			"of whole numbers into a variable with no unit",
+			"sensor -> clock() -> math.derivative() -> math.avg() -> total",
+			"sensor -> clock() -> no_unit() -> math.derivative() -> math.avg() -> total",
+			"\nfunc no_unit() {v i64 ms} i64 { return i64(v) }\n",
+		),
+		Entry("with a name that is taken, in two units",
+			"no_unit := 1.0\n        f64 pct(sensor) -> math.derivative() -> total\n"+
+				"        f64 hz(sensor) -> math.derivative() -> total\n"+
+				"        f64 pct(sensor) -> math.derivative() -> total",
+			"no_unit := 1.0\n        f64 pct(sensor) -> no_unit_2() -> "+
+				"math.derivative() -> total\n"+
+				"        f64 hz(sensor) -> no_unit_3() -> math.derivative() -> total\n"+
+				"        f64 pct(sensor) -> no_unit_2() -> math.derivative() -> total",
+			"\nfunc no_unit_2() {v f64 pct} f64 { return f64(v) }\n"+
+				"\nfunc no_unit_3() {v f64 hz} f64 { return f64(v) }\n"),
+		Entry("only when it has one",
+			"sensor -> math.derivative() -> math.avg() -> twice() -> total",
+			"sensor -> math.derivative() -> math.avg() -> twice() -> total", ""),
+	)
+
 	It("Should cast in a module", func(ctx SpecContext) {
 		Expect(rewriteAs(ctx, v1.Source{Text: module, Form: v1.FormModule})).To(Equal(
 			"export limit := 3.0psi\n" +

@@ -12,7 +12,9 @@ package v1
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -31,17 +33,18 @@ import (
 // dropUnit takes the unit off each product, quotient, and power of src that had none
 // in a v0.62 Core, so that it keeps its number when math gives a unit. It also takes
 // the unit off each operand of a sum or a remainder that a v0.62 Core read as a bare
-// number. It returns the analysis of the new text, or false for a text that does not
-// parse.
+// number, and off each value that flows into a derivative. It returns the analysis of
+// the
+// new text, or false for a text that does not parse.
 func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, error) {
 	a, ok, err := c.analyze(ctx, s)
 	for _, write := range []func(*unitWriter) []text.Edit{
-		(*unitWriter).compounds, (*unitWriter).casts,
+		(*unitWriter).compounds, (*unitWriter).casts, (*unitWriter).rates,
 	} {
 		if err != nil || !ok {
 			break
 		}
-		w := &unitWriter{Analysis: a}
+		w := &unitWriter{Analysis: a, renames: c.Renames}
 		w.castWriter = newCastWriter(s.Text, a.Shift, castSharing{})
 		if edits := write(w); len(edits) > 0 {
 			s.Text = text.Rewrite(s.Text, edits)
@@ -66,6 +69,7 @@ func (c Casts) analyze(ctx context.Context, src Source) (Analysis, bool, error) 
 type unitWriter struct {
 	castWriter
 	Analysis
+	renames *Renames
 	// solved binds the type variables of the text by the rule of a v0.62 Core.
 	solved *constraints.System
 	// expr holds the types of the nodes of one value before solved binds them.
@@ -341,6 +345,60 @@ func (w *unitWriter) cast(node, last antlr.ParserRuleContext, unit *types.Unit) 
 	_, end := w.span(last)
 	open := types.WithUnit(number, unit).String() + "("
 	w.wraps = append(w.wraps, wrap{start, end, open, ")"})
+}
+
+// rates returns the edits that take the unit off each value that flows into a
+// derivative, which gave no unit in a v0.62 Core. A flow from a function has no place
+// for a cast, so
+// the value flows through a new function for its type.
+func (w *unitWriter) rates() []text.Edit {
+	var (
+		edits     []text.Edit
+		used      = namesIn(w.renames, []Source{{Text: w.src}})
+		functions = make(map[string]string)
+		end       = len(w.runes)
+	)
+	for _, c := range w.ctx.Constraints.Constraints {
+		fn, ok := c.Source.(parser.IFunctionContext)
+		if !ok {
+			continue
+		}
+		scope := symbol.ScopeAt(
+			w.Scope,
+			fn.GetStart().GetLine(),
+			fn.GetStart().GetColumn(),
+		)
+		head, tail := parser.FunctionNameParts(fn)
+		callee, err := scope.ResolveCallee(w.ctx, head, tail)
+		if err != nil || !lo.ContainsBy(callee.Type.Outputs, func(p types.Param) bool {
+			return types.HasUnitOf(p.Type)
+		}) {
+			continue
+		}
+		from := types.Concrete(w.ctx.Constraints.ApplySubstitutions(c.Left))
+		if from.Unit == nil {
+			continue
+		}
+		name, ok := functions[from.String()]
+		if !ok {
+			name = "no_unit"
+			for i := 2; used.Contains(name); i++ {
+				name = "no_unit_" + strconv.Itoa(i)
+			}
+			used.Add(name)
+			functions[from.String()] = name
+			number := types.WithUnit(from, nil).String()
+			edits = append(edits, text.Edit{Start: end, End: end, Text: fmt.Sprintf(
+				"\nfunc %s() {v %s} %s { return %s(v) }\n", name, from, number, number,
+			)})
+		}
+		start, _ := w.span(fn)
+		edits = append(
+			edits,
+			text.Edit{Start: start, End: start, Text: name + "() -> "},
+		)
+	}
+	return joined(edits)
 }
 
 // compound returns the operator of a compound assignment and the unit of its target. It
