@@ -287,6 +287,12 @@ describe("Window in the main window", () => {
     const workspace = getBySelector(container, WORKSPACE).getBoundingClientRect();
     expect([workspace.width, workspace.height]).toEqual([1440, 900]);
     const controls = getControlsFrame(container);
+    // Specs share the Core, so a device of another spec can notify over the controls. A
+    // notification closes by itself, so the spec looks under the feed.
+    const getHit = (x: number, y: number): Element | null =>
+      document
+        .elementsFromPoint(x, y)
+        .find((el) => el.closest(".console-notifications") == null) ?? null;
     const expectStopInView = async (): Promise<void> => {
       // Redeploy slides in and pushes the button to its place.
       const moves = controls.getAnimations({ subtree: true });
@@ -299,7 +305,7 @@ describe("Window in the main window", () => {
       // A few pixels in from each corner, past the radius.
       [left + 5, right - 5].forEach((x) =>
         [top + 5, bottom - 5].forEach((y) =>
-          expect(stop.contains(document.elementFromPoint(x, y))).toBe(true),
+          expect(stop.contains(getHit(x, y))).toBe(true),
         ),
       );
     };
