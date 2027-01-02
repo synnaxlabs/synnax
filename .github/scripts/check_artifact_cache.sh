@@ -65,7 +65,7 @@ SIGN_BINARIES=${SIGN_BINARIES:-false}
 # The API does not report a run's inputs, so signing is read back from its step.
 # Linux drivers are never signed, so that platform has no signing step.
 declare -A SIGN_STEP=(
-    [windows]="Sign Driver (Windows)"
+    [windows]="Sign binary (Windows)"
 )
 declare -A BUILD_JOB=(
     [linux]="Build (ubuntu-build-bot)"
