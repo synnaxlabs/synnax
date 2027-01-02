@@ -198,6 +198,8 @@ var _ = Describe("Unit math", func() {
 			"(mV/V)·s/ms", "V/V"),
 		Entry("a ratio of two units that a person names",
 			func() *types.Unit { return quotient("(g/kg)·s", "s") }, "g/kg", "g/kg"),
+		Entry("a listed ratio with the size of 1",
+			func() *types.Unit { return quotient("(V/V)·s", "s") }, "V/V", "V/V"),
 		Entry("a ratio of two volumes",
 			func() *types.Unit { return quotient("(mL/m³)·s", "s") }, "mL/m³", "mL/m³"),
 		Entry("two units that math makes a ratio of, times a third",
@@ -360,6 +362,8 @@ var _ = Describe("Unit math", func() {
 		Entry("a name of a person", "widgets"),
 		Entry("a power that is no number", "m^x"),
 		Entry("text with no parentheses below the line", "W/m·K"),
+		Entry("text with a unit after the parentheses below the line", "W/(m·K)·s"),
+		Entry("a unit in parentheses", "(psi)"),
 		Entry("a name that means two sizes", "ton"),
 		Entry("a name that means two sizes in a product", "MB/s"),
 	)
