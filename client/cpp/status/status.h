@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,7 @@
 
 namespace synnax::status {
 
-const std::string STATUS_SET_CHANNEL_NAME = "sy_status_set";
+inline const std::string STATUS_SET_CHANNEL_NAME = "sy_status_set";
 
 /// @brief Result of Client::set_by_key_or_name.
 struct SetByKeyOrNameResult {

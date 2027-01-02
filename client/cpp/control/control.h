@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ class RetrieveResponse;
 namespace synnax::control {
 
 /// @brief the free virtual channel carrying control updates for the whole cluster.
-const std::string CHANNEL_NAME = "sy_control";
+inline const std::string CHANNEL_NAME = "sy_control";
 
 /// @brief the control state of a single channel.
 using State = x::control::State<synnax::channel::Key>;

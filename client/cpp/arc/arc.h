@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,7 +39,7 @@ class RetrieveRequest;
 namespace synnax::arc {
 /// @brief the name of the channel that carries the stored form of each calculation that
 /// a commit sets.
-const std::string CALCULATION_SET_CHANNEL = "sy_calculation_set";
+inline const std::string CALCULATION_SET_CHANNEL = "sy_calculation_set";
 
 /// @brief Freighter client for creating Arc programs.
 using CreateClient = freighter::

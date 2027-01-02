@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,23 +23,23 @@
 
 namespace x::telem {
 namespace details {
-const std::string FLOAT64_T = DATA_TYPE_NAME_FLOAT_64;
-const std::string FLOAT32_T = DATA_TYPE_NAME_FLOAT_32;
-const std::string INT8_T = DATA_TYPE_NAME_INT_8;
-const std::string INT16_T = DATA_TYPE_NAME_INT_16;
-const std::string INT32_T = DATA_TYPE_NAME_INT_32;
-const std::string INT64_T = DATA_TYPE_NAME_INT_64;
-const std::string TIMESTAMP_T = DATA_TYPE_NAME_TIMESTAMP;
-const std::string UINT8_T = DATA_TYPE_NAME_UINT_8;
-const std::string UINT16_T = DATA_TYPE_NAME_UINT_16;
-const std::string UINT32_T = DATA_TYPE_NAME_UINT_32;
-const std::string UINT64_T = DATA_TYPE_NAME_UINT_64;
-const std::string UUID_T = DATA_TYPE_NAME_UUID;
-const std::string STRING_T = DATA_TYPE_NAME_STRING;
-const std::string JSON_T = DATA_TYPE_NAME_JSON;
-const std::string BYTES_T = DATA_TYPE_NAME_BYTES;
-const std::string BOOLEAN_T = DATA_TYPE_NAME_BOOLEAN;
-const std::string VIDEO_T = DATA_TYPE_NAME_VIDEO;
+inline const std::string FLOAT64_T = DATA_TYPE_NAME_FLOAT_64;
+inline const std::string FLOAT32_T = DATA_TYPE_NAME_FLOAT_32;
+inline const std::string INT8_T = DATA_TYPE_NAME_INT_8;
+inline const std::string INT16_T = DATA_TYPE_NAME_INT_16;
+inline const std::string INT32_T = DATA_TYPE_NAME_INT_32;
+inline const std::string INT64_T = DATA_TYPE_NAME_INT_64;
+inline const std::string TIMESTAMP_T = DATA_TYPE_NAME_TIMESTAMP;
+inline const std::string UINT8_T = DATA_TYPE_NAME_UINT_8;
+inline const std::string UINT16_T = DATA_TYPE_NAME_UINT_16;
+inline const std::string UINT32_T = DATA_TYPE_NAME_UINT_32;
+inline const std::string UINT64_T = DATA_TYPE_NAME_UINT_64;
+inline const std::string UUID_T = DATA_TYPE_NAME_UUID;
+inline const std::string STRING_T = DATA_TYPE_NAME_STRING;
+inline const std::string JSON_T = DATA_TYPE_NAME_JSON;
+inline const std::string BYTES_T = DATA_TYPE_NAME_BYTES;
+inline const std::string BOOLEAN_T = DATA_TYPE_NAME_BOOLEAN;
+inline const std::string VIDEO_T = DATA_TYPE_NAME_VIDEO;
 }
 
 /// @brief Holds the name and properties of a datatype.
@@ -349,52 +349,53 @@ private:
     };
 };
 
-/// Note for future editors of these types, using `inline const` is dangerous as it
-/// causes problems with density lookups.
+// Each constant below reads DataType::TRAITS when it starts up, and TRAITS reads the
+// names in details. Keep all of them inline and defined above: an inline constant must
+// not read a const that each source file builds for itself.
 
 /// @brief identifier for a fixed-size float64 data type in a Synnax cluster.
-const DataType FLOAT64_T(details::FLOAT64_T);
+inline const DataType FLOAT64_T(details::FLOAT64_T);
 /// @brief identifier for a fixed-size float32 data type in a Synnax cluster.
-const DataType FLOAT32_T(details::FLOAT32_T);
+inline const DataType FLOAT32_T(details::FLOAT32_T);
 /// @brief identifier for a fixed-size int8 data type in a Synnax cluster.
-const DataType INT8_T(details::INT8_T);
+inline const DataType INT8_T(details::INT8_T);
 /// @brief identifier for a fixed-size int16 data type in a Synnax cluster.
-const DataType INT16_T(details::INT16_T);
+inline const DataType INT16_T(details::INT16_T);
 /// @brief identifier for a fixed-size int32 data type in a Synnax cluster.
-const DataType INT32_T(details::INT32_T);
+inline const DataType INT32_T(details::INT32_T);
 /// @brief identifier for a fixed-size int64 data type in a Synnax cluster.
-const DataType INT64_T(details::INT64_T);
+inline const DataType INT64_T(details::INT64_T);
 /// @brief identifier for a fixed-size timestamp data type in a Synnax cluster.
-const DataType TIMESTAMP_T(details::TIMESTAMP_T);
+inline const DataType TIMESTAMP_T(details::TIMESTAMP_T);
 /// @brief identifier for a fixed-size uint8 data type in a Synnax cluster.
-const DataType UINT8_T(details::UINT8_T);
+inline const DataType UINT8_T(details::UINT8_T);
 /// @brief identifier for a fixed-size uint16 data type in a Synnax cluster.
-const DataType UINT16_T(details::UINT16_T);
+inline const DataType UINT16_T(details::UINT16_T);
 /// @brief identifier for a fixed-size uint32 data type in a Synnax cluster.
-const DataType UINT32_T(details::UINT32_T);
+inline const DataType UINT32_T(details::UINT32_T);
 /// @brief identifier for a fixed-size uint64 data type in a Synnax cluster.
-const DataType UINT64_T(details::UINT64_T);
+inline const DataType UINT64_T(details::UINT64_T);
 /// @brief identifier for a fixed-size UUID data type in a Synnax cluster (16
 /// bytes).
-const DataType UUID_T(details::UUID_T);
+inline const DataType UUID_T(details::UUID_T);
 /// @brief identifier for a uint32-length-prefixed, variable-length string data type
 /// in a Synnax cluster. Variable-length data types have reduced performance and
 /// restricted use within a Synnax cluster.
-const DataType STRING_T(details::STRING_T);
+inline const DataType STRING_T(details::STRING_T);
 /// @brief identifier for a uint32-length-prefixed, stringified JSON data type in a
 /// Synnax cluster. Variable-length data types have reduced performance and restricted
 /// use within a Synnax cluster.
-const DataType JSON_T(details::JSON_T);
+inline const DataType JSON_T(details::JSON_T);
 /// @brief identifier for a uint32-length-prefixed, variable-length bytes data type
 /// in a Synnax cluster. Variable-length data types have reduced performance and
 /// restricted use within a Synnax cluster.
-const DataType BYTES_T(details::BYTES_T);
+inline const DataType BYTES_T(details::BYTES_T);
 /// @brief identifier for a boolean data type in a Synnax cluster. Samples are a
 /// single byte with canonical values 0x00 (false) and 0x01 (true).
-const DataType BOOLEAN_T(details::BOOLEAN_T);
+inline const DataType BOOLEAN_T(details::BOOLEAN_T);
 /// @brief identifier for a uint32-length-prefixed, variable-length encoded video data
 /// type in a Synnax cluster. Each sample is one video frame.
-const DataType VIDEO_T(details::VIDEO_T);
+inline const DataType VIDEO_T(details::VIDEO_T);
 }
 
 template<>

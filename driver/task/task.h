@@ -71,9 +71,9 @@ struct RackWarning {
 };
 
 /// @brief how long a task or the rack retries a Core error before it shows a warning.
-const x::telem::TimeSpan DEFAULT_CORE_WARNING_DELAY = 30 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan DEFAULT_CORE_WARNING_DELAY = 30 * x::telem::SECOND;
 /// @brief the longest Core warning delay that the Driver accepts.
-const x::telem::TimeSpan MAX_CORE_WARNING_DELAY = x::telem::HOUR;
+inline constexpr x::telem::TimeSpan MAX_CORE_WARNING_DELAY = x::telem::HOUR;
 /// @brief interface for a task that can be executed by the driver. Tasks should be
 /// constructed by an @see Factory.
 class Task {

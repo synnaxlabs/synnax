@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,11 +25,11 @@ using nanos = std::chrono::nanoseconds;
 
 namespace x::loop {
 /// @brief Threshold below which high-resolution timing is used.
-const telem::TimeSpan HIGH_RES_THRESHOLD = telem::Rate(200).period();
+inline const telem::TimeSpan HIGH_RES_THRESHOLD = telem::Rate(200).period();
 /// @brief Threshold below which medium-resolution timing is used.
-const telem::TimeSpan MEDIUM_RES_THRESHOLD = telem::Rate(20).period();
+inline const telem::TimeSpan MEDIUM_RES_THRESHOLD = telem::Rate(20).period();
 /// @brief Span of one sleep step of a precise sleep.
-const telem::TimeSpan RESOLUTION = (100 * telem::MICROSECOND);
+inline constexpr telem::TimeSpan RESOLUTION = (100 * telem::MICROSECOND);
 
 /// @brief a clock that a Timer reads and sleeps on in place of the host's steady clock.
 /// A test passes one whose sleep moves its time forward at once.

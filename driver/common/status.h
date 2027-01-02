@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@
 #include "driver/task/task.h"
 
 namespace driver::common {
-const std::string SCAN_CMD_TYPE = "scan";
+inline const std::string SCAN_CMD_TYPE = "scan";
 
 /// @brief the field errors of a parser validation error.
 struct FieldErrors {
