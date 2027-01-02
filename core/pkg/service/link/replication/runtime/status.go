@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -131,6 +131,23 @@ func (r *reporter) end() {
 	}
 }
 
+// comparing says that this Core does not know now what the other one misses.
+var comparing = problem{
+	"Comparing with the other Core",
+	"This Core does not know yet which samples are missing there.",
+}
+
+// compare shows comparing when a copy starts. A problem that the worker showed stays
+// until it knows more.
+func (r *reporter) compare(ctx context.Context) {
+	r.mu.Lock()
+	before := r.shown.variant
+	r.mu.Unlock()
+	if before != status.VariantWarning && before != status.VariantError {
+		r.stop(ctx, status.VariantSuccess, comparing)
+	}
+}
+
 // fail shows err, which ended the worker's last try.
 func (r *reporter) fail(ctx context.Context, err error) {
 	var f failure
@@ -171,12 +188,14 @@ func waiting(err error) problem {
 }
 
 // show stores what s, the state of the engine that copies to to, and those of its
-// ranges say.
+// ranges say. isCurrent is false when the policies cover something else than to, so
+// that nobody knows yet what waits.
 func (r *reporter) show(
 	ctx context.Context,
 	to target,
 	s engine.State,
 	rs ranges.State,
+	isCurrent bool,
 ) {
 	details := to.progress.details()
 	details.Ranges = uint32(rs.Waiting)
@@ -191,10 +210,12 @@ func (r *reporter) show(
 		r.set(ctx, variant, p, details)
 		return
 	}
-	p := problem{message: "Every sample is copied"}
+	p := problem{message: "Nothing waits to be copied"}
 	switch {
 	case !to.hasRules:
 		p.message = "Reading samples back"
+	case !isCurrent:
+		p = comparing
 	case len(to.here) == 0:
 		p = problem{
 			"No channels to copy yet",
