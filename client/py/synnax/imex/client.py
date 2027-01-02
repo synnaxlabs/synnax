@@ -46,7 +46,7 @@ class Client:
         file, with the extension stripped. A ``name`` in the file always wins.
 
         A file from v0.62 or older names its channels by key. The Core keeps a key only
-        when it had that channel in v0.62, leaves each other link empty, and stores a
+        when it had that channel in v0.62, leaves out each other link, and stores a
         status that lists them all. To see and pick the channels first, plan
         ``synnax.impact.import_file``.
 
