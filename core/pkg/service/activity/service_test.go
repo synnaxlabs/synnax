@@ -258,7 +258,6 @@ var _ = Describe("Service", func() {
 			source := framer.SubjectReference(t.ResourceID())
 			for _, name := range []string{"Read tank", "Read tank (check)"} {
 				defer s.OpenWriter(
-					ctx,
 					login,
 					control.Subject{Name: name, Source: source},
 				)()
@@ -270,7 +269,6 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should return a writer whose source is not a task of the Core",
 			func(ctx SpecContext, source control.Reference) {
 				defer s.OpenWriter(
-					ctx,
 					login,
 					control.Subject{Name: "Engine", Source: &source},
 				)()
@@ -287,7 +285,6 @@ var _ = Describe("Service", func() {
 
 		It("Should not count a writer of a Driver", func(ctx SpecContext) {
 			defer s.OpenWriter(
-				ctx,
 				resource.ID{Type: resource.TypeRack, Key: "65537"},
 				control.Subject{Name: "Read tank (spool)"},
 			)()
