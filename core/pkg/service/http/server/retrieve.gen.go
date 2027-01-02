@@ -355,12 +355,21 @@ func newIndexes() indexes {
 					if v1.Password != nil {
 						targets = append(targets, *v1.Password)
 					}
+				case auth.DigestAuth:
+					if v1.Password != nil {
+						targets = append(targets, *v1.Password)
+					}
 				}
 				return targets
 			},
 			Detach: func(e *Server, t secret.Key) {
 				switch v2 := e.Auth.Variant.(type) {
 				case auth.BasicAuth:
+					if v2.Password != nil && *v2.Password == t {
+						v2.Password = nil
+					}
+					e.Auth.Variant = v2
+				case auth.DigestAuth:
 					if v2.Password != nil && *v2.Password == t {
 						v2.Password = nil
 					}
@@ -375,6 +384,13 @@ func newIndexes() indexes {
 			) error {
 				switch v3 := e.Auth.Variant.(type) {
 				case auth.BasicAuth:
+					if v3.Password != nil {
+						if t, ok := to[*v3.Password]; ok {
+							*v3.Password = t
+						}
+					}
+					e.Auth.Variant = v3
+				case auth.DigestAuth:
 					if v3.Password != nil {
 						if t, ok := to[*v3.Password]; ok {
 							*v3.Password = t

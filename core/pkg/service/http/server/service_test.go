@@ -645,6 +645,9 @@ var _ = Describe("Service", func() {
 		Entry("basic", "auth.password", func(k secret.Key) auth.AuthVariant {
 			return auth.BasicAuth{Username: "admin", Password: new(k)}
 		}),
+		Entry("digest", "auth.password", func(k secret.Key) auth.AuthVariant {
+			return auth.DigestAuth{Username: "admin", Password: new(k)}
+		}),
 		Entry("API key header", "auth.key", func(k secret.Key) auth.AuthVariant {
 			return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}
 		}),
@@ -685,6 +688,9 @@ var _ = Describe("Service", func() {
 		}),
 		Entry("basic", "auth.password", func(k secret.Key) auth.AuthVariant {
 			return auth.BasicAuth{Username: "admin", Password: new(k)}
+		}),
+		Entry("digest", "auth.password", func(k secret.Key) auth.AuthVariant {
+			return auth.DigestAuth{Username: "admin", Password: new(k)}
 		}),
 		Entry("API key header", "auth.key", func(k secret.Key) auth.AuthVariant {
 			return auth.APIKeyHeaderAuth{Key: k, Header: "X-Key"}

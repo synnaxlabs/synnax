@@ -519,6 +519,26 @@ class TestHTTPServerResource:
         assert server.auth.key == key
         assert server.auth.header == "X-Key"
 
+    @pytest.mark.parametrize("password", [uuid4(), None])
+    def test_round_trips_digest_login(self, password: UUID | None) -> None:
+        """Should keep a Digest login through JSON, with and without a password."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "auth": {"type": "digest", "username": "admin", "password": password},
+            }
+        )
+        assert server.auth == sy.http.auth.DigestAuth(
+            username="admin", password=password
+        )
+        decoded = sy.http.server.Server.model_validate_json(server.model_dump_json())
+        assert decoded.auth == server.auth
+
+    def test_refuses_nil_digest_password(self) -> None:
+        """Should refuse a Digest login whose password is the nil key."""
+        with pytest.raises(ValidationError, match="password"):
+            sy.http.auth.DigestAuth(username="admin", password=UUID(int=0))
+
     @pytest.mark.parametrize(
         "change",
         [

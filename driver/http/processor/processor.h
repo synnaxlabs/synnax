@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,6 +79,8 @@ private:
         x::telem::TimeSpan sent_after;
         /// @brief time from start until the last response began.
         x::telem::TimeSpan answered_after;
+        /// @brief responses that led to another request before the last response began.
+        long answered_follows = 0;
         CURL *handle = nullptr;
         /// @brief scheme, host, and port of the request URL.
         std::string origin;
@@ -92,6 +94,12 @@ private:
         /// @brief true when a 302 or 303 turned a request that is not idempotent into
         /// a GET, which a later 301 may follow.
         bool sends_get = false;
+        /// @brief the request, which outlives the transfer.
+        const Request *request = nullptr;
+        /// @brief true when the transfer answers a Digest challenge.
+        bool logged_in = false;
+        /// @brief why the transfer cannot log in to the device with Digest.
+        x::errors::Error login_error;
         /// @brief bytes of requests sent before the latest request.
         long request_size = 0;
         /// @brief responses that led to another request before the latest request.
@@ -166,6 +174,14 @@ private:
 
     /// @brief starts the transfer for p on gate, false if no curl handle could be made.
     bool dispatch(PendingRequest &&p, Gate &gate);
+
+    /// @brief answers the Digest challenge that ended the first try of t, which sent
+    /// the whole request with no login. Sends the request again on the same handle,
+    /// which holds the challenge. A challenge that curl gets with its own Digest option
+    /// would first cost a request with an empty body, which a device can act on.
+    /// @returns false when t is over: it got a response other than a challenge, or it
+    /// cannot answer, which it notes in login_error.
+    bool log_in(CURLcode code, ActiveTransfer &t);
 
     /// @brief detaches and destroys a transfer's curl handle.
     void finish(CURL *handle, const ActiveTransfer &t);

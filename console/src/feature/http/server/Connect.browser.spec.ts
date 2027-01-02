@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -383,6 +383,23 @@ describe("HTTP.Server.useConnectModal", () => {
         { client },
       );
       await screen.findByText(token.name);
+      const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+      pressSubmit();
+      expect((await answered).args).toEqual({ grant: expect.any(String) });
+      expect(await result()).toBe(server.key);
+    });
+
+    it("should send a Digest password through a grant", async () => {
+      const password = await createSecret(client, secrets);
+      const { server, scan } = await createScannedServer({
+        auth: { type: "digest", username: "ops", password: password.key },
+      });
+      const { result } = await renderModalOpener(
+        HTTP.Server.useConnectModal,
+        [{ deviceKey: server.key }],
+        { client },
+      );
+      await screen.findByText(password.name);
       const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
       pressSubmit();
       expect((await answered).args).toEqual({ grant: expect.any(String) });

@@ -16,10 +16,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Writer creates, updates, and deletes WebSocket servers in the transaction given to
@@ -64,6 +66,24 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
+// check returns a validation error when s is invalid or has a Digest login, which the
+// Driver cannot send to open a WebSocket.
+func check(s Server) error {
+	if err := s.Validate(); err != nil {
+		return err
+	}
+	if _, ok := s.Auth.Variant.(auth.DigestAuth); ok {
+		return validate.PathedError(
+			errors.Wrap(
+				validate.ErrValidation,
+				"a WebSocket server cannot use a Digest login",
+			),
+			"auth",
+		)
+	}
+	return nil
+}
+
 // Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
 // validation error when s is invalid, when another server holds its key, when its name
@@ -71,7 +91,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 // does not exist. After the transaction commits, Create broadcasts a create action that
 // carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
-	if err := s.Validate(); err != nil {
+	if err := check(*s); err != nil {
 		return err
 	}
 	if s.Key == uuid.Nil() {
@@ -141,7 +161,7 @@ func (w Writer) update(
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err := updated.Validate(); err != nil {
+			if err := check(updated); err != nil {
 				return nil, err
 			}
 			next = updated

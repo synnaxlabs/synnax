@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,6 +36,8 @@ struct Route {
     std::string response_body;
     /// @brief Content-Type header.
     std::string content_type = "application/json";
+    /// @brief other response headers.
+    std::map<std::string, std::string> headers;
     /// @brief delay before responding.
     x::telem::TimeSpan delay;
     /// @brief delay after the headers are sent and before the body.
@@ -64,6 +66,8 @@ struct ReceivedRequest {
     Method method;
     /// @brief request path.
     std::string path;
+    /// @brief the path and query exactly as the client sent them.
+    std::string target;
     /// @brief request body.
     std::string body;
     /// @brief request headers.
@@ -78,7 +82,14 @@ struct ReceivedRequest {
 };
 
 /// @brief the hash of an HTTP Digest login (RFC 7616).
-enum class DigestAlgorithm { MD5, SHA256 };
+enum class DigestAlgorithm {
+    MD5,
+    MD5_SESS,
+    SHA256,
+    SHA256_SESS,
+    SHA512_256,
+    SHA512_256_SESS,
+};
 
 /// @brief the HTTP Digest login that a mock server requires.
 struct DigestLogin {
@@ -158,6 +169,8 @@ struct RawResponse {
     std::string bytes;
     /// @brief delay before the bytes are sent, or before the connection ends.
     x::telem::TimeSpan delay;
+    /// @brief when true, the connection ends after the bytes.
+    bool hangs_up = false;
 };
 
 /// @brief a keep-alive response with no body, for HangupConfig::answers.
@@ -183,6 +196,10 @@ struct HangupConfig {
     /// @brief when true, each connection starts with a CONNECT request, as if the
     /// server were its own HTTP proxy. The server answers it and does not count it.
     bool tunnel = false;
+    /// @brief when true, a connection answers one request, and hangs up on the next one
+    /// without counting it, like a device that closes after each response but whose
+    /// close reaches the client too late.
+    bool single_use = false;
 };
 
 /// @brief a server that reads each request and then ends the connection with no

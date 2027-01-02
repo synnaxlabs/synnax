@@ -38,6 +38,7 @@
 #include "driver/bypass/bypass.h"
 #include "driver/common/tare.h"
 #include "driver/control/state.h"
+#include "driver/curl/curl.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -303,6 +304,7 @@ struct Options {
     x::telem::TimeSpan timeout = x::telem::SECOND;
     std::size_t max_concurrent_requests = DEFAULT_MAX_CONCURRENT_REQUESTS;
     std::map<std::string, std::string> auth_query_params;
+    std::optional<curl::DigestLogin> digest;
     x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY;
 };
 
@@ -320,6 +322,7 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
             .timeout = opts.timeout,
             .max_concurrent_requests = opts.max_concurrent_requests,
             .auth_query_params = opts.auth_query_params,
+            .digest = opts.digest,
             .tls = {.verification_disabled = true},
         },
         request_configs(endpoints)
@@ -518,6 +521,40 @@ TEST(HTTPReadTask, SingleEndpointGETNumericField) {
     EXPECT_EQ(fr.size(), 2);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 23.5, 0.001);
     EXPECT_NEAR(fr.at<double>(ep.channels[1].key, 0), 80.0, 0.001);
+}
+
+/// @brief it should read from a server that requires a Digest login, with each
+/// algorithm.
+TEST(HTTPReadTask, DigestLogin) {
+    const auto client = new_test_client();
+    const auto ep = create_endpoint(
+        client,
+        "/api/data",
+        {{field<synnax::icd::FloatJSONField>("/value"), x::telem::FLOAT64_T}}
+    );
+    for (const auto algorithm:
+         {testutil::DigestAlgorithm::MD5, testutil::DigestAlgorithm::SHA256}) {
+        testutil::Server server(
+            testutil::ServerConfig{
+                .routes = {route("/api/data", R"({"value": 23.5})")},
+                .digest = testutil::DigestLogin{
+                    .username = "user",
+                    .password = "pass",
+                    .algorithms = {algorithm},
+                },
+            }
+        );
+        ASSERT_NIL(server.start());
+        const auto [fr, res] = read_once(
+            client,
+            create_config({ep}),
+            server.base_url(),
+            {.digest = curl::DigestLogin{.username = "user", .password = "pass"}}
+        );
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(res.warning.empty());
+        EXPECT_EQ(fr.at<double>(ep.channels[0].key, 0), 23.5);
+    }
 }
 
 /// @brief it should read a text message from the body of a response.

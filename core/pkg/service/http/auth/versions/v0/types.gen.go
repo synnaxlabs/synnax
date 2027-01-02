@@ -39,6 +39,10 @@ const (
 	APIKeyHeaderAuthType AuthType = "api_key_header"
 	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
 	APIKeyQueryParamAuthType AuthType = "api_key_query_param"
+	// DigestAuthType proves a user name and password with HTTP Digest authentication
+	// (RFC 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its
+	// -sess form.
+	DigestAuthType AuthType = "digest"
 )
 
 // AuthVariant is implemented by every Auth variant.
@@ -133,6 +137,31 @@ func (a APIKeyQueryParamAuth) Validate() error {
 	return v.Error()
 }
 
+// DigestAuth proves a user name and password with HTTP Digest authentication (RFC
+// 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.
+type DigestAuth struct {
+	// Username is the user name to authenticate with.
+	Username string `json:"username" msgpack:"username"`
+	// Password is the secret that holds the password. Absent for no password.
+	Password *secret.Key `json:"password,omitzero" msgpack:"password,omitempty"`
+}
+
+func (DigestAuth) isAuthVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (d DigestAuth) Validate() error {
+	v := validate.New()
+	v.NotEmptyString("username", d.Username)
+	if d.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(d.Username)), "User name must not contain a colon or a control character")
+	}
+	if d.Password != nil {
+		v.NonZero("password", *d.Password)
+	}
+	return v.Error()
+}
+
 // Auth holds the credentials that the Driver sends with each request.
 type Auth struct {
 	Variant AuthVariant
@@ -168,6 +197,11 @@ func (u Auth) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type AuthType `json:"type"`
 			APIKeyQueryParamAuth
 		}{Type: APIKeyQueryParamAuthType, APIKeyQueryParamAuth: v})
+	case DigestAuth:
+		return json.MarshalEncode(enc, struct {
+			Type AuthType `json:"type"`
+			DigestAuth
+		}{Type: DigestAuthType, DigestAuth: v})
 	default:
 		return errors.Newf("Auth: unknown variant %T", v)
 	}
@@ -238,6 +272,15 @@ func (u *Auth) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.APIKeyQueryParamAuth
+	case DigestAuthType:
+		var v struct {
+			Type AuthType `json:"type"`
+			DigestAuth
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DigestAuth
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -261,6 +304,8 @@ func (u Auth) Type() AuthType {
 		return APIKeyHeaderAuthType
 	case APIKeyQueryParamAuth:
 		return APIKeyQueryParamAuthType
+	case DigestAuth:
+		return DigestAuthType
 	}
 	return ""
 }
@@ -278,6 +323,8 @@ func (u Auth) Validate() error {
 	case APIKeyHeaderAuth:
 		v.Exec(variant.Validate)
 	case APIKeyQueryParamAuth:
+		v.Exec(variant.Validate)
+	case DigestAuth:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()

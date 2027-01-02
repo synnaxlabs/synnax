@@ -515,6 +515,29 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key).Auth).To(Equal(s.Auth))
 		})
 
+		It("Should refuse a Digest login on a create and an edit", func(
+			ctx SpecContext,
+		) {
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot use a Digest login")),
+			)
+			digest := auth.Auth{Variant: auth.DigestAuth{Username: "admin"}}
+			s := newServer()
+			s.Auth = digest
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(refused)
+			stored := newServer()
+			Expect(svc.NewWriter(tx).Create(ctx, &stored)).To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				stored.Key,
+				set(
+					[]string{"auth"},
+					map[string]any{"type": "digest", "username": "admin"},
+				),
+			)).To(refused)
+		})
+
 		It("Should refuse a login that names a missing secret", func(ctx SpecContext) {
 			s := newServer()
 			s.Auth = auth.Auth{Variant: auth.BearerAuth{Token: uuid.New()}}

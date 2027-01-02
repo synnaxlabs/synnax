@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -38,6 +39,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/testutil.h"
+#include "driver/curl/curl.h"
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
@@ -200,12 +202,14 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     const std::string &base_url,
     const RetryConfig &retry = NO_RETRY,
     const x::telem::TimeSpan timeout = x::telem::SECOND,
-    const std::map<std::string, std::string> &auth_query_params = {}
+    const std::map<std::string, std::string> &auth_query_params = {},
+    const std::optional<curl::DigestLogin> &digest = std::nullopt
 ) {
     const device::ConnectionConfig conn{
         .base_url = base_url,
         .timeout = timeout,
         .auth_query_params = auth_query_params,
+        .digest = digest,
         .tls = {.verification_disabled = true},
     };
     driver::icd::Resources resources{.icds = cfg.icds};
@@ -233,6 +237,49 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
     EXPECT_NIL(sink->start("", cancel));
     return {std::move(sink), std::move(processor)};
 }
+
+/// @brief a server with one POST route at /api/control that requires a Digest login,
+/// and a sink that sends channel 1 to it.
+struct DigestDevice {
+    testutil::Server server;
+    std::unique_ptr<WriteTaskSink> sink;
+
+    explicit DigestDevice(
+        testutil::Route route,
+        testutil::DigestLogin login = {},
+        const std::string &password = "pass"
+    ):
+        server(config(std::move(route), std::move(login))) {
+        EXPECT_NIL(this->server.start());
+        this->sink = make_sink(
+                         write_config({endpoint("POST", "/api/control", 1)}),
+                         this->server.base_url(),
+                         NO_RETRY,
+                         x::telem::SECOND,
+                         {},
+                         curl::DigestLogin{.username = "user", .password = password}
+        )
+                         .first;
+    }
+
+    /// @returns the body of each command that the server ran.
+    [[nodiscard]] std::vector<std::string> accepted() const {
+        std::vector<std::string> bodies;
+        for (const auto &req: this->server.received_requests())
+            if (req.accepted) bodies.push_back(req.body);
+        return bodies;
+    }
+
+private:
+    static testutil::ServerConfig
+    config(testutil::Route route, testutil::DigestLogin login) {
+        route.method = Method::POST;
+        route.path = "/api/control";
+        login.username = "user";
+        login.password = "pass";
+        return {.routes = {std::move(route)}, .digest = std::move(login)};
+    }
+};
 
 /// @brief counts the requests that match a given path.
 size_t count_requests_for_path(
@@ -1942,6 +1989,44 @@ TEST(HTTPWriteTask, POST500IsNotResent) {
     EXPECT_EQ(held.message, "Dropped command");
     EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
     EXPECT_EQ(server.received_requests().size(), 1);
+}
+
+/// @brief it should run each command once, whole, on a server that requires a Digest
+/// login, with each algorithm.
+TEST(HTTPWriteTask, DigestLogin) {
+    for (const auto algorithm:
+         {testutil::DigestAlgorithm::MD5, testutil::DigestAlgorithm::SHA256}) {
+        const DigestDevice t({}, {.algorithms = {algorithm}});
+        send(*t.sink, 1, 1.0);
+        send(*t.sink, 1, 2.0);
+        EXPECT_EQ(
+            t.accepted(),
+            (std::vector<std::string>{R"({"value":1})", R"({"value":2})"})
+        );
+        EXPECT_TRUE(t.sink->held_warning().message.empty());
+    }
+}
+
+/// @brief it should drop a POST command that gets a 500 after the login, not send it
+/// again.
+TEST(HTTPWriteTask, DigestPOST500IsNotResent) {
+    const DigestDevice t({.status_code = 500});
+    send(*t.sink, 1, 1.0);
+    const auto held = t.sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+    EXPECT_EQ(t.accepted().size(), 1);
+}
+
+/// @brief it should stop with an error that names no part of the login when the server
+/// refuses the password.
+TEST(HTTPWriteTask, DigestWrongPassword) {
+    const DigestDevice t({}, {}, "guess");
+    auto frame = commands({{1, {1.0}}});
+    const auto err = t.sink->write(frame);
+    ASSERT_MATCHES(err, errors::CRITICAL_ERROR);
+    EXPECT_TRUE(err.data().ends_with("/api/control returned 401")) << err.data();
+    EXPECT_TRUE(t.accepted().empty());
 }
 
 /// @brief it should hold a PUT command that times out for a retry, since PUT is

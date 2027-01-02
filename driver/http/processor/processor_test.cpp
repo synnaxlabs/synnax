@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,21 +24,30 @@
 #include "absl/strings/match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <openssl/evp.h>
 
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/env/env.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/curl/curl.h"
+#include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/processor/processor.h"
 #include "driver/http/testutil/server.h"
+#include "driver/http/types/types.h"
 
 namespace driver::http {
 namespace {
 using ::testing::Contains;
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::Pair;
+using testutil::DigestAlgorithm;
 
 // Only bounds a hang. A loaded runner can stall a loopback request for seconds, so a
 // test that wants a timeout sets a short one itself.
@@ -444,6 +453,7 @@ TEST_P(ReusedHangupTest, SendsRedirectedRequestThatIsNotIdempotentOnce) {
         errors::TEMPORARY_ERROR
     );
     EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(resp.status_code, 307);
     EXPECT_EQ(server->requests(), 2);
 }
 
@@ -1701,5 +1711,573 @@ TEST(ProcessorTest, ResponseAtMaxResponseSizeSucceeds) {
     Processor proc;
     const auto resp = ASSERT_NIL_P(proc.execute(req));
     EXPECT_EQ(resp.body.size(), 1024);
+}
+
+namespace {
+const std::string USERNAME = "operator";
+const std::string PASSWORD = "launch-code";
+
+/// @brief starts a server that requires a Digest login on each route that is not open.
+std::unique_ptr<testutil::Server>
+serve_digest(std::vector<testutil::Route> routes, testutil::DigestLogin login = {}) {
+    login.username = USERNAME;
+    login.password = PASSWORD;
+    auto server = std::make_unique<testutil::Server>(testutil::ServerConfig{
+        .routes = std::move(routes),
+        .digest = std::move(login),
+    });
+    EXPECT_NIL(server->start());
+    return server;
+}
+
+/// @returns a route at /run that answers 200 "ok".
+testutil::Route run_route(const Method method) {
+    return {
+        .method = method,
+        .path = "/run",
+        .response_body = "ok",
+        .content_type = "text/plain",
+    };
+}
+
+/// @returns a request to /run that logs in with password.
+Request run_request(
+    const testutil::Server &server,
+    const Method method,
+    const std::string &password = PASSWORD
+) {
+    return {
+        .url = server.base_url() + "/run?step=1",
+        .method = method,
+        .timeout = 5 * x::telem::SECOND,
+        .digest = curl::DigestLogin{.username = USERNAME, .password = password},
+        .body = has_request_body(method) ? "go" : "",
+    };
+}
+
+/// @returns the body of each request that the server accepted, so each command that a
+/// device ran.
+std::vector<std::string> accepted_bodies(const testutil::Server &server) {
+    std::vector<std::string> bodies;
+    for (const auto &req: server.received_requests())
+        if (req.accepted) bodies.push_back(req.body);
+    return bodies;
+}
+
+/// @returns the error of a POST to a device whose 401 has challenge as its
+/// WWW-Authenticate header, after it checks that the device got no login.
+x::errors::Error refused_challenge(const std::string &challenge) {
+    auto route = run_route(Method::POST);
+    route.status_code = 401;
+    if (!challenge.empty()) route.headers["WWW-Authenticate"] = challenge;
+    route.open = true;
+    const auto server = serve_digest({route});
+    Processor proc;
+    const auto [resp, err] = proc.execute(run_request(*server, Method::POST));
+    EXPECT_EQ(resp.status_code, 401);
+    const auto received = server->received_requests();
+    EXPECT_EQ(received.size(), 1);
+    EXPECT_EQ(received.at(0).headers.count("Authorization"), 0);
+    return err;
+}
+}
+
+struct LoginCase {
+    Method method;
+    DigestAlgorithm algorithm;
+};
+
+class LoginTest : public ::testing::TestWithParam<LoginCase> {};
+
+/// @brief it should log in with each method and algorithm, and send each request whole
+/// so the device never gets an empty command.
+TEST_P(LoginTest, SendsRequestOnceAccepted) {
+    const auto [method, algorithm] = GetParam();
+    const auto server = serve_digest({run_route(method)}, {.algorithms = {algorithm}});
+    Processor proc;
+    const auto req = run_request(*server, method);
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(resp.body, "ok");
+    EXPECT_TRUE(resp.sent);
+    const auto received = server->received_requests();
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_EQ(received[0].body, req.body);
+    EXPECT_FALSE(received[0].accepted);
+    EXPECT_EQ(received[0].headers.count("Authorization"), 0);
+    EXPECT_THAT(accepted_bodies(*server), ElementsAre(req.body));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    DigestTest,
+    LoginTest,
+    ::testing::Values(
+        LoginCase{Method::GET, DigestAlgorithm::MD5},
+        LoginCase{Method::GET, DigestAlgorithm::MD5_SESS},
+        LoginCase{Method::GET, DigestAlgorithm::SHA256},
+        LoginCase{Method::GET, DigestAlgorithm::SHA256_SESS},
+        LoginCase{Method::GET, DigestAlgorithm::SHA512_256},
+        LoginCase{Method::GET, DigestAlgorithm::SHA512_256_SESS},
+        LoginCase{Method::POST, DigestAlgorithm::MD5},
+        LoginCase{Method::POST, DigestAlgorithm::SHA256},
+        LoginCase{Method::PUT, DigestAlgorithm::SHA256},
+        LoginCase{Method::PATCH, DigestAlgorithm::SHA256},
+        LoginCase{Method::DEL, DigestAlgorithm::MD5},
+        LoginCase{Method::DEL, DigestAlgorithm::SHA256}
+    )
+);
+
+/// @brief it should return the 401 of a wrong password after one try, with no text that
+/// holds the password or a login value.
+TEST(DigestTest, WrongPassword) {
+    const auto server = serve_digest({run_route(Method::POST)});
+    Processor proc;
+    const auto req = run_request(*server, Method::POST, "guess");
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 401);
+    EXPECT_EQ(server->received_requests().size(), 2);
+    EXPECT_THAT(accepted_bodies(*server), IsEmpty());
+    for (const auto &text: {resp.body, req.describe()}) {
+        EXPECT_THAT(text, Not(HasSubstr("guess")));
+        EXPECT_THAT(text, Not(HasSubstr("response=")));
+    }
+}
+
+/// @brief it should answer the new challenge of a device that calls the nonce stale.
+TEST(DigestTest, StaleNonce) {
+    const auto server = serve_digest(
+        {{.path = "/run", .status_code = 307, .redirect_to = "/moved"},
+         {.path = "/moved", .response_body = "ok"}},
+        {.nonce_uses = 1}
+    );
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(run_request(*server, Method::GET)));
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(resp.body, "ok");
+    const auto received = server->received_requests();
+    ASSERT_EQ(received.size(), 4);
+    EXPECT_FALSE(received[2].accepted);
+    EXPECT_TRUE(received[3].accepted);
+}
+
+/// @brief it should send a command again with its whole body after a stale nonce.
+TEST(DigestTest, StaleNonceKeepsBody) {
+    testutil::Route moved = run_route(Method::POST);
+    moved.path = "/moved";
+    auto first = run_route(Method::POST);
+    first.status_code = 307;
+    first.redirect_to = "/moved";
+    const auto server = serve_digest({first, moved}, {.nonce_uses = 1});
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(run_request(*server, Method::POST)));
+    EXPECT_EQ(resp.status_code, 200);
+    for (const auto &req: server->received_requests())
+        EXPECT_EQ(req.body, "go");
+    EXPECT_THAT(accepted_bodies(*server), ElementsAre("go", "go"));
+}
+
+/// @brief it should send a repeated query parameter in the same order with and without
+/// the login, since the login covers the query.
+TEST(DigestTest, KeepsRepeatedQueryParams) {
+    const auto server = serve_digest({run_route(Method::GET)});
+    const auto req = device::build_request(
+        {
+            .base_url = server->base_url(),
+            .timeout = 5 * x::telem::SECOND,
+            .digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD},
+        },
+        {
+            .path = "/run",
+            .query_params = {{"webId", "b"}, {"time", "now"}, {"webId", "a&c"}},
+        }
+    );
+    Processor proc;
+    EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+    const auto received = server->received_requests();
+    ASSERT_EQ(received.size(), 2);
+    EXPECT_FALSE(received[0].accepted);
+    EXPECT_TRUE(received[1].accepted);
+    for (const auto &r: received)
+        EXPECT_EQ(r.target, "/run?webId=b&time=now&webId=a%26c");
+}
+
+/// @brief it should send the login again for each new request.
+TEST(DigestTest, EachRequestLogsIn) {
+    const auto server = serve_digest({run_route(Method::GET)});
+    Processor proc;
+    const auto req = run_request(*server, Method::GET);
+    for (int i = 0; i < 3; i++)
+        EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+    EXPECT_EQ(server->received_requests().size(), 6);
+    EXPECT_EQ(accepted_bodies(*server).size(), 3);
+}
+
+class OpenEndpointTest : public ::testing::TestWithParam<Method> {};
+
+/// @brief it should send an idempotent request once, whole, to an endpoint that asks
+/// for no login, and return the answer.
+TEST_P(OpenEndpointTest, AcceptsIdempotentRequest) {
+    auto route = run_route(GetParam());
+    route.open = true;
+    const auto server = serve_digest({route});
+    Processor proc;
+    auto req = run_request(*server, GetParam());
+    req.idempotent = !is_idempotent(GetParam());
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(resp.body, "ok");
+    EXPECT_EQ(server->received_requests().size(), 1);
+    EXPECT_THAT(accepted_bodies(*server), ElementsAre(req.body));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    DigestTest,
+    OpenEndpointTest,
+    ::testing::Values(
+        Method::GET,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::DEL
+    )
+);
+
+class OpenDeviceTest : public ::testing::TestWithParam<Method> {};
+
+/// @brief it should fail a command that is not idempotent and that a device ran with no
+/// login, and say so. The device gets the command once, whole.
+TEST_P(OpenDeviceTest, FailsCommand) {
+    auto route = run_route(GetParam());
+    route.open = true;
+    const auto server = serve_digest({route});
+    Processor proc;
+    const auto req = run_request(*server, GetParam());
+    const auto [resp, err] = proc.execute(req);
+    ASSERT_MATCHES(err, errors::CRITICAL_ERROR);
+    EXPECT_THAT(err.data(), HasSubstr("ran the request without a login"));
+    EXPECT_TRUE(resp.sent);
+    EXPECT_THAT(accepted_bodies(*server), ElementsAre(req.body));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    DigestTest,
+    OpenDeviceTest,
+    ::testing::Values(Method::POST, Method::PATCH)
+);
+
+/// @brief it should return an error status that comes before the login as it is.
+TEST(DigestTest, ErrorStatusBeforeLogin) {
+    auto route = run_route(Method::POST);
+    route.open = true;
+    route.status_code = 503;
+    const auto server = serve_digest({route});
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(run_request(*server, Method::POST)));
+    EXPECT_EQ(resp.status_code, 503);
+    EXPECT_EQ(server->received_requests().size(), 1);
+}
+
+/// @brief it should not send a command again when the device redirected it to a page
+/// that asks for a login, since the device may have run it.
+TEST(DigestTest, LoginAfterRedirectOfCommand) {
+    auto route = run_route(Method::POST);
+    route.open = true;
+    route.status_code = 303;
+    route.redirect_to = "/status";
+    const auto server = serve_digest(
+        {route, {.path = "/status", .response_body = "ok"}}
+    );
+    Processor proc;
+    const auto [resp, err] = proc.execute(run_request(*server, Method::POST));
+    ASSERT_MATCHES(err, errors::CRITICAL_ERROR);
+    EXPECT_THAT(err.data(), HasSubstr("may have run the request"));
+    EXPECT_TRUE(resp.sent);
+    EXPECT_THAT(accepted_bodies(*server), ElementsAre("go"));
+}
+
+/// @brief it should log in again from the start when an idempotent request got a
+/// redirect before the login.
+TEST(DigestTest, LoginAfterRedirectOfRead) {
+    const auto server = serve_digest(
+        {{.path = "/run", .status_code = 302, .redirect_to = "/data", .open = true},
+         {.path = "/data", .response_body = "ok"}}
+    );
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(run_request(*server, Method::GET)));
+    EXPECT_EQ(resp.status_code, 200);
+    EXPECT_EQ(resp.body, "ok");
+}
+
+/// @brief it should not send the login to another origin.
+TEST(DigestTest, RedirectToAnotherOrigin) {
+    const auto other = serve_digest({run_route(Method::GET)});
+    const auto server = serve_digest({{
+        .path = "/run",
+        .status_code = 307,
+        .redirect_to = other->base_url() + "/run",
+    }});
+    Processor proc;
+    const auto [resp, err] = proc.execute(run_request(*server, Method::GET));
+    ASSERT_MATCHES(err, errors::CRITICAL_ERROR);
+    EXPECT_THAT(err.data(), HasSubstr("refused redirect"));
+    EXPECT_THAT(other->received_requests(), IsEmpty());
+}
+
+/// @brief it should take the sample time from the request with the login, not from the
+/// challenge before it.
+TEST(DigestTest, SampleTimeExcludesChallenge) {
+    const auto challenge_delay = 200 * x::telem::MILLISECOND;
+    const auto answer_delay = 400 * x::telem::MILLISECOND;
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.answers = {
+             {
+                 .bytes = "HTTP/1.1 401 Unauthorized\r\n"
+                          "WWW-Authenticate: Digest realm=\"d\", nonce=\"n\", "
+                          "algorithm=SHA-256, qop=\"auth\"\r\n"
+                          "Content-Length: 0\r\nConnection: close\r\n\r\n",
+                 .delay = challenge_delay,
+             },
+             {
+                 .bytes = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+                 .delay = answer_delay,
+             }
+         }}
+    );
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r");
+    req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+
+    Processor proc;
+    const auto before = x::telem::Timestamp::now();
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+    EXPECT_EQ(server.requests(), 2);
+    // The sample is half of answer_delay from each end of the request with the login.
+    // A quarter leaves room for the clock of curl.
+    EXPECT_GE(resp.sample_time, before + challenge_delay + answer_delay / 4);
+    EXPECT_LE(resp.sample_time, resp.time_range.end - answer_delay / 4);
+}
+
+/// @returns the keep-alive response of a device that asks for a Digest login, with the
+/// headers of a body of length bytes.
+testutil::RawResponse challenge_answer(const int length = 0) {
+    return {
+        .bytes = "HTTP/1.1 401 Unauthorized\r\n"
+                 "WWW-Authenticate: Digest realm=\"d\", nonce=\"n\", "
+                 "algorithm=SHA-256, qop=\"auth\"\r\n"
+                 "Content-Length: " +
+                 std::to_string(length) + "\r\n\r\n",
+    };
+}
+
+/// @brief it should send a command with its login once when the connection ends with no
+/// response, since the device may have run it.
+TEST_P(ReusedHangupTest, SendsCommandWithDigestLoginOnce) {
+    const auto server = serve({challenge_answer()});
+    Processor proc;
+    auto req = request(*server, Method::POST);
+    req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+    const auto resp = ASSERT_OCCURRED_AS_P(proc.execute(req), errors::TEMPORARY_ERROR);
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(server->requests(), 2);
+}
+
+/// @brief it should log in to a device that closes the connection after its challenge
+/// with no notice, for a command and for an idempotent request.
+TEST(DigestTest, LoginAfterUnannouncedClose) {
+    for (const bool idempotent: {false, true}) {
+        testutil::HangupServer server(
+            testutil::Hangup::CLOSE,
+            {
+                .answers = {challenge_answer(), testutil::OK_ANSWER},
+                .single_use = true,
+            }
+        );
+        ASSERT_NIL(server.start());
+        auto req = make_request(server.base_url(), "/r", Method::POST);
+        req.idempotent = idempotent;
+        req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+        Processor proc;
+        EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+        EXPECT_EQ(server.requests(), 2);
+    }
+}
+
+/// @brief it should log in when the body of the challenge ends early, since a device
+/// that refuses a command does not run it.
+TEST(DigestTest, LoginAfterCutChallenge) {
+    auto challenge = challenge_answer(10);
+    challenge.bytes += "abc";
+    challenge.hangs_up = true;
+    for (const bool secure: {false, true}) {
+        testutil::HangupServer server(
+            testutil::Hangup::CLOSE,
+            {
+                .answers = {challenge, testutil::OK_ANSWER},
+                .cert_path = secure ? CERT_PATH : "",
+                .key_path = secure ? KEY_PATH : "",
+                .tls_close = true,
+            }
+        );
+        ASSERT_NIL(server.start());
+        auto req = make_request(server.base_url(), "/r", Method::POST);
+        req.tls.verification_disabled = true;
+        req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+        Processor proc;
+        EXPECT_EQ(ASSERT_NIL_P(proc.execute(req)).status_code, 200);
+        EXPECT_EQ(server.requests(), 2);
+    }
+}
+
+/// @brief it should fail a command as temporary when the response to its login ends
+/// early, and send it only once. Over TLS this holds with no TLS close too, since the
+/// challenge shows that the device took the client certificate.
+TEST(DigestTest, CutResponseAfterLoginIsTemporary) {
+    for (const bool secure: {false, true})
+        for (const bool tls_close: {false, true})
+            for (const auto &cut: CUT_ANSWERS) {
+                testutil::HangupServer server(
+                    testutil::Hangup::CLOSE,
+                    {
+                        .answers = {challenge_answer()},
+                        .cut_answer = cut,
+                        .cert_path = secure ? CERT_PATH : "",
+                        .key_path = secure ? KEY_PATH : "",
+                        .tls_close = tls_close,
+                    }
+                );
+                ASSERT_NIL(server.start());
+                auto req = make_request(server.base_url(), "/r", Method::POST);
+                req.tls.verification_disabled = true;
+                req.digest = curl::DigestLogin{
+                    .username = USERNAME,
+                    .password = PASSWORD,
+                };
+                Processor proc;
+                const auto resp = ASSERT_OCCURRED_AS_P(
+                    proc.execute(req),
+                    errors::TEMPORARY_ERROR
+                );
+                EXPECT_TRUE(resp.sent);
+                EXPECT_EQ(server.requests(), 2);
+            }
+}
+
+/// @brief it should give no status code when the last request with the login gets no
+/// answer, since the 401 of an earlier request is not its answer.
+TEST(DigestTest, NoStatusWithNoAnswerToLogin) {
+    testutil::RawResponse stale{
+        .bytes = "HTTP/1.1 401 Unauthorized\r\n"
+                 "WWW-Authenticate: Digest realm=\"d\", nonce=\"n2\", "
+                 "algorithm=SHA-256, qop=\"auth\", stale=true\r\n"
+                 "Content-Length: 0\r\n\r\n",
+    };
+    for (const auto &answers:
+         {std::vector{challenge_answer()}, std::vector{challenge_answer(), stale}})
+        for (const bool idempotent: {false, true}) {
+            SCOPED_TRACE(std::to_string(answers.size()) + " answers");
+            testutil::HangupServer server(
+                testutil::Hangup::CLOSE,
+                {.answers = answers}
+            );
+            ASSERT_NIL(server.start());
+            auto req = make_request(server.base_url(), "/r", Method::POST);
+            req.idempotent = idempotent;
+            req.digest = curl::DigestLogin{.username = USERNAME, .password = PASSWORD};
+            Processor proc;
+            const auto resp = ASSERT_OCCURRED_AS_P(
+                proc.execute(req),
+                errors::TEMPORARY_ERROR
+            );
+            EXPECT_TRUE(resp.sent);
+            EXPECT_EQ(resp.status_code, 0);
+        }
+}
+
+/// @brief it should give no status code when the request with the login times out.
+TEST(DigestTest, NoStatusWhenLoginTimesOut) {
+    auto route = run_route(Method::POST);
+    route.delay = 10 * x::telem::SECOND;
+    const auto server = serve_digest({route});
+    auto req = run_request(*server, Method::POST);
+    req.timeout = 300 * x::telem::MILLISECOND;
+    Processor proc;
+    const auto resp = ASSERT_OCCURRED_AS_P(
+        proc.execute(req),
+        errors::UNREACHABLE_ERROR
+    );
+    EXPECT_TRUE(resp.sent);
+    EXPECT_EQ(resp.status_code, 0);
+}
+
+/// @brief it should count the timeout of a request from its first try.
+TEST(DigestTest, TimeoutCoversBothTries) {
+    auto route = run_route(Method::GET);
+    route.delay = 10 * x::telem::SECOND;
+    const auto server = serve_digest({route});
+    Processor proc;
+    auto req = run_request(*server, Method::GET);
+    req.timeout = 200 * x::telem::MILLISECOND;
+    const auto start = x::telem::Timestamp::now();
+    const auto [resp, err] = proc.execute(req);
+    ASSERT_MATCHES(err, errors::UNREACHABLE_ERROR);
+    EXPECT_TRUE(resp.sent);
+    EXPECT_LT(x::telem::Timestamp::now() - start, 5 * x::telem::SECOND);
+}
+
+/// @brief it should say what a device asks for when the Driver cannot log in to it.
+TEST(DigestTest, ChallengeThatDriverCannotAnswer) {
+    const auto basic = refused_challenge(R"(Basic realm="device")");
+    ASSERT_MATCHES(basic, errors::CRITICAL_ERROR);
+    EXPECT_THAT(basic.data(), HasSubstr("did not ask for a Digest login"));
+    EXPECT_THAT(
+        refused_challenge("").data(),
+        HasSubstr("did not ask for a Digest login")
+    );
+    EXPECT_THAT(
+        refused_challenge(R"(Digest realm="d", nonce="n", algorithm="SHA-1")").data(),
+        HasSubstr("a Digest login with SHA-1, which the Driver does not support")
+    );
+    EXPECT_THAT(
+        refused_challenge(R"(Digest realm="d", algorithm=MD5, qop="auth")").data(),
+        HasSubstr("a Digest login with no nonce")
+    );
+}
+
+/// @brief it should refuse a login with MD5 when OpenSSL gives only approved hashes, as
+/// in FIPS mode, and send no login.
+TEST(DigestTest, FIPSModeRefusesMD5) {
+    const auto server = serve_digest(
+        {run_route(Method::POST)},
+        {.algorithms = {DigestAlgorithm::MD5}}
+    );
+    Processor proc;
+    ASSERT_EQ(EVP_set_default_properties(nullptr, "fips=yes"), 1);
+    const x::defer::defer restore([] { EVP_set_default_properties(nullptr, ""); });
+    const auto [resp, err] = proc.execute(run_request(*server, Method::POST));
+    ASSERT_MATCHES(err, errors::CRITICAL_ERROR);
+    EXPECT_THAT(err.data(), HasSubstr("with MD5, which FIPS mode refuses"));
+    EXPECT_EQ(server->received_requests().size(), 1);
+    EXPECT_THAT(accepted_bodies(*server), IsEmpty());
+}
+
+/// @brief it should cut a long algorithm that a device names, in each error that quotes
+/// it.
+TEST(DigestTest, LongAlgorithmIsCut) {
+    const std::string name(5'000, 'x');
+    const auto expect_cut = [&](const std::string &challenge) {
+        const auto err = refused_challenge(challenge);
+        ASSERT_MATCHES(err, errors::CRITICAL_ERROR);
+        EXPECT_THAT(
+            err.data(),
+            HasSubstr(std::string(MAX_BODY_EXCERPT_SIZE, 'x') + "...")
+        );
+        EXPECT_LT(err.data().size(), MAX_BODY_EXCERPT_SIZE + 100);
+    };
+    expect_cut(R"(Digest realm="d", nonce="n", algorithm=)" + name);
+    ASSERT_EQ(EVP_set_default_properties(nullptr, "fips=yes"), 1);
+    const x::defer::defer restore([] { EVP_set_default_properties(nullptr, ""); });
+    expect_cut(R"(Digest realm="algorithm=)" + name + R"(", nonce="n", algorithm=MD5)");
 }
 }

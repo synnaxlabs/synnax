@@ -49,7 +49,7 @@ var Links = []imex.Link{
 		Path:     "auth.password",
 		Type:     "secret",
 		Union:    "auth.type",
-		Variants: []string{"basic"},
+		Variants: []string{"basic", "digest"},
 	},
 	{
 		Path:     "auth.key",

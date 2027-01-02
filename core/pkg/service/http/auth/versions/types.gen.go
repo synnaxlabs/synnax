@@ -33,6 +33,10 @@ const (
 	APIKeyHeaderAuthType AuthType = v0.APIKeyHeaderAuthType
 	// APIKeyQueryParamAuthType sends an API key in a URL query parameter.
 	APIKeyQueryParamAuthType AuthType = v0.APIKeyQueryParamAuthType
+	// DigestAuthType proves a user name and password with HTTP Digest authentication
+	// (RFC 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its
+	// -sess form.
+	DigestAuthType AuthType = v0.DigestAuthType
 )
 
 // NoneAuth sends no credentials.
@@ -49,3 +53,7 @@ type APIKeyHeaderAuth = v0.APIKeyHeaderAuth
 
 // APIKeyQueryParamAuth sends an API key in a URL query parameter.
 type APIKeyQueryParamAuth = v0.APIKeyQueryParamAuth
+
+// DigestAuth proves a user name and password with HTTP Digest authentication (RFC
+// 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.
+type DigestAuth = v0.DigestAuth

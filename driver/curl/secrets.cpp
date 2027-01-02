@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -30,6 +31,16 @@ std::pair<std::string, x::errors::Error> read_secret(
     auto [values, err] = reader.read({key}, grant);
     if (err) return {"", err};
     return {std::move(values.at(key)), x::errors::NIL};
+}
+
+/// @returns the password that key holds, or an empty one when key is absent.
+std::pair<std::string, x::errors::Error> read_password(
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Key> &key,
+    const std::optional<synnax::secret::Grant> &grant
+) {
+    if (!key.has_value()) return {"", x::errors::NIL};
+    return read_secret(reader, *key, grant);
 }
 
 /// @returns true when value is empty, with a warning that the login sends nothing. A
@@ -56,12 +67,8 @@ std::pair<Credentials, x::errors::Error> read_auth(
         if (!warn_empty(token, "bearer token"))
             creds.headers["Authorization"] = "Bearer " + token;
     } else if (const auto *basic = std::get_if<http_auth::BasicAuth>(&auth)) {
-        std::string password;
-        if (basic->password.has_value()) {
-            auto [value, err] = read_secret(reader, *basic->password, grant);
-            if (err) return {Credentials{}, err};
-            password = std::move(value);
-        }
+        const auto [password, err] = read_password(reader, basic->password, grant);
+        if (err) return {Credentials{}, err};
         creds.headers["Authorization"] = "Basic " + x::base64::encode(
                                                         basic->username + ":" + password
                                                     );
@@ -76,6 +83,13 @@ std::pair<Credentials, x::errors::Error> read_auth(
         if (err) return {Credentials{}, err};
         if (!warn_empty(key, "API key"))
             creds.query_params[query->parameter] = std::move(key);
+    } else if (const auto *digest = std::get_if<http_auth::DigestAuth>(&auth)) {
+        auto [password, err] = read_password(reader, digest->password, grant);
+        if (err) return {Credentials{}, err};
+        creds.digest = DigestLogin{
+            .username = digest->username,
+            .password = std::move(password),
+        };
     }
     return {std::move(creds), x::errors::NIL};
 }
@@ -111,10 +125,15 @@ bool sends_secrets(
     const http_auth::Auth &auth,
     const synnax::tls::Transport &transport
 ) {
-    const auto *basic = std::get_if<http_auth::BasicAuth>(&auth);
-    const bool auth_secret = basic != nullptr
-                               ? basic->password.has_value()
-                               : !std::holds_alternative<http_auth::NoneAuth>(auth);
+    const bool auth_secret = std::visit(
+        [](const auto &a) {
+            if constexpr (requires { a.password; })
+                return a.password.has_value();
+            else
+                return !std::is_same_v<std::decay_t<decltype(a)>, http_auth::NoneAuth>;
+        },
+        auth
+    );
     if (auth_secret) return true;
     const auto *tls = std::get_if<synnax::tls::TLSTransport>(&transport);
     return tls != nullptr && tls->client_certificate.has_value();

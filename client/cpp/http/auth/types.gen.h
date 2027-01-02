@@ -26,6 +26,7 @@ class AuthApiKeyHeaderPayload;
 class AuthApiKeyQueryParamPayload;
 class AuthBasicPayload;
 class AuthBearerPayload;
+class AuthDigestPayload;
 class AuthNonePayload;
 }
 
@@ -119,9 +120,35 @@ struct APIKeyQueryParamAuth {
     from_proto(const ::service::http_auth::pb::AuthApiKeyQueryParamPayload &pb);
 };
 
+/// @brief DigestAuth proves a user name and password with HTTP Digest authentication
+/// (RFC 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess
+/// form.
+struct DigestAuth {
+    std::string type = "digest";
+    /// @brief username is the user name to authenticate with.
+    std::string username;
+    /// @brief password is the secret that holds the password. Absent for no password.
+    std::optional<::synnax::secret::Key> password;
+
+    static DigestAuth parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::http_auth::pb::AuthDigestPayload;
+    [[nodiscard]] std::
+        pair<::service::http_auth::pb::AuthDigestPayload, x::errors::Error>
+        to_proto() const;
+    static std::pair<DigestAuth, x::errors::Error>
+    from_proto(const ::service::http_auth::pb::AuthDigestPayload &pb);
+};
+
 /// @brief Auth holds the credentials that the Driver sends with each request.
-using Auth = std::
-    variant<NoneAuth, BearerAuth, BasicAuth, APIKeyHeaderAuth, APIKeyQueryParamAuth>;
+using Auth = std::variant<
+    NoneAuth,
+    BearerAuth,
+    BasicAuth,
+    APIKeyHeaderAuth,
+    APIKeyQueryParamAuth,
+    DigestAuth>;
 
 Auth parse_auth(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Auth &value);

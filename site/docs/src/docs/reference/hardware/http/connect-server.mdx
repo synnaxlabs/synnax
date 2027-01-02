@@ -200,7 +200,8 @@ auth = http.auth.BearerAuth(token=token.key)
 ```
 
 Then pass `auth=auth` to `http.server.Server`. In TypeScript, `auth` is an object with a
-`type`: `"none"`, `"bearer"`, `"api_key_header"`, `"api_key_query_param"`, or `"basic"`:
+`type`: `"none"`, `"bearer"`, `"api_key_header"`, `"api_key_query_param"`, `"basic"`, or
+`"digest"`:
 
 ```typescript
 const token = await client.secrets.create({
@@ -215,6 +216,17 @@ await client.http.servers.create({
   auth: { type: "bearer", token: token.key },
 });
 ```
+
+Some devices ask for a Digest login (RFC 7616), which proves the password without
+sending it. Give the username and the password secret:
+
+```python
+password = client.secrets.create(name="Power supply password", value="<password>")
+auth = http.auth.DigestAuth(username="admin", password=password.key)
+```
+
+The device chooses the hash: MD5, SHA-256, or SHA-512/256, each also in its `-sess`
+form. Each request takes two round trips.
 
 <Divider.Divider x />
 

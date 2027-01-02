@@ -2866,7 +2866,8 @@
             "bearer",
             "basic",
             "api_key_header",
-            "api_key_query_param"
+            "api_key_query_param",
+            "digest"
           ]
         }
       },
@@ -2947,6 +2948,21 @@
           },
           "then": {
             "$ref": "#/$defs/http_auth.Auth.api_key_query_param"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "digest"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/http_auth.Auth.digest"
           }
         }
       ]
@@ -3034,6 +3050,29 @@
       },
       "required": [
         "type"
+      ],
+      "additionalProperties": false
+    },
+    "http_auth.Auth.digest": {
+      "description": "digest proves a user name and password with HTTP Digest authentication (RFC 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "description": "password is the secret that holds the password. Absent for no password.",
+          "type": "string"
+        },
+        "type": {
+          "const": "digest"
+        },
+        "username": {
+          "description": "username is the user name to authenticate with.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "type",
+        "username"
       ],
       "additionalProperties": false
     },

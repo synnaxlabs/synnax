@@ -50,6 +50,20 @@ Auth union on type {
 
         @doc value "sends an API key in a URL query parameter."
     }
+    digest {
+        username string      {
+            @doc value "is the user name to authenticate with."
+        }
+        password secret.Key? {
+            @doc value "is the secret that holds the password. Absent for no password."
+        }
+
+        @doc value """
+            proves a user name and password with HTTP Digest authentication (RFC 7616).
+            The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess
+            form.
+        """
+    }
 
     @doc value  "holds the credentials that the Driver sends with each request."
     @go marshal

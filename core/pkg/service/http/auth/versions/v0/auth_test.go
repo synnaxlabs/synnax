@@ -53,6 +53,14 @@ var _ = Describe("Auth", func() {
 			Key:       uuid.New(),
 			Parameter: "key",
 		}}),
+		Entry("digest", v0.Auth{Variant: v0.DigestAuth{
+			Username: "admin",
+			Password: new(uuid.New()),
+		}}),
+		Entry(
+			"digest with no password",
+			v0.Auth{Variant: v0.DigestAuth{Username: "admin"}},
+		),
 	)
 
 	DescribeTable(
@@ -113,6 +121,23 @@ var _ = Describe("Auth", func() {
 			v0.Auth{Variant: v0.APIKeyQueryParamAuth{Key: uuid.New()}},
 			"parameter",
 		),
+		Entry(
+			"digest auth with a nil password secret",
+			v0.Auth{
+				Variant: v0.DigestAuth{Username: "admin", Password: new(uuid.UUID{})},
+			},
+			"password",
+		),
+		Entry(
+			"digest auth with no user name",
+			v0.Auth{Variant: v0.DigestAuth{Password: new(uuid.New())}},
+			"username",
+		),
+		Entry(
+			"digest auth with a colon in the user name",
+			v0.Auth{Variant: v0.DigestAuth{Username: "ad:min"}},
+			"username",
+		),
 	)
 
 	Describe("msgpack", func() {
@@ -149,6 +174,7 @@ var _ = Describe("Auth", func() {
 				"type":      "api_key_query_param",
 				"parameter": 1,
 			}),
+			Entry("digest", map[string]any{"type": "digest", "username": 1}),
 			Entry("none", map[string]any{"type": []int{1}}),
 		)
 

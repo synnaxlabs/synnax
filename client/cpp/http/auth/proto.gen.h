@@ -118,6 +118,26 @@ APIKeyQueryParamAuth::from_proto(
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::http_auth::pb::AuthDigestPayload, x::errors::Error>
+DigestAuth::to_proto() const {
+    ::service::http_auth::pb::AuthDigestPayload pb;
+    pb.set_username(this->username);
+    if (this->password.has_value()) pb.set_password(this->password->to_string());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<DigestAuth, x::errors::Error>
+DigestAuth::from_proto(const ::service::http_auth::pb::AuthDigestPayload &pb) {
+    DigestAuth cpp;
+    cpp.username = pb.username();
+    if (pb.has_password()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.password());
+        if (err) return {{}, err};
+        cpp.password = v;
+    }
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::http_auth::pb::Auth, x::errors::Error>
 to_proto(const Auth &value) {
     ::service::http_auth::pb::Auth pb;
@@ -136,6 +156,8 @@ to_proto(const Auth &value) {
                 *pb.mutable_api_key_header() = inner;
             else if constexpr (std::is_same_v<V, APIKeyQueryParamAuth>)
                 *pb.mutable_api_key_query_param() = inner;
+            else if constexpr (std::is_same_v<V, DigestAuth>)
+                *pb.mutable_digest() = inner;
             return x::errors::NIL;
         },
         value
@@ -168,6 +190,11 @@ auth_from_proto(const ::service::http_auth::pb::Auth &pb) {
         }
         case ::service::http_auth::pb::Auth::kApiKeyQueryParam: {
             auto [v, err] = APIKeyQueryParamAuth::from_proto(pb.api_key_query_param());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::http_auth::pb::Auth::kDigest: {
+            auto [v, err] = DigestAuth::from_proto(pb.digest());
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }

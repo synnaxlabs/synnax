@@ -49,6 +49,10 @@ var _ = Describe("Codec", func() {
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Parameter: "test_2",
 			}}),
+			Entry("digest variant", v0.Auth{Variant: v0.DigestAuth{
+				Username: "test_1",
+				Password: new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
+			}}),
 		)
 	})
 })
@@ -113,6 +117,17 @@ func FuzzDecodeAuth(f *testing.F) {
 		seed := v0.Auth{Variant: v0.APIKeyQueryParamAuth{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Parameter: "test_2",
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Auth{Variant: v0.DigestAuth{
+			Username: "test_1",
+			Password: new(secret.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

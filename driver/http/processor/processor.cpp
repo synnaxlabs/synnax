@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -130,6 +131,66 @@ x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
     }
 }
 
+/// @returns the excerpt of the algorithm of a Digest challenge, or MD5 when it names
+/// none.
+std::string digest_algorithm(const std::string &challenge) {
+    constexpr std::string_view KEY = "algorithm=";
+    const auto pos = absl::AsciiStrToLower(challenge).find(KEY);
+    if (pos == std::string::npos) return "MD5";
+    const auto value = challenge.substr(pos + KEY.size());
+    if (value.starts_with('"')) return excerpt(value.substr(1, value.find('"', 1) - 1));
+    return excerpt(value.substr(0, value.find_first_of(", ")));
+}
+
+/// @returns nil when curl can answer the 401 that the transfer of handle got with a
+/// Digest login, or an error that says why it cannot.
+x::errors::Error check_challenge(CURL *handle) {
+    constexpr std::array ALGORITHMS{
+        "MD5",
+        "MD5-sess",
+        "SHA-256",
+        "SHA-256-sess",
+        "SHA-512-256",
+        "SHA-512-256-sess",
+    };
+    const auto refuse = [](const std::string &reason) {
+        return x::errors::Error(http::errors::from_status(401), reason);
+    };
+    long schemes = 0;
+    curl_easy_getinfo(handle, CURLINFO_HTTPAUTH_AVAIL, &schemes);
+    const bool usable = (static_cast<unsigned long>(schemes) & CURLAUTH_DIGEST) != 0;
+    curl_header *header = nullptr;
+    for (std::size_t i = 0;
+         curl_easy_header(handle, "WWW-Authenticate", i, CURLH_HEADER, -1, &header) ==
+         CURLHE_OK;
+         i++) {
+        const std::string challenge = header->value;
+        if (!absl::StrContainsIgnoreCase(challenge, "digest ")) continue;
+        const auto algorithm = digest_algorithm(challenge);
+        // curl skips a challenge whose hash OpenSSL does not give.
+        if (!usable)
+            return refuse(
+                "the device asked for a Digest login with " + algorithm +
+                ", which FIPS mode refuses"
+            );
+        const bool known = std::ranges::any_of(ALGORITHMS, [&](const auto *a) {
+            return absl::EqualsIgnoreCase(a, algorithm);
+        });
+        if (!known)
+            return refuse(
+                "the device asked for a Digest login with " + algorithm +
+                ", which the Driver does not support"
+            );
+        if (!absl::StrContainsIgnoreCase(challenge, "nonce="))
+            return refuse("the device asked for a Digest login with no nonce");
+        return x::errors::NIL;
+    }
+    return refuse(
+        "the device refused the request with HTTP 401 and did not ask for a Digest "
+        "login"
+    );
+}
+
 }
 
 bool Processor::keeps_origin(ActiveTransfer &t) {
@@ -192,6 +253,7 @@ std::size_t Processor::header_callback(
     if (absl::StartsWithIgnoreCase(std::string_view(line, bytes), "HTTP/")) {
         auto *t = static_cast<ActiveTransfer *>(data);
         t->answered_after = t->stopwatch.elapsed();
+        curl_easy_getinfo(t->handle, CURLINFO_REDIRECT_COUNT, &t->answered_follows);
     }
     return bytes;
 }
@@ -200,6 +262,11 @@ std::pair<Response, x::errors::Error>
 Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
     long status_code = 0;
     curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status_code);
+    long follows = 0;
+    curl_easy_getinfo(handle, CURLINFO_REDIRECT_COUNT, &follows);
+    // A 401 that another request follows is a challenge, not the answer. curl keeps its
+    // status when that request gets no answer.
+    if (status_code == 401 && follows > t.answered_follows) status_code = 0;
     double total_secs = 0;
     curl_easy_getinfo(handle, CURLINFO_TOTAL_TIME, &total_secs);
     const auto elapsed = x::telem::TimeSpan(static_cast<int64_t>(total_secs * 1e9));
@@ -224,12 +291,15 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             "the device moved the endpoint to " + t.moved_to +
                 " (301 Moved Permanently). Set the endpoint path to it."
         );
+    else if (t.login_error)
+        err = t.login_error;
     else if (t.refused_repeat)
         err = parse_curl_error(CURLE_GOT_NOTHING, tls);
     else if (result_code != CURLE_OK)
-        err = parse_curl_error(result_code, tls);
+        // A server that sent a challenge has accepted the client certificate.
+        err = parse_curl_error(result_code, tls && !t.logged_in);
     // A refusal stays a refusal when its response ends early.
-    if (result_code == CURLE_PARTIAL_FILE)
+    if (result_code == CURLE_PARTIAL_FILE && !t.login_error)
         if (const auto refusal = http::errors::from_status(
                 static_cast<int>(status_code)
             ))
@@ -299,6 +369,17 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     curl::set_tls(handle, req.tls);
 
+    // log_in turns the login on once the device asks for it. curl forgets the challenge
+    // of the first try only when the handle has a user name.
+    if (req.digest.has_value()) {
+        curl_easy_setopt(handle, CURLOPT_HTTPAUTH, CURLAUTH_NONE);
+        // A device can close the connection just after its challenge. A command sent on
+        // it then gets no response, and nobody knows if it ran. log_in opens a new one.
+        if (!t.idempotent) curl_easy_setopt(handle, CURLOPT_FORBID_REUSE, 1L);
+        curl_easy_setopt(handle, CURLOPT_USERNAME, req.digest->username.c_str());
+        curl_easy_setopt(handle, CURLOPT_PASSWORD, req.digest->password.c_str());
+    }
+
     t.method = req.method;
     if (req.method == Method::HEAD)
         curl_easy_setopt(handle, CURLOPT_NOBODY, 1L);
@@ -353,6 +434,7 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     t.start = x::telem::Timestamp::now();
     t.promise = std::move(p.promise);
     t.base_url = p.request->base_url;
+    t.request = p.request;
     CURL *handle = create_handle(*p.request, t);
     if (handle == nullptr) {
         t.promise.set_value({
@@ -374,6 +456,61 @@ bool Processor::dispatch(PendingRequest &&p, Gate &gate) {
     curl_easy_setopt(handle, CURLOPT_PREREQDATA, &it->second);
     curl_multi_add_handle(this->multi, handle);
     gate.in_flight++;
+    return true;
+}
+
+bool Processor::log_in(const CURLcode code, ActiveTransfer &t) {
+    if (t.logged_in || !t.request->digest.has_value()) return false;
+    long status_code = 0;
+    curl_easy_getinfo(t.handle, CURLINFO_RESPONSE_CODE, &status_code);
+    // The headers hold the challenge, so a 401 with a cut body is enough.
+    const bool cut_challenge = code == CURLE_PARTIAL_FILE && status_code == 401;
+    if (code != CURLE_OK && !cut_challenge) return false;
+    const bool accepted = status_code >= 200 && status_code <= 299;
+    if (!t.idempotent && accepted) {
+        t.login_error = x::errors::Error(
+            http::errors::CRITICAL_ERROR,
+            "the device ran the request without a login, so the endpoint does not use "
+            "Digest. Move the endpoint to a server whose authentication is None."
+        );
+        return false;
+    }
+    if (status_code != 401) return false;
+    // The device may have run the request before its 302 or 303.
+    if (t.sends_get) {
+        t.login_error = x::errors::Error(
+            http::errors::CRITICAL_ERROR,
+            "the device redirected the request before it asked for a login, so it may "
+            "have run the request"
+        );
+        return false;
+    }
+    t.login_error = check_challenge(t.handle);
+    if (t.login_error) return false;
+
+    curl_multi_remove_handle(this->multi, t.handle);
+    const auto now = x::telem::Timestamp::now();
+    if (t.request->timeout > x::telem::TimeSpan::ZERO()) {
+        const auto left = t.request->timeout - (now - t.start);
+        curl_easy_setopt(
+            t.handle,
+            CURLOPT_TIMEOUT_MS,
+            std::max(static_cast<long>(left.milliseconds()), 1L)
+        );
+    }
+    t.start = now;
+    t.stopwatch.reset();
+    t.sent_after = x::telem::TimeSpan::ZERO();
+    t.answered_after = x::telem::TimeSpan::ZERO();
+    t.answered_follows = 0;
+    t.logged_in = true;
+    t.response_body.clear();
+    curl_easy_setopt(t.handle, CURLOPT_HTTPAUTH, CURLAUTH_DIGEST);
+    if (!t.idempotent) {
+        curl_easy_setopt(t.handle, CURLOPT_FRESH_CONNECT, 1L);
+        curl_easy_setopt(t.handle, CURLOPT_FORBID_REUSE, 0L);
+    }
+    curl_multi_add_handle(this->multi, t.handle);
     return true;
 }
 
@@ -446,7 +583,9 @@ void Processor::run() {
             auto it = this->active.find(handle);
             if (it == this->active.end()) continue;
             auto &transfer = it->second;
-            auto result = build_result(handle, msg->data.result, transfer);
+            const auto code = msg->data.result;
+            if (this->log_in(code, transfer)) continue;
+            auto result = build_result(handle, code, transfer);
             const bool unreachable = result.second.matches(
                 http::errors::UNREACHABLE_ERROR
             );

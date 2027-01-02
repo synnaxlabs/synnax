@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package auth defines the login that the Driver sends to an HTTP or WebSocket server:
-// a bearer token, a user name and password, or an API key in a header or a query
-// parameter.
+// a bearer token, a user name and password for a Basic or Digest login, or an API key
+// in a header or a query parameter.
 package auth
 
 import "github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -28,6 +28,11 @@ func Secrets(a Auth) []secret.Key {
 		return []secret.Key{v.Key}
 	case APIKeyQueryParamAuth:
 		return []secret.Key{v.Key}
+	case DigestAuth:
+		if v.Password == nil {
+			return nil
+		}
+		return []secret.Key{*v.Password}
 	default:
 		return nil
 	}

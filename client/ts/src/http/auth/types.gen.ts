@@ -84,12 +84,34 @@ export interface APIKeyQueryParamAuthZ extends APIKeyQueryParamAuthZSchema {}
 export const apiKeyQueryParamAuthZ: APIKeyQueryParamAuthZ = apiKeyQueryParamAuthZSchema;
 export interface APIKeyQueryParamAuth extends z.infer<typeof apiKeyQueryParamAuthZ> {}
 
+const digestAuthZSchema = z.object({
+  type: z.literal("digest"),
+  /** username is the user name to authenticate with. */
+  username: z.string().min(1, "Username is required"),
+  /** password is the secret that holds the password. Absent for no password. */
+  password: zod.nullToUndefined(
+    secret.keyZ.refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Password must not be the nil UUID",
+    ),
+  ),
+});
+type DigestAuthZSchema = typeof digestAuthZSchema;
+export interface DigestAuthZ extends DigestAuthZSchema {}
+/**
+ * DigestAuth proves a user name and password with HTTP Digest authentication (RFC
+ * 7616). The server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.
+ */
+export const digestAuthZ: DigestAuthZ = digestAuthZSchema;
+export interface DigestAuth extends z.infer<typeof digestAuthZ> {}
+
 export const AUTH_TYPES = [
   "none",
   "bearer",
   "basic",
   "api_key_header",
   "api_key_query_param",
+  "digest",
 ] as const;
 const authTypeZSchema = z.enum(AUTH_TYPES);
 type AuthTypeZSchema = typeof authTypeZSchema;
@@ -103,13 +125,19 @@ const authZSchema = z.discriminatedUnion("type", [
   basicAuthZ,
   apiKeyHeaderAuthZ,
   apiKeyQueryParamAuthZ,
+  digestAuthZ,
 ]);
 type AuthZSchema = typeof authZSchema;
 export interface AuthZ extends AuthZSchema {}
 /** Auth holds the credentials that the Driver sends with each request. */
 export const authZ: AuthZ = authZSchema;
 export type Auth =
-  NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth;
+  | NoneAuth
+  | BearerAuth
+  | BasicAuth
+  | APIKeyHeaderAuth
+  | APIKeyQueryParamAuth
+  | DigestAuth;
 
 export const AUTH_SCHEMAS: {
   [K in AuthType]: z.ZodType<Extract<Auth, { type: K }>>;
@@ -119,4 +147,5 @@ export const AUTH_SCHEMAS: {
   basic: basicAuthZ,
   api_key_header: apiKeyHeaderAuthZ,
   api_key_query_param: apiKeyQueryParamAuthZ,
+  digest: digestAuthZ,
 };

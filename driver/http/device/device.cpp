@@ -30,10 +30,10 @@
 
 namespace driver::http::device {
 
-/// @brief returns true if name is the Content-Type header name, in any letter case.
-static bool is_content_type(const std::string_view name) {
-    constexpr std::string_view CONTENT_TYPE = "content-type";
-    return std::ranges::equal(name, CONTENT_TYPE, [](const char a, const char b) {
+/// @brief returns true if name is the header name that lower gives in lower case, in
+/// any letter case.
+static bool is_header(const std::string_view name, const std::string_view lower) {
+    return std::ranges::equal(name, lower, [](const char a, const char b) {
         return std::tolower(static_cast<unsigned char>(a)) == b;
     });
 }
@@ -109,10 +109,15 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
 
     for (const auto &[k, v]: conn.auth_headers)
         headers[k] = v;
+    r.digest = conn.digest;
+    if (r.digest.has_value())
+        std::erase_if(headers, [](const auto &h) {
+            return is_header(h.first, "authorization");
+        });
 
     if (!req.request_content_type.empty() &&
         std::ranges::none_of(headers, [](const auto &h) {
-            return is_content_type(h.first);
+            return is_header(h.first, "content-type");
         }))
         headers["Content-Type"] = req.request_content_type;
 
@@ -157,6 +162,7 @@ std::pair<ConnectionConfig, x::errors::Error> read_connection(
     if (auth_err) return {ConnectionConfig{}, auth_err};
     conn.auth_headers = std::move(creds.headers);
     conn.auth_query_params = std::move(creds.query_params);
+    conn.digest = std::move(creds.digest);
     if (const auto *tls = std::get_if<synnax::tls::TLSTransport>(&server.transport)) {
         auto [cfg, tls_err] = curl::read_tls(*tls, reader, grant);
         if (tls_err) return {ConnectionConfig{}, tls_err};

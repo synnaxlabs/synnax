@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "openssl/evp.h"
 #include "openssl/ssl.h"
 
 #include "driver/http/testutil/server.h"
@@ -45,9 +46,30 @@
 
 namespace driver::http::testutil {
 namespace {
-/// @returns the name of algorithm in a challenge.
-const char *to_string(const DigestAlgorithm algorithm) {
-    return algorithm == DigestAlgorithm::MD5 ? "MD5" : "SHA-256";
+struct DigestHash {
+    /// @brief the name in a challenge.
+    std::string_view name;
+    const EVP_MD *(*md)();
+    /// @brief true when the login also hashes the nonces into the secret.
+    bool session;
+};
+
+DigestHash digest_hash(const DigestAlgorithm algorithm) {
+    switch (algorithm) {
+        case DigestAlgorithm::MD5:
+            return {.name = "MD5", .md = EVP_md5, .session = false};
+        case DigestAlgorithm::MD5_SESS:
+            return {.name = "MD5-sess", .md = EVP_md5, .session = true};
+        case DigestAlgorithm::SHA256:
+            return {.name = "SHA-256", .md = EVP_sha256, .session = false};
+        case DigestAlgorithm::SHA256_SESS:
+            return {.name = "SHA-256-sess", .md = EVP_sha256, .session = true};
+        case DigestAlgorithm::SHA512_256:
+            return {.name = "SHA-512-256", .md = EVP_sha512_256, .session = false};
+        case DigestAlgorithm::SHA512_256_SESS:
+            return {.name = "SHA-512-256-sess", .md = EVP_sha512_256, .session = true};
+    }
+    std::unreachable();
 }
 
 /// @returns the parameters of the Digest login in header, with the quotes removed, or
@@ -116,14 +138,19 @@ class DigestGuard {
         return std::ranges::any_of(
             this->login.algorithms,
             [&](const DigestAlgorithm algorithm) {
-                if (name != to_string(algorithm)) return false;
-                const auto hash = algorithm == DigestAlgorithm::MD5
-                                    ? httplib::detail::MD5
-                                    : httplib::detail::SHA_256;
-                const auto secret = hash(
+                const auto kind = digest_hash(algorithm);
+                if (name != kind.name) return false;
+                const auto hash = [&](const std::string &text) {
+                    return httplib::detail::message_digest(text, kind.md());
+                };
+                auto secret = hash(
                     this->login.username + ":" + this->login.realm + ":" +
                     this->login.password
                 );
+                if (kind.session)
+                    secret = hash(
+                        secret + ":" + params["nonce"] + ":" + params["cnonce"]
+                    );
                 return params["response"] ==
                        hash(
                            secret + ":" + params["nonce"] + ":" + params["nc"] + ":" +
@@ -166,8 +193,9 @@ public:
             res.headers.emplace(
                 "WWW-Authenticate",
                 R"(Digest realm=")" + this->login.realm +
-                    R"(", qop="auth", algorithm=)" + to_string(algorithm) +
-                    R"(, nonce=")" + nonce + '"' + (proven ? ", stale=true" : "")
+                    R"(", qop="auth", algorithm=)" +
+                    std::string(digest_hash(algorithm).name) + R"(, nonce=")" + nonce +
+                    '"' + (proven ? ", stale=true" : "")
             );
         res.status = 401;
         return false;
@@ -219,6 +247,7 @@ struct Server::Impl {
         this->requests.push_back({
             .method = parse_httplib_method(req.method),
             .path = req.path,
+            .target = req.target,
             .body = req.body,
             .headers = std::move(headers),
             .query_params = std::move(params),
@@ -281,6 +310,8 @@ struct Server::Impl {
                                   this->digest->accept(req, res);
             log_request(req, accepted);
             if (!accepted) return;
+            for (const auto &[name, value]: route.headers)
+                res.set_header(name, value);
             if (route.delay > x::telem::TimeSpan::ZERO()) this->wait(route.delay);
             if (!route.redirect_to.empty()) {
                 res.status = route.status_code;
@@ -503,10 +534,15 @@ struct HangupServer::Impl {
                     conn.write(cut);
                 return;
             }
-            const auto &[bytes, delay] = this->config.answers[i];
+            const auto &[bytes, delay, hangs_up] = this->config.answers[i];
             std::this_thread::sleep_for(delay.chrono());
             if (bytes.empty()) return;
             conn.write(bytes);
+            if (hangs_up) return;
+            if (this->config.single_use) {
+                read_request(conn);
+                return;
+            }
         }
     }
 

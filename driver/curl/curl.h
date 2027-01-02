@@ -37,6 +37,12 @@ struct TLSConfig {
     std::string private_key;
 };
 
+/// @brief DigestLogin is the login of an HTTP Digest exchange, with its password read.
+struct DigestLogin {
+    std::string username;
+    std::string password;
+};
+
 /// @brief sets the TLS options of tls on handle. curl copies the certificates, so tls
 /// need not outlive handle.
 void set_tls(CURL *handle, const TLSConfig &tls);

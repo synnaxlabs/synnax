@@ -31,13 +31,14 @@ struct Credentials {
     /// @brief query_params holds the value of each URL query parameter that carries
     /// the login, by name.
     std::map<std::string, std::string> query_params;
+    /// @brief digest holds the login that answers a Digest challenge of the server.
+    std::optional<DigestLogin> digest;
 };
 
 /// @brief reads the secret of auth through reader. An empty token or API key sends no
 /// credentials, with a warning in the log.
 /// @param grant a spent grant, which secret::Reader::read takes.
-/// @returns the headers and query parameters that carry auth, and the error of the
-/// read.
+/// @returns the credentials of auth, and the error of the read.
 [[nodiscard]] std::pair<Credentials, x::errors::Error> read_auth(
     const synnax::http::auth::Auth &auth,
     const secret::Reader &reader,

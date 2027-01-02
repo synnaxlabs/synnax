@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1250,6 +1250,67 @@ TEST(HTTPScanTask, TestConnectionBasicWithNoPassword) {
     );
 }
 
+/// @brief it should connect to a server that requires a Digest login, and say why when
+/// the server refuses the login.
+TEST(HTTPScanTask, TestConnectionDigestLogin) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{.path = "/health"}},
+            .digest = testutil::DigestLogin{.username = "user"},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    EXPECT_EQ(status.message, "Connected to server");
+
+    server.auth = http_auth::DigestAuth{.username = "wrong"};
+    const auto refused = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(refused.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(refused.message, "Health check failed");
+    EXPECT_EQ(refused.description, "The server responded with HTTP 401.");
+    EXPECT_FALSE(refused.details.data.has_value());
+}
+
+/// @brief it should say that a server refuses the request but asks for no Digest login.
+TEST(HTTPScanTask, TestConnectionDigestLoginOfBasicServer) {
+    const auto mock = start_server("unauthorized", 401);
+    auto server = make_server(mock->base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(
+        status.description,
+        "the device refused the request with HTTP 401 and did not ask for a Digest "
+        "login"
+    );
+    EXPECT_FALSE(status.details.data.has_value());
+}
+
+/// @brief it should mark the health check as failed when the server takes the Digest
+/// login but has no such path.
+TEST(HTTPScanTask, TestConnectionHealthCheckFailedAfterDigestLogin) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{.path = "/health", .status_code = 404}},
+            .digest = testutil::DigestLogin{.username = "user"},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.message, "Health check failed");
+    ASSERT_TRUE(status.details.data.has_value());
+    EXPECT_EQ(
+        x::json::json(status.details.data.value()),
+        x::json::json({{"health_check_failed", true}})
+    );
+}
+
 /// @brief it should log in with the secret of the grant that a test command spends.
 TEST(HTTPScanTask, TestConnectionSpendsGrant) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
@@ -1300,5 +1361,87 @@ TEST(HTTPScanTask, TestConnectionSpendsGrant) {
         received[0].headers.find("Authorization")->second,
         "Basic " + x::base64::encode("user:" + std::string(x::x509::testutil::KEY))
     );
+}
+
+/// @brief it should check a server that requires a Digest login, with each algorithm.
+TEST(HTTPScanTask, CheckDigestLogin) {
+    for (const auto algorithm:
+         {testutil::DigestAlgorithm::MD5, testutil::DigestAlgorithm::SHA256}) {
+        testutil::Server mock(
+            testutil::ServerConfig{
+                .routes = {{.path = "/health"}},
+                .digest = testutil::DigestLogin{
+                    .username = "user",
+                    .algorithms = {algorithm},
+                },
+            }
+        );
+        ASSERT_NIL(mock.start());
+        auto server = make_server(mock.base_url());
+        server.auth = http_auth::DigestAuth{.username = "user"};
+        const auto status = check(server);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS)
+            << status.description;
+        server.auth = http_auth::DigestAuth{.username = "wrong"};
+        const auto refused = check(server);
+        EXPECT_EQ(refused.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_EQ(refused.message, "Health check failed");
+        EXPECT_EQ(refused.description, "The server responded with HTTP 401.");
+        EXPECT_TRUE(refused.details.connected);
+    }
+}
+
+/// @brief it should say that the health check failed, not that the server is
+/// unreachable, when the server redirects the check and then gives no answer.
+TEST(HTTPScanTask, CheckRedirectWithNoAnswer) {
+    testutil::HangupServer mock(
+        testutil::Hangup::CLOSE,
+        {.answers = {{
+             .bytes = "HTTP/1.1 307 Temporary Redirect\r\nLocation: /moved\r\n"
+                      "Content-Length: 0\r\n\r\n",
+         }}}
+    );
+    ASSERT_NIL(mock.start());
+    const auto status = check(make_server(mock.base_url()));
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_TRUE(status.details.connected);
+}
+
+/// @brief it should pass a POST health check of a path that needs no login on a server
+/// with a Digest login.
+TEST(HTTPScanTask, CheckOpenPOSTOfDigestServer) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{.method = Method::POST, .path = "/health", .open = true}},
+            .digest = testutil::DigestLogin{.username = "user"},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    server.health_check.method = "POST";
+    server.health_check.body = "{}";
+    const auto status = check(server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const auto received = mock.received_requests();
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(received.at(0).body, "{}");
+}
+
+/// @brief it should say why it cannot log in to a server that wants a Basic login.
+TEST(HTTPScanTask, CheckDigestLoginOfBasicServer) {
+    const auto mock = start_server("unauthorized", 401);
+    auto server = make_server(mock->base_url());
+    server.auth = http_auth::DigestAuth{.username = "user"};
+    const auto status = check(server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(
+        status.description,
+        "the device refused the request with HTTP 401 and did not ask for a Digest "
+        "login"
+    );
+    EXPECT_TRUE(status.details.connected);
 }
 }

@@ -275,6 +275,60 @@ func (x *AuthApiKeyQueryParamPayload) GetParameter() string {
 	return ""
 }
 
+type AuthDigestPayload struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// username is the user name to authenticate with.
+	Username string `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	// password is the secret that holds the password. Absent for no password.
+	Password      *string `protobuf:"bytes,2,opt,name=password,proto3,oneof" json:"password,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuthDigestPayload) Reset() {
+	*x = AuthDigestPayload{}
+	mi := &file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuthDigestPayload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuthDigestPayload) ProtoMessage() {}
+
+func (x *AuthDigestPayload) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuthDigestPayload.ProtoReflect.Descriptor instead.
+func (*AuthDigestPayload) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_http_auth_pb_http_auth_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AuthDigestPayload) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *AuthDigestPayload) GetPassword() string {
+	if x != nil && x.Password != nil {
+		return *x.Password
+	}
+	return ""
+}
+
 // Auth holds the credentials that the Driver sends with each request.
 type Auth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -285,6 +339,7 @@ type Auth struct {
 	//	*Auth_Basic
 	//	*Auth_ApiKeyHeader
 	//	*Auth_ApiKeyQueryParam
+	//	*Auth_Digest
 	Variant       isAuth_Variant `protobuf_oneof:"variant"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -292,7 +347,7 @@ type Auth struct {
 
 func (x *Auth) Reset() {
 	*x = Auth{}
-	mi := &file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5]
+	mi := &file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -304,7 +359,7 @@ func (x *Auth) String() string {
 func (*Auth) ProtoMessage() {}
 
 func (x *Auth) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5]
+	mi := &file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -317,7 +372,7 @@ func (x *Auth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Auth.ProtoReflect.Descriptor instead.
 func (*Auth) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_http_auth_pb_http_auth_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_service_http_auth_pb_http_auth_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Auth) GetVariant() isAuth_Variant {
@@ -372,6 +427,15 @@ func (x *Auth) GetApiKeyQueryParam() *AuthApiKeyQueryParamPayload {
 	return nil
 }
 
+func (x *Auth) GetDigest() *AuthDigestPayload {
+	if x != nil {
+		if x, ok := x.Variant.(*Auth_Digest); ok {
+			return x.Digest
+		}
+	}
+	return nil
+}
+
 type isAuth_Variant interface {
 	isAuth_Variant()
 }
@@ -396,6 +460,10 @@ type Auth_ApiKeyQueryParam struct {
 	ApiKeyQueryParam *AuthApiKeyQueryParamPayload `protobuf:"bytes,5,opt,name=api_key_query_param,json=apiKeyQueryParam,proto3,oneof"`
 }
 
+type Auth_Digest struct {
+	Digest *AuthDigestPayload `protobuf:"bytes,6,opt,name=digest,proto3,oneof"`
+}
+
 func (*Auth_None) isAuth_Variant() {}
 
 func (*Auth_Bearer) isAuth_Variant() {}
@@ -405,6 +473,8 @@ func (*Auth_Basic) isAuth_Variant() {}
 func (*Auth_ApiKeyHeader) isAuth_Variant() {}
 
 func (*Auth_ApiKeyQueryParam) isAuth_Variant() {}
+
+func (*Auth_Digest) isAuth_Variant() {}
 
 var File_core_pkg_service_http_auth_pb_http_auth_proto protoreflect.FileDescriptor
 
@@ -423,13 +493,18 @@ const file_core_pkg_service_http_auth_pb_http_auth_proto_rawDesc = "" +
 	"\x06header\x18\x02 \x01(\tR\x06header\"M\n" +
 	"\x1bAuthApiKeyQueryParamPayload\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x1c\n" +
-	"\tparameter\x18\x02 \x01(\tR\tparameter\"\x8c\x03\n" +
+	"\tparameter\x18\x02 \x01(\tR\tparameter\"]\n" +
+	"\x11AuthDigestPayload\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1f\n" +
+	"\bpassword\x18\x02 \x01(\tH\x00R\bpassword\x88\x01\x01B\v\n" +
+	"\t_password\"\xcf\x03\n" +
 	"\x04Auth\x12;\n" +
 	"\x04none\x18\x01 \x01(\v2%.service.http_auth.pb.AuthNonePayloadH\x00R\x04none\x12A\n" +
 	"\x06bearer\x18\x02 \x01(\v2'.service.http_auth.pb.AuthBearerPayloadH\x00R\x06bearer\x12>\n" +
 	"\x05basic\x18\x03 \x01(\v2&.service.http_auth.pb.AuthBasicPayloadH\x00R\x05basic\x12U\n" +
 	"\x0eapi_key_header\x18\x04 \x01(\v2-.service.http_auth.pb.AuthApiKeyHeaderPayloadH\x00R\fapiKeyHeader\x12b\n" +
-	"\x13api_key_query_param\x18\x05 \x01(\v21.service.http_auth.pb.AuthApiKeyQueryParamPayloadH\x00R\x10apiKeyQueryParamB\t\n" +
+	"\x13api_key_query_param\x18\x05 \x01(\v21.service.http_auth.pb.AuthApiKeyQueryParamPayloadH\x00R\x10apiKeyQueryParam\x12A\n" +
+	"\x06digest\x18\x06 \x01(\v2'.service.http_auth.pb.AuthDigestPayloadH\x00R\x06digestB\t\n" +
 	"\avariantB\xce\x01\n" +
 	"\x18com.service.http_auth.pbB\rHttpAuthProtoP\x01Z5github.com/synnaxlabs/synnax/pkg/service/http/auth/pb\xa2\x02\x03SHP\xaa\x02\x13Service.HttpAuth.Pb\xca\x02\x13Service\\HttpAuth\\Pb\xe2\x02\x1fService\\HttpAuth\\Pb\\GPBMetadata\xea\x02\x15Service::HttpAuth::Pbb\x06proto3"
 
@@ -445,14 +520,15 @@ func file_core_pkg_service_http_auth_pb_http_auth_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_http_auth_pb_http_auth_proto_rawDescData
 }
 
-var file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_core_pkg_service_http_auth_pb_http_auth_proto_goTypes = []any{
 	(*AuthNonePayload)(nil),             // 0: service.http_auth.pb.AuthNonePayload
 	(*AuthBearerPayload)(nil),           // 1: service.http_auth.pb.AuthBearerPayload
 	(*AuthBasicPayload)(nil),            // 2: service.http_auth.pb.AuthBasicPayload
 	(*AuthApiKeyHeaderPayload)(nil),     // 3: service.http_auth.pb.AuthApiKeyHeaderPayload
 	(*AuthApiKeyQueryParamPayload)(nil), // 4: service.http_auth.pb.AuthApiKeyQueryParamPayload
-	(*Auth)(nil),                        // 5: service.http_auth.pb.Auth
+	(*AuthDigestPayload)(nil),           // 5: service.http_auth.pb.AuthDigestPayload
+	(*Auth)(nil),                        // 6: service.http_auth.pb.Auth
 }
 var file_core_pkg_service_http_auth_pb_http_auth_proto_depIdxs = []int32{
 	0, // 0: service.http_auth.pb.Auth.none:type_name -> service.http_auth.pb.AuthNonePayload
@@ -460,11 +536,12 @@ var file_core_pkg_service_http_auth_pb_http_auth_proto_depIdxs = []int32{
 	2, // 2: service.http_auth.pb.Auth.basic:type_name -> service.http_auth.pb.AuthBasicPayload
 	3, // 3: service.http_auth.pb.Auth.api_key_header:type_name -> service.http_auth.pb.AuthApiKeyHeaderPayload
 	4, // 4: service.http_auth.pb.Auth.api_key_query_param:type_name -> service.http_auth.pb.AuthApiKeyQueryParamPayload
-	5, // [5:5] is the sub-list for method output_type
-	5, // [5:5] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	5, // 5: service.http_auth.pb.Auth.digest:type_name -> service.http_auth.pb.AuthDigestPayload
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_http_auth_pb_http_auth_proto_init() }
@@ -473,12 +550,14 @@ func file_core_pkg_service_http_auth_pb_http_auth_proto_init() {
 		return
 	}
 	file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[2].OneofWrappers = []any{}
-	file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5].OneofWrappers = []any{
+	file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[5].OneofWrappers = []any{}
+	file_core_pkg_service_http_auth_pb_http_auth_proto_msgTypes[6].OneofWrappers = []any{
 		(*Auth_None)(nil),
 		(*Auth_Bearer)(nil),
 		(*Auth_Basic)(nil),
 		(*Auth_ApiKeyHeader)(nil),
 		(*Auth_ApiKeyQueryParam)(nil),
+		(*Auth_Digest)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -486,7 +565,7 @@ func file_core_pkg_service_http_auth_pb_http_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_http_auth_pb_http_auth_proto_rawDesc), len(file_core_pkg_service_http_auth_pb_http_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

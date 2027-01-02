@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -156,6 +157,9 @@ struct Request {
     /// @brief pre-formatted headers ("Key: Value"): the headers of the request, the
     /// auth header, and the Content-Type of the request when no header sets one.
     std::vector<std::string> headers;
+    /// @brief the login that answers a Digest challenge of the device. The processor
+    /// first sends the request with no login, to get the challenge.
+    std::optional<curl::DigestLogin> digest;
     /// @brief request body.
     std::string body;
     /// @brief true when sending the request twice has the same effect as once, even
@@ -186,18 +190,21 @@ constexpr std::size_t MAX_BODY_EXCERPT_SIZE = 500;
 
 /// @brief an HTTP response.
 struct Response {
-    /// @brief HTTP status code.
+    /// @brief HTTP status code of the last answer, or 0 with no answer. The challenge
+    /// of a login is not an answer, and a redirect is one.
     int status_code;
     /// @brief response body.
     std::string body;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
     /// @brief best estimate of when the server read the values in the body: halfway
-    /// between the send of the last request, after any connect, TLS handshake, or
-    /// redirect, and the start of its response. Always within time_range.
+    /// between the send of the last request, after any connect, TLS handshake,
+    /// redirect, or Digest challenge, and the start of its response. Always within
+    /// time_range.
     x::telem::Timestamp sample_time;
     /// @brief true when any byte of the request reached the wire, so the server may
-    /// have acted on it even when the request failed.
+    /// have acted on it even when the request failed. A request that a server refused
+    /// to ask for a login does not count.
     bool sent = false;
 
     /// @brief returns the excerpt of the body.

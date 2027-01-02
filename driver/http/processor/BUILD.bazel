@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -33,6 +33,7 @@ cc_binary(
     srcs = ["processor_bench.cpp"],
     deps = [
         ":processor",
+        "//driver/curl",
         "//driver/http/errors",
         "//driver/http/testutil",
         "//x/cpp/bench:latency",
@@ -54,13 +55,17 @@ cc_test(
     deps = [
         ":processor",
         "//driver/curl",
+        "//driver/http/device",
         "//driver/http/errors",
         "//driver/http/testutil",
+        "//driver/http/types",
         "//x/cpp/defer",
         "//x/cpp/env",
+        "//x/cpp/errors",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "@abseil-cpp//absl/strings",
         "@googletest//:gtest_main",
+        "@openssl//:crypto",
     ],
 )

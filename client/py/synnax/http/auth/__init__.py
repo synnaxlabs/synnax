@@ -13,6 +13,7 @@ from synnax.http.auth.types_gen import (
     Auth,
     BasicAuth,
     BearerAuth,
+    DigestAuth,
     NoneAuth,
 )
 
@@ -22,5 +23,6 @@ __all__ = [
     "Auth",
     "BasicAuth",
     "BearerAuth",
+    "DigestAuth",
     "NoneAuth",
 ]

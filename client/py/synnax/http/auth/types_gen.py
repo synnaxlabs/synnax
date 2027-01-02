@@ -56,8 +56,23 @@ class APIKeyQueryParamAuth(BaseModel):
     parameter: str = Field(min_length=1)
 
 
+class DigestAuth(BaseModel):
+    """Proves a user name and password with HTTP Digest authentication (RFC 7616). The
+    server chooses MD5, SHA-256, or SHA-512/256, each also in its -sess form.
+    """
+
+    type: Literal["digest"] = "digest"
+    username: str = Field(min_length=1)
+    password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)] | None = None
+
+
 # Holds the credentials that the Driver sends with each request.
 Auth = Annotated[
-    NoneAuth | BearerAuth | BasicAuth | APIKeyHeaderAuth | APIKeyQueryParamAuth,
+    NoneAuth
+    | BearerAuth
+    | BasicAuth
+    | APIKeyHeaderAuth
+    | APIKeyQueryParamAuth
+    | DigestAuth,
     Field(discriminator="type"),
 ]

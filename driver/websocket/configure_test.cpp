@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,6 +49,7 @@
 #include "driver/task/status_cache.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
+#include "driver/transport/errors.h"
 #include "driver/websocket/testutil/testutil.h"
 #include "driver/websocket/websocket.h"
 
@@ -229,6 +230,18 @@ TEST(ReadConnection, AddsLoginToHeadersAndQuery) {
     EXPECT_TRUE(query.url.starts_with("ws://10.0.0.5:8080/?topic=temps&api_key="));
     EXPECT_FALSE(query.url.contains('\n'));
     EXPECT_EQ(query.address, "ws://10.0.0.5:8080/");
+}
+
+/// @brief it should refuse a Digest login.
+TEST(ReadConnection, RefusesDigestLogin) {
+    const synnax::websocket::server::Server server{
+        .address = {.host = "feed.local"},
+        .auth = http_auth::DigestAuth{.username = "user"},
+    };
+    const secret::Reader reader(nullptr, secret::Config{});
+    const auto err = read_connection(server, reader).second;
+    ASSERT_MATCHES(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "a WebSocket server cannot use a Digest login");
 }
 
 /// @brief it should return the error of a login secret that does not exist.
