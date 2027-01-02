@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -222,7 +222,7 @@ var _ = Describe("time.of", func() {
 		n := MustBeOK(lo.Find(mod.Nodes, func(n ir.Node) bool {
 			return n.Type == stljoin.Type
 		}))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "primary")).To(BeEquivalentTo(0))
 	})
 
 	It("Should keep a channel that only time.of reads at its place in the text", func(

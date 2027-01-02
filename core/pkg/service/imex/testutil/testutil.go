@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
@@ -43,6 +44,17 @@ func LoadEnvelope(path string) imex.Envelope {
 func WireRoundTrip(env imex.Envelope) imex.Envelope {
 	ginkgo.GinkgoHelper()
 	return read(testutil.MustSucceed(json.Marshal(env)))
+}
+
+// Contents returns the content of each file of a tree by its path, as an import takes
+// them.
+func Contents(tree []session.TreeFile) zip.Files {
+	ginkgo.GinkgoHelper()
+	files := make(zip.Files, len(tree))
+	for _, f := range tree {
+		files[f.Path] = []byte(testutil.MustSucceed(f.Content()))
+	}
+	return files
 }
 
 // LoadBundle reads the bundle directory rooted at dir into the zip.Files an import

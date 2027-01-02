@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -148,6 +148,15 @@ describe("Status", () => {
       expect(computed(code.firstElementChild!, "font-family")).toBe(
         resolve("var(--pluto-code-font-family)", "font-family"),
       );
+    });
+
+    it("should start a new line at each line break of a description", async () => {
+      const card = await renderNotification("Left out:\n`logs/a.json`\nlogs/b.json");
+      const description = card.querySelector(
+        `.${CSS.BE("notification", "description")}`,
+      )!;
+      const lineHeight = Number.parseFloat(computed(description, "line-height"));
+      expect(description.getBoundingClientRect().height).toBeCloseTo(3 * lineHeight, 0);
     });
 
     it("should swap its time for its controls on hover", async () => {

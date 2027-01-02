@@ -17,6 +17,7 @@ import {
   type dimensions,
   direction,
   endpoints,
+  location,
   math,
   notation,
   type scale,
@@ -29,13 +30,7 @@ import { telem } from "@/telem/aether";
 import { bands } from "@/vis/bands/aether";
 import { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
-import {
-  ROUND,
-  type RoundLook,
-  STRAIGHT,
-  type StraightLook,
-  TARGET_GAP,
-} from "@/vis/gauge/aether/look";
+import { Attached } from "@/vis/gauge/aether/attached";
 import { Round } from "@/vis/gauge/aether/round";
 import { Straight } from "@/vis/gauge/aether/straight";
 import type { Lane, Place, Tick, Track } from "@/vis/gauge/aether/track";
@@ -52,12 +47,22 @@ const trackZ = z.object({
       direction: direction.directionZ,
       // length is the length of the bar, in px.
       length: z.number(),
-      // valueHidden draws no number over the bar.
-      valueHidden: z.boolean().default(false),
+      // readoutHidden draws no readout over the bar.
+      readoutHidden: z.boolean().default(false),
+    }),
+    z.object({
+      variant: z.literal("attached"),
+      // side is the side of a body that the track stands on.
+      side: location.xZ,
+      length: z.number(),
+      // covered holds the parts of the track that something draws over, in px down from
+      // its top. No number goes there.
+      covered: bounds.boundsZ().array().default([]),
     }),
   ]),
-  size: schematic.componentSizeZ,
-  // numbered draws numbers along the track, on a size with room for them.
+  // size sets every length of a track, but an attached one has only one size.
+  size: schematic.componentSizeZ.default("medium"),
+  // numbered draws numbers along the track, where it has room for them.
   numbered: z.boolean().default(false),
   // scale holds the bands, in the unit that the source of the value was asked for.
   scale: color.scaleZ,
@@ -73,7 +78,8 @@ const stateZ = live.stateZ
   .extend(bands.stateZ.shape)
   .extend(trackZ.shape)
   .extend({
-    // position is the top left of the gauge.
+    // position is the top left of the gauge. For an attached track, it is the top of
+    // the edge by its body.
     position: xy.xyZ,
     telem: telem.numberSourceSpecZ,
     // target serves the value that the user asked for.
@@ -83,6 +89,9 @@ const stateZ = live.stateZ
     units: z.string().default(""),
     precision: z.number().default(2),
     notation: notation.notationZ.default("standard"),
+    // numberWidth is the width of the widest number along the track, in px. The gauge
+    // sets it.
+    numberWidth: z.number().default(0),
   });
 
 /** What sets how much room a gauge takes. */
@@ -94,12 +103,13 @@ const newTrack = (
 ): Track => {
   const props = { ...rest, position, banded: scale.bands.length > 0 };
   if (track.variant === "round") return new Round({ ...props, shape: track.shape });
+  if (track.variant === "attached") return new Attached({ ...props, ...track });
   return new Straight({ ...props, ...track });
 };
 
 /** @returns the width and the height of a gauge, in px. */
 export const dimensionsOf = (props: DimensionsProps): dimensions.Dimensions =>
-  newTrack(xy.ZERO, trackZ.parse(props)).dimensions;
+  box.dims(newTrack(xy.ZERO, trackZ.parse(props)).box);
 
 const PASSES = [render.UPPER_2D];
 const WHOLE: bounds.Bounds = { lower: 0, upper: 1 };
@@ -121,11 +131,9 @@ const MAX_ARROW = 17.5;
 const ARROW_GAP = 2;
 // The half width of the triangle at the target, as a part of its height.
 const TARGET_SLOPE = 0.6;
-const TARGET_LINE_WIDTH = 2.5;
 const TICK_WIDTH = 1.5;
 const HALF_TICK_LENGTH = 3;
 const ZERO_TICK_LENGTH = 4;
-const NUMBER_SIZE = 11;
 // The text size that the value is measured at to find the size that fits.
 const PROBE_SIZE = 24;
 const TICK_COUNT = 5;
@@ -201,12 +209,13 @@ export class Gauge
     i.zones = this.findZones();
     i.ticks = this.findTicks();
     this.placeTexts();
-    const bleed = this.look.target + TARGET_GAP;
-    i.area = box.construct(xy.translate(state.position, { x: -bleed, y: -bleed }), {
-      width: i.track.dimensions.width + 2 * bleed,
-      height: i.track.dimensions.height + 2 * bleed,
-    });
-    i.area = box.bound([i.area, ...i.numbers.map((n) => this.textBox(n))]);
+    const { box: room, target } = i.track;
+    const bleed = Math.abs(target.end);
+    i.area = box.bound([
+      xy.translate(box.topLeft(room), { x: -bleed, y: -bleed }),
+      xy.translate(box.bottomRight(room), { x: bleed, y: bleed }),
+      ...i.numbers.map((n) => this.textBox(n)),
+    ]);
   }
 
   // followTarget draws again only for a target that moved, as most of its samples
@@ -257,41 +266,38 @@ export class Gauge
 
   private findTicks(): Tick[] {
     const { lower, upper } = bounds.construct(this.state.bounds);
-    const { look, internal } = this;
-    const span = upper - lower;
+    const { ticks: rule, tick } = this.internal.track;
     const place = (v: number): number => bands.position(this.state.bounds, v);
-    if (!this.state.numbered || !look.numbered) {
-      // Zero is not at an end, so a tick says where it is.
+    if (rule.by === "none") return [];
+    if (rule.by === "zero") {
       if (lower >= 0 || upper <= 0) return [];
-      const text = look.numbered ? "0" : undefined;
+      const text = rule.numbered ? "0" : undefined;
       return [{ at: place(0), length: ZERO_TICK_LENGTH, text }];
     }
+    const span = upper - lower;
     if (!(span > 0)) return [];
-    const step = stepOf(span);
+    const isEven = rule.by === "parts";
+    const step = isEven ? span / rule.count : stepOf(span);
+    const from = isEven ? lower : 0;
     const ticks: Tick[] = [];
-    const first = Math.ceil(lower / step - 1e-6);
-    for (let n = first; n * step <= upper + step * 1e-6; n++) {
-      const v = n * step;
+    const first = isEven ? 0 : Math.ceil(lower / step - 1e-6);
+    for (let n = first; from + n * step <= upper + step * 1e-6; n++) {
+      const v = from + n * step;
       const text = math.smartRound(v, { lower, upper }).toString();
-      ticks.push({ at: place(v), length: internal.track.tick.length, text });
+      ticks.push({ at: place(v), length: tick.length, text });
       const half = v + step / 2;
       if (half < upper) ticks.push({ at: place(half), length: HALF_TICK_LENGTH });
     }
     return ticks;
   }
 
-  private get look(): RoundLook | StraightLook {
-    const { track, size } = this.state;
-    return (track.variant === "round" ? ROUND : STRAIGHT)[size];
-  }
-
   // placeTexts sets the fonts, and lays out the texts that no sample changes.
   private placeTexts(): void {
-    const { internal: i, state, look } = this;
+    const { internal: i, state } = this;
     const { theme: t } = i.live;
     const { lower, upper } = state.bounds;
     const ends = bounds.construct(state.bounds);
-    const size = state.track.variant === "round" ? ROUND[state.size].ends : NUMBER_SIZE;
+    const { numberSize: size, reading } = i.track;
     const font = theme.fontString(t, { size, weight: 450, variant: "numeric" });
     const number = (text: string, { position, justify }: Place): draw2d.TextProps => ({
       text,
@@ -306,23 +312,27 @@ export class Gauge
     i.numbers = i.ticks.flatMap((tick) => {
       if (tick.text == null) return [];
       const width = this.widthOf(tick.text, font);
-      widest = Math.max(widest, width);
-      return number(tick.text, i.track.beside(tick, { width, height: size }));
+      widest = Math.max(widest, Math.ceil(width));
+      const at = i.track.beside(tick, { width, height: size });
+      return at == null ? [] : number(tick.text, at);
     });
+    if (widest !== state.numberWidth)
+      this.setState((s) => ({ ...s, numberWidth: widest }));
     if (i.track.ends != null)
       i.numbers.push(
         ...i.track.ends.map((place, end) =>
           number(math.smartRound([lower, upper][end], ends).toString(), place),
         ),
       );
+    if (reading == null) return;
     const sign = ends.lower < 0 ? "-" : "";
     const longest = sign + value.widestOf(state.precision, state.notation, ends);
-    i.valueSize = i.track.valueSize({
+    i.valueSize = reading.size({
       widest: this.widthOf(longest, this.fontOf(PROBE_SIZE)) / PROBE_SIZE,
       number: widest,
     });
     i.valueFont = this.fontOf(i.valueSize);
-    i.unitFont = theme.fontString(t, { size: look.unit, weight: 450 });
+    i.unitFont = theme.fontString(t, { size: reading.unit, weight: 450 });
   }
 
   private fontOf(size: number): string {
@@ -365,13 +375,14 @@ export class Gauge
 
   private layoutReading(data: number, unit: string): draw2d.TextProps[] {
     const { internal: i, state } = this;
-    if (state.track.variant === "straight" && state.track.valueHidden) return [];
+    const { reading } = i.track;
+    if (reading == null) return [];
     const { renderCtx, theme: t } = i.live;
     const { gray } = t.colors;
     const text = Number.isNaN(data)
       ? NO_DATA
       : notation.stringifyNumber(data, state.precision, state.notation);
-    const place = i.track.reading(
+    const place = reading.place(
       i.valueSize,
       this.widthOf(text, i.valueFont),
       unit.length === 0 ? 0 : renderCtx.text.width(unit, i.unitFont),
@@ -411,9 +422,9 @@ export class Gauge
   // openPart returns the part of the track that the arrow past an end leaves.
   private openPart(pastEnd: bands.End | null): bounds.Bounds {
     if (pastEnd == null) return WHOLE;
-    const { track } = this.internal;
+    const { lanes, path } = this.internal.track;
     const px = this.arrow.length + ARROW_GAP;
-    const cut = Math.min(1, track.partOf(px, -track.lanes.width / 2));
+    const cut = Math.min(1, path.partOf(px, -lanes.width / 2));
     return pastEnd === "lower"
       ? { lower: cut, upper: 1 }
       : { lower: 0, upper: 1 - cut };
@@ -446,15 +457,16 @@ export class Gauge
     const upper = Math.min(part.upper, open.upper);
     if (upper <= lower) return;
     const { live, track } = this.internal;
+    const { path } = track;
     const { faded } = this.state;
     const canvas = live.renderCtx.upper2d;
     const round = Math.min(MAX_ROUND, (lane.to - lane.from) * ROUND_RATIO);
     canvas.fillStyle =
       to == null
         ? color.hex(fade.ink(fill, faded))
-        : track.gradient(canvas, part, fade.ink(fill, faded), fade.ink(to, faded));
+        : path.gradient(canvas, part, fade.ink(fill, faded), fade.ink(to, faded));
     canvas.beginPath();
-    track.outline(canvas, { lower, upper }, lane, {
+    path.outline(canvas, { lower, upper }, lane, {
       lower: lower === 0 ? round : 0,
       upper: upper === 1 ? round : 0,
     });
@@ -494,7 +506,7 @@ export class Gauge
   // parted returns a zone with a gap at each end that another zone follows, so two weak
   // colors do not blend into one.
   private parted({ lower, upper }: Zone): bounds.Bounds {
-    const gap = this.internal.track.partOf(BAND_GAP, 0);
+    const gap = this.internal.track.path.partOf(BAND_GAP, 0);
     return {
       lower: lower === 0 ? 0 : lower + gap,
       upper: upper === 1 ? 1 : upper - gap,
@@ -546,10 +558,11 @@ export class Gauge
 
   private drawTicks(): void {
     const { live, ticks, track } = this.internal;
+    const { path } = track;
     const from = -track.lanes.width - track.tick.gap;
     ticks.forEach(({ at, length }) =>
       this.stroke(TICK_WIDTH, live.theme.colors.gray.l8, () =>
-        this.trace(track.point(at, from), track.point(at, from - length)),
+        this.trace(path.point(at, from), path.point(at, from - length)),
       ),
     );
   }
@@ -558,37 +571,35 @@ export class Gauge
     if (to == null) return;
     const { live, track } = this.internal;
     const { primary } = live.theme.colors;
-    const { target: height, pointer } = this.look;
-    const top = TARGET_GAP + height;
-    // The line ends level with the flat top of the triangle, so the two are one shape.
-    const out = top - TARGET_LINE_WIDTH / 2;
-    const near = track.partOf(pointer / 2 + TARGET_LINE_WIDTH, out);
+    const { path, pointer } = track;
+    const { tip, end, line } = track.target;
+    const height = end - tip;
+    // The line ends level with the flat end of the triangle, so the two are one shape.
+    const out = end - (Math.sign(height) * line) / 2;
+    const near = path.partOf(pointer / 2 + line, out);
     if (at != null && Math.abs(to - at) > near)
-      this.stroke(TARGET_LINE_WIDTH, primary.z, () =>
-        track.line(
+      this.stroke(line, primary.z, () =>
+        path.line(
           live.renderCtx.upper2d,
           to < at ? { lower: to, upper: at - near } : { lower: at + near, upper: to },
           out,
         ),
       );
-    const side = track.partOf(height * TARGET_SLOPE, top);
+    const side = path.partOf(Math.abs(height) * TARGET_SLOPE, end);
     this.fillShape(primary.z, [
-      track.point(to, TARGET_GAP),
-      track.point(to - side, top),
-      track.point(to + side, top),
+      path.point(to, tip),
+      path.point(to - side, end),
+      path.point(to + side, end),
     ]);
   }
 
   private drawPointer(at: number): void {
     const { live, track } = this.internal;
     const { gray } = live.theme.colors;
-    const { pointer } = this.look;
+    const { lanes, path, pointer } = track;
     const line = (width: number, c: color.Color): void =>
       this.stroke(width, c, () =>
-        this.trace(
-          track.point(at, OVERHANG),
-          track.point(at, -track.lanes.width - OVERHANG),
-        ),
+        this.trace(path.point(at, OVERHANG), path.point(at, -lanes.width - OVERHANG)),
       );
     line(pointer + 2 * POINTER_GAP, gray.l1);
     line(pointer, gray.l11);
@@ -597,13 +608,14 @@ export class Gauge
   private drawArrow(pastEnd: bands.End): void {
     const { live, track } = this.internal;
     const { height, length } = this.arrow;
-    const middle = -track.lanes.width / 2;
-    const long = track.partOf(length, middle);
+    const { lanes, path } = track;
+    const middle = -lanes.width / 2;
+    const long = path.partOf(length, middle);
     const [tip, back] = pastEnd === "lower" ? [0, long] : [1, 1 - long];
     this.fillShape(live.theme.colors.gray.l11, [
-      track.point(tip, middle),
-      track.point(back, middle + height / 2),
-      track.point(back, middle - height / 2),
+      path.point(tip, middle),
+      path.point(back, middle + height / 2),
+      path.point(back, middle - height / 2),
     ]);
   }
 

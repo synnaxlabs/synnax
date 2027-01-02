@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,8 +40,8 @@ import { button } from "@/vis/button/aether";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { level } from "@/vis/level/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -553,7 +553,7 @@ export const renderSchematic = async (
       ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
       ...value.REGISTRY,
-      ...scale.REGISTRY,
+      ...level.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,

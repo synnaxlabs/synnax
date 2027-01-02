@@ -19,10 +19,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -69,6 +71,22 @@ var _ = Describe("ExpectLifts", func() {
 		Expect(InterceptGomegaFailures(func() {
 			ExpectLifts(ctx, records{}, env)
 		})).To(HaveLen(1))
+	})
+})
+
+var _ = Describe("Contents", func() {
+	It("Should return the content of each file by its path", func() {
+		env := imex.Envelope{Version: 1, Type: "test", Name: "fixture"}
+		Expect(env.Encode(map[string]any{})).To(Succeed())
+		Expect(Contents([]session.TreeFile{
+			{Path: "tests/fixture.json", Envelope: env},
+			{Path: "arc/interlock.arc", Text: new("x := 1\n")},
+		})).To(Equal(zip.Files{
+			"tests/fixture.json": []byte(
+				"{\n  \"version\": 1,\n  \"type\": \"test\",\n  \"name\": \"fixture\"\n}\n",
+			),
+			"arc/interlock.arc": []byte("x := 1\n"),
+		}))
 	})
 })
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -203,16 +203,6 @@ var _ = Describe("Errors", func() {
 				errors.Wrap(validate.ErrRequired, "name"),
 				"name: required",
 			),
-			Entry(
-				"conversion",
-				errors.Wrap(validate.ErrConversion, "rate"),
-				"rate: conversion error",
-			),
-			Entry(
-				"invalid type",
-				validate.NewInvalidTypeError("int", "string"),
-				"expected int but received string: invalid type",
-			),
 		)
 
 		It("Should send the message of a path error", func() {
@@ -260,16 +250,6 @@ var _ = Describe("Errors", func() {
 				MatchError(validate.ErrValidation),
 				MatchError("validation error"),
 			))
-		})
-	})
-
-	Describe("InvalidTypeError", func() {
-		It("Should format the error message correctly", func() {
-			err := validate.NewInvalidTypeError("cat", "dog")
-			Expect(err).To(MatchError(validate.ErrInvalidType))
-			Expect(
-				err,
-			).To(MatchError(ContainSubstring("expected cat but received dog")))
 		})
 	})
 })

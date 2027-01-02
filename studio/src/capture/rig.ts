@@ -122,6 +122,12 @@ export const CREDENTIALS = { username: "synnax", password: "synnax-test-password
 const DEV_PORT_KEY = "synnax-dev-connection-port";
 
 /**
+ * Title of the page that a Core built without the Console serves. Mirrors
+ * core/pkg/console/fallback.html.
+ */
+const NO_CONSOLE_TITLE = "Synnax Core";
+
+/**
  * Stands in for the Synnax Desktop shell, which tells a Desktop build of the Console
  * how to reach its embedded Core. It answers that the Core at `connection` runs, the
  * API key and diagnostics commands with sample values, and records every other command
@@ -368,6 +374,8 @@ export class CaptureSession {
   private readonly tracks: Record<string, number[]> = {};
   private readonly stills: Record<string, Record<string, Rect>> = {};
   private frame = 0;
+  /** Settles when the last frame is on disk. */
+  private written: Promise<void> = Promise.resolve();
   /** When the last tick ended, in real time. */
   private tickedAt = 0;
   private appMs = 0;
@@ -487,6 +495,13 @@ export class CaptureSession {
         document.head.appendChild(style);
       });`);
     await page.goto(opts.url, { timeout: 30_000 });
+    if ((await page.title()) === NO_CONSOLE_TITLE) {
+      await browser.close();
+      throw new Error(
+        `the Core at ${opts.url} was built without the Console: build both as ` +
+          "studio/README.md says, or pass --url with the address of a dev server",
+      );
+    }
     const cdp = await context.newCDPSession(page);
     await mkdir(path.join(opts.outDir, "frames"), { recursive: true });
     const session = new CaptureSession(browser, page, cdp, opts, origin, workers);
@@ -612,7 +627,15 @@ export class CaptureSession {
     for (const [track, sample] of this.samplers) this.tracks[track].push(sample());
     if (data != null) {
       const name = String(this.frame).padStart(6, "0");
-      await writeFile(path.join(this.opts.outDir, "frames", `${name}.png`), data);
+      // The next frame draws during this write, because a slow disk takes nearly as
+      // long to save a frame as the browser takes to draw one.
+      await this.written;
+      this.written = writeFile(
+        path.join(this.opts.outDir, "frames", `${name}.png`),
+        data,
+      );
+      // The next frame and finish await the write, so a failure still throws there.
+      this.written.catch(() => undefined);
     }
     this.frame++;
   }
@@ -1134,6 +1157,7 @@ export class CaptureSession {
       ? await this.page.evaluate(() => (window as any).__studioDesktop.unanswered)
       : [];
     await this.browser.close();
+    await this.written;
     if (unanswered.length > 0)
       throw new Error(
         `the Console asked the Desktop shell for ${unanswered.join(", ")}, which ` +

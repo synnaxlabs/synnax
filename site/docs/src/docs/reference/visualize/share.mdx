@@ -81,6 +81,10 @@ that a program imports, but no global channel. It holds no recorded data. Each i
 text in a folder for its type. To keep these files in Git and apply them again, see
 [configuration in Git](/reference/client/git).
 
+A link that no path names, such as a tab with a range, is not in the file. The Console
+shows a warning with a line for each one. When the list is long, the copy button of the
+warning gives all of it.
+
 To import, run the "Import project" command, then drop a `.zip` file or its unzipped
 folder on the dialog. You can also drop the file or the folder on the panels area. The
 Console creates a new project and opens it.
@@ -104,16 +108,17 @@ the same `.zip` file as the Console.
 projects = client.projects.retrieve(search_term="Engine test")
 if not projects:
     raise ValueError("No project matches Engine test")
-client.projects.export(projects[0].key, "engine-test.zip")
+for link in client.projects.export(projects[0].key, "engine-test.zip"):
+    print("Left out:", link.path, link.field, link.name)
 
 copy = client.projects.import_("engine-test.zip", rename_if_taken=True)
 print(copy.name)
 ```
 
-`export` writes the project to the file. The path must end in `.zip`. `import_` creates
-a new project from the file and returns it. When a project has the name, the import
-fails. With `rename_if_taken=True`, the import adds a number to the name, such as
-`Engine test (1)`.
+`export` writes the project to the file and returns each link that the file leaves out,
+such as a tab with a range. `import_` creates a new project from the file and returns
+it. The path must end in `.zip`. When a project has the name, the import fails. With
+`rename_if_taken=True`, the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 
@@ -125,8 +130,12 @@ import { readFile, writeFile } from "node:fs/promises";
 const file = "engine-test.zip";
 const [project] = await client.projects.retrieve({ searchTerm: "Engine test" });
 if (project == null) throw new Error("No project matches Engine test");
-const stream = await client.projects.export(project.key, { encoding: "JSON" });
+const { stream, unnamed } = await client.projects.export(project.key, {
+  encoding: "JSON",
+});
 await writeFile(file, new Uint8Array(await new Response(stream).arrayBuffer()));
+for (const { path, field, name } of unnamed)
+  console.log("Left out:", path, field, name);
 
 const bundle = new Uint8Array(await readFile(file));
 const copy = await client.projects.import(bundle, {
@@ -135,9 +144,10 @@ const copy = await client.projects.import(bundle, {
 });
 ```
 
-`export` returns the project as a stream of bytes. `import` creates a new project from
-the bytes and returns it. When a project has the name, the import fails. With
-`renameIfTaken: true`, the import adds a number to the name, such as `Engine test (1)`.
+`export` returns the project as a stream of bytes, and each link that the file leaves
+out, such as a tab with a range. `import` creates a new project from the bytes and
+returns it. When a project has the name, the import fails. With `renameIfTaken: true`,
+the import adds a number to the name, such as `Engine test (1)`.
 
   </Fragment>
 

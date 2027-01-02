@@ -130,15 +130,10 @@ const describeChoices = (
     moves.map((move) => move.new),
     "the new units",
   );
-  const refused = moves.find((move) => Channel.isUnitRefused(move.old, move.new));
-  const kept =
-    refused == null
-      ? "Automations, calculations, and screens keep their numbers."
-      : `Synnax cannot convert ${refused.new} to ${refused.old}.`;
   return {
     new: {
       label: `New samples are in ${next}`,
-      note: `Stored samples stay in ${old}. ${kept}`,
+      note: `Stored samples stay in ${old}. ${Channel.describeNumbers(moves)}`,
     },
     all: {
       label:

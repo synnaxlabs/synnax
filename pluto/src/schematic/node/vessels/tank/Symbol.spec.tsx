@@ -11,7 +11,7 @@ import { type channel, color, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { border, color as xcolor, id, uuid } from "@synnaxlabs/x";
+import { border, box, color as xcolor, id, uuid } from "@synnaxlabs/x";
 import {
   act,
   render,
@@ -26,24 +26,38 @@ import * as z from "zod";
 import { Aether } from "@/aether";
 import { aether } from "@/aether/aether";
 import { Flow } from "@/schematic/flow";
+import { Keepout } from "@/schematic/keepout";
+import type { Node } from "@/schematic/node";
 import { Border } from "@/schematic/node/common/border";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { telem } from "@/telem/aether";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
+import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
+import { value } from "@/vis/value/aether";
 
 const state = z.object({ outline: z.unknown() }).loose();
+
+type LevelState = z.output<typeof level.Level.z>;
+type GaugeState = z.output<typeof gauge.Gauge.z>;
 
 const updated = vi.fn();
 const colored = vi.fn();
 const sourced = vi.fn();
+const leveled = vi.fn<(state: LevelState) => void>();
+const gauged = vi.fn<(state: GaugeState) => void>();
+const stripped = vi.fn();
 
 interface RenderResult extends Omit<RTLRenderResult, "rerender"> {
   rerender: (channel: channel.Key) => void;
 }
 
-// Stands in for the scale worker component that draws the tank's fill.
-class StubScale extends aether.Leaf<typeof state> {
-  static readonly TYPE = "scale";
+// Stands in for the worker component that draws the tank's level.
+class StubLevel extends aether.Leaf<typeof state> {
+  static readonly TYPE = level.Level.TYPE;
   override schema = state;
 
   override afterUpdate(): void {
@@ -51,38 +65,55 @@ class StubScale extends aether.Leaf<typeof state> {
     const { color, surfaceColor, backgroundColor } = this.state;
     colored({ color, surfaceColor, backgroundColor });
     sourced(this.state.telem);
+    leveled(level.Level.z.parse(this.state));
   }
 }
+
+const REGISTRY: aether.ComponentRegistry = {
+  [StubLevel.TYPE]: StubLevel,
+  ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z, gauged),
+  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  ...stalenessTest.createRegistry(
+    bandStrip.BandStrip.TYPE,
+    bandStrip.BandStrip.z,
+    stripped,
+  ),
+};
 
 const renderTank = async (
   channel: channel.Key,
   borderRadius?: schematic.TankNodeConfig["borderRadius"],
-  outline: Pick<
-    Partial<schematic.TankNodeConfig>,
-    "shape" | "heads" | "dimensions" | "fillColor" | "levelColor" | "rollingAverage"
-  > = {},
+  outline: Omit<Node.Input<"tank">, "variant"> = {},
+  jacketed: string[] = [],
 ): Promise<RenderResult> => {
+  const hosts: Accessories.Hosts = {
+    coiled: new Set(),
+    jacketed: new Set(jacketed),
+    fitted: new Set(),
+  };
   const [workerSide, mainSide] = aether.createMockPair();
-  aether.render({ worker: workerSide, registry: { [StubScale.TYPE]: StubScale } });
+  aether.render({ worker: workerSide, registry: REGISTRY });
   const ui = (channel: channel.Key): ReactElement => (
     <Aether.Provider worker={mainSide} strictWriters>
       <ReactFlowProvider>
         <Haul.Provider>
-          <div data-id="t1">
-            <Tank.spec.Node
-              nodeKey="t1"
-              selected={false}
-              name=""
-              onNameChange={vi.fn()}
-              onConfigChange={vi.fn()}
-              config={schematic.tankNodeConfigZ.parse({
-                variant: "tank",
-                channel,
-                borderRadius,
-                ...outline,
-              })}
-            />
-          </div>
+          <Accessories.HostsProvider value={hosts}>
+            <div className="react-flow__node" data-id="t1">
+              <Tank.spec.Node
+                nodeKey="t1"
+                selected={false}
+                name=""
+                onNameChange={vi.fn()}
+                onConfigChange={vi.fn()}
+                config={schematic.tankNodeConfigZ.parse({
+                  variant: "tank",
+                  channel,
+                  borderRadius,
+                  ...outline,
+                })}
+              />
+            </div>
+          </Accessories.HostsProvider>
         </Haul.Provider>
       </ReactFlowProvider>
     </Aether.Provider>
@@ -211,6 +242,155 @@ describe("Tank.Symbol", () => {
   });
 });
 
+describe("Tank scale and readout", () => {
+  const LIMITS: xcolor.Scale = {
+    bands: [
+      {
+        key: "high",
+        threshold: 80,
+        color: xcolor.construct("#ff0000"),
+        flashing: false,
+        normal: false,
+      },
+    ],
+    smooth: false,
+  };
+  const readout = (container: HTMLElement, side: string): Element | null =>
+    container.querySelector(`.pluto-grid__item.lyra--location-${side} .pluto-readout`);
+  const room = (container: HTMLElement): Element | null =>
+    container.querySelector(`.${Keepout.SCALE_CLASS}`);
+
+  beforeEach(() => {
+    leveled.mockClear();
+    gauged.mockClear();
+    stripped.mockClear();
+  });
+
+  it("should draw no scale and no readout until a person turns one on", async () => {
+    const { container } = await renderTank(7);
+    await waitFor(() => expect(leveled).toHaveBeenCalled());
+    expect(gauged).not.toHaveBeenCalled();
+    expect(room(container)).toBeNull();
+    expect(container.querySelector(".pluto-readout")).toBeNull();
+  });
+
+  it("should draw a scale as tall as the liquid, on the side that it stores", async () => {
+    const { container } = await renderTank(7, undefined, {
+      dimensions: { width: 120, height: 200 },
+      scaleVisible: true,
+      scaleSide: "left",
+      bounds: { lower: 20, upper: 60 },
+      redline: LIMITS,
+    });
+    await waitFor(() => expect(gauged).toHaveBeenCalled());
+    const [{ track, numbered, bounds, scale, position }] = gauged.mock.lastCall!;
+    const liquid = leveled.mock.lastCall![0].box;
+    expect(track).toMatchObject({ variant: "attached", side: "left", covered: [] });
+    expect(track).toMatchObject({ length: box.height(liquid) });
+    expect(position.y).toBe(box.top(liquid));
+    expect(position.x).toBeLessThan(0);
+    expect(numbered).toBe(true);
+    expect(bounds).toEqual({ lower: 20, upper: 60 });
+    expect(scale.bands).toHaveLength(1);
+    expect(room(container)?.classList).toContain("lyra--location-left");
+  });
+
+  it.each([
+    ["right", 1],
+    ["left", 0],
+  ] as const)("should cover %s numbers where a right pipe leaves", async (side, n) => {
+    await renderTank(7, undefined, {
+      scaleVisible: true,
+      scaleSide: side,
+      nozzles: { n: { edge: "right", at: 0.5, blind: true } },
+    });
+    await waitFor(() => expect(gauged).toHaveBeenCalled());
+    const { track } = gauged.mock.lastCall![0];
+    if (track.variant !== "attached") throw new Error("expected an attached track");
+    expect(track.covered).toHaveLength(n);
+    for (const { lower, upper } of track.covered)
+      expect((lower + upper) / 2).toBeCloseTo(track.length / 2);
+  });
+
+  it("should stand a scale clear of a jacket around its tank", async () => {
+    const edge = async (jacketed: string[]): Promise<number> => {
+      gauged.mockClear();
+      const { unmount } = await renderTank(
+        7,
+        undefined,
+        { scaleVisible: true },
+        jacketed,
+      );
+      await waitFor(() => expect(gauged).toHaveBeenCalled());
+      const { x } = gauged.mock.lastCall![0].position;
+      unmount();
+      return x;
+    };
+    expect((await edge(["t1"])) - (await edge([]))).toBe(Tank.JACKET_GAP);
+  });
+
+  it("should hide the ticks and the numbers of a scale", async () => {
+    await renderTank(7, undefined, { scaleVisible: true, ticksHidden: true });
+    await waitFor(() => expect(gauged).toHaveBeenCalled());
+    expect(gauged.mock.lastCall![0].numbered).toBe(false);
+  });
+
+  it.each([
+    ["a target", 9, telem.streamChannelValue({ channel: 9, units: "bar" })],
+    ["no target", 0, telem.noopNumericSourceSpec],
+  ])("should draw %s", async (_, targetChannel, want) => {
+    await renderTank(7, undefined, { scaleVisible: true, targetChannel, units: "bar" });
+    await waitFor(() => expect(gauged).toHaveBeenCalled());
+    expect(gauged.mock.lastCall![0].target).toEqual(want);
+  });
+
+  it.each([
+    ["inside a tank", 120, "center"],
+    ["over a slim tank", 80, "top"],
+  ])("should start the readout %s", async (_, width, side) => {
+    const { container } = await renderTank(7, undefined, {
+      dimensions: { width, height: 200 },
+      readoutVisible: true,
+    });
+    expect(readout(container, side)).not.toBeNull();
+    expect(gauged).not.toHaveBeenCalled();
+  });
+
+  it("should show the limits under the readout only while the scale is off", async () => {
+    const config = { readoutVisible: true, redline: LIMITS };
+    const { unmount } = await renderTank(7, undefined, config);
+    await waitFor(() => expect(stripped).toHaveBeenCalled());
+    unmount();
+    stripped.mockClear();
+    const { container } = await renderTank(7, undefined, {
+      ...config,
+      scaleVisible: true,
+    });
+    await waitFor(() => expect(gauged).toHaveBeenCalled());
+    expect(readout(container, "center")).not.toBeNull();
+    expect(stripped).not.toHaveBeenCalled();
+  });
+
+  it("should draw no readout and no scale on a jacket", async () => {
+    const { container } = await renderTank(7, undefined, {
+      jacketCoverage: 60,
+      readoutVisible: true,
+      scaleVisible: true,
+    });
+    await waitFor(() => expect(leveled).toHaveBeenCalled());
+    expect(container.querySelector(".pluto-readout")).toBeNull();
+    expect(gauged).not.toHaveBeenCalled();
+    expect(room(container)).toBeNull();
+  });
+
+  it("should fill the tank in the page while its level is hidden", async () => {
+    const { container } = await renderTank(7, undefined, { levelHidden: true });
+    await waitFor(() => expect(leveled).toHaveBeenCalled());
+    expect(leveled.mock.lastCall![0].hidden).toBe(true);
+    expect(container.querySelector(".pluto-tank__body")).not.toBeNull();
+  });
+});
+
 describe("Tank.Symbol named colors", () => {
   const renderNamed = async (
     config: Partial<schematic.TankNodeConfig>,
@@ -220,7 +400,7 @@ describe("Tank.Symbol named colors", () => {
     const { container } = render(
       <ReactFlowProvider>
         <Haul.Provider>
-          <div data-id="t1">
+          <div className="react-flow__node" data-id="t1">
             <Tank.spec.Node
               nodeKey="t1"
               selected={false}
@@ -289,31 +469,22 @@ describe("Tank units", () => {
   it.each([
     ["the unit that it names", "bar", "bar"],
     ["the unit of its channel when it names none", "", "psi"],
-  ])("should draw its level in %s", async (_, units, shown) => {
+  ])("should draw its scale in %s", async (_, units, shown) => {
     const { key: channel } = await client.channels.create({
       name: `tank_${id.create()}`,
       dataType: DataType.FLOAT64,
       virtual: true,
       unit: "psi",
     });
-    const drawn = vi.fn();
-    class UnitProbe extends aether.Leaf<typeof state> {
-      static readonly TYPE = StubScale.TYPE;
-      override schema = state;
-
-      override afterUpdate(): void {
-        const { bounds, telem, units } = this.state;
-        drawn({ bounds, telem, units });
-      }
-    }
+    gauged.mockClear();
     const wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { [UnitProbe.TYPE]: UnitProbe },
+      additionalRegistry: REGISTRY,
     });
     render(
       <ReactFlowProvider>
         <Haul.Provider>
-          <div data-id="t1">
+          <div className="react-flow__node" data-id="t1">
             <Tank.spec.Node
               nodeKey="t1"
               selected={false}
@@ -324,6 +495,7 @@ describe("Tank units", () => {
                 variant: "tank",
                 channel,
                 units,
+                scaleVisible: true,
                 bounds: { lower: 0, upper: 5 },
               })}
             />
@@ -332,13 +504,62 @@ describe("Tank units", () => {
       </ReactFlowProvider>,
       { wrapper },
     );
-    await waitFor(() =>
-      expect(drawn).toHaveBeenLastCalledWith({
-        bounds: { lower: 0, upper: 5 },
-        telem: telem.streamChannelValue({ channel, rollingAverage: 1, units }),
-        units: shown,
-      }),
+    await waitFor(() => expect(gauged.mock.lastCall?.[0].units).toBe(shown));
+    expect(gauged.mock.lastCall![0]).toMatchObject({
+      bounds: { lower: 0, upper: 5 },
+      telem: telem.streamChannelValue({ channel, rollingAverage: 1, units: shown }),
+    });
+  });
+});
+
+describe("Tank target", () => {
+  const client = createTestClient();
+
+  it.each([
+    ["say that its target is deleted while its scale shows", true, 1],
+    ["say nothing of a deleted target with its scale off", false, 0],
+  ])("should %s", async (_, scaleVisible, badges) => {
+    const [gone, kept] = await client.channels.create(
+      ["gone", "kept"].map((name) => ({
+        name: `${name}_${id.create()}`,
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      })),
     );
+    await client.channels.delete(gone.key);
+    const wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: REGISTRY,
+    });
+    const tank = (channel: channel.Key, scaleVisible: boolean): ReactElement => (
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div className="react-flow__node" data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({
+                variant: "tank",
+                channel,
+                targetChannel: gone.key,
+                scaleVisible,
+              })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>
+    );
+    const badge = { name: "Deleted channel" };
+    const { findByRole, queryAllByRole, rerender } = render(tank(gone.key, false), {
+      wrapper,
+    });
+    // The badge of its own deleted channel shows that the tank knows what is deleted.
+    await findByRole("img", badge);
+    rerender(tank(kept.key, scaleVisible));
+    await waitFor(() => expect(queryAllByRole("img", badge)).toHaveLength(badges));
   });
 });
 
