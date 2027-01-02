@@ -1572,6 +1572,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.Color,
 		l.Enumeration,
 		l.Scale,
+		l.Text,
 		l.RBAC.Role,
 		l.RBAC.Policy,
 		l.Secret,
@@ -2818,6 +2819,7 @@ func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
 		resource.TypeSchematicSymbol: deleteThrough(l.Schematic.Symbol.NewWriter),
 		resource.TypeSecret:          deleteThrough(l.Secret.NewWriter),
 		resource.TypeTable:           deleteThrough(l.Table.NewWriter),
+		resource.TypeTextStyle:       deleteThrough(l.Text.NewWriter),
 		resource.TypeVideo:           deleteThrough(l.Video.NewWriter),
 		resource.TypePolicy: deleteThrough(func(tx gorp.Tx) policy.Writer {
 			return l.RBAC.Policy.NewWriter(tx, false)

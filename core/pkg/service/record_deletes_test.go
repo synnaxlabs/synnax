@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/curve"
@@ -162,6 +163,9 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 				Key: k, Name: name, Project: &stand.Key,
 			}))
 		}))
+		add(storePair(ctx, db, func(k text.Key, name string) *text.Style {
+			return &text.Style{Key: k, Name: name, Size: 24, Weight: 700}
+		}))
 		add(storePair(ctx, db, func(k video.Key, name string) *video.Video {
 			return &video.Video{Key: k, Name: name, Project: &stand.Key}
 		}))
@@ -204,6 +208,7 @@ var _ = Describe("Planned deletes of records", Ordered, func() {
 		Entry(nil, resource.TypeSchematicSymbol),
 		Entry(nil, resource.TypeSecret),
 		Entry(nil, resource.TypeTable),
+		Entry(nil, resource.TypeTextStyle),
 		Entry(nil, resource.TypeVideo),
 	)
 

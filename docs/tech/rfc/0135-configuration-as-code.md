@@ -42,9 +42,9 @@ stand must not reach the others.
 
 - **Configuration**: The records a person sets up for a Core: channels, calculations,
   devices, tasks, Arc programs, views, shared panels, enumerations, named colors,
-  scales, custom symbols, ICDs, labels, roles, policies, certificates, and secret names.
-  Not ranges, statuses, recorded data, users, API keys, secret values, or hardware facts
-  that the Driver finds.
+  scales, text styles, custom symbols, ICDs, labels, roles, policies, certificates, and
+  secret names. Not ranges, statuses, recorded data, users, API keys, secret values, or
+  hardware facts that the Driver finds.
 - **Handle**: The short text that files, links, and Arc text name a record by. It is
   unique in the record's folder or unit. The name of a record is for people and can
   repeat.
@@ -157,9 +157,9 @@ projects/stand_3/panels/operations.json
 - **Built-in records**: Every Core has the built-in colors, each with a fixed key, and a
   person can edit one (stored-data principle 10.14). Its handle comes from its shipped
   name, and `builtin` marks its file, so one with a new name is not created twice. A
-  built-in color stays global. Built-in roles and policies are not in the tree, since
-  the Core refuses a change to them
-  (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
+  built-in color stays global. Built-in enumerations and text styles work the same way.
+  Built-in roles and policies are not in the tree, since the Core refuses a change to
+  them (`core/pkg/service/access/rbac/policy/writer.go:43-95`).
 - **Not in the tree**: Racks, ranges, statuses, users, API keys, secret values, draft
   panels, saved filters of a list (`schemas/synnax/view.oracle`), internal tasks,
   built-in channels, built-in roles and policies, and the hardware facts of §4.3.
@@ -201,6 +201,7 @@ field, as `calculation_version` does:
 | Channels and channel folders                                 | One project, or Global |
 | Devices                                                      | One project, or Global |
 | Enumerations, scales, named colors, custom symbols, ICDs     | One project, or Global |
+| Text styles                                                  | One project, or Global |
 | Racks, ranges, labels, secrets, certificates, access records | Always Global          |
 
 Each two-tier type gets an optional `project project.Key` field. It is an ownership
@@ -730,8 +731,9 @@ name a project, then a channel can sit in one. So no release between them holds 
 that a client cannot name. Phase 17 adds the record of §6.15. Phase 1 also adds the mark
 of §4.0 and the fold in `Claims`. Phase 2 also keys Arc names and module lookups by
 project. Phase 12 also writes calculations and `folder.json`, and Phase 15 writes
-`project.json` and `synnax.json`. Scales and retention rules (RFC 0144) are newer than
-this plan. A PR for each puts them in the tree files after Phase 21.
+`project.json` and `synnax.json`. Scales, retention rules (RFC 0144), and text styles
+(RFC 0147) are newer than this plan. A PR for each puts them in the tree files after
+Phase 21.
 
 Phases 29 to 36 give each record a handle (§4.2), and they land before 0.63, so no
 stable release holds a tree of names. Phase 37 can land later. Phase 13 can land before
@@ -802,8 +804,8 @@ stable release, and single files that v0.62 exported.
 3. **Two tiers**: Project-only records cannot share a cooling-water channel between
    stands. Global-only records let one team's change reach every stand. Two tiers serve
    both, at the cost of an optional `project` field on tasks, Arc programs and folders,
-   channels, enumerations, named colors, scales, custom symbols, ICDs, and every typed
-   device. Views and panels have the field today.
+   channels, enumerations, named colors, scales, text styles, custom symbols, ICDs, and
+   every typed device. Views and panels have the field today.
 4. **Links go one way**: Links between projects would let one team's delete break
    another team's view. The cost: no view in one project can show another project's
    channels. A global view of global channels serves a site overview.
