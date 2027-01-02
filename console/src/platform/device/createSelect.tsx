@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { resource } from "@synnaxlabs/client";
+import { Project } from "@synnaxlabs/pluto";
 import type { FC, ReactElement } from "react";
 
 import type {
@@ -35,8 +36,8 @@ export interface CreateSelectParams {
   resource?: resource.ID;
   /** Opens the connect form, which also configures a device. */
   useConnectModal: Modals.PromptHook<ConnectParams, string>;
-  /** Reads the devices of the type, up to the limit. */
-  useMultiple: (query: { limit: number }) => readonly unknown[];
+  /** Reads the devices of the type. */
+  useMultiple: (query: { limit?: number }) => readonly Project.Member[];
 }
 
 export interface CreatedSelect {
@@ -62,8 +63,10 @@ export const createSelect = ({
     const openConnect = useConnectModal();
     return { title: integration.title, open: () => openConnect(), resource };
   };
-  const Any = ({ children }: AnyProps): ReactElement =>
-    children(useMultiple({ limit: 1 }).length > 0);
+  const Any = ({ children }: AnyProps): ReactElement => {
+    const isUsable = Project.useDocumentFilter();
+    return children(useMultiple({}).some(isUsable));
+  };
   const noneSelected: NoneSelectedSource = { retrieve: source.retrieve, Any };
   const useNoneSelected = (): NoneSelectedParams => ({
     emptyContent,

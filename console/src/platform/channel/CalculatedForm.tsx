@@ -50,10 +50,11 @@ export const CalculatedForm = ({
   ...form
 }: CalculatedFormProps): ReactElement => {
   const [reads, setReads] = useState<string[] | null>(null);
-  const project = Form.useFieldValue(Channel.calculatedFormPath.project, {
-    optional: true,
-    ctx: form,
-  });
+  const project =
+    Form.useFieldValue(Channel.calculatedFormPath.project, {
+      optional: true,
+      ctx: form,
+    }) ?? undefined;
   return (
     <Context value={{ resource, reads, setReads }}>
       <Project.DocumentProvider value={project}>

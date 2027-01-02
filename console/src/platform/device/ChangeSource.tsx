@@ -321,7 +321,8 @@ export const createChangeSourceProvider = (
     });
     // Tasks in different projects share only the global devices.
     const projects = unique.unique((tasks ?? []).map(({ project }) => project));
-    const project = projects.length === 1 ? projects[0] : undefined;
+    const shared = projects.length === 1 ? projects[0] : undefined;
+    const project = tasks == null ? null : shared;
     const typeOf = ({ task }: SourceLine): string =>
       tasks?.find(({ key }) => key === task)?.type ?? "";
     const kindOf = (line: SourceLine): string =>

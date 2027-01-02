@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,7 @@ import {
   task,
 } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax as PSynnax } from "@synnaxlabs/pluto";
+import { type Project, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
 
 import { Panel } from "@/platform/panel";
@@ -31,14 +31,11 @@ export interface CreateParams {
 
 export interface CreateUseCreateParams<S extends task.Schemas = task.Schemas> {
   getInitialValues: GetInitialValues<S>;
-  /**
-   * Lists at most `limit` devices the task can run on, on the given rack if there is
-   * one.
-   */
+  /** Lists the devices the task can run on, on the given rack if there is one. */
   retrieveDevices?: (
     client: Synnax,
-    params: { rack?: rack.Key; limit: number },
-  ) => Promise<Array<{ key: string; configured: boolean }>>;
+    params: { rack?: rack.Key },
+  ) => Promise<Array<Project.Member & { key: string; configured: boolean }>>;
 }
 
 export interface UseCreateProps {
@@ -52,9 +49,9 @@ export interface UseCreate {
 /**
  * Creates a draft task row of the given type: no rack unless a rack or device rack is
  * given, no start command issued. With no device and no config, the task takes the
- * only device it can run on, if exactly one exists and it is configured. The write is
- * untyped: a draft holds a work-in-progress config, so the type's config schema is
- * enforced by the form and at deploy, not here.
+ * only global device it can run on, if exactly one exists and it is configured. The
+ * write is untyped: a draft holds a work-in-progress config, so the type's config
+ * schema is enforced by the form and at deploy, not here.
  * @returns The created task.
  */
 const create = async <S extends task.Schemas = task.Schemas>({
@@ -73,7 +70,10 @@ const create = async <S extends task.Schemas = task.Schemas>({
     config == null &&
     retrieveDevices != null
   ) {
-    const devices = await retrieveDevices(client, { rack: rackKey, limit: 2 });
+    // A new task is global, so the Core refuses a device of a project.
+    const devices = (await retrieveDevices(client, { rack: rackKey })).filter(
+      ({ project }) => project == null,
+    );
     // Picking a device in the form opens its configure dialog; a preset one skips it.
     if (devices.length === 1 && devices[0].configured) deviceKey = devices[0].key;
   }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -57,14 +57,13 @@ const setup = async (useCreate: Task.UseCreate = useCreateTest) => {
 };
 
 const createFromList = async (
-  devices: Array<{ key: string; configured: boolean }>,
+  devices: Array<{ key: string; project?: string; configured: boolean }>,
   deviceKey?: string,
 ) => {
   const { created, result } = await setup(
     Task.createUseCreate({
       getInitialValues,
-      retrieveDevices: async (_, { limit }) =>
-        await Promise.resolve(devices.slice(0, limit)),
+      retrieveDevices: async () => await Promise.resolve(devices),
     }),
   );
   act(() => result.current({ deviceKey }));
@@ -89,6 +88,22 @@ describe("createUseCreate", () => {
     const server = await createServer();
     const tsk = await createFromList([{ key: server.key, configured: true }]);
     expect(tsk.config.device).toBe(server.key);
+  });
+
+  it("should start on the only global device, since the task is global", async () => {
+    const server = await createServer();
+    const tsk = await createFromList([
+      { key: uuid.create(), project: uuid.create(), configured: true },
+      { key: server.key, configured: true },
+    ]);
+    expect(tsk.config.device).toBe(server.key);
+  });
+
+  it("should leave the device empty when a project holds the only one", async () => {
+    const tsk = await createFromList([
+      { key: uuid.create(), project: uuid.create(), configured: true },
+    ]);
+    expect(tsk.config.device).toBeUndefined();
   });
 
   it("should leave the device empty when it lists several devices", async () => {

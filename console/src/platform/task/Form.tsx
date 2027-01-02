@@ -342,10 +342,8 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const canEdit = Access.useUpdateGranted(task.resourceID(taskKey));
 
     // The pickers of the form offer what a task of this project can refer to.
-    const project = PForm.useFieldValue(formPath.project, {
-      optional: true,
-      ctx: form,
-    });
+    const project =
+      PForm.useFieldValue(formPath.project, { optional: true, ctx: form }) ?? undefined;
 
     const deployChecked = useRef(false);
     const deploys = useDeploys();

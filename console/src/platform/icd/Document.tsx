@@ -22,7 +22,7 @@ export interface DocumentProps extends PropsWithChildren {
 export const Document = ({ icdKey, children }: DocumentProps): ReactElement => {
   const { data } = ICD.useResult({ key: icdKey });
   return (
-    <Project.DocumentProvider value={data?.project}>
+    <Project.DocumentProvider value={data == null ? null : data.project}>
       {children}
     </Project.DocumentProvider>
   );

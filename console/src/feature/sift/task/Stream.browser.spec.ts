@@ -86,6 +86,20 @@ describe("Sift stream form", () => {
     ).toBeNull();
   });
 
+  it("should offer a global task only the global channels", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.channels.create({ name, dataType: DataType.FLOAT32, project }),
+    );
+    await renderStream();
+    await searchChooser(prefix);
+    await screen.findByRole("checkbox", { name: `Select ${prefix}_global` });
+    expect(screen.queryByRole("checkbox", { name: `Select ${prefix}_own` })).toBeNull();
+  });
+
   it("should start the task on the rack of its environment", async () => {
     const rack = await createRack(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });

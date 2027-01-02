@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import "@/feature/labjack/device/SelectTyped.css";
 
 import { labjack } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useMultiple } from "@/feature/labjack/device/queries";
@@ -43,8 +44,10 @@ export const TYPED_SOURCE: Device.SelectSource = {
   },
 };
 
-const TypedAny = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
+const TypedAny = ({ children }: Device.AnyProps): ReactElement => {
+  const isUsable = Project.useDocumentFilter();
+  return children(useMultiple({}).some(isUsable));
+};
 
 /** Reads the typed LabJack devices for a task form with no device. */
 export const TYPED_NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {

@@ -45,12 +45,15 @@ export const createInEachScope = async (
 const SCOPES = ["own", "other", "global"] as const;
 
 /**
- * Searches the open picker for the records of {@link createInEachScope}. Checks that it
- * offers the one of the project and the global one, and marks only the global one.
+ * Searches the open picker for the records of {@link createInEachScope}. The picker of a
+ * record in the project offers the one of the project and the global one, which it marks.
+ * The picker of a global record offers the global one, with no mark.
+ * @param edited - Where the edited record is. In the project when absent.
  */
 export const expectScopedOptions = async (
   prefix: string,
   search: string,
+  edited: "project" | "global" = "project",
 ): Promise<void> => {
   const field = await screen.findByPlaceholderText(search);
   const dialog = field.closest<HTMLElement>('[role="dialog"]');
@@ -63,6 +66,10 @@ export const expectScopedOptions = async (
         scope: SCOPES.find((s) => option.textContent.includes(`${prefix}_${s}`)),
         isMarked: within(option).queryByText("Global") != null,
       }));
+    if (edited === "global") {
+      expect(options).toEqual([{ scope: "global", isMarked: false }]);
+      return;
+    }
     expect(options).toHaveLength(2);
     expect(options).toContainEqual({ scope: "own", isMarked: false });
     expect(options).toContainEqual({ scope: "global", isMarked: true });

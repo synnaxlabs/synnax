@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,13 +14,13 @@ import type { Task } from "@/platform/task";
 
 const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
   client,
-  { rack, limit },
+  { rack },
 ) =>
   (
     await client.udp.sockets.retrieve(
-      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+      rack == null ? {} : { where: { rack: { eq: rack } } },
     )
-  ).map(({ key }) => ({ key, configured: true }));
+  ).map(({ key, project }) => ({ key, project, configured: true }));
 
 export const { INTEGRATION, COMMANDS, TASK_ITEMS } = Bus.createIntegration({
   prefix: PREFIX,

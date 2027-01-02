@@ -278,6 +278,26 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
       await expectScopedOptions(prefix, "Search channels...");
     });
 
+    it("should offer a global channel only the global channels", async () => {
+      const own = await client.projects.create({ name: uniqueName("project") });
+      const prefix = await createInEachScope(
+        client,
+        own.key,
+        async (name, project) =>
+          await client.channels.create({
+            name,
+            dataType: DataType.BOOLEAN,
+            virtual: true,
+            project,
+          }),
+      );
+      await openModal();
+      fireEvent.click(screen.getByText("Average"));
+      await waitFor(() => expect(screen.getByText("Reset channel")).toBeTruthy());
+      fireEvent.click(await findDialogTriggerByText("Select channel"));
+      await expectScopedOptions(prefix, "Search channels...", "global");
+    });
+
     it("should list boolean channels and exclude other data types", async () => {
       const base = uniqueName("reset");
       await client.channels.create({

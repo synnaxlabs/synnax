@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,7 +73,6 @@ describe("Bus.createIntegration", () => {
     const created = await client.tasks.retrieve({ key: tab.resource.key });
     expect(created.config).toMatchObject({ device: port.key });
     expect(retrieveDevices).toHaveBeenCalledWith(expect.anything(), {
-      limit: 2,
       rack: undefined,
     });
   });

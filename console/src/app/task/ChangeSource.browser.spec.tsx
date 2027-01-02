@@ -296,28 +296,47 @@ describe("ChangeSource", () => {
     });
   });
 
-  it("should offer the devices that the task of the channel can use", async () => {
-    const own = await client.projects.create({ name: uniqueName("project") });
-    const on = await createRack();
-    const device = await createLabJack(on);
-    const [ch] = await createChannels(1);
-    await createRead(on, device, { AIN0: ch }, own.key);
-    const prefix = await createInEachScope(
-      client,
-      own.key,
-      async (name, project) =>
-        await client.labjack.devices.create({
-          rack: on.key,
-          name,
-          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
-          connection: "LJM_ctUSB",
-          model: "t7",
-          project,
-        }),
-    );
-    const { dialog } = await openDialog(ch);
-    fireEvent.click(await within(dialog).findByText(device.name));
-    await expectScopedOptions(prefix, "Search LabJack devices...");
+  describe("devices", () => {
+    const createDevices = async (on: rack.Rack, own: project.Key): Promise<string> =>
+      await createInEachScope(
+        client,
+        own,
+        async (name, project) =>
+          await client.labjack.devices.create({
+            rack: on.key,
+            name,
+            serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+            connection: "LJM_ctUSB",
+            model: "t7",
+            project,
+          }),
+      );
+
+    it("should offer those that the task of the channel can use", async () => {
+      const own = await client.projects.create({ name: uniqueName("project") });
+      const on = await createRack();
+      const device = await createLabJack(on);
+      const [ch] = await createChannels(1);
+      await createRead(on, device, { AIN0: ch }, own.key);
+      const prefix = await createDevices(on, own.key);
+      const { dialog } = await openDialog(ch);
+      fireEvent.click(await within(dialog).findByText(device.name));
+      await expectScopedOptions(prefix, "Search LabJack devices...");
+    });
+
+    it("should offer only the global ones to tasks in two projects", async () => {
+      const own = await client.projects.create({ name: uniqueName("project") });
+      const second = await client.projects.create({ name: uniqueName("project") });
+      const on = await createRack();
+      const device = await createLabJack(on);
+      const [a, b] = await createChannels(2);
+      await createRead(on, device, { AIN0: a }, own.key);
+      await createRead(on, device, { AIN1: b }, second.key);
+      const prefix = await createDevices(on, own.key);
+      const { dialog } = await openDialog(a, b);
+      fireEvent.click(await within(dialog).findByText(device.name));
+      await expectScopedOptions(prefix, "Search LabJack devices...", "global");
+    });
   });
 
   it("should change the source of a channel to another port of its device", async () => {
