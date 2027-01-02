@@ -16,7 +16,37 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
+
+// unitChanger is the service of records that hold numbers of channels.
+type unitChanger interface {
+	// ChangeUnits changes each record that uses a channel of changes so that its
+	// numbers stay as they are. It leaves the holders that keep accepts, and nil keep
+	// accepts none.
+	ChangeUnits(
+		ctx context.Context,
+		tx gorp.Tx,
+		changes map[channel.Key]channel.UnitChange,
+		keep func(holder gorp.Target) bool,
+	) error
+}
+
+// changeUnits runs ChangeUnits of each of changers.
+func changeUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	changes map[channel.Key]channel.UnitChange,
+	keep func(holder gorp.Target) bool,
+	changers ...unitChanger,
+) error {
+	for _, c := range changers {
+		if err := c.ChangeUnits(ctx, tx, changes, keep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // newArcListMigration returns the migration that stores the channels of each Arc.
 // ChangeUnits finds an Arc by them, and a Driver can give a channel its first unit as
