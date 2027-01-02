@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,27 +29,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	apibackup "github.com/synnaxlabs/synnax/pkg/api/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/core"
-	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -67,8 +60,6 @@ type linkedCore struct {
 	db     *gorp.DB
 	// cluster is the cluster key of the Core.
 	cluster uuid.UUID
-	// ownRack runs the tasks of the Core itself, not those of its Driver.
-	ownRack rack.Key
 }
 
 // openLinkedCore opens a Core with the given name, and runs its services, its tasks,
@@ -86,9 +77,6 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 	}
 	api, svc := openLicensedOn(ctx, node, c.creds)
 	c.Layer = svc
-	c.ownRack = MustSucceed(svc.Rack.RetrieveOrCreateEmbedded(
-		ctx, fmt.Sprintf("Node %d", node.Identity.HostKey),
-	)).Key
 	router := bindRouter(api)
 	c.server = httptest.NewServer(router)
 	DeferCleanup(c.server.Close)
@@ -124,21 +112,6 @@ func openLinkedCore(ctx SpecContext, name string) linkedCore {
 func (c linkedCore) write(ctx SpecContext, f func(gorp.Tx) error) {
 	GinkgoHelper()
 	Expect(c.db.WithTx(ctx, f)).To(Succeed())
-}
-
-// start sends a start of t to c, as a client does.
-func (c linkedCore) start(ctx SpecContext, t task.Task) {
-	GinkgoHelper()
-	key := c.Task.CommandChannelKey()
-	w := MustSucceed(c.Framer.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           channel.Keys{key},
-		Start:          telem.Now(),
-		ControlSubject: control.Subject{Name: "person"},
-	}))
-	Expect(w.Write(frame.NewUnary(key, MustSucceed(telem.NewJSONSeriesV(
-		task.Command{Task: t.Key, Type: "start", Key: "start"},
-	))))).To(BeTrue())
-	Expect(w.Close()).To(Succeed())
 }
 
 // statusOf returns the status of owner on c, for the message of a failed spec.
@@ -240,21 +213,15 @@ var _ = Describe("Link backup", func() {
 		coreB := openLinkedCore(ctx, "Core B")
 		key := coreB.linkTo(ctx, coreA)
 
-		By("Making the first backup when the task starts")
-		t := task.Task{
-			Name: "Backups of Core A",
-			Type: "link_backup",
-			Rack: new(coreB.ownRack),
-			Config: MustSucceed(msgpack.NewEncodedJSON(backup.TaskConfig{
-				Link:     key,
-				Interval: 24 * telem.Hour,
-				Keep:     2,
-			})),
-		}
+		By("Making the first backup when the link says so")
 		coreB.write(ctx, func(tx gorp.Tx) error {
-			return coreB.Task.NewWriter(tx).Create(ctx, &t)
+			return coreB.Link.NewWriter(tx).Apply(ctx, key, link.NewSetAction(
+				link.SetPayload{
+					Path:  []string{"backups"},
+					Value: link.Backups{Interval: 24 * telem.Hour, Keep: 2},
+				},
+			))
 		})
-		coreB.start(ctx, t)
 		var stored []backup.Backup
 		retrieve := func() ([]backup.Backup, error) {
 			var res apibackup.RetrieveResponse
@@ -269,13 +236,11 @@ var _ = Describe("Link backup", func() {
 			Should(
 				And(HaveLen(1), HaveEach(HaveField("Name", "Core A"))),
 				func() string {
-					return coreB.statusOf[task.StatusDetails](ctx, t.ResourceID()) +
-						"\n" +
-						coreB.statusOf[link.StatusDetails](ctx, link.ResourceID(key))
+					return coreB.statusOf[link.StatusDetails](ctx, link.ResourceID(key))
 				},
 			)
 		stored = MustSucceed(retrieve())
-		Expect(stored[0].Link).To(Equal(key))
+		Expect(stored[0].Core).To(Equal(coreA.cluster))
 
 		By("Downloading it from the Core that is left")
 		got := coreB.post(

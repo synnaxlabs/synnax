@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,5 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/core-link/Cores";
-export * from "@/feature/core-link/integration";
 export * from "@/feature/core-link/notifications";
