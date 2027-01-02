@@ -767,15 +767,19 @@ func declareLocal[T antlr.ParserRuleContext](
 	if expr != nil && typeCtx == nil && declareChannelAlias(ctx, name, expr) {
 		return
 	}
+	supported := true
 	if expr != nil {
-		expression.Analyze(ctx.Child(expr))
+		if channel := aliasedChannel(ctx, typeCtx, expr); channel != nil {
+			// An alias copies the key of its channel and reads no sample.
+			supported = atypes.CheckChannel(ctx.Child(expr), channel)
+		} else {
+			expression.Analyze(ctx.Child(expr))
+		}
 	}
-	varType := analyzeVariableDeclarationType(
-		ctx,
-		name,
-		expr,
-		typeCtx,
-	)
+	var varType types.Type
+	if supported {
+		varType = analyzeVariableDeclarationType(ctx, name, expr, typeCtx)
+	}
 	if !varType.IsValid() {
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
@@ -808,6 +812,31 @@ func declareLocal[T antlr.ParserRuleContext](
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 	}
+}
+
+// aliasedChannel returns the channel that a declaration with the type of typeCtx and
+// the value expr makes an alias of, or nil when it makes none.
+func aliasedChannel[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	typeCtx parser.ITypeContext,
+	expr parser.IExpressionContext,
+) *symbol.Symbol {
+	if typeCtx != nil {
+		// The analysis of the type reports a type that is not valid.
+		if t, err := atypes.InferFromTypeContext(typeCtx); err != nil ||
+			t.Kind != types.KindChan {
+			return nil
+		}
+	}
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
+		return nil
+	}
+	sym, err := ctx.Scope.ResolveName(ctx, n)
+	if err != nil || sym.Type.Kind != types.KindChan || sym.IsReactive() {
+		return nil
+	}
+	return sym
 }
 
 // declareChannelAlias declares name as a variable that holds the key of the global

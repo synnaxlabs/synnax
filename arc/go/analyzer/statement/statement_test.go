@@ -11,6 +11,8 @@ package statement_test
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -3537,6 +3539,56 @@ var _ = Describe("A variable that names a member of a copy of a body", func() {
 			codes.ChannelUndefined, "channel a.nope does not exist"),
 		Entry("a stage that is also a channel", "a := run()\nb := a.close",
 			codes.PathClash, "a.close (variable a)"),
+	)
+})
+
+var _ = Describe("Channel aliases in a function", func() {
+	// readKeys returns the keys that a function with a parameter target, which has the
+	// key 0, reads.
+	readKeys := func(bCtx SpecContext, body string) []uint32 {
+		GinkgoHelper()
+		root := symbol.NewRoot(nil, append(stl.NewSymbols(), &symbol.Symbol{
+			Name: "a_out",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.I64()),
+			ID:   100,
+		}))
+		ast := MustSucceed(parser.Parse(
+			"func f(target chan i64) {\n    " + body + "\n}\n",
+		))
+		ctx := context.NewRoot(bCtx, ast, root)
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+		return slices.Collect(maps.Keys(fn.Channels.Read))
+	}
+
+	DescribeTable("Should record no read of a channel that it only writes",
+		func(bCtx SpecContext, declaration string) {
+			Expect(readKeys(bCtx, declaration+"\n    alias = 5")).To(BeEmpty())
+		},
+		Entry("a parameter", "alias := target"),
+		Entry("a parameter with a type", "alias chan i64 := target"),
+		Entry("a channel", "alias := a_out"),
+		Entry("a channel with a type", "alias chan i64 := a_out"),
+	)
+
+	DescribeTable("Should record the read of a channel",
+		func(bCtx SpecContext, body string, key uint32) {
+			Expect(readKeys(bCtx, body)).To(Equal([]uint32{key}))
+		},
+		Entry("a parameter", "alias := target\n    x := alias + 1", uint32(0)),
+		Entry(
+			"a parameter with a type",
+			"alias chan i64 := target\n    x := alias + 1",
+			uint32(0),
+		),
+		Entry(
+			"a channel with a type",
+			"alias chan i64 := a_out\n    x := alias + 1",
+			uint32(100),
+		),
+		Entry("a value from a parameter", "value i64 := target", uint32(0)),
 	)
 })
 
