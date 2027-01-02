@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,24 +64,33 @@ export interface OnConfigure<Config extends z.ZodType = z.ZodType> {
 /** Sends the edits that a form holds. Resolves false when an edit stays unsent. */
 type Flush = () => Promise<boolean>;
 
-const FlushesContext = createContext<Set<Flush> | null>(null);
-FlushesContext.displayName = "Task.FlushesContext";
+/** A form nested in a task form. */
+interface Nested {
+  flush: Flush;
+  settled?: () => Promise<void>;
+}
+
+const NestedContext = createContext<Set<Nested> | null>(null);
+NestedContext.displayName = "Task.NestedContext";
 
 /**
  * Sends the edits of a form nested in a task form before each save and deploy of the
  * task, so the Core holds what the task names. An edit that stays unsent stops the
  * deploy.
+ * @param settled - Resolves once the cache holds what the sent edits changed. Pass it
+ * when they change the config hash of the task, which a deploy pins its start to. A
+ * save does not wait for it, as the change stream can be slow.
  */
-export const useFlushFirst = (flush: Flush): void => {
-  const flushes = useContext(FlushesContext);
-  if (flushes == null)
-    throw new Error("useFlushFirst must be called inside a task form");
+export const useFlushFirst = (flush: Flush, settled?: () => Promise<void>): void => {
+  const forms = useContext(NestedContext);
+  if (forms == null) throw new Error("useFlushFirst must be called inside a task form");
   useEffect(() => {
-    flushes.add(flush);
+    const nested = { flush, settled };
+    forms.add(nested);
     return () => {
-      flushes.delete(flush);
+      forms.delete(nested);
     };
-  }, [flushes, flush]);
+  }, [forms, flush, settled]);
 };
 
 export interface getInitialValuesParams {
@@ -330,10 +339,14 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     const openProject = Session.Project.useSelectOptionalSelected();
     const handleError = Status.useErrorHandler();
     const { capture } = Analytics.use();
-    const [nested] = useState(() => new Set<Flush>());
+    const [nested] = useState(() => new Set<Nested>());
+    const flushNested = async () =>
+      await Promise.all([...nested].map((form) => form.flush()));
+    const settleNested = async () =>
+      await Promise.all([...nested].map(async (form) => await form.settled?.()));
     const { form, flush } = useForm({
       query: { key: taskKey },
-      beforeSend: async () => await Promise.all([...nested].map((f) => f())),
+      beforeSend: flushNested,
     });
     const { clear, show } = useFieldErrors<Task.FormSchema<S>>(form, schemas.config);
 
@@ -359,8 +372,9 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
       // A start replaces the field errors of the last one.
       clear();
       if (canEdit) {
-        const flushed = await Promise.all([flush(), ...[...nested].map((f) => f())]);
-        if (!flushed.every(Boolean)) return;
+        const [flushed, others] = await Promise.all([flush(), flushNested()]);
+        if (!flushed || !others.every(Boolean)) return;
+        await settleNested();
         if (!deployChecked.current) {
           form.addCheck(formPath.config, deployConfigZ);
           deployChecked.current = true;
@@ -389,6 +403,7 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
               PForm.setChanged(form, formPath.rack, rack, newRack);
           });
           if (!(await flush())) return;
+          await settleNested();
           await client.tasks.settled(taskKey);
         }
         const options = await confirmDeploy(client, [taskKey]);
@@ -446,11 +461,11 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
               empty
             >
               <Errors.SuspenseBoundary>
-                <FlushesContext value={nested}>
+                <NestedContext value={nested}>
                   <ChannelSlotsProvider taskKey={taskKey}>
                     <Form />
                   </ChannelSlotsProvider>
-                </FlushesContext>
+                </NestedContext>
               </Errors.SuspenseBoundary>
             </Section.Section>
             {showControls && (

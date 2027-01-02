@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, icd, mqtt, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  holdChanges,
+  holdRequests,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
@@ -310,6 +315,7 @@ describe("ICD.Tree.use", () => {
     const renderBindings = async (
       bindings: Partial<icd.ReadBinding>[],
       disabledBindings: Partial<icd.ReadBinding>[] = [],
+      as = client,
     ) => {
       const message: icd.Message = {
         key: uuid.create(),
@@ -339,7 +345,7 @@ describe("ICD.Tree.use", () => {
         type: "mqtt_read",
         config,
       });
-      await renderTaskFormTab(Renderer, { client, taskKey: key });
+      await renderTaskFormTab(Renderer, { client: as, taskKey: key });
       const reads = async (): Promise<icd.ReadMessage[]> =>
         (await client.tasks.retrieve({ key, schemas })).config.entries.flatMap((e) =>
           e.type === "plain" ? e.messages : [],
@@ -415,6 +421,23 @@ describe("ICD.Tree.use", () => {
       fireEvent.contextMenu(await findItem("flow"));
       fireEvent.click(await screen.findByText("Duplicate"));
       await awaitNames(["tank.main", "flow", "tank.", ""]);
+    });
+
+    it("should save a copied field while the change stream is slow", async () => {
+      const slow = createTestClient();
+      const changes = holdChanges(slow);
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "tank.main" }],
+        [],
+        slow,
+      );
+      const item = await findItem("level");
+      await waitForStreamLive(slow.connection);
+      changes.engage();
+      fireEvent.contextMenu(item);
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "tank."]);
+      expect(changes.held()).toBeGreaterThan(0);
     });
 
     it("should copy a field into the folder that its channel is in", async () => {
