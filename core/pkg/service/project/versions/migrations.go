@@ -15,12 +15,16 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 )
+
+// Latest is the version of the file that holds a project in a tree.
+const Latest imex.Version = 4
 
 // Migrations is the ordered migration chain for stored projects.
 var Migrations = slices.Concat(

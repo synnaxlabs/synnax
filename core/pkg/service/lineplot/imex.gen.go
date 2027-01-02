@@ -39,10 +39,30 @@ func (s *Service) Export(
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
+	if err = s.prepareExport(ctx, snap, &v); err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(v)
+}
+
+// Lift returns env, a file of any version, as Export writes it today. It reads no
+// stored data.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	v, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(v)
+}
+
+func (s *Service) envelopeOf(v LinePlot) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: v.Name,
 	}
-	if err = env.Encode(v, "group", "project", "ranges"); err != nil {
+	if err := env.Encode(v, "group", "project", "ranges", "lines.*.key"); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

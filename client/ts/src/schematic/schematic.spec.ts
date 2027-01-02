@@ -830,7 +830,7 @@ describe("Schematic", () => {
       const { config } = mustAt(res.nodes, 0);
       expect(config.variant).toBe("symbol");
       if (config.variant !== "symbol") return;
-      expect(config.states[0].source).toEqual({
+      expect(mustAt(config.states, 0).source).toEqual({
         type: "channel",
         key: state.key,
         command: command.key,

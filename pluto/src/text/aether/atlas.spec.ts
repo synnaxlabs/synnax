@@ -218,7 +218,7 @@ describe("Atlas", () => {
       const { glyphs, copy } = setup();
       const clipped: string[] = [];
       const bleeding: string[] = [];
-      glyphs.forEach((glyph) => {
+      for (const glyph of glyphs) {
         const source = sourceOf(copy(glyph.char, 0, 0)[0]);
         const ink = inkOf(glyph);
         if (
@@ -230,7 +230,7 @@ describe("Atlas", () => {
           clipped.push(glyph.char);
         if (glyphs.some((g) => g !== glyph && overlaps(inkOf(g), source)))
           bleeding.push(glyph.char);
-      });
+      }
       expect({ clipped, bleeding }).toEqual({ clipped: [], bleeding: [] });
     });
 

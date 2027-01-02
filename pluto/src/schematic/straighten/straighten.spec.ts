@@ -258,6 +258,25 @@ describe("Straighten.actions", () => {
     expect(canvas.drawn("ab")).toHaveLength(2);
   });
 
+  it("should move no part of a group that places its own parts", () => {
+    const canvas = new Canvas(
+      {
+        g: { x: -10, y: -10, ports: {}, group: true },
+        a: { ...A, parent: "g" },
+        b: { x: 200, y: 6, ports: { l: LEFT }, parent: "g" },
+      },
+      { ab: { from: ["a", "r"], to: ["b", "l"] } },
+    );
+    canvas.doc.nodes.find((n) => n.key === "g")!.config =
+      schematic.groupBoxNodeConfigZ.parse({
+        variant: "group_box",
+        layout: { type: "row" },
+      });
+    const before = canvas.positions();
+    canvas.straighten("ab");
+    expect(canvas.positions()).toEqual(before);
+  });
+
   it("should move nothing outside a group to straighten a line inside it", () => {
     const canvas = new Canvas(
       {

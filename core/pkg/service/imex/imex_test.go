@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -491,6 +492,18 @@ var _ = Describe("ImEx", func() {
 					MatchError(ContainSubstring("decode envelope body")),
 				)
 			})
+
+			It("Should keep the cause of an error of a decode option", func() {
+				var env imex.Envelope
+				Expect(json.Unmarshal(
+					[]byte(`{"version":1,"type":"log","name":"n"}`), &env,
+				)).To(Succeed())
+				cause := errors.New("the Core is closed")
+				env = env.WithDecodeOptions(json.WithUnmarshalers(json.UnmarshalFunc(
+					func([]byte, *string) error { return cause },
+				)))
+				Expect(env.Decode[wirePayload]()).Error().To(MatchError(cause))
+			})
 		})
 
 		Describe("Encode", func() {
@@ -780,6 +793,16 @@ var _ = Describe("ImEx", func() {
 					MatchError(ContainSubstring("name")),
 					MatchError(ContainSubstring("validation error")),
 				))
+			})
+
+			It("Should write a record with no name when the name is left out", func() {
+				type payload struct {
+					Keep string `json:"keep"`
+				}
+				env := imex.Envelope{Version: 1, Type: "retention_rule"}
+				Expect(env.Encode(payload{Keep: "30d"}, "name")).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).
+					To(Equal(`{"version":1,"type":"retention_rule","keep":"30d"}`))
 			})
 
 			It(
@@ -1132,6 +1155,14 @@ var _ = Describe("ImEx", func() {
 				))
 			},
 		)
+
+		It("Should name an older version that no export wrote", func() {
+			Expect(imex.NewErrUnsupportedVersion("color", 0, 1)).To(MatchError(
+				ContainSubstring(
+					`no export wrote "color" at version 0, which the file has`,
+				),
+			))
+		})
 
 		It("Should mention validation in the error message", func() {
 			Expect(imex.NewErrUnsupportedVersion("log", 5, 1)).

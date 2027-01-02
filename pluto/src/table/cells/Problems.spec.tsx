@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,11 +33,10 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { Problem } from "@/vis/problem";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -74,8 +73,7 @@ const setup = async (initial: ViewProps, viewer: Synnax = client) => {
   const Wrapper = await createAsyncSynnaxWrapper({
     client: viewer,
     additionalRegistry: {
-      ...value.REGISTRY,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...setpoint.REGISTRY,
@@ -85,7 +83,7 @@ const setup = async (initial: ViewProps, viewer: Synnax = client) => {
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
-  const View = ({ config, width = 240 }: ViewProps): ReactElement => (
+  const View = ({ config, width = 260 }: ViewProps): ReactElement => (
     <TestProvider>
       <Problem.Provider visible editable={false}>
         <table>
@@ -157,6 +155,11 @@ const KINDS: Record<string, Kind> = {
       enumeration: await createNames(),
     }),
   },
+  "a button": { config: (ch) => withCommand({ variant: "button" }, ch) },
+  "a button with names": {
+    config: async (ch) =>
+      await withCommand({ variant: "button", enumeration: await createNames() }, ch),
+  },
   "a switch": { config: (ch) => withCommand({ variant: "switch" }, ch) },
   "a setpoint": { config: (ch) => withCommand({ variant: "setpoint" }, ch) },
   "a select": {
@@ -212,7 +215,7 @@ describe("problems of a cell", () => {
     await s.expectReport({ deleted: [commandChannel] });
   });
 
-  it.each(["a name", "a switch", "a select"])(
+  it.each(["a name", "a button with names", "a switch", "a select"])(
     "should report a value of %s that names no state",
     async (name) => {
       const { channel, config } = await create(name);
@@ -267,7 +270,7 @@ describe("problems of a cell", () => {
       const s = await setup({ config, width: 100 });
       await awaitLaterReport();
       expect(s.seen.every((r) => r == null)).toBe(true);
-      s.show({ config, width: 240 });
+      s.show({ config, width: 260 });
       await s.expectReport({ missing: [channel] });
       s.show({ config, width: 100 });
       await s.expectReport(null);

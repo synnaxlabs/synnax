@@ -205,6 +205,9 @@ var _ = Describe("Go ImEx Plugin", func() {
 					"Where(MatchKeys(key))",
 					"Version: versions.Latest, Type: string(s.Type()), Name: v.Name,",
 					"env.Encode(v)",
+					"func (s *Service) Lift(\n\tctx context.Context,\n"+
+						"\tenv imex.Envelope,\n) (imex.Envelope, error)",
+					"versions.DecodeImExEnvelope(ctx, env)",
 				).ToBeValidGoSource()
 			},
 		)
@@ -1328,6 +1331,39 @@ Log struct {
 					"core/pkg/service/log/imex.gen.go",
 				))
 			})
+		})
+
+		It("Should emit nothing for a type with only a schema", func() {
+			const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key  uuid @key
+	name string
+	@go imex schema
+}
+`
+			resp := MustSucceed(p.Generate(chainRequest(
+				GinkgoT().TempDir(), live, map[int]string{0: logChain(false)},
+			)))
+			Expect(resp.Files).To(BeEmpty())
+		})
+
+		It("Should prepare the record of a type that asks for it", func() {
+			root := GinkgoT().TempDir()
+			Expect(os.MkdirAll(
+				filepath.Join(root, "core/pkg/service/log/versions/v0"), 0o755,
+			)).To(Succeed())
+			const log = "Log struct {\n\tkey  uuid @key\n\tname string\n" +
+				"\t@go imex prepare\n}\n"
+			resp := MustSucceed(p.Generate(chainRequest(
+				root,
+				"@go output \"core/pkg/service/log\"\n\n"+log,
+				map[int]string{0: log},
+			)))
+			ExpectContent(resp, "core/pkg/service/log/imex.gen.go").ToContain(
+				"if err = s.prepareExport(ctx, snap, &v); err != nil {",
+			).ToBeValidGoSource()
 		})
 
 		Describe("Body", func() {

@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -279,6 +279,8 @@ manager:
   - *lyra
   - *ts
   - *x_ts
+  # The settings spec reads the ports that browsers block.
+  - core/testdata/manager/blocked_ports.json
   - manager/**
 
 manager_shell:
@@ -337,7 +339,7 @@ www:
   - .github/workflows/build.site.yaml
   - site/www/**
 
-studio:
+studio: &studio
   - *client_ts
   - *lyra
   - *ts
@@ -600,6 +602,7 @@ ci_scripts:
   - .agents/skills/**
   - .github/actions/setup-zstd/**
   - .github/agents/**
+  - .github/buildkitd.toml
   - .github/dependabot.yml
   - .github/filters.yaml
   - .github/flakes.json
@@ -814,6 +817,7 @@ core_image:
   - *core
   - *driver
   - *pluto
+  - *studio
   - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
   - .github/scripts/registry_login.sh

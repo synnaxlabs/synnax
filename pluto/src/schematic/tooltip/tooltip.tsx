@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -264,7 +264,9 @@ export const Panel = ({
   const fields = FIELD_ROWS.flatMap(({ field, label }) => {
     const value = values[field];
     if (value == null) return [];
-    if (field === "stalenessTimeout" && isGone) return [];
+    // A control that reads no state has nothing to time out.
+    if (field === "stalenessTimeout" && (isGone || values.stateChannel === 0))
+      return [];
     // A zero click delay means none, so the row would only be noise.
     if (field === "onClickDelay" && value === 0) return [];
     const text = SPAN_FIELDS.has(field)

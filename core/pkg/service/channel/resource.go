@@ -24,7 +24,14 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
 		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
 		Name:      func(c *Channel) string { return c.Name },
 		HiddenKey: s.IsBuiltin,
+		Internal:  func(c *Channel) bool { return s.IsInternal(*c) },
 	})
+}
+
+// IsInternal reports whether the Core keeps ch, though people can see it
+// (ServiceConfig.Internal).
+func (s *Service) IsInternal(ch Channel) bool {
+	return s.cfg.Internal != nil && s.cfg.Internal(ch)
 }
 
 // ResourceID returns the resource ID of the channel with key k.

@@ -23,6 +23,7 @@ import { type CSSProperties, Fragment, type ReactElement } from "react";
 import { Time } from "@/feature/range/toolbar/time";
 import { CSS } from "@/platform/css";
 import { Range } from "@/platform/range";
+import { Toolbar } from "@/platform/toolbar";
 
 const B = "range-card";
 const CHILD_LIMIT = 6;
@@ -101,15 +102,18 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
     };
   };
   return (
-    <div className={CSS.B(B)} style={colorStyle(own)}>
-      <div className={CSS.BE(B, "head")}>
-        <span className={CSS.BE(B, "mark")} />
-        <span className={CSS.BE(B, "name")}>{range.name}</span>
-        <span className={CSS.BE(B, "stage")}>
+    <Toolbar.Card
+      className={CSS.B(B)}
+      style={colorStyle(own)}
+      glyph={<span className={CSS.BE(B, "mark")} />}
+      name={range.name}
+      fact={
+        <>
           <StageIcon />
           {live ? "Running" : Ranger.STAGE_NAMES[stage]}
-        </span>
-      </div>
+        </>
+      }
+    >
       {path.length > 0 && (
         <div className={CSS.BE(B, "path")}>
           {path.map((name, i) => (
@@ -121,7 +125,7 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
         </div>
       )}
       {Range.scheduled(tr) && (
-        <div className={CSS.BE(B, "time")}>
+        <Toolbar.CardSection className={CSS.BE(B, "time")}>
           <Text.Text el="span" variant="numeric">
             {at(tr.start, now, true)}
             {!openEnd && (
@@ -136,7 +140,7 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
               {Time.formatSpan(tr.start, end)}
             </Text.Text>
           )}
-        </div>
+        </Toolbar.CardSection>
       )}
       {children.length > 0 && (
         <>
@@ -189,6 +193,6 @@ export const Card = ({ range }: { range: ranger.Range }): ReactElement => {
           ))}
         </div>
       )}
-    </div>
+    </Toolbar.Card>
   );
 };
