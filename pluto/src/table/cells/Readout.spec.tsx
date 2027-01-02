@@ -24,14 +24,14 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
-const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
+const readoutStateZ = z.object({ stalenessTimeout: z.number().optional() }).loose();
 
 // Stands in for the value worker component, so the spec reads the state that the cell
 // sends to it.
-class CapturingReadout extends aether.Leaf<typeof valueState> {
+class CapturingReadout extends aether.Leaf<typeof readoutStateZ> {
   static readonly TYPE = readout.Numeric.TYPE;
-  static readonly states: Array<z.infer<typeof valueState>> = [];
-  override schema = valueState;
+  static readonly states: Array<z.infer<typeof readoutStateZ>> = [];
+  override schema = readoutStateZ;
 
   override afterUpdate(): void {
     CapturingReadout.states.push(this.state);

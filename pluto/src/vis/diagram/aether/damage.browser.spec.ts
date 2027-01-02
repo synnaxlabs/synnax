@@ -137,7 +137,7 @@ const maxChannelDiff = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
   return max;
 };
 
-const valueChild = (
+const readoutChild = (
   key: string,
   source: telemTest.TestSource<number>,
   b: box.Box,
@@ -212,19 +212,19 @@ const ALONE: Alone[] = [
   {
     name: "a value",
     child: () =>
-      valueChild("value", telemTest.source(-12.5), box.construct(20, 16, 120, 40)),
+      readoutChild("readout", telemTest.source(-12.5), box.construct(20, 16, 120, 40)),
   },
   {
     name: "a value wider than its box",
     child: () =>
-      valueChild("value", telemTest.source(-123456.75), NARROW, {
+      readoutChild("readout", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
       }),
   },
   {
     name: "a clipped value",
     child: () =>
-      valueChild("value", telemTest.source(-123456.75), NARROW, {
+      readoutChild("readout", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
         clip: true,
       }),
@@ -312,8 +312,8 @@ describe("Diagram damage", () => {
   for (const { dpr, zoom, pan } of VIEWS)
     it(`should leave what a full draw leaves when a readout shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
       const children = (changed: telemTest.TestSource<number>): Child[] => [
-        valueChild("changed", changed, CHANGED),
-        valueChild("neighbor", telemTest.source(88), NEIGHBOR),
+        readoutChild("changed", changed, CHANGED),
+        readoutChild("neighbor", telemTest.source(88), NEIGHBOR),
       ];
       const changed = telemTest.source(-1000);
       const redrawn = mount(dpr, zoom, pan, children(changed));

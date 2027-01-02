@@ -18,7 +18,7 @@ import { level } from "@/vis/level/aether";
 import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
-const VALUES = 100;
+const READOUTS = 100;
 const REGION = box.construct(0, 0, 1000, 1000);
 const KEY = `${diagram.Diagram.TYPE}-diagram`;
 const STATE = { position: xy.ZERO, zoom: 1, region: REGION, visible: true };
@@ -34,9 +34,9 @@ const mount = () => {
   });
   const path = [...m.path, "diagram"];
   m.stack.driver.update(path, diagram.Diagram.TYPE, STATE);
-  const sources = Array.from({ length: VALUES }, (_, i) => {
+  const sources = Array.from({ length: READOUTS }, (_, i) => {
     const source = telemTest.source<number>(0);
-    m.stack.driver.update([...path, `value-${i}`], readout.Numeric.TYPE, {
+    m.stack.driver.update([...path, `readout-${i}`], readout.Numeric.TYPE, {
       box: box.construct((i % 10) * 100, Math.floor(i / 10) * 100, 80, 20),
       telem: telemTest.numberSourceSpec(source),
       precision: 0,
@@ -100,8 +100,8 @@ describe("diagram render counts", () => {
   specTextRedraws({
     mount,
     key: KEY,
-    count: VALUES,
-    noun: "value",
+    count: READOUTS,
+    noun: "readout",
     resized: box.construct(0, 0, 1200, 1000),
   });
 
@@ -113,11 +113,11 @@ describe("diagram render counts", () => {
     });
     m.frame();
     const { requests } = m.stats();
-    expect(requests[KEY]).toMatchObject({ renders: 1, text: VALUES });
+    expect(requests[KEY]).toMatchObject({ renders: 1, text: READOUTS });
     expect(requests[KEY].passes).toEqual({
-      upper2d: { renders: 1, cpu: expect.any(Number), text: VALUES },
+      upper2d: { renders: 1, cpu: expect.any(Number), text: READOUTS },
     });
-    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(VALUES);
+    expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(READOUTS);
   });
 
   // Each element asks for a frame with its own key, so the frame clears only near it.
@@ -163,9 +163,9 @@ describe("diagram render counts", () => {
       expect(box.areaIsZero(box.intersection(c, other))).toBe(true);
   });
 
-  it("should clear the box of a deleted value and draw no other value", () => {
+  it("should clear the box of a deleted readout and draw no other readout", () => {
     const m = mount();
-    m.stack.driver.delete([...m.path, "diagram", "value-0"]);
+    m.stack.driver.delete([...m.path, "diagram", "readout-0"]);
     m.frame();
     expect(m.stats().requests[KEY]).toMatchObject({ renders: 1, text: 0 });
     expect(canvasTest.countGlyphs(m.recorder.upper2d.calls)).toBe(0);

@@ -37,7 +37,7 @@ interface SetupOptions {
   state?: Partial<z.input<typeof readout.Text.z>>;
 }
 
-// Mounts a StringValue in a Diagram under the real provider stack with a recording
+// Mounts a text readout in a Diagram under the real provider stack with a recording
 // render context, and draws the first frame. No render loop runs in tests: `draw` runs
 // one Diagram frame, the way the loop would.
 const setup = ({ value = "", state = {} }: SetupOptions = {}) => {
