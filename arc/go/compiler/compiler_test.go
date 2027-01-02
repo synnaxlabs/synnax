@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -4014,6 +4014,31 @@ var _ = Describe("Compiler", func() {
 			Entry("in a smaller unit", "f64 ns", "300ms", 300e6),
 			Entry("in a larger unit", "f64 km", "5000m", 5.0),
 			Entry("a pressure", "f64 psi", "100psi", 100.0),
+		)
+	})
+
+	Describe("Units of Generic Results", func() {
+		DescribeTable(
+			"Should convert the result of a generic function to the unit of its target",
+			func(ctx SpecContext, body string) {
+				output := MustSucceed(compile(ctx, `
+				import math
+				func g(x f64 ms) f64 ms { return x }
+				func get() f64 ms {
+					a f64 s := -2s
+					`+body+`
+				}
+				`))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				results := MustSucceed(mod.ExportedFunction("get").Call(ctx))
+				Expect(results).To(HaveLen(1))
+				Expect(math.Float64frombits(results[0])).To(Equal(2000.0))
+			},
+			Entry("in a return", "return math.abs(a)"),
+			Entry("in a declaration", "b f64 ms := math.abs(a)\nreturn b"),
+			Entry("in an assignment", "b f64 ms := 0ms\nb = math.abs(a)\nreturn b"),
+			Entry("in an argument", "return g(math.abs(a))"),
+			Entry("in a sum", "return math.abs(a) + 0ms"),
 		)
 	})
 

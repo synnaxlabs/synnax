@@ -76,15 +76,15 @@ describe("Range.useCreateModal", () => {
 
   it("should show an error at the name field on a Create with a blank name", async () => {
     const { result } = await openModal(
-      { name: "   ", timeRange: { start: "1000", end: "2000" } },
+      { timeRange: { start: "1000", end: "2000" } },
       { client },
     );
+    const input = screen.getByPlaceholderText("Range name");
+    fireEvent.change(input, { target: { value: "   " } });
     await clickWhenEnabled("Create");
     expect(await screen.findByText("Name is required")).toBeTruthy();
     const name = createTestRangeName(client, "named");
-    fireEvent.change(screen.getByPlaceholderText("Range name"), {
-      target: { value: name },
-    });
+    fireEvent.change(input, { target: { value: name } });
     await clickWhenEnabled("Create");
     const key = await result();
     expect((await client.ranges.retrieve(name)).key).toEqual(key);

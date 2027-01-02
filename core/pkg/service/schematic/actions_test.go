@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -82,7 +82,9 @@ func electricCfg() schematic.EdgeConfig {
 
 // groupCfg constructs an unlocked group box config.
 func groupCfg() schematic.NodeConfig {
-	return schematic.NodeConfig{Variant: schematic.GroupBoxNodeConfig{}}
+	return schematic.NodeConfig{
+		Variant: defaults.Fill(schematic.GroupBoxNodeConfig{}),
+	}
 }
 
 // fields returns the JSON form of v, as a client sends a whole config.
@@ -275,6 +277,12 @@ var _ = Describe("Payload decoding", func() {
 		Entry("gauge bar width at 0", "gauge", "bar_width", 0,
 			MatchError(ContainSubstring("bar_width"))),
 		Entry("gauge bar width at 1", "gauge", "bar_width", 1, Succeed()),
+		Entry("gauge redline width at 0", "gauge", "redline_width", 0,
+			MatchError(ContainSubstring("redline_width"))),
+		Entry("gauge redline width at 1", "gauge", "redline_width", 1, Succeed()),
+		Entry("scale length at 0", "scale", "length", 0,
+			MatchError(ContainSubstring("length"))),
+		Entry("scale length at 1", "scale", "length", 1, Succeed()),
 	)
 
 	DescribeTable("Should validate a scale above 0",
@@ -540,10 +548,10 @@ var _ = Describe("Path actions on defaulted fields", func() {
 				Direction: spatial.DirectionY,
 				Align:     schematic.SideAlignCenter,
 			}}))),
-		Entry("a dimensions field", "scale", []string{"dimensions", "width"}, 3,
+		Entry("a dimensions field", "box", []string{"dimensions", "width"}, 3,
 			SatisfyAll(
 				HaveField("Dimensions.Width", BeEquivalentTo(3)),
-				HaveField("Dimensions.Height", BeEquivalentTo(160)),
+				HaveField("Dimensions.Height", BeEquivalentTo(200)),
 			)),
 	)
 })

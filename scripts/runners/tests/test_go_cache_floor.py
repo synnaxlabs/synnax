@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import write_df
+from conftest import needs_go_cache_floor, write_df
 
 SCRIPT = Path(__file__).resolve().parents[1] / "go-cache-floor.sh"
 MIB = 1 << 20
@@ -64,6 +64,7 @@ def write_ps(tmp_path: Path, *processes: tuple[int, str]) -> None:
     ps.chmod(0o755)
 
 
+@needs_go_cache_floor
 class TestGoCacheFloor:
     def test_should_remove_the_oldest_entries_below_the_floor(
         self, tmp_path: Path, cache: Path

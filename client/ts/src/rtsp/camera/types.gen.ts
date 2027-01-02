@@ -128,7 +128,7 @@ const cursorZSchema = z.object({
   /** key is the key of the camera at the position. */
   key: keyZ,
   /** name is the name of the camera at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -166,7 +166,7 @@ const cameraZSchema = z.object({
   /** rack is the key of the rack that connects to the camera. */
   rack: rack.keyZ,
   /** name is a human-readable name for the camera. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * address is the address of the camera. An address with no port takes 554, or 322
    * when the transport is TLS.

@@ -30,9 +30,17 @@ export interface ContextValue {
   markClosed: () => void;
   /**
    * Registers the currently open tooltip's close function, closing any other open
-   * tooltip. Returns a destructor that deregisters the tooltip.
+   * tooltip. Returns a destructor that deregisters the tooltip. A tooltip that passes
+   * `reopen` is held: when another tooltip takes its place, `reopen` runs once that
+   * tooltip closes and no other is open.
    */
-  acquire: (close: () => void, yielding?: boolean) => destructor.Destructor;
+  acquire: (
+    close: () => void,
+    yielding?: boolean,
+    reopen?: () => void,
+  ) => destructor.Destructor;
+  /** Stops a held tooltip from opening again after the tooltip that took its place. */
+  forget: (reopen: () => void) => void;
 }
 
 export interface ConfigProps extends PropsWithChildren {
@@ -51,6 +59,7 @@ const [Context, useConfig] = context.create<ContextValue>({
     isYielding: () => false,
     markClosed: () => {},
     acquire: () => () => {},
+    forget: () => {},
   },
   displayName: "Tooltip.Context",
 });
@@ -83,16 +92,36 @@ export const Config = ({
   const markClosed = (): void => {
     lastClosed.current = TimeStamp.now();
   };
+  const openReopen = useRef<(() => void) | null>(null);
+  const waiting = useRef<(() => void) | null>(null);
   const acquire = (
     close: () => void,
     yielding: boolean = false,
+    reopen?: () => void,
   ): destructor.Destructor => {
-    if (open.current !== close) open.current?.();
+    if (open.current !== close) {
+      if (openReopen.current != null) waiting.current = openReopen.current;
+      open.current?.();
+    }
     open.current = close;
+    openReopen.current = reopen ?? null;
     yieldingRef.current = yielding;
     return () => {
-      if (open.current === close) open.current = null;
+      if (open.current !== close) return;
+      open.current = null;
+      openReopen.current = null;
+      const next = waiting.current;
+      if (next == null || next === reopen) return;
+      // A tooltip that opens next in the same task takes the place first.
+      queueMicrotask(() => {
+        if (open.current != null || waiting.current !== next) return;
+        waiting.current = null;
+        next();
+      });
     };
+  };
+  const forget = (reopen: () => void): void => {
+    if (waiting.current === reopen) waiting.current = null;
   };
 
   const value: ContextValue = {
@@ -102,6 +131,7 @@ export const Config = ({
     isYielding,
     markClosed,
     acquire,
+    forget,
   };
   return <Context value={value}>{children}</Context>;
 };

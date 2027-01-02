@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { policy } from "@/access/policy";
@@ -82,14 +83,14 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
       const { username, password } = await createTestUser(root, { role: role.key });
       const restricted = connect(username, password);
       const request = { where: { key: { in: [ch.key] } }, includePath: true };
-      const [before] = await restricted.channels.retrieve(request);
+      const before = mustAt(await restricted.channels.retrieve(request), 0);
       expect(before.path).toEqual(`${folder.name}.${ch.name}`);
       const hidden = await createFolder();
       await root.groups.setParent(folder.key, group.resourceID(hidden.key));
       const fresh = createTestClient({ username, password, cache: false });
-      const [core] = await fresh.channels.retrieve(request);
+      const core = mustAt(await fresh.channels.retrieve(request), 0);
       expect(core.path).toBeUndefined();
-      const [after] = await restricted.channels.retrieve(request);
+      const after = mustAt(await restricted.channels.retrieve(request), 0);
       expect(after.path).toBeUndefined();
     },
   );
@@ -117,7 +118,7 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
     let latest: channel.Channel[] = [];
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     const { records } = await live.retrieve();
-    expect(records[0].path).toBeUndefined();
+    expect(mustAt(records, 0).path).toBeUndefined();
     await waitForStreamLive(restricted.connection);
     await root.groups.setParent(folder.key, group.resourceID(read.key));
     await expect
@@ -133,10 +134,13 @@ describe("channel paths under a folder whose parent the caller cannot read", () 
     await restricted.channels.retrieve(ch.key);
     await revoke();
     const fresh = createTestClient({ username, password, cache: false });
-    const [core] = await fresh.channels.retrieve({
-      where: { key: { in: [ch.key] } },
-      includePath: true,
-    });
+    const core = mustAt(
+      await fresh.channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includePath: true,
+      }),
+      0,
+    );
     expect(core.path).toBeUndefined();
     const got = await restricted.channels.retrieve({ key: ch.key, includePath: true });
     expect(got.path).toBeUndefined();

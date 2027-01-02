@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "type": "sift_stream",
+  "name": "sift stream",
+  "auto_start": false,
+  "asset": "fridge",
+  "channels": [
+    "plant_1"
+  ],
+  "labels": []
+}

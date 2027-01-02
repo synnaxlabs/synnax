@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -31,6 +32,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Signals publishes changes to the rules.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
 	// Clock gives the time that the start of a rule counts from.
 	//
 	// [OPTIONAL] - Defaults to the system clock.
@@ -47,6 +52,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
@@ -98,6 +104,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	); !ok(err, s.coverages) {
 		return nil, err
 	}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_retention_rule_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -113,14 +128,6 @@ func newCoreIndex() *gorp.UniqueIndex[Key, *Rule, bool] {
 
 // Close releases the resources of the service.
 func (s *Service) Close() error { return s.closer.Close() }
-
-// Changes returns the changes that c made to rules.
-func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, *Rule] {
-	return s.table.Changes(c)
-}
-
-// Actions returns the action batches that Writer attaches to its transactions.
-func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
 // Idempotency returns the idempotency index of rules.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }

@@ -48,7 +48,7 @@ export const Number = ({
       units,
     },
   } = rest;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   const radius = Primitive.contentRadius(Theming.use());
   // The boxes are empty until the first measure, and nothing draws in an empty box.
   const { ref, box: content } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
@@ -68,7 +68,7 @@ export const Number = ({
     aetherKey: nodeKey,
     faded,
     look,
-    fill: resolve(fillColor),
+    fill,
     box: loading ? box.ZERO : content,
     telem: source,
     precision,
@@ -97,8 +97,8 @@ export const Number = ({
       width={groupWidth == null ? undefined : width}
       minWidth={groupWidth ?? inlineSize}
       units={shown}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
+      strokeColor={stroke}
+      fillColor={fill}
       strip={
         redline.bands.length > 0 ? (
           <BandStrip.BandStrip

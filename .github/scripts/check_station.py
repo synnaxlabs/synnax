@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -16,7 +16,8 @@ and an `items` table. Each item has these fields:
 - `name`: what to read, such as a package or a path from the home directory.
 - `version`: the version it must have, as precise as it is written. For software that a
   person installs.
-- `minimum`: the oldest version it may have. For software that updates itself.
+- `minimum`: the oldest version it may have, for software that updates itself, or the
+  smallest amount.
 - `value`: the exact text of a setting.
 
 An item with none of the last three must only be present. The check then prints what it
@@ -73,6 +74,11 @@ show() {
 }
 cd
 """
+# The free space of the disk that holds a path.
+_FREE_SPACE = (
+    "v=$(df -Pk {name}) || exit;"
+    " printf '%s\\n' \"$v\" | awk 'NR == 2 { printf \"%d GB\\n\", $4 / 1048576 }'"
+)
 _LINUX = {
     "os": '. /etc/os-release && known "${VERSION%% *}" "os-release has no version"',
     # It exits with 1 when no package has the name, and with 2 for an error.
@@ -86,6 +92,7 @@ _LINUX = {
     ' "the target of the link has no version"',
     # Only below /sys, so a definition cannot print a key into the log.
     "sys": "need /sys/{name}; cat /sys/{name}",
+    "free-space": _FREE_SPACE,
     "unit": "systemctl show -P UnitFileState {name}",
     # The version of a module for the kernel that GRUB starts next, its first entry.
     "next-kernel-module": "g=$(sudo -n cat /boot/grub/grub.cfg) || exit;"
@@ -100,6 +107,7 @@ _LINUX = {
 }
 _MACOS = {
     "os": "sw_vers -productVersion",
+    "free-space": _FREE_SPACE,
     "sshd": 'v=$(/usr/sbin/sshd -V 2>&1) || fail "$v";'
     " known \"$(printf '%s\\n' \"$v\" | sed -nE 's/^OpenSSH_([^ ,]+).*/\\1/p')\""
     ' "sshd printed no version"',
@@ -150,6 +158,7 @@ _WINDOWS = {
     "task": "$t = New-Object -ComObject Schedule.Service; $t.Connect();"
     " try { [string]$t.GetFolder('\\').GetTask({name}).Enabled }"
     " catch [System.IO.FileNotFoundException] { return }",
+    "free-space": "'{0} GB' -f [math]::Floor((Get-PSDrive {name}).Free / 1GB)",
     # A processor setting of the active power plan on AC power, in percent.
     "power": "$o = powercfg /query SCHEME_CURRENT SUB_PROCESSOR {name};"
     ' if ($LASTEXITCODE) { throw "powercfg failed with $LASTEXITCODE" };'

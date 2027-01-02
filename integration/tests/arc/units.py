@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -16,6 +16,11 @@ import math
 units_in_psi -> units_flow_bar
 units_in_psi * 2.0 -> units_product_bar
 units_in_psi -> math.avg(count=1) -> units_average_bar
+units_in_psi -> 3.0psi / 2.0psi -> units_ratio_bar
+
+limit := 50.0
+limit -> units_limit_psi
+limit -> units_limit_bar
 
 func body(v f64 psi) {
     units_body_bar = v
@@ -56,6 +61,13 @@ OUTPUTS = {
 }
 """Each output in bar, and the factor that the program puts on its input."""
 
+NUMBERS = {
+    "units_ratio_bar": ("bar", 1.5),
+    "units_limit_psi": ("psi", 50.0),
+    "units_limit_bar": ("bar", 50.0),
+}
+"""The unit of each output that takes a number with no unit, and that number."""
+
 
 class Units(ArcCase):
     """Test that both runtimes convert between the units of channels.
@@ -63,8 +75,10 @@ class Units(ArcCase):
     Verifies:
     1. A value of a channel in psi reaches a channel in bar in bar, from a flow, a
        product, math.avg(), and the body of a function.
-    2. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
-    3. A program keeps the unit of a channel that moves to another one: its plain
+    2. A number with no unit, which is a ratio of two literals or a variable, reaches
+       a channel in any unit as it is.
+    3. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
+    4. A program keeps the unit of a channel that moves to another one: its plain
        numbers stay in the old unit in a comparison, in a write, and for a channel of
        whole numbers.
     """
@@ -74,6 +88,7 @@ class Units(ArcCase):
     start_cmd_channel = "start_units_cmd"
     subscribe_channels = [
         *OUTPUTS,
+        *NUMBERS,
         "units_above",
         "units_kept_out",
         "units_kept_above",
@@ -83,6 +98,7 @@ class Units(ArcCase):
     def setup(self) -> None:
         units = {"units_in_psi": "psi", "units_in_bar": "bar"}
         units.update(dict.fromkeys(OUTPUTS, "bar"))
+        units.update({name: unit for name, (unit, _) in NUMBERS.items()})
         self.client.channels.create(
             [
                 sy.Channel(
@@ -138,6 +154,8 @@ class Units(ArcCase):
             self.writer.write("units_in_psi", psi)
             for name, factor in OUTPUTS.items():
                 self.wait_for_near(name, psi * factor * PSI, tolerance=1e-9)
+        for name, (_, number) in NUMBERS.items():
+            self.wait_for_near(name, number, tolerance=1e-9)
         for bar, above in ((3.44, 0), (3.45, 1), (3.44, 0)):
             self.log(f"Writing {bar} bar")
             self.writer.write("units_in_bar", bar)

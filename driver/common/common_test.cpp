@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -14,8 +15,15 @@
 
 #include "client/cpp/errors/errors.h"
 #include "freighter/cpp/freighter.h"
+#include "x/cpp/defer/defer.h"
+#include "x/cpp/sync/list.h"
+#include "x/cpp/testutil/testutil.h"
 
 #include "driver/common/common.h"
+#include "driver/common/testutil.h"
+#include "driver/errors/errors.h"
+#include "driver/pipeline/control.h"
+#include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
 /// @brief it should return StreamOnly when data saving is disabled.
@@ -101,6 +109,40 @@ TEST(WriteRetryConfig, RetriesSeveralTimesWithinMaxCommandAge) {
         waited = waited + cfg.interval(tries);
     EXPECT_GE(tries, 5);
     EXPECT_EQ(write_retry_config("task", 7).max_retries, 7);
+}
+
+/// @brief it should log retries 1, 2, 4, 8, and so on of a write while its device is
+/// away, and each retry whose error has another type.
+TEST(WriteRetryConfig, LogsFewerRetriesWhileTheDeviceIsAway) {
+    const auto &away = errors::TEMPORARY_HARDWARE_ERROR;
+    const auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    for (int i = 0; i < 6; i++)
+        frames->emplace_back(1, x::telem::Series(1.0));
+    const auto sink = std::make_shared<pipeline::testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(
+            std::vector{away, away, away, away, away.sub("busy")}
+        )
+    );
+    auto cfg = write_retry_config("task");
+    cfg.base_interval = x::telem::TimeSpan::ZERO();
+    cfg.max_interval = x::telem::TimeSpan::ZERO();
+    pipeline::Control control(
+        std::make_shared<pipeline::testutil::StreamerFactory>(std::vector{
+            pipeline::testutil::StreamerConfig{frames, nullptr, x::errors::NIL}
+        }),
+        {.channels = {1}},
+        sink,
+        cfg
+    );
+    ErrorSink log;
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    // The sixth write starts once the fifth retry is logged.
+    ASSERT_EVENTUALLY_GE(sink->writes->size(), 6);
+    EXPECT_EQ(log.count("[task] retry "), 4);
+    EXPECT_EQ(log.count("[task] retry 3/"), 0);
+    EXPECT_EQ(log.count("[task] retry 5/"), 1);
 }
 
 /// @brief it should show a license warning at once.

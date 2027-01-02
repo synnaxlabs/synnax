@@ -23,8 +23,7 @@ Synnax Desktop deletes that folder when you erase all data.
 So that
 [scripts on the same computer](/reference/client/connect#connect-to-synnax-desktop) can
 connect, Synnax Desktop writes the address of Synnax to `desktop.json` in the config
-folder of your operating system: `$XDG_CONFIG_HOME/synnax` (by default
-`~/.config/synnax`) on Linux, `~/Library/Application Support/Synnax` on macOS, and
+folder of your operating system: `~/Library/Application Support/Synnax` on macOS, and
 `%LOCALAPPDATA%\Synnax` on Windows. It also writes `~/.synnax/desktop.json`
 (`%USERPROFILE%\.synnax\desktop.json` on Windows), where Synnax Desktop 1.1 wrote it.
 Scripts read the copy that was written last. See

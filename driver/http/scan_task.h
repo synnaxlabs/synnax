@@ -31,16 +31,16 @@
 #include "driver/task/task.h"
 
 namespace driver::http {
-const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
-const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task]";
-const std::string SAMPLE_CMD_TYPE = "sample";
-const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
+inline const std::string SCAN_TASK_TYPE = INTEGRATION_NAME + "_scan";
+inline const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task]";
+inline const std::string SAMPLE_CMD_TYPE = "sample";
+inline const std::string TEST_CONNECTION_CMD_TYPE = "test_connection";
 /// @brief the most bytes of a response body that a sample reads.
 constexpr std::int64_t SAMPLE_MAX_RESPONSE_SIZE = std::int64_t{1} << 20;
 /// @brief the longest that a sample or a connection test waits for a response. The
 /// scan task runs one command at a time, so a command holds the others for at most
 /// this long.
-const x::telem::TimeSpan SAMPLE_MAX_TIMEOUT = 10 * x::telem::SECOND;
+inline constexpr x::telem::TimeSpan SAMPLE_MAX_TIMEOUT = 10 * x::telem::SECOND;
 
 /// @brief configuration for the HTTP scanner.
 struct ScanTaskConfig : common::ScanTaskConfig {

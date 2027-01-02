@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,6 +92,24 @@ protected:
             .serial = serial,
             .name = "EL3102",
         });
+    }
+
+    /// @brief reads source until its first sample is value, then stops it.
+    static void expect_reads(ReadTaskSource &source, const double value) {
+        x::breaker::Breaker brk;
+        brk.start();
+        x::defer::defer stop([&] { brk.stop(); });
+        ASSERT_EVENTUALLY_EQ(
+            [&] {
+                x::telem::Frame frame;
+                source.read(brk, frame);
+                if (frame.empty()) return 0.0;
+                return frame.series->at(0).at<double>(0);
+            }(),
+            value
+        );
+        brk.stop();
+        ASSERT_NIL(source.stop());
     }
 
     /// @returns a source on the fixture's engine for the read task that cfg configures.
@@ -258,7 +276,7 @@ protected:
         ASSERT_NE(read_task, nullptr);
         synnax::task::Command start{.type = "start"};
         read_task->exec(start, this->cancel);
-        EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+        EXPECT_EQ(this->ctx->last_status().message, "Started task");
         check();
         synnax::task::Command stop{.type = "stop"};
         read_task->exec(stop, this->cancel);
@@ -910,20 +928,7 @@ TEST_F(EtherCATReadTest, SourceReadsAScaledChannelAsFloat64) {
     EXPECT_EQ(curve.slope, 2.5);
     EXPECT_EQ(curve.offset, -10);
     this->mock_master->set_input<int16_t>(0, -40);
-    x::breaker::Breaker brk;
-    brk.start();
-    x::defer::defer stop([&] { brk.stop(); });
-    ASSERT_EVENTUALLY_EQ(
-        [&] {
-            x::telem::Frame frame;
-            source->read(brk, frame);
-            if (frame.empty()) return 0.0;
-            return frame.series->at(0).at<double>(0);
-        }(),
-        -40.0
-    );
-    brk.stop();
-    ASSERT_NIL(source->stop());
+    expect_reads(*source, -40.0);
 }
 
 /// @brief it should end the tare of a channel when its entry, a startup parameter, or
@@ -977,20 +982,7 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     auto source = this->create_source(this->create_sensor_config(data_ch));
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_input<int32_t>(2, -100);
-    x::breaker::Breaker brk;
-    brk.start();
-    x::defer::defer stop([&] { brk.stop(); });
-    ASSERT_EVENTUALLY_EQ(
-        [&] {
-            x::telem::Frame frame;
-            source.read(brk, frame);
-            if (frame.empty()) return 0.0;
-            return frame.series->at(0).at<double>(0);
-        }(),
-        -199.5
-    );
-    brk.stop();
-    ASSERT_NIL(source.stop());
+    expect_reads(source, -199.5);
 }
 
 /// @brief it should give the physical values of a scaled, calibrated channel to the
@@ -1012,20 +1004,7 @@ TEST_F(EtherCATReadTest, SourceCalibratesAScaledChannelBeforeItsScale) {
     EXPECT_EQ(source.inputs().at(0).raw_ch.value().key, raw.key);
     ASSERT_NIL(source.start("start_cmd", this->cancel));
     this->mock_master->set_input<int32_t>(2, -100);
-    x::breaker::Breaker brk;
-    brk.start();
-    x::defer::defer stop([&] { brk.stop(); });
-    ASSERT_EVENTUALLY_EQ(
-        [&] {
-            x::telem::Frame frame;
-            source.read(brk, frame);
-            if (frame.empty()) return 0.0;
-            return frame.series->at(0).at<double>(0);
-        }(),
-        -199.5
-    );
-    brk.stop();
-    ASSERT_NIL(source.stop());
+    expect_reads(source, -199.5);
 }
 
 /// @brief it should fail to start, naming the channel, when it cannot read the
@@ -1347,7 +1326,7 @@ TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
     ));
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_EQ(this->ctx->last_status().message, "Started task");
     EXPECT_TRUE(this->mock_master->config(1).enabled);
     EXPECT_FALSE(this->mock_master->config(2).enabled);
     synnax::task::Command stop{.type = "stop"};
@@ -1368,7 +1347,7 @@ TEST_F(EtherCATReadTest, StartWritesTheStartupParameters) {
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_EQ(this->ctx->last_status().message, "Started task");
     const auto params = this->mock_master->config(1).startup_parameters;
     ASSERT_EQ(params.size(), 2);
     EXPECT_EQ(params[0].sub_index, 0x1C);
@@ -1438,7 +1417,7 @@ TEST_F(EtherCATReadTest, StartDropsTheSettingsOfADeletedSlave) {
     read_task->exec(stop, this->cancel);
     ASSERT_NIL(this->client->ethercat.slaves.del({saved.key}));
     read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_EQ(this->ctx->last_status().message, "Started task");
     EXPECT_TRUE(this->mock_master->config(2).enabled);
     read_task->exec(stop, this->cancel);
 }
@@ -1454,7 +1433,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheSlaveSettingsCannotBeRead) {
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
-    const auto &status = this->ctx->statuses.back();
+    const auto status = this->ctx->last_status();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(
@@ -1516,20 +1495,7 @@ TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
     const auto source = start_int16_source(x::telem::FLOAT64_T);
     this->mock_master->set_input<int16_t>(0, 11);
     this->mock_master->set_input<int16_t>(6, 22);
-    x::breaker::Breaker brk;
-    brk.start();
-    x::defer::defer stop([&] { brk.stop(); });
-    ASSERT_EVENTUALLY_EQ(
-        [&] {
-            x::telem::Frame frame;
-            source->read(brk, frame);
-            if (frame.empty()) return 0.0;
-            return frame.series->at(0).at<double>(0);
-        }(),
-        22.0
-    );
-    brk.stop();
-    ASSERT_NIL(source->stop());
+    expect_reads(*source, 22.0);
 }
 
 /// @brief it should write the startup parameters of a slave with its serial number at

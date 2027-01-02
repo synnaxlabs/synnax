@@ -23,13 +23,18 @@
         border-top-left-radius: inherit;
     }
 
+    /* A cell can have two, side by side. */
+    & ~ .pluto-table__stale.lyra--location-left {
+        left: round(2.3333rem, 1px);
+    }
+
     &.lyra--location-right {
         right: 0;
         border-top-right-radius: inherit;
     }
 
-    /* The solid background keeps the clock readable on any fill. */
-    & > .pluto-stale-badge {
+    /* The solid background keeps the sign readable on any fill. */
+    & > :is(.pluto-stale-badge, .pluto-problem-badge) {
         height: round(2.3333rem, 1px);
         min-width: round(2.3333rem, 1px);
         padding: 0;
@@ -47,7 +52,7 @@
             border-radius: 0 0 0 0.5rem;
         }
 
-        & .pluto-stale-badge__icon {
+        & :is(.pluto-stale-badge__icon, .pluto-problem-badge__icon) {
             width: 2rem;
             height: 2rem;
         }

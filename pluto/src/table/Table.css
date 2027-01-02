@@ -125,7 +125,7 @@
 
     /* The letters and numbers draw their own edges. The overlay draws the ones of the
        cells. */
-    & > tbody > .pluto-table__row > :not(.pluto-table__cell) {
+    & > tbody > .pluto-table__row > :not(.pluto-table__cell, .pluto-table__gap) {
         &:first-child {
             border-left: var(--pluto-border-l6);
         }
@@ -153,6 +153,10 @@
             > &:first-child {
             border-bottom-left-radius: var(--pluto-border-radius-small);
         }
+    }
+
+    .pluto-table__gap {
+        padding: 0;
     }
 
     .pluto-table__resizer {

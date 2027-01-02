@@ -42,7 +42,7 @@
 #include "driver/labjack/ljm/LabJackM.h"
 
 namespace driver::labjack {
-const std::map<std::string, int> TC_TYPE_LUT = {
+inline const std::map<std::string, int> TC_TYPE_LUT = {
     {"B", LJM_ttB},
     {"E", LJM_ttE},
     {"J", LJM_ttJ},
@@ -54,18 +54,18 @@ const std::map<std::string, int> TC_TYPE_LUT = {
     {"C", LJM_ttC}
 };
 
-const std::string DEVICE_CJC_SOURCE = "TEMPERATURE_DEVICE_K";
-const std::string AIR_CJC_SOURCE = "TEMPERATURE_AIR_K";
-const std::string AIN_PREFIX = "AIN";
-const std::string KELVIN_UNITS = "K";
-const std::string CELSIUS_UNITS = "C";
-const std::string FAHRENHEIT_UNITS = "F";
+inline const std::string DEVICE_CJC_SOURCE = "TEMPERATURE_DEVICE_K";
+inline const std::string AIR_CJC_SOURCE = "TEMPERATURE_AIR_K";
+inline const std::string AIN_PREFIX = "AIN";
+inline const std::string KELVIN_UNITS = "K";
+inline const std::string CELSIUS_UNITS = "C";
+inline const std::string FAHRENHEIT_UNITS = "F";
 using LJM_TemperatureUnits = int;
 constexpr LJM_TemperatureUnits LJM_KELVIN = 0;
 constexpr LJM_TemperatureUnits LJM_CELSIUS = 1;
 constexpr LJM_TemperatureUnits LJM_FAHRENHEIT = 2;
 
-const std::map<std::string, LJM_TemperatureUnits> TEMPERATURE_UNITS = {
+inline const std::map<std::string, LJM_TemperatureUnits> TEMPERATURE_UNITS = {
     {KELVIN_UNITS, LJM_KELVIN},
     {CELSIUS_UNITS, LJM_CELSIUS},
     {FAHRENHEIT_UNITS, LJM_FAHRENHEIT}
@@ -145,7 +145,10 @@ struct InputChan {
 
 /// @brief the range of a thermocouple input on each model that supports
 /// thermocouples, in volts. Each range covers every thermocouple type.
-const std::map<std::string, double> THERMOCOUPLE_RANGES = {{T7, 0.1}, {T8, 0.15}};
+inline const std::map<std::string, double> THERMOCOUPLE_RANGES = {
+    {T7, 0.1},
+    {T8, 0.15}
+};
 
 /// @brief the largest voltage magnitude of any thermocouple type. LJM takes up to
 /// 100 µs to reject a larger voltage, so the Driver rejects it first.
@@ -271,7 +274,7 @@ struct ThermocoupleChan final : InputChan {
 
 /// @brief the analog input ranges of each model with selectable ranges, in volts,
 /// smallest first. A range of r reads from -r to +r.
-const std::map<std::string, std::vector<double>> AI_RANGES = {
+inline const std::map<std::string, std::vector<double>> AI_RANGES = {
     {T7, {0.01, 0.1, 1, 10}},
     {T8, {0.018, 0.036, 0.075, 0.15, 0.3, 0.6, 1.2, 2.4, 4.8, 9.6, 11}},
 };
@@ -372,7 +375,7 @@ inline size_t parse_backlog_warn_on_count(
 
 /// @brief the highest sample rate of a T8 task with thermocouples. Above it, the CJC
 /// sensors of a T8 read LJM_DUMMY_VALUE.
-const x::telem::Rate T8_MAX_THERMOCOUPLE_RATE = 250 * x::telem::HERTZ;
+inline constexpr x::telem::Rate T8_MAX_THERMOCOUPLE_RATE = 250 * x::telem::HERTZ;
 /// @brief the first T8 firmware that streams its CJC sensors.
 constexpr double T8_THERMOCOUPLE_FIRMWARE = 1.0038;
 /// @brief the first LJM version that streams the CJC sensors of a T8.
@@ -634,7 +637,7 @@ private:
 };
 
 /// @brief the warning a stream reports when the device skipped scans.
-const common::Warning SKIPPED_SCANS_WARNING{
+inline const common::Warning SKIPPED_SCANS_WARNING{
     .message = "Skipped samples",
     .description = "The buffer of the device filled, so the device skipped samples. "
                    "Lower the sample rate, or check the connection to the device.",
@@ -642,7 +645,7 @@ const common::Warning SKIPPED_SCANS_WARNING{
 
 /// @brief the warning a source reports while LJM uses the default calibration of the
 /// device.
-const common::Warning DEFAULT_CALIBRATION_WARNING{
+inline const common::Warning DEFAULT_CALIBRATION_WARNING{
     .message = "Using default calibration",
     .description = "The calibration constants of the device are not valid, so readings "
                    "may be inaccurate. Contact LabJack support.",
@@ -650,7 +653,7 @@ const common::Warning DEFAULT_CALIBRATION_WARNING{
 
 /// @brief the warning a source reports from a restart of the device until the task
 /// stops, while it has no other warning.
-const common::Warning DEVICE_RESTARTED_WARNING{
+inline const common::Warning DEVICE_RESTARTED_WARNING{
     .message = "Device restarted",
     .description = "The device restarted, for example after a power loss, and lost its "
                    "channel settings. The Driver sent the settings again and dropped "

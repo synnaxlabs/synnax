@@ -445,12 +445,12 @@ const DATE_READERS: DateReader[] = [
 ];
 
 // Hours from the start of the day. A night holds the evening and the hours after it.
-const PARTS_OF_DAY: Record<string, [from: number, to: number]> = {
+const PARTS_OF_DAY = {
   morning: [6, 12],
   afternoon: [12, 18],
   evening: [18, 24],
   night: [18, 30],
-};
+} satisfies Record<string, [from: number, to: number]>;
 
 const partOfDay = (day: Span, [from, to]: [number, number]): Span => ({
   start: day.start + from * HOUR_MS,
