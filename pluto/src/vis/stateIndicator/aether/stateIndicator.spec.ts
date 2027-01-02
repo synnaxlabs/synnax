@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -84,6 +84,12 @@ describe("stateIndicator/aether/StateIndicator", () => {
       source.setValue(NaN);
       expect(h.state.key).toBeNull();
     });
+  });
+
+  it("should match no option while its unit does not convert", () => {
+    const { h, source } = setup({ sourceValue: 1 });
+    source.setShown({ unit: "°C", mismatched: true });
+    expect(h.state).toMatchObject({ key: null, unmatched: false });
   });
 
   describe("unmatched", () => {

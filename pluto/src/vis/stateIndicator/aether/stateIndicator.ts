@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,7 +68,8 @@ export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   private updateMatchedOption(): void {
-    const nextValue = this.internal.source.value().data;
+    const { data, mismatched } = this.internal.source.value();
+    const nextValue = mismatched === true ? NaN : data;
     const matched = optionOf(this.state.options, nextValue);
     const key = matched?.key ?? null;
     const unmatched = this.state.options.length > 0 && key == null && !isNaN(nextValue);
