@@ -183,17 +183,17 @@ func (s *Service) checkedModuleSource(
 	}
 }
 
-// importLoader returns a loader of the Core-wide modules in tx, for the text of an
-// imported file.
-func (s *Service) importLoader(tx gorp.Tx) *arctext.Loader {
+// importLoader returns a loader of the modules in tx that a program of the project
+// reader sees, for the text of an imported file.
+func (s *Service) importLoader(tx gorp.Tx, reader *project.Key) *arctext.Loader {
 	channels := func(units []channel.UnitUse) symbol.Resolver {
 		return readOnlyTimes{
-			Resolver:     resolver.New(s.cfg.Channel, tx, nil, units...),
+			Resolver:     resolver.New(s.cfg.Channel, tx, reader, units...),
 			calculations: s.cfg.Calculation,
 			snap:         tx,
 		}
 	}
-	return newLoader(s.moduleSource(tx, nil, channels), nil, true)
+	return newLoader(s.moduleSource(tx, reader, channels), nil, true)
 }
 
 // StoredModules returns a source of the text of each Core-wide module in tx, for a

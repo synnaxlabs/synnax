@@ -122,5 +122,28 @@ var _ = Describe("Cast upgrade", func() {
 			Expect(sourceOf(ctx, n, key)).To(Equal(expected))
 			MustSucceed(l.Arc.CompileProgram(ctx, key))
 		})
+
+		It("Should warn in each Arc that imports a module that does not compile", func(
+			ctx SpecContext,
+		) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, []string{"sensor"}, func([]channelv1.Channel) {})
+			storeModule(ctx, n, module+
+				"\nfunc bits(xs series i64) series f64 { return series f64(xs) }")
+			arcs := storeArcs(ctx, n, []string{importer}, nil)
+			l := MustOpenContext(layer.Open(ctx, n))
+			key := importArcText(ctx, n, l, "arc", "cast", importer)
+			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(importer))
+			Expect(sourceOf(ctx, n, key)).To(Equal(importer))
+			Expect(statusDescriptions(ctx, n, "Could not check a cast to a time span")).
+				To(ConsistOf(
+					HavePrefix(
+						`The text of Arc "text" holds i64 ms(m.rate()) at line 2`,
+					),
+					HavePrefix(
+						`The text of Arc "cast" holds i64 ms(m.rate()) at line 2`,
+					),
+				))
+		})
 	})
 })

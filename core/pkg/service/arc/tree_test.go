@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -362,6 +362,25 @@ var _ = Describe("Files of a tree", func() {
 			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
 			Expect(textOf(b).Materialize().Raw).
 				To(Equal(reading("feed." + ch.Name)))
+		})
+
+		It("Should read the modules of its project in the casts of an old file", func(
+			ctx SpecContext,
+		) {
+			old := func(typ, name, raw string) string {
+				return strings.NewReplacer(
+					`"version":5`, `"version":4`, "interlock", name,
+				).Replace(file(typ, raw, ""))
+			}
+			MustSucceed(write(ctx, old(
+				"arc-module", "lib", "export func rate() i64 hz { return 10hz }",
+			), inProject()))
+			const importer = "import lib\nfunc f() i64 { return i64(i64 ms(%s)) }"
+			b := retrieve(ctx, MustSucceed(write(ctx, old(
+				"arc-automation", "reader", fmt.Sprintf(importer, "lib.rate()"),
+			), inProject())))
+			Expect(textOf(b).Materialize().Raw).
+				To(Equal(fmt.Sprintf(importer, "i64(lib.rate())")))
 		})
 
 		It("Should refuse another mode", func(ctx SpecContext) {

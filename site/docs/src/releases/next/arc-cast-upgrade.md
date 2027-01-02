@@ -8,9 +8,10 @@ topic: Arc
   ms. A cast to a series, such as `series i64 ms(xs)`, no longer compiles. The Core
   rewrites them in stored and imported Arcs and in calculated channels to a text with
   the same value, such as `i64 ms(i64(10hz))` and `(xs / 1s * 1ms)`. When the cast
-  dropped a unit, the Core also adds a warning status with the Arc and the line. To run
-  a flow at a rate, use `time.interval(10hz)`. Change Arc text that you keep outside
-  Synnax.
+  dropped a unit, the Core also adds a warning status with the Arc and the line. When an
+  import of the Arc fails, the Core cannot tell whether `i64 ms(m.rate())` takes a rate,
+  so it keeps the cast and adds a warning status. To run a flow at a rate, use
+  `time.interval(10hz)`. Change Arc text that you keep outside Synnax.
 - A cast from a series of one number type to another did not convert the elements: it
   read their bytes as the other type. The Core now replaces a cast between signed and
   unsigned integers of one size, such as `series u64(xs)` of `i64` elements, with a loop

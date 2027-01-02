@@ -96,8 +96,7 @@ type hint struct {
 // casts returns the edits that take the unit off each operator that had none in a v0.62
 // Core.
 func (w *unitWriter) casts() []text.Edit {
-	// A new system knows no literal, so each one takes the unit that it meets, as in
-	// 0.62.
+	// It knows no literals, so each takes the unit that it meets, as in a v0.62 Core.
 	w.solved = constraints.New()
 	for _, c := range w.ctx.Constraints.Constraints {
 		if w.solved.UnifyConstraint(c) != nil {
