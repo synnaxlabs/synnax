@@ -12,9 +12,6 @@
 /* The tint of a badge is see-through, so a solid ground hides what is under it. A node
    takes no presses beside its body, but a click on its indicator goes to it. */
 .pluto-node-indicator {
-    --gap: calc(2rem / 3);
-
-    position: absolute;
     z-index: 1;
     pointer-events: auto;
     border-radius: var(--pluto-border-radius-small);
@@ -23,6 +20,9 @@
 
 /* Beside the body as drawn, which can sit inside the box of its node. */
 .pluto-node-indicator--beside-body {
+    --gap: calc(2rem / 3);
+
+    position: absolute;
     top: var(--pluto-grid-center-y);
     left: calc(100% - var(--pluto-grid-inset-right, 0px) + var(--gap));
     transform: translateY(-50%);

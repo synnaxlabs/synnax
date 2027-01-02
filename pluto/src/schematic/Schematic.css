@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -206,8 +206,7 @@
 
         & .pluto-symbol-primitive,
         & .pluto-symbol__part--clickable,
-        & .pluto-custom-drawing__frame > svg,
-        & .pluto-control-icon:not(.pluto-grid__movable) {
+        & .pluto-custom-drawing__frame > svg {
             pointer-events: none;
         }
 
