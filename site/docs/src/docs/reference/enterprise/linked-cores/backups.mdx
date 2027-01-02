@@ -1,0 +1,152 @@
+---
+title: "Back up a linked Core"
+description:
+  "Let one Core keep backups of another one over their link, read when the last one was
+  made, and restore a lost Core from one."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Client } from "@/components/client";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+export const components = mdxOverrides;
+
+A Core can keep backups of a Core that it is linked to. When the computer of the other
+Core is lost, its users, channels, ranges, projects, and other records are still on this
+one.
+
+A backup holds no telemetry. To have the samples on a second Core too, make a
+replication policy.
+
+<Divider.Divider x />
+
+## Keep backups
+
+You must be an Owner of the Core that is to keep the backups.
+
+1. [Link the two Cores](/reference/enterprise/linked-cores/connect), if they are not
+   linked yet.
+2. In the Console of the Core that is to keep the backups, open **Settings** and select
+   **Topology**.
+3. Click the Core to back up. Under **Backups**, click **Keep backups**.
+4. Set how often to make a backup and how many to keep. By default, the Core makes one
+   every day and keeps the last 7. The shortest time between two is 1 hour.
+5. If the dialog asks for a login, enter the one of an Owner of the other Core. This
+   Core needs a larger role there to make backups. The dialog uses the login once and
+   does not store it. If the dialog names a user and a role instead, ask an Owner of the
+   other Core to give that user the role. Until then, each backup fails.
+6. Click **Keep backups**.
+
+The Core makes the first backup at once. Each new one over the number to keep replaces
+the oldest. To change the numbers later, click **Edit**. A lower number to keep deletes
+the oldest backups at once.
+
+Two Cores can keep backups of each other. Set that up once from the Console of each.
+
+<Note.Note variant="warning">
+  A backup holds the license key, the password hashes, and the encrypted secrets of the
+  other Core. Keep this Core, and each backup that you save, as safe as the other Core
+  itself.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Keep the secrets key
+
+A backup does not hold the `secrets.key` file of the other Core. Without that file, a
+restore clears the password of every user and the value of every stored secret. Copy
+`secrets.key` from the data folder of the other Core once, and keep it apart from the
+backups. If that Core starts with `--secrets-key` or `--secrets-key-file`, copy that key
+instead.
+
+A backup also does not hold the configuration file of the other Core, its TLS
+certificate and certificate authority, or its folder of file secrets (`--secrets-dir`).
+Keep a copy of those that it uses.
+
+<Divider.Divider x />
+
+## Check the backups
+
+Open **Topology** and click the Core that is backed up. Under **Backups**, the panel
+names each Core that keeps backups of it, how often, how many, and when it made the last
+one. When a backup fails, the panel gives the reason. The circle of the Core says
+**Backup failed**, unless it shows a failed task or a disk problem.
+
+While the link is down, or the two Cores have different minor releases, this Core makes
+no backups. Once one is due, the panel says **Not backed up**, and this Core makes it
+when the link works again. After an update of one Core, update the other one too.
+
+**Show all** opens the list, with the time, the release, and the size of each backup.
+Right-click one to save it as a file or to delete it. For the backups of all linked
+Cores, open **Settings**, select **About**, and go to **Backups of other Cores**.
+
+Of the built-in roles, only an Owner can save or delete a backup.
+
+<Divider.Divider x />
+
+## Restore a lost Core
+
+Open the list of backups on this Core, right-click the newest one, and select **Save
+backup**. Then follow the steps for a
+[backup of the metadata](/reference/enterprise/production-checklist#save-the-metadata-of-a-running-core)
+with that file. A backup that a linked Core kept is the same kind of file.
+
+<Divider.Divider x />
+
+## Stop the backups
+
+Open the same dialog with **Edit**, and click **Stop backups**. The backups that exist
+stay. They also stay when you delete the link, but the dialog offers to delete them with
+it.
+
+The user of this Core on the other one keeps its larger role. To take it away, change
+the role in **Settings** > **Users** there.
+
+<Divider.Divider x />
+
+## Use the backups in code
+
+The list holds the backups of every linked Core, the oldest of each Core first. This
+saves the newest one of the Core that the link `Test cell 2` leads to, if there is one:
+
+<Client.Tabs unavailable={{ console: "See the steps above." }}>
+
+<Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+
+link = client.links.retrieve(name="Test cell 2", include_status=True)
+core = link.status.details.cluster
+backups = [b for b in client.links.backups.retrieve() if b.core == core]
+if backups:
+    client.links.backups.download(backups[-1], "test-cell-2.tar")
+```
+
+</Fragment>
+
+<Fragment slot="typescript">
+
+```typescript
+import { createWriteStream } from "node:fs";
+import { Writable } from "node:stream";
+
+import { Synnax } from "@synnaxlabs/client";
+
+const client = new Synnax();
+
+const link = await client.links.retrieve({ name: "Test cell 2", includeStatus: true });
+const core = link.status?.details.cluster;
+const backups = await client.links.backups.retrieve();
+const newest = backups.findLast((b) => b.core === core);
+if (newest != null) {
+  const archive = await client.links.backups.download(newest);
+  await archive.pipeTo(Writable.toWeb(createWriteStream("test-cell-2.tar")));
+}
+```
+
+</Fragment>
+
+</Client.Tabs>
