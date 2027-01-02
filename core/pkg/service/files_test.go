@@ -268,7 +268,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			var body map[string]any
 			Expect(json.Unmarshal(data, &body)).To(Succeed())
 			switch body["type"] {
-			case nil, "project", "panel", "icd", "color", "modbus_server":
+			case nil, "project", "panel", "icd", "color", "text_style", "modbus_server":
 				continue
 			}
 			linked++

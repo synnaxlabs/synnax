@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,9 +111,9 @@ protected:
         EXPECT_EQ(open_err.data(), text);
     }
 
-    /// @returns what port gives within SOON after the fake has nothing left to give.
+    /// @returns what port gives within SOON after it took each transfer of the CANable.
     Batch drained(Port &port) const {
-        EXPECT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
+        EXPECT_EVENTUALLY_TRUE(this->host->settled(this->canable));
         Batch all;
         Batch batch;
         do {
@@ -590,10 +590,7 @@ TEST_F(GsUSBTest, KeepsStateNewerThanPoll) {
     const auto port = this->open();
     this->host->set_on_state([this] {
         this->push_error(BUS_OFF_CLASS);
-        ASSERT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
-        // The reader takes the transfer after it leaves the queue.
-        this->push_error(0);
-        ASSERT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
+        ASSERT_EVENTUALLY_TRUE(this->host->settled(this->canable));
     });
     this->now = std::chrono::seconds(1);
     Batch batch;
@@ -795,7 +792,7 @@ TEST_F(GsUSBTest, GivesAdapterBack) {
 TEST_F(GsUSBTest, ReportsUnplug) {
     auto port = this->open();
     this->host->push(this->canable, received(0x123, {1}));
-    ASSERT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
+    ASSERT_EVENTUALLY_TRUE(this->host->settled(this->canable));
     auto read = std::async(std::launch::async, [&port] {
         Batch batch;
         std::vector<Frame> frames;

@@ -145,6 +145,7 @@ var uniqueTypes = set.New(
 	resource.TypeScale,
 	resource.TypeSecret,
 	resource.TypeTask,
+	resource.TypeTextStyle,
 )
 
 // place returns text that is equal for two records that take one place in the Core, so

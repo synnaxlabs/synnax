@@ -50,6 +50,7 @@ var treeTypes = slices.Concat([]resource.Type{
 	resource.TypeLabel,
 	resource.TypeEnumeration,
 	resource.TypeScale,
+	resource.TypeTextStyle,
 	resource.TypeSecret,
 	resource.TypeCertificate,
 	resource.TypeSchematicSymbol,

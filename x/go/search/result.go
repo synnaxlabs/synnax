@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,6 +63,48 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 // when full is true, and keeps the closest limit of them.
 func merge[K comparable](limit int, results []Result[K], full bool) ([]K, []uint32) {
 	return unpack(pack(limit, results, full))
+}
+
+// Join adds the full matches of other to r, the matches of q in one index. Other holds
+// the matches of q.Term in more text of the same entries, such as the places where an
+// entry is in use. A full match of other counts as one of primary text, so r then holds
+// only full matches. A key that both match in full keeps its rank in r.
+func (r Result[K]) Join(q Query[K], other Result[K]) Result[K] {
+	held, _ := r.matches(true)
+	added, joined := other.fullBeside(held, q.Except)
+	if !joined {
+		return r
+	}
+	keys, ranks := merge(q.Limit, []Result[K]{r, added}, true)
+	return Result[K]{Keys: keys, ranks: ranks, complete: true}
+}
+
+// fullBeside returns the full matches of r that are not in held, closest first and each
+// key once, without the keys that except refuses. It reports whether except accepts a
+// full match of r, in held or not.
+func (r Result[K]) fullBeside(
+	held []K,
+	except func(K) bool,
+) (added Result[K], matched bool) {
+	keys, ranks := r.matches(true)
+	if len(keys) == 0 {
+		return Result[K]{}, false
+	}
+	seen := set.New(held...)
+	added.complete = true
+	for i, k := range keys {
+		if except != nil && except(k) {
+			continue
+		}
+		matched = true
+		if seen.Contains(k) {
+			continue
+		}
+		seen.Add(k)
+		added.Keys = append(added.Keys, k)
+		added.ranks = append(added.ranks, ranks[i])
+	}
+	return added, matched
 }
 
 // pack returns the closest limit ranks of results, closest first, each packed with the
@@ -193,6 +235,24 @@ func MergeTiers[K comparable](tiers ...Tiers[K]) Tiers[K] {
 		merged.rest = others(nil)
 	}
 	return merged
+}
+
+// Join adds the full matches of other to t, as Result.Join does.
+func (t Tiers[K]) Join(other Result[K]) Tiers[K] {
+	added, joined := other.fullBeside(t.full.Keys, nil)
+	if !joined {
+		return t
+	}
+	if t.primary != nil {
+		keys, _ := other.matches(true)
+		matched := set.New(keys...)
+		primary := make([]bool, len(t.primary))
+		for i, k := range t.full.Keys {
+			primary[i] = t.primary[i] || matched.Contains(k)
+		}
+		t.primary = primary
+	}
+	return MergeTiers(t, Tiers[K]{full: added})
 }
 
 // Gate returns the keys of the full matches when kept accepts one whose primary text

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,7 +101,7 @@ var _ = Describe("Disk statuses", func() {
 			SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Message", "Disk almost full"),
-				HaveField("Description", "The disk fills in "+left+" at the current "+
+				HaveField("Description", "The disk fills in "+left+" at the recent "+
 					"rate. Delete data or add space."),
 			),
 		))

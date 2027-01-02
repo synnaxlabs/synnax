@@ -197,6 +197,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakPasswordHashes *bool
+	// ArcSyncDebounce is the TaskSyncDebounce of arc.ServiceConfig.
+	//
+	// [OPTIONAL] - Defaults to that of arc.ServiceConfig.
+	ArcSyncDebounce telem.TimeSpan
 	// SessionIdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to 7 days.
@@ -270,6 +274,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.WeakPasswordHashes,
 		other.WeakPasswordHashes,
 	)
+	c.ArcSyncDebounce = override.Numeric(c.ArcSyncDebounce, other.ArcSyncDebounce)
 	c.SessionIdleTimeout = override.Numeric(
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
@@ -522,6 +527,9 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
+	// channelGraph keeps the status and the data type of each calculated channel up to
+	// date with the channels that it reads.
+	channelGraph *calcgraph.Graph
 	// closer closes everything but siftFactory, which closes first.
 	closer xio.MultiCloser
 	// guard orders Run against Close.
@@ -555,6 +563,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Channel.Run(ctx) })
+	g.Go(func() error { return l.channelGraph.Run(ctx) })
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
@@ -778,8 +787,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l.TaskHolders = taskconfig.NewHolders(arc.DriftTable)
 	policies := channelPolicies(l.TaskHolders)
-	// The calculation graph changes data types on a goroutine of its own from the time
-	// it opens, which is before the line plot service opens.
+	// The calculation graph corrects data types while it opens, which is before the
+	// line plot service opens.
 	var linePlots linePlotHandoff
 	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
@@ -842,26 +851,41 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			})
 		},
 		CheckUnit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			prev, c channel.Channel,
-			moved bool,
-			deploys resource.ID,
+			ctx context.Context, tx gorp.Tx, c channel.Change, deploy bool,
 		) error {
-			return unitCheck{
-				channels: l.Channel, holders: l.TaskHolders, status: l.Status,
-				stated: l.TaskProvision.StatedUnit,
-			}.check(ctx, tx, prev, c, moved, deploys)
+			return l.TaskProvision.CheckUnit(ctx, tx, c, deploy)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
-		DeviceChannels: func(
+		DevicePoints: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			devices []resource.ID,
-		) (channel.Keys, error) {
-			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
+			allowed func(resource.ID) bool,
+		) ([]channel.Point, error) {
+			return taskConfigs.DevicePoints(
+				ctx,
+				cfg.Distribution.DB,
+				snap,
+				devices,
+				func(holder gorp.Target) bool {
+					return allowed == nil || allowed(l.TaskHolders.RecordOf(holder))
+				},
+			)
+		},
+		SearchDevices: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			term string,
+			allowed func(resource.ID) bool,
+		) ([]resource.Resource, error) {
+			// The default limit bounds the reads for a word that many devices share.
+			q := resource.SearchQuery{Term: term, Types: resource.DeviceTypes()}
+			if allowed != nil {
+				q.Except = func(id resource.ID) bool { return !allowed(id) }
+			}
+			return l.Resource.Search(ctx, snap, q)
 		},
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -890,15 +914,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
+	if l.channelGraph, err = calcgraph.Open(ctx, calcgraph.Config{
 		Instrumentation: cfg.Child("channel.calculation.graph"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Calculation:     l.Calculation,
 		Status:          l.Status,
 		Group:           l.Group,
-	})
-	if !ok(err, channelGraph) {
+	}); !ok(err, l.channelGraph) {
 		return nil, err
 	}
 	if l.Signals, err = signals.New(signals.Config{
@@ -917,7 +940,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Framer:          cfg.Distribution.Framer,
 			Channel:         l.Channel,
 			Calculation:     l.Calculation,
-			ChannelGraph:    channelGraph,
+			ChannelGraph:    l.channelGraph,
 			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {
@@ -1552,6 +1575,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		l.Color,
 		l.Enumeration,
 		l.Scale,
+		l.Text,
 		l.RBAC.Role,
 		l.RBAC.Policy,
 		l.Secret,
@@ -1871,6 +1895,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel: l.Channel,
 		Scale:   l.Scale,
 		Configs: taskConfigs,
+		Status:  l.Status,
+		// A Sift stream starts a new flow for a new unit.
+		AnyUnit: []string{sift.StreamTaskType},
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1906,6 +1933,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 					indexImport: imports, arcs: l.Arc,
 				}.retired(ctx, tx, a, opts)
 			},
+			TaskSyncDebounce: cfg.ArcSyncDebounce,
 		},
 	); !ok(err, l.Arc) {
 		return nil, err
@@ -1976,6 +2004,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
+		},
+		ByPoint: map[resource.Type]resource.SearchFunc{
+			resource.TypeChannel: l.Channel.SearchByPoint,
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -2792,6 +2823,7 @@ func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
 		resource.TypeSchematicSymbol: deleteThrough(l.Schematic.Symbol.NewWriter),
 		resource.TypeSecret:          deleteThrough(l.Secret.NewWriter),
 		resource.TypeTable:           deleteThrough(l.Table.NewWriter),
+		resource.TypeTextStyle:       deleteThrough(l.Text.NewWriter),
 		resource.TypeVideo:           deleteThrough(l.Video.NewWriter),
 		resource.TypePolicy: deleteThrough(func(tx gorp.Tx) policy.Writer {
 			return l.RBAC.Policy.NewWriter(tx, false)
@@ -3096,7 +3128,7 @@ func warnSharedRootPassword(
 }
 
 // linePlotHandoff hands the line plot service to the channel data type hook, which can
-// run on another goroutine before the service opens.
+// run before the service opens.
 type linePlotHandoff struct {
 	mu     sync.Mutex
 	svc    *lineplot.Service

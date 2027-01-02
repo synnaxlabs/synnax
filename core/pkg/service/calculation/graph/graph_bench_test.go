@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
+	xtestutil "github.com/synnaxlabs/x/testutil"
 )
 
 type benchEnv struct {
@@ -136,6 +137,8 @@ func BenchmarkGraphChannelChange(b *testing.B) {
 			e.createCalculations(ctx, "change", 10)
 			g := e.openGraph(b)
 			defer func() { lo.Must0(g.Close()) }()
+			stop := xtestutil.GoRun(ctx, g.Run)
+			defer func() { lo.Must0(stop()) }()
 			var handled atomic.Int64
 			disconnect := g.Observe().
 				OnChange(func(_ context.Context, r graph.Changes) {
