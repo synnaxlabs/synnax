@@ -518,16 +518,23 @@ var _ = Describe("Free space of the disk", func() {
 			}
 		}
 
-		It("Should clear the warning once a cleanup gave the room back", func(
-			ctx SpecContext,
-		) {
-			disk.set(101*gb, nil)
-			open(ctx)
-			fillMinutes(4*time.Hour, cleanHourly(60*gb))
-			raised, cleared := disk.events()
-			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
-			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
-		})
+		DescribeTable("Should clear the warning once a cleanup gave the room back",
+			func(ctx SpecContext, size func(minute int) telem.Size) {
+				disk.set(101*gb, nil)
+				open(ctx)
+				fillMinutes(4*time.Hour, size)
+				raised, cleared := disk.events()
+				Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
+				Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+			},
+			Entry("in full", cleanHourly(60*gb)),
+			Entry("and a little more", func(minute int) telem.Size {
+				if minute%60 == 59 {
+					return gb - 62*gb
+				}
+				return gb
+			}),
+		)
 
 		It("Should not take readings of a cleanup that line up for a fall", func(
 			ctx SpecContext,
@@ -539,17 +546,22 @@ var _ = Describe("Free space of the disk", func() {
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
 		})
 
-		It("Should warn at once of a fall after a delete on a low disk", func(
-			ctx SpecContext,
+		DescribeTable("Should warn at once of a fall after a delete", func(
+			ctx SpecContext, low, high time.Duration,
 		) {
-			disk.set(31*gb, nil)
+			disk.set(131*gb, nil)
 			open(ctx)
-			fillMinutes(2*time.Hour, within(0, 0, 0))
+			disk.take(100 * gb)
+			fillMinutes(low, within(0, 0, 0))
 			disk.take(-100 * gb)
+			fillMinutes(high, within(0, 0, 0))
 			fillMinutes(30*time.Minute, within(0, 30, 100*gb/60))
 			raised, _ := disk.events()
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
-		})
+		},
+			Entry("on a disk that was low for 2 hours", 2*time.Hour, time.Duration(0)),
+			Entry("2 hours after the delete", 5*time.Minute, 2*time.Hour),
+		)
 
 		It("Should replace the warning when the disk is full", func(ctx SpecContext) {
 			open(ctx)
