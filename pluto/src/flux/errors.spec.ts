@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { AccessDeniedError, NotFoundError } from "@synnaxlabs/client";
+import {
+  AccessDeniedError,
+  NotFoundError,
+  PathError,
+  ValidationError,
+} from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { Flux } from "@/flux";
@@ -22,6 +27,29 @@ describe("refusalText", () => {
     ["name", "the name is reserved", "The name is reserved"],
   ])("should show %s with %s", (field, message, expected) => {
     expect(Flux.refusalText(field, message)).toBe(expected);
+  });
+});
+
+describe("refusalOf", () => {
+  const refuse = (path: string[]): PathError =>
+    new PathError(path, new ValidationError("must be unique"));
+
+  it.each([
+    ["a field", ["name"], { field: "name", message: "Name must be unique" }],
+    [
+      "a field of the first record of a list",
+      ["0", "data_type"],
+      { field: "dataType", message: "Data type must be unique" },
+    ],
+  ])("should return the refusal of %s", (_, path, expected) => {
+    expect(Flux.refusalOf(refuse(path))).toEqual(expected);
+  });
+
+  it.each([
+    ["a nested field", refuse(["config", "port"])],
+    ["an error with no path", new ValidationError("must be unique")],
+  ])("should return undefined for %s", (_, error) => {
+    expect(Flux.refusalOf(error)).toBeUndefined();
   });
 });
 

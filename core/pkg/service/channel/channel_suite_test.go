@@ -313,12 +313,12 @@ func virtualIn(name string, g *group.Key) channel.Channel {
 	}
 }
 
-// takenText returns the text of the error for a name that holder, "channel" or "group",
-// has in the folder g.
+// takenText returns the text of the error for a name that holder, "channel" or
+// "folder", has in the folder g.
 func takenText(holder, name string, g *group.Key) string {
 	text := "a " + holder + " named " + name + " already exists"
 	if g != nil {
-		text += " in the same group"
+		text += " in the same folder"
 	}
 	return text
 }

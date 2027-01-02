@@ -52,12 +52,18 @@ export type CreateUpdateParams<
   ) => Promise<Output | false>;
 } & InitialStatusDetailsContainer<StatusDetails>;
 
+/** Options for one run of an update. */
+export interface UpdateOptions extends query.FetchOptions {
+  /** Shows the error of this run in place, as `showError` of the hook does for all. */
+  showError?: (error: unknown) => boolean;
+}
+
 /** The callbacks that run an update. */
 export interface UpdateMethods<Input extends query.Data> {
   /** Runs the update and reports a failure as an error status. */
-  update: (data: Input, opts?: query.FetchOptions) => void;
+  update: (data: Input, opts?: UpdateOptions) => void;
   /** Runs the update and resolves to whether it succeeded. */
-  updateAsync: (data: Input, opts?: query.FetchOptions) => Promise<boolean>;
+  updateAsync: (data: Input, opts?: UpdateOptions) => Promise<boolean>;
 }
 
 interface ObservableUpdateParams<
@@ -169,7 +175,7 @@ const run = async <
     showError,
   }: RunParams<Input, Output, StatusDetails>,
   data: Input,
-  { signal }: query.FetchOptions = {},
+  { signal, showError: showRunError }: UpdateOptions = {},
 ): Promise<boolean> => {
   const rollbacks: destructor.Destructor[] = [];
   const runRollbacks = () => {
@@ -246,7 +252,8 @@ const run = async <
     const result = errorResult(`${present} ${name}`, error);
     const { status } = result;
     onChange(result);
-    if (showError?.(error) !== true) addStatus(status);
+    if (showRunError?.(error) !== true && showError?.(error) !== true)
+      addStatus(status);
     await afterFailure?.({ client, status, data });
     return false;
   }
@@ -274,7 +281,7 @@ const useObservable = <
   } = params;
   const client = Synnax.use();
   const addStatus = Status.useAdder();
-  const runUpdate = (data: Input, opts?: query.FetchOptions): Promise<boolean> =>
+  const runUpdate = (data: Input, opts?: UpdateOptions): Promise<boolean> =>
     run(
       {
         client,
@@ -293,7 +300,7 @@ const useObservable = <
       opts,
     );
   const handleUpdate = useDebouncedCallback(
-    (data: Input, opts?: query.FetchOptions) => {
+    (data: Input, opts?: UpdateOptions) => {
       void runUpdate(data, opts);
     },
     debounce,

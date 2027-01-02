@@ -20,12 +20,13 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import { List } from "@synnaxlabs/lyra/list";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Schematic } from "@synnaxlabs/pluto";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { createElement, type ReactElement } from "react";
+import { createElement, Fragment, type ReactElement } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -48,6 +49,7 @@ import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
   captureBrowserDownloads,
+  CaptureStatuses,
   countEditableText,
   createTestClientWithGrants,
   fakePickedFile,
@@ -744,6 +746,29 @@ describe("Schematic toolbar Symbols", () => {
       documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar
         .selectedSymbolGroup,
     ).toBe(created.key);
+  });
+
+  it("should show a taken folder name in the Create folder dialog, not in a toast", async () => {
+    const { grp } = await createRemoteSymbolGroup([]);
+    let statuses: Status.NotificationSpec[] = [];
+    const Toolbar = (): ReactElement =>
+      createElement(
+        Fragment,
+        null,
+        createElement(TabToolbar),
+        createElement(CaptureStatuses, { onStatuses: (s) => (statuses = s) }),
+      );
+    await renderSchematic(Toolbar, {
+      sessionState: { editable: true },
+      additionalRegistry: theming.REGISTRY,
+    });
+    fireEvent.click(await screen.findByText("Create folder"));
+    const input = await screen.findByPlaceholderText<HTMLInputElement>("Name");
+    fireEvent.change(input, { target: { value: grp.name } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await screen.findByText(`A folder named ${grp.name} already exists`);
+    expect(input.value).toBe(grp.name);
+    expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
   });
 
   it("should offer an import of a group in the Create folder dialog", async () => {

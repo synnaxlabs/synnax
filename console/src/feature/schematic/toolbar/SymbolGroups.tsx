@@ -35,6 +35,7 @@ export const useCreateGroup = (): ((
   const rename = Modals.useRename();
   const importGroup = Symbol.useImportGroup();
   return async ({ offerImport = false } = {}) => {
+    const key = uuid.create();
     const name = await rename({
       initialValue: "",
       allowEmpty: false,
@@ -48,15 +49,13 @@ export const useCreateGroup = (): ((
             onClick: () => importGroup(),
           }
         : undefined,
+      save: async (name, opts) =>
+        await updateAsync(
+          { key, name, scope: schematic.symbol.TYPE_RESOURCE_ID.type },
+          opts,
+        ),
     });
-    if (name == null || name.length === 0) return undefined;
-    const key = uuid.create();
-    const created = await updateAsync({
-      key,
-      name,
-      scope: schematic.symbol.TYPE_RESOURCE_ID.type,
-    });
-    return created ? key : undefined;
+    return name != null ? key : undefined;
   };
 };
 

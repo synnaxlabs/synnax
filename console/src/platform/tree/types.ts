@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, resource, Synnax } from "@synnaxlabs/client";
-import type { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
 import type { FC, ReactNode } from "react";
 
+import type { Modals } from "@/platform/modals";
 import type { Panel } from "@/platform/panel";
 import type { Store } from "@/platform/tree/store";
 import type { Session } from "@/session";
@@ -91,7 +91,7 @@ export interface ContextMenu extends FC<ContextMenuProps> {}
 
 /** Edits the name of a resource, and saves what the user commits. */
 export interface EditName {
-  (name: string, save: LyraMenu.SaveName): Promise<void>;
+  (name: string, save: Modals.SaveName): Promise<void>;
 }
 
 export interface MenuProps {

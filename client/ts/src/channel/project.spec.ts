@@ -175,7 +175,7 @@ describe("a channel lookup in a project", () => {
     it("should refuse a global folder of a name that a project holds", async () => {
       await expect(
         client.groups.create({ name: pressure, scope: "channel" }),
-      ).rejects.toThrow(/a group named .* already exists in the project stand_/);
+      ).rejects.toThrow(/a folder named .* already exists in the project stand_/);
     });
 
     it("should create a channel at the top of a project", async () => {

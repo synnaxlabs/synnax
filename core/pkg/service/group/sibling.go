@@ -83,7 +83,7 @@ func SiblingError(err error) error {
 	var where string
 	switch {
 	case s.Parent != uuid.Nil():
-		where = " in the same group"
+		where = " in the same " + groupNoun(clash)
 	case s.Rack != "":
 		where = " in the same rack"
 	case s.Project == uuid.Nil() && held.Project != uuid.Nil():
@@ -151,14 +151,25 @@ var vowelTypes = set.New(
 	resource.TypeRTSPCamera,
 )
 
+// groupNoun returns the word of the Console for a group that holds the names or handles
+// of the clash: a palette for named colors and their groups, else a folder.
+func groupNoun(clash gorp.UniqueError) string {
+	switch clash.Space {
+	case siblingSpace(resource.TypeColor),
+		handleSpacePrefix + handleSpace(resource.TypeColor),
+		nameSpacePrefix + string(resource.TypeColor),
+		handleSpacePrefix + string(resource.TypeColor):
+		return "palette"
+	}
+	return "folder"
+}
+
 // holderKind returns the words for the holder of the clashing name or handle, with
-// their article. A group of named colors is a palette.
+// their article.
 func holderKind(clash gorp.UniqueError) string {
 	t := resource.Type(clash.Holder.Table)
-	isPalette := clash.Space == siblingSpace(resource.TypeColor) ||
-		clash.Space == handleSpacePrefix+handleSpace(resource.TypeColor)
-	if t == resource.TypeGroup && isPalette {
-		return "a palette"
+	if t == resource.TypeGroup {
+		return "a " + groupNoun(clash)
 	}
 	return kindOf(t)
 }

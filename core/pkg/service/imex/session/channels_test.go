@@ -331,7 +331,7 @@ var _ = Describe("Tree of channels", func() {
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring(
-							"a group named pressure already exists in Global",
+							"a folder named pressure already exists in Global",
 						)),
 					))
 			})

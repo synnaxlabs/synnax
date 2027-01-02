@@ -61,7 +61,7 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		return err
 	}
 	taken := MatchError(
-		MatchRegexp("a (group|palette|channel) named .* already exists"),
+		MatchRegexp("a (folder|palette|channel) named .* already exists"),
 	)
 
 	It("Should refuse two root folders of the channel scope with one name", func(
@@ -73,6 +73,15 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 		Expect(
 			createErr(ctx, name, resource.TypeChannel),
 		).To(MatchError(validate.ErrValidation))
+	})
+
+	It("Should call a group of symbols a folder", func(ctx SpecContext) {
+		held := MustSucceed(
+			create(ctx, unique("held"), resource.TypeSchematicSymbol, nil),
+		)
+		Expect(createErr(ctx, held.Name, resource.TypeSchematicSymbol)).To(
+			MatchError("name: a folder named " + held.Name + " already exists"),
+		)
 	})
 
 	It("Should call a group of named colors a palette", func(ctx SpecContext) {
@@ -114,13 +123,13 @@ var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 					create(ctx, unique("live"), resource.TypeChannel, parent),
 				)
 				refused := MatchError(
-					"name: a group named " + other.Name + " already exists" + where,
+					"name: a folder named " + other.Name + " already exists" + where,
 				)
 				Expect(svc.CheckRename(ctx, db, g.Key, other.Name, nil)).To(refused)
 				Expect(rename(ctx, g.Key, other.Name)).To(refused)
 			},
 			Entry("at the top", false, ""),
-			Entry("in a folder", true, " in the same group"),
+			Entry("in a folder", true, " in the same folder"),
 		)
 
 		It("Should refuse a taken name sent in another normal form", func(

@@ -2324,7 +2324,7 @@ var _ = Describe("Service", func() {
 			Entry("a folder of tabs", "engine.\t.level",
 				"config.channels.1.name", "visible character"),
 			Entry("the path of a new channel", "engine.level.top",
-				"config.channels.0.name", "a group named level already exists"),
+				"config.channels.0.name", "a folder named level already exists"),
 		)
 
 		It("Should refuse a folder with the path of a channel", func(ctx SpecContext) {

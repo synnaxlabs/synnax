@@ -98,7 +98,7 @@ var _ = Describe("Names", func() {
 				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(WithTransform(wire, Equal(wire(validate.PathedError(
 				validate.Errorf(
-					"a group named %s already exists",
+					"a folder named %s already exists",
 					name,
 				),
 				"name",

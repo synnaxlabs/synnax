@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -129,7 +129,7 @@ var _ = Describe("Project groups", func() {
 			Expect(create(
 				ctx, &group.Group{Name: "Plots", Scope: resource.TypeProject},
 			)).To(MatchError(ContainSubstring(
-				"name: a group named Plots already exists in a project",
+				"name: a folder named Plots already exists in a project",
 			)))
 		})
 

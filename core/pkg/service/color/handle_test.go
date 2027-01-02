@@ -14,10 +14,13 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/filter"
@@ -70,3 +73,30 @@ var _ = svctestutil.DescribeHandles(func(
 		FillHandles: svc.FillHandles,
 	}
 })
+
+var _ = DescribeTable("Should say that a color of the same palette has",
+	func(ctx SpecContext, second color.Named, message string) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		groups := channeltestutil.OpenGroups(ctx, db)
+		svc := MustOpen(color.OpenService(ctx, color.ServiceConfig{
+			DB:    db,
+			Group: groups,
+		}))
+		tx := DeferClose(db.OpenTx())
+		palette := group.Group{Name: "Fluids", Scope: resource.TypeColor}
+		Expect(groups.NewWriter(tx).Create(ctx, &palette)).To(Succeed())
+		first := color.Named{
+			Name: "Oxygen", Handle: "oxygen", Group: &palette.Key,
+			Light: xcolor.Color{A: 255},
+		}
+		w := svc.NewWriter(tx)
+		Expect(w.Create(ctx, &first)).To(Succeed())
+		second.Group, second.Light = first.Group, first.Light
+		Expect(w.Create(ctx, &second)).To(MatchError(message))
+	},
+	Entry("a taken name", color.Named{Name: "Oxygen", Handle: "helium"},
+		"name: a color named Oxygen already exists in the same palette"),
+	Entry("a taken handle", color.Named{Name: "Helium", Handle: "oxygen"},
+		"handle: a color with the handle oxygen already exists in the same palette"),
+)

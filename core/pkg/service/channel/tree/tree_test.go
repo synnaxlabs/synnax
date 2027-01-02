@@ -512,7 +512,7 @@ var _ = Describe("Service", Ordered, func() {
 				create(ctx, name, p)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
 					"name: a channel named " + name +
-						" already exists in the same group",
+						" already exists in the same folder",
 				))
 			})
 
@@ -525,7 +525,7 @@ var _ = Describe("Service", Ordered, func() {
 				create(ctx, held.Name, f)
 				Expect(planUngroup(ctx, nil, f)).Error().To(MatchError(
 					"name: a channel named " + held.Name +
-						" already exists in the same group",
+						" already exists in the same folder",
 				))
 			})
 
@@ -537,8 +537,8 @@ var _ = Describe("Service", Ordered, func() {
 					create(ctx, name, f)
 					e.createNamedFolder(ctx, name, &g)
 					Expect(planUngroup(ctx, nil, f, g)).Error().To(MatchError(
-						"name: a group named " + name +
-							" already exists in the same group",
+						"name: a folder named " + name +
+							" already exists in the same folder",
 					))
 				},
 			)
@@ -574,7 +574,7 @@ var _ = Describe("Service", Ordered, func() {
 				e.renameChannel(ctx, held.Key(), ch.Name)
 				Expect(ungroup(ctx, plan.Token, f.Key)).Error().To(MatchError(
 					"0.name: a channel named " + ch.Name +
-						" already exists in the same group",
+						" already exists in the same folder",
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&f.Key))
 			})
@@ -846,7 +846,7 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(ungroup(ctx, "", f.Key)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						"named "+name+" already exists in the same group",
+						"named "+name+" already exists in the same folder",
 					)),
 				))
 				Expect(retrieveGroup(ctx, f.Key).Name).To(Equal(f.Name))

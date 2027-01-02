@@ -27,8 +27,8 @@ import (
 
 var _ = Describe("Siblings of two tiers", func() {
 	const (
-		inProject = "name: a group named pressure already exists in a project"
-		inGlobal  = "name: a group named pressure already exists in Global"
+		inProject = "name: a folder named pressure already exists in a project"
+		inGlobal  = "name: a folder named pressure already exists in Global"
 	)
 	var (
 		stand3, stand4 = uuid.New(), uuid.New()
@@ -137,12 +137,12 @@ var _ = Describe("Siblings of two tiers", func() {
 			Expect(rename(ctx, g, "valves")).To(Succeed())
 			Expect(create(ctx, "heaters", nil)).To(Succeed())
 			refused := MatchError(
-				"name: a group named heaters already exists in Global",
+				"name: a folder named heaters already exists in Global",
 			)
 			Expect(svc.CheckRename(ctx, db, g, "heaters", nil)).To(refused)
 			Expect(rename(ctx, g, "heaters")).To(refused)
 			store(ctx, stand3, "pumps")
-			refused = MatchError("name: a group named pumps already exists")
+			refused = MatchError("name: a folder named pumps already exists")
 			Expect(svc.CheckRename(ctx, db, g, "pumps", nil)).To(refused)
 			Expect(rename(ctx, g, "pumps")).To(refused)
 		},
@@ -176,7 +176,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			store(ctx, stand3, "pressure")
 			Expect(
 				check(),
-			).To(MatchError("name: a group named pressure already exists"))
+			).To(MatchError("name: a folder named pressure already exists"))
 		},
 	)
 
@@ -210,7 +210,7 @@ var _ = Describe("Siblings of two tiers", func() {
 				folderIn(stand4, "pressure"),
 				folderIn(stand3, "pressure"),
 				folderIn(stand3, "pressure"),
-			)).To(MatchError("name: a group named pressure already exists"))
+			)).To(MatchError("name: a folder named pressure already exists"))
 		})
 
 		DescribeTable(
@@ -257,7 +257,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			Expect(named).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(
-					"name: a group named pressure already exists in the project stand_3",
+					"name: a folder named pressure already exists in the project stand_3",
 				),
 			))
 			Expect(MustBeOK(errors.AsType[gorp.UniqueError](named))).
@@ -269,7 +269,7 @@ var _ = Describe("Siblings of two tiers", func() {
 			named := group.NameProject(create(ctx, "pressure", nil), name)
 			codec := errors.NewCodec(validate.ErrorProvider())
 			Expect(codec.Decode(codec.Encode(named, false))).To(MatchError(
-				"name: a group named pressure already exists in the project stand_3",
+				"name: a folder named pressure already exists in the project stand_3",
 			))
 		})
 
@@ -291,9 +291,9 @@ var _ = Describe("Siblings of two tiers", func() {
 				errors.New("b.json: another error"),
 				errors.Wrap(clash, "c.json"),
 			), name)).To(MatchError(
-				"a.json: name: a group named pressure already exists in the project " +
+				"a.json: name: a folder named pressure already exists in the project " +
 					"stand_3\nb.json: another error\n" +
-					"c.json: name: a group named pressure already exists in the project " +
+					"c.json: name: a folder named pressure already exists in the project " +
 					"stand_3",
 			))
 		})

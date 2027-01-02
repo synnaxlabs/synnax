@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,7 @@ import { Channel } from "@/feature/channel";
 import { createVirtualChannel, waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
+import { findLastEnabledButton } from "@/platform/modals/testutil";
 import { Panel } from "@/platform/panel";
 import { focusResource } from "@/platform/panel/testutil";
 import { findOption } from "@/platform/picker/testutil";
@@ -96,6 +97,21 @@ describe("Channel.ContextMenu", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(name),
       );
+    });
+
+    it("should show a taken name in the dialog and rename to a free one", async () => {
+      const [ch, taken] = [await createChannel(), await createChannel()];
+      const input = await openRename(ch);
+      fireEvent.change(input, { target: { value: taken.name } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText(
+        new RegExp(`^A channel named ${taken.name} already exists`),
+      );
+      const name = uniqueName("free");
+      fireEvent.change(input, { target: { value: name } });
+      fireEvent.click(await findLastEnabledButton("Save"));
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+      expect((await client.channels.retrieve(ch.key)).name).toBe(name);
     });
 
     it("should leave Rename out when the surface replaces it", async () => {

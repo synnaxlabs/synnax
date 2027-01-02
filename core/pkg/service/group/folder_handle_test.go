@@ -98,6 +98,23 @@ var _ = Describe("Folder handles", func() {
 		))
 	})
 
+	It("Should call the holder of a folder's handle a folder", func(ctx SpecContext) {
+		svc, tx := openFolders(ctx)
+		w := svc.NewWriter(tx)
+		scope := resource.TypeSchematicSymbol
+		top := group.Group{Name: "Stand 3", Scope: scope}
+		Expect(w.Create(ctx, &top)).To(Succeed())
+		parent := new(top.ResourceID())
+		held := group.Group{
+			Name: "Valves", Handle: "valves", Scope: scope, Parent: parent,
+		}
+		Expect(w.Create(ctx, &held)).To(Succeed())
+		g := group.Group{Name: "Pumps", Handle: "valves", Scope: scope, Parent: parent}
+		Expect(w.Create(ctx, &g)).To(MatchError(
+			"handle: a folder with the handle valves already exists in the same folder",
+		))
+	})
+
 	It("Should leave the handle of a channel folder empty", func(ctx SpecContext) {
 		svc, tx := openFolders(ctx)
 		g := group.Group{Name: "Stand 3", Scope: resource.TypeChannel}

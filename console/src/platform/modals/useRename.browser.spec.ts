@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { PathError, ValidationError } from "@synnaxlabs/client";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -83,11 +84,14 @@ describe("Rename", () => {
   it("should close only after the save ends", async () => {
     let finish = () => {};
     const save = vi.fn(
-      async () => await new Promise<void>((resolve) => (finish = resolve)),
+      async () =>
+        await new Promise<boolean>((resolve) => (finish = () => resolve(true))),
     );
     const handle = await openRename({ initialValue: "tank", save });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
-    await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith("tank"));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledExactlyOnceWith("tank", expect.anything()),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(save).toHaveBeenCalledOnce();
     fireEvent.click(findDismissButton());
@@ -99,9 +103,9 @@ describe("Rename", () => {
 
   it("should show why a save failed and stay open until one succeeds", async () => {
     const save = vi
-      .fn<(name: string) => Promise<void>>()
+      .fn<NonNullable<Modals.RenameParams["save"]>>()
       .mockRejectedValueOnce(new Error("Name is taken"))
-      .mockResolvedValueOnce();
+      .mockResolvedValueOnce(true);
     const handle = await openRename({ initialValue: "tank", save });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await screen.findByText("Name is taken");
@@ -124,6 +128,73 @@ describe("Rename", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await expect(handle.result()).resolves.toEqual("good_name");
+  });
+
+  describe("save", () => {
+    const refuse = (field: string, message: string): PathError =>
+      new PathError([field], new ValidationError(message));
+
+    it("should show a name that the Core refuses and stay open until one saves", async () => {
+      const save = vi.fn<NonNullable<Modals.RenameParams["save"]>>(
+        async (name, { showError }) => {
+          if (name === "free") return true;
+          expect(showError?.(refuse("name", "is taken"))).toBe(true);
+          return false;
+        },
+      );
+      const handle = await openRename({ initialValue: "taken", save });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await screen.findByText("Name is taken");
+      expect(getInput().value).toEqual("taken");
+      fireEvent.change(getInput(), { target: { value: "free" } });
+      expect(screen.queryByText("Name is taken")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+      await expect(handle.result()).resolves.toEqual("free");
+    });
+
+    it("should leave a refusal of another field to the caller", async () => {
+      const shown = vi.fn();
+      await openRename({
+        initialValue: "plot",
+        save: async (_, { showError }) => {
+          shown(showError?.(refuse("parent", "is gone")));
+          return false;
+        },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await waitFor(() => expect(shown).toHaveBeenCalledExactlyOnceWith(false));
+      expect(screen.queryByText("Parent is gone")).toBeNull();
+      expect(getInput().value).toEqual("plot");
+    });
+
+    it("should leave the refusal of a name that the user changed since to the caller", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const shown = vi.fn();
+      await openRename({
+        initialValue: "taken",
+        save: async (_, { showError }) => {
+          await promise;
+          shown(showError?.(refuse("name", "is taken")));
+          return false;
+        },
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.change(getInput(), { target: { value: "other" } });
+      await act(async () => resolve());
+      expect(shown).toHaveBeenCalledExactlyOnceWith(false);
+      expect(screen.queryByText("Name is taken")).toBeNull();
+    });
+
+    it("should stay open on a dismiss while it saves", async () => {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      const handle = await openRename({ initialValue: "x", save: () => promise });
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      fireEvent.click(findDismissButton());
+      expect(getInput()).toBeTruthy();
+      await act(async () => resolve(true));
+      await expect(handle.result()).resolves.toEqual("x");
+    });
   });
 
   it("should validate the text that it saves", async () => {
@@ -172,19 +243,65 @@ describe("Rename", () => {
   });
 });
 
-const useAskRangeName = (): ((name: string) => Promise<string | null>) =>
-  Modals.useAskName("Range");
+describe("useEditName", () => {
+  type Edit = ReturnType<typeof Modals.useEditName>;
 
-describe("useAskName", () => {
-  it.each([
-    ["the new name", "renamed", "renamed"],
-    ["null when the name stays the same", "original", null],
-  ])("should resolve with %s", async (_, value, expected) => {
-    const handle = await renderModalOpener(useAskRangeName, ["original"]);
+  const open = async (
+    save: Modals.SaveName,
+  ): Promise<ModalOpenerHandle<Promise<void>>> =>
+    await renderModalOpener(
+      (): Edit => Modals.useEditName("Range"),
+      ["original", save],
+    );
+
+  const commit = async (value: string): Promise<void> => {
     const input = await screen.findByRole("textbox");
     expect(input).toHaveValue("original");
     fireEvent.change(input, { target: { value } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await expect(handle.result()).resolves.toEqual(expected);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    });
+  };
+
+  it("should save the new name and close the dialog", async () => {
+    const save = vi.fn<Modals.SaveName>().mockResolvedValue(true);
+    const handle = await open(save);
+    await commit("renamed");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await handle.result();
+    expect(save).toHaveBeenCalledExactlyOnceWith("renamed", expect.anything());
+  });
+
+  it("should close without a save when the name stays the same", async () => {
+    const save = vi.fn<Modals.SaveName>().mockResolvedValue(true);
+    const handle = await open(save);
+    await commit("original");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await handle.result();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("should stay open and show a name that the Core refuses", async () => {
+    await open(async (_, opts) => {
+      opts?.showError?.(new PathError("name", new ValidationError("is taken")));
+      return false;
+    });
+    await commit("taken");
+    await screen.findByText("Name is taken");
+    expect(getInput().value).toEqual("taken");
+  });
+
+  it("should save through the edit of the surface and open no dialog", async () => {
+    const save = vi.fn<Modals.SaveName>().mockResolvedValue(true);
+    const handle = await renderModalOpener(
+      (): Edit =>
+        Modals.useEditName("Range", async (save) => {
+          await save("in place");
+        }),
+      ["original", save],
+    );
+    await handle.result();
+    expect(save).toHaveBeenCalledExactlyOnceWith("in place");
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });

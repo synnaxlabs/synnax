@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -369,10 +369,29 @@ describe("channel/search menu", () => {
 });
 
 describe("channel/search rename", () => {
-  it.each([
+  const KINDS = [
     ["channel", newVirtualChannel],
     ["calculated channel", createTestCalculatedChannel],
-  ])(
+  ] as const;
+
+  it.each(KINDS)(
+    "should show a taken name in the rename dialog of a %s, with no change dialog",
+    async (_, create) => {
+      const [ch, taken] = [await create(client), await newVirtualChannel(client)];
+      await renderChannelPane(ch);
+      fireEvent.click(await screen.findByText("Rename"));
+      const input = await screen.findByRole("textbox");
+      fireEvent.change(input, { target: { value: taken.name } });
+      fireEvent.click(findLastButton("Save"));
+      await screen.findByText(`A channel named ${taken.name} already exists`);
+      expect(
+        screen.queryByText(`Rename channel ${ch.name} to ${taken.name}`),
+      ).toBeNull();
+      expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
+    },
+  );
+
+  it.each(KINDS)(
     "should ask before a rename edits a program that names the %s",
     async (_, create) => {
       const ch = await create(client);

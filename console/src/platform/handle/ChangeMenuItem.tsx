@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,7 +39,10 @@ export const ChangeMenuItem = ({ id }: ChangeMenuItemProps): ReactElement => {
         title: "Handle",
         icon: <Icon.Handle />,
         description: `Files and ${ARC_TYPES.includes(id.type) ? "Arc imports" : "scripts"} name it by this handle. The old one stops working.`,
-        save: async (handle) => await Resource.changeHandle(client, id, handle),
+        save: async (handle) => {
+          await Resource.changeHandle(client, id, handle);
+          return true;
+        },
       });
     }, "Failed to change handle");
   return (

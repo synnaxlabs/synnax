@@ -92,7 +92,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			parent, other := newFolder(ctx), newFolder(ctx)
 			x.folder(ctx, name, parent)
 			Expect(x.tryFolder(ctx, name, parent)).Error().To(MatchError(HaveSuffix(
-				takenText("group", name, parent),
+				takenText("folder", name, parent),
 			)))
 			x.folder(ctx, name, other)
 		})
@@ -145,7 +145,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			name := UniqueChannelName()
 			x.folder(ctx, name+"\u00C5", nil)
 			taken := MatchError(ContainSubstring(
-				takenText("group", name+"\u00C5", nil),
+				takenText("folder", name+"\u00C5", nil),
 			))
 			ch := x.createIn(ctx, UniqueChannelName(), nil)
 			Expect(x.rename(ctx, ch.Key(), name+"A\u030A")).To(taken)
@@ -194,7 +194,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			ch.Virtual = false
 			Expect(x.create(ctx, &ch)).To(Succeed())
 			Expect(x.apply(ctx, ch.Key(), renameTo(taken), moveTo(to))).
-				To(MatchError(ContainSubstring("already exists in the same group")))
+				To(MatchError(ContainSubstring("already exists in the same folder")))
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(ch.Name))
 		})
 
@@ -267,7 +267,7 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 				}
 				return w.SetGroup(ctx, nil, ch.Key())
 			})).To(MatchError(ContainSubstring(
-				takenText("group", name, nil),
+				takenText("folder", name, nil),
 			)))
 		})
 	})
@@ -295,12 +295,12 @@ var _ = Describe("Siblings", Ordered, ContinueOnFailure, func() {
 			) {
 				x.createIn(ctx, name, to)
 			}),
-			Entry("a folder in a folder", true, "group", func(
+			Entry("a folder in a folder", true, "folder", func(
 				ctx SpecContext, name string, to *group.Key,
 			) {
 				x.folder(ctx, name, to)
 			}),
-			Entry("a folder at the top level", false, "group", func(
+			Entry("a folder at the top level", false, "folder", func(
 				ctx SpecContext, name string, to *group.Key,
 			) {
 				x.folder(ctx, name, to)
@@ -427,7 +427,7 @@ var _ = Describe("Siblings in a stored DB", func() {
 		again := group.Group{Name: "pt_dup", Scope: resource.TypeChannel}
 		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &again)
-		})).To(MatchError(MatchRegexp("a (group|channel) named .* already exists")))
+		})).To(MatchError(MatchRegexp("a (folder|channel) named .* already exists")))
 	})
 
 	It("Should refuse a root folder beside a stored root folder of its name in NFD",

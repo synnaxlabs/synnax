@@ -9,7 +9,7 @@
 
 import { type group, project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Group } from "@synnaxlabs/pluto";
+import { type Flux, Group } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 
 import { Modals } from "@/platform/modals";
@@ -33,22 +33,21 @@ export const useCreateFolder = ({
   const createFolder = async (name: string): Promise<void> => {
     const key = uuid.create();
     const parent = projectKey == null ? undefined : project.resourceID(projectKey);
-    if (
-      await create({ key, name, scope: "channel", ...(parent != null && { parent }) })
-    )
-      onCreate(key);
+    const save = async (name: string, opts?: Flux.UpdateOptions): Promise<boolean> =>
+      await create(
+        { key, name, scope: "channel", ...(parent != null && { parent }) },
+        opts,
+      );
+    const created =
+      name !== ""
+        ? await save(name)
+        : (await promptName({
+            title: "Folder.Create",
+            action: "Create",
+            icon: <Icon.Group />,
+            save,
+          })) != null;
+    if (created) onCreate(key);
   };
-  return (name) => {
-    if (name !== "") {
-      void createFolder(name);
-      return;
-    }
-    void promptName({
-      title: "Folder.Create",
-      action: "Create",
-      icon: <Icon.Group />,
-    }).then(async (next) => {
-      if (next != null) await createFolder(next);
-    });
-  };
+  return (name) => void createFolder(name);
 };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -248,7 +248,7 @@ var _ = Describe("Paths", Ordered, func() {
 				))
 			},
 			Entry("with the name of a channel",
-				func() string { return top.Name }, "already exists in the same group"),
+				func() string { return top.Name }, "already exists in the same folder"),
 			Entry("with no name", func() string { return "" }, "has no name"),
 		)
 	})

@@ -171,6 +171,7 @@ describe("update", () => {
       expect(updated).toEqual(false);
     });
   });
+
   describe("showError", () => {
     const refusal = new Error("refused");
     const renderRefused = (showError: (error: unknown) => boolean) => {
@@ -201,6 +202,26 @@ describe("update", () => {
       expect(result.current.notifications.map(({ message }) => message)).toEqual(
         messages,
       );
+    });
+
+    it("should let one run show its error before the hook does", async () => {
+      const showAll = vi.fn(() => false);
+      const { result } = renderRefused(showAll);
+      const showError = vi.fn(() => true);
+      await act(async () => await result.current.updateAsync(12, { showError }));
+      expect(showError).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(showAll).not.toHaveBeenCalled();
+      expect(result.current.notifications).toHaveLength(0);
+    });
+
+    it("should pass an error that one run does not show to the hook", async () => {
+      const showAll = vi.fn(() => false);
+      const { result } = renderRefused(showAll);
+      const showError = vi.fn(() => false);
+      await act(async () => await result.current.updateAsync(12, { showError }));
+      expect(showError).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(showAll).toHaveBeenCalledExactlyOnceWith(refusal);
+      expect(result.current.notifications).toHaveLength(1);
     });
   });
 

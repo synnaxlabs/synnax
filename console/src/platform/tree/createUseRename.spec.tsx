@@ -15,7 +15,7 @@ import { Channel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
@@ -107,5 +107,21 @@ describe("createUseRename", () => {
     );
     const unchanged = await client.channels.retrieve(ch.key);
     expect(unchanged.name).toBe(ch.name);
+  });
+
+  it("should give a refused name to the edit of the surface", async () => {
+    const [ch, taken] = [await createChannel(), await createChannel()];
+    const { wrapper } = await createConsoleWrapper({ client });
+    const showError = vi.fn(() => true);
+    const { result } = renderHook(
+      () =>
+        useRename(async (_, save) => {
+          await save(taken.name, { showError });
+        }),
+      { wrapper },
+    );
+    act(() => result.current(createResource(channel.resourceID(ch.key), ch.name)));
+    await waitFor(() => expect(showError).toHaveBeenCalledOnce());
+    expect((await client.channels.retrieve(ch.key)).name).toBe(ch.name);
   });
 });

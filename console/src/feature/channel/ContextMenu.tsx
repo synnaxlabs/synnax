@@ -85,9 +85,13 @@ export const ContextMenu = ({
     if (onRename != null) return onRename(ch);
     handleError(
       () =>
-        rename(ch.name, async (name) => {
-          const change = impact.renameChannel(ch.key, name);
-          return (await plan({ change, names: [ch.name] })) != null;
+        rename(ch.name, async (name, opts) => {
+          const applied = await plan({
+            change: impact.renameChannel(ch.key, name),
+            names: [ch.name],
+            onRefused: opts?.showError,
+          });
+          return applied != null;
         }),
       `Failed to rename ${ch.name}`,
     );

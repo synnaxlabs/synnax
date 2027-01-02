@@ -59,8 +59,14 @@ const useActions = (item: resource.Resource, target?: Open.View): Palette.Action
   const open = Open.use();
   const plan = Impact.useDialog();
   const planRename: Search.Rename<channel.Key> = {
-    update: ({ key, name }) =>
-      void plan({ change: impact.renameChannel(key, name), names: [item.name] }),
+    updateAsync: async ({ key, name }, opts) => {
+      const applied = await plan({
+        change: impact.renameChannel(key, name),
+        names: [item.name],
+        onRefused: opts?.showError,
+      });
+      return applied != null;
+    },
   };
   const rename = Search.useRenameAction(item, planRename, "Channel", Number);
   const canUpdate = Access.useUpdateGranted(item.id);

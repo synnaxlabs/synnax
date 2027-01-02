@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Flux } from "@synnaxlabs/pluto";
 import { errors, strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
@@ -43,9 +45,10 @@ export interface RenameParams {
   /** Returns why the prompt cannot save a name, or undefined when it can. The prompt
    * shows the reason and stays open. */
   validate?: (name: string) => string | undefined;
-  /** Saves the name before the prompt closes. The prompt shows the message of an error
-   * and stays open. */
-  save?: (name: string) => Promise<void>;
+  /** Saves the name while the prompt is open, and resolves to whether it saved. The
+   * prompt closes only on a saved name, and shows the message of an error. Pass opts to
+   * an update, and the prompt shows a name that the Core refuses. */
+  save?: (name: string, opts: Flux.UpdateOptions) => Promise<boolean>;
 }
 
 const Rename = ({
@@ -62,22 +65,30 @@ const Rename = ({
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
+  const nameRef = useSyncedRef(name);
   const [error, setError] = useState<string | undefined>(undefined);
   const trimmed = strings.trimSpace(name);
   const blank = trimmed === "";
   const [saving, setSaving] = useState(false);
   useBusy(saving);
-  const handleSave = async (save: (value: string) => Promise<void>) => {
+  const handleSave = async (save: NonNullable<RenameParams["save"]>) => {
+    const opts: Flux.UpdateOptions = {
+      showError: (error) => {
+        const refusal = Flux.refusalOf(error);
+        if (refusal?.field !== "name" || nameRef.current !== name) return false;
+        setError(refusal.message);
+        return true;
+      },
+    };
     setSaving(true);
-    let reason: string | undefined;
+    let saved = false;
     try {
-      await save(trimmed);
+      saved = await save(trimmed, opts);
     } catch (e) {
-      reason = errors.fromUnknown(e).message;
+      setError(errors.fromUnknown(e).message);
     }
     setSaving(false);
-    if (reason == null) close(trimmed);
-    else setError(reason);
+    if (saved) close(trimmed);
   };
   const handleClick = () => {
     if (!blank) {
@@ -119,6 +130,7 @@ const Rename = ({
           <Nav.Bar.Start>
             <Button.Button
               variant="text"
+              disabled={saving}
               onClick={() => {
                 close();
                 alternative.onClick();
@@ -131,8 +143,8 @@ const Rename = ({
         )}
         <Nav.Bar.End x align="center">
           <Button.Button
-            status="success"
-            disabled={saving || (!allowEmpty && blank)}
+            status={saving ? "loading" : "success"}
+            disabled={!allowEmpty && blank}
             variant="filled"
             onClick={handleClick}
             command={Shortcut.SUBMIT_COMMAND}
@@ -150,28 +162,14 @@ export const useRename = createPrompt<string, RenameParams>(Rename);
 
 const RENAME_ICON = <Icon.Rename />;
 
-/**
- * Asks for the new name of a resource, for a surface that does not edit it in place.
- * @param typeName - What the title calls the resource, such as "Range".
- * @returns a function that takes the current name. It resolves to null when the user
- * cancels or keeps the name.
- */
-export const useAskName = (
-  typeName: string,
-): ((name: string) => Promise<string | null>) => {
-  const prompt = useRename();
-  return async (name) => {
-    const next = await prompt({
-      initialValue: name,
-      title: `${typeName}.Rename`,
-      icon: RENAME_ICON,
-    });
-    return next === name ? null : next;
-  };
-};
+/** Saves a new name, and resolves to whether it did. An edit in place gives no opts. */
+export interface SaveName {
+  (name: string, opts?: Flux.UpdateOptions): Promise<boolean>;
+}
 
 /**
  * Renames a resource where its name shows, or in a dialog where no name can be edited.
+ * The dialog shows a name that the Core refuses, and stays open.
  * @param typeName - What the title of the dialog calls the resource, such as "Range".
  * @param editName - The edit that the menu got from the surface it opened over.
  * @returns a function that takes the current name and saves the new one.
@@ -179,11 +177,15 @@ export const useAskName = (
 export const useEditName = (
   typeName: string,
   editName?: Menu.EditName,
-): ((name: string, save: Menu.SaveName) => Promise<void>) => {
-  const askName = useAskName(typeName);
+): ((name: string, save: SaveName) => Promise<void>) => {
+  const prompt = useRename();
   return async (name, save) => {
     if (editName != null) return await editName(save);
-    const next = await askName(name);
-    if (next != null) await save(next);
+    await prompt({
+      initialValue: name,
+      title: `${typeName}.Rename`,
+      icon: RENAME_ICON,
+      save: async (next, opts) => next === name || (await save(next, opts)),
+    });
   };
 };

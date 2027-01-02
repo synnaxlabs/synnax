@@ -381,7 +381,7 @@ describe("useCreateModal", () => {
           }),
       },
       {
-        holder: "group",
+        holder: "folder",
         hold: async (name: string, folder: group.Group) =>
           await client.groups.create({ name, parent: group.resourceID(folder.key) }),
       },
@@ -402,7 +402,7 @@ describe("useCreateModal", () => {
         createVirtual(name);
         await clickCreate();
         await screen.findByText(
-          `A ${holder} named ${name} already exists in the same group`,
+          `A ${holder} named ${name} already exists in the same folder`,
         );
         expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
         expect(document.activeElement).toBe(
@@ -457,6 +457,30 @@ describe("useCreateModal", () => {
       createVirtual(ch);
       await clickCreate();
       await waitFor(async () => expect(await folderOf(ch)).toEqual(folder.key));
+    });
+
+    it("should show a taken folder name in the Create folder dialog, not in a toast", async () => {
+      const taken = await createFolder();
+      let statuses: Status.NotificationSpec[] = [];
+      await openModal({ onStatuses: (next) => (statuses = next) });
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
+      fireEvent.click(await screen.findByText("Create folder"));
+      const input = await screen.findByPlaceholderText("Name");
+      fireEvent.change(input, { target: { value: taken.name } });
+      fireEvent.click(findLastButton("Create"));
+      const text = `A folder named ${taken.name} already exists`;
+      await screen.findByText(text);
+      expect(statuses.filter(({ variant }) => variant === "error")).toEqual([]);
+      const name = uniqueName("folder");
+      fireEvent.change(input, { target: { value: name } });
+      expect(screen.queryByText(text)).toBeNull();
+      await waitFor(() =>
+        expect(findLastButton("Create").getAttribute("aria-disabled")).toBeNull(),
+      );
+      fireEvent.click(findLastButton("Create"));
+      expect(
+        await screen.findByRole("button", { name: `Folder ${name}` }),
+      ).toBeTruthy();
     });
 
     it("should withhold Create folder from a subject who cannot create folders", async () => {

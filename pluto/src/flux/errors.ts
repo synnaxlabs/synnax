@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
-import { errors, type state, strings } from "@synnaxlabs/x";
+import { NotFoundError, PathError } from "@synnaxlabs/client";
+import { caseconv, errors, type state, strings } from "@synnaxlabs/x";
 
 import type { Result } from "@/flux/result";
 
@@ -31,6 +31,35 @@ export const refusalText = (field: string, message: string): string =>
   OWN_SUBJECT.test(message)
     ? strings.capitalize(message)
     : `${strings.toSentence(field)} ${message}`;
+
+/**
+ * @returns the path of the refused value in its record. A create of one record sends a
+ * list of one, so its error starts with position 0, which the path leaves out.
+ */
+const refusedPath = ({ path }: PathError): string[] => {
+  const [first, ...rest] = path;
+  return rest.length > 0 && first === "0" ? rest : path;
+};
+
+/** A value that the Core refused. */
+export interface Refusal {
+  /** The key of the refused field. */
+  field: string;
+  /** The sentence to show at the field. */
+  message: string;
+}
+
+/**
+ * @returns the refusal of one field of a record, or undefined when the error names no
+ * such field.
+ */
+export const refusalOf = (error: unknown): Refusal | undefined => {
+  if (!PathError.matchExact(error)) return undefined;
+  const path = refusedPath(error);
+  if (path.length !== 1) return undefined;
+  const field = caseconv.snakeToCamelKey(path[0]);
+  return { field, message: refusalText(field, error.error.message) };
+};
 
 const nameOf = (corpse: unknown): string | undefined => {
   if (typeof corpse !== "object" || corpse === null || !("name" in corpse))

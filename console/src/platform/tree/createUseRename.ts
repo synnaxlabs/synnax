@@ -15,6 +15,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 
+import type { Modals } from "@/platform/modals";
 import type { EditName, Resource } from "@/platform/tree/types";
 
 export interface CreateUseRenameParams<K extends record.Key> {
@@ -46,7 +47,8 @@ export const createUseRename = <K extends record.Key>({
     const handleError = Status.useErrorHandler();
     return ({ id, name }: Resource) => {
       const key = convertKey(id.key);
-      const save = (next: string): Promise<boolean> => updateAsync({ key, name: next });
+      const save: Modals.SaveName = (next, opts) =>
+        updateAsync({ key, name: next }, opts);
       handleError(
         () => editName?.(name, save) ?? editInPlace(resourceID(key), save),
         `Failed to rename ${name}`,

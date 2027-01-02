@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,7 +105,7 @@ export const ContextMenu = ({
   const handleRename = (range: ranger.Range) => {
     if (onRename != null) return onRename(range);
     handleError(
-      () => rename(range.name, (name) => update({ key: range.key, name })),
+      () => rename(range.name, (name, opts) => update({ key: range.key, name }, opts)),
       `Failed to rename ${range.name}`,
     );
   };

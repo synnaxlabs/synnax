@@ -99,14 +99,14 @@ var _ = Describe("Folder edits", Ordered, func() {
 				func(ctx SpecContext, parent group.Group) string {
 					return e.createFolder(ctx, &parent).Name
 				},
-				"^name: a group named .* already exists in the same group$",
+				"^name: a folder named .* already exists in the same folder$",
 			),
 			Entry(
 				"a name that a channel holds",
 				func(ctx SpecContext, parent group.Group) string {
 					return e.createChannel(ctx, UniqueChannelName(), &parent).Name
 				},
-				"^name: a channel named .* already exists in the same group$",
+				"^name: a channel named .* already exists in the same folder$",
 			),
 			Entry(
 				"a name that the folder name rule refuses",
@@ -177,7 +177,7 @@ var _ = Describe("Folder edits", Ordered, func() {
 			Expect(rename(ctx, b, a.Name, impact.ApplyOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(MatchRegexp(
-					`^name: a group named .* already exists in the same group`,
+					`^name: a folder named .* already exists in the same folder`,
 				)),
 				MatchError(func(err error) bool {
 					_, ok := errors.AsType[gorp.UniqueError](err)

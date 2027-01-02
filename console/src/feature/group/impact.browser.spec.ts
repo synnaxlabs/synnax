@@ -552,7 +552,7 @@ describe("folder impact dialog", () => {
       const program = await createProgram(pathOf(parent.name, folder.name, ch.name));
       await pressInMenu("Delete folder only", folder, parent);
       await screen.findByText(
-        `A channel named ${ch.name} already exists in the same group`,
+        `A channel named ${ch.name} already exists in the same folder`,
       );
       expect(screen.queryByText(program.name)).toBeNull();
       expect(await channelKeysIn(folder)).toEqual([ch.key]);
@@ -598,7 +598,7 @@ describe("folder impact dialog", () => {
       await renderChannelTree(top);
       await renameRow(folder.name, taken.name);
       await screen.findByText(
-        `A group named ${taken.name} already exists in the same group`,
+        `A folder named ${taken.name} already exists in the same folder`,
       );
       expect(screen.queryByText(program.name)).toBeNull();
       expect(await nameOf(folder)).toBe(folder.name);
@@ -848,7 +848,7 @@ describe("folder impact dialog", () => {
       await openRow(from.name, ch.name);
       dragOnto(getTreeRow(ch.name), getTreeRow(to.name));
       await screen.findByText(
-        `A channel named ${ch.name} already exists in the same group`,
+        `A channel named ${ch.name} already exists in the same folder`,
       );
       expect(screen.queryByText(program.name)).toBeNull();
       expect(await channelKeysIn(from)).toEqual([ch.key]);
