@@ -1297,7 +1297,7 @@ var _ = Describe("Writer", func() {
 			},
 			Entry("from the same text", "return parts * 2", Succeed()),
 			Entry("from a number with no unit", "return other", Succeed()),
-			Entry("from a cast to a number with no unit", "return f32(tank)", Succeed()),
+			Entry("from a cast to no unit", "return f32(tank)", Succeed()),
 			Entry("but not from psi", "return tank", cannotWrite("psi")),
 			Entry("but not from a product of the text",
 				"return parts * tank", cannotWrite("widgets·psi")),
