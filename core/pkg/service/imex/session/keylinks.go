@@ -46,19 +46,25 @@ func (i *Import) DropNew() { i.links.DropNew() }
 // KeyLinks returns each link that a decoded file holds by key, once per file, in the
 // order of the files and then of the keys.
 func (i *Import) KeyLinks() ([]KeyLink, error) {
-	var links []KeyLink
+	var (
+		links []KeyLink
+		kept  []channel.Key
+	)
 	for _, f := range i.raw {
-		paths, err := i.channels.LinkPaths(i.ctx, i.snap, i.readable, f.keys...)
-		if err != nil {
-			return nil, err
-		}
 		for _, k := range f.keys {
 			l := KeyLink{File: f.name, Key: k, Dropped: i.links.Dropped(k)}
 			if !l.Dropped {
-				l.Path = paths[k]
+				kept = append(kept, k)
 			}
 			links = append(links, l)
 		}
+	}
+	paths, err := i.channels.LinkPaths(i.ctx, i.snap, i.readable, kept...)
+	if err != nil {
+		return nil, err
+	}
+	for j, l := range links {
+		links[j].Path = paths[l.Key]
 	}
 	return links, nil
 }
@@ -90,8 +96,8 @@ func ReportKeyLinks(
 	}
 	if len(dropped) > 0 {
 		parts = append(parts, listKeyLinks(
-			"The import left out the links below, because this Core had no channel with "+
-				"the key in v0.62. Link each one again before you use it.",
+			"The import left out the links below, because this Core has no channel from "+
+				"v0.62 with the key. Link each one again before you use it.",
 			dropped,
 		))
 	}
