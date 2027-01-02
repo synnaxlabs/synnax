@@ -123,6 +123,16 @@ function Start-Hold([string]$path) {
     }
 }
 
+# Ends the hold that a failed check left, so it cannot fail the next check.
+function Stop-Hold {
+    $task = "Hold"
+    if (-not (Get-ScheduledTask $task -ErrorAction SilentlyContinue)) { return }
+    Stop-ScheduledTask $task
+    while ((Get-ScheduledTask $task).State -eq "Running") {
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 # Returns the Consoles in the list of installed programs.
 function Get-Entries {
     Get-ChildItem $lists | Get-ItemProperty |
@@ -225,6 +235,7 @@ function Test-Check([string]$title, [scriptblock]$body) {
         Get-Shortcuts ($menus + $desktops) | Select-Object -ExpandProperty FullName |
             Out-Host
         $script:failed += $title
+        Stop-Hold
         try { Uninstall-Consoles } catch { Write-Host "cannot uninstall: $_" }
         # After a check that passes, one of these that is left fails the next check.
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
@@ -232,6 +243,7 @@ function Test-Check([string]$title, [scriptblock]$body) {
     }
     Get-Shortcuts ($menus + $desktops) | Remove-Item
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+        "HKCU:\Software\$uninstall\Synnax", "HKCU:\Software\$uninstall\$name",
         "HKCU:\Software\synnaxlabs", "C:\Test programs", $default, $machineDefault,
         $data
 }
