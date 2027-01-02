@@ -130,17 +130,122 @@ and resolve, and add `certificate/refresh` (§3.5).
 
 The Core encrypts each value with AES-256-GCM under a random data key, with the secret's
 key as associated data so a value cannot move to another record. The Core stores the
-data key encrypted under the secrets key. A new secrets key, or one that a key service
-such as Vault holds later, needs only the data key encrypted again, not every value.
+data key encrypted under the secrets key, so a key service such as Vault can hold the
+secrets key later and never see a value. A rotation of the secrets key also makes a new
+data key and encrypts every value again (§3.2.0).
 
 At first start, the Core writes a random secrets key to `<data>/secrets.key` with mode
 0600, beside the embedded Driver key (`core/pkg/driver/driver.go:59`).
 `--secrets-key-file` reads it from another path, and `SYNNAX_SECRETS_KEY` passes it as
 base64. A memory-mode Core keeps a key in memory. The Core refuses to start when the
 secrets key cannot decrypt the data key, so a wrong key fails once instead of in every
-task. Every node of a cluster needs the same key, so a node that joins starts with the
-first node's key through `--secrets-key-file` or `SYNNAX_SECRETS_KEY`. A joining node
-that makes its own key refuses to start.
+task.
+
+The password hashes have a data key of their own, stored in the same way (RFC 0133). A
+rotation replaces both data keys.
+
+#### 3.2.0 Rotation
+
+**Proposed, not built.** SY-8676 builds it after the owner approves this section.
+
+- **Command**: `synnax secrets-key rotate` runs while the Core is stopped, and holds the
+  lock of the data folder. No running Core then holds the old key in memory. The command
+  reads its settings as `synnax update` does, so on an installed Core it uses the
+  service config file. It runs as the owner of the data folder, and refuses while the
+  service runs. It finds the current key as a start does: the `secrets-key` setting,
+  then `secrets-key-file`, then `<data>/secrets.key`. When a rotation left a
+  `secrets.key.new`, the command first finishes that rotation, as the crash rule below
+  says. It never makes a current key: when no key then opens the data, the command fails
+  and changes nothing.
+- **New data keys**: The command makes both data keys new, and encrypts each secret and
+  password hash again. A value that a reset cleared stays empty. Someone who copied the
+  old secrets key and the database can have the old data keys. If a rotation kept them,
+  they would still open the secrets that a user saves later.
+- **Pending update**: The command refuses to run while an update has not committed or a
+  restore has not finished. The next start could put back a backup whose data keys are
+  under the old key.
+- **Pending reset**: The command also refuses while a `--reset-secrets-key` has not
+  finished, because the values that it has not cleared have no data key. The operator
+  starts the Core once to finish the reset.
+- **Crash in the middle**: The command writes the new key to `secrets.key.new`, and
+  syncs the file and its folder to disk. One transaction then stores the new data keys
+  under the new secrets key, with each secret and password hash encrypted again. After
+  it, the command renames the new file over `secrets.key`, and syncs the folder. Before
+  the transaction commits, only the old key opens the data, and after it, only the new
+  one. When both files exist, the next start or the next rotation keeps the one that
+  opens the data and deletes the other. When only `secrets.key.new` exists and opens the
+  data, it renames that file. When no file opens the data, it fails and deletes nothing.
+  A start makes a random key only when neither file exists. So no crash leaves a Core
+  without its key.
+- **Rename that fails after the commit**: Another program can hold the key file open,
+  such as a virus scanner on Windows. The command then fails with an error that says
+  that the rotation committed, that only `secrets.key.new` opens the data, and that the
+  next start finishes the rename. When the rename fails again, the start opens the data
+  with `secrets.key.new`, logs a warning, and keeps both files. Each later start tries
+  again. A new rotation first finishes the rename, and changes nothing when it cannot,
+  so it never writes over the only key that opens the data.
+- **Key file setting**: A `--secrets-key-file` key rotates in the same way, with the new
+  file beside it.
+- **Key file that cannot be replaced**: Before it writes anything else, the command
+  checks that it can replace the key file. It refuses a file in a folder that it cannot
+  write, a link, and a file that is itself a mount, such as a container secret. Linux
+  refuses a rename over a mount. That would fail after the commit, and the new file
+  beside it could go with the container. The error names the file and the way below.
+- **Key that the Core cannot change**: This is such a key file, or the `secrets-key`
+  setting, from `SYNNAX_SECRETS_KEY`, a flag, or the service config file. The operator
+  makes the new key first, stores it where the site keeps its secrets, and names its
+  file to the command. After the command commits, the operator changes the secret or the
+  setting. Only the new key starts the Core then.
+- **Rotated or lost**: Before the transaction, the command adds a line to
+  `<data>/secrets-key-rotations` and syncs it. The line holds the time, a fingerprint of
+  the old key and of the new one, and the final path of the new key. The file keeps a
+  line for each rotation, and no undo of an update changes it. A start reads it only
+  when its key does not open the data. When a line has the fingerprint of that key, the
+  error says that the key is from another side of a rotation, and gives the time and
+  path of each one. It does not suggest `--reset-secrets-key`. With that flag, the start
+  also refuses, so a setting that is out of date cannot clear the secrets and passwords.
+  This also holds for the newer key after an undo. When the right key is really lost,
+  the operator resets with a key that was never in use.
+- **Restore of the whole data folder**: It also puts back the file of rotations, so a
+  newer key from another place has no line in it. The mismatch error therefore first
+  says to use the key from the time of the backup. It names `--reset-secrets-key` last,
+  only for a lost key, and says that the reset clears each stored secret and password.
+- **Nodes**: One Core has one data folder and one secrets key, so there is one rotation.
+  Cores do not form a cluster, and linked Cores each have their own key.
+- **Old values on disk**: The key-value store keeps a replaced value in its files until
+  it compacts them, so a later copy of the folder could still open with the old key. As
+  its last step, the command compacts the store. The transaction also stores a mark that
+  old values can remain, and only a complete compaction removes it. When the compaction
+  fails, or the command stops before it, the command does not rotate again. Each start
+  that finds the mark compacts the store in the background, and logs a warning when that
+  fails. When the command sees the failure, its error says that the rotation is done,
+  and that the operator frees disk space if necessary and starts the Core.
+- **Retiring the old key**: The old key then opens only the backups from before the
+  rotation. The rename removes the old key file. The operator removes an old key that a
+  setting gave.
+- **Backup from before the rotation**: It opens only with the old key. A backup of the
+  whole data folder holds that key by default. When the key is in another place, the
+  operator keeps the old key with the backup.
+- **Undo of an update from before the rotation**: The backups that updates make in
+  `backups/` hold metadata without the key. An undo first checks that the current key
+  opens the data keys in the backup. When it does not, the undo refuses before it
+  changes anything, and says that it needs the old key. The undo itself never writes a
+  key, so a crash in it cannot lose one. The operator puts the old key where the Core
+  reads its key, runs the undo again, and keeps both keys until the Core starts. The
+  rotate command names the backups that need the old key before it starts. They still
+  hold the old values, so the operator keeps them apart from the old key, and deletes
+  them when no undo can be necessary. After a leak, the operator deletes them at once.
+- **Create requests**: The Core hashes each keyed create, and seals the token of a new
+  API key for a replay, under keys that it derives from the secrets key. It keeps these
+  records for 14 days by default (RFC 0122). The new key cannot open or compare them, so
+  the transaction deletes them. The trade is real: a create that a client sends again
+  across the rotation runs a second time. Without the delete, it would fail until its
+  record expires.
+- **After a leak**: A rotation does not protect what the old key already opened. Someone
+  with the old key and an old copy of the data can read each secret in that copy. So the
+  operator rotates the key, moves it out of the data folder with `--secrets-key-file`,
+  changes each secret at its equipment, resets the passwords, deletes the backups in
+  `backups/`, and deletes or locks away the other old backups.
 
 ### 3.3 Who reads a secret
 
