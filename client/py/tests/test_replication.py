@@ -258,12 +258,12 @@ class TestPolicy:
             policy.set(
                 policy.SetPayload(
                     path=["samples"],
-                    value={"type": "reduced", "every": 10, "aggregation": "decimate"},
+                    value={"type": "reduced", "rate": 10, "aggregation": "decimate"},
                 )
             ),
         )
         got = policies.retrieve(key=made.key)
-        assert got.samples == replication.ReducedSamples(every=10)
+        assert got.samples == replication.ReducedSamples(rate=sy.Rate(10))
         assert got.saved > made.saved
 
     def test_delete(self, client: sy.Synnax) -> None:

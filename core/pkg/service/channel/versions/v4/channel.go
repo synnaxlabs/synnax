@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,9 +96,8 @@ func (c Channel) String() string {
 const payloadSize = 12
 
 // ToPayload returns a map representation of the channel for signals. The "group" key is
-// omitted when the channel has no group, the "project" key when it has no project, the
-// "origin" key when it is no copy, and the "reduced" key when it never held averages,
-// minimums, or maximums. The map has room for two more keys.
+// omitted when the channel has no group, the "project" key when it has no project, and
+// the "origin" key when it is no copy. The map has room for two more keys.
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey
@@ -116,9 +115,6 @@ func (c Channel) ToPayload() map[string]any {
 	}
 	if c.Origin != nil {
 		p["origin"] = *c.Origin
-	}
-	if c.Reduced {
-		p["reduced"] = true
 	}
 	return p
 }

@@ -156,7 +156,11 @@ func (s *liveSender) open(
 	if err != nil {
 		return err
 	}
-	cfg := s.writerConfig(framer.WriterModePersistStream, s.copies, groups)
+	copies, err := s.served(ctx, from)
+	if err != nil {
+		return err
+	}
+	cfg := s.writerConfig(framer.WriterModePersistStream, copies, groups)
 	if s.cfg.Dialed != nil {
 		cfg.Stream = s.cfg.Dialed.Stream
 	}
@@ -169,6 +173,31 @@ func (s *liveSender) open(
 	}
 	s.writer = w
 	return nil
+}
+
+// served returns the copies with Served, for a writer that has handled each sample
+// before from. A slot that holds such a sample needs no other one: the copy has its
+// first sample, or a late span holds it.
+func (s *liveSender) served(
+	ctx context.Context,
+	from map[channel.Key]telem.TimeStamp,
+) (map[channel.Key]writer.Copy, error) {
+	copies := maps.Clone(s.copies)
+	for key, c := range copies {
+		slot := telem.TimeRange{Start: c.Slot.Start(from[key]), End: from[key]}
+		if slot.Start == slot.End {
+			continue
+		}
+		held, err := s.cfg.Channel.TimesWithData(ctx, key, slot)
+		if err != nil {
+			return nil, err
+		}
+		if len(held) > 0 {
+			c.Served = c.Slot.End(slot.Start)
+			copies[key] = c
+		}
+	}
+	return copies, nil
 }
 
 // reopen frees each time that the writer holds on the other Core.
@@ -241,9 +270,7 @@ func (s *liveSender) makeDeletes(
 		)
 		for _, key := range crossing {
 			there = append(there, s.copies[key].Key)
-			tr := d.TimeRange
-			tr.End = min(tr.End, positions[key])
-			if tr.Start < tr.End {
+			if tr, ok := s.changed(s.all[key], d.TimeRange, positions[key]); ok {
 				since = append(since, late.Fill{Channel: key, TimeRange: tr})
 			}
 		}
@@ -254,9 +281,6 @@ func (s *liveSender) makeDeletes(
 				d.TimeRange,
 			); err != nil {
 				return err
-			}
-			for _, key := range crossing {
-				s.cfg.Adopted.lose(key, d.TimeRange)
 			}
 			s.owe(since)
 		}

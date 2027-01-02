@@ -236,9 +236,12 @@ var _ = Describe("Placement", func() {
 		})
 
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
-			Expect(here.runtime.PreviewProjects(
-				ctx, draftOf(uuid.New()), nil,
-			)).Error().To(MatchError(validate.ErrValidation))
+			r := draftOf(line)
+			r.Samples = reduced(0, telem.AggregationAverage)
+			Expect(here.runtime.PreviewProjects(ctx, r, nil)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("samples.rate: ")),
+			))
 		})
 	})
 

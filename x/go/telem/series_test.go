@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1019,6 +1019,39 @@ var _ = Describe("Series", func() {
 				ms := telem.MultiSeries{}
 				Expect(ms.Len()).To(Equal(int64(0)))
 			})
+		})
+	})
+
+	Describe("Pick", func() {
+		place := func(s telem.Series) telem.Series {
+			s.Alignment, s.Clock, s.Unit = telem.NewAlignment(2, 10), 7, 3
+			return s
+		}
+
+		It("Should return the samples at the indices", func() {
+			s := place(telem.NewSeriesV[int32](4, 5, 6, 7, 8))
+			picked := s.Pick([]int{1, 2, 4})
+			Expect(picked).To(MatchSeriesDataV[int32](5, 6, 8))
+			Expect(picked.Alignment).To(Equal(telem.NewAlignment(2, 11)))
+			Expect(picked.Clock).To(BeEquivalentTo(7))
+			Expect(picked.Unit).To(BeEquivalentTo(3))
+			Expect(s).To(MatchSeriesDataV[int32](4, 5, 6, 7, 8))
+		})
+
+		It("Should return samples of variable density", func() {
+			s := place(telem.NewSeriesV("a", "", "ccc", "dd"))
+			Expect(s.Pick([]int{0, 2, 3}).Unmarshal[string]()).
+				To(Equal([]string{"a", "ccc", "dd"}))
+			Expect(s.Pick([]int{1}).Unmarshal[string]()).To(Equal([]string{""}))
+		})
+
+		It("Should return no samples for no indices", func() {
+			Expect(telem.NewSeriesV[int32](4).Pick(nil).Len()).To(BeZero())
+		})
+
+		It("Should panic for an index past the end", func() {
+			Expect(func() { telem.NewSeriesV("a").Pick([]int{1}) }).
+				To(PanicWith(ContainSubstring("pick sample 1")))
 		})
 	})
 

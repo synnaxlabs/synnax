@@ -58,10 +58,10 @@ class AllSamples(BaseModel):
 
 
 class ReducedSamples(BaseModel):
-    """Is a part of the samples of each group of samples."""
+    """Is at most a given number of samples a second."""
 
     type: Literal["reduced"] = "reduced"
-    every: int = Field(ge=2, le=4294967295)
+    rate: telem.Rate = Field(ge=0, allow_inf_nan=False)
     aggregation: telem.Aggregation = "decimate"
 
 

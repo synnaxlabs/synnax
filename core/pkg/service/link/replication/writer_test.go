@@ -12,14 +12,17 @@ package replication_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	. "github.com/synnaxlabs/synnax/pkg/service/link/replication/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,6 +56,24 @@ var _ = Describe("Writer", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return r
 	}
+
+	DescribeTable("SlotOf",
+		func(samples replication.Samples, length telem.TimeSpan) {
+			Expect(MustBeOK(replication.SlotOf(samples))).
+				To(Equal(slot.Slot(length)))
+		},
+		Entry("Should be zero for every sample", every(), telem.TimeSpan(0)),
+		Entry("Should hold one value of an average",
+			reduced(10, telem.AggregationAverage), 100*telem.Millisecond),
+		Entry("Should hold both values of extremes",
+			reduced(10, telem.AggregationMinMax), 200*telem.Millisecond),
+	)
+
+	It("Should give no slots for a rate of zero", func() {
+		Expect(lo.T2(
+			replication.SlotOf(reduced(0, telem.AggregationAverage)),
+		)).To(Equal(lo.T2(slot.Slot(0), false)))
+	})
 
 	DescribeTable("Should find the rules for everything, or the others",
 		func(ctx SpecContext, everything bool) {

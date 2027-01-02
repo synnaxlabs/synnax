@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { Rate, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { group } from "@/group";
@@ -23,7 +23,7 @@ const createPolicy = (): replication.policy.Policy =>
 
 describe("policy.reduceAll", () => {
   it.each([
-    ["samples", { type: "reduced", every: 10, aggregation: "average" }],
+    ["samples", { type: "reduced", rate: new Rate(10), aggregation: "average" }],
     ["every", true],
     ["cores", [{ core: CORE, everything: true, targets: [], except: [PART] }]],
   ])(
@@ -66,7 +66,11 @@ describe("policy.reduceAll", () => {
 describe("policy.encode", () => {
   it("should send an edit that gives the same policy when the Core applies it", () => {
     const prev = createPolicy();
-    const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+    const samples = {
+      type: "reduced",
+      rate: new Rate(10),
+      aggregation: "average",
+    } as const;
     const action = policy.encode(
       prev,
       policy.set({ path: ["samples"], value: samples }),

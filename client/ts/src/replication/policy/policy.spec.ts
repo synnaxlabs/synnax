@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { Rate, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { group } from "@/group";
@@ -86,12 +86,15 @@ describe("replication.policies", () => {
     const { key, saved } = await policies.create({ cores: [source] });
     const cached = async () => await other.replication.policies.retrieve({ key });
     await expect.poll(cached).toMatchObject({ cores: [source] });
-    const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+    const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
     await policies.dispatch(
       key,
       replication.policy.set({ path: ["samples"], value: samples }),
     );
-    await expect.poll(cached).toMatchObject({ cores: [source], samples });
+    await expect.poll(cached).toMatchObject({
+      cores: [source],
+      samples: { ...samples, rate: new Rate(10) },
+    });
     const edited = await cached();
     expect(edited.saved.valueOf()).toBeGreaterThan(saved.valueOf());
     await expect

@@ -338,16 +338,9 @@ var _ = Describe("Take", func() {
 		Entry("that names nothing", func(_ SpecContext, r *replication.OrderRule) {
 			r.Targets = nil
 		}, "targets: must name something to copy"),
-		Entry("with groups of one sample", func(
-			_ SpecContext, r *replication.OrderRule,
-		) {
-			r.Samples = reduced(1, telem.AggregationDecimate)
-		}, "samples.every"),
-		Entry("with an odd group for a minimum and maximum", func(
-			_ SpecContext, r *replication.OrderRule,
-		) {
-			r.Samples = reduced(5, telem.AggregationMinMax)
-		}, "samples.every: must be an even number above 2"),
+		Entry("with a rate of zero", func(_ SpecContext, r *replication.OrderRule) {
+			r.Samples = reduced(0, telem.AggregationDecimate)
+		}, "samples.rate: must be above 0"),
 	)
 
 	It("Should accept an exception that a move took out of the target", func(

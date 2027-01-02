@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -97,9 +97,9 @@ func createChannel(
 	return ch.Key()
 }
 
-func reduced(every uint32, agg telem.Aggregation) replication.Samples {
+func reduced(rate telem.Rate, agg telem.Aggregation) replication.Samples {
 	return replication.Samples{Variant: replication.ReducedSamples{
-		Every: every, Aggregation: agg,
+		Rate: rate, Aggregation: agg,
 	}}
 }
 

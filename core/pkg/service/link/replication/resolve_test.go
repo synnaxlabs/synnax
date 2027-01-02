@@ -439,9 +439,9 @@ var _ = Describe("Resolve", func() {
 				Policy:     uuid.New(),
 				Link:       plant,
 				Everything: true,
-				Samples:    reduced(5, telem.AggregationMinMax),
+				Samples:    reduced(0, telem.AggregationMinMax),
 			})
-			Expect(err).To(beInvalid("samples.every"))
+			Expect(err).To(beInvalid("samples.rate"))
 			Expect(p).To(BeZero())
 			Expect(keys).To(BeEmpty())
 		})

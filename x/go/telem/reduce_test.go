@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -537,6 +537,82 @@ var _ = Describe("Reduce", func() {
 				Expect(reduced.TimeRange).To(Equal(telem.TimeRange{Start: 1, End: 4}))
 			})
 		})
+	})
+
+	Describe("Summarize", func() {
+		DescribeTable("Should give the points of all samples, whatever their alignment",
+			func(agg telem.Aggregation, expected ...int32) {
+				s := telem.NewSeriesV[int32](4, 9, 1, 2)
+				s.Alignment = telem.NewAlignment(3, math.MaxUint32-1)
+				Expect(telem.Series{
+					DataType: telem.Int32T, Data: s.Summarize(agg).Points(),
+				}).To(MatchSeriesDataV(expected...))
+			},
+			Entry("average", telem.AggregationAverage, int32(4)),
+			Entry("extremes in the order they came", telem.AggregationMinMax,
+				int32(9), int32(1)),
+		)
+
+		DescribeTable("Should join summaries of samples that do not follow each other",
+			func(agg telem.Aggregation, expected ...float64) {
+				var (
+					a = telem.NewSeriesV(2.5, 7.5)
+					b = telem.NewSeriesV(-1.0)
+					c = telem.NewSeriesV(3.0, 8.0)
+				)
+				a.Alignment, b.Alignment = telem.NewAlignment(9, 5), 2
+				Expect(telem.Series{
+					DataType: telem.Float64T,
+					Data: a.Summarize(agg).
+						Join(b.Summarize(agg)).
+						Join(c.Summarize(agg)).
+						Points(),
+				}).To(MatchSeriesDataV(expected...))
+			},
+			Entry("average", telem.AggregationAverage, 4.0),
+			Entry("extremes in the order they came", telem.AggregationMinMax,
+				-1.0, 8.0),
+		)
+
+		It("Should keep the order of extremes over many joins", func() {
+			g := telem.NewSeriesV[int8](5, -5).Summarize(telem.AggregationMinMax)
+			for range 100 {
+				g = g.Join(telem.NewSeriesV[int8](0).Summarize(telem.AggregationMinMax))
+			}
+			Expect(telem.Series{DataType: telem.Int8T, Data: g.Points()}).
+				To(MatchSeriesDataV[int8](5, -5))
+		})
+
+		It("Should panic for no samples", func() {
+			Expect(func() {
+				telem.Series{DataType: telem.Int8T}.Summarize(telem.AggregationAverage)
+			}).To(PanicWith(ContainSubstring("needs a sample")))
+		})
+
+		It("Should panic for samples that are already reduced", func() {
+			s := telem.NewSeriesV[int8](1, 2)
+			s.AlignmentMultiple = 2
+			Expect(func() { s.Summarize(telem.AggregationAverage) }).
+				To(PanicWith(ContainSubstring("already reduced")))
+		})
+
+		It("Should panic for a data type that is not numeric", func() {
+			s := telem.NewSeriesV("open")
+			Expect(func() { s.Summarize(telem.AggregationAverage) }).
+				To(PanicWith(ContainSubstring("no reduction")))
+		})
+
+		DescribeTable("Should panic when summaries do not fit each other",
+			func(next telem.Series, agg telem.Aggregation) {
+				g := telem.NewSeriesV[int8](1).Summarize(telem.AggregationAverage)
+				Expect(func() { g.Join(next.Summarize(agg)) }).
+					To(PanicWith(ContainSubstring("cannot merge")))
+			},
+			Entry("because of their data types", telem.NewSeriesV[int16](1),
+				telem.AggregationAverage),
+			Entry("because of their aggregations", telem.NewSeriesV[int8](1),
+				telem.AggregationMinMax),
+		)
 	})
 
 	Describe("Reducible", func() {

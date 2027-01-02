@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -219,7 +219,7 @@ func Run(ctx context.Context, cfgs ...Config) (Refused, error) {
 	}
 	for key, c := range cfg.Copies {
 		r.here[c.Key] = writer.Copy{
-			Key: key, DataType: c.DataType, Unit: c.Unit, Every: 1,
+			Key: key, DataType: c.DataType, Unit: c.Unit,
 		}
 	}
 	if err = r.find(ctx); err != nil {

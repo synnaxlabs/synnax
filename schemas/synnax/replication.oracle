@@ -31,23 +31,24 @@ Samples union on type {
         @doc value "is every sample."
     }
     reduced {
-        every       uint32            {
+        rate        telem.Rate        {
             @doc value """
-                is how many samples of the clock of a channel form one group, at least
-                2. For min_max it is an even number above 2.
+                is the most samples a second that the other Core gets of a channel,
+                above 0. Each one is from its own slot of time, and all slots have the
+                same length. A channel with fewer samples goes as it is.
             """
         }
         aggregation telem.Aggregation = decimate {
             @doc value """
-                is what the other Core holds for each group: decimate for the first
+                is what the other Core holds for each slot: decimate for the first
                 sample, average for the mean, and min_max for the lowest and the
-                highest. An average and a min_max come only from stored samples, once
-                their group ended. A channel whose data type has none gets the first
-                sample.
+                highest, in slots of twice the length. An average and a min_max come
+                only from stored samples, once their slot ended. A channel whose data
+                type has none gets the first sample.
             """
         }
 
-        @doc value "is a part of the samples of each group of samples."
+        @doc value "is at most a given number of samples a second."
     }
 
     @doc value  "is in what detail the other Core gets the samples of a channel."

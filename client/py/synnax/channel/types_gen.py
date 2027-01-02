@@ -69,15 +69,22 @@ class UnitChange(BaseModel):
 
 
 class Origin(BaseModel):
-    """Names the channel on another Core that a channel is a copy of.
+    """Names the channel on another Core that a channel is a copy of, and says what the
+    copy holds of its samples.
 
     Attributes:
         core: Is the cluster key of the Core that the channel was copied from.
         channel: Is the key of the channel on that Core.
+        rate: Is the lowest rate at which the copy ever got samples. Absent when it got
+            every sample. It only goes down.
+        reduced: Is true when the copy holds, or once held, averages, minimums, or
+            maximums of the samples of the channel.
     """
 
     core: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]
     channel: Key = Field(gt=0, le=4294967295)
+    rate: telem.Rate | None = Field(default=None, ge=0, allow_inf_nan=False)
+    reduced: bool = False
 
 
 class Point(BaseModel):
@@ -347,9 +354,8 @@ class Payload(BaseModel):
         unit_key: Is the entry of units that new samples are in. Its text is unit. Two
             entries can have one text, so the text alone does not name the entry.
         origin: Is the channel on another Core that this channel is a copy of. Absent
-            for a channel that was made on this Core. Only a create sets it.
-        reduced: Is true for a copy that holds, or once held, averages, minimums, or
-            maximums of the samples of its origin. Nothing takes it back.
+            for a channel that was made on this Core. Only a create says which one it
+            is.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -369,7 +375,6 @@ class Payload(BaseModel):
     units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = None
     unit_key: UnitKey = Field(default=UnitKey(0), ge=0, le=65535)
     origin: Origin | None = None
-    reduced: bool = False
 
     @_override
     def __hash__(self) -> int:
@@ -388,9 +393,8 @@ class New(Payload):
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
         origin: Is the channel on another Core that this channel is a copy of. Absent
-            for a channel that was made on this Core. Only a create sets it.
-        reduced: Is true for a copy that holds, or once held, averages, minimums, or
-            maximums of the samples of its origin. Nothing takes it back.
+            for a channel that was made on this Core. Only a create says which one it
+            is.
         units: Is the text of each unit that the channel has had. Key 0 is for the
             samples from before the channel had a unit. Samples whose unit a repair lost
             have key 65535, which never has an entry. A create takes it only with an
@@ -403,7 +407,6 @@ class New(Payload):
     builtin: bool = Field(default=False, exclude=True)
     path: str | None = Field(default=None, exclude=True)
     origin: Origin | None = Field(default=None, exclude=True)
-    reduced: bool = Field(default=False, exclude=True)
     units: dict[Annotated[UnitKey, Field(ge=0, le=65535)], str] | None = Field(
         default=None, exclude=True
     )

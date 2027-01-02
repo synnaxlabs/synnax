@@ -63,21 +63,22 @@ export interface AllSamples extends z.infer<typeof allSamplesZ> {}
 const reducedSamplesZSchema = z.object({
   type: z.literal("reduced"),
   /**
-   * every is how many samples of the clock of a channel form one group, at least 2. For
-   * min_max it is an even number above 2.
+   * rate is the most samples a second that the other Core gets of a channel, above 0.
+   * Each one is from its own slot of time, and all slots have the same length. A
+   * channel with fewer samples goes as it is.
    */
-  every: z.uint32().min(2),
+  rate: telem.rateZ.refine((v) => v.valueOf() >= 0, "must be at least 0"),
   /**
-   * aggregation is what the other Core holds for each group: decimate for the first
-   * sample, average for the mean, and min_max for the lowest and the highest. An
-   * average and a min_max come only from stored samples, once their group ended. A
-   * channel whose data type has none gets the first sample.
+   * aggregation is what the other Core holds for each slot: decimate for the first
+   * sample, average for the mean, and min_max for the lowest and the highest, in slots
+   * of twice the length. An average and a min_max come only from stored samples, once
+   * their slot ended. A channel whose data type has none gets the first sample.
    */
   aggregation: telem.aggregationZ.default("decimate"),
 });
 type ReducedSamplesZSchema = typeof reducedSamplesZSchema;
 export interface ReducedSamplesZ extends ReducedSamplesZSchema {}
-/** ReducedSamples is a part of the samples of each group of samples. */
+/** ReducedSamples is at most a given number of samples a second. */
 export const reducedSamplesZ: ReducedSamplesZ = reducedSamplesZSchema;
 export interface ReducedSamples extends z.infer<typeof reducedSamplesZ> {}
 

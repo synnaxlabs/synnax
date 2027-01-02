@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,7 +45,6 @@ const RENAMED: channel.Payload = {
   calculated: false,
   concurrency: control.Concurrency.exclusive,
   description: "",
-  reduced: false,
   unit: "",
   unitKey: channel.UNLABELED_UNIT,
 };
@@ -61,7 +60,6 @@ const CREATED: channel.Stored = {
   dataType: "float32",
   virtual: false,
   description: "",
-  reduced: false,
   group: undefined,
   unit: 0,
   units: {},
@@ -1427,7 +1425,7 @@ describe("channel.Client", () => {
 
     it("should cache the origin of a channel that is a copy", async () => {
       const { stream, channels } = await createStreamedClient();
-      const origin = { core: G1, channel: 7 };
+      const origin = { core: G1, channel: 7, reduced: false };
       stream.push(createdFrame(1, { ...CREATED, origin }));
       await expect.poll(() => channels.store.get(CREATED_KEY)?.origin).toEqual(origin);
       expect(channels.store.get(CREATED_KEY)?.payload.origin).toEqual(origin);
@@ -1438,7 +1436,7 @@ describe("channel.Client", () => {
       stream.push(
         createdFrame(1, {
           ...CREATED,
-          origin: { core: G1, channel: 7 },
+          origin: { core: G1, channel: 7, reduced: false },
           unit: 2,
           units: { 1: "V", 2: "bar" },
         }),
@@ -1465,9 +1463,10 @@ describe("channel.Client", () => {
 
     it("should cache that a copy holds averages, once a change says so", async () => {
       const { stream, channels } = await createStreamedClient();
-      const origin = { core: G1, channel: 7 };
+      const origin = { core: G1, channel: 7, reduced: false };
+      const cached = () => channels.store.get(CREATED_KEY)?.origin;
       stream.push(createdFrame(1, { ...CREATED, origin }));
-      await expect.poll(() => channels.store.get(CREATED_KEY)?.reduced).toBe(false);
+      await expect.poll(cached).toEqual(origin);
       stream.push(
         new framer.Frame({
           [channel.ACTION_CHANNEL_NAME]: new Series([
@@ -1475,13 +1474,13 @@ describe("channel.Client", () => {
               key: CREATED_KEY,
               dispatchKey: "reduce",
               seq: 2,
-              actions: [channel.set({ path: ["reduced"], value: true })],
+              actions: [channel.set({ path: ["origin", "reduced"], value: true })],
             },
           ]),
         }),
       );
-      await expect.poll(() => channels.store.get(CREATED_KEY)?.reduced).toBe(true);
-      expect(channels.store.get(CREATED_KEY)?.payload.reduced).toBe(true);
+      await expect.poll(cached).toEqual({ ...origin, reduced: true });
+      expect(channels.store.get(CREATED_KEY)?.payload.origin?.reduced).toBe(true);
     });
 
     it("should add only the copies from a Core to a list of its copies", async () => {
@@ -1492,7 +1491,7 @@ describe("channel.Client", () => {
       onTestFinished(watch.onChange(() => {}));
       expect((await watch.retrieve()).records).toEqual([]);
       const key = channel.keyZ.parse((3 << 20) | 8);
-      const origin = { core: G1, channel: 7 };
+      const origin = { core: G1, channel: 7, reduced: false };
       stream.push(createdFrame(1, CREATED));
       stream.push(createdFrame(2, { ...CREATED, key, name: "copy", origin }));
       await expect

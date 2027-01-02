@@ -11,6 +11,7 @@ package policy_test
 
 import (
 	"context"
+	"math"
 	"slices"
 	"uuid"
 
@@ -40,10 +41,14 @@ func allSamples() replication.Samples {
 	return replication.Samples{Variant: replication.AllSamples{}}
 }
 
-func averages() replication.Samples {
+func reduced(rate telem.Rate, aggregation telem.Aggregation) replication.Samples {
 	return replication.Samples{Variant: replication.ReducedSamples{
-		Every: 10, Aggregation: telem.AggregationAverage,
+		Rate: rate, Aggregation: aggregation,
 	}}
+}
+
+func averages() replication.Samples {
+	return reduced(10, telem.AggregationAverage)
 }
 
 func set(path string, value any) policy.Action {
@@ -180,12 +185,29 @@ var _ = Describe("Writer", func() {
 		Entry("with an exception that is a target", func(p *policy.Policy) {
 			p.Cores[0].Except = []resource.ID{p.Cores[0].Targets[0]}
 		}, "cores.0.except.0: must be named only once"),
-		Entry("with an odd group for a minimum and maximum", func(p *policy.Policy) {
-			p.Samples = replication.Samples{Variant: replication.ReducedSamples{
-				Every: 5, Aggregation: telem.AggregationMinMax,
-			}}
-		}, "samples.every: must be an even number above 2"),
 	)
+
+	DescribeTable("Should refuse a rate that gives no slots",
+		func(ctx SpecContext, rate telem.Rate, aggregation telem.Aggregation) {
+			p := of(plant)
+			p.Samples = reduced(rate, aggregation)
+			refuse(ctx, p, "samples.rate: ")
+		},
+		Entry("of zero", telem.Rate(0), telem.AggregationDecimate),
+		Entry("below zero", telem.Rate(-1), telem.AggregationAverage),
+		Entry("that is no number", telem.Rate(math.NaN()), telem.AggregationMinMax),
+		Entry("without end", telem.Rate(math.Inf(1)), telem.AggregationAverage),
+		Entry("above one a nanosecond", 2*telem.MaxRate, telem.AggregationAverage),
+		Entry("below one a lifetime", telem.Rate(1e-12), telem.AggregationMinMax),
+	)
+
+	It("Should refuse an edit to a rate of zero", func(ctx SpecContext) {
+		p := create(ctx, of(plant))
+		Expect(writer.Apply(
+			ctx, p.Key, set("samples", reduced(0, telem.AggregationAverage)),
+		)).To(beInvalid("samples.rate: "))
+		Expect(retrieve(ctx, p.Key)).To(Equal(p))
+	})
 
 	Describe("With another policy", func() {
 		It("Should refuse a part that the other copies", func(ctx SpecContext) {

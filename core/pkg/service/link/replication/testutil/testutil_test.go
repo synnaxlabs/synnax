@@ -39,7 +39,7 @@ var _ = Describe("Store", func() {
 		Expect(r.Policy).ToNot(Equal(uuid.Nil()))
 		changed := r
 		changed.Samples = replication.Samples{Variant: replication.ReducedSamples{
-			Every: 10, Aggregation: telem.AggregationAverage,
+			Rate: 10, Aggregation: telem.AggregationAverage,
 		}}
 		Expect(testutil.Store(ctx, core.Replication, tx, &changed)).To(Succeed())
 		Expect(changed.Key).To(Equal(r.Key))
