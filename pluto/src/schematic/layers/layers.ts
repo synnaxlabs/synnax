@@ -254,7 +254,10 @@ export const move = ({
   const holds =
     (kids: Map<string, string[]>) =>
     (key: string): boolean =>
-      (kids.get(key) ?? []).some((c) => !isBox(byKey.get(c)?.config) || holds(kids)(c));
+      (kids.get(key) ?? []).some((c) => {
+        const config = byKey.get(c)?.config;
+        return !isBox(config) || isContainer(config) || holds(kids)(c);
+      });
   const heldBefore = holds(children);
   const heldAfter = holds(Group.childrenOf(nextParentOf));
   for (const n of nodes)
