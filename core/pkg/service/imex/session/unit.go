@@ -237,11 +237,18 @@ type UnitOptions struct {
 	// Allows reports whether the subject can do action to the record with id. Nil
 	// accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
+	// Restore takes the unit back to the files, which are older than its records. Each
+	// line then takes its file by default, also over a change that only the Core made,
+	// and the unit keeps the commit that it last applied.
+	Restore bool
 }
 
 // UnitResult is what an apply of a unit does, or would do.
 type UnitResult struct {
 	impact.UnitPlan
+	// Owner is the project that holds the records, also when the apply made it. It is
+	// nil for the Global tier.
+	Owner *project.Key
 	// Stops are the running tasks that the caller must stop before the apply deletes
 	// them.
 	Stops []resource.ID
@@ -409,31 +416,42 @@ func nameDefaults(
 	return &named, err
 }
 
-// readCore returns the records of the unit as the Core holds them, read from the files
-// that an export writes.
-func (w *unitApply) readCore() (unitRecords, error) {
+// storedFiles returns the files of the unit as the Core holds it: those that an export
+// writes, and those of the folders with a retention rule and no channel, since the tree
+// to apply can give such a folder its channels again.
+func (w *unitApply) storedFiles() ([]TreeFile, error) {
 	w.stored = w.tree()
+	w.stored.ruled = true
 	header, err := w.stored.Header()
 	if err != nil {
-		return unitRecords{}, err
+		return nil, err
 	}
 	files, err := w.stored.Files(w.types...)
 	if err != nil {
-		return unitRecords{}, err
+		return nil, err
 	}
 	if w.unit.Path == "" {
 		rule, err := w.stored.coreRule()
 		if err != nil {
-			return unitRecords{}, err
+			return nil, err
 		}
 		files = append(files, rule...)
 	}
+	return append(files, header), nil
+}
+
+// readCore returns the records of the unit as the Core holds them.
+func (w *unitApply) readCore() (unitRecords, error) {
+	files, err := w.storedFiles()
+	if err != nil {
+		return unitRecords{}, err
+	}
 	var (
-		texts   = make(map[string]string, len(files)+1)
-		holding = make(map[string][]resource.ID, len(files)+1)
+		texts   = make(map[string]string, len(files))
+		holding = make(map[string][]resource.ID, len(files))
 		shown   = make(set.Set[resource.ID])
 	)
-	for _, f := range append(files, header) {
+	for _, f := range files {
 		if f.Text != nil {
 			texts[f.Path] = *f.Text
 			continue

@@ -42,8 +42,8 @@ type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
-	// deploys is the task of ForDeploy, or zero.
-	deploys resource.ID
+	// deploy is whether ForDeploy made the writer.
+	deploy bool
 }
 
 // Announce attaches acts to the transaction of w for the channel with key without
@@ -60,11 +60,11 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// ForDeploy returns a copy of the writer for a deploy of task, which opens its writers
-// again after the edits and names the units that it states. A unit then changes while a
-// writer that names none has the channel open, and CheckUnit gets task.
-func (w Writer) ForDeploy(task resource.ID) Writer {
-	w.deploys = task
+// ForDeploy returns a copy of the writer for the deploy of a task, which opens its
+// writers again after the edits and names the units that it states. A unit then changes
+// while a writer that names none has the channel open.
+func (w Writer) ForDeploy() Writer {
+	w.deploy = true
 	return w
 }
 
@@ -168,11 +168,18 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, handleTaken(err, siblings([]Channel{next}))
 	}
-	if next.Unit != prev.Unit && w.deploys.IsZero() {
+	if next.Unit != prev.Unit && !w.deploy {
 		w.claimUnit(next)
 	}
 	if typed && !setsField(acts, "data_type") {
 		computed = append(computed, dataTypeAction(next.DataType))
+	}
+	if slices.ContainsFunc(acts, func(a Action) bool { return a.SetUnit != nil }) {
+		// A client takes the text of the unit from the units, so they go first.
+		computed = append(computed,
+			NewSetAction(SetPayload{Path: []string{"units"}, Value: next.Units}),
+			NewSetAction(SetPayload{Path: []string{"unit_key"}, Value: next.Unit}),
+		)
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
 	if typed {
@@ -195,7 +202,7 @@ func (w Writer) unitsEdited(
 	acts = lo.Filter(acts, func(a Action, _ int) bool {
 		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
 	})
-	first, moved := prev, false
+	whole := Change{Prev: prev, Next: next}
 	for _, act := range acts {
 		edited, err := Reduce(prev, act)
 		if err != nil {
@@ -211,15 +218,13 @@ func (w Writer) unitsEdited(
 		if err = w.unitsChanged(ctx, prev, step); err != nil {
 			return err
 		}
-		_, left := unitMoveOf(prev, step)
-		moved = moved || left
 		prev = step
 	}
 	f := w.svc.cfg.CheckUnit
-	if f == nil || next.Unit == first.Unit && next.UnitText() == first.UnitText() {
+	if f == nil || len(acts) == 0 {
 		return nil
 	}
-	return validate.PathedError(f(ctx, w.tx, first, next, moved, w.deploys), "unit")
+	return validate.PathedError(f(ctx, w.tx, whole, w.deploy), "unit")
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -260,6 +260,8 @@ var _ = Describe("Actions", Ordered, func() {
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
 		Entry("operations", "operations", []any{}),
+		Entry("units", "units", map[channel.UnitKey]string{1: "psi"}),
+		Entry("unit key", "unit_key", 1),
 	)
 
 	DescribeTable("Should refuse a remove or move outside the editable fields", func(

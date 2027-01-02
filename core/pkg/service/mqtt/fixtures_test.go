@@ -105,7 +105,7 @@ func newShortHoldFactory() driver.Factory {
 func publishWatchers() int {
 	stacks := make([]byte, 1<<22)
 	n := runtime.Stack(stacks, true)
-	return strings.Count(string(stacks[:n]), "(*session).Publish.func")
+	return strings.Count(string(stacks[:n]), "(*session).publish.func")
 }
 
 // stalledToken is the token of a publish that a connection drop strands in Paho.

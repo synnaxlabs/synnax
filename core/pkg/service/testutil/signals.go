@@ -46,6 +46,8 @@ type Signals struct {
 	Status *status.Service
 	// Group stores the groups of the service under test.
 	Group *group.Service
+	// Role stores the roles of the service under test.
+	Role *role.Service
 	// Rack holds the embedded rack, where test records can sit.
 	Rack *rack.Service
 	// Channel holds the change channels that the Provider declares.
@@ -72,7 +74,6 @@ func OpenSignals(ctx context.Context) *Signals {
 	stat := testutil.MustOpen(
 		status.OpenService(ctx, status.ServiceConfig{DB: node.DB}),
 	)
-	rackSvc := openRacks(ctx, node, stat)
 	channelSvc := testutil.MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -109,11 +110,16 @@ func OpenSignals(ctx context.Context) *Signals {
 		Channel: channelSvc,
 		Framer:  node.Framer,
 	}))
+	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{
+		DB:      node.DB,
+		Signals: provider,
+	}))
 	return &Signals{
 		Node:        node,
 		Status:      stat,
 		Group:       groups,
-		Rack:        rackSvc,
+		Role:        roleSvc,
+		Rack:        openRacks(ctx, node, stat, roleSvc),
 		Channel:     channelSvc,
 		Calculation: calcSvc,
 		Framer:      framerSvc,
@@ -121,20 +127,20 @@ func OpenSignals(ctx context.Context) *Signals {
 	}
 }
 
-// openRacks opens the rack service of node, with a role for its Drivers.
+// openRacks opens the rack service of node, with a role in roles for its Drivers.
 func openRacks(
 	ctx context.Context,
 	node disttestutil.Node,
 	stat *status.Service,
+	roles *role.Service,
 ) *rack.Service {
 	ginkgo.GinkgoHelper()
-	roleSvc := testutil.MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
 	return testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  stat,
 		DriverRole: testutil.MustSucceed(
-			racktestutil.CreateDriverRole(ctx, node.DB, roleSvc),
+			racktestutil.CreateDriverRole(ctx, node.DB, roles),
 		),
 	}))
 }

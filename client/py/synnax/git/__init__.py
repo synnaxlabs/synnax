@@ -8,6 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.git import remote, unit
-from synnax.git.client import Client
+from synnax.git.client import Client, PullPlan, RestorePlan
 
-__all__ = ["Client", "remote", "unit"]
+__all__ = ["Client", "PullPlan", "RestorePlan", "remote", "unit"]

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,8 @@ type Change struct {
 
 // Moves returns whether c moves the numbers beside the channel.
 func (c Change) Moves() bool {
-	move, _ := unitMoveOf(c.Prev, c.Next)
-	return move.Old != move.New
+	_, moves := unitMoveOf(c.Prev, c.Next)
+	return moves
 }
 
 // Corrects returns whether c changes what a unit of the stored samples is called. It
@@ -98,8 +98,12 @@ func (c Change) WriteChanges(uses []UnitUse) []ProgramChange {
 	)}}
 }
 
-// uses returns uses as a program that has them needs them after c.
+// uses returns uses as a program that has them needs them after c. A program from
+// before the first unit of the channel ignores it.
 func (c Change) uses(uses []UnitUse) []UnitUse {
+	if label, ok := labelChange(c.Prev, c.Next); ok && label.Old == "" {
+		return pinUnit(uses, c.Next.Key(), ignoredUnit)
+	}
 	move, _ := unitMoveOf(c.Prev, c.Next)
 	return move.Uses(uses, c.Next.Key())
 }

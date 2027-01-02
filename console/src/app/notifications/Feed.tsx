@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,7 @@ const HARDWARE_RULE: Notifications.Rule = {
 // A state of a thing never in use never notifies.
 const LEGACY_DEVICE_RULE: Notifications.Rule = {
   kind: () => "state",
-  inUse: async () => await Promise.resolve(false),
+  inUse: async () => false,
 };
 
 const RULES: Notifications.Rules = {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import {
   status,
   type Synnax,
   task as taskClient,
+  TimeSpan,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -156,19 +157,43 @@ describe("impact dialog", () => {
       await within(group).findByText(name);
     });
 
-    it("lists the calculation of a deleted output by the output's name", async () => {
+    it("does not list a calculated channel under its own delete", async () => {
       const output = await createTestCalculatedChannel(client);
       await openDelete(client, [output]);
+      await screen.findByText(NOTHING_ELSE);
+      expect(screen.queryByRole("region", { name: "Deleted with it" })).toBeNull();
+      await clickDelete();
+      await expectGone(async () => await client.channels.retrieve(output.key));
+    });
+
+    it("says that a status with the name of the channel is its status", async () => {
+      const ch = await createVirtualChannel(client);
+      await createAlarm(client, ch.key, ch.name);
+      await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
-      await within(group).findByText(output.name);
-      await waitForDelete();
+      await within(group).findByText(`Status of ${ch.name}`);
+    });
+
+    it("says that the retention rule of the channel is a rule", async () => {
+      const ch = await createVirtualChannel(client);
+      await client.retentionRules.create({
+        target: channel.resourceID(ch.key),
+        keep: TimeSpan.days(2),
+      });
+      await openDelete(client, [ch]);
+      const group = await screen.findByRole("region", { name: "Deleted with it" });
+      await within(group).findByText(`Retention rule of ${ch.name}`);
+      expect(within(group).getByText("1")).toBeTruthy();
+      await clickDelete();
+      await expectGone(async () => await client.channels.retrieve(ch.key));
     });
 
     it("lines up a heading with the records below it", async () => {
-      const output = await createTestCalculatedChannel(client);
-      await openDelete(client, [output]);
+      const ch = await createVirtualChannel(client);
+      const { name } = await createAlarm(client, ch.key);
+      await openDelete(client, [ch]);
       const group = await screen.findByRole("region", { name: "Deleted with it" });
-      const record = await within(group).findByText(output.name);
+      const record = await within(group).findByText(name);
       const title = within(group).getByText("Deleted with it");
       const icon = getBySelector(record.parentElement!, "svg");
       expect(Math.abs(centerOf(getCaret(title)) - centerOf(icon))).toBeLessThan(1);
@@ -645,6 +670,28 @@ describe("impact dialog", () => {
       expect(screen.getByRole("dialog").textContent).not.toContain(task.key);
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
+    it("keeps the label of a status after a rename by another client and a new pick", async () => {
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await pickChoice(task.name, REMOVE);
+      await settle();
+      const renamed = uniqueName("ch");
+      const rename = impact.editChannel(ch.key, { handle: renamed, name: renamed });
+      const { token } = await client.impact.plan(rename);
+      await client.impact.apply(rename, { token });
+      await createAlarm(client, ch.key, renamed);
+      await clickDelete();
+      await screen.findByText(CHANGED);
+      await screen.findByText(`Status of ${renamed}`);
+      await settle();
+      const second = await createReadTask(client, [ch.key]);
+      await pickChoice(task.name, DELETE_TASK);
+      // The plan of the new pick lists the second task, so it shows that it landed.
+      await screen.findByText(second.name);
+      expect(screen.getByText(`Status of ${renamed}`)).toBeVisible();
+    });
+
     it("names the channel as it is now when the Core denies the delete after a refusal", async () => {
       const ch = await createVirtualChannel(client);
       const userClient = await createDeleter(

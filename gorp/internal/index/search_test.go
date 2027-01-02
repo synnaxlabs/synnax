@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,13 +54,15 @@ var _ = Describe("Search", func() {
 			Eventually(read).Should(Receive(Equal([]int{1})))
 		})
 
-		It("Should return ctx.Err from Wait when ctx ends first", func() {
+		It("Should return ctx.Err from Wait when ctx ends first", func(
+			ctx SpecContext,
+		) {
 			loading := index.NewSearch[*scope, int](index.DefaultRetained)
 			_, finish := loading.Populate()
 			defer finish(nil)
-			ctx, cancel := context.WithCancel(context.Background())
+			canceled, cancel := context.WithCancel(ctx)
 			cancel()
-			Expect(loading.Wait(ctx)).To(MatchError(context.Canceled))
+			Expect(loading.Wait(canceled)).To(MatchError(context.Canceled))
 		})
 
 		It("Should return the load error from every read", func(ctx SpecContext) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,23 +99,27 @@ var _ = Describe("Index", func() {
 					Eventually(read).Should(Receive(ConsistOf(1)))
 				})
 
-				It("Should return ctx.Err from Wait when ctx ends first", func() {
+				It("Should return ctx.Err from Wait when ctx ends first", func(
+					ctx SpecContext,
+				) {
 					e := newEngine()
 					_, finish := e.Populate()
 					defer finish(nil)
-					ctx, cancel := context.WithCancel(context.Background())
+					canceled, cancel := context.WithCancel(ctx)
 					cancel()
-					Expect(e.Wait(ctx)).To(MatchError(context.Canceled))
+					Expect(e.Wait(canceled)).To(MatchError(context.Canceled))
 				})
 
-				It("Should return the load result from Wait after ctx ends", func() {
+				It("Should return the load result from Wait after ctx ends", func(
+					ctx SpecContext,
+				) {
 					e := newEngine()
 					_, finish := e.Populate()
 					finish(errLoad)
-					ctx, cancel := context.WithCancel(context.Background())
+					canceled, cancel := context.WithCancel(ctx)
 					cancel()
 					for range 20 {
-						Expect(e.Wait(ctx)).To(MatchError(errLoad))
+						Expect(e.Wait(canceled)).To(MatchError(errLoad))
 					}
 				})
 

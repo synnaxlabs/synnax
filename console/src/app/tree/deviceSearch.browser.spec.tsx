@@ -11,6 +11,7 @@ import {
   channel,
   DataType,
   labjack,
+  type ni,
   rack,
   type Synnax,
   task,
@@ -20,7 +21,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Task } from "@/app/task";
 import { Tree } from "@/app/tree";
@@ -60,6 +61,29 @@ const read = async (
     config: {
       device: device.key,
       channels: [{ key: "a", type: "analog", port, channel: ch.key }],
+    },
+  });
+};
+
+/** Creates a task that reads the channel from the first port of the NI module. */
+const readModule = async (
+  on: rack.Rack,
+  module: ni.device.Device,
+  ch: channel.Channel,
+): Promise<void> => {
+  await on.createTask({
+    name: uniqueName("read"),
+    type: "ni_analog_read",
+    config: {
+      channels: [
+        {
+          key: "a",
+          type: "ai_voltage",
+          device: module.key,
+          port: 0,
+          channel: ch.key,
+        },
+      ],
     },
   });
 };
@@ -164,21 +188,7 @@ describe("search of the Devices toolbar", () => {
       model: "NI 9205",
     });
     const ch = await createChannel(`${token}_pt`);
-    await on.createTask({
-      name: uniqueName("read"),
-      type: "ni_analog_read",
-      config: {
-        channels: [
-          {
-            key: "a",
-            type: "ai_voltage",
-            device: module.key,
-            port: 0,
-            channel: ch.key,
-          },
-        ],
-      },
-    });
+    await readModule(on, module, ch);
     await search(token);
     await findTreeRow(itemName(ch.name));
     fireEvent.click(getIconButton(document.body, "tree-view"));
@@ -224,6 +234,34 @@ describe("search of the Devices toolbar", () => {
     });
     await search(term);
     expect(await findTreeRow(itemName(name))).toBeVisible();
+  });
+
+  it("should find a channel of a device behind a thousand others", async () => {
+    const token = uniqueToken();
+    const on = await createRack();
+    const name = uniqueName("daq");
+    const others = await client.labjack.devices.create(
+      Array.from({ length: 1000 }, (_, i) => ({
+        rack: on.key,
+        name: `${name}_${i}`,
+        serial: i + 1,
+        connection: "LJM_ctUSB" as const,
+        model: "t7" as const,
+      })),
+    );
+    onTestFinished(async () => {
+      await client.labjack.devices.delete(others.map(({ key }) => key));
+    });
+    const module = await client.ni.devices.create({
+      rack: on.key,
+      name: uniqueName("module"),
+      resourceName: id.create(),
+      model: "NI 9205",
+    });
+    const ch = await createChannel(`${token}_pt`);
+    await readModule(on, module, ch);
+    await search(token);
+    expect(await findTreeRow(itemName(ch.name))).toBeVisible();
   });
 
   it("should find no channel for a user who cannot read channels", async () => {

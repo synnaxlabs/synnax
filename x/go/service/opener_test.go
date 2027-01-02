@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,7 +78,7 @@ var _ = Describe("Opener", Ordered, func() {
 		Expect(open()).To(MatchError("cat"))
 		Expect(multiCloserCalls).To(Equal(1))
 	})
-	It("Should call the closer if the context is cancelled", func() {
+	It("Should call the closer if the context is canceled", func() {
 		open := func() error {
 			defer func() {
 				err = cleanup(err)

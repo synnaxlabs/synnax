@@ -1153,10 +1153,16 @@ describe("Read channel field", () => {
   });
 
   it("should list the channels by name", async () => {
-    // The prefix keeps the three ahead of the channels of other specs.
-    const tag = `AA_${uniqueName("lj_order")}`;
-    for (const suffix of ["c", "a", "b"])
-      await client.channels.create({ name: `${tag}_${suffix}`, dataType: "float32" });
+    // The list draws only its first rows, and other specs share the Core. Names order
+    // in lower case by code point, so the "0" puts these three before "_" and letters.
+    const tag = `0_${uniqueName("lj_order")}`;
+    const channels = await client.channels.create(
+      ["c", "a", "b"].map((s) => ({ name: `${tag}_${s}`, dataType: "float32" })),
+    );
+    // Left behind, they fill the first rows when the spec repeats on one Core.
+    onTestFinished(
+      async () => await client.channels.delete(channels.map(({ key }) => key)),
+    );
     await openField([createAnalogReadChannel("AIN0")]);
     fireEvent.click(await findDialogTriggerByText("New channel"));
     await screen.findByPlaceholderText("Search channels...");
