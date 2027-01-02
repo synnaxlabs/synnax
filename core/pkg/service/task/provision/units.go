@@ -158,8 +158,8 @@ type unitUse struct {
 }
 
 // effect returns what the change does to the task of u, or an empty string for nothing.
-// For a task that refuses the change, it also returns the list of refused that the task
-// goes on, else nil. deploy is whether a deploy makes the change.
+// When the task refuses the change, effect also returns the list of refused that the
+// task goes on, else nil. deploy is whether a deploy makes the change.
 func (u unitUse) effect(
 	deploy bool, refused *UnitTasksError,
 ) (string, *[]resource.ID) {
@@ -178,13 +178,8 @@ func (u unitUse) effect(
 			u.stated, u.stated,
 		), &refused.Outputs
 	case u.reads:
-		before, after := describeCommands(
-			had,
-			u.stated,
-		), describeCommands(
-			has,
-			u.stated,
-		)
+		before := describeCommands(had, u.stated)
+		after := describeCommands(has, u.stated)
 		if u.change.Moves() || before == after {
 			return "", nil
 		}

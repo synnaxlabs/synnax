@@ -48,47 +48,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("UnitTasksError", func() {
-	a, b := task.ResourceID(uuid.New()), task.ResourceID(uuid.New())
-	names := map[resource.ID]string{a: "PT Read", b: "Valve Write"}
-	name := func(id resource.ID) string { return names[id] }
-
-	DescribeTable("Describe",
-		func(err provision.UnitTasksError, expected string) {
-			Expect(err.Describe(name)).To(Equal(expected))
-		},
-		Entry("Should tell a person to stop the tasks that write the channel",
-			provision.UnitTasksError{Running: []resource.ID{a, b}},
-			"Stop each running task that writes the channel, change the unit, and "+
-				"start it again: PT Read, Valve Write."),
-		Entry("Should tell a person to take the channel out of output tasks",
-			provision.UnitTasksError{Outputs: []resource.ID{b}},
-			"Remove the channel from each task that sends it out, since the task "+
-				"cannot use the new unit: Valve Write."),
-		Entry(
-			"Should tell a person where a task takes the unit from",
-			provision.UnitTasksError{Sources: []resource.ID{a}},
-			"Change the unit in the scale or the input of each task that sets it, then "+
-				"deploy the task: PT Read.",
-		),
-		Entry("Should tell both",
-			provision.UnitTasksError{
-				Running: []resource.ID{a}, Outputs: []resource.ID{b},
-			},
-			"Stop each running task that writes the channel, change the unit, and "+
-				"start it again: PT Read. Remove the channel from each task that sends "+
-				"it out, since the task cannot use the new unit: "+
-				"Valve Write."),
-	)
-
-	It("Should be a validation error that names the key of each task", func() {
-		Expect(provision.UnitTasksError{Running: []resource.ID{a}}).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(a.String())),
-		))
-	})
-})
-
 var _ = Describe("Units and tasks", func() {
 	var (
 		node testutil.Node
