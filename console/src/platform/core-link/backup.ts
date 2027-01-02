@@ -17,6 +17,7 @@ import {
   type Synnax,
   user,
 } from "@synnaxlabs/client";
+import { errors } from "@synnaxlabs/x";
 
 import { allOrNothing } from "@/platform/core-link/undo";
 
@@ -151,7 +152,7 @@ export const allowBackups = async ({
           );
         // The answer can be lost after the other Core gave the role.
         giveBack();
-        throw e;
+        throw errors.fromUnknown(e);
       }
       giveBack();
       await keepBackups(keep);

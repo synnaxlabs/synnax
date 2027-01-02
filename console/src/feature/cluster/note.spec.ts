@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link } from "@synnaxlabs/client";
+import { link, status } from "@synnaxlabs/client";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -29,14 +29,14 @@ const withFailedBackup = (member: Partial<Member> = {}): Member => {
         on: { key: "here", name: "Test control" },
         link: key,
         backups: { interval: TimeSpan.days(1), keep: 7 },
-        status: {
+        status: status.create<typeof link.backup.statusDetailsZ>({
           key,
           name: "Turbine hall",
           variant: "error",
           message: "Not allowed",
           time: NOW,
           details: link.backup.statusDetailsZ.parse({ link: key }),
-        },
+        }),
       },
     ],
     ...member,

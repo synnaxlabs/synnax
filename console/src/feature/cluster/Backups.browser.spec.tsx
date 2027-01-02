@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link } from "@synnaxlabs/client";
+import { link, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -37,14 +37,14 @@ const memberOf = (
     backups: Object.fromEntries(
       Object.entries(backups).map(([key, text]) => [
         key,
-        {
+        status.create<typeof link.backup.statusDetailsZ>({
           ...text,
           key,
           name: "Turbine hall",
           variant: "error",
           time: NOW,
           details: link.backup.statusDetailsZ.parse({ link: key }),
-        },
+        }),
       ]),
     ),
   });
@@ -65,14 +65,14 @@ describe("Backups", () => {
       return {
         ...l,
         backups: i === 0 ? undefined : DAILY,
-        status: {
+        status: status.create<typeof link.statusDetailsZ>({
           key: l.key,
           name: l.name,
-          variant: "info" as const,
+          variant: "info",
           message: state,
           time: NOW,
           details: link.statusDetailsZ.parse({ link: l.key, state, cluster }),
-        },
+        }),
       };
     });
     const [first, spare] = links;
