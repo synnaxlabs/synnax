@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,6 +58,7 @@ func Middleware(svc *auth.Service) freighter.Middleware {
 		if err != nil {
 			return freighter.Context{}, err
 		}
+		freighter.Authenticated(ctx)
 		ctx.Set(subjectKey, session.Subject)
 		ctx.Set(sessionKey, session)
 		if ctx.Variant != freighter.VariantStream {
