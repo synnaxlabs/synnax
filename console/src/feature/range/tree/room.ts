@@ -75,12 +75,12 @@ const labelsWidth = (item: Element): number => {
 
 /**
  * Sets `--console-range-labels-room` on the list to the width of its labels column.
- * The column takes what the items with labels leave once every name has its full width.
- * Labels that need more take it from the names longer than a cap.
+ * The column takes what the items with labels leave once every name has its full
+ * width. Labels that need more take it from the names longer than a cap.
  */
 const fit = (list: HTMLElement | null): void => {
   if (list == null) return;
-  // An item with no labels leaves its room to its name, so it has no part in the column.
+  // An item with no labels leaves its room to its name, so the column skips it.
   const items = Array.from(list.querySelectorAll(ITEM)).filter(
     (item) => item.querySelector(`:scope > ${LABELS}:not(${EMPTY})`) != null,
   );
