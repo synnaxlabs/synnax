@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -278,14 +278,10 @@ var _ = Describe("MigrateNodeConfig", func() {
 				StrokeColor: shade(1),
 				FillColor:   shade(2),
 				LevelColor:  shade(3),
-				AxisColor:   shade(4),
-				TextColor:   shade(5),
 			},
 			"StrokeColor",
 			"FillColor",
 			"LevelColor",
-			"AxisColor",
-			"TextColor",
 		),
 		Entry(
 			"a string display",
@@ -315,12 +311,6 @@ var _ = Describe("MigrateNodeConfig", func() {
 		Entry("a text box", v13.TextBoxNodeConfig{Level: text.LevelH5}, 14, 450),
 		Entry("a text box with a level that is not valid",
 			v13.TextBoxNodeConfig{Level: "h9"}, 13, 400),
-		Entry(
-			"a tank, on the canvas",
-			v13.TankNodeConfig{Level: text.LevelH5},
-			14,
-			400,
-		),
 	)
 
 	DescribeTable("Should keep the settings that a node shares with a table cell",
@@ -627,11 +617,32 @@ var _ = Describe("MigrateNode", func() {
 			}))
 			Expect(out.Locked).To(Equal(locked))
 			Expect(out.ZIndex).To(BeEquivalentTo(-1))
-			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
 		},
 		Entry("locked", true),
 		Entry("unlocked", false),
 	)
+	It("Should keep the outline of a group box and hide its label", func(
+		ctx SpecContext,
+	) {
+		out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+			Key:      "g",
+			Position: spatial.XY{X: 30, Y: -15},
+			Config:   v13.NodeConfig{Variant: v13.GroupBoxNodeConfig{}},
+		}))
+		Expect(out.Position).To(Equal(spatial.XY{X: 30, Y: -15}))
+		Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{
+			Label: v14.LabelConfig{
+				Hidden: true,
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"),
+				}},
+				Direction:     spatial.DirectionX,
+				MaxInlineSize: 400,
+				Align:         v14.FlexAlignmentStart,
+			},
+			Padding: &v14.Padding{Top: 40, Right: 20, Bottom: 20, Left: 20},
+		}))
+	})
 
 	label := func(text string) v13.LabeledConfig {
 		l := defaults.Fill(v13.LabeledConfig{})

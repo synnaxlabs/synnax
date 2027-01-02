@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, color, type record, scale as xScale, xy } from "@synnaxlabs/x";
+import { box, color, type record, scale, xy } from "@synnaxlabs/x";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { aether } from "@/aether/aether";
@@ -17,10 +17,9 @@ import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { render } from "@/vis/render";
-import { scale } from "@/vis/scale/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const WIDTH = 240;
 const HEIGHT = 160;
@@ -28,15 +27,14 @@ const REGION = box.construct(0, 0, WIDTH, HEIGHT);
 const REGISTRY: aether.ComponentRegistry = {
   ...canvas.REGISTRY,
   ...diagram.REGISTRY,
-  ...value.REGISTRY,
-  ...stringValue.REGISTRY,
+  ...readout.REGISTRY,
   ...gauge.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
 };
 
 // What a diagram gives each element to lay out.
 interface LayoutContext extends render.LayoutContext {
-  viewportScale: xScale.XY;
+  viewportScale: scale.XY;
 }
 
 type Layout = render.BoxedLayout | null;
@@ -48,7 +46,10 @@ interface Child {
 }
 
 interface Mounted {
+  /** The canvas that most elements draw on. */
   surface: OffscreenCanvas;
+  /** The canvas under it, for what the page paints over. */
+  lower: OffscreenCanvas;
   find: (key: string) => aether.Component;
   unmount: () => void;
 }
@@ -66,10 +67,11 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
   const stack = buildStack({ registry: REGISTRY });
   const canvasPath = [...stack.basePath, "canvas"];
   const surface = new OffscreenCanvas(0, 0);
+  const lower = new OffscreenCanvas(0, 0);
   stack.driver.update(canvasPath, canvas.Canvas.TYPE, {
     bootstrap: true,
     glCanvas: new OffscreenCanvas(0, 0),
-    lower2dCanvas: new OffscreenCanvas(0, 0),
+    lower2dCanvas: lower,
     upper2dCanvas: surface,
     overlay2dCanvas: new OffscreenCanvas(0, 0),
     region: REGION,
@@ -87,6 +89,7 @@ const mount = (dpr: number, zoom: number, pan: xy.XY, children: Child[]): Mounte
     stack.driver.update([...diagramPath, key], type, state);
   const m: Mounted = {
     surface,
+    lower,
     find: (key) => stack.driver.find([...diagramPath, key]),
     unmount: () => stack.driver.delete([aetherTest.ROOT_KEY]),
   };
@@ -135,14 +138,14 @@ const maxChannelDiff = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
   return max;
 };
 
-const valueChild = (
+const readoutChild = (
   key: string,
   source: telemTest.TestSource<number>,
   b: box.Box,
   extra: record.Unknown = {},
 ): Child => ({
   key,
-  type: value.Value.TYPE,
+  type: readout.Numeric.TYPE,
   state: { box: b, level: "h2", telem: telemTest.numberSourceSpec(source), ...extra },
 });
 
@@ -150,15 +153,11 @@ interface Alone {
   name: string;
   // Builds the element for one spec, as each spec's unmount releases its sources.
   child: () => Child;
+  /** The canvas that the element draws on. Defaults to the upper one. */
+  canvas?: "lower2d" | "upper2d";
 }
 
 const NARROW = box.construct(20, 16, 40, 20);
-
-const SCALES = [
-  { side: "right", direction: "y", caretSide: "right", externalScale: false },
-  { side: "left", direction: "y", caretSide: "left", externalScale: true },
-  { side: "bottom", direction: "x", caretSide: "top", externalScale: false },
-] as const;
 
 const gaugeAlone = (
   name: string,
@@ -197,40 +196,45 @@ const gaugeAlone = (
 
 const STANDING = { variant: "straight", direction: "y", length: 50 };
 const LYING = { variant: "straight", direction: "x", length: 80 };
+const BESIDE = { variant: "attached", side: "left", length: 100 };
 
 const GAUGES = [
   gaugeAlone("a gauge", { variant: "round", shape: "two_thirds" }, 42),
   gaugeAlone("half a gauge past its end", { variant: "round", shape: "half" }, 900),
   gaugeAlone("a gauge that stands", STANDING, 42, { size: "medium", numbered: true }),
   gaugeAlone("a gauge that lies", LYING, -900, { size: "medium", numbered: true }),
+  gaugeAlone("a gauge beside a body", BESIDE, 42, {
+    position: { x: 80, y: 20 },
+    numbered: true,
+  }),
 ];
 
 const ALONE: Alone[] = [
   {
-    name: "a value",
+    name: "a readout",
     child: () =>
-      valueChild("value", telemTest.source(-12.5), box.construct(20, 16, 120, 40)),
+      readoutChild("readout", telemTest.source(-12.5), box.construct(20, 16, 120, 40)),
   },
   {
-    name: "a value wider than its box",
+    name: "a readout wider than its box",
     child: () =>
-      valueChild("value", telemTest.source(-123456.75), NARROW, {
+      readoutChild("readout", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
       }),
   },
   {
-    name: "a clipped value",
+    name: "a clipped readout",
     child: () =>
-      valueChild("value", telemTest.source(-123456.75), NARROW, {
+      readoutChild("readout", telemTest.source(-123456.75), NARROW, {
         minWidth: 10,
         clip: true,
       }),
   },
   {
-    name: "a string value that overflows",
+    name: "a text readout that overflows",
     child: () => ({
       key: "string",
-      type: stringValue.StringValue.TYPE,
+      type: readout.Text.TYPE,
       state: {
         box: box.construct(20, 16, 60, 24),
         level: "p",
@@ -239,28 +243,26 @@ const ALONE: Alone[] = [
     }),
   },
   ...GAUGES,
-  ...SCALES.map((options): Alone => ({
-    name: `a scale on its ${options.side} with its caret on its ${options.caretSide}`,
+  {
+    name: "a level",
+    canvas: "lower2d",
     child: () => ({
-      key: "scale",
-      type: scale.Scale.TYPE,
+      key: "level",
+      type: level.Level.TYPE,
       state: {
-        box:
-          options.direction === "y"
-            ? box.construct(80, 20, 24, 120)
-            : box.construct(40, 60, 140, 24),
-        units: "psi",
+        box: box.construct(80, 20, 24, 120),
+        outline: "M0,0H24V120H0Z",
+        color: color.construct("#3b84e5"),
         telem: telemTest.numberSourceSpec(telemTest.source(40)),
-        ...options,
       },
     }),
-  })),
+  },
 ];
 
 describe("Diagram damage", () => {
   describe("an element alone", () => {
     for (const dpr of [1, 2])
-      for (const { name, child: createChild } of ALONE)
+      for (const { name, canvas = "upper2d", child: createChild } of ALONE)
         it(`should draw ${name} inside its box at dpr ${dpr}`, async () => {
           const child = createChild();
           const zoom = 1.25;
@@ -272,14 +274,15 @@ describe("Diagram damage", () => {
             throw new Error(`${child.type} is not an element`);
           const layout = el.layout({
             region: REGION,
-            canvases: ["upper2d"],
+            canvases: [canvas],
             pointer: null,
-            viewportScale: xScale.XY.magnify(xy.construct(zoom)).translate(pan),
+            viewportScale: scale.XY.magnify(xy.construct(zoom)).translate(pan),
           });
           if (layout == null) throw new Error(`${name} laid out nothing`);
-          expect(inked(pixels(m.surface))).toBeGreaterThan(20);
+          const surface = canvas === "lower2d" ? m.lower : m.surface;
+          expect(inked(pixels(surface))).toBeGreaterThan(20);
           // The box holds every pixel the element draws, rounded out to device pixels.
-          const ink = inkBound(m.surface);
+          const ink = inkBound(surface);
           expect(box.left(ink)).toBeGreaterThanOrEqual(
             Math.floor(box.left(layout.box) * dpr),
           );
@@ -308,10 +311,10 @@ describe("Diagram damage", () => {
   ];
 
   for (const { dpr, zoom, pan } of VIEWS)
-    it(`should leave what a full draw leaves when a value shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
+    it(`should leave what a full draw leaves when a readout shrinks, at dpr ${dpr} and zoom ${zoom}`, async () => {
       const children = (changed: telemTest.TestSource<number>): Child[] => [
-        valueChild("changed", changed, CHANGED),
-        valueChild("neighbor", telemTest.source(88), NEIGHBOR),
+        readoutChild("changed", changed, CHANGED),
+        readoutChild("neighbor", telemTest.source(88), NEIGHBOR),
       ];
       const changed = telemTest.source(-1000);
       const redrawn = mount(dpr, zoom, pan, children(changed));

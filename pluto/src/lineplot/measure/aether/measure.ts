@@ -694,7 +694,9 @@ export class Measure
       xPixelDist < PROXIMITY_THRESHOLD || yPixelDist < PROXIMITY_THRESHOLD;
 
     const units = unitsOf(oneValue);
-    const yValue = `${math.smartRound(yDist, bounds.construct(yDist))} ${units}`;
+    const shared = units === unitsOf(twoValue) ? units : "";
+    const delta = math.smartRound(yDist, bounds.construct(yDist));
+    const yValue = `${delta} ${shared}`.trimEnd();
     const trunc = xDist.lessThan(TIME_FORMAT_THRESHOLD)
       ? TimeSpan.MICROSECOND
       : TimeSpan.MILLISECOND;
@@ -703,7 +705,7 @@ export class Measure
     let slopeValue: string | null = broken
       ? null
       : math.smartRound(slope, bounds.construct(Math.abs(slope))).toString();
-    if (slopeValue != null && units.length > 0) slopeValue += ` ${units} / s`;
+    if (slopeValue != null && shared !== "") slopeValue += ` ${shared} / s`;
 
     const oneIsTop = onePos.y < twoPos.y;
     const onePoint: PointLabelParams = {

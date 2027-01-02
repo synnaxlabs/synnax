@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,7 +120,6 @@ var _ = Describe("Text style references", func() {
 			nodes := []schematic.NodeConfigVariant{
 				schematic.TextBoxNodeConfig{TextStyle: styled},
 				schematic.ReadoutNodeConfig{TextStyle: styled},
-				schematic.TankNodeConfig{TextStyle: styled},
 				schematic.BoxNodeConfig{LabeledConfig: label},
 			}
 			s := schematic.Schematic{Project: &proj.Key, Name: "styled"}
@@ -155,10 +154,10 @@ var _ = Describe("Text style references", func() {
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			fixed := texttestutil.Fixed(20, 700)
-			for _, n := range res.Nodes[:3] {
+			for _, n := range res.Nodes[:2] {
 				Expect(n.Config.Variant).To(HaveField("TextStyle", Equal(fixed)))
 			}
-			box := as[schematic.BoxNodeConfig](res.Nodes[3].Config.Variant)
+			box := as[schematic.BoxNodeConfig](res.Nodes[2].Config.Variant)
 			Expect(box.Label.TextStyle).To(Equal(fixed))
 			p := as[schematic.PipeEdgeConfig](res.Edges[0].Config.Variant)
 			Expect(p.Label.TextStyle).To(Equal(fixed))

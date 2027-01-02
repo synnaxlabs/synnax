@@ -50,7 +50,9 @@ func (p MovePayload) Handle(d Device) (Device, error) {
 // under key, and a validation error when an action is a create or fails, or the result
 // is invalid or changes the model.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	if err := w.update(ctx, key, acts); err != nil {
+	if err := w.update(ctx, key, func(d Device) (Device, error) {
+		return Reduce(d, acts...)
+	}); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,9 +65,9 @@ describe("control cell forms", () => {
   };
 
   it.each<[Variant, string[]]>([
-    ["button", ["Channel", "Mode", "Delay"]],
+    ["button", ["Channel", "Enumeration", "Channel", "Mode", "Delay", "Timeout"]],
     ["switch", ["Channel", "Channel", "Delay", "Timeout"]],
-    ["setpoint", ["Channel", "Channel", "Delay", "Timeout"]],
+    ["setpoint", ["Channel", "Channel", "Step", "Delay", "Timeout"]],
     ["select", ["Channel", "Enumeration", "Channel", "Delay", "Timeout"]],
   ])("should show how a %s commands on the control tab", (variant, expected) => {
     expect(renderCellForm({ variant }).labels()).toEqual(expected);
@@ -82,9 +82,22 @@ describe("control cell forms", () => {
     expect(renderCellForm({ variant }, "style").labels()).toEqual(expected);
   });
 
+  it("should show the units of a select whose channel has a unit", async () => {
+    const { key: commandChannel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      unit: "psi",
+    });
+    const { labels } = renderCellForm({ variant: "select", commandChannel });
+    await waitFor(() =>
+      expect(labels().slice(0, 3)).toEqual(["Channel", "Enumeration", "Units"]),
+    );
+  });
+
   it("should offer no delay for a momentary button, which acts while it is held", () => {
     const { labels } = renderCellForm({ variant: "button", mode: "momentary" });
-    expect(labels()).toEqual(["Channel", "Mode"]);
+    expect(labels()).toEqual(["Channel", "Enumeration", "Channel", "Mode", "Timeout"]);
   });
 
   it.each(VARIANTS)(

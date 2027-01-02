@@ -40,9 +40,8 @@ import (
 const EncodingJSON = "JSON"
 
 // JSONCodec is the encoder for the JSON serialization. It pretty-prints its output,
-// since an exported file is read by a person. Its output is deterministic, so
-// re-exporting an unchanged project rewrites the same bytes rather than a spurious
-// diff.
+// since an exported file is read by a person. Its output is deterministic, so two
+// exports of a record that did not change give the same bytes.
 var JSONCodec http.FileCodec = xjson.NewCodec(
 	jsontext.WithIndent("  "),
 	json.Deterministic(true),
@@ -77,6 +76,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Channel *channel.Service
+	// Resource decides what a subject must retrieve to read a record.
+	//
+	// [REQUIRED]
+	Resource *resource.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -85,6 +88,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
+	c.Resource = override.Nil(c.Resource, other.Resource)
 	return c
 }
 
@@ -93,6 +97,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
+	v.NotNil("resource", c.Resource)
 	return v.Error()
 }
 
@@ -100,6 +105,7 @@ func (c ServiceConfig) Validate() error {
 type Service struct {
 	internal *imex.Service
 	channel  *channel.Service
+	resource *resource.Service
 }
 
 // NewService creates a new ImEx API service.
@@ -108,7 +114,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{internal: cfg.ImEx, channel: cfg.Channel}, nil
+	return &Service{
+		internal: cfg.ImEx, channel: cfg.Channel, resource: cfg.Resource,
+	}, nil
 }
 
 type (
@@ -229,12 +237,23 @@ var _ bind.Named = ExportRequest{}
 func (r ExportRequest) Named() []resource.ID { return []resource.ID{resource.ID(r)} }
 
 // Export exports a resource to an envelope. Each channel link holds the path of its
-// channel, or the raw key of a channel the subject cannot retrieve.
+// channel, or the raw key of a channel the subject cannot retrieve. When the read of
+// the resource needs another resource that the subject cannot retrieve, such as a
+// channel of a calculation, Export returns an error wrapping access.ErrDenied that does
+// not name it.
 func (s *Service) Export(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req ExportRequest,
 ) (ExportResponse, error) {
+	id := resource.ID(req)
+	err := s.resource.Refuse(ctx, snap, snap.Allowed, []resource.ID{id})
+	if denied, ok := errors.AsType[resource.DeniedError](err); ok {
+		err = bind.Redact(snap.Enforce(denied.Refused), snap.Allowed)
+	}
+	if err != nil {
+		return ExportResponse{}, err
+	}
 	return session.NewExport(ctx, s.internal, s.channel, snap, snap.Allowed).
-		Export(resource.ID(req))
+		Export(id)
 }

@@ -30,6 +30,9 @@ import (
 // highest version import accepts. It equals the resource's current schema version.
 const Latest = v14.Version
 
+// Definition names the generated JSON Schema of Schematic.
+const Definition = "schematic.Schematic"
+
 // Links are the fields of an exported Schematic that name other records.
 var Links = []imex.Link{
 	{
@@ -63,6 +66,18 @@ var Links = []imex.Link{
 		Variants: []string{"button", "input", "select", "setpoint"},
 	},
 	{
+		Path:     "nodes.*.config.state_channel",
+		Type:     "channel",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"button", "input", "select", "setpoint"},
+	},
+	{
+		Path:     "nodes.*.config.enumeration",
+		Type:     "enumeration",
+		Union:    "nodes.*.config.variant",
+		Variants: []string{"button", "select", "readout"},
+	},
+	{
 		Path:     "nodes.*.config.channel",
 		Type:     "channel",
 		Union:    "nodes.*.config.variant",
@@ -72,25 +87,13 @@ var Links = []imex.Link{
 		Path:     "nodes.*.config.target_channel",
 		Type:     "channel",
 		Union:    "nodes.*.config.variant",
-		Variants: []string{"gauge", "scale"},
+		Variants: []string{"gauge", "scale", "tank"},
 	},
 	{
 		Path:     "nodes.*.config.bar_color.key",
 		Type:     "color",
 		Union:    "nodes.*.config.bar_color.type",
 		Variants: []string{"named"},
-	},
-	{
-		Path:     "nodes.*.config.state_channel",
-		Type:     "channel",
-		Union:    "nodes.*.config.variant",
-		Variants: []string{"input", "select", "setpoint"},
-	},
-	{
-		Path:     "nodes.*.config.enumeration",
-		Type:     "enumeration",
-		Union:    "nodes.*.config.variant",
-		Variants: []string{"select", "readout"},
 	},
 	{
 		Path:     "nodes.*.config.text_color.key",
@@ -108,12 +111,6 @@ var Links = []imex.Link{
 		Path:     "nodes.*.config.level_color.key",
 		Type:     "color",
 		Union:    "nodes.*.config.level_color.type",
-		Variants: []string{"named"},
-	},
-	{
-		Path:     "nodes.*.config.axis_color.key",
-		Type:     "color",
-		Union:    "nodes.*.config.axis_color.type",
 		Variants: []string{"named"},
 	},
 	{

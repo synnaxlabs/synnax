@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import {
   type ChannelRetriever,
   type CrudeSamples,
   ReadAdapter,
+  type UnitParams,
   WriteAdapter,
 } from "@/framer/adapter";
 import { Frame, NotFoundError, ValidationError } from "@/index";
@@ -456,6 +457,76 @@ describe("writes to a json channel", () => {
   });
 });
 
+describe("the unit of a write", () => {
+  const create = (key: channel.Key, name: string, unit: string): channel.Payload =>
+    channel.payloadZ.parse({ key, name, dataType: "float64", virtual: true, unit });
+  const P1 = create(1, "p1", "psi");
+  const CHANNELS: Record<channel.Lookup, channel.Payload> = {
+    1: P1,
+    "rig.p1": P1,
+    2: create(2, "bare", ""),
+    3: create(3, "v1", "V"),
+  };
+  const open = async (
+    lookups: channel.Lookup[],
+    unit?: UnitParams,
+  ): Promise<WriteAdapter> => {
+    const adapter = await WriteAdapter.open(
+      async (found) => found.map((l) => CHANNELS[l]),
+      lookups,
+    );
+    if (unit != null) await adapter.adaptUnits(unit);
+    return adapter;
+  };
+  const seriesIn = (unit: string, targetUnit?: string): Series =>
+    new Series({ data: new Float64Array([2.5]), unit, targetUnit });
+  const KPA = seriesIn("kPa");
+  const MIXED = [seriesIn("V"), seriesIn("psi")];
+  const IN_KPA = 'the samples are in kPa and channel p1 is in psi: pass unit: "kPa"';
+  const IN_TWO = "one channel of a write cannot hold samples in several units: V, psi";
+
+  type Data = Record<channel.Key, CrudeSamples> | Frame;
+  it.each<[string, channel.Key, UnitParams | undefined, Data, string]>([
+    ["a series", 1, undefined, { 1: KPA }, IN_KPA],
+    ["a MultiSeries", 1, undefined, { 1: new MultiSeries([KPA, KPA]) }, IN_KPA],
+    ["a frame by key", 1, undefined, new Frame([1], [KPA]), IN_KPA],
+    ["a frame by name", 1, undefined, new Frame(["rig.p1"], [KPA]), IN_KPA],
+    ["two units", 1, undefined, { 1: new MultiSeries(MIXED) }, IN_TWO],
+    ["two units in a frame", 1, undefined, new Frame([1, 1], MIXED), IN_TWO],
+    ["two units beside a named one", 1, "V", { 1: new MultiSeries(MIXED) }, IN_TWO],
+    ["two units for no unit", 2, undefined, { 2: new MultiSeries(MIXED) }, IN_TWO],
+  ])("should refuse %s", async (_, key, unit, data, message) => {
+    const adapter = await open([key], unit);
+    await expect(adapter.adapt(data)).rejects.toThrow(new ValidationError(message));
+  });
+
+  it.each<[channel.Lookup[], string]>([
+    [["rig.p1", 3], "rig.p1"],
+    [[1, 3], "1"],
+  ])("should name a channel as the open of %j did", async (lookups, label) => {
+    const adapter = await open(lookups);
+    await expect(adapter.adapt({ 1: KPA, 3: seriesIn("V") })).rejects.toThrow(
+      `pass unit: {"${label}":"kPa"}`,
+    );
+  });
+
+  it.each<[string, channel.Key, UnitParams | undefined, CrudeSamples]>([
+    ["a series in the unit of its channel", 1, undefined, seriesIn("psi")],
+    ["a series with no unit", 1, undefined, [2.5]],
+    ["samples in the unit that the writer names", 1, "kPa", KPA],
+    ["a series in a unit to a channel with none", 2, undefined, KPA],
+    [
+      "samples that did not convert to the unit that a read asked for",
+      3,
+      undefined,
+      new MultiSeries([seriesIn("V", "psi"), seriesIn("V", "psi")]),
+    ],
+  ])("should write %s", async (_, key, unit, data) => {
+    const frame = await (await open([key], unit)).adapt(key, data);
+    expect(frame.get(key).at(0, true)).toEqual(2.5);
+  });
+});
+
 describe("ReadFrameAdapter", () => {
   let timeCh: channel.Channel;
   let dataCh: channel.Channel;
@@ -520,25 +591,25 @@ describe("ReadFrameAdapter", () => {
       ["the one column that matches", ["time", "extra"], ["time"]],
       ["nothing when no column matches", ["extra"], []],
       ["nothing of an empty frame", [], []],
-    ])("should keep %s", (_, columns, kept) => {
-      expectColumns(reader.adapt(frameOf(...columns)), ...kept);
+    ])("should keep %s", async (_, columns, kept) => {
+      expectColumns(await reader.adapt(frameOf(...columns)), ...kept);
     });
 
     it("should keep the columns of the last update", async () => {
       const updated = await open("time");
-      expectColumns(updated.adapt(frameOf("time", "data")), "time");
+      expectColumns(await updated.adapt(frameOf("time", "data")), "time");
       await updated.update([timeCh[by], dataCh[by]]);
       expect([...updated.keys]).toEqual([timeCh.key, dataCh.key]);
-      expectColumns(updated.adapt(frameOf("time", "data")), "time", "data");
+      expectColumns(await updated.adapt(frameOf("time", "data")), "time", "data");
     });
   });
 
-  it("should return the same frame when it keeps every column by key", () => {
+  it("should return the same frame when it keeps every column by key", async () => {
     const frame = new Frame(
       [timeCh.key, dataCh.key],
       [new Series([1n]), new Series([1])],
     );
-    expect(adapter.adapt(frame)).toBe(frame);
+    expect(await adapter.adapt(frame)).toBe(frame);
   });
 
   describe("update", () => {
@@ -568,14 +639,16 @@ describe("ReadAdapter", () => {
     const { ch, path } = await createInFolder();
     const adapter = await ReadAdapter.open(retrieveChannels, [ch.key, path]);
     const series = new Series(new Float32Array([1]));
-    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([ch.key]);
+    const frame = await adapter.adapt(new Frame([ch.key], [series]));
+    expect(frame.columns).toEqual([ch.key]);
   });
 
   it("should key frames by the path that the reader opened with", async () => {
     const { ch, path } = await createInFolder();
     const adapter = await ReadAdapter.open(retrieveChannels, [path]);
     const series = new Series(new Float32Array([1]));
-    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([path]);
+    const frame = await adapter.adapt(new Frame([ch.key], [series]));
+    expect(frame.columns).toEqual([path]);
   });
 
   describe("update", () => {
@@ -590,13 +663,15 @@ describe("ReadAdapter", () => {
     it("should key frames by name after an update from keys to names", async () => {
       const adapter = await ReadAdapter.open(retrieve, [1]);
       await adapter.update(["a"]);
-      expect(adapter.adapt(new Frame([1], [series])).columns).toEqual(["a"]);
+      const frame = await adapter.adapt(new Frame([1], [series]));
+      expect(frame.columns).toEqual(["a"]);
     });
 
     it("should key frames by key after an update from names to keys", async () => {
       const adapter = await ReadAdapter.open(retrieve, ["a"]);
       await adapter.update([1]);
-      expect(adapter.adapt(new Frame([1], [series])).columns).toEqual([1]);
+      const frame = await adapter.adapt(new Frame([1], [series]));
+      expect(frame.columns).toEqual([1]);
     });
   });
 });

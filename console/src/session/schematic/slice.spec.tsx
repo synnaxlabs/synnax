@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -638,18 +638,22 @@ describe("sliceStateZ", () => {
     expect(parsed.windows.main.s1.legend.colors).toEqual({ a: [255, 0, 0, 1] });
   });
 
-  // A Console reads a newer session through its own schema, so a properties tab that
-  // only the newer Console has fails the parse, and the session drops the slice.
+  // A v0.62 Console stored "fill" for a tank, a tab that the form no longer has.
   it.each([
-    { tab: "arrange", verdict: "accept", success: true },
-    { tab: "future", verdict: "refuse", success: false },
-  ])("should $verdict a stored $tab properties tab", ({ tab, success }) => {
-    const stored = {
-      version: 1,
-      windows: { main: { s1: { toolbar: { propertiesTab: tab } } } },
-    };
-    expect(Schematic.sliceStateZ.safeParse(stored).success).toBe(success);
-  });
+    { stored: "arrange", loaded: "arrange" },
+    { stored: "fill", loaded: undefined },
+  ])(
+    "should load a stored $stored properties tab as $loaded and keep the rest",
+    ({ stored, loaded }) => {
+      const toolbar = { selectedTab: "properties", propertiesTab: stored };
+      const parsed = Schematic.sliceStateZ.parse({
+        version: 1,
+        windows: { main: { s1: { toolbar } } },
+      });
+      expect(parsed.windows.main.s1.toolbar.propertiesTab).toBe(loaded);
+      expect(parsed.windows.main.s1.toolbar.selectedTab).toBe("properties");
+    },
+  );
 
   it("should parse an empty slice as version 1", () => {
     expect(Schematic.sliceStateZ.parse({})).toEqual({

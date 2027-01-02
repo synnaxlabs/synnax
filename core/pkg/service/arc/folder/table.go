@@ -105,7 +105,7 @@ func (t *Table) Resources() *resource.TableProvider[Key, *Folder] {
 		Table:  t.table,
 		Search: t.indexes.search,
 		ID:     ResourceID,
-		Key:    keyFromResourceID,
+		Key:    KeyFromResourceID,
 		Name:   func(d *Folder) string { return d.Name },
 	})
 }

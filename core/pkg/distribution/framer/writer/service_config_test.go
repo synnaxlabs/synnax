@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,6 +31,7 @@ var _ = Describe("ServiceConfig", func() {
 			db := MustOpenContext(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
 			cfg := writer.ServiceConfig{
 				TS:           db,
+				Resolver:     &testDB{DB: db},
 				Writes:       confluence.NewStream[relay.Response](1),
 				RelayStopped: make(chan struct{}),
 				Clock:        timetestutil.NewClock(time.Unix(0, 0)),
@@ -48,6 +49,11 @@ var _ = Describe("ServiceConfig", func() {
 			"relay stopped",
 			func(c *writer.ServiceConfig) { c.RelayStopped = nil },
 			"relay_stopped",
+		),
+		Entry(
+			"resolver",
+			func(c *writer.ServiceConfig) { c.Resolver = nil },
+			"resolver",
 		),
 		Entry("clock", func(c *writer.ServiceConfig) { c.Clock = nil }, "clock"),
 		Entry(

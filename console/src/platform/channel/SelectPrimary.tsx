@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -90,7 +90,7 @@ export interface SelectPrimaryProps
  * Selects the primary input of the calculation in a CalculatedForm: a channel that its
  * expression reads, or Auto for none. The form keeps a choice that the expression stops
  * reading, as the next edit can read it again. Until then the select shows Auto, and a
- * save names no primary input.
+ * save drops the choice unless the saved expression reads it.
  */
 export const SelectPrimary = ({
   value,

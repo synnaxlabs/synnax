@@ -93,7 +93,7 @@
 - A redline tints its zones behind the line at 22%. It reaches the scale only when its
   threshold is near the line.
 - A line ends at the newest sample, not at the clock. It breaks where the channel has no
-  samples, and dims to 40% when the number goes stale.
+  samples.
 
 ## Why data is lost
 

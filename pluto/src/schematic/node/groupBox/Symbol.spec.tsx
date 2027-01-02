@@ -29,6 +29,12 @@ const initialNodes: RFNode[] = [
   },
 ];
 
+// The config that the upgrade gives a group of 0.62.
+const UPGRADED = GroupBox.createConfig({
+  label: schematic.labelConfigZ.parse({ hidden: true }),
+  padding: { top: 40, right: 20, bottom: 20, left: 20 },
+});
+
 const PARENTS = new Map([
   ["m1", "g1"],
   ["m2", "g1"],
@@ -56,7 +62,7 @@ const renderSymbol = (
                 name=""
                 onNameChange={vi.fn()}
                 onConfigChange={vi.fn()}
-                config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
+                config={UPGRADED}
                 {...props}
               />
             </div>
@@ -117,7 +123,7 @@ describe("GroupBox.spec.Node", () => {
                 name=""
                 onNameChange={vi.fn()}
                 onConfigChange={vi.fn()}
-                config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
+                config={UPGRADED}
               />
             </div>
           </GroupBox.Parents.Context>

@@ -78,11 +78,7 @@ const rows = (results: line.FindResult[], hovered: Hovered | null): Row[] => {
   });
   if (!results.some((r) => r.tooltipGroup != null))
     return results.map((r) => entry(r, r.label));
-  const groups = new Map<string, line.FindResult[]>();
-  results.forEach((r) => {
-    const key = r.tooltipGroup ?? r.key;
-    groups.set(key, [...(groups.get(key) ?? []), r]);
-  });
+  const groups = Map.groupBy(results, (r) => r.tooltipGroup ?? r.key);
   return [...groups.values()].flatMap((members) => [
     { label: members[0].label ?? "", bold: true },
     ...[...members].sort(byValue).map((r) => entry(r, r.tooltipLabel)),

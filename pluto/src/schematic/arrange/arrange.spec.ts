@@ -24,6 +24,7 @@ interface NodeInput {
   parent?: string;
   locked?: boolean;
   variant?: "symbol" | "group_box";
+  layout?: schematic.GroupLayout;
 }
 
 const createNode = (
@@ -32,6 +33,7 @@ const createNode = (
     position = xy.ZERO,
     orientation = "left",
     variant = "symbol",
+    layout,
     ...rest
   }: NodeInput = {},
 ): schematic.Node =>
@@ -42,7 +44,7 @@ const createNode = (
     config:
       variant === "symbol"
         ? { variant, spec: { type: "builtin", name: "valve" }, orientation }
-        : { variant },
+        : { variant, layout },
   });
 
 interface SelectInput extends Partial<Arrange.SelectParams> {
@@ -100,6 +102,32 @@ describe("Arrange", () => {
         a: { x: 0, y: 30 },
         b: { x: 100, y: 30 },
       });
+    });
+  });
+
+  describe("a group with a layout", () => {
+    const layout: schematic.GroupLayout = { type: "row", gap: 10, align: "start" };
+    const group = createNode("g", { variant: "group_box", layout });
+    const parts = ["a", "b", "c"].map((key, i) =>
+      createNode(key, { position: { x: 50 * i, y: 9 * i }, parent: "g" }),
+    );
+    const nodes = [group, ...parts, createNode("d", { position: { x: 300, y: 70 } })];
+
+    it("should align and space none of its parts", () => {
+      const { selection } = select(nodes, { keys: ["a", "b", "c"] });
+      expect(selection.run("alignLeft")).toEqual([]);
+      expect(selection.run("alignMiddle")).toEqual([]);
+      expect(selection.run("spaceAcross")).toEqual([]);
+      expect(selection.setGap("x", 40)).toEqual([]);
+      expect(selection.beginSpread("x")(20).actions).toEqual([]);
+    });
+
+    it("should align the group as a whole", () => {
+      const { selection } = select(nodes, { keys: ["g", "a", "b", "c", "d"] });
+      expect(selection.run("alignBottom")).toEqual([
+        schematic.setNodePosition({ key: "g", position: { x: 0, y: 70 } }),
+        schematic.setNodePosition({ key: "d", position: { x: 300, y: 70 } }),
+      ]);
     });
   });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,6 +39,8 @@ func telemNode(
 		node, err = migrateGauge(ctx, v)
 	case v13.ScaleNodeConfig:
 		node, err = migrateScale(ctx, v)
+	case v13.TankNodeConfig:
+		node, err = migrateTank(ctx, v)
 	default:
 		return nil, false, nil
 	}
@@ -53,14 +55,21 @@ func migrateButton(
 	if err != nil {
 		return nil, err
 	}
+	// A v13 button shows no state, so it stores no timeout to keep.
+	var staleness vis.StalenessConfig
+	staleness.SetDefaults()
 	return ButtonNodeConfig{
-		LabeledConfig:  labeled,
-		CommandChannel: v.CommandChannel,
-		OnClickDelay:   v.OnClickDelay,
-		FillColor:      fixed(v.FillColor),
-		Mode:           vis.ButtonMode(v.Mode),
-		Size:           v.Size,
-		Control:        control,
+		LabeledConfig: labeled,
+		SettableConfig: migrateSettable(
+			v.CommandChannel,
+			0,
+			v.OnClickDelay,
+			staleness.StalenessTimeout,
+			v.FillColor,
+		),
+		Mode:    vis.ButtonMode(v.Mode),
+		Size:    v.Size,
+		Control: control,
 	}, nil
 }
 

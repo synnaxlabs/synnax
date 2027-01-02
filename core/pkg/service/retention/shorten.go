@@ -11,11 +11,13 @@ package retention
 
 import "github.com/synnaxlabs/x/telem"
 
-// shortens returns whether next keeps some data for less time than prev. It compares
-// the data outside every range, the data in ranges with no label that prev names, and
-// the data in ranges with each label that prev names. Data in ranges with several
-// labels takes the longest of these times, so no other case can get shorter.
-func shortens(prev, next Rule) bool {
+// Shortens returns whether next keeps some data for less time than prev. It compares
+// the times and the labels alone, so the two can be rules of different targets, such as
+// a channel and its folder. The zero Rule keeps all data forever, as no rule does.
+func Shortens(prev, next Rule) bool {
+	// Data in ranges with several labels takes the longest of the times for each, so no
+	// case can get shorter but the data outside every range, the data in ranges with no
+	// label that prev names, and the data in ranges with each label that it names.
 	if timeOf(next.Keep) < timeOf(prev.Keep) {
 		return true
 	}
