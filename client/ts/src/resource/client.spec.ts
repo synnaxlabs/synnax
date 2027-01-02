@@ -100,9 +100,13 @@ describe("Resource", () => {
       const { channel: ch } = await newPortChannel(client, `daq ${token}`, "AIN2");
       const types: resource.Type[] = ["channel"];
       const searchTerm = `${token} ain2`;
-      const found = await client.resources.search({ searchTerm, types, byPoint: true });
-      expect(found.map(({ name }) => name)).toEqual([ch.name]);
-      expect(await client.resources.search({ searchTerm, types })).toEqual([]);
+      const search = async (byPoint?: boolean) =>
+        (await client.resources.search({ searchTerm, types, byPoint })).map(
+          ({ name }) => name,
+        );
+      expect(await search(true)).toEqual([ch.name]);
+      // Other specs make channels whose names hold a word close to the port.
+      expect(await search()).not.toContain(ch.name);
     });
   });
 
