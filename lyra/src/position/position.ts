@@ -91,16 +91,17 @@ const buildOptions = ({
       return;
     options.push(opt);
   };
-  preferences.forEach((pref) => {
+  for (const pref of preferences) {
     const targetLoc = parseLocationOptions(pref.targetCorner);
     const dialogLoc = parseLocationOptions(pref.dialogCorner);
-    ALL_OPTIONS.filter(
-      (o) =>
+    for (const o of ALL_OPTIONS)
+      if (
         location.xyMatches(o.targetCorner, targetLoc) &&
-        location.xyMatches(o.dialogCorner, dialogLoc),
-    ).forEach(push);
-  });
-  ALL_OPTIONS.forEach(push);
+        location.xyMatches(o.dialogCorner, dialogLoc)
+      )
+        push(o);
+  }
+  for (const o of ALL_OPTIONS) push(o);
 
   if (initial == null) return options;
   const normalizedInitial = normalizePreference(initial);

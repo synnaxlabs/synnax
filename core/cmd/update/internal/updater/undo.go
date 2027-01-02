@@ -68,7 +68,7 @@ func (u Updater) Undo(ctx context.Context, undo Undo) (err error) {
 		c.update.To = &old
 	}
 	// An undo replaces an update that waits, as a new update does.
-	if err = remove(inst.Waiting()); err != nil {
+	if err = installation.RemoveBinary(inst.Waiting()); err != nil {
 		return err
 	}
 	return c.finish(ctx, c.undoService(ctx, undo))

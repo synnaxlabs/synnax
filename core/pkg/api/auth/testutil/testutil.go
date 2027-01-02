@@ -99,6 +99,7 @@ func (s Services) OpenAuth(ctx context.Context, oidc auth.Authenticator) *auth.S
 			APIKey:   s.APIKey,
 			OIDC:     oidc,
 		},
+		Disabled: s.User.Disabled,
 	}))
 }
 

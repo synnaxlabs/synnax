@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,8 +65,12 @@ const trustingContexts = (
 ): SecureContextOptions[] =>
   calls.flatMap(([options]) => (options?.ca == null ? [] : [options]));
 
-const openssl = (dir: string, args: string): void => {
-  execFileSync("openssl", args.split(" "), { cwd: dir, stdio: "ignore" });
+// An argument that follows the others can have a space.
+const openssl = (dir: string, args: string, ...rest: string[]): void => {
+  execFileSync("openssl", [...args.split(" "), ...rest], {
+    cwd: dir,
+    stdio: "ignore",
+  });
 };
 
 // Writes a test CA and returns its PEM text.
@@ -93,8 +97,86 @@ const createCertificates = (dir: string): void => {
   );
 };
 
+// Writes the certificates of a Core whose CA a new one replaces: old.crt, new.crt,
+// cross.crt, which is the key of the new CA signed by the old one, and node.crt, which
+// the new CA signs for 127.0.0.1. Both CAs have the same name.
+const replaceCA = (dir: string): void => {
+  const ids = "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n";
+  writeFileSync(join(dir, "ca.cnf"), `${ids}basicConstraints=critical,CA:TRUE\n`);
+  writeFileSync(join(dir, "node.cnf"), `${ids}subjectAltName=IP:127.0.0.1\n`);
+  const request = (name: string, subject: string): void =>
+    openssl(dir, `req ${KEY_ARGS} -keyout ${name}.key -out ${name}.csr -subj`, subject);
+  const sign = (name: string, issuer: string, out: string, kind: string): void =>
+    openssl(
+      dir,
+      `x509 -req -in ${name}.csr -CA ${issuer}.crt -CAkey ${issuer}.key ` +
+        `-CAcreateserial -out ${out}.crt -days 1 -extfile ${kind}.cnf`,
+    );
+  for (const name of ["old", "new"]) {
+    request(name, "/CN=Synnax CA");
+    openssl(
+      dir,
+      `x509 -req -in ${name}.csr -signkey ${name}.key -out ${name}.crt -days 1 ` +
+        "-extfile ca.cnf",
+    );
+  }
+  sign("new", "old", "cross", "ca");
+  request("node", "/CN=Synnax Node");
+  sign("node", "new", "node", "node");
+  sign("node", "old", "old-node", "node");
+};
+
 const alpnProtocol = (req: IncomingMessage): string | false | null =>
   req.socket instanceof TLSSocket ? req.socket.alpnProtocol : null;
+
+describe("a replaced CA", () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "freighter-replaced-ca-"));
+    replaceCA(dir);
+  });
+  afterAll(() => rmSync(dir, { recursive: true }));
+
+  const read = (names: string[]): string =>
+    names.map((name) => readFileSync(join(dir, `${name}.crt`), "utf8")).join("");
+
+  // Sends a request, with trust in some CAs, to a server that sends the chain.
+  const send = async (trusted: string[], chain: string[]) => {
+    const key = readFileSync(join(dir, "node.key"));
+    const server = createServer({ key, cert: read(chain) }, (req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      req.pipe(res);
+    });
+    onTestFinished(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const client = new HTTPClient({
+      endpoint: new url.URL({ host: "127.0.0.1", port }),
+      codec: binary.JSON_CODEC,
+      secure: true,
+      connector: trustCA(read(trusted)),
+    });
+    return await client.send("/", { message: "hi" }, messageZ, messageZ);
+  };
+
+  it.each([
+    ["the old CA of two", ["old", "new"], ["old-node", "old"]],
+    ["the new CA of two", ["old", "new"], ["node", "new"]],
+    ["a new CA that the old one signed", ["old"], ["node", "cross", "old", "new"]],
+    ["the new CA of a cross-signed chain", ["new"], ["node", "cross", "old", "new"]],
+  ])("should trust %s", async (_, trusted, chain) => {
+    await expect(send(trusted, chain)).resolves.toEqual({ message: "hi" });
+  });
+
+  it("should refuse a new CA that the old one did not sign", async () => {
+    await expect(send(["old"], ["node", "old", "new"])).rejects.toSatisfy((e) =>
+      UntrustedCertificate.matches(e),
+    );
+  });
+});
 
 describe("trustCA", () => {
   let dir: string;

@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Find a range in the Console and open its range overview, or retrieve it in code.
@@ -48,7 +48,8 @@ cannot change a view can search it, but cannot change its filters, sort, or layo
 
 ## Ranges toolbar
 
-The ranges toolbar has three groups:
+To open the ranges toolbar, click <Icon.Range /> or press **Alt+R** (**Option+R** on
+macOS). It has three groups:
 
 - **Running** -> the ranges that run now, with their child ranges under them.
 - **Favorites** -> the ranges that you star, in the order that you star them.

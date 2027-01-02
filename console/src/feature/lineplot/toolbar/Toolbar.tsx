@@ -14,7 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Access, LinePlot, Panel, Text } from "@synnaxlabs/pluto";
+import { Access, LinePlot, Panel, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Download } from "@/feature/lineplot/download";
@@ -67,7 +67,7 @@ const Internal = (): ReactElement => {
                   tooltip="Download data"
                   size="medium"
                   variant="text"
-                  onClick={download}
+                  onClick={() => download()}
                 >
                   <Icon.DownloadData />
                 </Button.Button>
@@ -90,7 +90,7 @@ const Internal = (): ReactElement => {
           </Flex.Box>
         </Base.Header>
         {hasUpdatePermission ? (
-          <Text.ProjectProvider value={project}>
+          <Project.DocumentProvider value={project}>
             <Tabs.Content itemKey="data">
               <Data />
             </Tabs.Content>
@@ -106,7 +106,7 @@ const Internal = (): ReactElement => {
             <Tabs.Content itemKey="rules">
               <Rules />
             </Tabs.Content>
-          </Text.ProjectProvider>
+          </Project.DocumentProvider>
         ) : (
           <Empty.Action message={`${name} is not editable`} />
         )}

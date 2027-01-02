@@ -50,7 +50,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         rename_if_taken: bool = ...,
     ) -> Table: ...
 
@@ -80,7 +80,7 @@ class Client:
     ) -> Table | list[Table]:
         """Create one or more tables.
 
-        :param tables: A single table or a list of them. Each one belongs to a project.
+        :param tables: A single table or a list of them. One with no project is global.
             When omitted, a table is created from the ``name`` and ``project`` keyword
             arguments.
         :param name: The name of the table to create when ``tables`` is omitted.
@@ -91,7 +91,7 @@ class Client:
             ValidationError.
         :returns: The created table, or a list of created tables when ``tables`` is a
             list.
-        :raises ValidationError: If a table does not belong to a project.
+        :raises ValidationError: If the name of a table is taken.
         """
         is_single = not isinstance(tables, list)
         if tables is None:
@@ -105,6 +105,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -120,6 +121,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Table: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -136,6 +154,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -158,9 +177,10 @@ class Client:
         """Retrieves tables. With no arguments, retrieves every table.
 
         Each filter field takes a value, a list of values, or an operator, and a table
-        must match every field. A plain ``key`` returns one table.
+        must match every field. A plain ``key`` or ``handle`` returns one table.
 
         :param key: Keeps tables with this key.
+        :param handle: Keeps tables with this handle.
         :param and_: Keeps tables that match every filter in the list.
         :param or_: Keeps tables that match any filter in the list.
         :param not_: Keeps tables that do not match the filter.
@@ -171,8 +191,8 @@ class Client:
         :param grouped: Keeps only tables in a group when True, and only tables in no
             group when False.
         :param one: Returns one table for any filter.
-        :returns: One table for a plain ``key`` or when ``one`` is set, otherwise a list
-            of tables. The list leaves out keys that do not exist.
+        :returns: One table for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of tables. The list leaves out keys that do not exist.
         :raises NotFoundError: If one table is wanted and none matches.
         :raises MultipleFoundError: If one table is wanted and more than one matches.
         :raises ValidationError: If a filter field is None.

@@ -167,7 +167,13 @@ func (t *tombstones) write(
 		Exec(ctx, tx); err != nil {
 		return err
 	}
-	dead := Tombstone{Key: c.Key(), Name: c.Name, Group: c.Group}
+	dead := Tombstone{
+		Key:   c.Key(),
+		Name:  c.Name,
+		Group: c.Group,
+		Unit:  c.Unit,
+		Units: c.Units,
+	}
 	if c.Group == nil {
 		dead.Project = c.Project
 	}
@@ -431,6 +437,9 @@ func (w Writer) heal(
 	if err != nil || len(moves) == 0 {
 		return err
 	}
+	if err = w.healUnits(ctx, channels, moves, keep); err != nil {
+		return err
+	}
 	opts := []gorp.RetargetOption{gorp.RetargetFromMissing()}
 	if keep != nil {
 		opts = append(opts, gorp.RetargetKeep(keep))
@@ -438,12 +447,8 @@ func (w Writer) heal(
 	if err = w.Retarget(ctx, moves, w.svc.retargets(), opts...); err != nil {
 		return err
 	}
-	dead := make([]Key, 0, len(moves))
-	for k := range moves {
-		dead = append(dead, k)
-	}
 	return w.svc.tombstones.table.NewDelete().
-		Where(gorp.MatchKeys[Key, *Tombstone](dead...)).
+		Where(gorp.MatchKeys[Key, *Tombstone](slices.Collect(maps.Keys(moves))...)).
 		Exec(ctx, w.tx)
 }
 

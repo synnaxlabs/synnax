@@ -45,6 +45,13 @@ func withScale(f icd.JSONField, scale, offset float64) icd.JSONField {
 	return f
 }
 
+func withUnit(f icd.JSONField, unit string) icd.JSONField {
+	b := f.Base()
+	b.Units = unit
+	f.SetBase(b)
+	return f
+}
+
 // withMax returns f with limit as its max.
 func withMax(f icd.JSONField, limit float64) icd.JSONField {
 	b := f.Base()

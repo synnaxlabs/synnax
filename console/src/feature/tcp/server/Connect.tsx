@@ -11,7 +11,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Flux } from "@synnaxlabs/pluto";
-import type { ReactElement } from "react";
+import type { ClipboardEvent, ReactElement } from "react";
 
 import {
   formPath,
@@ -20,7 +20,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/tcp/server/queries";
-import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/tcp/server/types";
 import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 
@@ -37,21 +37,29 @@ const useConnectForm = Device.createUseConnectForm({
   name: "TCP",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) => await Device.testDevice(client, SCAN_TYPE, values),
 });
 
 /** The connect form of a typed TCP server. Closes with the key of the server. */
 const Connect = (props: Device.ConnectProps): ReactElement => {
   const result = useConnectForm(props);
+  const handlePaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = Address.splitPaste(e);
+    if (pasted == null) return;
+    const { host, port = 0 } = pasted.address;
+    result.form.set(formPath.address, { host, port });
+  };
   return (
     <Device.ConnectForm
       {...result}
       icon={<Icon.Network />}
-      header={HEADER}
+      title={TITLE}
       namePlaceholder="Device name"
       onCancel={() => props.close()}
       onBack={props.onBack}
     >
-      <Form.Section title="Server">
+      <Form.Section title="Connection">
+        <Device.RackField integration={INTEGRATION_KEY} />
         <Flex.Box x>
           <Form.TextField
             path={formPath.address.host}
@@ -59,6 +67,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
             padHelpText={false}
             required
             grow
+            inputProps={{ onPaste: handlePaste }}
           />
           <Form.Field<number>
             path={formPath.address.port}
@@ -69,7 +78,6 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
             {(p) => <Address.PortInput {...p} emptyValue={0} />}
           </Form.Field>
         </Flex.Box>
-        <Device.RackField integration={INTEGRATION_KEY} />
       </Form.Section>
     </Device.ConnectForm>
   );
@@ -77,12 +85,12 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
 
 export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KEY);
 
-const HEADER = ["Device", "Connect", "TCP device"];
+const TITLE = "TCP device";
 
 export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "TCP",
-  title: "TCP device",
+  title: TITLE,
   description: "Read and write ICD messages on a TCP connection.",
   icon: <Icon.Network />,
   make: MAKE,

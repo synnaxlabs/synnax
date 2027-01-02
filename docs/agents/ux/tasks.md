@@ -29,6 +29,24 @@
   with the name that the Core plans as its placeholder, or "Channel name" until the Core
   knows one. For a taken name it says "Saves as tank_2". A rename of an existing channel
   stays in the task's list.
+- **The folder of a new channel is part of its name** (`Channel.PathInput`):
+  `engine.fuel.tank`. A task has no folder of its own: a separate Folder field was
+  rejected as bloat. The folder is dim and the name bright until the user edits them.
+  Typing suggests folders, and the folder button at the end of the field lists them all.
+  Tab and Enter take the highlighted folder, and Escape keeps the text as typed. A
+  folder that does not exist says "Creates folder engine.fuel". A name cannot reach a
+  folder of another project, so "Move to folder" disables those folders while a new
+  input is selected.
+- A new input takes the folder of the selected input, or else of the last one, however
+  it is added: the add button, a duplicate, a free port, a drop, or a field of a message
+  that is switched on for the first time. The list shows the folder, dim, after the name
+  of a new channel only.
+- "Move to folder" on the selected inputs moves the channels that exist and changes the
+  names of the new ones. In a tree of fields, it also shows on a message, topic, or
+  endpoint, and moves each of its fields, with the switched-off ones and the time field.
+  A new topic, record, message, or endpoint starts with no folder.
+- In a tree of fields, the details hold the name of a channel that exists too, because
+  the tree lists fields and not channels.
 - A list line that shows a command and a state has a caret beside each name that opens
   the same select. The cell shows the name alone, and the list shows the folder. A pick
   of one never changes the other.
@@ -39,12 +57,16 @@
   its raw readings a new channel too.
 - The command that moves a channel to another place says **Change source**, or **Change
   output** for the command channel of an output, after the sections of the channel page.
-  The field for the place has the word of the task form: Port (LabJack, NI), Entry
-  (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix). "Change port" was
-  rejected: a register is not a port.
-- **Folder** (`Task.FolderField`) sits with the task's own settings and holds only the
-  channels that a deploy creates. It moves nothing that exists. A folder of another
-  project names that project and is disabled. A global folder says "Global".
+  On the page itself, one pencil in the header of that section opens it. The page has no
+  other quick actions. The field for the place has the word of the task form: Port
+  (LabJack, NI), Entry (EtherCAT), Address (Modbus), Node ID (OPC UA), or Tag (Logix).
+  "Change port" was rejected: a register is not a port.
+- **Replace device** lists the same model first, then the other models of the kind, each
+  with its model in gray. When channels do not fit the new model, the dialog lists only
+  those, each with its reason and a port select on "No port". Synnax never picks a port
+  by itself, and a channel left on "No port" stays in its task, switched off. When no
+  port helps, the line says "No port fits". What else changes is one gray line per
+  change, and the only button is Replace.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as
   the way to enable the channel again.
 - A new task takes the only device of its make. With two or more, the device stays
@@ -80,15 +102,16 @@
   is one line until it holds a mapping.
 - An input that reads a number, and an analog output, has a **Scaling** section: the
   scale picker, then the fields of the picked scale, which edit the Library item. Its
-  header holds the newest value of the channel, or of the state channel of an output.
-  Under the picker it says how many other channels and tasks share the scale and when
-  its calibration is due. A date past due warns and never blocks a deploy. When the
-  input states no unit, the fields ask for the raw unit beside the scaled one. Rejected:
-  a scale editor in a dialog, and a preview of the port before a task is deployed.
+  header holds the newest value of the channel, or of the state channel of an output, in
+  the unit of its sample. Under the picker it says how many other channels and tasks
+  share the scale and when its calibration is due. A date past due warns and never
+  blocks a deploy. When the input states no unit, the fields ask for the raw unit beside
+  the scaled one. Rejected: a scale editor in a dialog, and a preview of the port before
+  a task is deployed.
 - The last item of the Scaling section of an input is **Save raw reading**, a checkbox
   with the name of the raw channel beside it. With it on, the header shows the raw
-  reading, an arrow, and the value. After an edit, it also shows the value after a
-  redeploy. It hides each number that repeats another.
+  reading, an arrow, and the value. After an edit that changes the value or its unit, it
+  also shows the value after a redeploy. It hides each number that repeats another.
 - A task that lists its channels in a record table, such as Modbus read, names the scale
   of each channel in a Scale column. A click on it opens the Scaling section under the
   item.
@@ -143,9 +166,24 @@
   before its location, which stays in place when the device opens. A port counts once,
   and a disabled entry still holds its port. A port that a channel needs beside its own
   counts too, such as the negative input of a differential pair. A click opens the list
-  of the free ports in short form ("AIN4–13"). A user who cannot see every task gets no
-  count, never a wrong one. Beside the count, the location gives up all of its width
-  before the name fades.
+  of the free ports: one line per bank, with its prefix and then a button for each
+  number. A user who cannot change tasks sees the numbers as text. A user who cannot see
+  every task gets no count, never a wrong one. Beside the count, the location gives up
+  all of its width before the name fades.
+- A click on a free port opens **Use port**, which gives the port a channel without the
+  form of the task:
+  - The channel is new by default. The name has the focus and starts with the folder of
+    the last channel of its kind in the task. The dialog names that channel when the new
+    one copies its settings: a digital line has none. The select above it also lists
+    each channel that the port can take. A pick of one that has a source opens **Change
+    source** with the port filled in.
+  - The channel joins the task on the device with the most channels of its kind, and the
+    dialog names that task. A select shows only when several tasks fit.
+  - With a running task, the main button is **Create and deploy**, since the channel has
+    no data before a deploy, and **Create channel** saves without one. With a stopped
+    task or none, **Create channel** is the main button: a deploy starts hardware, so it
+    takes a click on the other button.
+  - A port with a name on the terminal and an address shows both: "EIO0 (DIO8)".
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
   and the closed select shows the logo.

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
@@ -16,8 +17,8 @@ const at = (text: string): TimeStamp => new TimeStamp(text, "local");
 
 // `2026-08-10 .. 2026-08-17`, as local time.
 const range = (text: string): TimeRange => {
-  const [start, end] = text.split(" .. ");
-  return new TimeRange(at(start), at(end));
+  const ends = text.split(" .. ");
+  return new TimeRange(at(mustAt(ends, 0)), at(mustAt(ends, 1)));
 };
 
 const utc = (iso: string): TimeStamp => new TimeStamp(new Date(iso));
@@ -439,6 +440,12 @@ describe("phrases", () => {
         "2026-08-19T17:00:00Z",
         "since 9am pacific",
         "2026-08-19T16:00:00Z",
+      ],
+      [
+        "Asia/Tokyo",
+        "2026-08-20T03:00:00Z",
+        "2 hours before 1pm pacific",
+        "2026-08-19T18:00:00Z",
       ],
     ])("should read, in %s at %s, the last %s", (zone, time, text, expected) => {
       vi.stubEnv("TZ", zone);

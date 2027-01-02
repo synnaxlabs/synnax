@@ -213,7 +213,7 @@ describe("ICD queries", () => {
       expect(result.current.variant).toEqual("error");
       expect(result.current.status.message).toEqual("Failed to delete ICD");
       expect(result.current.status.description).toEqual(
-        `cannot delete icd ${ic.name} because task ${used.name} uses it`,
+        `Cannot delete icd ${ic.name} because task ${used.name} uses it`,
       );
     });
   });
@@ -273,7 +273,7 @@ describe("ICD queries", () => {
     it("should leave no ICD and show the error when the import fails", async () => {
       const { status, named } = await importNew(`icd-${id.create()}`, "color\n");
       expect(status.description).toEqual(
-        'row 1: unknown column "color": expected message, id, extended, length, ' +
+        'Row 1: unknown column "color": expected message, id, extended, length, ' +
           "field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, " +
           "or max",
       );

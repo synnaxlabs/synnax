@@ -14,6 +14,8 @@ import {
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  Suspense,
+  use,
   useLayoutEffect,
   useRef,
   useState,
@@ -449,6 +451,57 @@ const Chain = (): ReactElement => {
         <Dialog.Dialog>
           <input aria-label="Name" autoFocus />
         </Dialog.Dialog>
+      </Dialog.Frame>
+    </Shortcut.Provider>
+  );
+};
+
+/** One frame that swaps its modal, or drops it and stays open. */
+const Swap = (): ReactElement => {
+  const [step, setStep] = useState<"first" | "second" | "page" | null>("first");
+  return (
+    <Shortcut.Provider>
+      {step === "page" && <input aria-label="Page field" autoFocus />}
+      <Dialog.Frame id="swap" variant="modal">
+        <Dialog.Trigger>Start</Dialog.Trigger>
+        {step === "first" && (
+          <Dialog.Dialog>
+            <button onClick={() => setStep("second")}>Next</button>
+            <button onClick={() => setStep(null)}>Drop</button>
+            <button onClick={() => setStep("page")}>Edit in page</button>
+          </Dialog.Dialog>
+        )}
+        {step === "second" && (
+          <Dialog.Dialog key="second">
+            <input aria-label="Name" autoFocus />
+          </Dialog.Dialog>
+        )}
+      </Dialog.Frame>
+    </Shortcut.Provider>
+  );
+};
+
+interface AnswerProps {
+  answer: Promise<string>;
+}
+
+const Answer = ({ answer }: AnswerProps): ReactElement => <p>{use(answer)}</p>;
+
+/** Two steps in one frame that suspend after they show, as a wait for data does. */
+const Suspending = ({ answer }: AnswerProps): ReactElement => {
+  const [step, setStep] = useState("first");
+  const [asked, setAsked] = useState(false);
+  return (
+    <Shortcut.Provider>
+      <Dialog.Frame variant="modal">
+        <Dialog.Trigger>Start</Dialog.Trigger>
+        <Suspense>
+          <Dialog.Dialog key={step}>
+            <button onClick={() => setStep("second")}>Next</button>
+            <button onClick={() => setAsked(true)}>Ask</button>
+            {asked && <Answer answer={answer} />}
+          </Dialog.Dialog>
+        </Suspense>
       </Dialog.Frame>
     </Shortcut.Provider>
   );
@@ -1121,6 +1174,75 @@ describe("Dialog", () => {
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(start);
       });
+
+      describe("in a frame that stays open", () => {
+        const openSwap = async (): Promise<HTMLElement> => {
+          await renderThemed(<Swap />);
+          const start = button("Start");
+          start.focus();
+          await userEvent.keyboard("{Enter}");
+          return start;
+        };
+
+        it("should give the focus to the opener only after the last modal", async () => {
+          const start = await openSwap();
+          const onFocus = vi.fn();
+          start.addEventListener("focus", onFocus);
+          await userEvent.click(button("Next"));
+          await expect.element(page.getByLabelText("Name")).toHaveFocus();
+          expect(onFocus).not.toHaveBeenCalled();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+
+        it("should give the focus to the opener when no modal takes the place", async () => {
+          const start = await openSwap();
+          await userEvent.click(button("Drop"));
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+
+        it("should leave the focus in a field that takes it as the modal goes", async () => {
+          await openSwap();
+          await userEvent.click(button("Edit in page"));
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(field("Page field"));
+        });
+
+        it("should give the focus back to an SVG element after the last modal", async () => {
+          await renderThemed(<Swap />);
+          const pipe = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          pipe.tabIndex = 0;
+          document.body.append(pipe);
+          onTestFinished(() => pipe.remove());
+          pipe.focus();
+          act(() => Dialog.open("swap"));
+          await userEvent.click(button("Next"));
+          await expect.element(page.getByLabelText("Name")).toHaveFocus();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(pipe);
+        });
+
+        it("should free the page while the modal suspends, then show it again", async () => {
+          const { promise, resolve } = Promise.withResolvers<string>();
+          await renderThemed(<Suspending answer={promise} />);
+          const start = button("Start");
+          start.focus();
+          await userEvent.keyboard("{Enter}");
+          await userEvent.click(button("Next"));
+          await userEvent.click(button("Ask"));
+          await expect.poll(() => document.querySelector("dialog:modal")).toBeNull();
+          expect(document.activeElement).toBe(start);
+          resolve("Ready");
+          await expect.element(page.getByText("Ready")).toBeVisible();
+          expect(document.querySelector("dialog:modal")).not.toBeNull();
+          await userEvent.keyboard("{Escape}");
+          await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+          expect(document.activeElement).toBe(start);
+        });
+      });
     });
 
     describe("name", () => {
@@ -1386,6 +1508,12 @@ describe("Dialog", () => {
         assert(dialog instanceof HTMLDialogElement);
         dialog.close();
         await expect.poll(() => dialog.matches(":modal")).toBe(true);
+      });
+
+      it("should ignore a close event that comes once the dialog shows again", async () => {
+        const { trigger, dialog } = await openModal(FIELDS);
+        act(() => void dialog.dispatchEvent(new Event("close")));
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
       });
 
       it("should close nested dropdowns one Escape at a time before the modal", async () => {
@@ -1687,7 +1815,7 @@ describe("Dialog", () => {
 
   describe("variants", () => {
     const VARIANTS: Dialog.Variant[] = ["connected", "floating", "modal"];
-    VARIANTS.forEach((variant) => {
+    for (const variant of VARIANTS)
       it(`should display a ${variant} dialog`, () => {
         const c = render(
           <Shortcut.Provider>
@@ -1706,11 +1834,10 @@ describe("Dialog", () => {
         const surface = variant === "modal" ? surfaceOf(dialog) : dialog;
         expect(surface.classList).toContain(`lyra--${variant}`);
       });
-    });
   });
   describe("portal target", () => {
     const VARIANTS: Dialog.Variant[] = ["floating", "modal"];
-    VARIANTS.forEach((variant) => {
+    for (const variant of VARIANTS) {
       it(`should portal a ${variant} dialog into the root element by default`, () => {
         const root = document.createElement("div");
         root.id = "root";
@@ -1741,7 +1868,7 @@ describe("Dialog", () => {
         expect(target.contains(c.getByRole("dialog"))).toBe(true);
         target.remove();
       });
-    });
+    }
   });
   describe("anchor", () => {
     afterEach(() => {

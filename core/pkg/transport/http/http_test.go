@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
@@ -183,6 +184,11 @@ var _ = Describe("HTTP", func() {
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
+			),
+			Entry(
+				"unary channel count within",
+				http.MethodPost,
+				"/api/v1/channel/count-within",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
 			Entry(
@@ -656,6 +662,10 @@ var _ = Describe("HTTP", func() {
 			Entry("device set group", "/device/set-group"),
 			Entry("task rename", "/task/rename"),
 			Entry("view rename", "/view/rename"),
+			Entry("arc directory create", "/arc/directory/create"),
+			Entry("arc directory retrieve", "/arc/directory/retrieve"),
+			Entry("arc directory dispatch", "/arc/directory/dispatch"),
+			Entry("arc directory delete", "/arc/directory/delete"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
@@ -1185,6 +1195,18 @@ var _ = Describe("HTTP", func() {
 			Expect(res.Body).To(
 				ContainSubstring("sy.auth.missing_credentials"),
 			)
+		})
+		It("Should refuse a session token in the URL", func() {
+			token := url.QueryEscape(
+				"Bearer " + loginWithCookie("localhost:9090").Value,
+			)
+			res := post(
+				"/api/v1/auth/session/renew?freighterctxAuthorization="+token,
+				nil,
+				struct{}{},
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+			Expect(res.Body).To(ContainSubstring("sy.auth.missing_credentials"))
 		})
 		It("Should read the cookie on every unary route", func() {
 			const unauthenticated = "no authentication token"

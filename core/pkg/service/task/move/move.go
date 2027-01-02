@@ -175,6 +175,14 @@ type Need struct {
 	Address string `json:"address"`
 }
 
+// Adjusted is a loss that some channels have at their new address.
+type Adjusted struct {
+	// Channels are the channels.
+	Channels channel.Keys `json:"channels"`
+	// Note is the loss, as config.Fit gives it.
+	Note string `json:"note"`
+}
+
 // Result is what a Writer changed.
 type Result struct {
 	// Moved holds the entries of the changes in their order, without the ones that were
@@ -184,9 +192,16 @@ type Result struct {
 	Created []task.Key `json:"created"`
 	// Emptied holds the tasks that lost their last entry.
 	Emptied []task.Key `json:"emptied"`
+	// AllOff holds the tasks whose entries are now all switched off.
+	AllOff []task.Key `json:"all_off"`
+	// Adjusted holds what channels lose, one for each kind of loss.
+	Adjusted []Adjusted `json:"adjusted"`
+	// ClearedTares holds the channels whose tare ends, because their task, device, or
+	// port changed, or a setting such as their range, or they are now switched off.
+	ClearedTares channel.Keys `json:"cleared_tares"`
 	// Needs holds the channels to check.
 	Needs []Need `json:"needs"`
-	// Stop holds the running tasks that lost their last entry, and those that give an
+	// Stop holds the running tasks of Emptied and AllOff, and those that give an
 	// entry or an address to a task before them in Deploy. The change takes effect once
 	// each one stops, and then each task of Deploy starts.
 	Stop []task.Key `json:"stop"`

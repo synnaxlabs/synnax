@@ -31,8 +31,21 @@ const Latest = v4.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "ethercat.ReadConfig",
+	Links: []imex.Link{
+		{Path: "channels.*.channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ethercat_slave"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"entry"},
+		},
+		{Path: "channels.*.raw.channel", Type: "channel"},
+		{Path: "startup_parameters.*.device", Type: "ethercat_slave"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -94,8 +107,14 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "ethercat.WriteConfig",
+	Links: []imex.Link{
+		{Path: "channels.*.cmd_channel", Type: "channel"},
+		{Path: "channels.*.state_channel", Type: "channel"},
+		{Path: "channels.*.device", Type: "ethercat_slave"},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -157,9 +176,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v1.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "ethercat.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

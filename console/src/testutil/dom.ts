@@ -124,6 +124,10 @@ export const textLeftOf = (el: Element): number => {
   return range.getBoundingClientRect().left;
 };
 
+/** Expects two positions to be less than one pixel apart. */
+export const expectNear = (a: number, b: number): void =>
+  expect(Math.abs(a - b)).toBeLessThan(1);
+
 /** @returns the caret that opens the item, or the group of the heading, in place. */
 export const getCaret = (el: Element): Element => {
   const caret = (el.closest(".lyra-header-group") ?? el).querySelector(
@@ -257,6 +261,12 @@ export const getInputItem = (labelText: string): HTMLElement => {
   const item = screen.getByText(labelText).closest<HTMLElement>(".lyra-input__item");
   if (item == null) throw new Error(`no input item wraps label ${labelText}`);
   return item;
+};
+
+/** Opens the closed section of a form whose title is the text. */
+export const openSection = async (title: string): Promise<void> => {
+  const name = new RegExp(`^${title}`);
+  fireEvent.click(await screen.findByRole("button", { name, expanded: false }));
 };
 
 /** The bounds of the box that the user sees around a text input. */

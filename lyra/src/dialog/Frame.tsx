@@ -15,6 +15,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -23,6 +24,7 @@ import type { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
 import { contains, PORTAL_ID_ATTR, useClickOutside } from "@/dialog/useClickOutside";
+import type { ReplacedModal } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
 import { CONTEXT_MENU_CLASS } from "@/menu/types";
@@ -142,6 +144,12 @@ interface InternalContextValue extends Pick<
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
+  /** Whether the frame is open. It turns false before a modal that closes goes away. */
+  openRef: RefObject<boolean>;
+  /** The modal that another one replaces, during the render that does it. */
+  replacedRef: RefObject<ReplacedModal | null>;
+  /** Counts what keeps the dialog open under a modal. */
+  staysRef: RefObject<number>;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -150,6 +158,28 @@ const [InternalContext, useInternalContext] = context.create<InternalContextValu
 });
 
 export { useInternalContext };
+
+/**
+ * Keeps the enclosing dialog open under a modal that opens over it, such as one that
+ * confirms an edit in the dialog. Without it, the dialog closes once the modal takes
+ * the focus.
+ */
+export const useStayUnderModal = (stay: boolean): void => {
+  const { staysRef } = useInternalContext("Dialog.useStayUnderModal");
+  useEffect(() => {
+    if (!stay) return;
+    staysRef.current++;
+    return () => {
+      staysRef.current--;
+    };
+  }, [stay, staysRef]);
+};
+
+// Whether the target is in a modal that opened over the frame.
+const inModalOver = (frame: Element, target: Element): boolean => {
+  const modal = target.closest("dialog");
+  return modal != null && !modal.contains(frame);
+};
 
 const FRAME_CLASS = CSS.BE("dialog", "frame");
 export const SURFACE_CLASS = CSS.BE("dialog", "dialog");
@@ -221,6 +251,26 @@ const PREFERENCES: position.LocationPreference[] = [
   },
 ];
 
+interface OpenProps {
+  visible: boolean;
+  openRef: RefObject<boolean>;
+}
+
+/**
+ * Holds whether the frame is open. React cleans up in the order of the tree, so this
+ * comes before the modal, which reads it as it goes away.
+ */
+const Open = ({ visible, openRef }: OpenProps): null => {
+  useLayoutEffect(() => {
+    if (!visible) return;
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, [visible]);
+  return null;
+};
+
 /**
  * Pairs a {@link Trigger} with a {@link Dialog}, owning whether it is open and placing
  * it in whatever space the viewport leaves. A dialog that is not modal closes when a
@@ -288,6 +338,14 @@ export const Frame = ({
   const prevAvailableHeight = useRef<number | undefined>(undefined);
   const dialogRef = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const openRef = useRef(false);
+  const replacedRef = useRef<ReplacedModal | null>(null);
+  const staysRef = useRef(0);
+  const staysUnder = (target: EventTarget | null): boolean =>
+    staysRef.current > 0 &&
+    targetRef.current != null &&
+    target instanceof Element &&
+    inModalOver(targetRef.current, target);
   const triggerRef = (el: HTMLElement | null) => {
     trigger.current = el;
   };
@@ -427,6 +485,7 @@ export const Frame = ({
     if (!visibleRef.current || dialogRef.current == null || targetRef.current == null)
       return true;
     if (variant !== "modal") {
+      if (staysUnder(e.target)) return true;
       const dialog = dialogRef.current;
       const visibleChildren = dialog.getElementsByClassName(CSS.visible(true));
       let exclude = visibleChildren != null && visibleChildren.length > 0;
@@ -459,6 +518,7 @@ export const Frame = ({
         !(target instanceof Element) ||
         contains(frame, target) ||
         anchor?.contains(target) === true ||
+        staysUnder(target) ||
         // A context menu opened over the dialog acts on it, and so do its submenus.
         inContextMenu(target) ||
         // A dialog in a context menu closes with the menu, since a chosen item gives
@@ -488,11 +548,14 @@ export const Frame = ({
     ref: combinedDialogRef,
     id,
     trigger,
+    openRef,
+    replacedRef,
     targetCorner,
     dialogCorner,
     style,
     pending,
     openOnFocusOutside,
+    staysRef,
   };
 
   const ctxValue = {
@@ -511,6 +574,7 @@ export const Frame = ({
   return (
     <Context value={ctxValue}>
       <InternalContext value={internalContextValue}>
+        <Open visible={visible} openRef={openRef} />
         <Flex.Box
           {...rest}
           {...{ [PORTAL_ID_ATTR]: id }}

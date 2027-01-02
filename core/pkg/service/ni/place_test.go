@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -111,9 +112,10 @@ var _ = Describe("Placement", func() {
 	) ([]patch.Set, error) {
 		GinkgoHelper()
 		s := store(name)
-		return s.Place(ctx, db, configure(ctx, s, entries[name]), config.Point{
+		fit, err := s.Place(ctx, db, configure(ctx, s, entries[name]), config.Point{
 			Entry: "a", Device: device.ResourceID(to.Key), Address: address,
 		})
+		return fit.Edits, err
 	}
 	set := func(field string, value any) patch.Set {
 		return patch.Set{Path: []string{field}, Value: value}
@@ -161,7 +163,7 @@ var _ = Describe("Placement", func() {
 				s := store(name)
 				key := configure(ctx, s, entries[name])
 				for _, p := range MustSucceed(s.Points(ctx, db, key)) {
-					Expect(s.Place(ctx, db, key, p)).To(BeEmpty())
+					Expect(s.Place(ctx, db, key, p)).To(HaveField("Edits", BeEmpty()))
 				}
 			},
 			Entry("an analog input", "analog read"),
@@ -185,6 +187,165 @@ var _ = Describe("Placement", func() {
 			Entry("a digital input on an output port", "digital read", "port1/line0"),
 			Entry("a digital output on an input port", "digital write", "port0/line0"),
 		)
+
+		Describe("A device whose ports take only some channels", func() {
+			var partial device.Device
+			BeforeEach(func(ctx SpecContext) {
+				volts := []spatial.ClosedBounds{{Lower: -5, Upper: 5}}
+				amps := []spatial.ClosedBounds{{Lower: 0, Upper: 0.02}}
+				partial = device.Device{Name: "Mod4", Hardware: &device.Hardware{
+					AnalogInputs: []device.AnalogInputPort{
+						{
+							Port:            0,
+							Types:           []device.AIChannelType{"ai_voltage"},
+							TerminalConfigs: []device.TerminalConfig{"Diff"},
+						},
+						{
+							Port: 1,
+							Types: []device.AIChannelType{
+								"ai_voltage", "ai_current", "ai_accel", "ai_rtd",
+							},
+							TerminalConfigs: []device.TerminalConfig{"RSE"},
+						},
+					},
+					AnalogOutputs: []device.AnalogOutputPort{
+						{Port: 0, Types: []device.AOChannelType{
+							"ao_voltage", "ao_current",
+						}},
+						{Port: 1, Types: []device.AOChannelType{"ao_current"}},
+					},
+					CounterInputs: []device.CounterPort{
+						{Port: 0, Types: []device.CIChannelType{"ci_edge_count"}},
+					},
+					AIVoltageRanges: volts, AOVoltageRanges: volts,
+					AICurrentRanges: amps, AOCurrentRanges: amps,
+				}}
+				create(ctx, &partial)
+			})
+			put := func(
+				ctx SpecContext,
+				name, address string,
+				entry map[string]any,
+			) (config.Fit, error) {
+				GinkgoHelper()
+				s := store(name)
+				return s.Place(ctx, db, configure(ctx, s, entry), config.Point{
+					Entry:   "a",
+					Device:  device.ResourceID(partial.Key),
+					Address: address,
+				})
+			}
+			rng := func(lower, upper float64) map[string]any {
+				return map[string]any{"lower": lower, "upper": upper}
+			}
+
+			DescribeTable("Should take a channel that the port takes",
+				func(ctx SpecContext, name, address string, entry map[string]any) {
+					Expect(put(ctx, name, address, entry)).To(SatisfyAll(
+						HaveField("Edits", ContainElement(
+							set("device", partial.Key.String()),
+						)),
+						HaveField("Notes", BeEmpty()),
+						HaveField("Confirm", BeEmpty()),
+					))
+				},
+				Entry("a voltage input", "analog read", "ai0", map[string]any{
+					"type":            "ai_voltage",
+					"terminal_config": "Diff",
+					"range":           rng(-5, 5),
+				}),
+				Entry("the default terminal configuration", "analog read", "ai1",
+					map[string]any{
+						"type": "ai_voltage", "terminal_config": "Cfg_Default",
+						"range": rng(0, 1),
+					}),
+				Entry("a type with no terminal configuration", "analog read", "ai1",
+					map[string]any{"type": "ai_rtd"}),
+				Entry("a current input with an external shunt, whatever its range",
+					"analog read", "ai1", map[string]any{
+						"type": "ai_current", "terminal_config": "RSE",
+						"shunt_resistor_loc": "External", "range": rng(0, 5),
+					}),
+				Entry("a voltage output", "analog write", "ao0", map[string]any{
+					"type": "ao_voltage", "range": rng(-5, 5),
+				}),
+				Entry("a counter", "counter read", "ctr0", map[string]any{
+					"type": "ci_edge_count",
+				}),
+			)
+
+			DescribeTable("Should refuse a channel that the port does not take",
+				func(
+					ctx SpecContext,
+					name, address string,
+					entry map[string]any,
+					message string,
+					none bool,
+				) {
+					noAddress := MatchError(config.ErrNoAddress)
+					if !none {
+						noAddress = Not(noAddress)
+					}
+					Expect(put(ctx, name, address, entry)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(message)),
+						noAddress,
+					))
+				},
+				Entry("a type that only another port takes", "analog read", "ai0",
+					map[string]any{
+						"type": "ai_current", "shunt_resistor_loc": "External",
+					}, "port ai0 does not take current channels", false),
+				Entry("a type that no port takes", "analog read", "ai0",
+					map[string]any{"type": "ai_thermocouple"},
+					"the device does not take thermocouple channels", true),
+				Entry("a terminal configuration that only another port takes",
+					"analog read", "ai1", map[string]any{
+						"type": "ai_voltage", "terminal_config": "Diff",
+						"range": rng(0, 1),
+					}, "port ai1 does not take Diff inputs", false),
+				Entry("a terminal configuration that no port takes", "analog read",
+					"ai1", map[string]any{
+						"type": "ai_voltage", "terminal_config": "NRSE",
+						"range": rng(0, 1),
+					}, "the device does not take NRSE inputs", true),
+				Entry("a voltage input past the ranges", "analog read", "ai0",
+					map[string]any{"type": "ai_voltage", "range": rng(-10, 10)},
+					"the device has no range from -10 to 10 V", true),
+				Entry("a current input past the ranges", "analog read", "ai1",
+					map[string]any{
+						"type": "ai_current", "shunt_resistor_loc": "Internal",
+						"range": rng(0, 0.05),
+					}, "the device has no range from 0 to 0.05 A", true),
+				Entry("a voltage output past the ranges", "analog write", "ao0",
+					map[string]any{"type": "ao_voltage", "range": rng(0, 10)},
+					"the device has no range from 0 to 10 V", true),
+				Entry("a current output past the ranges", "analog write", "ao1",
+					map[string]any{"type": "ao_current", "range": rng(0, 1)},
+					"the device has no range from 0 to 1 A", true),
+				Entry("an output that only another port takes", "analog write", "ao1",
+					map[string]any{"type": "ao_voltage", "range": rng(0, 1)},
+					"port ao1 does not take voltage channels", false),
+				Entry("a counter that no port takes", "counter read", "ctr0",
+					map[string]any{"type": "ci_frequency"},
+					"the device does not take frequency channels", true),
+				Entry("a digital input on a device with no lines", "digital read",
+					"port0/line0", map[string]any{},
+					"the device has no digital line for the channel", true),
+			)
+
+			It("Should refuse every channel of a kind that the device lacks", func(
+				ctx SpecContext,
+			) {
+				partial = device.Device{Name: "Mod5", Hardware: &device.Hardware{}}
+				create(ctx, &partial)
+				Expect(put(ctx, "analog read", "ai0", entries["analog read"])).Error().
+					To(SatisfyAll(
+						MatchError(config.ErrNoAddress),
+						MatchError(ContainSubstring("the device has no analog inputs")),
+					))
+			})
+		})
 
 		DescribeTable("Should refuse an address of another kind",
 			func(ctx SpecContext, name, address, example string) {
@@ -218,8 +379,9 @@ var _ = Describe("Placement", func() {
 					map[string]any{"type": "ai_temp_builtin"},
 				)
 				at := config.Point{Entry: "a", Device: device.ResourceID(bare.Key)}
-				Expect(svc.AnalogRead.Place(ctx, db, key, at)).
-					To(Equal([]patch.Set{set("device", bare.Key.String())}))
+				Expect(svc.AnalogRead.Place(ctx, db, key, at)).To(HaveField(
+					"Edits", Equal([]patch.Set{set("device", bare.Key.String())}),
+				))
 				at.Address = "ai0"
 				Expect(svc.AnalogRead.Place(ctx, db, key, at)).Error().
 					To(MatchError(ContainSubstring("inside a device has no port")))

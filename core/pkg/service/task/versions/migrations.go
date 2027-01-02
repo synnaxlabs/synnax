@@ -54,6 +54,7 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 			}),
 			v4.Migration,
 			v5.Migration,
+			v5.NewNameMigration(cfg.Status),
 		},
 	)
 }

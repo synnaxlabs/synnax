@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { capture, fixtures } from "@/index";
+
+export const devServer = true;
 
 const PROJECT = capture.PROJECT;
 const CORE_NAME = "Local Core";
@@ -46,6 +48,9 @@ const removeCore = async (
   await menu
     .getByText(/^Remove/)
     .first()
+    .click({ timeout: 5000 });
+  await session.page
+    .getByRole("button", { name: "Remove", exact: true })
     .click({ timeout: 5000 });
   await session.waitForHidden(item);
 };

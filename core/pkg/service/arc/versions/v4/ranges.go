@@ -32,7 +32,7 @@ func ParseStored(src string) (text.Text, parser.Config, *diagnostics.Diagnostics
 	if diag == nil || cfg.AllowDashedNames {
 		return t, cfg, diag
 	}
-	dashed := parser.Config{AllowDashedNames: true}
+	dashed := parser.Config{AllowDashedNames: true, FreeLines: true}
 	if d, dashedDiag := text.Parse(text.Text{Raw: src}, dashed); dashedDiag == nil {
 		return d, dashed, nil
 	}

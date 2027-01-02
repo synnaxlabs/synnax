@@ -31,15 +31,15 @@ export class ScrollKeeper {
 
   /** Scrolls each element back to the last offset it had in the document. */
   restore(): void {
-    this.offsets.forEach((offset, el) => {
+    for (const [el, offset] of this.offsets) {
       if (!this.root.contains(el)) {
         this.offsets.delete(el);
-        return;
+        continue;
       }
       el.scrollTo({ left: offset.x, top: offset.y, behavior: "instant" });
       // An element that no longer overflows stays at zero, which sends no event.
       if (xy.equals(offsetOf(el), xy.ZERO)) el.dispatchEvent(new Event("scroll"));
-    });
+    }
   }
 
   private record({ target }: Event): void {

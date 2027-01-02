@@ -40,6 +40,7 @@ const createStreamedClient = async (send: Mock) => {
       framer: frames,
       cache,
       channels: cache.createTable({ name: "channels" }),
+      groups: cache.createTable({ name: "folders" }),
       statuses,
       lookUpChannels: async () => [],
     }),

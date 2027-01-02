@@ -10,12 +10,17 @@
 package versions_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	graph "github.com/synnaxlabs/arc/graph/versions/v1"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -249,6 +254,43 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Entry("v4 before the type", "testdata/import_v4.json"),
 	)
 
+	Describe("Units", func() {
+		// envelope returns the envelope of a file whose units are the JSON list units.
+		envelope := func(units string) imex.Envelope {
+			GinkgoHelper()
+			var env imex.Envelope
+			Expect(json.Unmarshal([]byte(`{
+				"version": 5, "type": "arc-automation", "name": "a",
+				"source": {"mode": "text", "text": {"raw": "p > 50psi -> out"}},
+				"units": `+units+`
+			}`), &env)).To(Succeed())
+			return env
+		}
+
+		It("Should return each unit that the file names", func(ctx SpecContext) {
+			env := envelope(
+				`[{"channel": 7, "unit": "psi"}, {"channel": 8, "unit": ""}]`,
+			)
+			Expect(versions.DecodeUnits(env)).To(Equal([]channel.FileUnit{
+				{Channel: 7, Unit: "psi"}, {Channel: 8},
+			}))
+			a := MustSucceed(versions.DecodeImExEnvelope(ctx, env))
+			Expect(a.Base().Units).To(BeEmpty())
+		})
+
+		It("Should return none for a file from an older version", func() {
+			Expect(versions.DecodeUnits(LoadEnvelope("testdata/import_v0_state.json"))).
+				To(BeEmpty())
+			Expect(versions.DecodeUnits(LoadEnvelope("testdata/import_v4.json"))).
+				To(BeEmpty())
+		})
+
+		It("Should refuse units of another shape", func() {
+			Expect(versions.DecodeUnits(envelope(`{"psi": 7}`))).Error().
+				To(MatchError(ContainSubstring("units")))
+		})
+	})
+
 	It("Should drop the key on the wire", func(ctx SpecContext) {
 		Expect(decode(ctx, "testdata/import_v3.json").Base().Key).To(Equal(uuid.Nil()))
 	})
@@ -287,4 +329,40 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		// otherwise lift to a blank Arc instead of failing.
 		Entry("versionless export", "testdata/import_unrecognized_versionless.json"),
 	)
+})
+
+var _ = DescribeTable("DefinitionOf", func(fileType, want string) {
+	Expect(versions.DefinitionOf(fileType)).To(Equal(want))
+},
+	Entry("an automation", "arc-automation", "arc.Arc.automation"),
+	Entry("a module", "arc-module", "arc.Arc.module"),
+	Entry("a header that no export writes", "arc", ""),
+)
+
+var _ = Describe("RewriteText", func() {
+	automation := func(src versions.Source) versions.Arc {
+		return versions.Arc{Variant: versions.AutomationArc{Base: versions.Base{
+			Name: "interlock", Source: src,
+		}}}
+	}
+
+	It("Should give a text the form of the current language", func() {
+		src := versions.TextSource{Text: text.Text{
+			Raw: "stage hold() {\n    1 -> out\n    limit := abs (5)\n}",
+		}}
+		got := versions.RewriteText(automation(versions.Source{Variant: src})).Base()
+		Expect(got.Source.Variant).To(HaveField(
+			"Text.Raw", "stage hold() {\n    limit := abs(5)\n    1 -> out\n}",
+		))
+	})
+
+	It("Should give each function body of a graph that form", func() {
+		src := versions.GraphSource{Graph: graph.Graph{Functions: ir.Functions{{
+			Key: "size", Body: ir.Body{Raw: "{ x := abs (2) }"},
+		}}}}
+		got := versions.RewriteText(automation(versions.Source{Variant: src})).Base()
+		Expect(got.Source.Variant).To(HaveField(
+			"Graph.Functions", ConsistOf(HaveField("Body.Raw", "{ x := abs(2) }")),
+		))
+	})
 })

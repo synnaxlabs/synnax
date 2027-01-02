@@ -69,7 +69,7 @@ type unionVariantData struct {
 	SchemaName string
 	// Doc is the rendered per-variant documentation comment, if any.
 	Doc string
-	// ParentSchemas are the schema consts the variant composes via .extend: the
+	// ParentSchemas are the schema consts the variant composes via Extend: the
 	// union's shared base schema(s) followed by the variant's payload schema.
 	// The variant adds only the discriminator, so shared fields are not
 	// duplicated.
@@ -78,12 +78,23 @@ type unionVariantData struct {
 	// schema. Populated only for inline variants, whose Synthetic payload has
 	// no standalone schema const to extend.
 	Fields []fieldData
+	// SafeExtend is true when the first parent schema holds a refinement. Zod refuses
+	// to overwrite a key of such a schema with extend.
+	SafeExtend bool
+}
+
+// Extend returns the Zod method that adds fields to the variant's parent schemas.
+func (v unionVariantData) Extend() string {
+	if v.SafeExtend {
+		return "safeExtend"
+	}
+	return "extend"
 }
 
 // processUnion builds the template view for a discriminated union. Each variant
 // composes the union's shared base schema(s) and its own payload schema via
-// zod .extend, adding only the discriminator literal, so the shared fields are
-// not duplicated across variants.
+// zod .extend, or .safeExtend when the first parent holds a refinement, adding only
+// the discriminator literal, so the shared fields are not duplicated across variants.
 func (p *Plugin) processUnion(
 	entry resolution.Type,
 	table *resolution.Table,
@@ -145,11 +156,16 @@ func (p *Plugin) processVariant(
 	}
 	omitted := variantOmissions(v, table)
 	bases, fields := variantShape(form, v, table)
+	addParent := func(ref resolution.TypeRef, schema string) {
+		if len(vd.ParentSchemas) == 0 {
+			parent, _, ok := resolution.Dealias(ref, table)
+			vd.SafeExtend = ok && refined(parent, table)
+		}
+		vd.ParentSchemas = append(vd.ParentSchemas, schema)
+	}
 	for _, ext := range bases {
 		if pn, ok := parentSchemaName(ext, table, data); ok {
-			vd.ParentSchemas = append(
-				vd.ParentSchemas, pn+omitClause(ext, omitted, table),
-			)
+			addParent(ext, pn+omitClause(ext, omitted, table))
 		}
 	}
 	for _, f := range fields {
@@ -159,7 +175,7 @@ func (p *Plugin) processVariant(
 	}
 	if !v.Inline {
 		if pn, ok := parentSchemaName(v.Type, table, data); ok {
-			vd.ParentSchemas = append(vd.ParentSchemas, pn)
+			addParent(v.Type, pn)
 		}
 	}
 	return vd

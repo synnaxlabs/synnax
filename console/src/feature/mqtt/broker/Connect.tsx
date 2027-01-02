@@ -7,17 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type mqtt, rack, TimeSpan } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
+import { type mqtt, rack, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import type { ReactElement } from "react";
 
 import {
   type FormValues,
@@ -25,9 +22,7 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
 import { SCAN_TYPE } from "@/feature/mqtt/broker/scan";
-import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 import { TLS } from "@/platform/tls";
 
@@ -38,76 +33,44 @@ const MAKE = "mqtt";
 
 const DEFAULT_NAME = "MQTT";
 
-const PLAINTEXT_PORT = 1883;
+const TITLE = "MQTT broker";
 
-const TLS_PORT = 8883;
+const PORTS = { plaintext: 1883, tls: 8883 } as const;
+
+const SCHEMES = { plaintext: "mqtt", tls: "mqtts" } as const;
 
 const path = deep.path<FormValues>();
 
 const credentials = deep.variant(path.auth, "type", "username");
 
-const AddressField = (): ReactElement => {
-  const transport = Form.useFieldValue(path.transport);
-  return (
-    <Address.Field
-      path={path.address}
-      defaultPort={transport.type === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-    />
-  );
-};
-
-const TransportFields = (): ReactElement => {
-  const name = Form.useFieldValue(path.name);
-  const rack = Form.useFieldValue(path.rack);
-  return (
-    <TLS.TransportField path={path.transport} rack={rack} name={name || DEFAULT_NAME} />
-  );
-};
-
-const AUTH_ITEMS = (
-  <>
-    <Select.Item itemKey="none">None</Select.Item>
-    <Select.Item itemKey="username">Username</Select.Item>
-  </>
-);
-
-const AuthFields = (): ReactElement => {
+const SecurityFields = (): ReactElement => {
   const { set } = Form.useContext();
-  const auth = Form.useFieldValue(path.auth);
-  const name = Form.useFieldValue(path.name);
+  const auth = Form.useFieldValue(path.auth.type);
+  const name = Form.useFieldValue(path.name) || DEFAULT_NAME;
   const rack = Form.useFieldValue(path.rack);
-  const handleType = (type: mqtt.broker.AuthType) =>
-    set(path.auth, type === "none" ? { type } : { type, username: "", password: "" });
+  const handleAuth = (type: mqtt.broker.AuthType) =>
+    set(path.auth, type === "none" ? { type } : { type, username: "" });
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
-        <Select.Simple<mqtt.broker.AuthType>
-          value={auth.type}
-          onChange={handleType}
-          resourceName="authentication"
-        >
-          {AUTH_ITEMS}
-        </Select.Simple>
+        <Select.Buttons<mqtt.broker.AuthType> value={auth} onChange={handleAuth}>
+          <Select.Item<mqtt.broker.AuthType> itemKey="none">None</Select.Item>
+          <Select.Item<mqtt.broker.AuthType> itemKey="username">Username</Select.Item>
+        </Select.Buttons>
       </Input.Item>
-      {auth.type === "username" && (
+      {auth === "username" && (
         <Secret.LoginField
           username={credentials.username}
           password={credentials.password}
-          name={name || DEFAULT_NAME}
+          name={name}
           rack={rack}
           allowNone
         />
       )}
+      <TLS.EncryptionField path={path.transport} rack={rack} name={name} />
     </>
   );
 };
-
-const MODE_ITEMS = (
-  <>
-    <Select.Item itemKey="passive">Passive</Select.Item>
-    <Select.Item itemKey="primary">Primary host</Select.Item>
-  </>
-);
 
 const parseGroups = (text: string): string[] =>
   text
@@ -131,23 +94,22 @@ const GroupsInput = ({
 
 const renderGroups = Component.renderProp(GroupsInput);
 
+type SparkplugMode = mqtt.broker.SparkplugModeType;
+
 const SparkplugFields = (): ReactElement => {
   const { set } = Form.useContext();
-  const mode = Form.useFieldValue(path.sparkplug.mode);
-  const handleType = (type: mqtt.broker.SparkplugModeType) =>
+  const mode = Form.useFieldValue(path.sparkplug.mode.type);
+  const handleMode = (type: SparkplugMode) =>
     set(path.sparkplug.mode, type === "primary" ? { type, hostId: "" } : { type });
   return (
     <>
-      <Input.Item label="Sparkplug mode" padHelpText={false}>
-        <Select.Simple<mqtt.broker.SparkplugModeType>
-          value={mode.type}
-          onChange={handleType}
-          resourceName="Sparkplug mode"
-        >
-          {MODE_ITEMS}
-        </Select.Simple>
+      <Input.Item label="Role" padHelpText={false}>
+        <Select.Buttons<SparkplugMode> value={mode} onChange={handleMode}>
+          <Select.Item<SparkplugMode> itemKey="passive">Passive</Select.Item>
+          <Select.Item<SparkplugMode> itemKey="primary">Primary host</Select.Item>
+        </Select.Buttons>
       </Input.Item>
-      {mode.type === "primary" && (
+      {mode === "primary" && (
         <Form.TextField
           path={deep.variant(path.sparkplug.mode, "type", "primary").hostId}
           label="Host ID"
@@ -158,12 +120,10 @@ const SparkplugFields = (): ReactElement => {
         path={path.sparkplug.groups}
         label="Groups"
         padHelpText={false}
+        helpText="Separate groups with commas."
       >
         {renderGroups}
       </Form.Field>
-      <Text.Text level="small" color={9}>
-        Separate groups with commas, or leave them empty to browse every group.
-      </Text.Text>
     </>
   );
 };
@@ -200,91 +160,110 @@ const KeepAliveInput = (props: Input.Control<number>): ReactElement => (
 
 const renderKeepAlive = Component.renderProp(KeepAliveInput);
 
-const AdvancedFields = (): ReactElement => (
-  <>
-    <Flex.Box x>
-      <Form.Field<string | undefined>
-        path={path.clientId}
-        label="Client ID"
-        padHelpText={false}
-      >
-        {renderClientID}
-      </Form.Field>
-      <Form.Field<number> path={path.keepAlive} label="Keep alive" padHelpText={false}>
-        {renderKeepAlive}
-      </Form.Field>
-    </Flex.Box>
-    <Text.Text level="small" color={9}>
-      An empty client ID gives a stable ID made from the broker.
-    </Text.Text>
-  </>
-);
+const SESSION_PATHS = [path.clientId, path.keepAlive];
 
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: Device.ConnectProps): ReactElement => {
-  const result = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...ZERO_FORM_VALUES, rack: defaultRack ?? 0 },
-    afterSave: ({ get }) => close(get(path.key).value),
-  });
-  const rack = Form.useFieldValue(path.rack, { ctx: result.form });
-  const clientId = Form.useFieldValue(path.clientId, { ctx: result.form });
-  const keepAlive = Form.useFieldValue(path.keepAlive, { ctx: result.form });
-  const [advanced, setAdvanced] = useState<boolean | null>(null);
-  // A broker with custom settings opens the section once, so that edits to them do not
-  // close it.
-  if (
-    advanced == null &&
-    (clientId != null || keepAlive !== ZERO_FORM_VALUES.keepAlive)
-  )
-    setAdvanced(true);
-  const advancedShown = advanced === true;
-  const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
-    name: "MQTT",
-    rack,
-  });
+const summarizeSession: Form.OptionalSectionProps["summarize"] = (get) => {
+  const clientID = get(path.clientId, { optional: true })?.value ?? "auto";
+  const keepAlive = new TimeSpan(get(path.keepAlive).value);
+  return `${clientID} client ID, ${keepAlive.toString()} keep alive`;
+};
+
+const SPARKPLUG_PATHS = [path.sparkplug.mode, path.sparkplug.groups];
+
+const summarizeSparkplug: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { mode, groups } = get(path.sparkplug).value;
+  const role = mode.type === "primary" ? "primary host" : "passive";
+  return `${role}, ${groups.length === 0 ? "all groups" : groups.join(", ")}`;
+};
+
+// The Core gives the dial and the login at most this long each.
+const STAGE_TIMEOUT = TimeSpan.seconds(10);
+const MARGIN = TimeSpan.seconds(2);
+
+const test = async (
+  client: Synnax,
+  { key, handle: _, status: __, ...broker }: FormValues,
+): Promise<void> => {
+  const { rack, auth, transport } = broker;
+  await Device.testConnection(
+    client,
+    { type: SCAN_TYPE, rack },
+    {
+      timeout: STAGE_TIMEOUT.mult(2).add(MARGIN),
+      // The key tells the Core which open connection is of this broker. A second login
+      // with the same client ID would close it.
+      args: { broker: key === "" ? broker : { key, ...broker } },
+      sources: {
+        secrets: [auth.type === "username" ? auth.password : undefined],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
+const useConnectForm = Device.createUseConnectForm({
+  useForm,
+  integration: INTEGRATION_KEY,
+  name: "MQTT",
+  initialValues: ZERO_FORM_VALUES,
+  test,
+});
+
+const Connect = (props: Device.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
   return (
     <Device.ConnectForm
       fullHeight={Device.CONNECT_FULL_HEIGHT}
       {...result}
       icon={<Icon.Logo.MQTT />}
-      header={HEADER}
+      title={TITLE}
       namePlaceholder="Broker name"
-      reason={reason}
-      onCancel={() => close()}
-      onBack={onBack}
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
       <Form.Section title="Connection">
-        <AddressField />
         <Device.RackField integration={INTEGRATION_KEY} />
+        <TLS.AddressField
+          path={path.address}
+          transport={path.transport}
+          ports={PORTS}
+          schemes={SCHEMES}
+        />
       </Form.Section>
       <Form.Section title="Security">
-        <TransportFields />
-        <AuthFields />
+        <SecurityFields />
       </Form.Section>
-      <Form.Section title="Sparkplug B">
-        <SparkplugFields />
-      </Form.Section>
-      <Form.Section
-        title="Advanced"
-        actions={
-          <Button.Button
-            variant="text"
-            size="small"
-            onClick={() => setAdvanced(!advancedShown)}
-            aria-expanded={advancedShown}
-          >
-            {advancedShown ? "Hide" : "Show"}
-          </Button.Button>
-        }
+      <Form.OptionalSection
+        title="Session"
+        paths={SESSION_PATHS}
+        summarize={summarizeSession}
+        defaults={ZERO_FORM_VALUES}
       >
-        {advancedShown && <AdvancedFields />}
-      </Form.Section>
+        <Form.Field<string | undefined>
+          path={path.clientId}
+          label="Client ID"
+          padHelpText={false}
+        >
+          {renderClientID}
+        </Form.Field>
+        <Form.Field<number>
+          path={path.keepAlive}
+          label="Keep alive"
+          padHelpText={false}
+        >
+          {renderKeepAlive}
+        </Form.Field>
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Sparkplug B"
+        paths={SPARKPLUG_PATHS}
+        summarize={summarizeSparkplug}
+        defaults={ZERO_FORM_VALUES}
+      >
+        <SparkplugFields />
+      </Form.OptionalSection>
     </Device.ConnectForm>
   );
 };
@@ -294,7 +273,7 @@ export const useConnectModal = Device.createConnectModal(Connect, INTEGRATION_KE
 export const NETWORK: Device.Network = {
   key: INTEGRATION_KEY,
   name: "MQTT",
-  title: "MQTT broker",
+  title: TITLE,
   description: "Subscribe and publish to topics on an MQTT broker, with Sparkplug B.",
   icon: <Icon.Logo.MQTT />,
   make: MAKE,
@@ -302,5 +281,3 @@ export const NETWORK: Device.Network = {
   location: { shape: "address", hiddenSchemes: ["mqtt://", "mqtts://"] },
   Connect,
 };
-
-const HEADER = ["MQTT broker", "Connect"];

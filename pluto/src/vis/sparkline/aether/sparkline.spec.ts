@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,11 +130,10 @@ const setup = ({ average, extremes, others = [], state = {} }: SetupProps) => {
     });
   const draw = (
     props: Partial<sparkline.LayoutProps> = {},
-    { opacity = 1, stale = false }: { opacity?: number; stale?: boolean } = {},
   ): canvasTest.RecordingCanvas => {
     const { upper2d } = canvasTest.record();
     const next = layout(props);
-    if (next != null) line.draw(upper2d, next, opacity, stale);
+    if (next != null) line.draw(upper2d, next);
     return upper2d;
   };
   return { h, line, layout, draw, onChange };
@@ -211,17 +210,14 @@ describe("sparkline", () => {
 
     it("should draw inside its box at every place of the number and size", () => {
       const { layout } = setup({ average: ramp() });
-      [10, 27, 60, 200].forEach((height) =>
-        [20, 100, 400].forEach((width) =>
-          [...location.Y_LOCATIONS, "center" as const].forEach((y) =>
-            [...location.X_LOCATIONS, "center" as const].forEach((x) => {
+      for (const height of [10, 27, 60, 200])
+        for (const width of [20, 100, 400])
+          for (const y of [...location.Y_LOCATIONS, "center" as const])
+            for (const x of [...location.X_LOCATIONS, "center" as const]) {
               const b = box.construct({ x: 5, y: 7 }, { width, height });
               const plot = layout({ box: b, location: { x, y } })?.plot;
               expect(plot == null || box.contains(b, plot)).toBe(true);
-            }),
-          ),
-        ),
-      );
+            }
     });
 
     it("should draw nothing in a box with no area", () => {
@@ -258,10 +254,23 @@ describe("sparkline", () => {
       const { line } = layoutOf({ average, extremes });
       const [stretch] = line ?? [];
       // The pixels of a value grow as the value falls.
-      stretch.forEach(({ low, mean, high }) => {
+      for (const { low, mean, high } of stretch) {
         expect(high).toBeLessThan(mean);
         expect(low).toBeGreaterThan(mean);
-      });
+      }
+    });
+
+    it("should draw one line through points that come as two series", () => {
+      const values = Array.from({ length: 10 }, (_, i) => i);
+      const whole = layoutOf({ average: createPoints(values) }).line;
+      const average = createPoints(values);
+      const split = ({ series: [s] }: MultiSeries): MultiSeries =>
+        new MultiSeries([s.slice(0, 4), s.slice(4)]);
+      const { source } = average;
+      source.time = split(source.time ?? new MultiSeries());
+      const [range, points] = source.value().data;
+      source.setValue([range, split(points)]);
+      expect(layoutOf({ average }).line).toEqual(whole);
     });
 
     it("should keep an average that rounds past its pair inside the band", () => {
@@ -399,18 +408,16 @@ describe("sparkline", () => {
 
     it("should center a flat line", () => {
       const { plot, line } = layoutOf({ average: createPoints([5, 5, 5, 5]) });
-      line?.flat().forEach(({ mean }) => expect(mean).toBeCloseTo(box.center(plot).y));
+      for (const { mean } of line?.flat() ?? [])
+        expect(mean).toBeCloseTo(box.center(plot).y);
     });
 
     it("should center a flat line whose value cannot hold the last digit", () => {
       const average = createPoints([101325, 101325, 101325]);
       const { plot, line } = layoutOf({ average }, { precision: 17 });
       const { y } = box.center(plot);
-      line
-        ?.flat()
-        .forEach(({ low, mean, high }) =>
-          [low, mean, high].forEach((v) => expect(v).toBeCloseTo(y)),
-        );
+      for (const { low, mean, high } of line?.flat() ?? [])
+        for (const v of [low, mean, high]) expect(v).toBeCloseTo(y);
     });
 
     it("should keep noise to a part of the height", () => {
@@ -548,11 +555,9 @@ describe("sparkline", () => {
       expect(callsOf(filled, "createLinearGradient")).toHaveLength(1);
     });
 
-    it("should fade a stale line and put the opacity back", () => {
-      const canvas = setup({ average: ramp() }).draw({}, { opacity: 0.5, stale: true });
-      expect(callsOf(canvas, "set:globalAlpha").map(([a]) => a)).toEqual([
-        0.5, 0.2, 0.5,
-      ]);
+    it("should draw at the opacity of its host", () => {
+      const canvas = setup({ average: ramp() }).draw();
+      expect(callsOf(canvas, "set:globalAlpha")).toHaveLength(0);
     });
 
     it("should draw the other lines while the value has no samples", () => {
@@ -567,7 +572,7 @@ describe("sparkline", () => {
     const region = box.construct({ x: 100, y: 90 }, { width: 220, height: 60 });
 
     it("should fill its region from edge to edge, whatever the number", () => {
-      [location.TOP_LEFT, location.CENTER].forEach((at) => {
+      for (const at of [location.TOP_LEFT, location.CENTER]) {
         const { plot, base, behind, bleeds } = layoutOf(
           { average: ramp(), state: { region, filled: true } },
           { box: tall, location: at },
@@ -579,7 +584,7 @@ describe("sparkline", () => {
         expect(base).toBe(box.bottom(region));
         expect(behind).toBe(false);
         expect(bleeds).toBe(false);
-      });
+      }
     });
 
     it("should draw nothing in a region with no height", () => {
@@ -658,25 +663,6 @@ describe("sparkline", () => {
       average.set([0, 123456789]);
       expect(layout()?.gutter).toBeGreaterThan(before ?? NaN);
       expect(value.mock.lastCall?.[0]?.points).toBe(points);
-    });
-
-    it("should draw the marks of a stale line at full opacity", () => {
-      const canvas = setup({ average: ramp(), state: marked }).draw(
-        {},
-        { stale: true },
-      );
-      const ops = canvas.calls.map(({ op }) => op);
-      expect(callsOf(canvas, "fillText").map(([text]) => text)).toEqual([
-        "127.00",
-        "0.00",
-      ]);
-      const alphas = callsOf(canvas, "set:globalAlpha").map(([a]) => a);
-      expect(alphas).toEqual([1, 0.4, 1]);
-      expect(ops.lastIndexOf("fillText")).toBeLessThan(
-        canvas.calls.findIndex(
-          ({ op, args }) => op === "set:globalAlpha" && args[0] !== 1,
-        ),
-      );
     });
 
     it("should draw no marks unless asked", () => {

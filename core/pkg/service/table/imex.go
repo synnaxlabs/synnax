@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
-	"github.com/synnaxlabs/x/validate"
+	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -38,11 +38,23 @@ func (*Service) Match(body map[string]any) bool {
 // keeps a link that holds 0 as no channel.
 func (*Service) RequiresLinks() bool { return false }
 
-// Decode decodes env into a Table that its Write creates under opts.Parent, which must
-// be a project. A group must be in the parent project. The key on the wire is discarded
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:       resource.TypeTable,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
+	}
+}
+
+// Decode decodes env into a Table that its Write creates in project.ViewOwner. A group
+// must be in the same project. Without opts.Record, the key of env is discarded
 // so every import mints a new resource. The table clears each channel key the Core
-// never issued, and drops each named color and enumeration the Core does not hold. An
-// unknown envelope version is a path-scoped validation error.
+// never issued, and drops each named color and enumeration the Core does not hold. A
+// unit of a file older than v7 is only text, so a number keeps its value: it takes the
+// unit of its channel when it would convert. A cell that names no unit is in the first
+// unit of its channel. An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	t, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -53,9 +65,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		proj, err := project.KeyFromResourceID(opts.Parent)
+		proj, err := project.ViewOwner(opts.Parent, opts.Tree)
 		if err != nil {
-			return resource.ID{}, validate.PathedError(err, "parent")
+			return resource.ID{}, err
 		}
 		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeTable,
@@ -69,9 +81,17 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &t); err != nil {
 			return resource.ID{}, err
 		}
-		t.Group, t.Project = opts.Group, &proj
+		if err = s.prepareImport(ctx, tx, &t, env.Version >= v7.Version); err != nil {
+			return resource.ID{}, err
+		}
+		t.Group, t.Project = opts.Group, proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
-		if err := w.Create(ctx, &t); err != nil {
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &t)
+		} else {
+			err = w.Create(ctx, &t)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(t.Key), nil

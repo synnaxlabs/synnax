@@ -10,20 +10,20 @@
 import { labjack, query, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Synnax } from "@synnaxlabs/pluto";
 
 import { Device } from "@/feature/labjack/device";
 import { Task } from "@/feature/labjack/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Group } from "@/platform/group";
+import { Handle } from "@/platform/handle";
 import { Tree } from "@/platform/tree";
 
-const useDeleteDevice = Tree.createUseDelete({
+const useDeleteDevice = PlatformDevice.createUseDelete({
   type: "LabJack device",
-  icon: "Logo.LabJack",
+  icon: <Icon.Logo.LabJack />,
   useUpdate: Device.useDelete,
-  convertKey: String,
 });
 
 const useRenameDevice = Tree.createUseRename({
@@ -36,7 +36,8 @@ const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER)
 
 const ReplaceMenuItem = PlatformDevice.createReplaceMenuItem({
   adapter: Device.ADAPTER,
-  icon: Device.HARDWARE.icon,
+  hardware: Device.HARDWARE,
+  refit: { source: Task.SOURCE_CONFIG, plan: Device.planReplace },
 });
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
@@ -56,22 +57,19 @@ const WriteTaskItem = PlatformDevice.createTaskContextMenuItem({
   useCreate: Task.useCreateWrite,
 });
 
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids },
-  } = props;
-  const resourceIDs = ids.map((id) => labjack.device.resourceID(id.key));
-  const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
-  const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
-  const handleDelete = useDeleteDevice(props);
-  const resources = Tree.useResources(props.state, ids);
-  const rename = useRenameDevice();
+const DeviceMenu: Tree.Menu = ({ resources, onRename, editMenuItems }) => {
+  const client = Synnax.use();
+  const ids = resources.map(({ id }) => id);
+  const { rename } = Tree.useMenuCommands();
+  const selection = { ids };
+  const hasUpdatePermission = Access.useUpdateGranted(ids);
+  const hasDeletePermission = Access.useDeleteGranted(ids);
+  const handleDelete = useDeleteDevice(resources);
   const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const configure = PlatformDevice.useConfigureModal();
-  if (ids.length === 0) return null;
   const deviceKeys = [ids[0].key];
   const configureIfNeeded = () => {
-    const dev = props.client.labjack.devices.watch(ids[0].key).getCached();
+    const dev = client?.labjack.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier === "")
       configure({ deviceKey: ids[0].key, hardware: Device.HARDWARE });
   };
@@ -80,13 +78,13 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {ids.length === 1 && (
         <>
           <ConfigureMenuItem
-            {...props}
+            selection={selection}
             onConfigure={(deviceKey) =>
               configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
-          <ChangeIdentifierMenuItem {...props} />
-          <ReplaceMenuItem {...props} />
+          <ChangeIdentifierMenuItem selection={selection} />
+          <ReplaceMenuItem selection={selection} />
           <Menu.Divider />
           {hasCreateTaskPermission && (
             <>
@@ -97,13 +95,16 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           )}
         </>
       )}
-      {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem
-          onClick={() => rename(resources[0])}
-          shortcut={ContextMenu.RENAME_COMMAND}
-        />
+      {hasUpdatePermission && ids.length === 1 && onRename != null && (
+        <>
+          <ContextMenu.RenameItem
+            onClick={() => onRename(resources[0])}
+            shortcut={rename}
+          />
+          <Handle.ChangeMenuItem id={ids[0]} />
+        </>
       )}
-      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
+      {hasUpdatePermission && editMenuItems}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -129,6 +130,8 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           <PlatformDevice.FreePorts
             device={resource.id}
             portsOf={(tasks) => Task.devicePorts(device, tasks)}
+            name={resource.name}
+            usesOf={(port) => Task.portUses(device, port)}
           />
         )
       }
@@ -145,7 +148,12 @@ const TreeItem = Tree.createItem({
   canDrop: PlatformDevice.canDropChannels,
   useDrop: PlatformDevice.useDropChannels,
   Content,
-  ContextMenu: TreeContextMenu,
+  ContextMenu: PlatformDevice.createTreeContextMenu({
+    Menu: DeviceMenu,
+    useRename: useRenameDevice,
+    EditMenuItems: Group.CreateFromSelectionItem,
+  }),
+  Menu: DeviceMenu,
 });
 
 export const TREE_ITEMS = { labjack_device: TreeItem } satisfies Tree.Items;

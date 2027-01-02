@@ -60,6 +60,13 @@ func (r *recordingImporter) Decode(
 	}, nil
 }
 
+func (*recordingImporter) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	return env, nil
+}
+
 // Match claims typeless envelopes carrying the legacy_marker key so specs can exercise
 // type resolution.
 func (*recordingImporter) Match(body map[string]any) bool {
@@ -68,6 +75,8 @@ func (*recordingImporter) Match(body map[string]any) bool {
 }
 
 func (*recordingImporter) RequiresLinks() bool { return false }
+
+func (*recordingImporter) Format(string) imex.Format { return imex.Format{} }
 
 // namingExporter exports a channel as an envelope named by the key of the channel.
 type namingExporter struct{}

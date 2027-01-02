@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createTestRange } from "@/platform/range/testutil";
 import { Session } from "@/session";
+import { pickSynchronizer } from "@/session/synchronizer/testutil";
 import { createConsoleWrapper, selectRange } from "@/testutil";
 
 const client = createTestClient();
@@ -100,6 +101,23 @@ describe("Range.SYNCHRONIZERS", () => {
       expect(selectRange(store.getState(), gone)).toBeUndefined();
     });
     expect(selectRange(store.getState(), range.key)).toBeDefined();
+  });
+
+  it("should keep the ranges when its pass ends during the sweep", async () => {
+    const gone = uuid.create();
+    const { store } = await createConsoleWrapper({
+      client,
+      preloadedState: preloadedFor([gone]),
+    });
+    const { reconcile } = pickSynchronizer(
+      Session.Range.SYNCHRONIZERS,
+      "sync ranges",
+    )[0].use();
+    let ended = false;
+    const swept = reconcile?.({ client, store, ended: () => ended });
+    ended = true;
+    await swept;
+    expect(selectRange(store.getState(), gone)).toBeDefined();
   });
 
   describe("static range keys", () => {
@@ -215,7 +233,7 @@ describe("Range.SYNCHRONIZERS", () => {
             variant: "error",
             name: "Line plot",
             message: "Failed to update static ranges",
-            description: "send failed",
+            description: "Send failed",
           }),
         ]);
         expect(rewritten()).toBe(false);

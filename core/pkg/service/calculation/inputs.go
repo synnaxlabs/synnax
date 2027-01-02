@@ -14,12 +14,10 @@ import (
 	"iter"
 	"slices"
 
-	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
-	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -31,7 +29,7 @@ import (
 // checks the reads again.
 func (s *Service) newAnalyzer(
 	snap gorp.Snapshot,
-	symbols func(reader *project.Key) arc.SymbolResolver,
+	symbols resolver.Source,
 	lookups *resolver.Lookups,
 ) *compiler.Analyzer {
 	return compiler.NewAnalyzer(symbols, snap).WithChannels(s.channels, lookups)
@@ -143,6 +141,7 @@ func (s *Service) analyzeStored(
 		output,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Units,
 		c.Reads...,
 	)
 }

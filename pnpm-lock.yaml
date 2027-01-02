@@ -424,6 +424,9 @@ catalogs:
     astro:
       specifier: ^7.5.2
       version: 7.5.2
+    axe-core:
+      specifier: ^4.14.1
+      version: 4.14.1
     babel-plugin-react-compiler:
       specifier: 1.0.0
       version: 1.0.0
@@ -1682,9 +1685,30 @@ importers:
       '@synnaxlabs/vite-plugin':
         specifier: 'catalog:'
         version: link:../../configs/vite
+      '@synnaxlabs/x':
+        specifier: 'catalog:'
+        version: link:../../x/ts
       astro:
         specifier: 'catalog:'
         version: 7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
+      hast-util-from-html:
+        specifier: 'catalog:'
+        version: 2.1.0
+      hast-util-to-mdast:
+        specifier: 'catalog:'
+        version: 10.1.4
+      mdast-util-gfm:
+        specifier: 'catalog:'
+        version: 3.1.0(supports-color@8.1.1)
+      mdast-util-to-markdown:
+        specifier: 'catalog:'
+        version: 2.2.6
+      react:
+        specifier: 'catalog:'
+        version: 19.3.1
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.3.1(react@19.3.1)
       shiki:
         specifier: 'catalog:'
         version: 4.7.0
@@ -1692,6 +1716,9 @@ importers:
       '@astrojs/check':
         specifier: 'catalog:'
         version: 0.9.12(prettier-plugin-astro@1.1.2(prettier@3.10.3))(prettier@3.10.3)(typescript@6.0.3)
+      '@astrojs/markdown-satteri':
+        specifier: 'catalog:'
+        version: 0.5.0
       '@synnaxlabs/eslint-config':
         specifier: 'catalog:'
         version: link:../../configs/eslint
@@ -1701,12 +1728,21 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../../configs/ts
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/hast':
+        specifier: 'catalog:'
+        version: 3.0.5
       '@types/jsdom':
         specifier: 'catalog:'
         version: 30.0.0
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.3.0(@types/react@19.3.4)
       '@vitest/coverage-v8':
         specifier: 'catalog:'
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1716,12 +1752,12 @@ importers:
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0
-      react:
+      postcss:
         specifier: 'catalog:'
-        version: 19.3.1
-      react-dom:
+        version: 8.5.35
+      satteri:
         specifier: 'catalog:'
-        version: 19.3.1(react@19.3.1)
+        version: 0.11.7
       stylelint:
         specifier: 'catalog:'
         version: 18.2.0
@@ -1767,15 +1803,6 @@ importers:
       hast-util-from-html:
         specifier: 'catalog:'
         version: 2.1.0
-      hast-util-to-mdast:
-        specifier: 'catalog:'
-        version: 10.1.4
-      mdast-util-gfm:
-        specifier: 'catalog:'
-        version: 3.1.0(supports-color@8.1.1)
-      mdast-util-to-markdown:
-        specifier: 'catalog:'
-        version: 2.2.6
       react:
         specifier: 'catalog:'
         version: 19.3.1
@@ -1825,6 +1852,9 @@ importers:
       algoliasearch:
         specifier: 'catalog:'
         version: 5.68.0
+      axe-core:
+        specifier: 'catalog:'
+        version: 4.14.1
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
@@ -1979,6 +2009,12 @@ importers:
 
   site/www:
     dependencies:
+      '@astrojs/markdown-satteri':
+        specifier: 'catalog:'
+        version: 0.5.0
+      '@astrojs/mdx':
+        specifier: 'catalog:'
+        version: 8.2.0(@astrojs/markdown-satteri@0.5.0)(astro@7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
       '@astrojs/react':
         specifier: 'catalog:'
         version: 7.1.10(@rolldown/plugin-babel@0.3.2(@babel/core@7.29.21(supports-color@8.1.1))(@babel/runtime@7.29.7)(rolldown@1.5.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
@@ -1994,6 +2030,9 @@ importers:
       '@synnaxlabs/site-common':
         specifier: 'catalog:'
         version: link:../common
+      '@synnaxlabs/x':
+        specifier: 'catalog:'
+        version: link:../../x/ts
       astro:
         specifier: 'catalog:'
         version: 7.5.2(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.12)(@typescript-eslint/types@8.77.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
@@ -2022,12 +2061,12 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../../configs/ts
-      '@synnaxlabs/x':
-        specifier: 'catalog:'
-        version: link:../../x/ts
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/hast':
+        specifier: 'catalog:'
+        version: 3.0.5
       '@types/jsdom':
         specifier: 'catalog:'
         version: 30.0.0
@@ -2043,6 +2082,12 @@ importers:
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
+      gray-matter:
+        specifier: 'catalog:'
+        version: 4.0.3
+      hast-util-from-html:
+        specifier: 'catalog:'
+        version: 2.1.0
       jsdom:
         specifier: 'catalog:'
         version: 31.3.0
@@ -2107,12 +2152,18 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../configs/ts
+      '@synnaxlabs/vite-plugin':
+        specifier: 'catalog:'
+        version: link:../configs/vite
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)
@@ -6273,6 +6324,10 @@ packages:
   async-sema@3.1.1:
     resolution: {integrity: sha512-tLRNUXati5MFePdAk8dw7Qt7DpxPB60ofAgn8WRhW6a2rcimZnYBP9oxHiv0OHy+Wz7kPMG+t4LGdt31+4EmGg==}
 
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
+
   axobject-query@4.1.0:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
     engines: {node: '>= 0.4'}
@@ -7313,8 +7368,8 @@ packages:
   glob-to-regexp@0.4.1:
     resolution: {integrity: sha512-lkX1HJXwyMcprw/5YUZc2s7DrpAiHB21/V+E1rHUrVNokkvB6bqMzT0VfV6/86ZNabt1k14YOIaT7nDvOX3Iiw==}
 
-  glob@15.0.5:
-    resolution: {integrity: sha512-mjC33OaVpvGP6fgQfG4IC/NdDnC50EgW0mTvOqMdW43l8UW7tU5iSUEhR8YgZ3z8lEiCCJKVocWcTmQgpnLIzw==}
+  glob@15.0.20:
+    resolution: {integrity: sha512-zbhDoU5polLwHCs+HMtGxj9JmcOtIu/hZu1nJ2l5HPpG/63m5/RN+hxbbrkQ482YYTgcOLiU0XL8tTuHACVrzQ==}
     engines: {node: 20 || >=22}
 
   global-directory@5.0.0:
@@ -8014,8 +8069,8 @@ packages:
     resolution: {integrity: sha512-OqbOk5oEQeAZ8WXWydlu9HJjz9WVdEIvamMCcXmuqUYjTknH/sqsWvhQ3vgwKFRR1HpjvNBKQ37nbJgYzGqGcg==}
     engines: {node: '>=6'}
 
-  minimatch@11.0.27:
-    resolution: {integrity: sha512-HQaSFmoT5Cy7s1cXEk2XeYHHywac41rzs7TKboATQgUyaXmgEt+V+MEBknUdMkDTSaEdjUm4UPmOCrWUafR9/Q==}
+  minimatch@11.0.31:
+    resolution: {integrity: sha512-0VVQGntbs5RFfnaw6ANgBB/l2Vxwxah4TK+yhXnTkpSpnQiBksd+msHqiZj3qhn3iTwZpFWTXZPfnOQCMTtcfA==}
     engines: {node: 20 || >=22}
 
   minimizer-webpack-plugin@5.16.2:
@@ -11484,7 +11539,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.27
+      minimatch: 11.0.31
     transitivePeerDependencies:
       - supports-color
 
@@ -13040,7 +13095,7 @@ snapshots:
       '@typescript-eslint/types': 8.77.0
       '@typescript-eslint/visitor-keys': 8.77.0
       debug: 4.4.3(supports-color@8.1.1)
-      minimatch: 11.0.27
+      minimatch: 11.0.31
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -13168,7 +13223,7 @@ snapshots:
       async-sema: 3.1.1
       bindings: 1.5.0
       estree-walker: 2.0.2
-      glob: 15.0.5
+      glob: 15.0.20
       graceful-fs: 4.2.11
       node-gyp-build: 4.8.4
       picomatch: 4.0.7
@@ -13401,7 +13456,7 @@ snapshots:
       jsonc-parser: 3.3.1
       marked: 18.0.14
       mime: 1.6.0
-      minimatch: 11.0.27
+      minimatch: 11.0.31
       parse5: 8.1.1
       proper-lockfile: 4.1.2
       read: 1.0.7
@@ -13740,6 +13795,8 @@ snapshots:
       - yaml
 
   async-sema@3.1.1: {}
+
+  axe-core@4.14.1: {}
 
   axobject-query@4.1.0: {}
 
@@ -14619,7 +14676,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.27
+      minimatch: 11.0.31
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -14833,9 +14890,9 @@ snapshots:
 
   glob-to-regexp@0.4.1: {}
 
-  glob@15.0.5:
+  glob@15.0.20:
     dependencies:
-      minimatch: 11.0.27
+      minimatch: 11.0.31
       path-scurry: 4.1.8
 
   global-directory@5.0.0:
@@ -15729,7 +15786,7 @@ snapshots:
 
   mimic-fn@2.1.0: {}
 
-  minimatch@11.0.27:
+  minimatch@11.0.31:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
@@ -17111,7 +17168,7 @@ snapshots:
 
   vscode-languageclient@12.0.0:
     dependencies:
-      minimatch: 11.0.27
+      minimatch: 11.0.31
       semver: 7.8.6
       vscode-languageserver-protocol: 3.18.7
       vscode-languageserver-textdocument: 1.0.16

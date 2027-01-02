@@ -21,8 +21,8 @@ import (
 // and tasks. It moves to the chassis of the replacement, and keeps its group only when
 // that is the chassis it was in. Replace returns an error wrapping query.ErrNotFound
 // when either device does not exist, a validation error when the two are the same
-// device or differ in model or rack, and a gorp.RestrictError when a task uses the
-// replacement.
+// device or differ in rack, and a gorp.RestrictError when a task uses the replacement.
+// It does not check that the tasks fit another model: move.Writer.Refit does.
 func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	old, err := w.retrieve(ctx, key)
 	if err != nil {
@@ -34,10 +34,6 @@ func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	}
 	v := validate.New()
 	v.Ternary("replacement", key == replacement, "must be another device")
-	v.Ternaryf(
-		"replacement", next.Model != old.Model,
-		"%s is a %s, but %s is a %s", next.Name, next.Model, old.Name, old.Model,
-	)
 	v.Ternaryf(
 		"replacement", next.Rack != old.Rack,
 		"%s must be on the same rack as %s", next.Name, old.Name,
@@ -51,12 +47,14 @@ func (w Writer) Replace(ctx context.Context, key, replacement Key) error {
 	}
 	acts := []Action{
 		newOptionalAction("serial", next.Serial),
+		newSetAction("model", next.Model),
 		newSetAction("resource_name", next.ResourceName),
 		newSetAction("alias", next.Alias),
 		newOptionalAction("chassis", next.Chassis),
 	}
-	if next.Hardware != nil {
-		acts = append(acts, newSetAction("hardware", *next.Hardware))
+	// The ports of another model are not the ones of the replacement.
+	if next.Hardware != nil || next.Model != old.Model {
+		acts = append(acts, newOptionalAction("hardware", next.Hardware))
 	}
 	return w.Apply(ctx, key, acts...)
 }

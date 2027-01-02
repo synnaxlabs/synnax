@@ -9,9 +9,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
 import Platforms from "@/components/hardware/Platforms.astro";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The UDP integration reads and writes the messages of a device that sends UDP datagrams,
@@ -43,16 +43,18 @@ listens on, with an optional remote address that it sends to. The
    <Icon.Add /> (**Connect device**), then select **UDP device**. You can also run the
    "Connect UDP device" command.
 2. Enter a name for the device.
-3. Under **Local**, enter the **Port** that the device sends to. Leave **Address** empty
-   to listen on all network interfaces.
-4. In **Connect from**, select the Driver that listens for the device. If only one
+3. In **Connect from**, select the Driver that listens for the device. If only one
    running Driver has UDP enabled, the Console selects it for you.
-5. To send to the device, select **Remote address**, then enter the **Host** and
-   **Port** of the device.
+4. Beside **Listen on**, enter the **Port** that the device sends to. Leave **Listen
+   on** empty to listen on all network interfaces.
+5. To send to the device, enter its address in **Send to**, and its **Port** beside it.
 6. Click **Connect**.
 
-The Console saves the device, but it does not open the port. The Driver opens the port
-when a task on the device starts, and closes it when the last task stops.
+Before it saves, the Console has the Driver open the port once and close it. If the test
+fails, the dialog shows the reason and keeps your entries. To save them as they are,
+click **Save anyway**. UDP has no connection, so the test cannot tell whether the device
+is on. After that, the Driver opens the port when a task on the device starts, and
+closes it when the last task stops.
 
 <Video id="hardware/udp/connect-socket" label="Connect a UDP device" />
 
@@ -184,8 +186,8 @@ A write task, or a read task that polls, runs on a device with no remote address
 </Problem.Cause>
 <Problem.Fix>
 
-Right-click the device in the devices toolbar and select **Edit connection**. Select
-**Remote address**, and enter the host and port of the device.
+Right-click the device in the devices toolbar and select **Edit connection**. Enter the
+address of the device in **Send to**, and its **Port** beside it.
 
 </Problem.Fix>
 </Problem.Item>
@@ -199,21 +201,21 @@ remote address has no port.
 </Problem.Cause>
 <Problem.Fix>
 
-Enter the local **Port** that the device sends to, or the **Port** of the remote
-address.
+Enter the **Port** that the device sends to, beside **Listen on**, or the **Port** of
+the remote address.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Local address must be an IP address"}>
+<Problem.Item message={"Listen address must be an IP address"}>
 <Problem.Cause>
 
-The local **Address** is a hostname, or it has a typo.
+**Listen on** holds a hostname, or it has a typo.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Enter an IP address of the computer that runs the Driver, or leave **Address** empty.
+Enter an IP address of the computer that runs the Driver, or leave **Listen on** empty.
 
 </Problem.Fix>
 </Problem.Item>

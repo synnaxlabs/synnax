@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, panel, project, user } from "@synnaxlabs/client";
+import { access, lineplot, panel, project, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -16,7 +16,7 @@ import {
 import { CSS } from "@synnaxlabs/lyra/css";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { dropHighlight, resolve } from "@synnaxlabs/lyra/styletest";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Mosaic, Panel as PPanel } from "@synnaxlabs/pluto";
@@ -564,6 +564,47 @@ describe("Panel.Selector", () => {
     });
   });
 
+  describe("mark", () => {
+    const isMarked = (name: string): boolean => {
+      const pill = screen
+        .getAllByRole("tab")
+        .find((tab) => tab.textContent?.includes(name));
+      if (pill == null) throw new Error(`no pill for ${name}`);
+      return pill.querySelector(".console-panel-selector__mark") != null;
+    };
+
+    it("should mark the pills of the other panels that hold the marked resource", async () => {
+      const proj = await client.projects.create({ name: uniqueName("project") });
+      const plot = await client.linePlots.create({
+        project: proj.key,
+        name: uniqueName("plot"),
+      });
+      const id = lineplot.resourceID(plot.key);
+      const resourceTab = (): panel.Tab => ({
+        variant: "resource",
+        key: uuid.create(),
+        resource: id,
+      });
+      const selected = await createProjectPanel(proj.key, {
+        name: "selected",
+        tab: resourceTab(),
+      });
+      const holding = await createProjectPanel(proj.key, {
+        name: "holding",
+        tab: resourceTab(),
+      });
+      const empty = await createProjectPanel(proj.key, { name: "empty" });
+      const { store } = await renderStrip([selected, holding, empty], proj.key);
+      act(() => void store.dispatch(Session.Panel.select({ key: selected.key })));
+      act(() => void store.dispatch(Session.Panel.mark({ id })));
+      await waitFor(() => expect(isMarked(holding.name)).toBe(true));
+      expect(isMarked(selected.name)).toBe(false);
+      expect(isMarked(empty.name)).toBe(false);
+      act(() => void store.dispatch(Session.Panel.clearMarked({ id })));
+      expect(isMarked(holding.name)).toBe(false);
+    });
+  });
+
   describe("drafts", () => {
     it("should mark the user's drafts and hide the drafts of others", async () => {
       const proj = await client.projects.create({ name: uniqueName("project") });
@@ -679,10 +720,27 @@ describe("Panel.Selector", () => {
       expect(screen.getByRole("tab", { name: SHORT_NAME })).toBeTruthy();
     });
 
-    const getBorder = (pan: panel.Panel): string => {
+    const getTabStyle = (pan: panel.Panel): CSSStyleDeclaration => {
       const tab = screen.getByText(pan.name).closest("[role=tab]");
       if (tab == null) throw new Error(`no tab named ${pan.name}`);
-      return getComputedStyle(tab).borderStyle;
+      return getComputedStyle(tab);
+    };
+
+    const renderDraftAndShared = async (width: number) => {
+      const { key } = await client.projects.create({ name: uniqueName("project") });
+      const owner = (await client.users.current.retrieve()).key;
+      const draft = await createProjectPanel(key, { name: "draft", owner });
+      const shared = await createProjectPanel(key, { name: "shared" });
+      const { store } = await renderStrip([draft, shared], key, { width });
+      const select = (pan: panel.Panel): void => {
+        act(() => {
+          store.dispatch(Session.Panel.select({ key: pan.key }));
+        });
+        expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
+          pan.name,
+        );
+      };
+      return { draft, shared, select };
     };
 
     it.each([
@@ -691,24 +749,39 @@ describe("Panel.Selector", () => {
     ])(
       "should dash the border of a draft only, selected or not, in a %s tab",
       async (_, width, badge) => {
-        const { key } = await client.projects.create({ name: uniqueName("project") });
-        const owner = (await client.users.current.retrieve()).key;
-        const draft = await createProjectPanel(key, { name: "draft", owner });
-        const shared = await createProjectPanel(key, { name: "shared" });
-        const { store } = await renderStrip([draft, shared], key, { width });
+        const { draft, shared, select } = await renderDraftAndShared(width);
         expect(screen.getByText("Draft").checkVisibility()).toBe(badge);
         for (const selected of [draft, shared]) {
-          act(() => {
-            store.dispatch(Session.Panel.select({ key: selected.key }));
-          });
-          expect(screen.getByRole("tab", { selected: true }).textContent).toContain(
-            selected.name,
-          );
-          expect(getBorder(draft)).toBe("dashed");
-          expect(getBorder(shared)).toBe("solid");
+          select(selected);
+          expect(getTabStyle(draft).borderStyle).toBe("dashed");
+          expect(getTabStyle(shared).borderStyle).toBe("solid");
         }
       },
     );
+
+    it("should draw the border of a selected draft in the gray of any selected tab", async () => {
+      const { draft, shared, select } = await renderDraftAndShared(FULL_WIDTH);
+      select(shared);
+      const { borderColor } = getTabStyle(shared);
+      select(draft);
+      expect(getTabStyle(draft).borderColor).toBe(borderColor);
+    });
+
+    it("should draw the border of an unselected draft in a quiet border gray", async () => {
+      const { draft, shared, select } = await renderDraftAndShared(FULL_WIDTH);
+      select(shared);
+      expect(getTabStyle(draft).borderColor).toBe(resolve("var(--pluto-gray-l6)"));
+    });
+
+    it("should keep the thickness of the dashes when the other borders change theirs", async () => {
+      const { draft, shared } = await renderDraftAndShared(FULL_WIDTH);
+      const { borderWidth } = getTabStyle(draft);
+      const root = document.documentElement;
+      root.style.setProperty("--pluto-border-width", `calc(2 * ${borderWidth})`);
+      onTestFinished(() => void root.style.removeProperty("--pluto-border-width"));
+      expect(getTabStyle(shared).borderWidth).not.toBe(borderWidth);
+      expect(getTabStyle(draft).borderWidth).toBe(borderWidth);
+    });
   });
 
   describe("rename", () => {
@@ -1023,6 +1096,18 @@ describe("Panel.Selector", () => {
       expect(picker()).not.toBeNull();
     });
 
+    it("should list no color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const [shared, foreign] = await client.colors.create([
+        { name: uniqueName("color"), light: "#00FF00" },
+        { name: uniqueName("color"), light: "#0000FF", project: other.key },
+      ]);
+      await openPicker();
+      fireEvent.click(screen.getByLabelText("Custom color"));
+      expect(await screen.findByRole("button", { name: shared.name })).toBeDefined();
+      expect(screen.queryByRole("button", { name: foreign.name })).toBeNull();
+    });
+
     it("should leave the selection alone on a click in another panel's picker", async () => {
       const { key: projectKey } = await client.projects.create({
         name: uniqueName("project"),
@@ -1135,6 +1220,7 @@ describe("Panel.Selector", () => {
       fireEvent.contextMenu(await screen.findByText(pan.name));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Change icon")).toBeNull();
+      expect(screen.queryByText("Change handle")).toBeNull();
     });
 
     it("should offer the edits of a draft to its owner without update access", async () => {
@@ -1156,6 +1242,7 @@ describe("Panel.Selector", () => {
       fireEvent.contextMenu(await screen.findByText(draft.name));
       expect(await screen.findByText("Change icon")).toBeTruthy();
       expect(screen.getByText("Rename")).toBeTruthy();
+      expect(screen.getByText("Change handle")).toBeTruthy();
       expect(screen.getByText("Delete")).toBeTruthy();
     });
   });

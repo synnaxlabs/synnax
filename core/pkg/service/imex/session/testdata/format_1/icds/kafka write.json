@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "type": "icd",
+  "name": "kafka write",
+  "messages": [
+    {
+      "key": "fa6db008-95ed-451e-9679-b82f879238d1",
+      "name": "plant_1",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "unsigned",
+            "key": "114b718c-6ad3-4ff4-a89a-fce6b1c97481",
+            "name": "value",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/value"
+          },
+          {
+            "type": "string",
+            "key": "50f54bae-ca03-4b85-9d47-3102150054b1",
+            "name": "channel",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/channel",
+            "enum_values": []
+          },
+          {
+            "type": "timestamp",
+            "key": "ae300659-3122-4d2e-9a40-198290ae5ca1",
+            "name": "time",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/time",
+            "time_format": "unix_ns",
+            "default": {
+              "type": "now"
+            }
+          }
+        ]
+      },
+      "replies": []
+    }
+  ]
+}

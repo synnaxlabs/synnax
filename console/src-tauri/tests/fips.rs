@@ -23,7 +23,7 @@ use std::process::Command;
 use std::sync::LazyLock;
 use std::{env, fs, io, ptr, thread};
 
-use aws_lc_rs::signature::{KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair, ML_DSA_87_SIGNING, PqdsaKeyPair};
 use desktop::{background::Background, crypto, failure, fips, tls_proxy};
 use openssl::hash::{MessageDigest, hash};
 use openssl::pkey::{KeyType, PKey};
@@ -38,7 +38,7 @@ static MODULE: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
     // The Console binds the proxy first, so this also checks that it uses no OpenSSL.
     let (proxy, _) = tls_proxy::start(None, None).unwrap();
     crypto::load(dir.path(), Path::new(PROGRAM)).unwrap();
-    let tls = proxy.connector(&Background::run(|| Ok(())));
+    let tls = proxy.connectors(&Background::run(|| Ok(())));
     assert_eq!(
         tauri::async_runtime::block_on(tls_proxy::failure(&tls)),
         None
@@ -55,6 +55,9 @@ unsafe extern "C" {
     fn EVP_SIGNATURE_get0_provider(m: *const c_void) -> *const c_void;
     fn EVP_CIPHER_fetch(c: *mut c_void, n: *const c_char, p: *const c_char) -> *mut c_void;
     fn EVP_CIPHER_get0_provider(m: *const c_void) -> *const c_void;
+    fn RAND_get0_private(c: *mut c_void) -> *mut c_void;
+    fn EVP_RAND_CTX_get0_rand(r: *mut c_void) -> *mut c_void;
+    fn EVP_RAND_get0_provider(r: *const c_void) -> *const c_void;
     fn OSSL_PROVIDER_get0_name(p: *const c_void) -> *const c_char;
 }
 
@@ -78,6 +81,10 @@ fn serves_each_algorithm_from_the_module() {
         let aes = EVP_CIPHER_fetch(ctx, c"AES-256-GCM".as_ptr(), props);
         assert!(!aes.is_null());
         assert_eq!(name(EVP_CIPHER_get0_provider(aes)), c"fips");
+        let rand = RAND_get0_private(ctx);
+        assert!(!rand.is_null());
+        let rand = EVP_RAND_CTX_get0_rand(rand);
+        assert_eq!(name(EVP_RAND_get0_provider(rand)), c"fips");
         // The program links MD5 and ChaCha20, but only the default provider has them.
         assert!(EVP_MD_fetch(ctx, c"MD5".as_ptr(), props).is_null());
         assert!(EVP_CIPHER_fetch(ctx, c"ChaCha20-Poly1305".as_ptr(), props).is_null());
@@ -117,6 +124,23 @@ fn hashes_and_verifies_an_update() {
     signature[100] ^= 1;
     assert!(!verify(&signature));
     read(include_bytes!("../src/release/ml_dsa_87.pub")).unwrap();
+}
+
+#[test]
+fn verifies_the_ed25519_signature_of_an_update() {
+    LazyLock::force(&MODULE);
+    let pair = Ed25519KeyPair::generate().unwrap();
+    let signature = pair.sign(b"statement");
+    let verify = |key: &[u8], message: &[u8]| {
+        crypto::verify(KeyType::ED25519, key, message, signature.as_ref()).unwrap_or(false)
+    };
+    let key = pair.public_key().as_ref();
+    assert!(verify(key, b"statement"));
+    assert!(!verify(key, b"another"));
+    assert!(!verify(
+        Ed25519KeyPair::generate().unwrap().public_key().as_ref(),
+        b"statement"
+    ));
 }
 
 /// Returns the one folder in dir, which the setup made.

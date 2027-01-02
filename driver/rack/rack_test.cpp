@@ -113,6 +113,17 @@ x::args::Parser fresh_args(std::vector<std::string> extra) {
     return x::args::Parser(argv);
 }
 
+/// @brief stores rack and the cluster of client in the rack state file, as a Driver
+/// that ran before leaves them.
+void remember_rack(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
+    const auto cluster_key = client.connectivity->check().cluster_key;
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
+    ));
+}
+
 /// @brief returns arguments that run the Driver of rack through pipe.
 x::args::Parser piped_args(
     const synnax::Synnax &client,
@@ -130,12 +141,7 @@ x::args::Parser piped_args(
         "--password",
         conn.password,
     });
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    const auto cluster_key = client.connectivity->check().cluster_key;
-    EXPECT_NIL(kv->set(
-        "remote_info",
-        x::json::json{{"rack_key", rack.key}, {"cluster_key", cluster_key}}.dump()
-    ));
+    remember_rack(client, rack);
     return args;
 }
 
@@ -543,10 +549,14 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     std::atomic compatible = true;
     std::atomic shut_down = false;
     std::atomic<size_t> checks = 0;
-    Rack r(FAST_RETRY, [&](const std::string &) {
-        ++checks;
-        return compatible.load();
-    });
+    Rack r(
+        FAST_RETRY,
+        [&](const std::string &) {
+            ++checks;
+            return compatible.load();
+        },
+        x::telem::MILLISECOND
+    );
     r.start(args, [&] { shut_down = true; });
     const auto scanner_running = [&] {
         const auto t = http_scanner(rack);
@@ -579,6 +589,46 @@ TEST_F(RackTest, KeepsTasksRunningWhenTheCoreIsOnANewMinor) {
     );
     ASSERT_TRUE(scanner_running());
     ASSERT_FALSE(shut_down);
+    ASSERT_NIL(r.stop());
+}
+
+/// @brief it should wait at most 1 s between its tries to reach the Core, however long
+/// the outage lasts, and 5 s between its checks of a Core on another minor.
+TEST(RackRetryTest, WaitsAtMostASecondForTheCore) {
+    for (const size_t failures: {1, 2, 10, 40, 100'000})
+        EXPECT_LE(DEFAULT_RETRY.interval(failures), x::telem::SECOND) << failures;
+    EXPECT_EQ(UPDATE_CHECK_INTERVAL, 5 * x::telem::SECOND);
+}
+
+/// @brief it should check a Core on another minor at the update check interval, not at
+/// the shorter interval of its tries to reach the Core.
+TEST_F(RackTest, ChecksForAnUpdateAtItsOwnInterval) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("update interval rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic compatible = true;
+    std::atomic<size_t> refusals = 0;
+    Rack r(
+        FAST_RETRY,
+        [&](const std::string &) {
+            if (!compatible) ++refusals;
+            return compatible.load();
+        },
+        x::telem::HOUR
+    );
+    r.start(args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(running(client, rack), TIMEOUT, INTERVAL);
+    pipe.pause();
+    compatible = false;
+    pipe.resume();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        rack_message(client, rack),
+        NEEDS_UPDATE_MSG,
+        TIMEOUT,
+        INTERVAL
+    );
+    EXPECT_EQ(refusals.load(), 1);
     ASSERT_NIL(r.stop());
 }
 
@@ -653,14 +703,7 @@ void expect_outbox_failure(const std::string &fix) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outbox rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     std::atomic shut_down = false;
     Rack r;
     r.start(args, [&] { shut_down = true; });
@@ -713,14 +756,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("other cluster rack"));
     auto args = core_args();
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     const auto dir = outbox_dir();
     std::filesystem::remove_all(dir);
     x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
@@ -1069,14 +1105,7 @@ TEST_F(RackTest, ShowsAPIKeyWarningOnRackStatus) {
         "--renew-lead",
         "0.95",
     });
-    const auto kv = ASSERT_NIL_P(x::kv::JSONFile::open_file(rack_state_file()));
-    ASSERT_NIL(kv->set(
-        "remote_info",
-        x::json::json{
-            {"rack_key", rack.key},
-            {"cluster_key", client.connectivity->check().cluster_key}
-        }.dump()
-    ));
+    ASSERT_NO_FATAL_FAILURE(remember_rack(client, rack));
     Rack r;
     r.start(args, [] {});
     const auto warned = [&] {

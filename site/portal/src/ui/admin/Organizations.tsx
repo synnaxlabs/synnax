@@ -10,7 +10,7 @@
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { compare } from "@synnaxlabs/x";
+import { compare, strings } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import type { Summary } from "@/server/organization";
@@ -25,10 +25,6 @@ export interface OrganizationsProps {
 }
 
 const COLUMNS = "minmax(0, 2fr) 14rem 20rem 12rem 14rem 3rem";
-
-// Counts name their noun, so a phone needs no label before them.
-const count = (n: number, noun: string): string =>
-  `${n} ${n === 1 ? noun : `${noun}s`}`;
 
 /** Organizations lists every team and registers new ones. Staff only. */
 export const Organizations = ({ teams, now }: OrganizationsProps): ReactElement => {
@@ -82,14 +78,14 @@ export const Organizations = ({ teams, now }: OrganizationsProps): ReactElement 
                       color={9}
                       className="portal-list__self-evident"
                     >
-                      {count(members, "member")}
+                      {strings.count(members, "member")}
                     </Text.Text>
                     <Text.Text
                       level="p"
                       color={9}
                       className="portal-list__self-evident"
                     >
-                      {count(s.active, "active license")}
+                      {strings.count(s.active, "active license")}
                     </Text.Text>
                     <Text.Text level="p" color={9}>
                       {s.active === 0 ? "" : `${s.seats} of ${s.capacity}`}

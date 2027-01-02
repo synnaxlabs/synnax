@@ -7,36 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/modbus/device/Connect.css";
-
-import { modbus, status, TimeSpan } from "@synnaxlabs/client";
+import { modbus, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Description } from "@synnaxlabs/lyra/description";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import type { Flux } from "@synnaxlabs/pluto";
-import { deep, Density } from "@synnaxlabs/x";
+import { deep, Density, strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/modbus/device";
 import {
   formPath,
-  type formSchema,
+  type FormValues,
   INITIAL_CONNECTIONS,
   INITIAL_VALUES,
-  type RetrieveQuery,
   useForm,
 } from "@/feature/modbus/server/queries";
 import { Address } from "@/platform/address";
-import { Analytics } from "@/platform/analytics";
-import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
-import { Rack } from "@/platform/rack";
 import { Serial } from "@/platform/serial";
+
+const TITLE = "Modbus server";
 
 const connectionPath = formPath.connection;
 const tcp = deep.variant(connectionPath, "transport", "tcp");
@@ -62,208 +55,195 @@ const testConnectionTimeout = (
         .mult(retries + 1),
     );
 
-/** Saves the server only when the Driver on its rack reaches it. */
-const testConnection = async ({
-  client,
-  get,
-}: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
-  const scanTask = await client.tasks.retrieve({
-    type: Device.SCAN_TYPE,
-    rack: get(formPath.rack).value,
-    one: true,
-  });
-  const connection = get(connectionPath).value;
-  const requestPolicy = get(policyPath).value;
-  const res = await scanTask.executeCommandSync({
-    type: Device.TEST_CONNECTION_COMMAND_TYPE,
-    timeout: testConnectionTimeout(connection, requestPolicy),
-    args: { serverConnection: connection, requestPolicy },
-  });
-  if (res.variant === "error") throw status.toError(res);
-  return true;
+const test = async (
+  client: Synnax,
+  { rack, connection, requestPolicy }: FormValues,
+): Promise<void> =>
+  await PlatformDevice.testConnection(
+    client,
+    { type: Device.SCAN_TYPE, rack },
+    {
+      timeout: testConnectionTimeout(connection, requestPolicy),
+      args: { serverConnection: connection, requestPolicy },
+    },
+  );
+
+const useConnectForm = PlatformDevice.createUseConnectForm({
+  useForm,
+  integration: Device.INTEGRATION_KEY,
+  name: "Modbus",
+  initialValues: INITIAL_VALUES,
+  test,
+});
+
+const TransportField = (): ReactElement => {
+  const { get, set } = Form.useContext();
+  const transport = Form.useFieldValue(connectionPath.transport);
+  // The transports share no address fields, so a switch starts the address over.
+  const handleChange = (next: Device.Transport) => {
+    const { bytesSwapped, wordsSwapped, timeout, retries } = get(connectionPath).value;
+    set(connectionPath, {
+      ...INITIAL_CONNECTIONS[next],
+      bytesSwapped,
+      wordsSwapped,
+      timeout,
+      retries,
+    });
+  };
+  return (
+    <Input.Item label="Transport" padHelpText={false}>
+      <Device.SelectTransport value={transport} onChange={handleChange} />
+    </Input.Item>
+  );
 };
 
-const Connect = ({
-  deviceKey,
-  rack: defaultRack,
-  close,
-  onBack,
-}: PlatformDevice.ConnectProps): ReactElement => {
-  const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
-    query: deviceKey == null ? null : { key: deviceKey },
-    initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
-    beforeSave: testConnection,
-    afterSave: ({ get }) => {
-      if (deviceKey == null) capture("device_connected", { integration: "modbus" });
-      close(get(formPath.key).value);
-    },
-  });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
-  const reason = Rack.useBlockedReason({
-    integration: Device.INTEGRATION_KEY,
-    name: "Modbus",
-    rack: rackKey,
-  });
-  const transport = Form.useFieldValue(connectionPath.transport, { ctx: form });
-
-  // The transports share no address fields, so a switch starts the address over.
-  const renderTransport = ({ value, onChange }: Input.Control<Device.Transport>) => {
-    const handleChange = (next: Device.Transport) => {
-      const { bytesSwapped, wordsSwapped, timeout, retries } =
-        form.get(connectionPath).value;
-      form.set(connectionPath, {
-        ...INITIAL_CONNECTIONS[next],
-        bytesSwapped,
-        wordsSwapped,
-        timeout,
-        retries,
-      });
-      onChange(next);
-    };
-    return <Device.SelectTransport value={value} onChange={handleChange} />;
-  };
-
+/** The sections that place the server and describe its line. */
+const ConnectionSections = (): ReactElement => {
+  const transport = Form.useFieldValue(connectionPath.transport);
   return (
-    <PlatformDevice.ConnectFrame
-      className={CSS.B("modbus-connect")}
+    <>
+      <Form.Section title="Connection">
+        <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
+        <TransportField />
+        {transport === "tcp" ? (
+          <Address.Field path={tcp.address} defaultPort={DEFAULT_TCP_PORT} />
+        ) : (
+          <Serial.PortField path={serial.serialPort} label="Serial port" />
+        )}
+        <Form.NumericField
+          path={connectionPath.unitId}
+          label="Unit ID"
+          padHelpText={false}
+          inputProps={UNIT_ID_INPUT_PROPS[transport]}
+        />
+        <ByteOrderField />
+      </Form.Section>
+      {transport === "rtu" && (
+        <Form.Section title="Line">
+          <Form.Pair>
+            <Device.BaudRateField path={serial.baudRate} />
+          </Form.Pair>
+          <Form.Pair>
+            <Device.ParityField path={serial.parity} />
+            <Device.StopBitsField path={serial.stopBits} />
+          </Form.Pair>
+        </Form.Section>
+      )}
+    </>
+  );
+};
+
+const TIMING_PATHS = [connectionPath.timeout, connectionPath.retries, policyPath.delay];
+
+const summarizeTiming: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { timeout, retries } = get(connectionPath).value;
+  const delay = new TimeSpan(get(policyPath.delay).value);
+  return [
+    `${new TimeSpan(timeout).toString()} timeout`,
+    strings.count(retries, "retry", "retries"),
+    `${delay.isZero ? "no" : delay.toString()} delay`,
+  ].join(", ");
+};
+
+const REQUEST_PATHS = [
+  policyPath.maxReadRegisters,
+  policyPath.maxGap,
+  policyPath.writeFunction,
+  policyPath.maskWriteSupported,
+];
+
+const summarizeRequests: Form.OptionalSectionProps["summarize"] = (get) => {
+  const { maxReadRegisters, maxGap, writeFunction, maskWriteSupported } =
+    get(policyPath).value;
+  const parts = [
+    `${maxReadRegisters} registers`,
+    `gaps up to ${maxGap}`,
+    `${writeFunction} writes`,
+  ];
+  if (maskWriteSupported) parts.push("mask writes");
+  return parts.join(", ");
+};
+
+const Connect = (props: PlatformDevice.ConnectProps): ReactElement => {
+  const result = useConnectForm(props);
+  return (
+    <PlatformDevice.ConnectForm
       fullHeight={PlatformDevice.CONNECT_FULL_HEIGHT}
+      {...result}
+      icon={<Icon.Logo.Modbus />}
+      title={TITLE}
+      namePlaceholder="Server name"
+      onCancel={() => props.close()}
+      onBack={props.onBack}
     >
-      <Modal.Header icon={<Icon.Logo.Modbus />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
+      <ConnectionSections />
+      <Form.OptionalSection
+        title="Timing"
+        paths={TIMING_PATHS}
+        summarize={summarizeTiming}
+        defaults={INITIAL_VALUES}
+      >
+        <Form.Pair>
+          <SpanField
+            path={connectionPath.timeout}
+            label="Timeout"
+            check={checkTimeout}
           />
-          <Form.Sections className={SECTIONS_CLASS}>
-            <Form.Section title="Connection">
-              <Form.Field
-                path={connectionPath.transport}
-                label="Transport"
-                padHelpText={false}
-              >
-                {renderTransport}
-              </Form.Field>
-              {transport === "tcp" ? (
-                <Flex.Box x>
-                  <Form.TextField
-                    path={tcp.address.host}
-                    label="Host"
-                    padHelpText={false}
-                    grow
-                  />
-                  <Address.PortField
-                    path={tcp.address.port}
-                    defaultPort={DEFAULT_TCP_PORT}
-                  />
-                </Flex.Box>
-              ) : (
-                <>
-                  <Flex.Box x>
-                    <Serial.PortField path={serial.serialPort} label="Serial port" />
-                    <Device.BaudRateField path={serial.baudRate} />
-                  </Flex.Box>
-                  <Flex.Box x>
-                    <Device.ParityField path={serial.parity} />
-                    <Device.StopBitsField path={serial.stopBits} />
-                  </Flex.Box>
-                </>
-              )}
-              <Flex.Box x>
-                <Form.NumericField
-                  path={connectionPath.unitId}
-                  label="Unit ID"
-                  padHelpText={false}
-                  inputProps={UNIT_ID_INPUT_PROPS[transport]}
-                />
-                <ByteOrderField />
-              </Flex.Box>
-              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
-            </Form.Section>
-          </Form.Sections>
-          <Form.Sections className={SECTIONS_CLASS}>
-            <Form.Section title="Timing">
-              <Flex.Box x>
-                <SpanField
-                  path={connectionPath.timeout}
-                  label="Timeout"
-                  check={checkTimeout}
-                />
-                <Form.NumericField
-                  path={connectionPath.retries}
-                  label="Retries"
-                  padHelpText={false}
-                  inputProps={RETRIES_INPUT_PROPS}
-                />
-                <SpanField
-                  path={policyPath.delay}
-                  label="Request delay"
-                  check={checkDelay}
-                />
-              </Flex.Box>
-            </Form.Section>
-            <Form.Section title="Requests">
-              <Flex.Box x>
-                <Form.NumericField
-                  path={policyPath.maxReadRegisters}
-                  label="Max registers"
-                  padHelpText={false}
-                  inputProps={MAX_REGISTERS_INPUT_PROPS}
-                />
-                <Form.NumericField
-                  path={policyPath.maxGap}
-                  label="Max gap"
-                  padHelpText={false}
-                  inputProps={MAX_GAP_INPUT_PROPS}
-                />
-              </Flex.Box>
-              <Flex.Box x>
-                <Form.Field
-                  path={policyPath.writeFunction}
-                  label="Write codes"
-                  padHelpText={false}
-                >
-                  {(props) => <Device.SelectWriteCodes {...props} />}
-                </Form.Field>
-                <Form.CheckboxField
-                  path={policyPath.maskWriteSupported}
-                  label="Mask write (FC22)"
-                  padHelpText={false}
-                />
-              </Flex.Box>
-            </Form.Section>
-            {deviceKey != null && (
-              <Form.Section title="Diagnostics">
-                <Diagnostics />
-              </Form.Section>
-            )}
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+          <Form.NumericField
+            path={connectionPath.retries}
+            label="Retries"
+            padHelpText={false}
+            inputProps={RETRIES_INPUT_PROPS}
+          />
+        </Form.Pair>
+        <SpanField path={policyPath.delay} label="Request delay" check={checkDelay} />
+      </Form.OptionalSection>
+      <Form.OptionalSection
+        title="Requests"
+        paths={REQUEST_PATHS}
+        summarize={summarizeRequests}
+        defaults={INITIAL_VALUES}
+      >
+        <Form.Pair>
+          <Form.NumericField
+            path={policyPath.maxReadRegisters}
+            label="Max registers"
+            padHelpText={false}
+            inputProps={MAX_REGISTERS_INPUT_PROPS}
+          />
+          <Form.NumericField
+            path={policyPath.maxGap}
+            label="Max gap"
+            padHelpText={false}
+            inputProps={MAX_GAP_INPUT_PROPS}
+          />
+        </Form.Pair>
+        <Form.Field
+          path={policyPath.writeFunction}
+          label="Write codes"
+          padHelpText={false}
+        >
+          {(p) => <Device.SelectWriteCodes {...p} />}
+        </Form.Field>
+        <Form.CheckboxField
+          path={policyPath.maskWriteSupported}
+          label="Mask write (FC22)"
+          padHelpText={false}
+        />
+      </Form.OptionalSection>
+      {props.deviceKey != null && (
+        <Form.Section title="Diagnostics">
+          <Diagnostics />
+        </Form.Section>
+      )}
+    </PlatformDevice.ConnectForm>
   );
 };
 
 export const NETWORK: PlatformDevice.Network = {
   key: Device.INTEGRATION_KEY,
   name: "Modbus",
-  title: "Modbus server",
+  title: TITLE,
   description: "Read and write registers and coils over Modbus TCP or Modbus RTU.",
   icon: <Icon.Logo.Modbus />,
   make: Device.MAKE,
@@ -277,18 +257,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
 );
-
-const HEADER = ["Device", "Connect", "Modbus server"];
-
-const SECTIONS_CLASS = CSS.BE("modbus-connect", "sections");
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  autoFocus: true,
-  placeholder: "Server name",
-  "aria-label": "Name",
-} as const;
 
 // Matches DEFAULT_TCP_PORT in the Driver, which an absent port takes.
 const DEFAULT_TCP_PORT = 502;
@@ -386,20 +354,22 @@ const ByteOrderField = (): ReactElement => {
   };
   return (
     <Input.Item label="Byte order" padHelpText={false}>
-      <Select.Simple<Device.ByteOrder>
-        value={Device.byteOrderOf({ swapBytes, swapWords })}
-        onChange={handleChange}
-        allowNone={false}
-        resourceName="byte order"
-        triggerProps={Device.TRIGGER_PROPS}
-        dialogProps={Device.MENU_PROPS}
-      >
-        {Device.BYTE_ORDERS.map((order) => (
-          <Select.Item<Device.ByteOrder> key={order} itemKey={order}>
-            <Device.ByteOrderOption order={order} size={Density.BIT32.valueOf()} />
-          </Select.Item>
-        ))}
-      </Select.Simple>
+      <Form.Halves>
+        <Select.Simple<Device.ByteOrder>
+          value={Device.byteOrderOf({ swapBytes, swapWords })}
+          onChange={handleChange}
+          allowNone={false}
+          resourceName="byte order"
+          triggerProps={Device.TRIGGER_PROPS}
+          dialogProps={Device.MENU_PROPS}
+        >
+          {Device.BYTE_ORDERS.map((order) => (
+            <Select.Item<Device.ByteOrder> key={order} itemKey={order}>
+              <Device.ByteOrderOption order={order} size={Density.BIT32.valueOf()} />
+            </Select.Item>
+          ))}
+        </Select.Simple>
+      </Form.Halves>
     </Input.Item>
   );
 };

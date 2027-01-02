@@ -20,7 +20,7 @@ const client = createTestClient();
 const { addresses } = NI.Task.SOURCE_CONFIG;
 
 const retrieve = async (device: string, tasks: task.Task[]) => {
-  const listed = await addresses?.retrieve(client, device, tasks);
+  const listed = await addresses.retrieve(client, device, tasks);
   if (listed == null) throw new Error("the source lists no ports");
   return new Map(listed.map((port) => [`${port.kind} ${port.address}`, port]));
 };
@@ -56,7 +56,7 @@ describe("SOURCE_CONFIG", () => {
 
   it("should not know the ports before a scan", async () => {
     const { key } = await createNIDevice(client);
-    expect(await addresses?.retrieve(client, key, [])).toBeUndefined();
+    expect(await addresses.retrieve(client, key, [])).toBeUndefined();
   });
 
   it.each([
@@ -66,6 +66,6 @@ describe("SOURCE_CONFIG", () => {
     ["port0/line1", "ni_digital_read", "input"],
     ["port0/line1", "ni_digital_write", "output"],
   ])("should give %s in a %s the kind %s", (address, taskType, kind) => {
-    expect(addresses?.kindOf({ address, taskType })).toBe(kind);
+    expect(addresses.kindOf({ address, taskType })).toBe(kind);
   });
 });

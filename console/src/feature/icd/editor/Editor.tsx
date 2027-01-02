@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Portal } from "@synnaxlabs/lyra/portal";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, ICD, Panel } from "@synnaxlabs/pluto";
+import { Access, ICD, Panel, Project } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
@@ -128,7 +128,12 @@ const Body = ({
         />
       ) : (
         <Flex.Box y grow empty className={CSS.BE("icd-editor", "message")}>
-          <Message key={current} path={path} autoFocus={current === added} />
+          <Message
+            key={current}
+            path={path}
+            autoFocus={current === added}
+            savable={savable}
+          />
         </Flex.Box>
       )}
     </Task.Views.Panes>
@@ -163,6 +168,7 @@ export const Editor = (): ReactElement => {
     mode: canEdit ? "normal" : "preview",
   });
   ICD.useCheck({ key, form });
+  const project = ICD.useProject({ key });
   const uses = useUses(key);
   // The ICD's item in the settings list names its popover by the ICD's key.
   const usesID = useId();
@@ -207,14 +213,16 @@ export const Editor = (): ReactElement => {
         </Flex.Box>
         <Framing />
         <Flex.Box x bordered grow empty className={CSS.BE("icd-editor", "body")}>
-          <Body
-            selected={selected}
-            onSelect={handleSelect}
-            // Detached content cannot take focus, so the request waits for the tab.
-            focused={attached ? focused : undefined}
-            onFocused={handleFocused}
-            savable={savable}
-          />
+          <Project.DocumentProvider value={project}>
+            <Body
+              selected={selected}
+              onSelect={handleSelect}
+              // Detached content cannot take focus, so the request waits for the tab.
+              focused={attached ? focused : undefined}
+              onFocused={handleFocused}
+              savable={savable}
+            />
+          </Project.DocumentProvider>
         </Flex.Box>
       </Flex.Box>
     </Form.Form>

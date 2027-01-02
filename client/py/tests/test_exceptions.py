@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -48,6 +48,8 @@ class TestError:
             "sy.auth",
             "sy.auth.invalid-credentials",
             "sy.auth.invalid_token",
+            "sy.auth.invalid_token.session_revoked",
+            "sy.auth.invalid_token.password_changed",
             "sy.auth.expired_token",
             "sy.auth.session_ended",
             "sy.auth.access_denied",
@@ -137,6 +139,45 @@ class TestError:
         )
         assert isinstance(err, sy.PathError)
         assert isinstance(err.error, sy.Error)
+        assert str(err) == "name: required"
+        assert err.prefix == ""
+        assert err.others == []
+
+    def test_decode_around_path(self) -> None:
+        """Should decode the text before a path error and the errors beside it."""
+
+        def pathed(path: list[str], text: str, **around: object) -> dict[str, str]:
+            cause = {"type": "sy.validation", "data": text}
+            return {
+                "type": "sy.validation.path",
+                "data": json.dumps({"path": path, "error": cause, **around}),
+            }
+
+        err = create_registry().decode(
+            ExceptionPayload(
+                **pathed(
+                    ["channels", "0"],
+                    "no channel",
+                    prefix="logs/events.json",
+                    others=[
+                        {"type": "sy.validation", "data": "plain"},
+                        pathed(["name"], "taken", prefix="logs/faults.json"),
+                    ],
+                )
+            )
+        )
+        assert isinstance(err, sy.PathError)
+        assert str(err) == (
+            "logs/events.json: channels.0: no channel\n"
+            "plain\n"
+            "logs/faults.json: name: taken"
+        )
+        assert err.path == ["channels", "0"]
+        plain, nested = err.others
+        assert isinstance(plain, sy.ValidationError)
+        assert isinstance(nested, sy.PathError)
+        assert nested.prefix == "logs/faults.json"
+        assert nested.path == ["name"]
 
     @pytest.mark.parametrize(
         "exc",

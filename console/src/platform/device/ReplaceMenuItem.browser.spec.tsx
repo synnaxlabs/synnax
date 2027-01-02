@@ -109,7 +109,7 @@ describe("ReplaceMenuItem", () => {
   it("should list a new device once it connects", async () => {
     const old = await createTestDevice(client);
     const dialog = await openDialog(old);
-    await within(dialog).findByText(/^No free device of this model is connected/);
+    await within(dialog).findByText(/^No free device that fits is connected/);
     expect((await findReplace(dialog)).getAttribute("aria-disabled")).toBe("true");
     const next = await createConnected({ configured: false, rack: old.rack });
     expect(await within(dialog).findByText(next.name)).toBeTruthy();

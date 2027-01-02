@@ -63,7 +63,6 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "process:allow-restart",
-    "deep-link:default",
     "os:allow-hostname",
     "store:default",
     "shell:default"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { destructor } from "@synnaxlabs/x";
+import { type destructor, strings } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -27,6 +27,26 @@ export const stateZ = staleness.stateZ.extend({
   options: z.array(stateMappingZ).default([]),
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
 });
+
+/**
+ * @returns the option that a sample names. A float32 channel cannot hold a number such
+ * as 4.2, so a sample also names the option that it is the nearest float32 of, as it is
+ * or as the shortest text of that float32.
+ */
+export const optionOf = <O extends { value: number }>(
+  options: O[],
+  sample: number | null,
+): O | undefined => {
+  const exact = options.find((o) => o.value === sample);
+  // Two large integers can share the nearest float32, so an integer matches only
+  // itself.
+  if (exact != null || Number.isInteger(sample)) return exact;
+  return options.find(
+    ({ value }) =>
+      Math.fround(value) === sample ||
+      Number(strings.formatFloat(value, 32)) === sample,
+  );
+};
 
 interface InternalState {
   source: telem.NumberSource;
@@ -53,8 +73,9 @@ export class StateIndicator extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   private updateMatchedOption(): void {
-    const nextValue = this.internal.source.value().data;
-    const matched = this.state.options.find((o) => o.value === nextValue);
+    const { data, mismatched } = this.internal.source.value();
+    const nextValue = mismatched === true ? NaN : data;
+    const matched = optionOf(this.state.options, nextValue);
     const key = matched?.key ?? null;
     const unmatched = this.state.options.length > 0 && key == null && !isNaN(nextValue);
     if (key === this.state.key && unmatched === this.state.unmatched) return;

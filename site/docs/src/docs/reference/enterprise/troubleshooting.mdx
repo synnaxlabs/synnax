@@ -7,7 +7,7 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Start with the log of the Core, then find the message or symptom below. For problems in
@@ -55,6 +55,23 @@ in `%LOCALAPPDATA%\Synnax\certs` on Windows.
 Start the Core with `--auto-cert` to create a certificate, set `--certs-dir` to your
 certificates, or use `--insecure` for a test Core. See
 [Set up TLS](/reference/enterprise/tls).
+
+</Problem.Fix>
+</Problem.Body>
+
+### node private key not found
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core found its certificate, `node.crt`, but not the private key of the certificate.
+The rest of the message names the file.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Put `node.key` back in the certificate folder. If the key is lost, get a new certificate
+and key. See [Set up TLS](/reference/enterprise/tls).
 
 </Problem.Fix>
 </Problem.Body>

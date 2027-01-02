@@ -34,6 +34,11 @@
   folder, as in the channel explorer.
 - A box on a page, such as Child ranges, has a border.
 
+## Tree items
+
+- A tree item is one line. More facts go in a hover card beside the item
+  (`Toolbar.Card`), which the arrow keys open too. Two-line items were rejected.
+
 ## Guide lines
 
 - Items inside an item step in, with one line under the caret of each parent
@@ -84,7 +89,8 @@
   shows where its value comes from and a "Used by" count that opens what uses it. A
   certificate shows when it is valid.
 - The lists of Settings and the Library share `Collection.Table`: search and a filled
-  create button above, headings, checkable items, and a right-click menu.
+  create button above, headings, checkable items, and a right-click menu. End each item
+  with a "More" button (`Collection.MenuButton`), so the keyboard reaches that menu.
 - Create in place when every field you set is a column, such as a label or a secret. The
   create item opens at the top with check and X buttons, and Enter and Esc. It stays
   open and empty after each create, and the new item fades in under it.

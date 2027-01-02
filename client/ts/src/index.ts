@@ -61,6 +61,7 @@ export {
   MultipleFoundError,
   NotCachedError,
   NotFoundError,
+  PasswordChangedError,
   PasswordExistsError,
   PathError,
   PlanChangedError,
@@ -70,12 +71,14 @@ export {
   ReversalTooLargeError,
   RouteError,
   SessionEndedError,
+  SessionRevokedError,
   TooLargeError,
   UnauthorizedError,
   UnexpectedError,
   UnsupportedError,
   UnsupportedRuntimeError,
   UploadRejectedError,
+  UserDisabledError,
   ValidationError,
 } from "@/errors";
 export { ethercat } from "@/ethercat";
@@ -105,6 +108,7 @@ export { project } from "@/project";
 export { query } from "@/query";
 export { rack } from "@/rack";
 export { ranger } from "@/ranger";
+export { reference } from "@/reference";
 export { resource } from "@/resource";
 export { retention } from "@/retention";
 export { rtsp } from "@/rtsp";
@@ -119,6 +123,7 @@ export { task } from "@/task";
 export { tcp } from "@/tcp";
 export { text } from "@/text";
 export { tls } from "@/tls";
+export { tree } from "@/tree";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { video } from "@/video";

@@ -7,34 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { net, type patch, zod } from "@synnaxlabs/x";
-import type { Draft } from "immer";
+import { net, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
 import { rack } from "@/rack";
-import {
-  type Action,
-  createReduceAll,
-  type HandlerResult,
-  type Handlers,
-} from "@/tcp/server/actions.gen";
+import { type Action, createReduceAll, type Handlers } from "@/tcp/server/actions.gen";
 import type { Server } from "@/tcp/server/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   address: net.endpointZ,
   group: zod.nullToUndefined(z.string()),
   project: zod.nullToUndefined(z.string()),
 });
 
-const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
-  actions.applyField(state, action, documentZ);
-
 const handlers: Handlers = {
   create: (state, { server }) => actions.replace(state, server),
-  ...actions.createPathHandlers(applyPath),
+  ...actions.createFieldHandlers(documentZ),
 };
 
 /**

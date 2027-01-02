@@ -298,6 +298,8 @@ describe("actions.Controller", () => {
         prime(docs, "k", { a: 5 });
         const changed = vi.fn();
         docs.subscribe(changed, "k");
+        const edited = vi.fn();
+        controller.onEdit(edited, "k");
         const error = await controller
           .dispatch("k", [set("a", 101)])
           .catch((e: unknown) => e);
@@ -306,6 +308,7 @@ describe("actions.Controller", () => {
         expect(docs.get("k")).toEqual({ values: { a: 5 } });
         expect(controller.hasUndo("k")).toBe(false);
         expect(controller.hasPending("k")).toBe(false);
+        expect(edited).not.toHaveBeenCalled();
         expect(send).not.toHaveBeenCalled();
       });
 
@@ -4264,6 +4267,22 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(false);
     });
 
+    it("throws a TooLargeError with no URL for a create that is too large", async () => {
+      const { controller } = setupStore();
+      const cause = new RequestTooLarge("[freighter] the request to http://core", {
+        size: 5,
+        limit: 4,
+      });
+      const create = controller.create(["k"], async () => {
+        throw cause;
+      });
+      await expect(create).rejects.toBeInstanceOf(TooLargeError);
+      await expect(create).rejects.toMatchObject({
+        message: "the change is larger than the Core takes in one request",
+        cause,
+      });
+    });
+
     it("skips keys whose doc is not cached", async () => {
       const { controller } = setupStore();
       const create = vi.fn(async () => "created");
@@ -4579,6 +4598,90 @@ describe("actions.Controller", () => {
     });
   });
 
+  describe("onEdit", () => {
+    const setA = (value: number): Action => ({ type: "set", key: "a", value });
+
+    it("should give the actions of a dispatch, once the doc holds them", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const seen: unknown[] = [];
+      controller.onEdit((actions) => seen.push([actions, docs.get("k")]), "k");
+      await controller.dispatch("k", [setA(1)]);
+      expect(seen).toEqual([[[setA(1)], { values: { a: 1 } }]]);
+    });
+
+    it("should give the actions that the preprocess and the encode return", async () => {
+      const { docs, controller } = setupStore({
+        encode: (_, acts) =>
+          acts.map((a) => (a.type === "set" ? { ...a, key: a.key.toLowerCase() } : a)),
+      });
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const preprocess = (_: Doc, acts: Action[]): Action[] => [
+        ...acts,
+        { type: "set", key: "B", value: 2 },
+      ];
+      await controller.dispatch("k", [setA(1)], { preprocess });
+      await controller.dispatch("k", [setA(3)], { preprocess: () => [] });
+      expect(cb.mock.calls).toEqual([[[setA(1), { type: "set", key: "b", value: 2 }]]]);
+    });
+
+    it("should give each add to a transaction, and not its commit", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      const tx = controller.transaction("k");
+      tx.add(setA(1));
+      tx.add(setA(2));
+      await tx.commit();
+      expect(cb.mock.calls).toEqual([[[setA(1)]], [[setA(2)]]]);
+    });
+
+    it("should not fire for an undo, a redo, or an unrecorded dispatch", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [setA(1)]);
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      await controller.undo("k");
+      await controller.redo("k");
+      await controller.dispatch("k", [setA(3)], { unrecorded: true });
+      expect(docs.get("k")).toEqual({ values: { a: 3 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for a change from another writer", () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const cb = vi.fn();
+      controller.onEdit(cb, "k");
+      void controller.listener("docs_dispatch", frameZ).onChange([
+        {
+          key: "k",
+          dispatchKey: "remote-1",
+          seq: 1,
+          actions: [{ type: "set", key: "a", value: 4 }],
+        },
+      ]);
+      expect(docs.get("k")).toEqual({ values: { a: 4 } });
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it("should not fire for another doc, or after the destructor", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      prime(docs, "other", { a: 0 });
+      const cb = vi.fn();
+      const off = controller.onEdit(cb, "k");
+      await controller.dispatch("other", [setA(1)]);
+      off();
+      await controller.dispatch("k", [setA(1)]);
+      expect(cb).not.toHaveBeenCalled();
+    });
+  });
+
   describe("listener", () => {
     it("applies broadcast frames from the channel to the controller", () => {
       const { docs, controller } = setupStore();
@@ -4705,7 +4808,7 @@ describe("actions.Controller", () => {
       const fetch = createFetch();
       const { docs, controller } = setupStore({ fetch });
       prime(docs, "k", { a: 0 });
-      controller.listener("docs_dispatch", frameZ).onChange([
+      await controller.listener("docs_dispatch", frameZ).onChange([
         { key: "k", dispatchKey: "f-1", seq: 1, actions: [{ type: "invalid" }] },
         { key: "k", dispatchKey: "f-2", seq: 2, actions: [set("b", 2)] },
       ]);
@@ -4791,12 +4894,12 @@ describe("actions.Controller", () => {
         expect(errors).toEqual([]);
       });
 
-      it("applies an edit when the doc is cached after the skim", () => {
+      it("applies an edit when the doc is cached after the skim", async () => {
         const { docs, listener, skim } = setup();
         const frame = skim(1, [set("a", 1)]);
         if (frame == null) throw new Error("the edit was not skimmed");
         prime(docs, "k", { a: 0, b: 2 });
-        void listener.onChange([frame]);
+        await listener.onChange([frame]);
         expect(docs.get("k")).toEqual({ values: { a: 1, b: 2 } });
       });
 
@@ -4862,7 +4965,7 @@ describe("actions.Controller", () => {
         });
         if (frame == null) throw new Error("the edit was not skimmed");
         prime(docs, "k", { a: 0 });
-        void listener.onChange([frame]);
+        await listener.onChange([frame]);
         expect(errors.map((e) => statusOf(e).message)).toEqual([
           "Failed to apply a change from another session",
         ]);
@@ -4873,6 +4976,235 @@ describe("actions.Controller", () => {
         const { listener } = setup();
         expect(listener.skim?.("k")).toBeUndefined();
         expect(listener.skim?.({ key: "k", seq: 1 })).toBeUndefined();
+      });
+    });
+
+    describe("a frame with many actions", () => {
+      const COUNT = 100;
+      const many = (value: number): Action[] =>
+        Array.from({ length: COUNT }, (_, i) => set(`f${i}`, value));
+      const values = (value: number) =>
+        Object.fromEntries(Array.from({ length: COUNT }, (_, i) => [`f${i}`, value]));
+
+      // Holds the first pause of the slices until the spec releases it.
+      const holdSlices = () => {
+        const reached = Promise.withResolvers<void>();
+        const held = Promise.withResolvers<void>();
+        const spy = vi
+          .spyOn(scheduler.Slicer.prototype, "pause")
+          .mockImplementationOnce(async () => {
+            reached.resolve();
+            await held.promise;
+          });
+        onTestFinished(() => spy.mockRestore());
+        return { reached: reached.promise, release: held.resolve };
+      };
+
+      const setup = (opts: Parameters<typeof setupStore>[0] = {}) => {
+        const store = setupStore(opts);
+        const listener = store.controller.listener("docs_dispatch", frameZ);
+        const receive = async (seq: number, acts: Action[], dispatchKey = `r-${seq}`) =>
+          await listener.onChange([{ key: "k", dispatchKey, seq, actions: acts }]);
+        return { ...store, listener, receive };
+      };
+
+      it("changes the doc in one step, after the last slice", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const changes = vi.fn();
+        docs.subscribe(changes, "k");
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        expect(docs.get("k")).toEqual({ values: { a: 0 } });
+        expect(changes).not.toHaveBeenCalled();
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+        expect(changes).toHaveBeenCalledOnce();
+      });
+
+      it("changes the doc in a task of its own", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k");
+        const pause = vi.spyOn(scheduler.Slicer.prototype, "pause");
+        onTestFinished(() => pause.mockRestore());
+        let last: unknown;
+        docs.subscribe(() => {
+          last = pause.mock.results.at(-1)?.value;
+        }, "k");
+        await receive(1, many(1));
+        // A pause that gives the thread back returns a promise.
+        expect(last).toBeInstanceOf(Promise);
+      });
+
+      it("reduces a few actions at a time, in order", async () => {
+        const reduce = vi.fn(reducer);
+        const { docs, receive } = setup({ reduce });
+        prime(docs, "k");
+        const acts = [...many(1), ...many(2)];
+        await receive(1, acts);
+        expect(docs.get("k")).toEqual({ values: values(2) });
+        expect(reduce.mock.calls.length).toBeGreaterThan(1);
+        expect(reduce.mock.calls.flatMap(([, slice]) => slice)).toEqual(acts);
+      });
+
+      it("keeps an edit of this client that comes during the slices", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, receive } = setup({ send });
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        const dispatched = controller.dispatch("k", [set("a", 5), set("f0", 9)]);
+        expect(docs.get("k")).toEqual({ values: { a: 5, f0: 9 } });
+        release();
+        await done;
+        // The Core applies the edit of this client after the frame.
+        const after = { values: { ...values(1), a: 5, f0: 9 } };
+        expect(docs.get("k")).toEqual(after);
+        calls[0].resolve();
+        await dispatched;
+        await receive(2, [set("a", 5), set("f0", 9)], calls[0].dispatchKey);
+        expect(docs.get("k")).toEqual(after);
+        expect(controller.hasPending("k")).toBe(false);
+      });
+
+      it("removes a failed edit of this client and keeps the frame", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, receive } = setup({ send });
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        const dispatched = controller.dispatch("k", [set("f0", 9)]);
+        release();
+        await done;
+        calls[0].reject(new Error("boom"));
+        await expect(dispatched).rejects.toThrow("boom");
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+      });
+
+      it("confirms a large edit of this client by its echo", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller, receive } = setup({ send });
+        prime(docs, "k", { a: 0 });
+        const dispatched = controller.dispatch("k", many(1));
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1), calls[0].dispatchKey);
+        await reached;
+        calls[0].resolve();
+        await dispatched;
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
+        expect(controller.hasPending("k")).toBe(false);
+        expect(controller.hasUndo("k")).toBe(true);
+      });
+
+      it("makes an undo entry stale when the frame touches its part", async () => {
+        const { docs, controller, receive } = setup();
+        prime(docs, "k", { f0: 0 });
+        recordSet(controller, "k", "f0", 3, 0);
+        await receive(1, many(1));
+        expect(controller.prepareUndo("k")).toBeNull();
+      });
+
+      it("keeps the doc deleted when it is deleted during the slices", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(1, many(1));
+        await reached;
+        docs.delete("k");
+        release();
+        await done;
+        expect(docs.has("k")).toBe(false);
+      });
+
+      it("reduces again when an older read replaces the doc", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(3, many(1));
+        await reached;
+        docs.ingest([{ key: "k", values: { a: 7 } }], { seq: 2 });
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ values: { a: 7, ...values(1) } });
+      });
+
+      it("skips the frame when a newer read replaces the doc", async () => {
+        const { docs, receive } = setup();
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(3, many(1));
+        await reached;
+        docs.ingest([{ key: "k", values: { a: 8 } }], { seq: 4 });
+        release();
+        await done;
+        expect(docs.get("k")).toEqual({ key: "k", values: { a: 8 } });
+      });
+
+      it("fetches the doc when the stream reopens during the slices", async () => {
+        const fetch = createFetch();
+        const { docs, epochs, receive } = setup({ fetch });
+        prime(docs, "k", { a: 0 });
+        const { reached, release } = holdSlices();
+        const done = receive(9, many(1));
+        await reached;
+        docs.streamOpened();
+        epochs.notify(2);
+        release();
+        await done;
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
+        // The Core can count from the start again.
+        await receive(1, [set("a", 1)]);
+        expect(docs.get("k")?.values).toEqual({ a: 1 });
+      });
+
+      it("reports an action that fails, and fetches the doc", async () => {
+        const fetch = createFetch();
+        const { docs, errors, receive } = setup({ fetch });
+        prime(docs, "k", { a: 0 });
+        await receive(1, [...many(1), { type: "invalid" }]);
+        expect(errors.map((e) => statusOf(e).message)).toEqual([
+          "Failed to apply a change from another session",
+        ]);
+        await expect.poll(() => docs.get("k")).toEqual({ key: "k", values: { a: 7 } });
+      });
+
+      it("applies two frames of one doc in order", async () => {
+        const { docs, listener } = setup();
+        prime(docs, "k", { a: 0 });
+        await listener.onChange([
+          { key: "k", dispatchKey: "r-1", seq: 1, actions: many(1) },
+          { key: "k", dispatchKey: "r-2", seq: 2, actions: [set("f0", 5)] },
+        ]);
+        expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1), f0: 5 } });
+      });
+
+      it("parses the actions one at a time", async () => {
+        const { listener } = setup();
+        const sample = { key: "k", dispatch_key: "r-1", seq: 1, actions: many(1) };
+        const slicer = new scheduler.Slicer();
+        const pause = vi.spyOn(slicer, "pause");
+        expect(await listener.parseSliced?.(sample, slicer)).toEqual({
+          key: "k",
+          dispatchKey: "r-1",
+          seq: 1,
+          actions: many(1),
+        });
+        expect(pause).toHaveBeenCalledTimes(COUNT);
+      });
+
+      it("rejects a sample that is not a frame", async () => {
+        const { listener } = setup();
+        const slicer = new scheduler.Slicer();
+        await expect(listener.parseSliced?.("k", slicer)).rejects.toThrow();
+        await expect(
+          listener.parseSliced?.({ key: "k", seq: 1, actions: 3 }, slicer),
+        ).rejects.toThrow();
       });
     });
   });

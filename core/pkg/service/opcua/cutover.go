@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -115,17 +115,8 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				cfg.Legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, deviceMake), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := cfg.Legacy.RetrieveMake(ctx, tx, deviceMake)
+			if err != nil {
 				return err
 			}
 			if err := disableReplaced(ctx, tx, ins); err != nil {
@@ -134,17 +125,13 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			if err := fillFromNodes(ctx, tx, cfg.Channel, rows); err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: &renames}
-				if err := m.run(ctx, d); err != nil {
-					return err
-				}
-				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, cfg.Status)
+			return cfg.Legacy.Move(
+				ctx, tx, ins, cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: renames}
+					return m.run(ctx, d)
+				},
+			)
 		},
 	)
 }
@@ -177,6 +164,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).
 			WithRenameIfTaken(true).
+			WithHandlesLater().
 			Create(ctx, &next)
 	}
 	if err != nil {

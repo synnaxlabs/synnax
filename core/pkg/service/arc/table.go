@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,18 +18,19 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
 	driftv1 "github.com/synnaxlabs/synnax/pkg/service/arc/drift/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// rootName is the name of the directory that holds every Arc.
+// rootName is the name of the folder that holds every Arc.
 const rootName = "Arcs"
 
 // DriftTable is the name of the table of drift records. A record holds the channels of
@@ -42,6 +43,11 @@ type TableConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Status holds the status of each module, which a migration renames with its
+	// module.
+	//
+	// [REQUIRED]
+	Status *status.Service
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -53,6 +59,7 @@ var _ config.Config[TableConfig] = TableConfig{}
 // Override implements config.Config.
 func (c TableConfig) Override(other TableConfig) TableConfig {
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Status = override.Nil(c.Status, other.Status)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -61,22 +68,26 @@ func (c TableConfig) Override(other TableConfig) TableConfig {
 func (c TableConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
-// Table stores Arcs, their directories, and their drift records. Open it before the
+// Table stores Arcs, their folders, and their drift records. Open it before the
 // tables that reference Arcs, so their migrations can check that an Arc exists.
 type Table struct {
-	table       *gorp.Table[Key, *Arc]
-	indexes     indexes
-	directories *directory.Table
-	root        directory.Key
-	drifts      *gorp.Table[drift.Key, *drift.Record]
-	state       *actions.State[Key, Action]
-	resyncs     *gorp.Attachment[Key]
+	table   *gorp.Table[Key, *Arc]
+	indexes indexes
+	folders *folder.Table
+	root    folder.Key
+	drifts  *gorp.Table[drift.Key, *drift.Record]
+	state   *actions.State[Key, Action]
+	// resyncs holds the Arcs whose channel lists can differ from their source.
+	resyncs *unsynced
 	// params returns the channel params of each standard flow function, built at its
 	// first call, since only a graph Arc reads them.
 	params func() channelParams
+	// channelRefs are the references from the Arcs to the channels they use.
+	channelRefs channelReferences
 }
 
 // OpenTable opens the Arc table and migrates the stored Arcs. Close the table after the
@@ -89,30 +100,31 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	t := &Table{
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		resyncs: gorp.NewAttachment[Key](),
+		resyncs: newUnsynced(),
 		params: sync.OnceValue(func() channelParams {
 			return newChannelParams(standardSymbols())
 		}),
 	}
-	if t.directories, err = directory.OpenTable(ctx, directory.TableConfig{
+	t.channelRefs = newChannelReferences(t.params)
+	if t.folders, err = folder.OpenTable(ctx, folder.TableConfig{
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
 	}
-	if t.root, err = openRoot(ctx, cfg.DB, t.directories); err != nil {
-		return nil, errors.Combine(err, t.directories.Close())
+	if t.root, err = openRoot(ctx, cfg.DB, t.folders); err != nil {
+		return nil, errors.Combine(err, t.folders.Close())
 	}
 	if t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Arc]{
 		DB:      cfg.DB,
 		Name:    tableName,
 		Indexes: t.indexes.all(),
 		References: slices.Concat(
-			[]gorp.Reference[Key, *Arc]{newDirectoryReference()},
+			[]gorp.Reference[Key, *Arc]{newFolderReference()},
 			t.indexes.references(),
-			newChannelReferences(t.params),
+			t.channelRefs.all(),
 		),
-		Migrations:      versions.NewMigrations(t.root),
+		Migrations:      versions.NewMigrations(t.root, cfg.Status),
 		Instrumentation: cfg.Instrumentation,
 		// A heal rewrites an Arc outside any Arc write, so the table sends the Arc as a
 		// create and resyncs it, as a write does.
@@ -120,7 +132,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			key := a.Base().Key
 			t.state.Dispatcher().
 				Attach(tx, key, NewCreateAction(CreatePayload{Arc: *a}))
-			t.resyncs.Add(tx, key)
+			t.resyncs.add(tx, key)
 			return nil
 		},
 		// The program of an Arc holds the data type of each channel that it uses.
@@ -130,17 +142,18 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 				tx gorp.Tx,
 				a *Arc,
 			) error {
-				t.resyncs.Add(tx, a.Base().Key)
+				// The write changes no source, so the lists stay correct.
+				t.resyncs.attachment.Add(tx, a.Base().Key)
 				return nil
 			},
 		},
 	}); err != nil {
-		return nil, errors.Combine(err, t.directories.Close())
+		return nil, errors.Combine(err, t.folders.Close())
 	}
 	if t.drifts, err = openDrifts(ctx, cfg); err != nil {
 		return nil, errors.Combine(
 			err,
-			errors.Combine(t.table.Close(), t.directories.Close()),
+			errors.Combine(t.table.Close(), t.folders.Close()),
 		)
 	}
 	return t, nil
@@ -180,17 +193,17 @@ func newTaskReference() *gorp.KeyReference[drift.Key, *drift.Record, drift.Key] 
 	)
 }
 
-// openRoot returns the key of the directory that no directory holds, creating it when
+// openRoot returns the key of the folder that no folder holds, creating it when
 // it does not exist.
 func openRoot(
 	ctx context.Context,
 	db *gorp.DB,
-	dirs *directory.Table,
-) (directory.Key, error) {
-	var roots []directory.Directory
+	folders *folder.Table,
+) (folder.Key, error) {
+	var roots []folder.Folder
 	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return dirs.NewRetrieve().
-			Where(directory.MatchNested(false)).
+		return folders.NewRetrieve().
+			Where(folder.MatchNested(false)).
 			Entries(&roots).
 			Exec(ctx, snap)
 	}); err != nil {
@@ -199,26 +212,26 @@ func openRoot(
 	if len(roots) > 0 {
 		return roots[0].Key, nil
 	}
-	root := directory.Directory{Name: rootName}
+	root := folder.Folder{Name: rootName}
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-		return dirs.NewWriter(tx).Create(ctx, &root)
+		return folders.NewWriter(tx).Create(ctx, &root)
 	}); err != nil {
 		return uuid.Nil(), err
 	}
 	return root.Key, nil
 }
 
-// newDirectoryReference returns the reference from each Arc to the directory that
+// newFolderReference returns the reference from each Arc to the folder that
 // holds it.
-func newDirectoryReference() *gorp.KeyReference[Key, *Arc, directory.Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, directory.Key]{
-		Name:     "directory",
-		Table:    string(resource.TypeArcDirectory),
+func newFolderReference() *gorp.KeyReference[Key, *Arc, folder.Key] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Arc, folder.Key]{
+		Name:     "folder",
+		Table:    string(resource.TypeArcFolder),
 		OnDelete: gorp.Restrict,
 		Kind:     gorp.Place,
-		Targets: func(a *Arc) []directory.Key {
-			if d := a.Base().Directory; d != nil {
-				return []directory.Key{*d}
+		Targets: func(a *Arc) []folder.Key {
+			if d := a.Base().Folder; d != nil {
+				return []folder.Key{*d}
 			}
 			return nil
 		},
@@ -229,6 +242,6 @@ func newDirectoryReference() *gorp.KeyReference[Key, *Arc, directory.Key] {
 func (t *Table) Close() error {
 	return errors.Combine(
 		t.drifts.Close(),
-		errors.Combine(t.table.Close(), t.directories.Close()),
+		errors.Combine(t.table.Close(), t.folders.Close()),
 	)
 }

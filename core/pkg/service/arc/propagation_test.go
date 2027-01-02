@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -36,7 +36,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 		moduleV2 = "export func f() {t u8} i64 { return 2 }"
 		importer = "import pt_m\n\npt_trig -> pt_m.f() -> pt_out"
 	)
-	var root directory.Key
+	var root folder.Key
 	// resynced waits for actual to reach a state that a debounced resync writes. A
 	// loaded CI runner can take over a second to compile.
 	resynced := func(actual any) AsyncAssertion {
@@ -85,24 +85,24 @@ var _ = Describe("Change propagation", Ordered, func() {
 		})).To(Succeed())
 		return tsk.Key
 	}
-	createDirectory := func(
+	createFolder := func(
 		ctx SpecContext,
 		name string,
-		parent directory.Key,
-	) directory.Directory {
+		parent folder.Key,
+	) folder.Folder {
 		GinkgoHelper()
-		d := directory.Directory{Name: name}
+		d := folder.Folder{Name: name}
 		Expect(write(ctx, func(w arc.Writer) error {
-			return w.CreateDirectory(ctx, &d, parent)
+			return w.CreateFolder(ctx, &d, parent)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.DeleteDirectory(ctx, d.Key)
+				return w.DeleteFolder(ctx, d.Key)
 			})).To(Succeed())
 		})
 		return d
 	}
-	move := func(ctx SpecContext, a arc.Arc, to directory.Key) {
+	move := func(ctx SpecContext, a arc.Arc, to folder.Key) {
 		GinkgoHelper()
 		Expect(write(ctx, func(w arc.Writer) error {
 			return w.Move(ctx, root, to, a.ResourceID())
@@ -130,7 +130,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			root = rootDirectory(ctx, tx).Key
+			root = rootFolder(ctx, tx).Key
 			return nil
 		})).To(Succeed())
 	})
@@ -243,6 +243,34 @@ var _ = Describe("Change propagation", Ordered, func() {
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
+		It("Should drift the importer of a module whose names are not its path", func(
+			ctx SpecContext,
+		) {
+			d := folder.Folder{Name: "PT lib (2)", Handle: "pt_lib"}
+			Expect(write(ctx, func(w arc.Writer) error {
+				return w.CreateFolder(ctx, &d, root)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.DeleteFolder(ctx, d.Key)
+				})).To(Succeed())
+			})
+			inner := createDeleted(ctx, newArc(arc.TypeModule, arc.Base{
+				Name: "PT inner (2)", Handle: "pt_inner", Source: textSource(moduleV1),
+			}))
+			move(ctx, inner, d.Key)
+			createDeleted(ctx, newArc(arc.TypeModule, arc.Base{
+				Name:   "PT module (2)",
+				Handle: "pt_m",
+				Source: textSource("import pt_lib.pt_inner\n\n" +
+					"export func f() {t u8} i64 { return pt_inner.f(t) }"),
+			}))
+			key := deploy(ctx, createArc(ctx, arc.TypeAutomation, "pt_a", importer))
+			before := settledHash(ctx, key)
+			overwrite(ctx, inner, moduleV2)
+			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
+		})
+
 		It("Should leave an automation that does not import the module", func(
 			ctx SpecContext,
 		) {
@@ -319,6 +347,58 @@ var _ = Describe("Change propagation", Ordered, func() {
 			),
 		)
 
+		It("Should drift the importer of a module that follows a new unit", func(
+			ctx SpecContext,
+		) {
+			setUnit := func(text string, keep func(tx gorp.Tx) error) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if _, err := channelSvc.NewWriter(tx).Apply(ctx, in.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
+					); err != nil {
+						return err
+					}
+					return keep(tx)
+				})).To(Succeed())
+			}
+			var psi channel.UnitKey
+			setUnit("psi", func(tx gorp.Tx) error {
+				var ch channel.Channel
+				if err := channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(in.Key())).
+					Entry(&ch).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				psi = ch.Unit
+				return nil
+			})
+			m := createArc(
+				ctx,
+				arc.TypeModule,
+				"pt_m",
+				"export func f() {t u8} i64 {\n"+
+					"\tif pt_in > 2 {\n\t\treturn 1\n\t}\n\treturn 0\n}\n",
+			)
+			key := deploy(ctx, createArc(ctx, arc.TypeAutomation, "pt_a", importer))
+			// KeepUnits finds the module by its stored reads, which its resync writes.
+			resynced(func() []channel.Key {
+				return retrieveArc(ctx, m.Base().Key).Base().Reads
+			}).Should(ConsistOf(in.Key()))
+			first := settledHash(ctx, key)
+			setUnit("bar", func(tx gorp.Tx) error {
+				return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
+					Key: psi, Old: "psi", New: "bar",
+				}, nil)
+			})
+			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(first))
+			before := settledHash(ctx, key)
+			Expect(dispatch(ctx, m.Base().Key, "dk", []arc.Action{
+				arc.NewFollowUnitAction(arc.FollowUnitPayload{Channel: in.Key()}),
+			})).To(Succeed())
+			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
+		})
+
 		It("Should drift an automation whose module reads the channel", func(
 			ctx SpecContext,
 		) {
@@ -365,6 +445,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(
 				server,
 				ctx,
@@ -380,23 +461,40 @@ var _ = Describe("Change propagation", Ordered, func() {
 	})
 
 	Describe("Path changes", func() {
-		It("Should drift the importer when the module is renamed", func(
+		It("Should drift the importer when the module takes a new handle", func(
 			ctx SpecContext,
 		) {
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
 				arc.NewSetAction(
-					arc.SetPayload{Path: []string{"name"}, Value: "pt_renamed"},
+					arc.SetPayload{Path: []string{"handle"}, Value: "pt_renamed"},
 				),
 			})).To(Succeed())
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 		})
 
+		It("Should keep the importer when the module's name changes", func(
+			ctx SpecContext,
+		) {
+			m, key := setup(ctx)
+			before := settledHash(ctx, key)
+			Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
+				arc.NewSetAction(
+					arc.SetPayload{Path: []string{"name"}, Value: "Pressure (2)"},
+				),
+			})).To(Succeed())
+			Consistently(
+				taskConfigHash(ctx, key),
+				50*time.Millisecond,
+				5*time.Millisecond,
+			).Should(Equal(before))
+		})
+
 		It("Should drift the importer when the module is moved", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "pt_lib", root)
+			d := createFolder(ctx, "pt_lib", root)
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			move(ctx, m, d.Key)
@@ -404,39 +502,82 @@ var _ = Describe("Change propagation", Ordered, func() {
 		})
 
 		It(
-			"Should drift the importer when a dispatch sets the module's directory",
+			"Should drift the importer when a dispatch sets the module's folder",
 			func(ctx SpecContext) {
-				d := createDirectory(ctx, "pt_lib", root)
+				d := createFolder(ctx, "pt_lib", root)
 				m, key := setup(ctx)
 				before := settledHash(ctx, key)
 				Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
-					arc.NewSetDirectoryAction(
-						arc.SetDirectoryPayload{Directory: d.Key},
+					arc.NewSetFolderAction(
+						arc.SetFolderPayload{Folder: d.Key},
 					),
 				})).To(Succeed())
 				resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
 			},
 		)
 
-		It("Should drift the importer when the module's directory is renamed", func(
-			ctx SpecContext,
-		) {
-			d := createDirectory(ctx, "pt_lib", root)
-			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
-			move(ctx, m, d.Key)
-			a := createArc(
-				ctx,
-				arc.TypeAutomation,
-				"pt_a",
-				"import pt_lib.pt_m\n\npt_trig -> pt_m.f() -> pt_out",
-			)
-			key := deploy(ctx, a)
-			before := settledHash(ctx, key)
-			Expect(write(ctx, func(w arc.Writer) error {
-				return w.RenameDirectory(ctx, d.Key, "pt_lib2")
-			})).To(Succeed())
-			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
-		})
+		It(
+			"Should drift the importer when the module's folder has a new handle",
+			func(
+				ctx SpecContext,
+			) {
+				d := createFolder(ctx, "pt_lib", root)
+				m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
+				move(ctx, m, d.Key)
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					"pt_a",
+					"import pt_lib.pt_m\n\npt_trig -> pt_m.f() -> pt_out",
+				)
+				key := deploy(ctx, a)
+				before := settledHash(ctx, key)
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.ApplyFolder(ctx, d.Key, folder.NewSetAction(
+						folder.SetPayload{
+							Path:  []string{"handle"},
+							Value: "pt_lib2",
+						},
+					))
+				})).To(Succeed())
+				resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
+			},
+		)
+
+		It(
+			"Should keep the importer when the name of the module's folder changes",
+			func(ctx SpecContext) {
+				d := createFolder(ctx, "pt_lib", root)
+				m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
+				move(ctx, m, d.Key)
+				a := createArc(
+					ctx,
+					arc.TypeAutomation,
+					"pt_a",
+					"import pt_lib.pt_m\n\npt_trig -> pt_m.f() -> pt_out",
+				)
+				key := deploy(ctx, a)
+				before := settledHash(ctx, key)
+				Expect(write(ctx, func(w arc.Writer) error {
+					return renameFolder(ctx, w, d.Key, "Pressure library")
+				})).To(Succeed())
+				// The new name of the importer reaches its task with a new compile.
+				Expect(dispatch(ctx, a.Base().Key, "", []arc.Action{
+					arc.NewSetAction(
+						arc.SetPayload{Path: []string{"name"}, Value: "Importer"},
+					),
+				})).To(Succeed())
+				resynced(func(g Gomega) {
+					var t task.Task
+					g.Expect(taskSvc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					g.Expect(t.Name).To(Equal("Importer"))
+				}).Should(Succeed())
+				Expect(taskConfigHash(ctx, key)()).To(Equal(before))
+			},
+		)
 
 		It("Should drift the importer when the module is deleted", func(
 			ctx SpecContext,
@@ -536,11 +677,11 @@ var _ = Describe("Change propagation", Ordered, func() {
 			}).Should(Equal(status.VariantError))
 		})
 
-		It("Should update the status of an importer in a directory", func(
+		It("Should update the status of an importer in a folder", func(
 			ctx SpecContext,
 		) {
-			lib := createDirectory(ctx, "pt_lib", root)
-			sub := createDirectory(ctx, "pt_sub", lib.Key)
+			lib := createFolder(ctx, "pt_lib", root)
+			sub := createFolder(ctx, "pt_sub", lib.Key)
 			inner := createArc(ctx, arc.TypeModule, "pt_inner", moduleV1)
 			move(ctx, inner, sub.Key)
 			m := createArc(
@@ -561,9 +702,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 		It("Should fail every module above a renamed export in a chain", func(
 			ctx SpecContext,
 		) {
-			l1 := createDirectory(ctx, "pt_l1", root)
-			l2 := createDirectory(ctx, "pt_l2", l1.Key)
-			l3 := createDirectory(ctx, "pt_l3", l2.Key)
+			l1 := createFolder(ctx, "pt_l1", root)
+			l2 := createFolder(ctx, "pt_l2", l1.Key)
+			l3 := createFolder(ctx, "pt_l3", l2.Key)
 			c := createArc(
 				ctx,
 				arc.TypeModule,
@@ -809,7 +950,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 			before := settledHash(ctx, key)
 			Expect(dispatch(ctx, m.Base().Key, "", []arc.Action{
 				arc.NewSetAction(
-					arc.SetPayload{Path: []string{"name"}, Value: "pt_gone"},
+					arc.SetPayload{Path: []string{"handle"}, Value: "pt_gone"},
 				),
 			})).To(Succeed())
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(before))
@@ -897,22 +1038,24 @@ var _ = Describe("Change propagation", Ordered, func() {
 			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(server, ctx, uri.URI("file:///pt_a.arc"), importer)
 			Expect(client.Diagnostics()).To(BeEmpty())
 			overwrite(ctx, m, "export func g() i64 { return 1 }")
 			Eventually(client.Diagnostics).ShouldNot(BeEmpty())
 		})
 
-		It("Should republish an importer's diagnostics on a directory rename", func(
+		It("Should republish an importer's diagnostics on a new folder handle", func(
 			ctx SpecContext,
 		) {
-			d := createDirectory(ctx, "pt_lib", root)
+			d := createFolder(ctx, "pt_lib", root)
 			m := createArc(ctx, arc.TypeModule, "pt_m", moduleV1)
 			move(ctx, m, d.Key)
 			server := MustSucceed(svc.NewLSP(lspConfig))
 			DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
 			client := &MockClient{}
 			server.SetClient(client)
+			StartRun(server.Run)
 			OpenArcDocument(
 				server,
 				ctx,
@@ -921,7 +1064,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			)
 			Expect(client.Diagnostics()).To(BeEmpty())
 			Expect(write(ctx, func(w arc.Writer) error {
-				return w.RenameDirectory(ctx, d.Key, "pt_core")
+				return w.ApplyFolder(ctx, d.Key, folder.NewSetAction(
+					folder.SetPayload{Path: []string{"handle"}, Value: "pt_core"},
+				))
 			})).To(Succeed())
 			Eventually(client.Diagnostics).ShouldNot(BeEmpty())
 		})

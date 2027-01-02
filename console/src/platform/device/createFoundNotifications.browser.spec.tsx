@@ -101,6 +101,11 @@ describe("useListenForChanges", () => {
     const old = await createTestDevice(driver);
     const device = await createConnected({ configured: false, rack: old.rack });
     const alone = await createConnected({ configured: false });
+    const other = await createConnected({
+      configured: false,
+      rack: old.rack,
+      model: "other",
+    });
     const { statuses } = await renderListener(
       useListenForChanges,
       ADAPTER.useFound,
@@ -108,6 +113,7 @@ describe("useListenForChanges", () => {
     );
     await waitFor(() => expect(statuses().filter(named(device))).toHaveLength(1));
     expect(statuses().filter(named(alone))).toEqual([]);
+    expect(statuses().filter(named(other))).toEqual([]);
   });
 });
 

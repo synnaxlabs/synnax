@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ package time
 
 import (
 	"context"
-	"strings"
 	stdtime "time"
 
 	acodes "github.com/synnaxlabs/arc/analyzer/codes"
@@ -165,24 +164,8 @@ func OfSymbol() *symbol.Symbol {
 				{Name: ir.DefaultOutputParam, Type: types.TimeStamp()},
 			},
 		}),
-		Trigger:          symbol.TriggerOnly,
-		Doc:              ofDoc,
-		AnalyzeArguments: nameChannelMismatch,
-	}
-}
-
-// nameChannelMismatch rewords the type mismatch of an argument that is not a channel,
-// which names the channel type of any value as "chan unknown", to "a channel".
-func nameChannelMismatch(diags *diagnostics.Diagnostics, args []symbol.Argument) {
-	for _, arg := range args {
-		if arg.AST == nil {
-			continue
-		}
-		for _, i := range diags.AtLocation(diagnostics.TokenStart(arg.AST.GetStart())) {
-			if d := &(*diags)[i]; d.Code == acodes.TypeMismatch.Code {
-				d.Message = strings.Replace(d.Message, "chan unknown", "a channel", 1)
-			}
-		}
+		Trigger: symbol.TriggerOnly,
+		Doc:     ofDoc,
 	}
 }
 
@@ -345,13 +328,13 @@ func (*Host) BareNames() []string {
 func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {
 	case intervalSymbolName:
-		if err := validateSpan(cfg.Node.Inputs, periodInputParam); err != nil {
+		if err := validateSpan(cfg, periodInputParam); err != nil {
 			return nil, err
 		}
 		return &interval{State: cfg.State}, nil
 
 	case waitSymbolName:
-		if err := validateSpan(cfg.Node.Inputs, durationInputParam); err != nil {
+		if err := validateSpan(cfg, durationInputParam); err != nil {
 			return nil, err
 		}
 		return &wait{State: cfg.State, startTime: -1}, nil
@@ -368,34 +351,27 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 }
 
 // validateSpan returns query.ErrNotFound when the named span input is missing, and a
-// validation error when a compile-time value is not a positive telem.TimeSpan. A
-// var-bound input passes; the runtime guard covers its live values.
-func validateSpan(inputs types.Params, name string) error {
-	p, ok := inputs.Get(name)
+// validation error when its compile-time value is not positive. A var-bound input
+// passes; the runtime guard covers its live values.
+func validateSpan(cfg node.Config, name string) error {
+	p, ok := cfg.Node.Inputs.Get(name)
 	if !ok {
 		return query.ErrNotFound
 	}
 	if p.Type.Kind == types.KindVarRef {
 		return nil
 	}
-	span, ok := p.Value.(telem.TimeSpan)
-	if !ok {
+	if span := liveSpan(cfg.State, name); span <= 0 {
 		return validate.PathedError(
 			errors.Wrapf(
-				validate.ErrInvalidType,
-				"expected type telem.TimeSpan, received %T",
-				p.Value,
+				validate.ErrValidation,
+				"must be positive, not %s",
+				span,
 			),
-			p.Name,
+			name,
 		)
 	}
-	if span > 0 {
-		return nil
-	}
-	return validate.PathedError(
-		errors.Wrapf(validate.ErrValidation, "must be positive, not %s", span),
-		p.Name,
-	)
+	return nil
 }
 
 // liveSpan returns the named input's current span: the referenced variable's

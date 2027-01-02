@@ -31,7 +31,7 @@ var _ = Describe("StoredConfig", func() {
 	DescribeTable("Should join dashes only when a declaration holds a dashed name",
 		func(src string, dashed bool) {
 			Expect(v1.StoredConfig(src)).
-				To(Equal(parser.Config{AllowDashedNames: dashed}))
+				To(Equal(parser.Config{AllowDashedNames: dashed, FreeLines: true}))
 		},
 		Entry("no dash", "x := a + b", false),
 		Entry("a subtraction", "x := a-b", false),

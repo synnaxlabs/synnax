@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,27 +20,22 @@ import (
 	. "github.com/onsi/gomega"
 	text "github.com/synnaxlabs/arc/text/versions/v1"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
-	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -53,8 +48,8 @@ func decode(b []byte) map[string]any {
 	return m
 }
 
-// Export reads committed data, so every fixture below is created outside the per-spec
-// tx and deleted afterwards to keep the shared DB's counts intact.
+// An export and Decode read committed data, so every fixture below is created outside
+// the per-spec tx and deleted afterwards to keep the shared DB's counts intact.
 func createProject(ctx SpecContext, name string) project.Project {
 	GinkgoHelper()
 	p := project.Project{Name: name}
@@ -81,20 +76,6 @@ func createLog(ctx SpecContext, proj project.Key, name string) log.Log {
 		})).To(Succeed())
 	})
 	return l
-}
-
-func createLinePlot(ctx SpecContext, proj project.Key, name string) lineplot.LinePlot {
-	GinkgoHelper()
-	lp := defaults.Fill(lineplot.LinePlot{Project: &proj, Name: name})
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return lineplotSvc.NewWriter(tx).Create(ctx, &lp)
-	})).To(Succeed())
-	DeferCleanup(func(ctx SpecContext) {
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return lineplotSvc.NewWriter(tx).Delete(ctx, lp.Key)
-		})).To(Succeed())
-	})
-	return lp
 }
 
 func createGroup(ctx SpecContext, name string, parent resource.ID) group.Group {
@@ -148,22 +129,6 @@ func createArc(ctx SpecContext, name, source string) arc.Arc {
 	return a
 }
 
-func createPanel(
-	ctx SpecContext, name string, proj project.Key, root panel.Node,
-) panel.Panel {
-	GinkgoHelper()
-	p := panel.Panel{Name: name, Root: root, Project: &proj}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return panelSvc.NewWriter(tx).Create(ctx, &p)
-	})).To(Succeed())
-	DeferCleanup(func(ctx SpecContext) {
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return panelSvc.NewWriter(tx).Delete(ctx, p.Key)
-		})).To(Succeed())
-	})
-	return p
-}
-
 func moveToGroup(ctx SpecContext, l log.Log, g group.Group) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -174,421 +139,54 @@ func moveToGroup(ctx SpecContext, l log.Log, g group.Group) {
 	})).To(Succeed())
 }
 
-func resourceTab(id resource.ID) panel.Tab {
-	return panel.Tab{Variant: panel.ResourceTab{Key: uuid.New(), Resource: id}}
-}
-
-func leaf(tabs ...panel.Tab) panel.Node {
-	return panel.Node{Variant: panel.LeafNode{
-		Tabs: append([]panel.Tab{}, tabs...),
-	}}
-}
-
 // childrenOf returns what the project tree shows under id: the groups and ungrouped
 // members of a project, or the groups and members of a group.
 func childrenOf(ctx SpecContext, id resource.ID) []resource.Resource {
 	GinkgoHelper()
-	var ids []resource.ID
-	if id.Type == resource.TypeProject {
-		key := MustSucceed(project.KeyFromResourceID(id))
-		deps := MustSucceed(projectSvc.Children(ctx, tx, key))
-		grouped := set.New[resource.ID]()
-		for _, d := range deps {
-			if d.Type == resource.TypeGroup {
-				inner := MustSucceed(group.KeyFromResourceID(d))
-				grouped.Add(descendants(ctx, inner)...)
+	var children []resource.Resource
+	for _, t := range []resource.Type{
+		resource.TypeGroup,
+		resource.TypeLineplot,
+		resource.TypeLog,
+		resource.TypePanel,
+		resource.TypeTask,
+		resource.TypeArc,
+	} {
+		for _, p := range MustSucceed(resourceSvc.Placed(ctx, tx, t)) {
+			grouped := slices.ContainsFunc(p.Places, func(at resource.ID) bool {
+				return at.Type == resource.TypeGroup
+			})
+			if slices.Contains(p.Places, id) &&
+				(id.Type == resource.TypeGroup || !grouped) {
+				children = append(children, p.Resource)
 			}
 		}
-		for _, d := range deps {
-			if !grouped.Contains(d) {
-				ids = append(ids, d)
-			}
-		}
-	} else {
-		key := MustSucceed(group.KeyFromResourceID(id))
-		ids = MustSucceed(groupSvc.Children(ctx, tx, key))
 	}
-	children := MustSucceed(
-		resourceSvc.Retrieve(ctx, tx, func(resource.ID) bool { return true }, ids...),
-	)
-	Expect(children).To(HaveLen(len(ids)))
 	return children
 }
-
-// descendants returns every group and member that sits under the group with key.
-func descendants(ctx SpecContext, key group.Key) []resource.ID {
-	GinkgoHelper()
-	children := MustSucceed(groupSvc.Children(ctx, tx, key))
-	out := slices.Clone(children)
-	for _, c := range children {
-		if c.Type == resource.TypeGroup {
-			inner := MustSucceed(group.KeyFromResourceID(c))
-			out = append(out, descendants(ctx, inner)...)
-		}
-	}
-	return out
-}
-
-var _ = Describe("Export", func() {
-	It("Should return NotFound for a missing project", func(ctx SpecContext) {
-		Expect(svc.Export(ctx, db, uuid.New(), xjson.Codec, readAll)).Error().
-			To(MatchError(query.ErrNotFound))
-	})
-
-	It("Should export an empty project as a manifest alone", func(ctx SpecContext) {
-		proj := createProject(ctx, "Empty")
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(1))
-		manifest := decode(files["manifest.json"])
-		Expect(manifest).To(HaveKeyWithValue("version", BeNumerically("==", 1)))
-		Expect(manifest).To(HaveKeyWithValue("type", "project"))
-		Expect(manifest).To(HaveKeyWithValue("name", "Empty"))
-		Expect(members).To(BeEmpty())
-	})
-
-	It("Should export documents and panels at the root", func(ctx SpecContext) {
-		proj := createProject(ctx, "Test Stand 12")
-		l := createLog(ctx, proj.Key, "Metrics Log")
-		p := createPanel(
-			ctx, "Controls", proj.Key, leaf(resourceTab(l.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(3))
-		Expect(decode(files["metrics log.json"])).To(HaveKeyWithValue("type", "log"))
-		panelBody := decode(files["controls.json"])
-		Expect(panelBody).To(HaveKeyWithValue("type", "panel"))
-		root, ok := panelBody["root"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "metrics log.json"),
-		))
-		Expect(members).To(ConsistOf(l.ResourceID(), p.ResourceID()))
-	})
-
-	It("Should place grouped members in nested directories", func(ctx SpecContext) {
-		proj := createProject(ctx, "Grouped")
-		outer := createGroup(ctx, "Propulsion", proj.ResourceID())
-		inner := createGroup(ctx, "Tanks", outer.ResourceID())
-		l := createLog(ctx, proj.Key, "Pressure")
-		moveToGroup(ctx, l, inner)
-		createPanel(
-			ctx, "Controls", proj.Key, leaf(resourceTab(l.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveKey("Propulsion/Tanks/pressure.json"))
-		root, ok := decode(files["controls.json"])["root"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "Propulsion/Tanks/pressure.json"),
-		))
-		Expect(members).To(ContainElements(outer.ResourceID(), inner.ResourceID()))
-	})
-
-	It("Should drop a group with no exported members", func(ctx SpecContext) {
-		proj := createProject(ctx, "Sparse")
-		createGroup(ctx, "Empty Group", proj.ResourceID())
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(1))
-		Expect(members).To(BeEmpty())
-	})
-
-	It("Should leave a draft out of the export", func(ctx SpecContext) {
-		proj := createProject(ctx, "Drafts")
-		draft := panel.Panel{Name: "Scratch", Root: leaf(), Project: &proj.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			r := role.Role{Name: "drafter"}
-			if err := roleSvc.NewWriter(tx, false).Create(ctx, &r); err != nil {
-				return err
-			}
-			u, err := userSvc.NewWriter(tx).Create(ctx, user.User{
-				Key:  uuid.New(),
-				Name: "drafter",
-				Role: r.Key,
-			})
-			if err != nil {
-				return err
-			}
-			draft.Owner = &u.Key
-			return panelSvc.NewWriter(tx).Create(ctx, &draft)
-		})).To(Succeed())
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(1))
-		Expect(members).To(BeEmpty())
-	})
-
-	It("Should skip children the registry cannot export", func(ctx SpecContext) {
-		proj := createProject(ctx, "Skips")
-		lp := createLinePlot(ctx, proj.Key, "Unexportable")
-		l := createLog(ctx, proj.Key, "Kept")
-		createPanel(
-			ctx,
-			"Controls",
-			proj.Key,
-			leaf(resourceTab(l.ResourceID()), resourceTab(lp.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(3))
-		root, ok := decode(files["controls.json"])["root"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(ConsistOf(HaveKeyWithValue("resource", "kept.json")))
-		Expect(members).ToNot(ContainElement(lp.ResourceID()))
-	})
-
-	It("Should leave the shared items of a project out", func(ctx SpecContext) {
-		proj := createProject(ctx, "Shared items")
-		l := createLog(ctx, proj.Key, "Kept")
-		palette := group.Group{
-			Name:   "Coolants",
-			Scope:  resource.TypeColor,
-			Parent: new(proj.ResourceID()),
-		}
-		coolant := color.Named{
-			Name:  "Helium",
-			Light: xcolor.Color{B: 255, A: 255},
-			Group: &palette.Key,
-		}
-		flowMeter := icd.ICD{Name: "Flow meter", Project: &proj.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := groupSvc.NewWriter(tx).Create(ctx, &palette); err != nil {
-				return err
-			}
-			if err := colorSvc.NewWriter(tx).Create(ctx, &coolant); err != nil {
-				return err
-			}
-			return icdSvc.NewWriter(tx).Create(ctx, &flowMeter)
-		})).To(Succeed())
-		Expect(projectSvc.Children(ctx, db, proj.Key)).
-			To(ContainElements(coolant.ResourceID(), flowMeter.ResourceID()))
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(slices.Collect(maps.Keys(files))).
-			To(ConsistOf("manifest.json", "kept.json"))
-		Expect(members).To(ConsistOf(l.ResourceID()))
-	})
-
-	It("Should export the tasks a panel's tabs reference beside it", func(
-		ctx SpecContext,
-	) {
-		proj := createProject(ctx, "Panel Tasks")
-		t := createTask(ctx, "Sequence")
-		p := createPanel(
-			ctx, "Controls", proj.Key, leaf(resourceTab(t.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveKey("sequence.json"))
-		root, ok := decode(files["controls.json"])["root"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "sequence.json"),
-		))
-		Expect(members).To(ConsistOf(t.ResourceID(), p.ResourceID()))
-	})
-
-	It("Should export the Arcs a panel's tabs reference beside it", func(
-		ctx SpecContext,
-	) {
-		proj := createProject(ctx, "Panel Arcs")
-		a := createArc(ctx, "Startup", "x := 1")
-		p := createPanel(
-			ctx, "Controls", proj.Key, leaf(resourceTab(a.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveKey("startup.json"))
-		Expect(decode(files["startup.json"])).To(SatisfyAll(
-			HaveKeyWithValue("type", "arc-automation"),
-			HaveKeyWithValue("source", map[string]any{
-				"mode": "text",
-				"text": map[string]any{"raw": "x := 1"},
-			}),
-		))
-		root, ok := decode(files["controls.json"])["root"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(ConsistOf(
-			HaveKeyWithValue("resource", "startup.json"),
-		))
-		Expect(members).To(ConsistOf(a.ResourceID(), p.ResourceID()))
-	})
-
-	It("Should leave out the tasks and Arcs of the project that no panel shows", func(
-		ctx SpecContext,
-	) {
-		proj := createProject(ctx, "Panel Tier")
-		shown, hidden := createTask(ctx, "Sequence"), createTask(ctx, "Purge")
-		for _, key := range []task.Key{shown.Key, hidden.Key} {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := taskSvc.NewWriter(tx).Apply(ctx, key, task.NewSetAction(
-					task.SetPayload{Path: []string{"project"}, Value: proj.Key},
-				))
-				return err
-			})).To(Succeed())
-		}
-		a := createArc(ctx, "purge", "")
-		var root directory.Directory
-		Expect(arcSvc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
-			Entry(&root).
-			Exec(ctx, db)).To(Succeed())
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := arcSvc.NewWriter(tx)
-			d := directory.Directory{Name: "interlocks", Project: &proj.Key}
-			if err := w.CreateDirectory(ctx, &d, root.Key); err != nil {
-				return err
-			}
-			return w.Apply(ctx, a.Base().Key, arc.NewSetAction(
-				arc.SetPayload{Path: []string{"project"}, Value: proj.Key},
-			))
-		})).To(Succeed())
-		p := createPanel(
-			ctx, "Controls", proj.Key, leaf(resourceTab(shown.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(3))
-		Expect(files).To(HaveKey("sequence.json"))
-		Expect(members).To(ConsistOf(shown.ResourceID(), p.ResourceID()))
-	})
-
-	It("Should place a task referenced by two panels once", func(ctx SpecContext) {
-		proj := createProject(ctx, "Shared Task")
-		t := createTask(ctx, "Sequence")
-		createPanel(
-			ctx, "First", proj.Key, leaf(resourceTab(t.ResourceID())),
-		)
-		createPanel(
-			ctx, "Second", proj.Key, leaf(resourceTab(t.ResourceID())),
-		)
-		files, members := MustSucceed2(
-			svc.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(4))
-		Expect(files).To(HaveKey("sequence.json"))
-		for _, name := range []string{"first.json", "second.json"} {
-			root, ok := decode(files[name])["root"].(map[string]any)
-			Expect(ok).To(BeTrue())
-			Expect(root["tabs"]).To(ConsistOf(
-				HaveKeyWithValue("resource", "sequence.json"),
-			))
-		}
-		Expect(members).To(ContainElement(t.ResourceID()))
-	})
-
-	It("Should skip a task tab whose task no longer exists", func(ctx SpecContext) {
-		proj := createProject(ctx, "Dangling Task")
-		dangling := resource.ID{
-			Type: resource.TypeTask,
-			Key:  uuid.New().String(),
-		}
-		createPanel(ctx, "Controls", proj.Key, leaf(resourceTab(dangling)))
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveLen(2))
-		root, ok := decode(files["controls.json"])["root"].(map[string]any)
-		Expect(ok).To(BeTrue())
-		Expect(root["tabs"]).To(BeEmpty())
-	})
-
-	It("Should suffix the second of two members in one directory that collide", func(
-		ctx SpecContext,
-	) {
-		proj := createProject(ctx, "Colliding")
-		createLog(ctx, proj.Key, "Pressure")
-		createLog(ctx, proj.Key, "pressure")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("pressure.json"))
-		Expect(files).To(HaveKey("pressure (1).json"))
-	})
-
-	It("Should suffix the second of two colliding groups", func(ctx SpecContext) {
-		proj := createProject(ctx, "Twin Groups")
-		g1 := createGroup(ctx, "Valves", proj.ResourceID())
-		g2 := createGroup(ctx, "valves", proj.ResourceID())
-		l1 := createLog(ctx, proj.Key, "A")
-		l2 := createLog(ctx, proj.Key, "B")
-		moveToGroup(ctx, l1, g1)
-		moveToGroup(ctx, l2, g2)
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("Valves/a.json"))
-		Expect(files).To(HaveKey("valves (1)/b.json"))
-	})
-
-	It("Should allow equal names in different directories", func(ctx SpecContext) {
-		proj := createProject(ctx, "Shadowed")
-		g := createGroup(ctx, "Propulsion", proj.ResourceID())
-		innerLog := createLog(ctx, proj.Key, "Pressure")
-		moveToGroup(ctx, innerLog, g)
-		outerLog := createLog(ctx, proj.Key, "Pressure")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("pressure.json"))
-		Expect(files).To(HaveKey("Propulsion/pressure.json"))
-		Expect(outerLog.Key).ToNot(Equal(innerLog.Key))
-	})
-
-	It("Should suffix a member claiming a reserved filename", func(
-		ctx SpecContext,
-	) {
-		proj := createProject(ctx, "Reserved")
-		createLog(ctx, proj.Key, "manifest")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("manifest.json"))
-		Expect(files).To(HaveKey("manifest (1).json"))
-	})
-
-	It("Should export a root member named LAYOUT without a suffix", func(
-		ctx SpecContext,
-	) {
-		proj := createProject(ctx, "Layout Member")
-		createLog(ctx, proj.Key, "LAYOUT")
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("layout.json"))
-	})
-
-	It("Should allow a reserved name inside a group directory", func(ctx SpecContext) {
-		proj := createProject(ctx, "Nested Reserved")
-		g := createGroup(ctx, "Configs", proj.ResourceID())
-		l := createLog(ctx, proj.Key, "manifest")
-		moveToGroup(ctx, l, g)
-		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(files).To(HaveKey("Configs/manifest.json"))
-	})
-
-	It("Should write the same bytes on each export", func(ctx SpecContext) {
-		proj := createProject(ctx, "Fridge")
-		g := createGroup(ctx, "Cooling", proj.ResourceID())
-		grouped := createLog(ctx, proj.Key, "Pressure")
-		moveToGroup(ctx, grouped, g)
-		createLog(ctx, proj.Key, "Metrics")
-		createLog(ctx, proj.Key, "metrics")
-		createPanel(
-			ctx, "Controls", proj.Key, leaf(resourceTab(grouped.ResourceID())),
-		)
-		first, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		second, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec, readAll))
-		Expect(second).To(Equal(first))
-	})
-})
 
 func bundleManifest(name string) []byte {
 	GinkgoHelper()
 	return MustSucceed(json.Marshal(map[string]any{
 		"version": 1, "type": "project", "name": name,
 	}))
+}
+
+// exportBundle returns the files of a version 1 bundle as a Core that wrote them did:
+// the manifest with name, and at each path of members the file of the record there. The
+// caller adds the panels.
+func exportBundle(
+	ctx SpecContext,
+	name string,
+	members map[string]resource.ID,
+) zip.Files {
+	GinkgoHelper()
+	files := zip.Files{"manifest.json": bundleManifest(name)}
+	exp := session.NewExport(ctx, imexSvc, channelSvc, db, readAll)
+	for path, id := range members {
+		files[path] = MustSucceed(json.Marshal(MustSucceed(exp.Export(id))))
+	}
+	return files
 }
 
 func bundleLog(name string) []byte {
@@ -598,6 +196,7 @@ func bundleLog(name string) []byte {
 	}))
 }
 
+// bundlePanel returns the file of a panel named Controls with one tab for each path.
 func bundlePanel(paths ...string) []byte {
 	GinkgoHelper()
 	tabs := make([]any, len(paths))
@@ -616,10 +215,10 @@ func bundlePanel(paths ...string) []byte {
 
 func retrievePanel(ctx SpecContext, id resource.ID) panel.Panel {
 	GinkgoHelper()
-	keys := MustSucceed(panel.KeysFromResourceIDs([]resource.ID{id}))
+	key := MustSucceed(resource.ParseUUIDKey(id))
 	var p panel.Panel
 	Expect(panelSvc.NewRetrieve().
-		Where(panel.MatchKeys(keys...)).
+		Where(panel.MatchKeys(key)).
 		Entry(&p).
 		Exec(ctx, tx)).To(Succeed())
 	return p
@@ -827,21 +426,18 @@ var _ = Describe("Import", func() {
 		})
 	})
 
-	It("Should import an exported bundle back as an equal project", func(
+	It("Should import a bundle beside the project that it came from", func(
 		ctx SpecContext,
 	) {
 		src := createProject(ctx, "Test Stand 12")
 		g := createGroup(ctx, "Propulsion", src.ResourceID())
 		grouped := createLog(ctx, src.Key, "Pressure")
 		moveToGroup(ctx, grouped, g)
-		createLog(ctx, src.Key, "Metrics")
-		createPanel(
-			ctx,
-			"Controls",
-			src.Key,
-			leaf(resourceTab(grouped.ResourceID())),
-		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, src.Name, map[string]resource.ID{
+			"Propulsion/pressure.json": grouped.ResourceID(),
+			"metrics.json":             createLog(ctx, src.Key, "Metrics").ResourceID(),
+		})
+		files["controls.json"] = bundlePanel("Propulsion/pressure.json")
 		proj := importProject(ctx, files)
 		Expect(proj.Key).ToNot(Equal(src.Key))
 		Expect(proj.Name).To(Equal("Test Stand 12 (1)"))
@@ -979,8 +575,8 @@ var _ = Describe("Import", func() {
 	It("Should refuse a taken project name unless the bundle asks for a rename", func(
 		ctx SpecContext,
 	) {
-		src := createProject(ctx, "Test Stand 13")
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		createProject(ctx, "Test Stand 13")
+		files := exportBundle(ctx, "Test Stand 13", nil)
 		b := MustSucceed(svc.Decode(ctx, files, "Fallback.zip", readAll, nil))
 		tx = DeferClose(db.OpenTx())
 		Expect(svc.Import(ctx, tx, b)).Error().To(SatisfyAll(
@@ -995,12 +591,11 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should leave imported tasks under the rack", func(ctx SpecContext) {
-		src := createProject(ctx, "Panel Tasks")
 		t := createTask(ctx, "Sequence")
-		createPanel(
-			ctx, "Controls", src.Key, leaf(resourceTab(t.ResourceID())),
-		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, "Panel Tasks", map[string]resource.ID{
+			"sequence.json": t.ResourceID(),
+		})
+		files["controls.json"] = bundlePanel("sequence.json")
 		proj := importProject(ctx, files)
 		children := childrenOf(ctx, project.ResourceID(proj.Key))
 		Expect(children).To(HaveLen(1))
@@ -1021,12 +616,11 @@ var _ = Describe("Import", func() {
 	})
 
 	It("Should parent imported Arcs under Arcs", func(ctx SpecContext) {
-		src := createProject(ctx, "Panel Arcs")
 		a := createArc(ctx, "Startup", "x := 1")
-		createPanel(
-			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
-		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, "Panel Arcs", map[string]resource.ID{
+			"startup.json": a.ResourceID(),
+		})
+		files["controls.json"] = bundlePanel("startup.json")
 		// The import lands beside the original, where the name is taken.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return arcSvc.NewWriter(tx).Apply(
@@ -1052,22 +646,19 @@ var _ = Describe("Import", func() {
 			Exec(ctx, tx)).To(Succeed())
 		Expect(res.Base().Name).To(Equal("Startup"))
 		Expect(textOf(res.Base()).Materialize().Raw).To(Equal("x := 1"))
-		var root directory.Directory
-		Expect(arcSvc.NewDirectoryRetrieve().
-			Where(directory.MatchNested(false)).
+		var root folder.Folder
+		Expect(arcSvc.NewFolderRetrieve().
+			Where(folder.MatchNested(false)).
 			Entry(&root).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(root.Name).To(Equal("Arcs"))
-		Expect(res.Base().Directory).To(HaveValue(Equal(root.Key)))
+		Expect(res.Base().Folder).To(HaveValue(Equal(root.Key)))
 	})
 
 	It("Should reject a bundle whose Arc name is taken", func(ctx SpecContext) {
-		src := createProject(ctx, "Taken Arcs")
-		a := createArc(ctx, "Startup", "x := 1")
-		createPanel(
-			ctx, "Controls", src.Key, leaf(resourceTab(a.ResourceID())),
-		)
-		files, _ := MustSucceed2(svc.Export(ctx, db, src.Key, xjson.Codec, readAll))
+		files := exportBundle(ctx, "Taken Arcs", map[string]resource.ID{
+			"startup.json": createArc(ctx, "Startup", "x := 1").ResourceID(),
+		})
 		Expect(importFiles(ctx, files, "Fallback.zip")).Error().
 			To(MatchError(ContainSubstring(`name "Startup" is already used`)))
 	})
@@ -1080,6 +671,19 @@ var _ = Describe("Import", func() {
 			".gitignore":    []byte("*.tmp"),
 		})
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(HaveLen(1))
+	})
+
+	It("Should read a file synnax.json beside a manifest as a member", func(
+		ctx SpecContext,
+	) {
+		proj := importProject(ctx, zip.Files{
+			"manifest.json": bundleManifest("Stand 3"),
+			"synnax.json":   bundleLog("synnax"),
+		})
+		Expect(proj.Name).To(Equal("Stand 3"))
+		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(ConsistOf(
+			HaveField("Name", "synnax"),
+		))
 	})
 
 	It("Should allow equal member names in different directories", func(
@@ -1145,8 +749,8 @@ var _ = Describe("Decode", func() {
 					MatchError(ContainSubstring(reason)),
 				))
 		},
-		Entry("no manifest or legacy layout",
-			zip.Files{"Metrics.json": []byte("{}")}, "bundle holds no manifest.json"),
+		Entry("a file of no known format",
+			zip.Files{"Metrics.json": []byte("{}")}, "bundle holds no synnax.json"),
 		Entry("another bundle kind",
 			zip.Files{"manifest.json": []byte(
 				`{"version":2,"type":"symbol_group","name":"Valves"}`,
@@ -1257,6 +861,22 @@ var _ = Describe("Decode", func() {
 				MatchError(ContainSubstring("Metrics.json")),
 				MatchError(ContainSubstring("and the file has version")),
 			))
+	})
+
+	It("Should send a client the file and the field of a refused member", func(
+		ctx SpecContext,
+	) {
+		_, err := svc.Decode(ctx, zip.Files{
+			"manifest.json": bundleManifest("Future"),
+			"Metrics.json": []byte(
+				`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
+			),
+		}, "Fallback.zip", readAll, nil)
+		codec := errors.NewCodec(validate.ErrorProvider())
+		sent := codec.Decode(codec.Encode(err, false))
+		Expect(sent).To(MatchError(HavePrefix(`"Metrics.json": version: `)))
+		Expect(MustBeOK(errors.AsType[validate.PathError](sent)).Path).
+			To(Equal([]string{"version"}))
 	})
 
 	It("Should reject a legacy member at a version newer than supported", func(
@@ -1442,6 +1062,22 @@ var _ = Describe("Legacy tiling", func() {
 			Expect(ok).To(BeTrue())
 			Expect(children).To(ContainElement(HaveField("ID", r.Resource)))
 		}
+	})
+
+	It("Should read a file synnax.json beside the layout as a member", func(
+		ctx SpecContext,
+	) {
+		proj := importTiling(ctx, zip.Files{
+			"synnax.json": legacyLogState(nil),
+			"LAYOUT.json": legacyTilingFile(map[string]map[string]any{
+				"main": {"key": "main", "type": "main", "name": "Main"},
+				"k1":   {"key": "k1", "type": "log", "name": "synnax"},
+			}, map[string]any{"main": map[string]any{"root": legacyLeaf("k1")}}),
+		})
+		Expect(proj.Name).To(Equal("Legacy Project"))
+		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(ConsistOf(
+			HaveField("Name", "synnax"), HaveField("Name", "Main"),
+		))
 	})
 
 	It("Should preserve split direction and fractional size", func(ctx SpecContext) {

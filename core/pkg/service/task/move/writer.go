@@ -106,6 +106,15 @@ func (l *loaded) entry(key string) (map[string]any, error) {
 	return nil, config.EntryNotFound(key)
 }
 
+// tared returns the ones of channels that have a tare.
+func (l *loaded) tared(channels channel.Keys) channel.Keys {
+	return lo.Filter(channels, func(key channel.Key, _ int) bool {
+		return slices.ContainsFunc(l.Tares, func(t task.Tare) bool {
+			return t.Channel == key
+		})
+	})
+}
+
 // at returns the points of the entry with key.
 func (l *loaded) at(key string) []config.Point {
 	return lo.Filter(l.points, func(p config.Point, _ int) bool {
@@ -127,7 +136,7 @@ func clone[M ~map[string]any](m M) (M, error) {
 
 // entry is a config entry that moves.
 type entry struct {
-	// change is the index of its Change, or -1 for an entry that swaps.
+	// change is the index of its Change, or -1 for an entry that no Change names.
 	change int
 	// task and key name the entry. A move to another task changes them.
 	task task.Key
@@ -138,6 +147,12 @@ type entry struct {
 	from, to Place
 	// still is whether the entry is at its target already.
 	still bool
+	// off is whether the entry is switched off instead of moved.
+	off bool
+	// notes say what the entry loses at its target.
+	notes []string
+	// tared are the channels whose tare ends.
+	tared channel.Keys
 }
 
 // fail returns err at field of the change of the entry.
@@ -152,7 +167,7 @@ func failAt(change int, err error, field string) error {
 	return validate.PathedError(err, "changes", strconv.Itoa(change), field)
 }
 
-// mover holds what one Writer.Apply reads.
+// mover holds what one call of Writer.Apply or Writer.Refit reads.
 type mover struct {
 	Writer
 	// tasks caches the tasks until a move changes them.
@@ -160,6 +175,16 @@ type mover struct {
 	// left holds the tasks that lost entries.
 	left    []task.Key
 	created []task.Key
+	// replaced is the device that gets the ports of replacement, or the zero ID.
+	replaced, replacement resource.ID
+}
+
+// portsOf returns the device whose ports decide what fits on the device with id.
+func (m *mover) portsOf(id resource.ID) resource.ID {
+	if !id.IsZero() && id == m.replaced {
+		return m.replacement
+	}
+	return id
 }
 
 // name returns the quoted name of the record with id, or other when the subject cannot
@@ -537,25 +562,42 @@ func (m *mover) assign(
 	}), nil
 }
 
-// place returns the edits that put e at its new address.
-func (m *mover) place(ctx context.Context, l *loaded, e *entry) ([]patch.Set, error) {
-	sets, err := l.store.Place(ctx, m.tx, l.Key, config.Point{
-		Entry: e.key, Device: e.to.Device, Address: e.to.Address,
-	})
+// place returns how e fits its new address.
+func (m *mover) place(ctx context.Context, l *loaded, e *entry) (config.Fit, error) {
+	at := config.Point{
+		Entry: e.key, Device: m.portsOf(e.to.Device), Address: e.to.Address,
+	}
+	fit, err := l.store.Place(ctx, m.tx, l.Key, at)
 	if errors.Is(err, validate.ErrValidation) {
 		err = e.fail(err, "to")
 	}
-	return sets, err
+	if err != nil {
+		return config.Fit{}, err
+	}
+	if at.Device != e.to.Device {
+		// The entry keeps its device, which gets the ports.
+		fit.Edits = lo.Reject(fit.Edits, func(s patch.Set, _ int) bool {
+			return slices.Equal(s.Path, []string{config.DeviceField})
+		})
+	}
+	return fit, nil
 }
 
 // stay moves e inside its task.
 func (m *mover) stay(ctx context.Context, l *loaded, e *entry, out *edits) error {
-	sets, err := m.place(ctx, l, e)
-	if err != nil {
-		return err
+	fit := config.Fit{Edits: []patch.Set{{Path: []string{"disabled"}, Value: true}}}
+	if !e.off {
+		var err error
+		if fit, err = m.place(ctx, l, e); err != nil {
+			return err
+		}
 	}
-	e.still = len(sets) == 0 && e.from.Device == e.to.Device
-	for _, s := range sets {
+	e.notes = fit.Notes
+	e.still = len(fit.Edits) == 0 && e.from.Device == e.to.Device
+	if !e.still {
+		e.tared = l.tared(e.channels)
+	}
+	for _, s := range fit.Edits {
 		out.add(l.Key, task.NewSetAction(task.SetPayload{
 			Path: slices.Concat(
 				[]string{"config", config.EntriesField, e.key},
@@ -598,16 +640,17 @@ func (m *mover) leave(ctx context.Context, g *group, out *edits) error {
 		m.left = append(m.left, g.from.Key)
 	}
 	for _, e := range g.entries {
-		sets, err := m.place(ctx, g.from, e)
+		fit, err := m.place(ctx, g.from, e)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		e.notes, e.tared = fit.Notes, g.from.tared(e.channels)
 		value, err := g.from.entry(e.key)
 		if err != nil {
 			return err
 		}
-		for _, s := range sets {
+		for _, s := range fit.Edits {
 			if err = s.Apply(value); err != nil {
 				return err
 			}
@@ -818,11 +861,10 @@ func (m *mover) write(ctx context.Context, out *edits) error {
 			return err
 		}
 		t := task.Task{
-			Name:         lo.CoalesceOrEmpty(names[0], n.like.Name),
-			Type:         n.like.Type,
-			Config:       cfg,
-			Project:      n.like.Project,
-			ChannelGroup: n.like.ChannelGroup,
+			Name:    lo.CoalesceOrEmpty(names[0], n.like.Name),
+			Type:    n.like.Type,
+			Config:  cfg,
+			Project: n.like.Project,
 		}
 		if err = tasks.WithRenameIfTaken(true).Create(ctx, &t); err != nil {
 			return err
@@ -851,7 +893,7 @@ func (c conflict) shared() bool { return c.point.Address != c.entry.to.Address }
 func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, error) {
 	var found []conflict
 	for _, e := range entries {
-		if e.still {
+		if e.still && m.replaced.IsZero() {
 			continue
 		}
 		l, err := m.load(ctx, e.task)
@@ -866,7 +908,7 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 		if at.Disabled || l.store.Sharing() == config.Shared {
 			continue
 		}
-		terminal, err := l.store.SameTerminal(ctx, m.tx, at)
+		terminal, err := m.sameTerminal(ctx, l, at)
 		if err != nil {
 			return nil, err
 		}
@@ -884,6 +926,16 @@ func (m *mover) conflicts(ctx context.Context, entries []*entry) ([]conflict, er
 		}
 	}
 	return found, nil
+}
+
+// sameTerminal returns the other names of the terminal of at.
+func (m *mover) sameTerminal(
+	ctx context.Context,
+	l *loaded,
+	at config.Point,
+) ([]string, error) {
+	at.Device = m.portsOf(at.Device)
+	return l.store.SameTerminal(ctx, m.tx, at)
 }
 
 // holding returns the point of o that keeps the entry of l at at from its address.
@@ -975,6 +1027,7 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 		res.Moved = append(res.Moved, Moved{
 			Channels: e.channels, From: e.from, To: e.to,
 		})
+		res.adjust(e)
 		if err := m.needs(ctx, &res, e); err != nil {
 			return Result{}, err
 		}
@@ -986,6 +1039,8 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 		}
 		if len(l.entries()) == 0 {
 			res.Emptied = append(res.Emptied, key)
+		} else if l.off() {
+			res.AllOff = append(res.AllOff, key)
 		}
 	}
 	if err := m.redeploy(ctx, &res); err != nil {
@@ -995,6 +1050,26 @@ func (m *mover) result(ctx context.Context, entries []*entry) (Result, error) {
 		return Result{}, err
 	}
 	return res, nil
+}
+
+// off returns whether the task skips all its entries.
+func (l *loaded) off() bool {
+	return lo.EveryBy(l.points, func(p config.Point) bool { return p.Disabled })
+}
+
+// adjust adds what e loses to r.
+func (r *Result) adjust(e *entry) {
+	for _, note := range e.notes {
+		i := slices.IndexFunc(r.Adjusted, func(a Adjusted) bool {
+			return a.Note == note
+		})
+		if i < 0 {
+			i = len(r.Adjusted)
+			r.Adjusted = append(r.Adjusted, Adjusted{Note: note})
+		}
+		r.Adjusted[i].Channels = append(r.Adjusted[i].Channels, e.channels...)
+	}
+	r.ClearedTares = append(r.ClearedTares, e.tared...)
 }
 
 // needs adds to res the channels to check after the move of e: its own when it is on
@@ -1095,7 +1170,9 @@ func (m *mover) redeploy(ctx context.Context, res *Result) error {
 		}
 	}
 	for i, key := range changed {
-		emptied := slices.Contains(res.Emptied, key)
+		// The Driver refuses a task with no entry that is on.
+		emptied := slices.Contains(res.Emptied, key) ||
+			slices.Contains(res.AllOff, key)
 		if deployed.Contains(key) && !emptied {
 			res.Deploy = append(res.Deploy, key)
 		}

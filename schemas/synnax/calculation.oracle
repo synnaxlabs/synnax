@@ -68,7 +68,7 @@ Calculation struct {
         @doc value "is the key of the calculation."
         @key
     }
-    output     channel.Key   {
+    output     channel.Key       {
         @doc value     """
             is the channel that the calculation writes. A channel holds at most one
             calculation, and a delete of the channel deletes it.
@@ -79,7 +79,7 @@ Calculation struct {
         @ref owner
         @ref unique
     }
-    expression string        {
+    expression string            {
         @doc value           "is the Arc expression that computes each output sample."
         @validate min_length 1
     }
@@ -87,7 +87,7 @@ Calculation struct {
         @doc value "are the operations applied to the computed samples, in order."
         @patch
     }
-    primary    channel.Key?  {
+    primary    channel.Key?      {
         @doc value     """
             is the channel that the expression reads whose samples time the output.
         """
@@ -106,7 +106,15 @@ Calculation struct {
         @ref kind      use
         @ref on_delete weak
     }
-    status     Status?       {
+    units      channel.UnitUse[] = [] {
+        @doc value """
+            are the units that the numbers of the expression are in, at most one for
+            each channel. 65535 is no unit: the numbers are from before the channel had
+            one. A channel of reads with none here has the unit of its new samples. The
+            result converts to the unit of the output, except with 65535 for the output.
+        """
+    }
+    status     Status?           {
         @doc value  "is the status of the calculation, joined on retrieve."
         @go marshal omit
         @include
@@ -138,11 +146,21 @@ Calculation struct {
         @doc value "sets the expression of the calculation."
     }
 
+    action FollowUnit {
+        channel channel.Key
+
+        @doc value """
+            takes the numbers of the calculation for the channel to be in the unit that
+            the channel has, in place of the one that units names.
+        """
+    }
+
     @create
     @doc value     """
         computes the samples of its output channel from an Arc expression over other
         channels. It has no name or folder of its own: both are those of its output.
     """
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "calculation"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,27 +36,28 @@ func convert(value float64, from, to string) float64 {
 	return s.Unmarshal[float64]()[0]
 }
 
-type convertCase struct {
-	Name     string  `json:"name"`
-	From     string  `json:"from"`
-	To       string  `json:"to"`
-	Value    float64 `json:"value"`
-	Expected float64 `json:"expected"`
-}
-
 func convertEntries() []TableEntry {
 	GinkgoHelper()
+	type convertCase struct {
+		Name     string  `json:"name"`
+		Value    float64 `json:"value"`
+		From     string  `json:"from"`
+		To       string  `json:"to"`
+		Expected float64 `json:"expected"`
+	}
 	return lo.Map(
 		readCases[convertCase]("convert.json"),
-		func(c convertCase, _ int) TableEntry { return Entry(c.Name, c) },
+		func(c convertCase, _ int) TableEntry {
+			return Entry(c.Name, c.Value, c.From, c.To, c.Expected)
+		},
 	)
 }
 
 var _ = Describe("Conversion", func() {
 	// These have a round answer that a person expects to see with no stray digits.
 	DescribeTable("Should give the exact answer",
-		func(c convertCase) {
-			Expect(convert(c.Value, c.From, c.To)).To(Equal(c.Expected))
+		func(value float64, from, to string, expected float64) {
+			Expect(convert(value, from, to)).To(Equal(expected))
 		},
 		convertEntries(),
 	)
@@ -92,6 +93,22 @@ var _ = Describe("Conversion", func() {
 		Entry("torque and energy", "N·m", "J"),
 		Entry("a ratio of voltages and a voltage", "mV/V", "mV"),
 		Entry("frequency and rotational speed", "Hz", "rpm"),
+	)
+
+	DescribeTable("Converts",
+		func(from, to string, want bool) {
+			Expect(unit.Converts(from, to)).To(Equal(want))
+			Expect(unit.Converts(to, from)).To(Equal(want))
+		},
+		Entry("two units of one quantity", "psi", "bar", true),
+		Entry("two spellings of one unit", "um", " µm ", true),
+		Entry("units of two quantities", "psi", "V", false),
+		Entry("units that differ in their zero", "psi", "psig", false),
+		Entry("one text that names no unit", "widgets", " widgets", true),
+		Entry("two texts that name no unit", "widgets", "gadgets", false),
+		Entry("a unit and a text that names none", "psi", "widgets", false),
+		Entry("no text", "", "", true),
+		Entry("a unit and no text", "psi", "", false),
 	)
 
 	It("Should change no value between two units of one size", func() {
@@ -182,6 +199,30 @@ var _ = Describe("Conversion", func() {
 			Entry("a timestamp", telem.NewSeriesV(telem.SecondTS, 2*telem.SecondTS)),
 			Entry("text", telem.NewSeriesV("1500", "5")),
 		)
+
+		// A float32 is only near the number that a person typed.
+		DescribeTable("Should give a float32 the whole number that it stands for",
+			func(in float32, from, to string, want float32) {
+				Expect(conversion(from, to).Series(telem.NewSeriesV(in))).
+					To(Equal(telem.NewSeriesV(want)))
+			},
+			Entry("below it", float32(4.2), "bar", "kPa", float32(420)),
+			Entry("above it", float32(4.3), "bar", "kPa", float32(430)),
+			Entry("with an offset", float32(33.8), "°F", "°C", float32(1)),
+			Entry("half a step of the sample from it",
+				float32(1.9999999), "bar", "kPa", float32(200)),
+			Entry("but keep a fraction that is further from it",
+				float32(118.149979), "K", "°F", float32(-247.000046)),
+		)
+
+		It("Should convert every sample of a long series", func() {
+			in, want := make([]float32, 300), make([]float32, 300)
+			for i := range in {
+				in[i], want[i] = float32(i), float32(1000*i)
+			}
+			Expect(conversion("kV", "V").Series(telem.NewSeries(in))).
+				To(Equal(telem.NewSeries(want)))
+		})
 
 		It("Should convert the zero of a temperature", func() {
 			Expect(

@@ -14,7 +14,7 @@ package v6
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -101,6 +101,7 @@ func (ce *ChannelEntry) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lv Log) EncodeOrc(w *orc.Writer) error {
 	w.Write(lv.Key[:])
+	w.String(lv.Handle)
 	w.String(lv.Name)
 	w.Bool(lv.Channels != nil)
 	if lv.Channels != nil {
@@ -145,6 +146,9 @@ func (lv Log) EncodeOrc(w *orc.Writer) error {
 func (lv *Log) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(lv.Key[:]); err != nil {
+		return err
+	}
+	if lv.Handle, err = r.String(); err != nil {
 		return err
 	}
 	if lv.Name, err = r.String(); err != nil {

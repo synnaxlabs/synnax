@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -25,6 +26,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Scale]
 	named      group.NamedTable[Key, *Scale]
+	handled    group.HandledTable[Key, *Scale]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -63,10 +65,40 @@ func (w Writer) create(ctx context.Context, s *Scale) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
+	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
+		return w.named.Create(ctx, tx, s)
+	})
+}
+
+// replace gives s the key and the handle of the stored scale id and writes s in its
+// place, by the rules of CreateMany. It returns an error wrapping query.ErrNotFound
+// when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Scale) (err error) {
+	if s.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, s, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Scale](s.Key)).
+		Change(func(_ gorp.Context, stored *Scale) *Scale {
+			s.Handle = stored.Handle
+			return s
+		}).
+		Exec))
+}
+
+// write checks s, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	s *Scale,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := check(*s); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, s); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Scale: *s}))
@@ -97,6 +129,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		ChangeErr(func(_ gorp.Context, s *Scale) (*Scale, error) {
 			next, err := Reduce(*s, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &next); err != nil {
 				return nil, err
 			}
 			if err := check(next); err != nil {

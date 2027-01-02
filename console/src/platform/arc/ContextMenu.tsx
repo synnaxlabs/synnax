@@ -16,10 +16,12 @@ import { Access, Arc, Task } from "@synnaxlabs/pluto";
 import type { ReactElement, ReactNode } from "react";
 
 import { useCaptureDeploy } from "@/platform/arc/useCaptureDeploy";
+import { useRedeploy } from "@/platform/arc/useRedeploy";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
@@ -64,6 +66,7 @@ export const ContextMenu = ({
   const canControl = Framer.useCanCommand();
   const captureDeploy = useCaptureDeploy();
   const { update: runCommand } = Task.useCommand({ afterSuccess: captureDeploy });
+  const redeploy = useRedeploy({ afterSuccess: captureDeploy });
   const openResource = Panel.useOpenResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const confirm = Modals.useConfirmDelete({ type: "Arc" });
@@ -80,7 +83,14 @@ export const ContextMenu = ({
   const single = arcs.length === 1 ? arcs[0] : null;
   const stopped = tasks.filter(({ status }) => status?.details.running === false);
   const running = tasks.filter(({ status }) => status?.details.running === true);
-  const drifted = tasks.filter((t) => task.drifted(t));
+  const ignoring = canUpdate ? arcs.filter(arc.ignoresUnits).map(({ key }) => key) : [];
+  const outdated = running
+    .map((t) => {
+      const owner = arc.task.arcKeyOf(t) ?? "";
+      const ignoresUnits = ignoring.includes(owner);
+      return { arc: owner, task: t.key, drifted: task.drifted(t), ignoresUnits };
+    })
+    .filter(({ drifted, ignoresUnits }) => drifted || ignoresUnits);
   const command = (targets: task.Task[], type: "start" | "stop") =>
     runCommand(targets.map(({ key }) => ({ task: key, type })));
   return (
@@ -101,11 +111,11 @@ export const ContextMenu = ({
               Stop
             </Menu.Item>
           )}
-          {drifted.length > 0 && (
+          {outdated.length > 0 && (
             <Menu.Item
               className={CSS.BE("arc", "redeploy-item")}
               itemKey="redeploy"
-              onClick={() => command(drifted, "start")}
+              onClick={() => redeploy(outdated)}
             >
               <Icon.Refresh />
               Redeploy
@@ -125,7 +135,10 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+          <Handle.ChangeMenuItem id={arc.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />

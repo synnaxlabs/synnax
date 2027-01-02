@@ -122,12 +122,7 @@ var _ = Describe("A file that another program holds for a moment", func() {
 		})
 		holdFirst(named(next))
 		db := mustOpenDBOnFS(ctx, disk)
-		live := MustSucceed(root.Stat(log.Name(1)))
-		Eventually(func(g Gomega) {
-			info, err := root.Stat(next)
-			g.Expect(err).ToNot(HaveOccurred())
-			g.Expect(info.Size()).To(Equal(live.Size()))
-		}).Should(Succeed())
+		awaitNextLog(root, 1)
 		full.Store(true)
 		key := GenerateChannelKey()
 		var i telem.TimeStamp

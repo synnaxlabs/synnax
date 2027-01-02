@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
-	arcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
+	arcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
@@ -80,6 +80,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -257,10 +258,39 @@ func Bind(layer *api.Layer, router *http.Router) {
 			documents,
 			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
+		ImpactTreeExport: unary[
+			apiimpact.TreeExportRequest,
+			imex.ExportedFiles,
+		](
+			router,
+			"/api/v1/impact/tree/export",
+		),
+		ImpactTreeSchema: unary[struct{}, apiimpact.TreeSchemaResponse](
+			router,
+			"/api/v1/impact/tree/schema",
+		),
+		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
+			router,
+			"/api/v1/impact/unit/find",
+		),
+		ImpactUnitPlan: unary[apiimpact.UnitFiles, impact.UnitPlan](
+			router,
+			"/api/v1/impact/unit/plan",
+			http.WithRequestDecoders(zip.Codec),
+		),
+		ImpactUnitApply: unary[apiimpact.UnitFiles, impact.UnitPlan](
+			router,
+			"/api/v1/impact/unit/apply",
+			http.WithRequestDecoders(zip.Codec),
+		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
 			channel.CountLimitedResponse,
 		](router, "/api/v1/channel/count-limited"),
+		ChannelCountWithin: unary[
+			channel.CountWithinRequest,
+			channel.CountWithinResponse,
+		](router, "/api/v1/channel/count-within"),
 		ChannelDispatch: unary[channel.DispatchRequest, channel.DispatchResponse](
 			router,
 			"/api/v1"+api.PathChannelDispatch,
@@ -466,7 +496,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ProjectExport: unary[project.ExportRequest, project.ExportResponse](
 			router,
 			"/api/v1/project/export",
-			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ProjectImport: largeUnary[project.ImportRequest, project.ImportResponse](
 			router,
@@ -868,7 +897,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/delete",
 		),
-		NIDeviceReplace: unary[nidevice.ReplaceRequest, struct{}](
+		NIDeviceReplace: unary[nidevice.ReplaceRequest, nidevice.ReplaceResponse](
 			router,
 			"/api/v1/ni/device/replace",
 		),
@@ -996,7 +1025,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/labjack/device/delete",
 		),
-		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, struct{}](
+		LabJackDeviceReplace: unary[labjackdevice.ReplaceRequest, labjackdevice.ReplaceResponse](
 			router,
 			"/api/v1/labjack/device/replace",
 		),
@@ -1261,21 +1290,25 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/arc/update-task",
 		),
-		ArcRetrieveDirectory: unary[
-			arcdirectory.RetrieveRequest,
-			arcdirectory.RetrieveResponse,
-		](router, "/api/v1/arc/directory/retrieve"),
-		ArcCreateDirectory: unary[arc.CreateDirectoryRequest, arc.CreateDirectoryResponse](
+		ArcAffectedPrograms: unary[arc.AffectedProgramsRequest, arc.AffectedProgramsResponse](
 			router,
-			"/api/v1/arc/directory/create",
+			"/api/v1/arc/affected-programs",
 		),
-		ArcDispatchDirectory: unary[arc.DispatchDirectoryRequest, arc.DispatchDirectoryResponse](
+		ArcRetrieveFolder: unary[
+			arcfolder.RetrieveRequest,
+			arcfolder.RetrieveResponse,
+		](router, "/api/v1/arc/folder/retrieve"),
+		ArcCreateFolder: unary[arc.CreateFolderRequest, arc.CreateFolderResponse](
 			router,
-			"/api/v1"+api.PathArcDirectoryDispatch,
+			"/api/v1/arc/folder/create",
 		),
-		ArcDeleteDirectory: unary[arc.DeleteDirectoryRequest, struct{}](
+		ArcDispatchFolder: unary[arc.DispatchFolderRequest, arc.DispatchFolderResponse](
 			router,
-			"/api/v1/arc/directory/delete",
+			"/api/v1"+api.PathArcFolderDispatch,
+		),
+		ArcDeleteFolder: unary[arc.DeleteFolderRequest, struct{}](
+			router,
+			"/api/v1/arc/folder/delete",
 		),
 		ArcLSP: stream[arc.LSPMessage, arc.LSPMessage](
 			router,

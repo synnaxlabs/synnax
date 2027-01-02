@@ -7,7 +7,7 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 `client.control.acquire` returns a `Controller`. For a guided example, see
@@ -348,7 +348,7 @@ from the previous command. A number for `delay` is in seconds. A `TimeSpan` also
 ### `retrieve`
 
 ```python
-client.control.retrieve(*, name=None, key=None, names=None, keys=None)
+client.control.retrieve(*, name=None, key=None, names=None, keys=None, project=None)
     -> State | list[State] | None
 ```
 
@@ -368,5 +368,9 @@ or a schematic, and its `owner` is the user or rack that logged in. Each of the 
 a `type` and a `key`, or is `None`: a script has no `source`, and a writer that the Core
 opens for itself has no `owner`.
 
-Raises `NotFoundError` if the channel given by `name` or `key` does not exist. `names=`
-drops names that do not exist, with no error.
+`project` is the project to find each name in, as in [`acquire`](#acquire-project). A
+key needs no project.
+
+Raises `NotFoundError` if the channel given by `name` or `key` does not exist, or if the
+project does not exist. Raises `MultipleFoundError` if several projects hold a channel
+name and no `project` is given. `names=` drops names that do not exist, with no error.

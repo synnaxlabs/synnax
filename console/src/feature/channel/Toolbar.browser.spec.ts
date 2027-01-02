@@ -31,15 +31,19 @@ import {
 import { Session } from "@/session";
 import {
   awaitTextEditingElement,
+  centerOf,
   commitTextEdit,
   createTestClientWithGrants,
   dragOnto,
+  expectNear,
+  getBySelector,
+  getCaret,
   getIconButton,
   getIconButtons,
-  queryIcon,
   renderHookWithConsole,
   resolveFocusedTab,
   type TestStore,
+  textLeftOf,
   uniqueToken,
 } from "@/testutil";
 
@@ -110,16 +114,6 @@ describe("channel/Toolbar", () => {
     if (tab.variant !== "view") throw new Error("focused tab is not a view");
     expect(tab.type).toBe(Channel.Explorer.TAB_TYPE);
   });
-
-  it("opens the create calculated channel modal from the toolbar action", async () => {
-    await renderChannelToolbar();
-    const button = await waitFor(() =>
-      getIconButton(document.body, "calculated-channel-create"),
-    );
-    await act(async () => fireEvent.click(button));
-    expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
-    expect(await screen.findByText("Derivative")).toBeTruthy();
-  });
 });
 
 describe("channel/Toolbar folders", () => {
@@ -156,7 +150,6 @@ describe("channel/Toolbar permissions", () => {
     const header = document.querySelector(".console-toolbar__header");
     assertDefined(header);
     expect(getIconButtons(header, "add")).toHaveLength(0);
-    expect(queryIcon(header, "calculated-channel-create")).toBeNull();
   });
 
   it("should hide the toolbar itself from a subject who cannot read channels", async () => {
@@ -285,6 +278,20 @@ describe("channel/Toolbar parts", () => {
       JSON.parse(JSON.stringify(store.getState()[Session.Project.SLICE_NAME])),
     );
     expect(globalOpen).toEqual(["channel"]);
+  });
+
+  it("should line up the heading of Global with the folders under it", async () => {
+    const folder = await createFolder();
+    await renderChannelToolbar(GLOBAL_OPEN);
+    const global = await findGlobal();
+    const row = await findTreeRow(folder.name, global);
+    const header = within(global).getByRole("button", { name: "Global" });
+    expectNear(centerOf(getCaret(header)), centerOf(getCaret(row)));
+    expectNear(
+      centerOf(getBySelector(global, ".lyra-icon--core")),
+      centerOf(getBySelector(row, ".lyra-icon--group")),
+    );
+    expectNear(textLeftOf(header), textLeftOf(within(row).getByText(folder.name)));
   });
 
   it("should show the channels of the project that opens next", async () => {

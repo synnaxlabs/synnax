@@ -19,13 +19,12 @@
     height: 20px;
 }
 
-/* A change by another starts bright and settles in ten seconds. */
+/* A change by another starts bright and settles in ten seconds. It fades by color,
+   because WebKit blurs a magnified schematic while an opacity animates. */
 .pluto-control-icon__glow {
     position: absolute;
     inset: calc(-1 * var(--pluto-border-width));
     border-radius: inherit;
-    background: var(--pluto-holder-color, var(--pluto-gray-l9));
-    opacity: 0;
     pointer-events: none;
     animation: pluto-control-icon-settle 10s cubic-bezier(0.2, 0.6, 0.3, 1);
 }
@@ -49,11 +48,15 @@
 
 @keyframes pluto-control-icon-settle {
     from {
-        opacity: 0.85;
+        background: color-mix(
+            in srgb,
+            var(--pluto-holder-color, var(--pluto-gray-l9)) 85%,
+            transparent
+        );
     }
 
     to {
-        opacity: 0;
+        background: transparent;
     }
 }
 
@@ -61,11 +64,15 @@
     0%,
     45%,
     100% {
-        opacity: 1;
+        border-color: var(--pluto-holder-color, var(--pluto-gray-l9));
     }
 
     75% {
-        opacity: 0.1;
+        border-color: color-mix(
+            in srgb,
+            var(--pluto-holder-color, var(--pluto-gray-l9)) 10%,
+            transparent
+        );
     }
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,10 @@ type Config struct {
 	// as a v0.62 Core with channel name validation off did. Only the upgrade of the
 	// text of such a Core sets it.
 	AllowDashedNames bool
+	// FreeLines reads a line end as a space, as a v0.62 Core did: an item continues on
+	// the next line where it can, and items can share a line. Only the upgrade of the
+	// text of such a Core sets it. Without it, the parse is the same for now.
+	FreeLines bool
 }
 
 // ConfigOf returns the effective config from a variadic list: the last entry, or the
@@ -184,7 +188,9 @@ func ParseBlock(
 
 // ParseBody parses body, the statements of a block with no braces, as ParseBlock parses
 // WrapBlock(body). Positions are those in WrapBlock(body). Name.Before of a name in the
-// result reads only body.
+// result reads only body. Each diagnostic speaks of body: an error at the closing brace
+// that WrapBlock adds says that the expression ends, right after the last token of
+// body.
 func ParseBody(body string, cfgs ...Config) (IBlockContext, *diagnostics.Diagnostics) {
 	return parseWithContext(
 		WrapBlock(body),
@@ -269,7 +275,7 @@ func parseWithContext[T any](
 	bodyStart int,
 	parseFn func(*ArcParser) T,
 ) (T, *diagnostics.Diagnostics) {
-	result, f, diag := parseOnce(source, cfg, position, bodyStart, parseFn)
+	result, f, diag := parseSource(source, cfg, position, bodyStart, parseFn)
 	if diag == nil || f.token == nil {
 		return result, diag
 	}
@@ -280,7 +286,7 @@ func parseWithContext[T any](
 		at = func(index int) (int, int) { return position(min(index, end)) }
 	}
 	names := reservedNames(source, f, func(source string) (bool, failure) {
-		_, f, diag := parseOnce(source, cfg, at, bodyStart, parseFn)
+		_, f, diag := parseSource(source, cfg, at, bodyStart, parseFn)
 		return diag == nil, f
 	})
 	if len(names) > 0 {
@@ -289,11 +295,11 @@ func parseWithContext[T any](
 	return result, diag
 }
 
-// parseOnce executes the parsing with proper error handling.
-// It sets up the lexer, parser, and error listener, then invokes the provided
-// parse function to generate the appropriate parse tree node. It also returns the place
-// of the first syntax error.
-func parseOnce[T any](
+// parseSource sets up the lexer, the parser, and the error listener, and then invokes
+// parseFn to generate the parse tree node. It also returns the place of the first
+// syntax error. The failure has the tokens of source with no error too, and none when
+// source does not reach the parse.
+func parseSource[T any](
 	source string,
 	cfg Config,
 	position Position,
@@ -309,7 +315,7 @@ func parseOnce[T any](
 	var (
 		lexer              = newLexer(source, cfg, bodyStart)
 		tokens antlr.Lexer = lexer
-		errLis             = &errorListener{Diagnostics: diag}
+		errLis             = &errorListener{Diagnostics: diag, body: bodyStart > 0}
 		lexLis             = errLis
 	)
 	if position != nil {
@@ -347,22 +353,28 @@ func parseOnce[T any](
 	if !diag.Ok() {
 		return zeroT, failure{token: errLis.first, tokens: stream.GetAllTokens()}, diag
 	}
-	return result, failure{}, nil
+	return result, failure{tokens: stream.GetAllTokens()}, nil
 }
 
 // checkEnd reports a syntax error to errLis when a parse of stream stopped before EOF.
 // Only the program rule ends at EOF, so the parse of any other rule can stop early.
-func checkEnd(stream *antlr.CommonTokenStream, errLis antlr.ErrorListener) {
+func checkEnd(stream *antlr.CommonTokenStream, errLis *errorListener) {
 	next := stream.LT(1)
 	if next.GetTokenType() == antlr.TokenEOF {
 		return
+	}
+	expected := " expecting <EOF>"
+	if errLis.body {
+		// Only the brace that WrapBlock adds may end a body, so the brace that ended it
+		// is the error, not what follows.
+		next, expected = stream.LT(-1), ""
 	}
 	errLis.SyntaxError(
 		nil,
 		next,
 		next.GetLine(),
 		next.GetColumn(),
-		"extraneous input '"+next.GetText()+"' expecting <EOF>",
+		"extraneous input '"+next.GetText()+"'"+expected,
 		nil,
 	)
 }
@@ -464,6 +476,10 @@ type errorListener struct {
 	first antlr.Token
 	// reach is the stream of the parse, nil when no parser reads it.
 	reach *reachStream
+	// body is true for a source that WrapBlock wraps.
+	body bool
+	// ended is true once an error says that the body ends.
+	ended bool
 }
 
 // positionedTokens gives each token the position of its first rune in an enclosing
@@ -515,21 +531,74 @@ func (e *errorListener) SyntaxError(
 	if e.position != nil {
 		line, column = e.position(line, column)
 	}
+	var (
+		at, isToken = offending.(antlr.Token)
+		hint        = e.pathHint(recognizer, offending)
+	)
+	// A prediction with full context reports its first token, not the token that no
+	// alternative accepts.
+	if _, ok := cause.(*antlr.NoViableAltException); ok && isToken && e.reach != nil {
+		at = e.reach.Get(e.reach.farthest)
+	}
+	if hint == "" && isToken && e.Empty() {
+		e.first = at
+	}
 	d := codes.Syntax.Atf(nil, "%s", trimExpected(msg)).WithRange(
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column)},
 		protocol.Position{Line: uint32(line - 1), Character: uint32(column + 1)},
 	)
-	if hint := e.pathHint(recognizer, offending); hint != "" {
-		d = d.WithNote(hint)
-	} else if t, ok := offending.(antlr.Token); ok && e.Empty() {
-		e.first = t
-		// A prediction with full context reports its first token, not the token that no
-		// alternative accepts.
-		if _, ok := cause.(*antlr.NoViableAltException); ok && e.reach != nil {
-			e.first = e.reach.Get(e.reach.farthest)
+	if last := e.lastOfBody(at); last != nil {
+		// Recovery from the first error at the end reports more of them.
+		if e.ended {
+			return
 		}
+		e.ended = true
+		d = endError(msg, at, last)
+	}
+	if hint != "" {
+		d = d.WithNote(hint)
 	}
 	e.Add(d)
+}
+
+// lastOfBody returns the last token of the body when t comes after the body: the brace
+// that WrapBlock adds, or the end of the source. Otherwise it returns nil.
+func (e *errorListener) lastOfBody(t antlr.Token) antlr.Token {
+	if !e.body || t == nil || e.reach == nil {
+		return nil
+	}
+	source := failure{tokens: e.reach.GetAllTokens()}
+	end := source.tokens[len(source.tokens)-1]
+	brace := source.neighbor(end, -1)
+	if t != end && t != brace {
+		return nil
+	}
+	return source.neighbor(brace, -1)
+}
+
+// endError returns the error for a body that ends after last, where ANTLR reports msg
+// at the token at.
+func endError(msg string, at, last antlr.Token) diagnostics.Diagnostic {
+	text := last.GetText()
+	problem := "the expression ends"
+	if missing, _, ok := strings.Cut(msg, " at "); ok &&
+		strings.HasPrefix(missing, "missing ") {
+		problem = missing
+	} else if at.GetTokenType() == antlr.TokenEOF {
+		// The brace that WrapBlock adds closed a block of the body.
+		problem = "missing '}'"
+	}
+	end := protocol.Position{
+		Line: uint32(last.GetLine() - 1), Character: uint32(last.GetColumn()),
+	}
+	if lines := strings.Count(text, "\n"); lines > 0 {
+		end.Line += uint32(lines)
+		end.Character = 0
+	}
+	end.Character += uint32(
+		utf8.RuneCountInString(text[strings.LastIndexByte(text, '\n')+1:]),
+	)
+	return codes.Syntax.Atf(nil, "%s after '%s'", problem, text).WithRange(end, end)
 }
 
 // maxExpected is the most expected tokens that a syntax error lists.

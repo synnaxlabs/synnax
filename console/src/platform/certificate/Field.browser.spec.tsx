@@ -93,7 +93,7 @@ const createStored = async (
   return c;
 };
 
-const schema = z.object({ certificate: z.string() });
+const schema = z.object({ certificate: z.string().optional() });
 
 const path = deep.path<z.infer<typeof schema>>();
 
@@ -101,7 +101,7 @@ interface FixtureProps {
   value: string;
   defaultName: string;
   rack: rack.Key;
-  onChange: (key: string) => void;
+  onChange: (key?: string) => void;
   mode?: Form.Mode;
   allowNone?: boolean;
   privateKeyRequired?: boolean;
@@ -138,7 +138,7 @@ Fixture.displayName = "Fixture";
 
 interface RenderedField {
   defaultName: string;
-  onChange: Mock<(key: string) => void>;
+  onChange: Mock<(key?: string) => void>;
   statuses: Status.NotificationSpec[];
   /** Renders the field again with another rack, as when the device's rack changes. */
   setRack: (rack: rack.Key) => void;
@@ -151,6 +151,7 @@ interface RenderOptions {
   allowNone?: boolean;
   privateKeyRequired?: boolean;
   width?: string;
+  defaultName?: string;
 }
 
 const renderField = async (
@@ -162,10 +163,10 @@ const renderField = async (
     allowNone,
     privateKeyRequired,
     width,
+    defaultName = uniqueName("default"),
   }: RenderOptions = {},
 ): Promise<RenderedField> => {
-  const defaultName = uniqueName("default");
-  const onChange = vi.fn<(key: string) => void>();
+  const onChange = vi.fn<(key?: string) => void>();
   const statuses: Status.NotificationSpec[] = [];
   const { wrapper } = await createConsoleWrapper({ client: as });
   const content = (fieldRack: rack.Key): ReactElement => (
@@ -217,7 +218,7 @@ const typeInto = (label: string, value: string): void => {
 
 // Saves the create dialog and returns the stored certificate that the field selected.
 const saveCreated = async (
-  onChange: Mock<(key: string) => void>,
+  onChange: Mock<(key?: string) => void>,
 ): Promise<certificate.StoredCertificate> => {
   fireEvent.click(findButton("Create"));
   const key = await waitFor(() => {
@@ -389,16 +390,16 @@ describe("Certificate.Field", () => {
     for (const value of [c.details.subject, fingerprintOf(c)])
       for (const el of screen.getAllByText(value))
         expect(treatment(el), value).toBe("prose");
-    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details", expanded: true }));
     expect(screen.queryByRole("term")).toBeNull();
-    screen.getByRole("button", { name: "Details" });
+    screen.getByRole("button", { name: "Details", expanded: false });
   });
 
   it("clears the certificate on Delete when it allows none", async () => {
     const c = await createStored();
     const { onChange } = await renderField(c.key, { allowNone: true });
     fireEvent.keyDown(await findDialogTriggerByText(c.name), { key: "Delete" });
-    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(""));
+    await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(undefined));
   });
 
   it("offers no clear when it does not allow none", async () => {
@@ -516,6 +517,15 @@ describe("Certificate.Field", () => {
     );
   });
 
+  it("removes the space that a blank device name leaves in the default name", async () => {
+    await renderField("", { defaultName: " client certificate" });
+    await openCreate();
+    expect(screen.getByLabelText("Certificate name")).toHaveProperty(
+      "value",
+      "client certificate",
+    );
+  });
+
   it("creates a certificate from pasted PEM with its key and selects it", async () => {
     const { defaultName, onChange } = await renderField();
     await openCreate();
@@ -568,7 +578,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "empty.crt is empty.",
+          description: '"empty.crt" is empty.',
         }),
       ),
     );
@@ -606,7 +616,7 @@ describe("Certificate.Field", () => {
       expect(statuses).toContainEqual(
         expect.objectContaining({
           message: "Failed to read file",
-          description: "client.der is not a PEM file.",
+          description: '"client.der" is not a PEM file.',
         }),
       ),
     );

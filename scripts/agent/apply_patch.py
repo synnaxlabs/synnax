@@ -44,7 +44,7 @@ GH_CREDENTIALS = [
 
 def run(cmd: Sequence[str], *, cwd: Path | None = None) -> str:
     done = subprocess.run(cmd, cwd=cwd, check=True, stdout=subprocess.PIPE)
-    return done.stdout.decode().strip()
+    return done.stdout.decode(errors="replace").strip()
 
 
 def scopes() -> set[str]:

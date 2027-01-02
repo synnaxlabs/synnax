@@ -27,7 +27,8 @@ import { SURFACE_CLASS, useContext, useInternalContext } from "@/dialog/Frame";
 import { trapTab } from "@/dialog/tabOrder";
 import { PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
 import { useDropdownFocus } from "@/dialog/useDropdownFocus";
-import { useModalPlacement } from "@/dialog/useModalPlacement";
+import { useModalMotion } from "@/dialog/useModalMotion";
+import { type ReplacedModal, useModalPlacement } from "@/dialog/useModalPlacement";
 import { Flex } from "@/flex";
 import { useCombinedRefs, usePopover } from "@/hooks";
 import { Portal } from "@/portal";
@@ -58,6 +59,8 @@ interface ModalProps
   pending: boolean;
   /** Holds the surface in the children. */
   surfaceRef: RefObject<HTMLElement | null>;
+  openRef: RefObject<boolean>;
+  replacedRef: RefObject<ReplacedModal | null>;
   /** Called when the browser closes this dialog. */
   onClose: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDialogElement>) => void;
@@ -73,13 +76,20 @@ const Modal = ({
   owner,
   pending,
   surfaceRef,
+  openRef,
+  replacedRef,
   fullHeight,
   onClose,
   ...rest
 }: ModalProps): ReactElement => {
   const ref = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState<HTMLDialogElement | null>(null);
+  const [replaced, setReplaced] = useState<ReplacedModal | null>(null);
   const [nativeCloses, setNativeCloses] = useState(0);
+  const drawn = shown != null && !pending;
+  const topRef = useModalPlacement(surfaceRef, drawn, fullHeight, replaced?.top);
+  // Before the effect that closes the dialog, since a closed one has no height to read.
+  const heightRef = useModalMotion(surfaceRef, drawn, replaced?.height);
   // React runs this cleanup before it removes the dialog, so close() gives the focus
   // back to the opener.
   useLayoutEffect(() => {
@@ -91,17 +101,55 @@ const Modal = ({
       if (e.key === "Escape" && e.target instanceof Node && dialog.contains(e.target))
         e.preventDefault();
     };
+    // The browser reports a close late, so the dialog can show again before it comes.
+    const handleClose = (): void => {
+      if (dialog.open) return;
+      notifyModalChange();
+      setNativeCloses((n) => n + 1);
+      onClose();
+    };
     window.addEventListener("keydown", handleKeyDown);
+    dialog.addEventListener("close", handleClose);
+    const before = replacedRef.current;
+    replacedRef.current = null;
+    const opener = before?.opener ?? document.activeElement;
+    const focusOpener = (): void => {
+      if (opener instanceof HTMLElement || opener instanceof SVGElement)
+        opener.focus({ preventScroll: true });
+    };
     dialog.showModal();
     notifyModalChange();
     setShown(dialog);
+    setReplaced(before);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      dialog.close();
-      notifyModalChange();
+      // A close from here on is not the browser's, so the frame stays open.
+      dialog.removeEventListener("close", handleClose);
+      const height = heightRef.current;
+      if (!openRef.current || height == null) {
+        dialog.close();
+        // The browser saw no opener, since the modal before this one held the focus.
+        if (before != null) focusOpener();
+        notifyModalChange();
+        return;
+      }
+      // Another modal can take the place. close() restyles the whole page, and so does
+      // the next showModal(), so the dialog stays open until React removes it.
+      const left = { top: topRef.current, height, opener };
+      replacedRef.current = left;
+      queueMicrotask(() => {
+        if (replacedRef.current !== left) return;
+        replacedRef.current = null;
+        // Suspense hides the dialog but leaves it in the page, which it still blocks.
+        if (dialog.isConnected) dialog.close();
+        // A field in the page can take the focus in the render that removes the modal.
+        const { activeElement } = document;
+        if (activeElement === document.body || dialog.contains(activeElement))
+          focusOpener();
+        notifyModalChange();
+      });
     };
   }, []);
-  useModalPlacement(surfaceRef, shown != null && !pending, fullHeight);
   // A pending dialog cannot take the focus, so it takes it once it draws.
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -118,23 +166,19 @@ const Modal = ({
   // The cancel command closes the modal, so the browser's cancel does nothing.
   const handleCancel = (e: SyntheticEvent<HTMLDialogElement>): void =>
     e.preventDefault();
-  // React passes close up through a nested modal, so each modal acts only on its own.
-  const handleClose = (e: SyntheticEvent<HTMLDialogElement>): void => {
-    if (e.target !== e.currentTarget) return;
-    notifyModalChange();
-    setNativeCloses((n) => n + 1);
-    onClose();
-  };
   return (
     <Flex.Box<"dialog">
       el="dialog"
       ref={ref}
-      className={CSS.cls(BACKGROUND_CLASS, pending && CSS.M("pending"))}
+      className={CSS.cls(
+        BACKGROUND_CLASS,
+        pending && CSS.M("pending"),
+        replaced != null && CSS.M("replacing"),
+      )}
       empty
       align="center"
       tabIndex={-1}
       onCancel={handleCancel}
-      onClose={handleClose}
       {...rest}
       {...{ [PORTAL_OWNER_ATTR]: owner }}
     >
@@ -193,6 +237,8 @@ export const Dialog = ({
     trigger,
     pending,
     openOnFocusOutside,
+    openRef,
+    replacedRef,
   } = useInternalContext("Dialog.Dialog");
   const { visible, placed, variant, close } = useContext();
   const modal = variant === "modal";
@@ -264,6 +310,8 @@ export const Dialog = ({
       owner={id}
       pending={pending}
       surfaceRef={surfaceRef}
+      openRef={openRef}
+      replacedRef={replacedRef}
       fullHeight={fullHeight}
       {...name}
     >

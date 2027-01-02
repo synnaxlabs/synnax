@@ -75,14 +75,15 @@ func placeRead(
 	_ gorp.Snapshot,
 	c *ReadConfig,
 	at config.Point,
-) ([]patch.Set, error) {
+) (config.Fit, error) {
 	ch, ok := lo.Find(c.Channels, func(ch ReadChannel) bool {
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, config.EntryNotFound(at.Entry)
+		return config.Fit{}, config.EntryNotFound(at.Entry)
 	}
-	return setAddress(readAddress(ch), at.Address)
+	sets, err := setAddress(readAddress(ch), at.Address)
+	return config.Fit{Edits: sets}, err
 }
 
 // placeWrite implements config.Placement for an output.
@@ -91,12 +92,13 @@ func placeWrite(
 	_ gorp.Snapshot,
 	c *WriteConfig,
 	at config.Point,
-) ([]patch.Set, error) {
+) (config.Fit, error) {
 	ch, ok := lo.Find(c.Channels, func(ch WriteChannel) bool {
 		return ch.Variant != nil && ch.Base().Key == at.Entry
 	})
 	if !ok {
-		return nil, config.EntryNotFound(at.Entry)
+		return config.Fit{}, config.EntryNotFound(at.Entry)
 	}
-	return setAddress(writeAddress(ch), at.Address)
+	sets, err := setAddress(writeAddress(ch), at.Address)
+	return config.Fit{Edits: sets}, err
 }

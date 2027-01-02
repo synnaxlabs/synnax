@@ -409,6 +409,55 @@
         [3]
       ],
       "expected": [["1048576", "1048576"], [], ["1048576"]]
+    },
+    {
+      "name": "a series that a channel takes",
+      "source": [
+        "func labels() {v f64} series str {",
+        "    if v == 0.0 {",
+        "        s := [\"none\"]",
+        "        return s[0:0]",
+        "    }",
+        "    return [f\"a{v}\", f\"b{v}\"]",
+        "}",
+        "%x% -> labels() -> %out%"
+      ],
+      "inputs": [[1, 2], [0], [3]],
+      "expected": [["a1", "b1", "a2", "b2"], [], ["a3", "b3"]]
+    },
+    {
+      "name": "a series of a named output that a channel takes",
+      "source": [
+        "func tagged() {v f64} (tags series str) {",
+        "    tags = [f\"a{v}\", \"b\"]",
+        "}",
+        "%x% -> tagged() -> {",
+        "    tags: %out%",
+        "}"
+      ],
+      "inputs": [[1, 2]],
+      "expected": [["a1", "b", "a2", "b"]]
+    },
+    {
+      "name": "a step that ends with the write of an empty series",
+      "source": [
+        "func labels() {v f64} series str {",
+        "    if v == 0.0 {",
+        "        s := [\"none\"]",
+        "        return s[0:0]",
+        "    }",
+        "    return [f\"a{v}\", f\"b{v}\"]",
+        "}",
+        "sequence main() {",
+        "    %x% -> labels() -> %out%",
+        "    stage last {",
+        "        \"done\" -> %out%",
+        "    }",
+        "}",
+        "%x% > 0.0 => main()"
+      ],
+      "inputs": [[1], [0]],
+      "expected": [[], ["done"]]
     }
   ]
 }

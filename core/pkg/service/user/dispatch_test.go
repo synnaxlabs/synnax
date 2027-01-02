@@ -105,6 +105,22 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx, r.Key).Role).To(Equal(owner))
 	})
 
+	It("Should store the disabled flag", func(ctx SpecContext) {
+		Expect(dispatch(ctx, u.Key, set("disabled", true))).To(Succeed())
+		Expect(retrieve(ctx, u.Key).Disabled).To(BeTrue())
+		Expect(dispatch(ctx, u.Key, set("disabled", false))).To(Succeed())
+		Expect(retrieve(ctx, u.Key)).To(Equal(u))
+	})
+
+	It("Should refuse to disable a root user", func(ctx SpecContext) {
+		r := createUser(ctx, uuid.New().String(), true)
+		Expect(dispatch(ctx, r.Key, set("disabled", true))).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("cannot disable root user")),
+		))
+		Expect(retrieve(ctx, r.Key).Disabled).To(BeFalse())
+	})
+
 	It("Should let a root user change its name", func(ctx SpecContext) {
 		r := createUser(ctx, uuid.New().String(), true)
 		Expect(dispatch(ctx, r.Key, set("name", "renamed root"))).To(Succeed())

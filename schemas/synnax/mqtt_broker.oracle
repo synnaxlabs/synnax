@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,12 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -107,21 +109,30 @@ Broker struct {
         @doc value "uniquely identifies the broker."
         @key
     }
+    handle     handle.Handle = "" {
+        @doc value     """
+            names the broker in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack       rack.Key       {
         @doc value     "is the key of the rack that connects to the broker."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name       string         {
-        @doc value         "is a human-readable name for the broker."
+    name       resource.Name  {
+        @doc value     "is a human-readable name for the broker."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     address    net.Address    {
         @doc value """
@@ -200,6 +211,7 @@ Broker struct {
     @create
     @doc value     "is an MQTT broker that a rack connects to."
     @go entry      "mqtt_broker"
+    @go imex
     @go marshal
     @go migrate
     @resource type "mqtt_broker"
@@ -208,6 +220,7 @@ Broker struct {
 
 Where filter Broker {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

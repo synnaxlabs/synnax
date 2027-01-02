@@ -1,6 +1,6 @@
 # Words in the UI
 
-<!-- R-4e17b6 ruled Q1634 Q1343 -->
+<!-- R-4e17b6 ruled Q1634 Q1343 Q2174 -->
 
 **UI text, and docs about the UI, SHOULD use these words**
 
@@ -16,6 +16,10 @@
 
   - The sign that Pluto draws on a symbol for stale, unknown, or faulted data is an
     "indicator", never a "mark".
+  - What shows the live data of a channel on a screen as a number, a word, or text MUST
+    be called a "readout", never a "value", with or without a box, alone or as part of a
+    tank, a scale, a gauge, or a cell. Code, schemas, and stored names say it too.
+    "Value" is the data itself: the latest value of a channel, or a fixed value to send.
   - A group of starred items is "Favorites", never "Pinned".
   - Device UI uses the verb "Connect", never "Add".
   - A new version is an "update", never an "upgrade", in the product and the docs.
@@ -51,5 +55,5 @@
   are two concepts.
 - Deviate when: the founder renames a concept.
 - Generalizes to: status text, docs, and release notes. Not to code identifiers and
-  stored names.
+  stored names, except where an item says so.
 - Checked by: the PR review; a search for the banned words.

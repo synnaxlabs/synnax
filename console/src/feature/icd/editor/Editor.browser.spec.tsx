@@ -83,7 +83,11 @@ const renderEditor = async (
   if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
   // Until the editor knows which tasks use the ICD, a remove or a format change asks.
   if (usesLoaded) await as.icds.retrieve({ key: ic.key, includeUses: true });
-  const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
+  const { panelKey, tabKey } = await createResourceTab(
+    client,
+    icd.resourceID(ic.key),
+    ic.project,
+  );
   await primePanel(wrapper, panelKey);
   const ui = (
     <Panel.Scope.Provider value={panelKey}>
@@ -1011,8 +1015,10 @@ describe("ICD editor", () => {
     it("should refuse a mask that is not a hex number", async () => {
       await renderCAN();
       const text = "0xZZ";
+      const { left } = (await screen.findByLabelText(/^Mask/)).getBoundingClientRect();
       const mask = await typeText(/^Mask/, text);
       await expectRefused(mask, text, "Mask must be a hex number, such as 0x7F0");
+      expect(mask.getBoundingClientRect().left).toBe(left);
     });
   });
 
@@ -1148,7 +1154,7 @@ describe("ICD editor", () => {
       );
     });
 
-    it("should say this message and this ICD for blank names", async () => {
+    it("should say this message for a blank name, and the saved name of the ICD", async () => {
       const engine = createMessage([createBinaryField("Rpm", 0)]);
       const { ic } = await createUsedICD([engine]);
       await renderEditor(ic, client, [engine.key]);
@@ -1159,7 +1165,7 @@ describe("ICD editor", () => {
       fireEvent.change(messageName, { target: { value: "" } });
       fireEvent.click(screen.getByRole("button", { name: "JSON" }));
       await screen.findByText("Change this message to JSON?");
-      await screen.findByText("Tasks that use this ICD");
+      await screen.findByText(`Tasks that use ${ic.name}`);
     });
 
     it("should say why it cannot list the tasks and still change the format", async () => {
@@ -1784,6 +1790,49 @@ describe("ICD editor", () => {
       expect(within(lines[1]).getByText("1")).toBeTruthy();
       const options = screen.getByRole("button", { name: "Options 1" });
       expect(await within(options).findByText(e.name)).toBeTruthy();
+    });
+
+    it("should offer a global ICD no enumeration of a project", async () => {
+      const project = await client.projects.create({ name: uniqueName("project") });
+      const prefix = uniqueName("Valve");
+      const [shared, owned] = await client.enumerations.create([
+        { name: `${prefix}_shared`, entries: [] },
+        { name: `${prefix}_owned`, entries: [], project: project.key },
+      ]);
+      await renderEditor(await createLinkedICD());
+      await openOptions(1);
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByRole("option", { name: shared.name })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: owned.name })).toBeNull();
+    });
+
+    it("should offer an ICD of a project no enumeration of another project", async () => {
+      const [home, other] = await client.projects.create([
+        { name: uniqueName("home") },
+        { name: uniqueName("other") },
+      ]);
+      const prefix = uniqueName("Valve");
+      const [owned, foreign] = await client.enumerations.create([
+        { name: `${prefix}_owned`, entries: [], project: home.key },
+        { name: `${prefix}_foreign`, entries: [], project: other.key },
+      ]);
+      const state = { ...createJSONBase("State", "/state"), type: "integer" as const };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [createJSONMessage([state])],
+        project: home.key,
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: prefix },
+      });
+      expect(await screen.findByRole("option", { name: owned.name })).toBeTruthy();
+      expect(screen.queryByRole("option", { name: foreign.name })).toBeNull();
     });
 
     it("should unlink a field on No enumeration", async () => {

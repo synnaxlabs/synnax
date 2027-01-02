@@ -12,9 +12,10 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { ICD as PICD, Panel } from "@synnaxlabs/pluto";
+import { type ICD as PICD, Panel } from "@synnaxlabs/pluto";
 import { array, deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
+import type { z } from "zod";
 
 import { useUses } from "@/feature/icd/editor/useUses";
 import { CSS } from "@/platform/css";
@@ -25,6 +26,8 @@ export interface MessageProps {
   path: deep.Path<icd.Message>;
   /** Focuses the name and selects it, for a message the user just added. */
   autoFocus?: boolean;
+  /** The values of the ICD without the edits the form holds because they fail. */
+  savable: () => z.infer<typeof PICD.formSchema>;
 }
 
 const FOCUSED_NAME_INPUT_PROPS = { autoFocus: true, selectOnFocus: true } as const;
@@ -52,7 +55,11 @@ const formatChangeDescription = (fields: number, used: boolean): string => {
  * switch replaces the payload with an empty one of the new format. When the message has
  * fields or tasks use the ICD, the switch asks first.
  */
-export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement => {
+export const Message = ({
+  path,
+  autoFocus = false,
+  savable,
+}: MessageProps): ReactElement => {
   const payloadPath = path.payload;
   const binary = deep.variant(payloadPath, "format", "binary");
   const text = deep.variant(payloadPath, "format", "text");
@@ -73,7 +80,7 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
       const name = get<string>(path.name).value;
       const shown = name.trim() === "" ? "this message" : name;
       const confirmed = await confirm({
-        icd: { key: icdKey, name: get<string>(PICD.formPath.name).value },
+        icd: { key: icdKey, name: savable().name },
         title: "ICD.Change format",
         message: `Change ${shown} to ${FORMAT_NAMES[next]}?`,
         description: formatChangeDescription(fields.length, used),

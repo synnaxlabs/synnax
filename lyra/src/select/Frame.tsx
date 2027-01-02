@@ -22,7 +22,7 @@ import { List } from "@/list";
 import { Context } from "@/select/Context";
 import { onFirstInput } from "@/select/firstInput";
 import { type Registry, RegistryContext, useRegistry } from "@/select/registry";
-import { KeyboardContext, ViewingContext } from "@/select/scope";
+import { HoldsContext, KeyboardContext } from "@/select/scope";
 import {
   useMultiple,
   type UseMultipleProps,
@@ -167,16 +167,16 @@ const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | unde
       selected.keys.map((key) => [key, subscribe(() => read(key), key)]),
     );
     const stopWaiting = (): void => {
-      waiting.forEach((key) => {
+      for (const key of waiting) {
         stops.get(key)?.();
         stops.delete(key);
-      });
+      }
       waiting.clear();
     };
     const stopInput = onFirstInput(registry, stopWaiting);
     return () => {
       stopInput();
-      stops.forEach((stop) => stop());
+      for (const stop of stops.values()) stop();
     };
   }, [selected, readRef, registry]);
   const isSearching = (): boolean => registry.getTerm() !== "";
@@ -220,10 +220,8 @@ export const Frame = <
     ...rest
   } = props;
   const registry = useRegistry();
-  const { visible } = Dialog.useContext();
-  const [viewing, setViewing] = useState(false);
-  // A dialog that closes drops its view.
-  if (viewing && !visible) setViewing(false);
+  // How many parts keep the keys from the options.
+  const [holds, setHolds] = useState(0);
   const ordered = useSelectedFirst(
     registry,
     data,
@@ -243,23 +241,23 @@ export const Frame = <
       pinned={pinned}
     >
       <RegistryContext value={registry}>
-        <ViewingContext value={setViewing}>
+        <HoldsContext value={setHolds}>
           {multiple ? (
             <MultipleProvider
               value={value}
               onChange={onChange}
-              keysActive={viewing ? false : keysActive}
+              keysActive={holds > 0 ? false : keysActive}
               {...rest}
             />
           ) : (
             <SingleProvider
               value={value}
               onChange={onChange}
-              keysActive={viewing ? false : keysActive}
+              keysActive={holds > 0 ? false : keysActive}
               {...rest}
             />
           )}
-        </ViewingContext>
+        </HoldsContext>
       </RegistryContext>
     </List.Frame>
   );

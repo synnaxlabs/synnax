@@ -22,10 +22,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
@@ -563,6 +566,41 @@ var _ = Describe("Root password", func() {
 		))
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+	})
+
+	It("Should end only the first start with the username and the file", func(
+		ctx SpecContext,
+	) {
+		viper.Set(start.FlagMem, false)
+		file := filepath.Join(data, "root-password")
+		// messages returns the log of a start until the Core serves clients.
+		messages := func() []string {
+			GinkgoHelper()
+			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			core := newCore(start.CoreConfig{Instrumentation: ins})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			messages := lo.Map(
+				logs.All(),
+				func(e observer.LoggedEntry, _ int) string { return e.Message },
+			)
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			return messages
+		}
+		login := ContainSubstring(
+			"Log in as synnax with the password in the file " + file,
+		)
+		first := messages()
+		password := MustSucceed(os.ReadFile(filepath.Clean(file)))
+		Expect(first).To(HaveEach(Not(ContainSubstring(string(password)))))
+		running := slices.IndexFunc(first, func(m string) bool {
+			return strings.Contains(m, "Synnax is running")
+		})
+		Expect(running).To(BeNumerically(">=", 0))
+		Expect(first[:running]).ToNot(ContainElement(login))
+		Expect(first[running:]).To(ContainElement(login))
+		Expect(messages()).ToNot(ContainElement(login))
 	})
 
 	It("Should print a generated password for a Core in memory", func(

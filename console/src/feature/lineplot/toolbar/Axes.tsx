@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Direction, LinePlot, Properties, Text } from "@synnaxlabs/pluto";
+import { Direction, LinePlot, Properties, Text, Unit } from "@synnaxlabs/pluto";
 import type { closedBounds } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -122,12 +122,12 @@ const BoundInput = ({
 }: BoundInputProps): ReactElement => (
   <Input.Item
     label={LABELS[edge]}
-    grow
+    className={CSS.BE("line-plot", "toolbar", "axes-number")}
     status={refused ? "error" : undefined}
     helpText={refused ? REFUSALS[edge] : undefined}
-    showHelpText={false}
   >
     <Input.Numeric
+      status={refused ? "error" : undefined}
       value={manual ? value : undefined}
       placeholder="Enter a value to override"
       endContent={manual ? undefined : <Input.AutoBadge />}
@@ -144,6 +144,7 @@ const BoundInput = ({
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
+  const { units, select } = LinePlot.useAxisUnits({ axisKey });
   const textColor = Theming.use().colors.text;
   const [refused, setRefused] = useState<Edge | null>(null);
 
@@ -156,13 +157,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
       const bounds = setManualEdge(axis, edge, value);
       if (bounds == null) return setRefused(edge);
       setRefused(null);
-      dispatch(
+      dispatch([
+        ...LinePlot.pinAxisUnits(axisKey, units),
         lineplot.setAxisBounds({
           key: axisKey,
           bounds,
           manualBounds: { ...axis.manualBounds, [edge]: true },
         }),
-      );
+      ]);
     };
 
   const handleAutoBoundEnable = (edge: Edge) => (): void => {
@@ -201,7 +203,10 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onAuto={handleAutoBoundEnable(edge)}
           />
         ))}
-        <Input.Item label="Tick spacing" grow>
+        <Input.Item
+          label="Tick spacing"
+          className={CSS.BE("line-plot", "toolbar", "axes-number")}
+        >
           <Input.Numeric
             resetValue={DEFAULT_TICK_SPACING}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
@@ -221,6 +226,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onChange={handleLabelChange}
           />
         </Input.Item>
+        {units !== "" && (
+          <Input.Item
+            label="Units"
+            className={CSS.BE("line-plot", "toolbar", "axes-units")}
+          >
+            <Unit.Select {...select} />
+          </Input.Item>
+        )}
         {axis.key.startsWith("y") && (
           <Input.Item
             label="Label direction"

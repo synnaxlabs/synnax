@@ -16,7 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/can"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/file"
@@ -24,9 +24,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/logix"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp"
+	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/tcp"
+	"github.com/synnaxlabs/synnax/pkg/service/udp"
+	"github.com/synnaxlabs/synnax/pkg/service/websocket"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/validate"
@@ -44,6 +51,10 @@ type probe struct {
 
 // probes maps each scan task type to its probe.
 var probes = map[string]probe{
+	can.ScanTaskType: {
+		target:   resource.TypeCANBus,
+		fromArgs: isType("test_connection"),
+	},
 	ethercat.ScanTaskType: {
 		target:   resource.TypeEtherCATMaster,
 		fromArgs: isType("test_interface"),
@@ -61,7 +72,29 @@ var probes = map[string]probe{
 		target:   resource.TypeModbusServer,
 		fromArgs: isType("test_connection"),
 	},
+	mqtt.ScanTaskType: {target: resource.TypeMqttBroker, fromArgs: testOrGrant},
+	rtsp.ScanTaskType: {target: resource.TypeRTSPCamera, fromArgs: testOrGrant},
+	sift.ScanTaskType: {
+		target:   resource.TypeSiftEnvironment,
+		fromArgs: testOrGrant,
+	},
 	opcua.ScanTaskType: {target: resource.TypeOPCUAServer, fromArgs: opcuaFromArgs},
+	serial.ScanTaskType: {
+		target:   resource.TypeSerialPort,
+		fromArgs: isType("test_connection"),
+	},
+	tcp.ScanTaskType: {
+		target:   resource.TypeTCPServer,
+		fromArgs: isType("test_connection"),
+	},
+	udp.ScanTaskType: {
+		target:   resource.TypeUDPSocket,
+		fromArgs: isType("test_connection"),
+	},
+	websocket.ScanTaskType: {
+		target:   resource.TypeWebsocketServer,
+		fromArgs: testOrGrant,
+	},
 }
 
 // actsOn maps each task type to its commands that change, or read files from, something
@@ -123,11 +156,17 @@ func hasGrant(cmd task.Command) bool {
 	return ok
 }
 
+// testOrGrant returns whether cmd is a connection test or carries a grant. The other
+// commands of its scan tasks name a stored record.
+func testOrGrant(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection"
+}
+
 // httpFromArgs returns whether an HTTP scan command sends a request that its arguments
 // give. A sample names a stored server, but its arguments give the method, path, and
 // body.
 func httpFromArgs(cmd task.Command) bool {
-	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
+	return testOrGrant(cmd) || cmd.Type == "sample"
 }
 
 // mayNeedAccess returns whether cmd needs an access check on a task of some type.
@@ -292,12 +331,12 @@ func (s *Service) allowedActions(
 	snap gorp.Snapshot,
 	subject resource.ID,
 ) (map[access.Action]func(resource.ID) bool, error) {
-	policies, err := s.cfg.RBAC.NewEnforcer(snap).Policies(ctx, subject)
+	rights, err := s.cfg.RBAC.NewEnforcer(snap).Rights(ctx, subject)
 	if err != nil {
 		return nil, err
 	}
 	return map[access.Action]func(resource.ID) bool{
-		access.ActionUpdate: rbac.Allows(subject, policies, access.ActionUpdate),
-		access.ActionCreate: rbac.Allows(subject, policies, access.ActionCreate),
+		access.ActionUpdate: rights.Allowed(access.ActionUpdate),
+		access.ActionCreate: rights.Allowed(access.ActionCreate),
 	}, nil
 }

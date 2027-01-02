@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,24 +14,26 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
+	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
 
-// pathOf returns the import path of a in snap: the names of its directories below Arcs,
-// then its own name.
+// pathOf returns the import path of a in snap: the handles of its folders below
+// Arcs, then its own handle.
 func (s *Service) pathOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	a Arc,
 ) (string, error) {
-	segments := []string{a.Base().Name}
-	parent := a.Base().Directory
+	segments := []string{a.Base().Handle}
+	parent := a.Base().Folder
 	for {
 		if parent == nil {
 			return "", errors.Newf("arc %s is not below Arcs", a.Base().Key)
@@ -39,35 +41,53 @@ func (s *Service) pathOf(
 		if *parent == s.root {
 			break
 		}
-		var d directory.Directory
-		if err := s.directories.NewRetrieve().
-			Where(directory.MatchKeys(*parent)).
+		var d folder.Folder
+		if err := s.folders.NewRetrieve().
+			Where(folder.MatchKeys(*parent)).
 			Entry(&d).
 			Exec(ctx, snap); err != nil {
 			return "", err
 		}
-		segments = append(segments, d.Name)
+		segments = append(segments, d.Handle)
 		parent = d.Parent
 	}
 	slices.Reverse(segments)
 	return strings.Join(segments, "."), nil
 }
 
-// importsOf returns the import paths of a. A graph Arc or a text that does not parse
-// has none.
+// importsOf returns the import paths of a. A graph Arc has none. It reads tokens only,
+// so a text that does not parse has imports too.
 func (s *Service) importsOf(a Arc) []string {
 	src, ok := a.Base().Source.Variant.(TextSource)
 	if !ok {
 		return nil
 	}
-	prog, diag := parser.Parse(src.Text.Materialize().Raw)
-	if diag != nil {
+	raw := withDocument(src).Text.Materialize().Raw
+	if !strings.Contains(raw, parser.LiteralIMPORT) {
 		return nil
 	}
-	entries := parser.Imports(prog)
-	paths := make([]string, len(entries))
-	for i, entry := range entries {
-		paths[i] = entry.Path
+	lexer := parser.NewLexer(raw, parser.Config{})
+	lexer.RemoveErrorListeners()
+	var (
+		tokens = lexer.GetAllTokens()
+		names  = arctext.ImportNames(tokens)
+		paths  []string
+		prev   int
+	)
+	for i, t := range tokens {
+		if t.GetChannel() != antlr.TokenDefaultChannel {
+			continue
+		}
+		if names.Contains(i) {
+			switch {
+			case prev == parser.ArcLexerAS:
+			case prev == parser.ArcLexerDOT && len(paths) > 0:
+				paths[len(paths)-1] += "." + t.GetText()
+			default:
+				paths = append(paths, t.GetText())
+			}
+		}
+		prev = t.GetTokenType()
 	}
 	return paths
 }
@@ -79,13 +99,13 @@ type modulePath struct {
 	path    string
 }
 
-// importersOf returns the key of every Arc in snap that imports the module at m,
-// directly or through another module, each once. An Arc that does not see the module
+// importersOf returns the key of every Arc in snap that imports a module of modules,
+// directly or through another module, each once. An Arc that does not see a module
 // imports another one, or none, by the same path.
 func (s *Service) importersOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	m modulePath,
+	modules ...modulePath,
 ) ([]Key, error) {
 	var arcs []Arc
 	if err := gorp.BindValues(s.table.NewRetrieve(), &arcs).
@@ -101,7 +121,7 @@ func (s *Service) importersOf(
 	var (
 		found []Key
 		seen  = set.New[Key]()
-		queue = []modulePath{m}
+		queue = slices.Clone(modules)
 	)
 	for len(queue) > 0 {
 		next := queue[0]
@@ -140,7 +160,7 @@ func (s *Service) resyncImporting(ctx context.Context, _ struct{}) {
 	}
 	for _, a := range arcs {
 		if len(s.importsOf(a)) > 0 {
-			trigger(s.cfg.L, s.taskSync, syncKey{arc: a.Base().Key})
+			s.schedule(syncKey{arc: a.Base().Key})
 		}
 	}
 }
