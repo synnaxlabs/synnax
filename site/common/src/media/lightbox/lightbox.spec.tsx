@@ -138,6 +138,11 @@ describe("lightbox", () => {
   });
 
   describe("open and close", () => {
+    it("should show the time in digits of equal width", () => {
+      openVideo();
+      expect(control("time").classList).toContain("lyra-text--numeric");
+    });
+
     it("should move a clicked video into the dialog and hold its place", () => {
       const video = openVideo();
       expect(dialog().open).toBe(true);

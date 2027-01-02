@@ -244,9 +244,7 @@ article:where(.docs-article) ol:not([class]) {
             border: 1px solid var(--pluto-gray-l3);
             border-radius: var(--pluto-border-radius-small);
             background: var(--pluto-gray-l2);
-            font:
-                500 12px/1 "Geist Mono",
-                monospace;
+            font: 500 12px/1 var(--pluto-font-family);
             color: var(--pluto-gray-l9);
         }
 
