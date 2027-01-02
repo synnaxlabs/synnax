@@ -7,9 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { channel, framer } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { color } from "@synnaxlabs/x";
-import { act, fireEvent, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as baseRender,
+  type RenderResult,
+  within,
+} from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,7 +35,7 @@ import {
   SELF,
   type TestControl,
 } from "@/telem/control/parts/testutil";
-import { render, type RenderResult } from "@/testutil";
+import { createAsyncSynnaxWrapper, render } from "@/testutil";
 import { Problem } from "@/vis/problem";
 
 const PURGE: Omit<Held, "channel"> = { key: "purge", name: "Purge sequence" };
@@ -94,8 +105,10 @@ describe("schematic/control/Legend", () => {
     props: Partial<Control.LegendProps> = {},
     disabled?: boolean,
     third: Partial<PartProps> = {},
+    draw: (ui: ReactElement) => RenderResult = (ui) =>
+      render(ui, { registry: control.registry, synnax: { props: null } }),
   ): Mounted => {
-    const result = render(
+    const result = draw(
       <Menu.Menu>
         <TestProvider disabled={disabled}>
           <Problem.Provider visible editable={false}>
@@ -110,7 +123,6 @@ describe("schematic/control/Legend", () => {
           <Control.Legend {...props} />
         </TestProvider>
       </Menu.Menu>,
-      { registry: control.registry, synnax: { props: null } },
     );
     const lines = (): HTMLElement[] => [
       ...result.container.querySelectorAll<HTMLElement>(".pluto-control-legend__entry"),
@@ -178,6 +190,35 @@ describe("schematic/control/Legend", () => {
     );
     await click(iconOf(0));
     expect(control.takes).toEqual([]);
+  });
+
+  it("should offer no take of a line whose symbols the person may not command", async () => {
+    const as = await createTestClientWithPolicy(createTestClient(), [
+      {
+        name: "read",
+        objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
+        actions: ["retrieve"],
+      },
+      { name: "command", objects: [framer.resourceID("1")], actions: ["create"] },
+    ]);
+    const wrapper = await createAsyncSynnaxWrapper({
+      client: as,
+      additionalRegistry: control.registry,
+    });
+    const draw = (ui: ReactElement) => baseRender(ui, { wrapper });
+    const { iconOf } = mount({}, false, {}, draw);
+    await control.need(1, 2);
+    await control.hold(
+      { ...PURGE, channel: 1 },
+      { key: "vent", name: "Vent sequence", channel: 2 },
+    );
+    await expect
+      .poll(() => iconOf(1).getAttribute("aria-label"))
+      .toEqual("Vent sequence has control of XV2.");
+    await click(iconOf(1));
+    expect(control.takes).toEqual([]);
+    await click(iconOf(0));
+    expect(control.takes).toEqual([{ channels: [1], absolute: false }]);
   });
 
   it("should fade every part but those of the line under the pointer", async () => {

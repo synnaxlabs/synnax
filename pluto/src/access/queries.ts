@@ -176,6 +176,17 @@ export const useUpdatable = (ids: resource.ID[]): resource.ID[] =>
 export const useCreatable = (ids: resource.ID[]): resource.ID[] =>
   useResultFilter({ objects: ids, action: "create" }).data ?? [];
 
+/**
+ * @returns the resources among the given ones that the user can create, kept live as
+ * the grants change. Undefined while the grants load, and null when they cannot load.
+ */
+export const useCreatableResult = (
+  ids: resource.ID[],
+): resource.ID[] | null | undefined => {
+  const { variant, data } = useResultFilter({ objects: ids, action: "create" });
+  return data ?? (variant === "loading" ? undefined : null);
+};
+
 export interface GrantedParams extends Omit<IsGrantedParams, "query"> {
   id: resource.ID | resource.ID[];
 }

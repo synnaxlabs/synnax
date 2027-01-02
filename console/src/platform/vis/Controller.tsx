@@ -10,8 +10,6 @@
 import { Control, User } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Framer } from "@/platform/framer";
-
 export interface ControllerProps extends Pick<
   Control.ControllerProps,
   "source" | "authority" | "onStatusChange" | "children"
@@ -28,12 +26,11 @@ export const Controller = ({
   editable,
   ...rest
 }: ControllerProps): ReactElement => {
-  const canCommand = Framer.useCanCommand();
   const { data: userName } = User.useResultName({});
   return (
     <Control.Controller
       name={userName != null ? `${name} (${userName})` : name}
-      disabled={editable || !canCommand}
+      disabled={editable}
       {...rest}
     />
   );

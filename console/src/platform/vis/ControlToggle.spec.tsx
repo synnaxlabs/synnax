@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { framer } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Control } from "@synnaxlabs/pluto";
 import { fireEvent, render, waitFor } from "@testing-library/react";
@@ -58,6 +59,14 @@ describe("Vis.ControlToggle", () => {
     const viewer = await createTestClientWithGrants(client, {});
     const { container, findByRole } = await renderToggle(viewer, 1);
     await findByRole("status");
-    expect(queryIconButton(container, "circle")).toBeNull();
+    await waitFor(() => expect(queryIconButton(container, "circle")).toBeNull());
+  });
+
+  it("offers control to a person who may write one channel of the view", async () => {
+    const operator = await createTestClientWithGrants(client, {
+      create: [framer.resourceID("1")],
+    });
+    const { container } = await renderToggle(operator, 1, 2);
+    expect(await findIconButton(container, "circle")).toBeDefined();
   });
 });

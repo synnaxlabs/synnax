@@ -17,6 +17,8 @@ export class TestSink<V> implements Sink<V>, Telem {
   static readonly TYPE = TEST_SINK_TYPE;
   readonly id: string;
   values: V[] = [];
+  /** Which of the values ended a hold. */
+  ends: V[] = [];
   private _destructor: destructor.Destructor;
 
   constructor() {
@@ -35,6 +37,11 @@ export class TestSink<V> implements Sink<V>, Telem {
   set(...values: V[]): void {
     this.values.push(...values);
     this.observer.notify();
+  }
+
+  endHold(value: V): void {
+    this.ends.push(value);
+    this.set(value);
   }
 
   cleanup(): void {

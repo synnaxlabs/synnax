@@ -20,13 +20,13 @@ export interface PartItemsProps extends Pick<Menu.ItemProps, "size"> {
 
 /**
  * Take control, Take absolute control, and Return control, for a part of a view that
- * sends commands. Nothing for any other part.
+ * sends commands. Nothing for any other part, or for one that the user may not command.
  */
 export const PartItems = ({ part, size }: PartItemsProps): ReactElement | null => {
   const { holder } = Parts.useSnapshot(part);
   const commands = Parts.useRead((s) => s.has(part));
-  const { disabled, takeParts, returnParts } = Parts.useActions();
-  if (commands !== true || disabled) return null;
+  const { disabled, isDenied, takeParts, returnParts } = Parts.useActions();
+  if (commands !== true || disabled || isDenied([part])) return null;
   const mine = holder?.mine === true;
   const absolute = holder?.absolute === true;
   return (

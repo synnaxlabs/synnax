@@ -61,14 +61,15 @@ const Entry = ({
   onPickerVisibleChange,
 }: EntryProps): ReactElement => {
   const { holder, items } = group;
-  const { disabled, takeParts, returnParts } = Control.Parts.useActions();
+  const { disabled, isDenied, takeParts, returnParts } = Control.Parts.useActions();
   const parts = items.map(({ key }) => key);
+  const idle = disabled || isDenied(parts);
   const pointer = Control.Parts.usePointing(parts, focus);
   const pointed = Control.Parts.useRead((s) =>
     items.some(({ key }) => s.getPointed() === key),
   );
-  const text = describeEntry(group, disabled);
-  const inert = disabled || Control.Parts.isLocked(holder);
+  const text = describeEntry(group, idle);
+  const inert = idle || Control.Parts.isLocked(holder);
   return (
     <Flex.Box
       x

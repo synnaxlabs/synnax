@@ -407,6 +407,29 @@ describe("Access Queries", () => {
     });
   });
 
+  describe("useCreatableResult", () => {
+    it("should keep only the resources the user can create", async () => {
+      const [granted, other] = [framer.resourceID("1"), framer.resourceID("2")];
+      const userClient = await createTestClientWithPolicy(client, [
+        { name: id.create(), objects: baseObjects, actions: ["retrieve"] },
+        { name: id.create(), objects: [granted], actions: ["create"] },
+      ]);
+      const ids = [granted, other];
+      const { result } = renderHook(() => Access.useCreatableResult(ids), {
+        wrapper: await createAsyncSynnaxWrapper({ client: userClient }),
+      });
+      await waitFor(() => expect(result.current).toEqual([granted]));
+    });
+
+    it("should be null when the grants cannot load", async () => {
+      const { result } = renderHook(
+        () => Access.useCreatableResult([framer.resourceID("1")]),
+        { wrapper: await createAsyncSynnaxWrapper({ client: null }) },
+      );
+      expect(result.current).toBeNull();
+    });
+  });
+
   describe("useRetrievable", () => {
     it("should keep only the resources the user can retrieve", async () => {
       const userClient = await createUserClient(

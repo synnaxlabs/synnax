@@ -74,10 +74,10 @@ const Shown = ({
   ...rest
 }: ShownProps): ReactElement => {
   const store = useStore();
-  const { disabled, takeParts, returnParts } = useActions();
+  const { disabled, isDenied, takeParts, returnParts } = useActions();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const pointer = usePointing([part], point);
-  const idle = disabled || inert;
+  const idle = disabled || inert || isDenied([part]);
   const locked = isLocked(holder);
   const state = describe(holder, lost);
   const text = idle ? state : `${state} ${describeClick(holder)}`;

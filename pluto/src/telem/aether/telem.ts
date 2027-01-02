@@ -202,6 +202,11 @@ export interface Source<V> extends Telem, observe.Observable<void> {
 
 export interface Sink<V> extends Telem {
   set: (...values: V[]) => void;
+  /**
+   * Sets the value that ends a hold, such as the release of a momentary button. A sink
+   * that drops old values never drops this one, or what the hold turned on stays on.
+   */
+  endHold: (value: V) => void;
 }
 
 export type SeriesSource = Source<[bounds.Bounds, MultiSeries]>;

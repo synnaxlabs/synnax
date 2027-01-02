@@ -15,7 +15,6 @@ import { ArrangeItems } from "@/feature/schematic/menu/ArrangeItems";
 import { OpenLinePlotItem } from "@/feature/schematic/menu/OpenLinePlotItem";
 import { PropertiesItems } from "@/feature/schematic/menu/PropertiesItems";
 import { SymbolMenuItems } from "@/feature/schematic/toolbar/selection";
-import { Framer } from "@/platform/framer";
 import { Session } from "@/session";
 
 /**
@@ -24,7 +23,6 @@ import { Session } from "@/session";
  */
 export const CanvasMenu = (): ReactElement => {
   const { canEdit } = Session.Schematic.useSelectEditable();
-  const canCommand = Framer.useCanCommand();
   return (
     <>
       <OpenLinePlotItem />
@@ -49,7 +47,7 @@ export const CanvasMenu = (): ReactElement => {
       <Schematic.Menu.DeleteItem />
       <Menu.Divider />
       {canEdit && <Diagram.Menu.ToggleEditItem />}
-      {canCommand && <Schematic.Menu.ControlItems />}
+      <Schematic.Menu.ControlItems />
     </>
   );
 };

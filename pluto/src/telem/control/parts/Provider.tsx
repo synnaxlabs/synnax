@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
+import { Status } from "@synnaxlabs/lyra/status";
 import { type color, control as xControl, primitive } from "@synnaxlabs/x";
 import {
   createContext,
@@ -102,7 +103,12 @@ export const Provider = ({
 export interface UseActionsReturn {
   /** disabled is true while a person cannot take control, such as in edit mode. */
   disabled: boolean;
-  /** takeParts gets control of only these parts, one step above who has them. */
+  /** isDenied returns whether the user may write no channel of these parts. */
+  isDenied: (parts: string[]) => boolean;
+  /**
+   * takeParts gets control of only these parts, one step above who has them. It leaves
+   * out each channel that the user may not write.
+   */
   takeParts: (parts: string[], absolute?: boolean) => void;
   /** returnParts returns control of only these parts. */
   returnParts: (parts: string[]) => void;
@@ -111,21 +117,23 @@ export interface UseActionsReturn {
 /** @returns what takes and returns control of parts of the view. */
 export const useActions = (): UseActionsReturn => {
   const store = use(Context);
-  const { disabled, takeChannels, returnChannels } = useContext();
+  const { disabled, rights, takeChannels, returnChannels } = useContext();
+  const channelsOf = (parts: string[]): channel.Key[] => store?.channelsOf(parts) ?? [];
+  const writable = (parts: string[]): channel.Key[] =>
+    channelsOf(parts).filter((key) => !rights.denied.includes(key));
   return {
     disabled: disabled || store == null,
-    takeParts: (parts, absolute = false) => {
-      if (store == null) return;
-      takeChannels({ channels: store.channelsOf(parts), absolute });
-    },
-    returnParts: (parts) => {
-      if (store == null) return;
-      returnChannels(store.channelsOf(parts));
-    },
+    isDenied: (parts) => channelsOf(parts).length > 0 && writable(parts).length === 0,
+    takeParts: (parts, absolute = false) =>
+      takeChannels({ channels: writable(parts), absolute }),
+    returnParts: (parts) => returnChannels(writable(parts)),
   };
 };
 
-/** Sends a command, and returns false when another has control and it cannot go out. */
+/**
+ * Sends a command, and returns false when it cannot go out: the user may not write the
+ * channels of the part, or another has control of it. A person sees the reason.
+ */
 export type Guard = <A extends unknown[]>(
   send: (...args: A) => void,
 ) => (...args: A) => boolean;
@@ -143,6 +151,8 @@ export const usePart = (
   channels: channel.Key[],
 ): UsePartReturn => {
   const store = use(Context);
+  const { isDenied } = useActions();
+  const addStatus = Status.useAdder();
   // A string compares by value, so a new list of the same channels changes nothing.
   const joined = channels.filter(primitive.isNonZero).join(",");
   useLayoutEffect(() => {
@@ -153,6 +163,15 @@ export const usePart = (
   const guard: Guard =
     (send) =>
     (...args) => {
+      if (isDenied([key])) {
+        addStatus({
+          variant: "error",
+          name,
+          message: "Failed to command channel",
+          description: control.DENIED,
+        });
+        return false;
+      }
       if (store?.isBlocked(key) === true) {
         store.refuse(key);
         return false;
