@@ -56,3 +56,7 @@ type SetpointConfig = v0.SetpointConfig
 
 // GaugeConfig is a channel shown along a range, on a ring or on a straight scale.
 type GaugeConfig = v0.GaugeConfig
+
+// BoundedTelemConfig is how a visualization reads a channel and shows its value within
+// a range.
+type BoundedTelemConfig = v0.BoundedTelemConfig

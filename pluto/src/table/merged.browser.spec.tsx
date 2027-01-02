@@ -23,9 +23,9 @@ import { Indicator } from "@/table/indicator";
 import { at, get, nextFrame, POINTER, scrollTo, view } from "@/table/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -126,7 +126,7 @@ const setup = async ({
     client,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...bandStrip.REGISTRY,
       ...setpoint.REGISTRY,
     },

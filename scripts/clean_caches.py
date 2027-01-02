@@ -129,7 +129,9 @@ def find(roots: list[Path], home: Path) -> Found:
         # A person can also write a file with the name of the marker.
         if {_BASE_MARKER, "execroot"} <= names:
             found.bases.add(path)
-        elif {"trim.txt", "00"} <= names:
+        # The tools write trim.txt too, but only after their own cleanup ends once.
+        # They make all 256 entry folders at once. Other folders with a README do not.
+        elif {"README", "00", "ff"} <= names:
             found.caches.add(path)
         # A source checkout, or a copy of one, holds no cache, but thousands of folders.
         # A home folder can be one too, when its owner keeps the settings in Git.
@@ -316,6 +318,13 @@ def clean(
 ) -> None:
     """Cleans the caches below the roots, and prints what it deletes."""
     found = find(roots, home)
+    # The caches grow the fastest, and one output base can take an hour on a hard drive.
+    total, freed = trim(found.caches, cap, now - keep, dry_run)
+    print(
+        f"{len(found.caches)} caches: {total / _GB:.1f} GB, "
+        f"{'would free' if dry_run else 'freed'} {freed / _GB:.1f} GB",
+        flush=True,
+    )
     for path in sorted(found.stopped):
         _delete(path, "an earlier delete stopped", dry_run)
     for path in sorted(found.scratch):
@@ -332,11 +341,6 @@ def clean(
         if _idle(path, now - (_ORPHAN_KEEP if orphan else _BASE_KEEP)):
             why = "its workspace is gone" if orphan else "unused for 14 days"
             _delete(path, f"{why}, {workspace}", dry_run)
-    total, freed = trim(found.caches, cap, now - keep, dry_run)
-    print(
-        f"{len(found.caches)} caches: {total / _GB:.1f} GB, "
-        f"{'would free' if dry_run else 'freed'} {freed / _GB:.1f} GB"
-    )
 
 
 def main() -> None:

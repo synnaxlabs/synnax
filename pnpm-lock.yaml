@@ -2161,12 +2161,18 @@ importers:
       '@synnaxlabs/tsconfig':
         specifier: 'catalog:'
         version: link:../configs/ts
+      '@synnaxlabs/vite-plugin':
+        specifier: 'catalog:'
+        version: link:../configs/vite
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
+      '@vitest/coverage-v8':
+        specifier: 'catalog:'
+        version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
       eslint:
         specifier: 'catalog:'
         version: 10.17.0(jiti@2.7.0)(supports-color@8.1.1)

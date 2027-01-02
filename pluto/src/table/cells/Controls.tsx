@@ -48,7 +48,6 @@ import { Readout } from "@/vis/readout";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { StateIndicator } from "@/vis/stateIndicator";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { Value } from "@/vis/value";
 
 const NONE: channel.Key[] = [];
 
@@ -196,7 +195,7 @@ interface UseSettableProps extends UseCommandProps {
 
 // Registers the command of a cell that follows the value it sends.
 const useSettable = (variant: Variant, props: UseSettableProps): UseSettableReturn => {
-  const { cellKey, commandChannel, units } = props;
+  const { cellKey, commandChannel, units = "" } = props;
   const command = useCommand(variant, props);
   const { set, value } = BaseSetpoint.use({
     aetherKey: cellKey,
@@ -204,8 +203,8 @@ const useSettable = (variant: Variant, props: UseSettableProps): UseSettableRetu
     source: telem.streamChannelValue({
       channel: commandChannel,
       units,
-      // A person reads this number only in a setpoint.
-      shortest: variant === "setpoint",
+      // A setpoint shows the number, and a conversion adds digits that no entry has.
+      shortest: variant === "setpoint" || units !== "",
     }),
   });
   return { ...command, value, send: command.guard(set) };
@@ -516,10 +515,10 @@ const useNumberState = ({
   asked,
   sent,
   hidden = false,
-}: NumberStateProps): Value.UseReturn => {
+}: NumberStateProps): Readout.UseNumericReturn => {
   const t = Theming.use();
   const stateIn = hidden ? box.ZERO : stateBox(b, steps);
-  return Value.use({
+  return Readout.useNumeric({
     aetherKey: stateKey(cellKey),
     box: stateIn,
     telem: telem.streamChannelValue({ channel: stateChannel, units }),
@@ -546,7 +545,7 @@ interface NumberStateViewProps extends Pick<
   "cellKey" | "box" | "fill" | "level" | "stateChannel" | "steps"
 > {
   /** What the number on the canvas reports. */
-  number: Value.UseReturn;
+  number: Readout.UseNumericReturn;
 }
 
 // NumberState shows what belongs beside the number on the canvas.
@@ -709,10 +708,14 @@ const OptionState = ({
  * Select is a cell that sends one of the states of an enumeration. Its field holds the
  * last commanded state, and the state that the device reports shows beside it.
  */
-export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElement => {
+export const Select = (cell: VariantProps<table.SelectCellConfig>): ReactElement => {
+  const { unit: recorded } = Readout.useUnit(cell.commandChannel);
+  // Units that do not convert stay, so the command fails and sends no other quantity.
+  const props = { ...cell, units: cell.units || recorded };
   const {
     cellKey,
     enumeration,
+    units,
     commandChannel,
     stateChannel,
     stalenessTimeout,
@@ -725,6 +728,7 @@ export const Select = (props: VariantProps<table.SelectCellConfig>): ReactElemen
     loading: false,
     channel: stateChannel,
     enumeration,
+    units,
     stalenessTimeout,
   });
   const { states: options, ready, entry, stale, received } = reported;

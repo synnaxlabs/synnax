@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -220,7 +220,8 @@ func describeCommands(has, stated string) string {
 
 // takeUnit gives the channel of st the unit that its slot states. The task converts
 // commands from the unit of their channel, so a command changes only a channel that has
-// none. takeUnit refuses the deploy when the task cannot convert them.
+// none. takeUnit refuses the deploy when the task cannot convert them. A channel that
+// the deploy creates has no older samples, so its unit is at channel.UnlabeledUnit.
 func (p planner) takeUnit(st *step) {
 	next, held := st.slot.Unit, st.channel.UnitText()
 	if next == "" || next == held || !unit.Measures(st.channel.DataType) {
@@ -248,7 +249,11 @@ func (p planner) takeUnit(st *step) {
 	acts := []channel.Action{
 		channel.NewSetUnitAction(channel.SetUnitPayload{Unit: next}),
 	}
-	if p.correctUnits && held != "" {
+	if st.change == changeCreate {
+		acts = []channel.Action{channel.NewLabelUnitAction(channel.LabelUnitPayload{
+			Key: channel.UnlabeledUnit, Unit: next,
+		})}
+	} else if p.correctUnits && held != "" {
 		acts = relabel(st.channel, next)
 	}
 	ch, err := channel.Reduce(st.channel, acts...)

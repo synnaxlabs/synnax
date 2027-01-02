@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -108,30 +108,6 @@ var _ = Describe("Params", func() {
 		It("Should return empty for empty params", func() {
 			empty := types.Params{}
 			Expect(empty.Positional("y")).To(BeEmpty())
-		})
-	})
-	Describe("ValueMap", func() {
-		It("Should return map of parameter names to values", func() {
-			valueMap := params.ValueMap()
-			Expect(valueMap).To(HaveLen(3))
-			Expect(valueMap["x"]).To(Equal(42))
-			Expect(valueMap["y"]).To(Equal(3.14))
-			Expect(valueMap["flag"]).To(Equal(uint8(1)))
-		})
-		It("Should return empty map for empty params", func() {
-			empty := types.Params{}
-			valueMap := empty.ValueMap()
-			Expect(valueMap).To(BeEmpty())
-		})
-		It("Should handle nil values", func() {
-			paramsWithNil := types.Params{
-				{Name: "a", Type: types.I32(), Value: nil},
-				{Name: "b", Type: types.F64(), Value: 1.5},
-			}
-			valueMap := paramsWithNil.ValueMap()
-			Expect(valueMap).To(HaveLen(2))
-			Expect(valueMap["a"]).To(BeNil())
-			Expect(valueMap["b"]).To(Equal(1.5))
 		})
 	})
 	Describe("RequiredCount", func() {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,15 +31,15 @@ import type { telem } from "@/telem/aether";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { Mode } from "@/vis/diagram/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 // A node with a command channel mounts the control icon, and a valve with a state
 // channel mounts its readout.
 const REGISTRY = {
   ...symbolNode.REGISTRY,
-  ...value.REGISTRY,
+  ...readout.REGISTRY,
 };
 
 const MARKUP =

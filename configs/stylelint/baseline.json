@@ -136,7 +136,7 @@
       "lyra-tabs__selector",
       "lyra-tabs__tab"
     ],
-    "pluto/src/vis/value/RedlineForm.css": [
+    "pluto/src/vis/readout/RedlineForm.css": [
       "lyra-color-swatch",
       "lyra-color-swatch__dropdown",
       "lyra-flex",

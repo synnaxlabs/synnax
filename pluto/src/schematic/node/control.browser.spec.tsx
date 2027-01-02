@@ -21,10 +21,10 @@ import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { Mode } from "@/vis/diagram/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const KEY = "n1";
 const COMMAND: channel.Key = 7;
@@ -43,7 +43,7 @@ const renderCommand = async (
       ...button.REGISTRY,
       ...setpoint.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...control.registry,
     },
     telemFactories: [factory],

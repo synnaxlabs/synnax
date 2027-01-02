@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,7 +52,7 @@ type Unit struct {
 // ReadUnit is a Unit whose files Applier.Read read.
 type ReadUnit struct {
 	Unit
-	files []*unitRecord
+	files unitRecords
 	base  []unitRecords
 }
 
@@ -61,6 +61,9 @@ type ReadUnit struct {
 type unitRecords struct {
 	folder  string
 	records []*unitRecord
+	// rules are the retention rules that no record of records holds: those of the
+	// folders of channels, and that of the whole Core, which has no folders.
+	rules []*unitRecord
 }
 
 // Read reads the files of unit for Plan and Apply, and prepares the edit of the texts
@@ -103,7 +106,7 @@ func typesOf(folder string) []resource.Type {
 	if folder == "" {
 		return treeTypes
 	}
-	return copyTypes
+	return projectTypes
 }
 
 // readUnits returns the records of files, the files of a tree, by their units. lift is
@@ -138,7 +141,10 @@ func readUnits(
 				file: path.Join(u.folder, projectFilename),
 				typ:  resource.TypeProject,
 				env:  env,
+				rule: u.rule,
 			})
+		} else if u.rule != nil {
+			u.folderRules = append(u.folderRules, *u.rule)
 		}
 		for _, rec := range u.records {
 			r, err := newUnitRecord(u, rec)
@@ -147,13 +153,20 @@ func readUnits(
 			}
 			out[i].records = append(out[i].records, r)
 		}
+		for _, rule := range u.folderRules {
+			r, err := newFolderRule(u, rule)
+			if err != nil {
+				return nil, err
+			}
+			out[i].rules = append(out[i].rules, r)
+		}
 	}
 	return out, errors.Join(wrong...)
 }
 
-// recordsOf returns a copy of each record of the unit of units at folder. It returns a
-// validation error when another unit holds a record too.
-func recordsOf(units []unitRecords, folder string) ([]*unitRecord, error) {
+// recordsOf returns a copy of each record and rule of the unit of units at folder. It
+// returns a validation error when another unit holds one too.
+func recordsOf(units []unitRecords, folder string) (unitRecords, error) {
 	where := errors.Wrapf(
 		validate.ErrValidation, "is outside the folder %s of the unit", folder,
 	)
@@ -164,18 +177,23 @@ func recordsOf(units []unitRecords, folder string) ([]*unitRecord, error) {
 		)
 	}
 	var (
-		out   []*unitRecord
+		out   = unitRecords{folder: folder}
 		wrong []error
 		found bool
 	)
 	for _, u := range units {
-		found = found || u.folder == folder
-		for _, r := range u.records {
-			if u.folder != folder {
+		if u.folder != folder {
+			for _, r := range slices.Concat(u.records, u.rules) {
 				wrong = append(wrong, r.at(where))
-				continue
 			}
-			out = append(out, new(*r))
+			continue
+		}
+		found = true
+		for _, r := range u.records {
+			out.records = append(out.records, new(*r))
+		}
+		for _, r := range u.rules {
+			out.rules = append(out.rules, new(*r))
 		}
 	}
 	if !found {
@@ -207,7 +225,8 @@ type UnitOptions struct {
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those that the apply makes. Nil means every record.
 	Retrievable func(resource.ID) bool
-	// Allows reports whether the subject can do action to the record with id.
+	// Allows reports whether the subject can do action to the record with id. Nil
+	// accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
 }
 
@@ -235,7 +254,9 @@ type unitApply struct {
 	// stored writes the files of the unit as the Core holds them before the apply.
 	stored *Tree
 	lines  []*unitLine
-	res    UnitResult
+	// unmatched holds the links that leave left out, by the file that holds them.
+	unmatched map[string][]impact.UnmatchedLink
+	res       UnitResult
 }
 
 // start makes the writer of w. For the files of a new project, it makes the project
@@ -249,9 +270,10 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 			), "project")
 		}
 	} else if owner == nil {
-		p := project.Project{Name: w.unit.files[0].env.Name}
+		file := w.unit.files.records[0]
+		p := project.Project{Name: file.env.Name}
 		if err := w.services.Project.NewWriter(tx).Create(ctx, &p); err != nil {
-			return w.unit.files[0].at(err)
+			return file.at(err)
 		}
 		owner = &p.Key
 	}
@@ -259,8 +281,32 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 		project:     owner,
 		retrievable: w.request.Retrievable,
 		allows:      w.request.Allows,
+		leave:       w.leave,
 	})
 	return nil
+}
+
+// leave leaves out a link of a device to a secret or a certificate that the Core does
+// not have, and lists it. A person makes the two apart from the files, which hold no
+// value, so a device can come first.
+func (w *unitApply) leave(
+	rec fileRecord,
+	t resource.Type,
+	at []string,
+	name imex.Name,
+) (bool, error) {
+	if !resource.IsDevice(rec.typ) ||
+		t != resource.TypeSecret && t != resource.TypeCertificate {
+		return false, nil
+	}
+	found, err := w.recs.named(t, name.Text)
+	if err != nil || len(found) > 0 {
+		return false, err
+	}
+	w.unmatched[rec.file] = append(w.unmatched[rec.file], impact.UnmatchedLink{
+		Field: strings.Join(at, "."), Type: t, Name: name.Text,
+	})
+	return true, nil
 }
 
 // readBase returns the records of the files that the unit applied last, or none when it
@@ -268,27 +314,27 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 func (w *unitApply) readBase(
 	ctx context.Context,
 	snap gorp.Snapshot,
-) ([]*unitRecord, error) {
+) (unitRecords, error) {
 	if w.unit.Path != "" && w.unit.Project == nil {
 		if w.unit.Base == nil {
-			return nil, nil
+			return unitRecords{}, nil
 		}
-		return nil, errors.Wrap(
+		return unitRecords{}, errors.Wrap(
 			validate.ErrValidation, "a new project has no commit that it applied last",
 		)
 	}
 	last, err := lastCommit(ctx, snap, w.services.Commit, w.unit.Project)
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	if last != nil {
 		w.last = last.Hash
 	}
 	if w.unit.Base == nil {
-		return nil, nil
+		return unitRecords{}, nil
 	}
 	if last == nil || last.Hash != *w.unit.Base {
-		return nil, impact.PlanChangedError{}
+		return unitRecords{}, impact.PlanChangedError{}
 	}
 	recs, err := recordsOf(w.unit.base, last.Path)
 	return recs, errors.Wrap(err, "the files that the unit applied last")
@@ -351,15 +397,22 @@ func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
 
 // readCore returns the records of the unit as the Core holds them, read from the files
 // that an export writes.
-func (w *unitApply) readCore() ([]*unitRecord, error) {
+func (w *unitApply) readCore() (unitRecords, error) {
 	w.stored = w.tree()
 	header, err := w.stored.Header()
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	files, err := w.stored.Files(w.types...)
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
+	}
+	if w.unit.Path == "" {
+		rule, err := w.stored.coreRule()
+		if err != nil {
+			return unitRecords{}, err
+		}
+		files = append(files, rule...)
 	}
 	var (
 		texts   = make(map[string]string, len(files)+1)
@@ -372,13 +425,13 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 			continue
 		}
 		if texts[f.Path], err = encode(f.Envelope); err != nil {
-			return nil, err
+			return unitRecords{}, err
 		}
 		holding[f.Path] = f.Records
 		for _, id := range f.Records {
 			rec, _, err := w.stored.recs.get(id)
 			if err != nil {
-				return nil, err
+				return unitRecords{}, err
 			}
 			shown.Add(id)
 			for _, folder := range rec.folders {
@@ -388,37 +441,43 @@ func (w *unitApply) readCore() ([]*unitRecord, error) {
 	}
 	root, err := w.stored.root()
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	units, err := readUnits(w.cfg.ImEx, texts, nil)
 	if err != nil {
-		return nil, errors.Wrap(err, "the files of the records in the Core")
+		return unitRecords{}, errors.Wrap(err, "the files of the records in the Core")
 	}
 	recs, err := recordsOf(units, root)
 	if err != nil {
-		return nil, err
+		return unitRecords{}, err
 	}
 	setIDs(recs, holding)
 	if w.unit.Path != "" && w.unit.Project == nil {
 		// The apply made the project, so the plan shows it as a new one.
-		return nil, nil
+		return unitRecords{}, nil
 	}
 	return recs, w.refuse(slices.SortedFunc(maps.Keys(shown), resource.ID.Compare))
 }
 
 // setIDs gives each of recs the ID of its record. holding maps the path of a file to
 // the records that it holds, in their order in the file.
-func setIDs(recs []*unitRecord, holding map[string][]resource.ID) {
+func setIDs(recs unitRecords, holding map[string][]resource.ID) {
 	next := make(map[string]int, len(holding))
 	take := func(file string) resource.ID {
 		next[file]++
 		return holding[file][next[file]-1]
 	}
-	for _, r := range recs {
+	for _, r := range recs.records {
 		r.id = take(r.file)
 		if r.part != nil {
 			r.partID = take(r.file)
 		}
+		if r.rule != nil {
+			r.rule.id = take(r.file)
+		}
+	}
+	for _, r := range recs.rules {
+		r.id = take(r.file)
 	}
 }
 

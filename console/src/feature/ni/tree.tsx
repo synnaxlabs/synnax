@@ -226,6 +226,8 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           <PlatformDevice.FreePorts
             device={resource.id}
             portsOf={(tasks) => Task.devicePorts(device, tasks)}
+            name={resource.name}
+            usesOf={(port) => Task.portUses(Device.toView(device), port)}
           />
         )
       }

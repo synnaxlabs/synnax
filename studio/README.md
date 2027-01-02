@@ -39,17 +39,27 @@ export default async (session: capture.CaptureSession) => {
 
 ## Prerequisites
 
-Requires the Console dev server (`pnpm dev:console-vite`) and a `core/synnax` binary,
-both built from a worktree carrying the dev-connection port override in
-`console/src/platform/core/detectConnection.ts` (this one does). Pass the dev server's
-URL via `--url` when it isn't on the default localhost:5173, and `--core-bin <path>` (or
-`SYNNAX_CORE_BIN`) when the binary isn't at the repo root. Build the core from the same
-worktree that serves the Console: a core from another branch can return schema the
-Console fails to parse, and permission retrieves failing silently drop every palette
-command.
+Requires a `core/synnax` binary with the Console inside. A capture shows the Console
+that its own Core serves, so the two always match. From the repo root:
+
+```bash
+pnpm build:console-vite
+cp -R console/dist/* core/pkg/console/dist/
+cd core && go build -o synnax .
+```
+
+Build both again after a change to the Console or the Core. Pass `--core-bin <path>`, or
+set `SYNNAX_CORE_BIN`, when the binary is somewhere else.
+
+To work on a script and the Console together, start a dev server
+(`pnpm dev:console-vite`) and pass its URL with `--url http://localhost:5173`. Build the
+Core from the same worktree: the Console can fail to read what a Core from another
+branch returns, and then drops its palette commands without an error. A script that
+exports `devServer = true` shows a part that only a dev server draws, such as the list
+of Cores, so it fails at once without `--url`.
 
 A script that exports `desktop = true` shows the Console as Synnax Desktop, so it needs
-a second dev server built for Desktop:
+a dev server built for Desktop:
 `cd console && VITE_DESKTOP=true pnpm dev-vite --port 5175`. Pass `--desktop-url` when
 it is not on localhost:5175. The page stands in for the Desktop shell and reports the
 capture core as the embedded one. A capture fails if the Console asks the shell for
@@ -61,11 +71,11 @@ time. Use it when a script waits on a live event, such as a valve that an Arc au
 opens, so a faster capture does not make the video longer.
 
 The studio manages the core itself. Each capture spawns a fresh in-memory one
-(`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, points the
-Console at it through the override, and stops it when the capture ends. A batch records
-both themes at once, so each job takes two ports from there up: 9095 and 9096 for one
-job. Fixtures pick the port up automatically. Every capture therefore sees an empty
-cluster and never contends with the shared dev core on 9090.
+(`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, and stops it
+when the capture ends. With `--url`, the Console of the dev server connects to that
+core. A batch records both themes at once, so each job takes two ports from there up:
+9095 and 9096 for one job. Fixtures pick the port up automatically. Every capture
+therefore sees an empty cluster and never contends with the shared dev core on 9090.
 
 That isolation is the point: a long-lived shared core pollutes shots. Stale driver racks
 surface warning notifications, integration test runs leave ranges that render as
@@ -103,6 +113,12 @@ pnpm clean                # free disk: drop capture frames, keep videos
 pnpm run clean --videos   # also drop rendered videos and stamps
 pnpm run clean --all      # remove out/ entirely
 ```
+
+Each night, CI rehearses every script against the Core and Console of `main`. The job
+`Rehearse the Studio scripts` fails once for each script that broke since the night
+before, and its summary lists every broken script. Its artifact
+`studio-rehearsal-screens` holds the screen and the elements where each script stopped.
+A script that needs a dev server always fails there.
 
 For each entry, batch captures light and dark at once against fresh ephemeral cores,
 renders the pair to `out/videos/<id>-light.mp4` / `-dark.mp4` (the id's slashes
