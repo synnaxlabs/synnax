@@ -26,9 +26,9 @@ const (
 	// forecast goes by. A few minutes hold mostly files that come and go.
 	minForecastSpan = 5 * time.Minute
 	maxForecastSpan = maxForecast / forecastReach
-	// roundTripSpan is how far back a fall looks for a low before it, and that low for
-	// the free space before it. It covers a cleanup that deletes each hour.
-	roundTripSpan = 90 * time.Minute
+	// cleanupSpan is how far back a fall looks for a low before it. It covers a cleanup
+	// that deletes each hour.
+	cleanupSpan = 90 * time.Minute
 )
 
 // diskReading is the free space at a time.
@@ -40,8 +40,8 @@ type diskReading struct {
 }
 
 // diskForecast tells when a disk is full by how its free space fell. One sudden drop
-// gives no forecast, and neither do files that a cleanup deletes each hour, after the
-// first hours.
+// gives no forecast, and neither do files that a cleanup deletes each hour on a disk
+// with room for two hours of them, once the first of them are deleted.
 type diskForecast struct {
 	// readings holds one reading a minute, the oldest first.
 	readings []diskReading
@@ -64,25 +64,18 @@ func (f *diskForecast) add(r diskReading) bool {
 }
 
 // fallsFrom returns the free space from which a fall since the last reading counts: the
-// lowest just before it when the disk made a round trip, from about as free as now to
-// that low and back, and else that of the last reading. So a fall that only takes the
-// room that a cleanup gave back does not count. A disk that stayed low until a delete
-// made room made no round trip.
+// lowest just before it when that left at least as much room as came back since, and
+// else that of the last reading. So a disk that a cleanup brings back each hour is calm
+// while it could miss one cleanup.
 func (f *diskForecast) fallsFrom() uint64 {
 	last := len(f.readings) - 1
-	now, low := f.readings[last], last
-	for i := last; i >= 0 && now.at.Sub(f.readings[i].at) <= roundTripSpan; i-- {
-		if f.readings[i].free < f.readings[low].free {
-			low = i
-		}
+	now := f.readings[last]
+	lowest := now.free
+	for i := last; i >= 0 && now.at.Sub(f.readings[i].at) <= cleanupSpan; i-- {
+		lowest = min(lowest, f.readings[i].free)
 	}
-	lowest := f.readings[low]
-	// About as free as now: at most a quarter of the rise is missing.
-	before := now.free - (now.free-lowest.free)/4
-	for i := low; i >= 0 && lowest.at.Sub(f.readings[i].at) <= roundTripSpan; i-- {
-		if f.readings[i].free >= before {
-			return lowest.free
-		}
+	if lowest >= now.free-lowest {
+		return lowest
 	}
 	return now.free
 }

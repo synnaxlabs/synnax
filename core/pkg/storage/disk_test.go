@@ -518,49 +518,63 @@ var _ = Describe("Free space of the disk", func() {
 			}
 		}
 
-		DescribeTable("Should clear the warning once a cleanup gave the room back",
-			func(ctx SpecContext, size func(minute int) telem.Size) {
-				disk.set(101*gb, nil)
-				open(ctx)
-				fillMinutes(4*time.Hour, size)
-				raised, cleared := disk.events()
-				Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
-				Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
-			},
-			Entry("in full", cleanHourly(60*gb)),
-			Entry("and a little more", func(minute int) telem.Size {
-				if minute%60 == 59 {
-					return gb - 62*gb
-				}
-				return gb
-			}),
-		)
+		It("Should clear the warning once a cleanup gave the room back", func(
+			ctx SpecContext,
+		) {
+			disk.set(151*gb, nil)
+			open(ctx)
+			fillMinutes(4*time.Hour, cleanHourly(60*gb))
+			raised, cleared := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
+			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+		})
 
 		It("Should not take readings of a cleanup that line up for a fall", func(
 			ctx SpecContext,
 		) {
-			disk.set(101*gb, nil)
+			disk.set(151*gb, nil)
 			open(ctx)
 			fillMinutes(10*time.Hour, cleanHourly(60*gb))
 			raised, _ := disk.events()
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
 		})
 
-		DescribeTable("Should warn at once of a fall after a delete", func(
-			ctx SpecContext, low, high time.Duration,
+		It("Should warn each time a test fills the disk after a delete", func(
+			ctx SpecContext,
 		) {
-			disk.set(131*gb, nil)
+			disk.set(103*gb, nil)
 			open(ctx)
-			disk.take(100 * gb)
-			fillMinutes(low, within(0, 0, 0))
-			disk.take(-100 * gb)
-			fillMinutes(high, within(0, 0, 0))
+			for range 3 {
+				fillMinutes(45*time.Minute, func(minute int) telem.Size {
+					switch {
+					case minute < 10:
+						return 10 * gb
+					case minute == 14:
+						return -100 * gb
+					default:
+						return 0
+					}
+				})
+			}
+			raised, _ := disk.events()
+			low := storage.DiskLowError{Days: 0}
+			Expect(raised).To(Equal([]error{low, low, low}))
+		})
+
+		DescribeTable("Should warn at once of a fall after a delete", func(
+			ctx SpecContext, free, freed telem.Size, rest time.Duration,
+		) {
+			disk.set(free+gb, nil)
+			open(ctx)
+			fillMinutes(2*time.Hour, within(0, 0, 0))
+			disk.take(-freed)
+			fillMinutes(rest, within(0, 0, 0))
 			fillMinutes(30*time.Minute, within(0, 30, 100*gb/60))
 			raised, _ := disk.events()
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
 		},
-			Entry("on a disk that was low for 2 hours", 2*time.Hour, time.Duration(0)),
-			Entry("2 hours after the delete", 5*time.Minute, 2*time.Hour),
+			Entry("on a disk that was nearly full", 30*gb, 100*gb, time.Duration(0)),
+			Entry("2 hours before", 100*gb, 90*gb, 2*time.Hour),
 		)
 
 		It("Should replace the warning when the disk is full", func(ctx SpecContext) {
