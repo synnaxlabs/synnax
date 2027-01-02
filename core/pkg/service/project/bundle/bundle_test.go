@@ -874,9 +874,7 @@ var _ = Describe("Decode", func() {
 		}, "Fallback.zip", readAll, nil)
 		codec := errors.NewCodec(validate.ErrorProvider())
 		sent := codec.Decode(codec.Encode(err, false))
-		Expect(sent).To(MatchError(HavePrefix(
-			`"Metrics.json": import envelope: version: `,
-		)))
+		Expect(sent).To(MatchError(HavePrefix(`"Metrics.json": version: `)))
 		Expect(MustBeOK(errors.AsType[validate.PathError](sent)).Path).
 			To(Equal([]string{"version"}))
 	})

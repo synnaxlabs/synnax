@@ -128,28 +128,30 @@ func NewInvalidTypeError(expected, received string) error {
 }
 
 // flatten returns the errors of each join in err, outside of a PathError, or err alone.
-// The text before a join goes to its first error, so the messages stay the same.
+// The text before a join goes to its first error, so the messages stay the same. A join
+// stays whole under a wrapper that rewrites its message.
 func flatten(err error) []error {
-	join := err
-	for ; join != nil; join = errors.Unwrap(join) {
-		if _, ok := join.(PathError); ok {
-			return []error{err}
-		}
-		if _, ok := join.(interface{ Unwrap() []error }); ok {
-			break
-		}
-	}
-	members := errors.UnwrapMulti(join)
-	if len(members) == 0 {
+	if _, ok := err.(PathError); ok {
 		return []error{err}
 	}
-	prefix, _ := errors.Prefix(err, join)
-	flat := make([]error, 0, len(members))
-	for i, m := range members {
-		if i == 0 && prefix != "" {
-			m = errors.Wrap(m, prefix)
+	if _, ok := err.(interface{ Unwrap() []error }); ok {
+		members := errors.UnwrapMulti(err)
+		if members == nil {
+			return []error{err}
 		}
-		flat = append(flat, flatten(m)...)
+		return lo.FlatMap(members, func(m error, _ int) []error { return flatten(m) })
+	}
+	cause := errors.Unwrap(err)
+	if cause == nil {
+		return []error{err}
+	}
+	flat := flatten(cause)
+	prefix, ok := errors.Prefix(err, cause)
+	if !ok || len(flat) == 1 {
+		return []error{err}
+	}
+	if prefix != "" {
+		flat[0] = errors.Wrap(flat[0], prefix)
 	}
 	return flat
 }

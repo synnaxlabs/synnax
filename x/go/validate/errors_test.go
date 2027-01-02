@@ -295,6 +295,15 @@ var _ = Describe("Errors", func() {
 			))
 		})
 
+		It("Should not send the text that a wrapper of a join rewrites", func() {
+			err := hidingError{errors.Join(
+				validate.PathedError(validate.ErrRequired, "name"),
+				errors.Wrap(validate.ErrValidation, "key 12"),
+			)}
+			Expect(codec.Decode(codec.Encode(err, false))).
+				To(MatchError("name: required"))
+		})
+
 		It("Should send the message of each joined error", func() {
 			err := errors.Join(
 				errors.Wrap(validate.ErrValidation, "first"),
