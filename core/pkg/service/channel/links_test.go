@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"encoding/json/v2"
 	"io"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -31,6 +33,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/text/unicode/norm"
 )
+
+// newNode opens a node of a new Core.
+func newNode(ctx context.Context) testutil.Node { return testutil.NewNode(ctx) }
 
 // linkHolder holds channel keys in each of the places that an exported file holds
 // them: a field, a list, a map value, and a field of a frozen version.
@@ -281,7 +286,9 @@ var _ = Describe("Links", Ordered, func() {
 					Channel: 4_000_000,
 					List:    []channel.Key{deleted, root.Key()},
 				}))
-				Expect(r.RawKeys()).To(Equal(sorted(root.Key(), deleted, 4_000_000)))
+				Expect(
+					r.TakeRawKeys(),
+				).To(Equal(sorted(root.Key(), deleted, 4_000_000)))
 			},
 		)
 
@@ -316,18 +323,62 @@ var _ = Describe("Links", Ordered, func() {
 		})
 
 		It(
-			"Should list each key other than 0 read as a number in RawKeys, once and "+
-				"sorted",
+			"Should list each key other than 0 read as a number since the last "+
+				"TakeRawKeys, once and sorted",
 			func(ctx SpecContext) {
 				r := reader(ctx)
 				read(r, `{"channel": `+top.Key().String()+`, "list": [0, `+
 					deleted.String()+`, `+root.Key().String()+`, `+top.Key().String()+
 					`], "map": {"a": "`+root.Name+`"}}`)
 				read(r, `{"channel": `+root.Key().String()+`}`)
-				Expect(r.RawKeys()).To(Equal(
+				Expect(r.TakeRawKeys()).To(Equal(
 					sorted(root.Key(), top.Key(), deleted),
 				))
+				Expect(r.TakeRawKeys()).To(BeEmpty())
+				read(r, `{"channel": `+root.Key().String()+`}`)
+				Expect(r.TakeRawKeys()).To(Equal([]channel.Key{root.Key()}))
 			},
+		)
+
+		DescribeTable(
+			"Should keep a raw key after DropNew only when the Core had it in v0.62",
+			func(
+				ctx SpecContext,
+				open func(context.Context) testutil.Node,
+				free, dropped bool,
+			) {
+				node := open(ctx)
+				cfg, _ := serviceConfig(ctx, node, node.DB)
+				svc := MustOpen(channel.OpenService(ctx, cfg))
+				ch := channel.Channel{
+					Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true,
+				}
+				if free {
+					ch.RawKey = distchannel.FreeKey
+				}
+				Expect(cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				Expect(ch.Key().Free()).To(Equal(free))
+				r := svc.NewLinkReader(ctx, cfg.DB, uuid.Nil(), nil)
+				r.DropNew()
+				want := ch.Key()
+				if dropped {
+					want = 0
+				}
+				Expect(read(r, `{"channel": `+ch.Key().String()+`}`).Channel).
+					To(Equal(want))
+				Expect(r.Dropped(ch.Key())).To(Equal(dropped))
+				Expect(r.TakeRawKeys()).To(Equal([]channel.Key{ch.Key()}))
+				Expect(read(r, `{"channel": "`+ch.Name+`"}`).Channel).
+					To(Equal(ch.Key()))
+			},
+			Entry("a channel of an upgraded Core",
+				testutil.NewUpgradedNode, false, false),
+			Entry("a free channel of an upgraded Core",
+				testutil.NewUpgradedNode, true, false),
+			Entry("a channel of a new Core", newNode, false, true),
+			Entry("a free channel of a new Core", newNode, true, true),
 		)
 
 		It("Should read each raw key passed to Drop as 0", func(ctx SpecContext) {
@@ -338,7 +389,7 @@ var _ = Describe("Links", Ordered, func() {
 				Channel: root.Key(),
 				List:    []channel.Key{0, top.Key()},
 			}))
-			Expect(r.RawKeys()).To(Equal(sorted(root.Key(), top.Key())))
+			Expect(r.TakeRawKeys()).To(Equal(sorted(root.Key(), top.Key())))
 		})
 
 		It(

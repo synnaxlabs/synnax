@@ -206,7 +206,8 @@ class Client:
         The Core creates a new project and imports every file in one transaction, so a
         failure leaves nothing behind. The project uses each global item that the Core
         already has, and gets its own copy of the others. A status lists each link that
-        the Core has no match for, such as a device.
+        the Core has no match for, such as a device. Another status lists each link by
+        channel key, which an archive from v0.62 or older holds.
 
         :param source: The path of the archive. It must have a ``.zip`` extension.
         :param rename_if_taken: Whether a project whose name is taken gets the first

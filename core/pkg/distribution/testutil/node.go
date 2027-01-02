@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,10 +13,13 @@ package testutil
 
 import (
 	"context"
+	"encoding/binary"
 	"io"
+	"math"
 	"slices"
 
 	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -77,6 +80,23 @@ func (n Node) CreateChannels(
 func NewNode(ctx context.Context, overrides ...distribution.LayerConfig) Node {
 	ginkgo.GinkgoHelper()
 	return testutil.DeferClose(openNode(ctx, ginkgo.GinkgoT().Context(), overrides...))
+}
+
+// NewUpgradedNode opens a Node as NewNode does, over the storage that a Core of v0.62
+// left. Each key that the Node gives to a channel counts as one that the old Core gave
+// (channel.Service.IssuedAtFirstOpen).
+func NewUpgradedNode(ctx context.Context) Node {
+	ginkgo.GinkgoHelper()
+	store := testutil.DeferClose(
+		storagetestutil.OpenLayer(ginkgo.GinkgoT().Context()),
+	)
+	value := binary.LittleEndian.AppendUint64(nil, math.MaxInt64)
+	for _, counter := range []string{"leasedCounter", "counter.free", "counter.clock"} {
+		record := "1.distribution.channel." + counter + ".firstOpen"
+		gomega.Expect(store.KV.Set(ctx, []byte(record), value)).To(gomega.Succeed())
+	}
+	store.TS.SetRecordedClocks(nil)
+	return NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 }
 
 // OpenNode opens a Node. The overrides are layered on top of the base

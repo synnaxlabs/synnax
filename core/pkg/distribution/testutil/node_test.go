@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package testutil_test
 
 import (
+	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -65,6 +66,24 @@ var _ = Describe("Node", func() {
 		n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 		Expect(n.Storage).To(BeIdenticalTo(store.Layer))
 	})
+
+	DescribeTable("Should give keys that count as old only on an upgraded node",
+		func(
+			ctx SpecContext, open func(context.Context) testutil.Node, upgraded bool,
+		) {
+			n := open(ctx)
+			for _, free := range []bool{true, false} {
+				key := MustSucceed(n.Channel.Allocate(ctx, 1, free))[0]
+				Expect(n.Channel.IssuedAtFirstOpen(key)).To(Equal(upgraded))
+			}
+		},
+		Entry("upgraded", testutil.NewUpgradedNode, true),
+		Entry(
+			"new",
+			func(ctx context.Context) testutil.Node { return testutil.NewNode(ctx) },
+			false,
+		),
+	)
 
 	It("Should close the distribution and storage layers", func(ctx SpecContext) {
 		Expect(testutil.OpenNode(ctx).Close()).To(Succeed())

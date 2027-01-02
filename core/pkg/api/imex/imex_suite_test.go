@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -62,6 +62,7 @@ var (
 	logSvc     *log.Service
 	projectSvc *project.Service
 	channelSvc *channel.Service
+	statusSvc  *status.Service
 	// ch is a channel that imported logs use, and chName is its name.
 	ch     channel.Key
 	chName string
@@ -87,7 +88,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
 		DB: db,
 	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
 	}))
 	rbacSvc = MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
@@ -152,6 +153,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 		ImEx:    imexSvc,
 		Channel: channelSvc,
+		Status:  statusSvc,
 		Resource: MustSucceed(resource.NewService(resource.ServiceConfig{
 			Providers: map[resource.Type]resource.Provider{
 				resource.TypeChannel: channelSvc.Resources(),

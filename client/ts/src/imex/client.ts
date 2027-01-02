@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,7 +120,9 @@ export class Client {
 
   /**
    * Imports a resource from the given serialized source and returns its new resource
-   * ID.
+   * ID. A file from v0.62 or older names its channels by key. The Core keeps a key only
+   * when it had that channel in v0.62, leaves each other link empty, and stores a status
+   * that lists them all. To see and pick the channels first, plan impact.importFile.
    * @param source - the serialized resource (e.g. a file's contents). A Blob is sent
    * from wherever the engine holds it, so a file never enters client memory; bytes are
    * sent as-is.

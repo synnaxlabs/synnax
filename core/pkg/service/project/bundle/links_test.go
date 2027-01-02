@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package bundle_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -28,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -164,6 +167,35 @@ var _ = Describe("Channel links", func() {
 		))
 		proj := MustSucceed(importFiles(ctx, files, "Fallback.zip"))
 		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{key}))
+	})
+
+	It("Should empty the raw key of a channel that the Core never had in v0.62, and "+
+		"tell it", func(ctx SpecContext) {
+		key := createFolderChannel(ctx, "links_"+uuid.New().String()[:8], "pt_03")
+		name := uuid.New().String()
+		b := MustSucceed(svc.Decode(ctx, zip.Files{
+			"manifest.json": bundleManifest(name),
+			"Pressures.json": MustSucceed(json.Marshal(map[string]any{
+				"version":  5,
+				"type":     "log",
+				"name":     "Pressures",
+				"channels": []any{map[string]any{"channel": key}},
+			})),
+		}, name+".zip", readAll, func(access.Action, resource.ID) bool { return true }))
+		tx = DeferClose(db.OpenTx())
+		proj := MustSucceed(svc.Import(ctx, tx, b))
+		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{0}))
+		var found []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().
+			Where(status.MatchNames[any](name)).
+			Entries(&found).
+			Exec(ctx, tx)).To(Succeed())
+		Expect(found).To(ConsistOf(SatisfyAll(
+			HaveField("Message", "Imported with links by channel key"),
+			HaveField("Description", HaveSuffix(
+				fmt.Sprintf("\n- `Pressures.json`: key %d", key),
+			)),
+		)))
 	})
 
 	It("Should list every missing path and import nothing", func(ctx SpecContext) {

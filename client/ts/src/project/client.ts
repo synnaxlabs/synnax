@@ -281,7 +281,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * new project and imports every file in a single transaction, so a failure leaves
    * nothing behind. The project uses each global item that the Core already has, and
    * gets its own copy of the others. A status lists each link that the Core has no
-   * match for, such as a device.
+   * match for, such as a device. Another status lists each link by channel key, which
+   * an archive from v0.62 or older holds.
    *
    * @param data - the archive as zip bytes.
    * @param options - the import options, including the source file's name.

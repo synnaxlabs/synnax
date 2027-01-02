@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
@@ -544,9 +545,21 @@ var _ = Describe("Channel links", func() {
 		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{in.Key()}))
 	})
 
-	It("Should import a log that holds a raw key", func(ctx SpecContext) {
+	It("Should empty the raw key of a channel that the Core never had in v0.62, and "+
+		"tell it", func(ctx SpecContext) {
 		id := MustSucceed(importLogAs(rootCtx(ctx), fmt.Sprint(ch)))
-		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{ch}))
+		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{0}))
+		var statuses []status.Status[any]
+		Expect(statusSvc.NewRetrieve[any]().Entries(&statuses).Exec(ctx, db)).
+			To(Succeed())
+		Expect(statuses).To(ContainElement(SatisfyAll(
+			HaveField("Name", "Pressures"),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Imported with links by channel key"),
+			HaveField("Description", HaveSuffix(
+				fmt.Sprintf("\n- `Pressures.json`: key %d", ch),
+			)),
+		)))
 	})
 
 	It("Should list each missing path and write nothing", func(ctx SpecContext) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding"
 	xjson "github.com/synnaxlabs/x/encoding/json"
@@ -80,6 +82,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Resource *resource.Service
+	// Status stores which links of an import the file holds by channel key.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
+	alamos.Instrumentation
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -89,6 +99,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Resource = override.Nil(c.Resource, other.Resource)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
@@ -98,6 +110,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("resource", c.Resource)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -106,6 +119,8 @@ type Service struct {
 	internal *imex.Service
 	channel  *channel.Service
 	resource *resource.Service
+	status   *status.Service
+	ins      alamos.Instrumentation
 }
 
 // NewService creates a new ImEx API service.
@@ -115,7 +130,11 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		internal: cfg.ImEx, channel: cfg.Channel, resource: cfg.Resource,
+		internal: cfg.ImEx,
+		channel:  cfg.Channel,
+		resource: cfg.Resource,
+		status:   cfg.Status,
+		ins:      cfg.Instrumentation,
 	}, nil
 }
 
@@ -130,7 +149,10 @@ type (
 // importer that claims its body. The import reuses only stored records that rights can
 // retrieve, and resolves each channel path only through such groups and channels. It
 // fails with a validation error that lists every path that matches no such channel, and
-// then writes nothing.
+// then writes nothing. A file of v0.62 or older holds its channel links by key. The
+// import leaves each such link that Import.DropNew drops empty, and stores a status
+// that
+// lists them all.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -148,6 +170,7 @@ func (s *Service) Import(
 		return ImportResponse{}, err
 	}
 	imp := session.NewImport(ctx, s.internal, s.channel, tx, proj, opts.Retrievable)
+	imp.DropNew()
 	write, err := imp.Decode(req, opts.Filename)
 	if err != nil {
 		return ImportResponse{}, err
@@ -155,7 +178,20 @@ func (s *Service) Import(
 	if err = imp.Err(); err != nil {
 		return ImportResponse{}, err
 	}
-	return write(ctx, tx, opts)
+	links, err := imp.KeyLinks()
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	id, err := write(ctx, tx, opts)
+	if err != nil {
+		return ImportResponse{}, err
+	}
+	if err = session.ReportKeyLinks(
+		ctx, tx, opts, s.status, s.ins, imex.NameOf(req, opts.Filename), links,
+	); err != nil {
+		return ImportResponse{}, err
+	}
+	return id, nil
 }
 
 type importParams struct {
