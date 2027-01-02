@@ -72,8 +72,7 @@ func unreadError(err error) error {
 		description: "Nothing is copied, so that nothing comes back that a person " +
 			"deleted on the other Core. " + holds + " To go on, choose \"Copy again\". " +
 			"That also copies again what was deleted there, and replaces old samples " +
-			"there with what the policies say now. The error is: " +
-			err.Error(),
+			"there with what the policies say now. " + errorText(err),
 	}
 }
 

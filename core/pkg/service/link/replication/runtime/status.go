@@ -197,12 +197,14 @@ func waiting(err error) (status.Variant, problem) {
 		return status.VariantError, problem{
 			"The user of the link cannot copy",
 			"Nothing is copied until the other Core gives that user access. This Core " +
-				"then goes on by itself. The error is: " + err.Error(),
+				"then goes on by itself. " + errorText(
+				err,
+			),
 		}
 	}
 	return status.VariantWarning, problem{
 		"Cannot copy now",
-		"This Core tries again by itself. The error is: " + err.Error(),
+		"This Core tries again by itself. " + errorText(err),
 	}
 }
 
@@ -384,6 +386,11 @@ func taken(to target) problem {
 	return problem{
 		count(len(to.taken), "path") + verb + " not free on " + to.there, text,
 	}
+}
+
+// errorText returns a sentence with the text of err, so that another one can follow.
+func errorText(err error) string {
+	return "The error is: " + strings.TrimSuffix(err.Error(), ".") + "."
 }
 
 // joinTexts joins two texts that can be empty.

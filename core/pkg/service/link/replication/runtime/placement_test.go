@@ -595,6 +595,11 @@ var _ = Describe("Placement", func() {
 		weak := here.LinkAs(ctx, other, "Weak", as)
 		here.apply(ctx, wholeCore(weak))
 		statusIs(ctx, weak, "The user of the link cannot copy")
+		// The text of a read-back can follow the error.
+		Expect(here.statusOf(ctx, weak)).To(HaveField("Description", And(
+			ContainSubstring("The error is: "), HaveSuffix("."),
+			Not(HaveSuffix("..")),
+		)))
 		grant(resource.TypeFramer)
 		here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
 	})
