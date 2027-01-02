@@ -261,13 +261,13 @@ var _ = Describe("Units and tasks", func() {
 		Entry("on a stored channel", false, true),
 	)
 
-	It("Should refuse a first unit and another one in one change", func(
+	It("Should refuse another unit between two labels in one change", func(
 		ctx SpecContext,
 	) {
 		key := create(ctx, true).Key()
 		createModbus(ctx, "modbus_write", key)
 		Expect(
-			apply(ctx, key, label("psi"), set("bar")),
+			apply(ctx, key, label("psi"), set("bar"), label("kPa")),
 		).To(MatchError(ContainSubstring(
 			"Remove the channel from each task that sends it out",
 		)))
