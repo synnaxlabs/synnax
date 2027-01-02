@@ -81,6 +81,22 @@ type Memory struct {
 	// lost it when it was rebuilt from a backup, or a person asked to copy everything
 	// again.
 	Lost []channel.Key `json:"lost" msgpack:"lost"`
+	// Thinned are the channels on this Core whose copy can hold fewer samples than this
+	// Core: it got only each Nth sample at some time, or it is older than the link.
+	// Nothing on such a copy shows it, so this Core replaces what the copy holds when a
+	// person asks to copy everything again. A channel stays here as long as the link,
+	// also once its policy copies every sample.
+	Thinned []channel.Key `json:"thinned" msgpack:"thinned"`
+	// Adopted holds the times of which the other Core had samples when the link took a
+	// copy over. This Core deletes nothing there, and only sends what is missing. A
+	// time goes once this Core owes nothing of it, except for the last sample, and all
+	// go when a person asks to copy everything again.
+	Adopted []Span `json:"adopted" msgpack:"adopted"`
+	// Asked are the channels on this Core that a policy covered when a person asked to
+	// copy everything again, until the other Core is owed nothing old of them or no
+	// policy covers them. Only for these does this Core replace old single samples
+	// there.
+	Asked []channel.Key `json:"asked" msgpack:"asked"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
 	// ReadBack is the last read-back that a person asked for. Absent when every sample
