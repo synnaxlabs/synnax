@@ -172,10 +172,8 @@ jobs:
           - shard: ${{ inputs.shards < 5 && 5 }}
           - shard: ${{ inputs.shards < 6 && 6 }}
     env:
-      # These modules have old code over the complexity limits.
-      NEW_COMPLEXITY_ONLY: >-
-        ${{ contains(fromJSON('["arc/go", "cesium", "core", "oracle"]'),
-        inputs.directory) }}
+      # The Core has old code over the complexity limits.
+      NEW_COMPLEXITY_ONLY: ${{ inputs.directory == 'core' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
