@@ -21,6 +21,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -884,6 +885,8 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					layer.ImEx,
 					layer.Channel,
 					layer.Resource,
+					layer.Status,
+					alamos.Instrumentation{},
 					tx,
 					session.File{Text: text, Tree: true, Options: imex.ImportOptions{
 						Parent: project.ResourceID(p), Rack: rk.ResourceID(),
@@ -931,7 +934,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		DescribeTable("Should plan the delete of a device whose file is gone",
 			func(ctx SpecContext, d typedDevice) {
 				id := create(ctx, d, &stand3)
-				files, _ := MustSucceed2(layer.Applier.Export(ctx, db, session.Units{
+				files := MustSucceed(layer.Applier.Export(ctx, db, session.Units{
 					Projects: []project.Key{stand3},
 				}, nil))
 				at, _ := file(ctx, id.Type, stand3)

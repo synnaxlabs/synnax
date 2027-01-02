@@ -413,6 +413,8 @@ type Copy struct {
 	Starting []Starting
 	// LeftOut are the retention rules of the files that the copy did not make.
 	LeftOut []LeftOut
+	// KeyLinks are the links that the files hold by channel key.
+	KeyLinks []KeyLink
 }
 
 // LeftOut is a retention rule of a file that a copy did not make.
@@ -476,10 +478,11 @@ type Unmatched struct {
 // tab of a panel with such a link is left out. No new Arc has a task, so none can start
 // before a person deploys it, and the Copy lists each Arc whose file has one as a link
 // to a rack. A new task keeps auto start, unless a task that this Core had before
-// starts on one of its devices. CreateProject makes the retention rules of the project
-// and of its folders and channels, and lists each one that it leaves out: one that
-// names a label that this Core does not have, one whose samples the subject cannot
-// delete, and that of the whole Core.
+// starts on one of its devices. CreateProject leaves out each link by channel key that
+// Import.DropNew drops, and the Copy lists every link by channel key. CreateProject
+// makes the retention rules of the project and of its folders and channels, and lists
+// each one that it leaves out: one that names a label that this Core does not have, one
+// whose samples the subject cannot delete, and that of the whole Core.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -529,6 +532,7 @@ func (c *Copier) createProject(
 		leave:       w.leave,
 		change:      w.startOnce,
 	})
+	w.imp.DropNew()
 	missing, err := w.missing(files.carried)
 	if err != nil {
 		return Copy{}, err
@@ -537,6 +541,9 @@ func (c *Copier) createProject(
 		return Copy{}, err
 	}
 	if err = w.createRules(files); err != nil {
+		return Copy{}, err
+	}
+	if w.out.KeyLinks, err = w.imp.KeyLinks(); err != nil {
 		return Copy{}, err
 	}
 	w.sortLines()

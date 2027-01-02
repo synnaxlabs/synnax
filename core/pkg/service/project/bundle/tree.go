@@ -44,7 +44,7 @@ func (s *Service) readTree(
 }
 
 // importTree makes a new project from the tree of b. It stores the statuses that
-// copyStatuses returns for it.
+// copyStatuses returns for it, and one that lists each link by channel key.
 func (s *Service) importTree(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -68,6 +68,18 @@ func (s *Service) importTree(
 		); err != nil {
 			return project.Project{}, err
 		}
+	}
+	if err = session.ReportKeyLinks(
+		ctx,
+		tx,
+		imex.ImportOptions{Allows: b.allows},
+		s.cfg.Status,
+		s.cfg.Resource,
+		s.cfg.Instrumentation,
+		made.Project.ResourceID(),
+		made.KeyLinks,
+	); err != nil {
+		return project.Project{}, err
 	}
 	return made.Project, nil
 }

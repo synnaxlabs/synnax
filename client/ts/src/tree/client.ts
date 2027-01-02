@@ -124,7 +124,8 @@ export class Client {
    * Returns the records of the Core as the files of a tree, with one JSON file per
    * record, and the links that the files leave out. With no options, the files hold
    * every record. Throws a `NotFoundError` when a project does not exist, and an
-   * `AccessDeniedError` when the caller cannot retrieve one of the records.
+   * `AccessDeniedError` when the caller cannot retrieve one of the records, or a record
+   * that a file links to.
    */
   async export({
     projects = [],

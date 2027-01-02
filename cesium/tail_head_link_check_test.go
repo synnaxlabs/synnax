@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -83,7 +82,7 @@ var _ = Describe("Check: a torn key in a clock segment that the head names", fun
 
 		re := mustOpenDBOnFS(ctx, cp)
 		for key, n := range map[cesium.ChannelKey]int{late: 0, idx: 100, data: 100} {
-			fr := MustSucceed(re.Read(context.Background(), telem.TimeRangeMax, key))
+			fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, key))
 			Expect(fr.Get(key).Len()).To(Equal(int64(n)), "key %d", key)
 		}
 	})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -57,7 +57,7 @@ var _ = DescribeTable("Marks after a recovered Restart",
 			OnDurable:     func(uint64, []log.Record) { Fail("unexpected entry") },
 			OnCovered:     func(seq uint64) { covered = append(covered, seq) },
 		}, pos))
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(GinkgoT().Context())
 		cancel()
 		Expect(l.Run(ctx)).To(Succeed())
 

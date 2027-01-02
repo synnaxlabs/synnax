@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -78,7 +79,11 @@ type core struct {
 
 func openCore(ctx SpecContext) core {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	return openCoreOn(ctx, testutil.NewNode(ctx))
+}
+
+func openCoreOn(ctx SpecContext, node testutil.Node) core {
+	GinkgoHelper()
 	return core{Layer: MustOpenContext(layer.Open(ctx, node)), db: node.DB}
 }
 
@@ -297,6 +302,8 @@ func (c core) apply(
 					c.ImEx,
 					c.Channel,
 					c.Resource,
+					c.Status,
+					alamos.Instrumentation{},
 					tx,
 					session.File{Text: text, Tree: true, Options: opts},
 					impact.ApplyOptions{},

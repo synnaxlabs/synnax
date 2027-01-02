@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -71,9 +70,9 @@ var _ = Describe("Check: a preload that a delete makes stale in its head", func(
 	}
 
 	DescribeTable("Should open a writer inside the buried samples, and keep them out",
-		func(t *log.Tombstone, n int, stamps ...telem.TimeStamp) {
+		func(ctx SpecContext, t *log.Tombstone, n int, stamps ...telem.TimeStamp) {
 			between = func() { bury(t) }
-			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 				Clock: 5,
 				Start: 20,

@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -40,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/query"
@@ -311,6 +313,44 @@ var _ = Describe("Tree", func() {
 				"- LabJack device `T7`, in `"+view+"` at `root.",
 			)),
 		)))
+	})
+
+	It("Should leave out and list a link that the files hold by key", func(
+		ctx SpecContext,
+	) {
+		hidden := channel.Channel{
+			Name: "pt_hidden", DataType: telem.Float32T, Virtual: true,
+		}
+		Expect(core.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Channel.NewWriter(tx).Create(ctx, &hidden); err != nil {
+				return err
+			}
+			pressures := defaults.Fill(log.Log{Name: "Pressures", Project: &stand})
+			pressures.Channels = []log.ChannelEntry{
+				defaults.Fill(log.ChannelEntry{Channel: hidden.Key()}),
+			}
+			return l.Log.NewWriter(tx).Create(ctx, &pressures)
+		})).To(Succeed())
+		files = Contents(MustSucceed(l.Bundle.Export(
+			ctx, core, stand,
+			func(id resource.ID) bool { return id != hidden.ResourceID() },
+		)))
+		const file = "projects/stand 3/logs/pressures.json"
+		Expect(string(files[file])).To(ContainSubstring(hidden.Key().String()))
+		p := load(ctx)
+		Expect(statusesOf(ctx, p.Name)).To(ContainElement(SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Imported with links by channel key"),
+			HaveField("Description", HaveSuffix(
+				"\n- `"+file+"`: key "+hidden.Key().String(),
+			)),
+		)))
+		var logs []log.Log
+		Expect(l.Log.NewRetrieve().
+			Where(log.MatchProjects(p.Key)).
+			Entries(&logs).
+			Exec(ctx, core)).To(Succeed())
+		Expect(logs).To(ConsistOf(HaveField("Channels", BeEmpty())))
 	})
 
 	It("Should list each retention rule that it leaves out", func(ctx SpecContext) {

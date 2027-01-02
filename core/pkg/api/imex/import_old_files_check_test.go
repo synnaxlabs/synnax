@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,13 +39,14 @@ var _ = Describe("Import of an old line plot", func() {
 	It("Should keep the style of a line whose x channel is deleted", func(
 		ctx SpecContext,
 	) {
-		n := testutil.NewNode(ctx)
+		n := testutil.NewUpgradedNode(ctx)
 		db := n.DB
 		layer := MustOpenContext(svclayer.Open(ctx, n))
 		svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
 			ImEx:     layer.ImEx,
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
+			Status:   layer.Status,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			IdempotencySecret: []byte("secret"),

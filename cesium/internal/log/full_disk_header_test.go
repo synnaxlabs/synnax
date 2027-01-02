@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -501,7 +501,7 @@ func startHeaderRun(size int64) *headerRun {
 		Sequence:      1,
 		DeleteReserve: reserve,
 	}))
-	ctx, stop := context.WithCancel(context.Background())
+	ctx, stop := context.WithCancel(GinkgoT().Context())
 	DeferCleanup(stop)
 	r.stop = stop
 	go func() { r.ran <- r.l.Run(ctx) }()

@@ -283,6 +283,11 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * gets its own copy of the others. It makes no device: `client.tree.applyCopy` does.
    * A status lists each device left out, and each link that the Core has no match for.
    *
+   * An archive from v0.62 or older names each channel by key, and a newer one does so
+   * for a channel that its exporter could not see. The Core keeps a key only when it
+   * had that channel in v0.62, leaves out each other link, and stores a status that
+   * lists them all.
+   *
    * @param data - the archive as zip bytes.
    * @param options - the import options, including the source file's name.
    * @returns the created project.

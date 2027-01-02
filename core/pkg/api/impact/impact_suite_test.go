@@ -77,6 +77,7 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Channel:  layer.Channel,
 		Resource: layer.Resource,
 		ImEx:     layer.ImEx,
+		Status:   layer.Status,
 		Applier:  layer.Applier,
 		GitUnit:  layer.GitUnit,
 		Bundle:   layer.Bundle,

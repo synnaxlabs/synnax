@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,6 +111,10 @@ func (t *Table[K, E]) joinSpaces() error {
 
 // unregister removes the table and its references from its DB's registry.
 func (t *Table[K, E]) unregister() {
+	if t.reserved {
+		t.db.registry.free(t.typeName)
+		t.reserved = false
+	}
 	if !t.registered {
 		return
 	}

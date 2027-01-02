@@ -263,6 +263,11 @@ func (w Writer) makeChannels(
 	if err := writer.CreateMany(ctx, &created); err != nil {
 		return nil, createError(err, slots)
 	}
+	return setActions(slots, created), nil
+}
+
+// setActions returns the actions that put the key of each of created in its slot.
+func setActions(slots []config.Slot, created []channel.Channel) []task.Action {
 	sets := make([]task.SetPayload, 0, len(created))
 	for i, ch := range created {
 		path, value := slots[i].Path, any(ch.Key())
@@ -281,7 +286,7 @@ func (w Writer) makeChannels(
 	}
 	return lo.Map(sets, func(set task.SetPayload, _ int) task.Action {
 		return task.NewSetAction(set)
-	}), nil
+	})
 }
 
 // createError puts the path of a slot on err, the error of a create of one channel for
