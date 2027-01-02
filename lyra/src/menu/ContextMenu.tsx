@@ -60,6 +60,7 @@ export interface ContextMenuOpen {
 
 /** Return value for the {@Menu.useContextMenu} hook. */
 export interface UseContextMenuReturn extends ContextMenuState {
+  visible: boolean;
   close: () => void;
   /**
    * Gives the focus back as a chosen item does, while the focus is in the menu: to the
@@ -270,13 +271,14 @@ export const useContextMenu = ({
     chosenRef.current = null;
     setMenuState(INITIAL_STATE);
   };
+  const hideMenu = (): void => hide(true);
 
   // A click outside leaves the focus where the click puts it.
   Dialog.useClickOutside({ ref: menuRef, onClickOutside: () => hide(false) });
 
   return {
     ...state,
-    close: () => hide(true),
+    close: hideMenu,
     returnFocus,
     open: handleOpen,
     ref: combinedRef,
@@ -298,6 +300,7 @@ export interface EditName {
 }
 
 export interface ContextMenuMenuProps extends ContextMenuState {
+  keys: string[];
   /** Edits the name that the menu opened over. Absent where no name can be edited. */
   editName?: EditName;
 }
@@ -390,6 +393,9 @@ const Surface = ({
   );
 };
 
+const Internal = (props: ContextMenuProps): ReactNode | null =>
+  props.visible ? <Surface {...props} /> : null;
+
 /**
  * Menu.ContextMenu wraps a set of children with a context menu. When the user
  * right clicks within wrapped area, the provided menu will be shown.
@@ -442,7 +448,7 @@ export const ContextMenu = ({
   ...rest
 }: ContextMenuProps): ReactNode => (
   <>
-    {rest.visible && <Surface menu={menu} {...rest} />}
+    <Internal menu={menu} {...rest} />
     {children}
   </>
 );
