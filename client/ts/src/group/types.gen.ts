@@ -38,7 +38,7 @@ const groupZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the group. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * scope is the type of resource the group's tree holds. It stays the same down a
    * chain of groups.
@@ -95,7 +95,7 @@ const cursorZSchema = z.object({
   /** key is the key of the group at the position. */
   key: keyZ,
   /** name is the name of the group at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

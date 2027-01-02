@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -187,7 +187,6 @@ var _ = Describe("Index", func() {
 				Exec(ctx, db)).To(Succeed())
 			byName, byScore = nil, nil
 			disconnect := table.Observe().OnChange(func(
-				ctx context.Context,
 				_ gorp.TxReader[int32, *indexedEntry],
 			) {
 				retrieve := func(f gorp.Filter[int32, *indexedEntry]) []int32 {

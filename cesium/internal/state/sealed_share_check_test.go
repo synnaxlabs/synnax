@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,6 @@
 package state_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -21,13 +19,12 @@ import (
 
 var _ = Describe("Sealed share check", func() {
 	It("Should keep a held Channel the same when a segment seals after a later one "+
-		"of its key", func() {
+		"of its key", func(ctx SpecContext) {
 		a := &appended{}
 		h := head(5, 3)
 		s := MustSucceed(state.Open(config(a), h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
-		ctx := context.Background()
 		early := MustSucceed(s.OpenWriter(ctx, clockWriter(0, true, 5)))
 		late := MustSucceed(s.OpenWriter(ctx, clockWriter(1000, true, 5)))
 		// commitTo commits one sample at at to a new segment of w.
@@ -60,13 +57,13 @@ var _ = Describe("Sealed share check", func() {
 	})
 
 	It("Should keep a held Channel the same when a durable Seal buries a segment of "+
-		"its key", func() {
+		"its key", func(ctx SpecContext) {
 		a := &appended{}
 		h := head(5, 3)
 		s := MustSucceed(state.Open(config(a), h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
-		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(0, true, 5)))
+		w := MustSucceed(s.OpenWriter(ctx, clockWriter(0, true, 5)))
 		kept := MustSucceed(w.NewSegment(5))
 		n := MustSucceed(w.NewAlignment())
 		cm := commit(1, n, 0, 0, 0, slot(kept, 8))

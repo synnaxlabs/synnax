@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -323,10 +323,7 @@ type resourceScan[K gorp.Key, R Resource[K], P Pointer[K, R], D any] struct {
 // exists when Start returns.
 func (t *resourceScan[K, R, P, D]) open() func(context.Context) error {
 	changed := make(chan struct{}, 1)
-	disconnect := t.cfg.Resources.Observe.OnChange(func(
-		_ context.Context,
-		r gorp.TxReader[K, P],
-	) {
+	disconnect := t.cfg.Resources.Observe.OnChange(func(r gorp.TxReader[K, P]) {
 		for ch := range r {
 			if ch.Kind == gorp.ChangeDelete || !t.cfg.Resources.Owns(*ch.Value) {
 				continue

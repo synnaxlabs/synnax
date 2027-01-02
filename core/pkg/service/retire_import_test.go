@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,7 +66,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		{Key: uuid.New(), Name: "right", Scope: resource.TypeChannel},
 	}
 	BeforeEach(func(ctx SpecContext) {
-		n = testutil.NewNode(ctx)
+		n = testutil.NewUpgradedNode(ctx)
 		storeV062(ctx, n, nil, func([]channelv1.Channel) {}, folders...)
 		type stored struct {
 			local distchannel.LocalKey
@@ -218,6 +218,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			return allows(access.ActionRetrieve, id)
 		}
 		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), readable)
+		imp.DropNew()
 		write, err := imp.Decode(env, "file.json")
 		if err = errors.Combine(err, imp.Err()); err != nil {
 			return resource.ID{}, err
@@ -780,8 +781,17 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 				Expect(entryOf(path).Path).To(BeNil())
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, l.Resource, tx, f,
-					impact.ApplyOptions{Token: plan.Token})
+				_, err := session.ApplyImport(
+					ctx,
+					l.ImEx,
+					l.Channel,
+					l.Resource,
+					l.Status,
+					alamos.Instrumentation{},
+					tx,
+					f,
+					impact.ApplyOptions{Token: plan.Token},
+				)
 				return err
 			})).To(Succeed())
 			made := lo.Without(lo.Values(pathsOf(ctx)), lo.Values(before)...)

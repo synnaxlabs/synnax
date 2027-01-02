@@ -848,7 +848,6 @@ var _ = Describe("Service", func() {
 		It("Should publish a committed camera", func(ctx SpecContext) {
 			names := make(chan string, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
-				ctx context.Context,
 				r gorp.TxReader[camera.Key, *camera.Camera],
 			) {
 				for change := range r {

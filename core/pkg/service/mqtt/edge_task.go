@@ -329,10 +329,7 @@ func (n *edgeNode) brokerConfig(
 
 // onBrokerChange runs in the commit of a broker change, so it wakes followBroker and
 // never waits.
-func (e *edgeSession) onBrokerChange(
-	_ context.Context,
-	r gorp.TxReader[broker.Key, *broker.Broker],
-) {
+func (e *edgeSession) onBrokerChange(r gorp.TxReader[broker.Key, *broker.Broker]) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete || ch.Key != e.broker {
 			continue

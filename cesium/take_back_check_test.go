@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,7 +111,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				changes []cesium.HistoryChange
 			)
 			DeferCleanup(db.OnHistoryChange(
-				func(_ context.Context, c cesium.HistoryChange) {
+				func(c cesium.HistoryChange) {
 					mu.Lock()
 					defer mu.Unlock()
 					changes = append(changes, c)

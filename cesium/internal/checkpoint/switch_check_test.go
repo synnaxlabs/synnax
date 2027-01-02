@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package checkpoint_test
 
 import (
-	"context"
 	"encoding/binary"
 	"io"
 	"os"
@@ -227,13 +226,13 @@ var _ = Describe("Switch check", func() {
 	})
 
 	It("Should write a head at a switch that covers no entry of the next log, when "+
-		"the next log holds a Seals entry", func() {
+		"the next log holds a Seals entry", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		l, st := owners(fs, func(f func()) { go f() })
 		// An open segment that no writer holds, whose first stamp is more than 7 days
 		// from the clock, gets a Seal in the next log.
 		at := int64(7*telem.Day) + 1
-		w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
+		w := MustSucceed(st.OpenWriter(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 			Clock: 5,
 			Start: telem.TimeStamp(at),

@@ -2036,8 +2036,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:  cfg.Service.Channel,
 		Resource: cfg.Service.Resource,
 		ImEx:     cfg.Service.ImEx,
+		Status:   cfg.Service.Status,
 		Applier:  cfg.Service.Applier,
 		GitUnit:  cfg.Service.GitUnit,
+
+		Instrumentation: cfg.Child("impact"),
 	}); err != nil {
 		return nil, err
 	}
@@ -2377,9 +2380,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx:     cfg.Service.ImEx,
-		Channel:  cfg.Service.Channel,
-		Resource: cfg.Service.Resource,
+		Instrumentation: cfg.Child("imex"),
+		ImEx:            cfg.Service.ImEx,
+		Channel:         cfg.Service.Channel,
+		Resource:        cfg.Service.Resource,
+		Status:          cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

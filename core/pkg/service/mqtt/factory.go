@@ -333,10 +333,7 @@ func (f *Factory) Close() error {
 
 // onBrokerChange runs in the commit of a broker change, so it hands the edited brokers
 // to reconfigureEdited and never waits.
-func (f *Factory) onBrokerChange(
-	_ context.Context,
-	r gorp.TxReader[broker.Key, *broker.Broker],
-) {
+func (f *Factory) onBrokerChange(r gorp.TxReader[broker.Key, *broker.Broker]) {
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete {
 			continue

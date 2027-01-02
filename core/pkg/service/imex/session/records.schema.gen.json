@@ -986,7 +986,7 @@
           "maxLength": 1024
         },
         "name": {
-          "description": "name is the human-readable channel name. It can hold any visible text, but no '.' and no invisible character. A name is unique in its group.",
+          "description": "name is the human-readable channel name. It can hold any visible text, but no '.' and no invisible character, and it cannot start or end with a space. A name is unique in its group.",
           "type": "string",
           "minLength": 1
         },
@@ -21794,6 +21794,34 @@
       "required": [
         "type"
       ],
+      "additionalProperties": false
+    },
+    "text.Style": {
+      "description": "Style is a size, a weight, and an optional color for text, with a name.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/color.Ref",
+          "description": "color is the color of the text, a named color or a fixed color. When absent, the theme picks the color."
+        },
+        "name": {
+          "description": "name is the name of the text style.",
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "description": "size is the font size in pixels.",
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 120
+        },
+        "weight": {
+          "description": "weight is the font weight, as in CSS.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
       "additionalProperties": false
     },
     "text.Text": {

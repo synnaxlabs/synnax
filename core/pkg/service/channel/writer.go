@@ -688,7 +688,7 @@ func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 			continue
 		}
 		channels[i].Name = normalizeName(channels[i].Name)
-		if err := checkSegment(channels[i].Name); err != nil {
+		if err := checkName(channels[i].Name); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
 		if err := checkPath(channels[i].Group, channels[i].Name); err != nil {
@@ -1121,7 +1121,7 @@ func (s *Service) checkRename(c Channel, next string, allowBuiltin bool) error {
 	if next == normalizeName(c.Name) {
 		return nil
 	}
-	return validate.PathedError(checkSegment(next), "name")
+	return validate.PathedError(checkName(next), "name")
 }
 
 // CheckRename returns the error that Writer.Rename of the channel key to name returns

@@ -10,7 +10,6 @@
 package provision_test
 
 import (
-	"context"
 	"maps"
 	"math/rand/v2"
 	"reflect"
@@ -414,6 +413,20 @@ var _ = Describe("Service", func() {
 			Expect(t.Rack).To(Equal(new(racks.EmbeddedKey)))
 		})
 
+		It(
+			"Should trim the name that an entry gives its channel",
+			func(ctx SpecContext) {
+				id := newIdentifier()
+				t := readTask(
+					createDevice(ctx, id),
+					analog("a", "AIN0", entry{"name": " " + id + "_level "}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Name).
+					To(Equal(id + "_level"))
+			},
+		)
+
 		It("Should make nothing when one name is not valid", func(ctx SpecContext) {
 			id := newIdentifier()
 			t := readTask(
@@ -703,7 +716,7 @@ var _ = Describe("Service", func() {
 			tasksHeard := &Recorder[task.Key, task.Action]{}
 			DeferCleanup(tasks.OnAction(tasksHeard.Record))
 			commits := make(set.Set[uint64])
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				commits.Add(c.Seq)
 			}))
 			after := MustSucceed(apply(ctx, t.Key, setAt(entries, "channels")))
@@ -2104,6 +2117,18 @@ var _ = Describe("Service", func() {
 			Expect(a.Project).To(Equal(unit))
 		})
 
+		It("Should trim the name after the last folder", func(ctx SpecContext) {
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{"name": "engine. level "}),
+				analog("b", "AIN2", entry{"name": "engine. "}),
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(path(ctx, keyAt(t, "a", "channel"))).To(Equal("engine.level"))
+			Expect(path(ctx, keyAt(t, "b", "channel"))).
+				To(Equal("engine." + id + "_AIN2"))
+		})
+
 		It("Should make each folder that is missing once, in the project", func(
 			ctx SpecContext,
 		) {
@@ -2323,6 +2348,8 @@ var _ = Describe("Service", func() {
 				"config.channels.1.name", "a folder in '.' has no name"),
 			Entry("a folder of tabs", "engine.\t.level",
 				"config.channels.1.name", "visible character"),
+			Entry("a folder with a space at its end", "engine .level",
+				"config.channels.1.name", "must not start or end with a space"),
 			Entry("the path of a new channel", "engine.level.top",
 				"config.channels.0.name", "a group named level already exists"),
 		)

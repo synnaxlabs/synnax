@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package signals_test
 
 import (
-	"context"
 	"encoding/json/v2"
 	"slices"
 	"time"
@@ -217,7 +216,7 @@ var _ = Describe("Actions", func() {
 		It("Should write the Seq of each batch", func(ctx SpecContext) {
 			key := uuid.New()
 			var attached []uint64
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				for _, b := range state.Of(c) {
 					attached = append(attached, b.Seq)
 				}

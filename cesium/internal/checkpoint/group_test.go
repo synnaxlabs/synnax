@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package checkpoint_test
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"sync"
@@ -28,7 +27,7 @@ import (
 
 var _ = Describe("Group commit", func() {
 	It("Should commit from writers that sync their segments while the log switches",
-		func() {
+		func(ctx SpecContext) {
 			// The 160 commits take a block each, so a log of logSize fills with them
 			// before the next log is ready.
 			const size = 4 << 20
@@ -47,7 +46,7 @@ var _ = Describe("Group commit", func() {
 				writers.Go(func() {
 					defer GinkgoRecover()
 					w := MustSucceed(
-						st.OpenWriter(context.Background(), state.WriterConfig{
+						st.OpenWriter(ctx, state.WriterConfig{
 							Keys:  []state.WriterKey{{Key: key, DataType: 4}},
 							Clock: key,
 							Start: 1,

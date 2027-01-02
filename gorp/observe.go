@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package gorp
 
 import (
-	"context"
 	"iter"
 	"slices"
 
@@ -41,7 +40,7 @@ type TxReader[K Key, E Entry[K]] = iter.Seq[EntryChange[K, E]]
 func (t *Table[K, E]) Observe() observe.Observable[TxReader[K, E]] {
 	return observe.Translator[Commit, TxReader[K, E]]{
 		Observable: t.db.Observe(),
-		Translate: func(_ context.Context, c Commit) (TxReader[K, E], bool) {
+		Translate: func(c Commit) (TxReader[K, E], bool) {
 			if !slices.ContainsFunc(c.Changes, t.holds) {
 				return nil, false
 			}

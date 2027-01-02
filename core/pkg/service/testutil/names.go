@@ -44,9 +44,6 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
 	// SharedNames is true for a service that lets two records have one name.
 	SharedNames bool
-	// AnyName is true for a service whose records do not follow the rule of
-	// resource.Name.
-	AnyName bool
 }
 
 // nameRule is the text of the error of a name that breaks the rule of resource.Name.
@@ -134,9 +131,6 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 
 		ginkgo.DescribeTable("Should refuse a name that breaks the rule of names",
 			func(ctx ginkgo.SpecContext, format, message string) {
-				if n.AnyName {
-					ginkgo.Skip("the records take any name")
-				}
 				bad := strings.ReplaceAll(format, "Tank", name)
 				refused := gomega.SatisfyAll(
 					gomega.MatchError(validate.ErrValidation),

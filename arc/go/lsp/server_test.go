@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -488,8 +488,8 @@ var _ = Describe("Run", func() {
 
 		It("Should republish once in Run for the changes from before it",
 			func(ctx SpecContext) {
-				observer.Notify(ctx, struct{}{})
-				observer.Notify(ctx, struct{}{})
+				observer.Notify(struct{}{})
+				observer.Notify(struct{}{})
 				Expect(analyses.Load()).To(BeZero())
 				stop := GoRun(ctx, server.Run)
 				Eventually(analyses.Load).Should(BeEquivalentTo(1))
@@ -507,7 +507,7 @@ var _ = Describe("Run", func() {
 				defer cancel()
 				errs := make(chan error, 1)
 				go func() { errs <- server.Run(runCtx) }()
-				observer.Notify(ctx, struct{}{})
+				observer.Notify(struct{}{})
 				Eventually(entered).Should(BeClosed())
 				cancel()
 				close(release)
@@ -675,26 +675,7 @@ var _ = Describe("External Change Notifications", func() {
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F32()),
 			})
-			observer.Notify(ctx, struct{}{})
-			Eventually(
-				func() []protocol.Diagnostic { return client.Diagnostics() },
-			).Should(BeEmpty())
-		},
-	)
-
-	It(
-		"Should republish diagnostics after the context of the change ends",
-		func(ctx SpecContext) {
-			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
-			Expect(client.Diagnostics()).To(HaveLen(1))
-			resolver = resolver.With(symbol.Symbol{
-				Name: "my_channel",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()),
-			})
-			changeCtx, cancel := context.WithCancel(ctx)
-			cancel()
-			observer.Notify(changeCtx, struct{}{})
+			observer.Notify(struct{}{})
 			Eventually(
 				func() []protocol.Diagnostic { return client.Diagnostics() },
 			).Should(BeEmpty())
@@ -713,7 +694,7 @@ var _ = Describe("External Change Notifications", func() {
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.F32()),
 			})
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 
 			Eventually(
 				func() int { return client.SemanticRefreshCount() },
@@ -729,7 +710,7 @@ var _ = Describe("External Change Notifications", func() {
 			}
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			published := client.PublishCount()
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 			Eventually(client.PublishCount).Should(BeNumerically(">", published))
 			Consistently(client.SemanticRefreshCount).Should(BeZero())
 		},
@@ -742,7 +723,7 @@ var _ = Describe("External Change Notifications", func() {
 		"Should not refresh semantic tokens when no document is open",
 		func(ctx SpecContext) {
 			MustSucceed(server.Initialize(ctx, initializeParams(true)))
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 			Consistently(client.SemanticRefreshCount).Should(BeZero())
 		},
 	)
@@ -758,7 +739,7 @@ var _ = Describe("External Change Notifications", func() {
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := sensor\n}")
 			Expect(client.Diagnostics()).To(BeEmpty())
 			resolver = resolver.Without("sensor")
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 			Eventually(func() int { return len(client.Diagnostics()) }).Should(Equal(1))
 			Expect(
 				DiagnosticMessage(client.Diagnostics()[0]),
@@ -783,7 +764,7 @@ var _ = Describe("External Change Notifications", func() {
 				Kind: symbol.KindChannel,
 				Type: types.Chan(types.I64()),
 			})
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 			Eventually(
 				func() []protocol.Diagnostic { return client.Diagnostics() },
 			).Should(BeEmpty())
@@ -825,7 +806,7 @@ var _ = Describe("External Change Notifications", func() {
 				}()
 			}
 			for range 50 {
-				observer.Notify(ctx, struct{}{})
+				observer.Notify(struct{}{})
 			}
 			close(done)
 			wg.Wait()
@@ -854,7 +835,7 @@ var _ = Describe("Analysis Panics", func() {
 			OpenArcDocument(server, ctx, docURI, "func test() {}")
 			Expect(client.Diagnostics()).To(BeEmpty())
 			panicking.Store(true)
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 			Eventually(client.Diagnostics).Should(ConsistOf(
 				WithTransform(DiagnosticMessage, ContainSubstring("internal error")),
 			))
@@ -1041,10 +1022,10 @@ var _ = Describe("Republish Races", func() {
 		DeferCleanup(func() { release() })
 	})
 
-	startRepublish := func(ctx context.Context) {
+	startRepublish := func() {
 		GinkgoHelper()
 		gated.Store(true)
-		observer.Notify(ctx, struct{}{})
+		observer.Notify(struct{}{})
 		Eventually(entered).Should(BeClosed())
 	}
 
@@ -1053,7 +1034,7 @@ var _ = Describe("Republish Races", func() {
 		func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			Expect(client.Diagnostics()).To(HaveLen(1))
-			startRepublish(ctx)
+			startRepublish()
 			baseline := client.PublishCount()
 			ChangeDocument(server, ctx, docURI, "func test() {}", 2)
 			Eventually(client.PublishCount).Should(BeNumerically(">", baseline))
@@ -1068,7 +1049,7 @@ var _ = Describe("Republish Races", func() {
 		func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			Expect(client.Diagnostics()).To(HaveLen(1))
-			startRepublish(ctx)
+			startRepublish()
 			Expect(server.DidClose(ctx, &protocol.DidCloseTextDocumentParams{
 				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
 			})).To(Succeed())
@@ -1093,7 +1074,7 @@ var _ = Describe("Republish Races", func() {
 			)
 			Eventually(entered).Should(BeClosed())
 			resolver.Store(new(resolver.Load().With(myChannel)))
-			observer.Notify(ctx, struct{}{})
+			observer.Notify(struct{}{})
 			Eventually(client.Diagnostics).Should(BeEmpty())
 			release()
 			Consistently(client.Diagnostics, 200*time.Millisecond).Should(BeEmpty())

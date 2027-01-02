@@ -67,7 +67,8 @@ type Channel struct {
 	// RawKey is the key of the channel.
 	RawKey Key `json:"key" msgpack:"key"`
 	// Name is the human-readable channel name. It can hold any visible text, but no '.'
-	// and no invisible character. A name is unique in its group.
+	// and no invisible character, and it cannot start or end with a space. A name is
+	// unique in its group.
 	Name string `json:"name" msgpack:"name"`
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`

@@ -87,6 +87,10 @@ var _ = Describe("NameRuleMigration", func() {
 		Entry("a separator", "stand.pt", "stand_pt"),
 		Entry("each invalid byte", "pt\xff\xfe", "pt\uFFFD\uFFFD"),
 		Entry("a separator in a name not in NFC", "e\u0301.x", "\u00E9_x"),
+		Entry("a space at the start", " pressure", "pressure"),
+		Entry("a line break at the end", "pressure\n", "pressure"),
+		Entry("spaces at the ends and inside", " Stand  A ", "Stand  A"),
+		Entry("a space at the end and a separator", "stand.pt ", "stand_pt"),
 	)
 
 	DescribeTable("Should keep a name that breaks the rule but not a path",
@@ -98,7 +102,6 @@ var _ = Describe("NameRuleMigration", func() {
 		Entry("a control character", "pt\x00a"),
 		Entry("a zero-width space", "pt\u200B01"),
 		Entry("a no-break space", "pt\u00A001"),
-		Entry("spaces only", "   "),
 	)
 
 	It("Should write a kept name in NFC with no staged rename", func(ctx SpecContext) {
@@ -106,11 +109,35 @@ var _ = Describe("NameRuleMigration", func() {
 		Expect(staged()).To(BeEmpty())
 	})
 
-	It("Should name a channel channel_<key> when its name is empty",
-		func(ctx SpecContext) {
-			ch := channel(1, "", nil)
+	DescribeTable("Should name a channel channel_<key> when its name is blank",
+		func(ctx SpecContext, name string) {
+			ch := channel(1, name, nil)
 			Expect(migrate(ctx, ch)[1]).To(Equal("channel_" + ch.Key().String()))
-		})
+			Expect(MustSucceed(v1.StagedRenames(db))).
+				To(ConsistOf(HaveField("Reason", v1.ReasonEmpty)))
+		},
+		Entry("with no character", ""),
+		Entry("with only spaces", "   "),
+	)
+
+	It(
+		"Should number a trimmed name that another channel holds",
+		func(ctx SpecContext) {
+			Expect(migrate(
+				ctx,
+				channel(1, "pressure", nil),
+				channel(2, " pressure", nil),
+			)).To(Equal(map[v1.LocalKey]string{1: "pressure", 2: "pressure_2"}))
+			renames := MustSucceed(v1.StagedRenames(db))
+			Expect(renames).To(ConsistOf(HaveField("Reason", v1.ReasonOuterSpace)))
+		},
+	)
+
+	It("Should keep the outer spaces of an internal channel", func(ctx SpecContext) {
+		internal := channel(1, "sy_internal ", nil)
+		internal.Internal = true
+		Expect(migrate(ctx, internal)[1]).To(Equal("sy_internal "))
+	})
 
 	It("Should keep each legal name, built-ins and repeats in other groups included",
 		func(ctx SpecContext) {

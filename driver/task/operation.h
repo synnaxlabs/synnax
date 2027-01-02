@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -106,11 +106,19 @@ public:
     /// nothing.
     void answer(synnax::task::Status status);
 
+    /// @brief sends the error of a task whose operation has no command, such as a boot
+    /// deploy. No status of check follows it.
+    void fail(synnax::task::Status status);
+
+    /// @returns the error that the operation ended with, sent by answer or fail, or
+    /// nullopt.
+    [[nodiscard]] std::optional<synnax::task::Status> failure();
+
     /// @brief sends the current step to the starts that joined since the last status,
     /// and a loading status to a stop that cancelled the operation. Then warns once
     /// when the current step has run past its limit, with a loading status, so the
     /// warning is not final. An operation with no step only logs. Does nothing after
-    /// the final status or close.
+    /// the final status, an error, or close.
     void check(x::telem::Timestamp now);
 
     /// @brief stops the statuses of check, once the worker is done with the operation.
@@ -124,9 +132,9 @@ public:
     std::vector<synnax::task::Command> close(const std::string &deployed_hash);
 
     /// @returns true if close answered the start as stopped, because a stop cancelled
-    /// it before the start sent a final status of its own. An operation with no
-    /// command, such as a boot deploy, sees no status of its task, so a stop that
-    /// cancelled it is always true here.
+    /// it before the start sent a final status of its own. For an operation with no
+    /// command, such as a boot deploy, true if a stop cancelled it and it has no
+    /// failure.
     [[nodiscard]] bool ended_by_stop();
 
 private:
@@ -146,6 +154,8 @@ private:
     std::optional<synnax::task::Command> stopping;
     /// @brief the last step sent.
     std::optional<synnax::task::Status> current;
+    /// @brief the error that the operation ended with.
+    std::optional<synnax::task::Status> error;
     /// @brief when the current step started, or the operation when it has no step.
     x::telem::Timestamp step_started;
     x::telem::TimeSpan limit;

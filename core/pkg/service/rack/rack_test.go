@@ -941,7 +941,7 @@ var _ = Describe("Rack", Ordered, func() {
 					To(Succeed())
 				var names []string
 				disconnect := db.Observe().
-					OnChange(func(ctx context.Context, c gorp.Commit) {
+					OnChange(func(c gorp.Commit) {
 						for ch := range svc.Changes(c) {
 							names = append(names, ch.Value.Name)
 						}
@@ -1359,7 +1359,6 @@ var _ = Describe("Rack", Ordered, func() {
 				})).To(Succeed())
 				var writes atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
-					_ context.Context,
 					t gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range t {
@@ -1580,7 +1579,6 @@ var _ = Describe("Rack", Ordered, func() {
 				name := CurrentSpecReport().LeafNodeText
 				var writes, alerts atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
-					_ context.Context,
 					t gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range t {
@@ -1740,7 +1738,6 @@ var _ = Describe("Rack", Ordered, func() {
 			const name = "outage test rack"
 			var writes, alerts atomic.Int32
 			DeferCleanup(stat.Observe().OnChange(func(
-				_ context.Context,
 				t gorp.TxReader[status.Key, *status.Status[any]],
 			) {
 				for ch := range t {
@@ -1883,7 +1880,6 @@ var _ = Describe("Rack", Ordered, func() {
 			countOutages := func(name string) *atomic.Int32 {
 				var writes atomic.Int32
 				DeferCleanup(stat.Observe().OnChange(func(
-					_ context.Context,
 					t gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range t {

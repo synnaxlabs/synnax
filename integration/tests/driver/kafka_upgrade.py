@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -115,9 +115,13 @@ class KafkaUpgrade(KafkaCase):
             path = os.path.join(tmp, f"{name}.json")
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(body, f)
-            rid = self.client.imex.import_(path)
-        self.imported.append(UUID(rid.key))
-        return self.client.tasks.retrieve(UUID(rid.key))
+            change = sy.impact.import_file(path)
+            # An import with no plan drops the keys of channels newer than 0.62.
+            plan = self.client.impact.plan(change)
+            applied = self.client.impact.apply(change, token=plan.token)
+        key = UUID(applied.records[0].key)
+        self.imported.append(key)
+        return self.client.tasks.retrieve(key)
 
     def test_read(self) -> None:
         self.log("Testing: A 0.62 read task reads the timed topic")

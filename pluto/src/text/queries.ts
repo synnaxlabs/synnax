@@ -9,7 +9,7 @@
 
 import { color, text } from "@synnaxlabs/client";
 import { array, deep, verbs } from "@synnaxlabs/x";
-import * as z from "zod";
+import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
@@ -78,12 +78,7 @@ export const { useResult: useResultBuiltins } = Flux.createRetrieve<
   retrieve: async ({ client }) => await client.textStyles.retrieveBuiltins(),
 });
 
-const nameZ = z.string().refine((name) => name.trim() !== "", "Name is required");
-
-export const createFormSchema = text.styleZ
-  .omit({ uses: true })
-  .partial({ key: true })
-  .extend({ name: nameZ });
+export const createFormSchema = text.styleZ.omit({ uses: true }).partial({ key: true });
 
 export const createFormPath = deep.path<z.infer<typeof createFormSchema>>();
 
@@ -105,8 +100,8 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
 });
 
 export const formSchema = text.styleZ
-  .pick({ size: true, weight: true })
-  .extend({ name: nameZ, color: color.refZ.optional() });
+  .pick({ name: true, size: true, weight: true })
+  .extend({ color: color.refZ.optional() });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 

@@ -460,8 +460,8 @@ func withName(acts []Action, name string) []Action {
 }
 
 // checkName puts the name of g in the form that the rule of its scope in rules stores,
-// and returns the error of the rule when g cannot hold the name. A scope with no rule
-// takes any name.
+// and returns the error of the rule when g cannot hold the name. The name in a scope
+// with no rule passes unchanged, and Group.Validate checks it.
 func checkName(rules map[resource.Type]NameRule, g *Group) error {
 	rule, ok := rules[g.Scope]
 	if !ok {

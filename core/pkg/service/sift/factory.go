@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -333,10 +333,7 @@ func (f *Factory) Close(ctx context.Context) error {
 
 // onTaskChange runs in the commit of a task change, so it wakes followTasks, forgets
 // the progress of each deleted task, and never waits.
-func (f *Factory) onTaskChange(
-	_ context.Context,
-	r gorp.TxReader[task.Key, *task.Task],
-) {
+func (f *Factory) onTaskChange(r gorp.TxReader[task.Key, *task.Task]) {
 	wake := false
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete {

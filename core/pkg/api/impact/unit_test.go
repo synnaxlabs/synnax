@@ -37,6 +37,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	niversions "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -272,6 +274,63 @@ var _ = Describe("Units", func() {
 		res := MustSucceed(find(AuthedCtx(ctx, u), req))
 		Expect(res.Commit).To(HaveValue(Equal(hash)))
 		Expect(res.CommitPath).To(HaveValue(Equal(folder)))
+	})
+
+	It("Should match a found device only for a user who can change it", func(
+		ctx SpecContext,
+	) {
+		module := defaults.Fill(ni.Device{
+			Rack: layer.Rack.EmbeddedKey, Name: "Slot 2", Serial: new("2"),
+			ResourceName: "PXI1Slot2", Model: "PXI-6255", Hardware: new(ni.Hardware{}),
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.NI.Devices.NewWriter(tx).Create(ctx, &module)
+		})).To(Succeed())
+		id := module.ResourceID()
+		u := createUser(ctx)
+		grant(ctx, u, access.ActionRetrieve, proj.ResourceID(), id)
+		// The status of a device holds its name, so a rename changes the status too.
+		grant(
+			ctx,
+			u,
+			access.ActionUpdate,
+			proj.ResourceID(),
+			resource.ID{Type: resource.TypeStatus},
+		)
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeCommit})
+		unit := func() apiimpact.UnitFiles {
+			all := files()
+			delete(all, "files/"+folder+"/logs/pressures.json")
+			all["files/"+folder+"/devices/mod 1.json"] = fmt.Appendf(
+				nil,
+				`{"type":"ni_device","version":%d,"name":"Mod 1"}`,
+				niversions.Latest,
+			)
+			return all
+		}
+		p := params()
+		p.Picks = []impact.UnitPick{{Path: "devices/mod 1.json", Device: &id}}
+		stored := func() (d ni.Device) {
+			GinkgoHelper()
+			Expect(layer.NI.Devices.NewRetrieve().
+				Where(ni.MatchKeys(module.Key)).
+				Entry(&d).
+				Exec(ctx, db)).To(Succeed())
+			return d
+		}
+		Expect(apply(AuthedCtx(ctx, u), unit(), apiimpact.UnitApplyParams{
+			UnitPlanParams: p,
+		})).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			MatchError(ContainSubstring("cannot update "+id.String())),
+		))
+		Expect(stored().Project).To(BeNil())
+
+		grant(ctx, u, access.ActionUpdate, id)
+		MustSucceed(apply(AuthedCtx(ctx, u), unit(), apiimpact.UnitApplyParams{
+			UnitPlanParams: p,
+		}))
+		Expect(stored().Project).To(HaveValue(Equal(proj.Key)))
 	})
 
 	It("Should delete a record only for a subject who can delete it", func(

@@ -62,8 +62,7 @@ var _ = Describe("Applier.Compare", func() {
 	}
 	export := func(ctx SpecContext) []session.TreeFile {
 		GinkgoHelper()
-		files, _ := MustSucceed2(c.applier().Export(ctx, c.db, units, nil))
-		return files
+		return MustSucceed(c.applier().Export(ctx, c.db, units, nil))
 	}
 	// file returns the file of the record id in the Core.
 	file := func(ctx SpecContext, id resource.ID) *session.TreeFile {

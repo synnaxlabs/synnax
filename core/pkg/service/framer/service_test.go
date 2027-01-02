@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -594,7 +594,7 @@ var _ = Describe("Service", func() {
 				}
 				var updates []framer.ControlUpdate
 				disconnect := framerSvc.OnControlUpdate(
-					func(_ context.Context, u framer.ControlUpdate) {
+					func(u framer.ControlUpdate) {
 						updates = append(updates, u)
 					},
 				)
@@ -625,7 +625,7 @@ var _ = Describe("Service", func() {
 				ch := createStored(ctx)
 				var changes []framer.HistoryChange
 				disconnect := framerSvc.OnHistoryChange(
-					func(_ context.Context, c framer.HistoryChange) {
+					func(c framer.HistoryChange) {
 						changes = append(changes, c)
 					},
 				)

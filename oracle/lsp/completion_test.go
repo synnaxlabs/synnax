@@ -28,12 +28,14 @@ import (
 // handle to it.
 func serve() protocol.Server {
 	GinkgoHelper()
+	// The server outlives the setup node that starts it.
+	ctx := GinkgoT().Context()
 	serverSide, clientSide := net.Pipe()
 	served := make(chan error, 1)
 	logger := log.New(GinkgoWriter, "", 0)
-	go func() { served <- lsp.New(logger).Serve(context.Background(), serverSide) }()
+	go func() { served <- lsp.New(logger).Serve(ctx, serverSide) }()
 	_, conn, server := protocol.NewClient(
-		context.Background(),
+		ctx,
 		&MockClient{},
 		jsonrpc2.NewStream(clientSide),
 	)

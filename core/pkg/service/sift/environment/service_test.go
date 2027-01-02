@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -481,7 +481,6 @@ var _ = Describe("Service", func() {
 		It("Should report a committed environment", func(ctx SpecContext) {
 			changed := make(chan environment.Environment, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
-				_ context.Context,
 				r gorp.TxReader[environment.Key, *environment.Environment],
 			) {
 				for ch := range r {

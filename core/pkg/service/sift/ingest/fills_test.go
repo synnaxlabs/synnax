@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -207,7 +207,7 @@ var _ = Describe("Fills", func() {
 			interval = 10 * telem.Millisecond
 			fills = ingest.NewFills()
 			DeferCleanup(framerSvc.OnHistoryChange(
-				func(_ context.Context, c framer.HistoryChange) {
+				func(c framer.HistoryChange) {
 					fills.Add(ingest.Fill{Channel: c.Key, TimeRange: c.TimeRange})
 				},
 			))

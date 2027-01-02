@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,9 +42,9 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 		Expect(a.durable(records)).To(Succeed())
 		Expect(s.Err()).To(Succeed())
 	}
-	open := func(cfg state.WriterConfig) *state.Writer {
+	open := func(ctx context.Context, cfg state.WriterConfig) *state.Writer {
 		GinkgoHelper()
-		return MustSucceed(s.OpenWriter(context.Background(), cfg))
+		return MustSucceed(s.OpenWriter(ctx, cfg))
 	}
 
 	// earlier is the open segment 1 of key 6 on clock 5, with stamps 100 and 110.
@@ -62,6 +62,7 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 
 	DescribeTable("Should give a writer against a stored clock an open segment only "+
 		"when the key stores nothing between, and a writer of the clock always", func(
+		ctx SpecContext,
 		partedLast telem.TimeStamp,
 		held bool,
 		stored ...state.Segment,
@@ -74,9 +75,9 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 		}
 		h.Channels = []*state.Channel{ch}
 		start(h, state.Part{ID: 7})
-		holds := func(cfg state.WriterConfig) bool {
+		holds := func(ctx context.Context, cfg state.WriterConfig) bool {
 			GinkgoHelper()
-			w := open(cfg)
+			w := open(ctx, cfg)
 			_, ok := MustSucceed2(w.Held(6))
 			Expect(w.Close()).To(Succeed())
 			return ok
@@ -84,8 +85,8 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 		clocked := clockWriter(200, false, 5, 6)
 		against := clocked
 		against.Keys = clocked.Keys[1:]
-		Expect(holds(against)).To(Equal(held))
-		Expect(holds(clocked)).To(BeTrue())
+		Expect(holds(ctx, against)).To(Equal(held))
+		Expect(holds(ctx, clocked)).To(BeTrue())
 	},
 		Entry("nothing after it", telem.TimeStamp(0), true, earlier),
 		Entry("a sample after the start", telem.TimeStamp(0), true, earlier,
@@ -96,9 +97,9 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 	)
 
 	It("Should let a later writer go on with a stretch of its clock after the key "+
-		"stored on another clock", func() {
+		"stored on another clock", func(ctx SpecContext) {
 		start(head(5, 3))
-		clock := open(clockWriter(100, false, 5))
+		clock := open(ctx, clockWriter(100, false, 5))
 		c5, n := MustSucceed(clock.NewSegment(5)), MustSucceed(clock.NewAlignment())
 		stamp := commit(1, n, 0, 100, 100, slot(c5, 8))
 		Expect(clock.Commit(nil, stamp)).Error().To(Succeed())
@@ -109,14 +110,14 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 				Start: at,
 			}
 		}
-		w := open(on5(100))
+		w := open(ctx, on5(100))
 		first := MustSucceed(w.NewSegment(6))
 		sample := commit(1, n, 0, 100, 100, slot(first, 8))
 		Expect(w.Commit(nil, sample)).Error().To(Succeed())
 		durable(create(c5, 5, 5), create(first, 6, 5), stamp, sample)
 		Expect(w.Close()).To(Succeed())
 
-		between := open(clockWriter(150, false, 7, 6))
+		between := open(ctx, clockWriter(150, false, 7, 6))
 		c7 := MustSucceed(between.NewSegment(7))
 		d7 := MustSucceed(between.NewSegment(6))
 		m := MustSucceed(between.NewAlignment())
@@ -128,7 +129,7 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 		Expect(
 			clock.Commit(nil, commit(1, n, 1, 200, 200, slot(c5, 16))),
 		).Error().To(Succeed())
-		later := open(on5(200))
+		later := open(ctx, on5(200))
 		next := MustSucceed(later.NewSegment(6))
 		Expect(
 			later.Commit(nil, commit(1, n, 1, 200, 200, slot(next, 8))),
@@ -146,19 +147,19 @@ var _ = Describe("A key whose samples move to another clock and back", func() {
 	It("Should store on the first clock again after a sealed segment on it and "+
 		"samples on another clock", func(ctx SpecContext) {
 		start(head(5, 3))
-		clock := open(clockWriter(200, false, 8))
+		clock := open(ctx, clockWriter(200, false, 8))
 		c8, n := MustSucceed(clock.NewSegment(8)), MustSucceed(clock.NewAlignment())
 		Expect(
 			clock.Commit(nil, commit(1, n, 0, 200, 200, slot(c8, 8))),
 		).Error().To(Succeed())
-		between := open(clockWriter(300, false, 12))
+		between := open(ctx, clockWriter(300, false, 12))
 		c12 := MustSucceed(between.NewSegment(12))
 		m := MustSucceed(between.NewAlignment())
 		Expect(
 			between.Commit(nil, commit(3, m, 0, 300, 320, slot(c12, 24))),
 		).Error().To(Succeed())
 		Expect(between.Close()).To(Succeed())
-		w := open(state.WriterConfig{
+		w := open(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 11, DataType: 4}},
 			Clock: 8,
 			Start: 200,

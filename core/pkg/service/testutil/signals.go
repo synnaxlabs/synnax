@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,27 +85,7 @@ func OpenSignals(ctx context.Context) *Signals {
 		Group:   groups,
 	}))
 	testutil.StartRun(channelSvc.Run)
-	calcSvc := testutil.MustOpen(calculation.OpenService(
-		ctx,
-		calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channelSvc,
-		},
-	))
-	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
-		DB:          node.DB,
-		Calculation: calcSvc,
-		Channel:     channelSvc,
-		Status:      stat,
-		Group:       groups,
-	}))
-	framerSvc := testutil.MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
-		DB:           node.DB,
-		Framer:       node.Framer,
-		Channel:      channelSvc,
-		Calculation:  calcSvc,
-		ChannelGraph: graph,
-	}))
+	calcSvc, framerSvc := openFramer(ctx, node, stat, groups, channelSvc)
 	provider := testutil.MustSucceed(signals.New(signals.Config{
 		DB:      node.DB,
 		Channel: channelSvc,
@@ -126,6 +106,40 @@ func OpenSignals(ctx context.Context) *Signals {
 		Framer:      framerSvc,
 		Provider:    provider,
 	}
+}
+
+// openFramer opens the calculation service of node, runs its graph, and opens the
+// framer service on both.
+func openFramer(
+	ctx context.Context,
+	node disttestutil.Node,
+	stat *status.Service,
+	groups *group.Service,
+	channels *channel.Service,
+) (*calculation.Service, *framer.Service) {
+	ginkgo.GinkgoHelper()
+	calcSvc := testutil.MustOpen(calculation.OpenService(
+		ctx,
+		calculation.ServiceConfig{
+			DB:      node.DB,
+			Channel: channels,
+		},
+	))
+	graph := testutil.MustOpen(calcgraph.Open(ctx, calcgraph.Config{
+		DB:          node.DB,
+		Calculation: calcSvc,
+		Channel:     channels,
+		Status:      stat,
+		Group:       groups,
+	}))
+	testutil.StartRun(graph.Run)
+	return calcSvc, testutil.MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
+		DB:           node.DB,
+		Framer:       node.Framer,
+		Channel:      channels,
+		Calculation:  calcSvc,
+		ChannelGraph: graph,
+	}))
 }
 
 // openRacks opens the rack service of node, with a role in roles for its Drivers.

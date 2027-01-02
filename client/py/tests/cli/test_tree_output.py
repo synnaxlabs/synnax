@@ -27,6 +27,8 @@ UNIT = "projects/stand 3"
 PROJECT = "7d3c5a0e-54a5-4c43-9a4e-6f7a0d2f1b11"
 OVERVIEW = "schematic:0b9f6a52-7c58-4b0a-8d5e-2f1f5c0f9a77"
 COOLDOWN = "task:281479271677953"
+MODULE = "5c1f0a7e-2b0d-4f5a-9d43-0c8b6e1a2f31"
+SPARE = "9e2d4b6c-7f18-4c3e-8a55-3d1f0b9c7a42"
 
 
 def line(path: object = "logs/events.json", **fields: object) -> dict[str, object]:
@@ -156,6 +158,11 @@ class TestTreeOutput:
                 "again: --take PATH\n",
             ),
             (
+                {"change": "create", "side": "both"},
+                "  create  logs/events.json  the Core does not have it now. To leave "
+                "it out: --keep PATH\n",
+            ),
+            (
                 {"change": "delete", "side": "both"},
                 "  delete  logs/events.json  CONFLICT: also changed in the Core. To "
                 "leave it: --keep PATH\n",
@@ -255,6 +262,88 @@ class TestTreeOutput:
             {"path": "arc/a.json", "rack": 1},
             {"path": "arc/b.json", "rack": 3},
         ]
+
+    def test_devices(self, core: Core, command: Command) -> None:
+        """Should print the devices that the file of a found one can be, the records
+        that wait for it, and take a device by name or by ID.
+        """
+        ids = [{"type": "ni_device", "key": key} for key in (MODULE, SPARE)]
+        found = [
+            {"id": ids[0], "name": "Mod 1"},
+            {"id": ids[1], "name": "Mod 10"},
+        ]
+        core.reply({"resources": found})
+        core.reply_plan(
+            line(
+                "devices/mod 1.json",
+                type="ni_device",
+                change="create",
+                choice=None,
+                devices=ids,
+            ),
+            line(
+                "tasks/read.json",
+                type="task",
+                change="create",
+                choice="keep",
+                waits_for=["devices/mod 1.json"],
+            ),
+        )
+        core.reply({"resources": found})
+        options = ["--device", "devices/a.json", "Mod 1"]
+        options += ["--device", "devices/b.json", f"ni_device:{SPARE}"]
+        code, out, err = command("plan", *options)
+        assert (code, err) == (3, "")
+        assert (
+            "  pick    devices/mod 1.json  needs a device that a scan found: --device "
+            f'PATH DEVICE, with "Mod 1" (ni_device:{MODULE}) or "Mod 10" '
+            f"(ni_device:{SPARE}). To leave it out: --keep PATH\n"
+            "  keep    tasks/read.json     uses the device of devices/mod 1.json, "
+            "which the apply leaves out\n"
+        ) in out
+        assert core.params("/impact/unit/plan")["picks"] == [
+            {"path": "devices/a.json", "device": ids[0]},
+            {"path": "devices/b.json", "device": ids[1]},
+        ]
+
+    def test_no_devices(self, core: Core, command: Command) -> None:
+        """Should say when no scan found a device that the file can be."""
+        core.reply_plan(
+            line("devices/a.json", type="ni_device", change="create", choice=None),
+            line("devices/b.json", type="ni_device", change="create", choice="keep"),
+        )
+        _, out, _ = command("plan")
+        assert (
+            "  pick    devices/a.json  no scan found a device that it can be. To leave "
+            "it out: --keep PATH\n"
+            "  keep    devices/b.json  no scan found a device that it can be\n"
+        ) in out
+
+    @pytest.mark.parametrize(
+        ("names", "message"),
+        [
+            (["Mod 10"], 'No scan found a device with the name "Mod 1".\n'),
+            (
+                ["Mod 1", "Mod 1"],
+                'More than one device has the name "Mod 1". Give the ID of one: '
+                f"ni_device:{MODULE} or ni_device:{SPARE}\n",
+            ),
+        ],
+    )
+    def test_wrong_device(
+        self, core: Core, command: Command, names: list[str], message: str
+    ) -> None:
+        """Should refuse a name that does not name one device."""
+        found = [
+            {"id": {"type": "ni_device", "key": key}, "name": name}
+            for name, key in zip(names, (MODULE, SPARE), strict=False)
+        ]
+        core.reply({"resources": found})
+        assert command("plan", "--device", "devices/a.json", "Mod 1") == (
+            1,
+            "",
+            message,
+        )
 
     def test_unmatched(self, core: Core, command: Command) -> None:
         """Should name each secret and certificate that the Core does not have."""

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -753,7 +753,6 @@ var _ = Describe("Reference", func() {
 				createRack(ctx, 1)
 				var found []string
 				DeferCleanup(devices.Observe().OnChange(func(
-					context.Context,
 					gorp.TxReader[string, *refDevice],
 				) {
 					found = MustSucceed(deviceRef.rack.Get(ctx, nil, 1))
@@ -2102,7 +2101,7 @@ var _ = Describe("Reference", func() {
 					rewritten []*refDevice
 				)
 				DeferCleanup(
-					db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+					db.Observe().OnChange(func(c gorp.Commit) {
 						commits = append(commits, c)
 					}),
 				)

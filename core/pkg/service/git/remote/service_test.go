@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package remote_test
 
 import (
-	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -89,7 +88,6 @@ var _ = Describe("Service", func() {
 		It("Should tell of a create, a change, and a delete", func(ctx SpecContext) {
 			var changed []gorp.ChangeKind
 			DeferCleanup(e.svc.Observe().OnChange(func(
-				_ context.Context,
 				r gorp.TxReader[remote.Key, *remote.Remote],
 			) {
 				for c := range r {

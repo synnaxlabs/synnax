@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,6 +56,7 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
 
@@ -168,7 +169,12 @@ func openNode(ctx context.Context) testutil.Node {
 			},
 		},
 	))
-	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
+	store := DeferClose(hookkv.New())
+	hooked := gorp.Wrap(store)
+	StartRun(hooked.Run)
+	node := testutil.NewNode(ctx, distribution.LayerConfig{
+		Storage: &storage.Layer{KV: store, TS: layer.TS, Gorp: hooked},
+	})
 	clocks.Bind(node.Channel)
 	return node
 }

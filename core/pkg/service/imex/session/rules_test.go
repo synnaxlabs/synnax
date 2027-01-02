@@ -138,7 +138,7 @@ var _ = Describe("Retention rules", func() {
 		if p != nil {
 			units.Projects = []project.Key{*p}
 		}
-		files, _ := MustSucceed2(on.applier().Export(ctx, on.db, units, nil))
+		files := MustSucceed(on.applier().Export(ctx, on.db, units, nil))
 		out := contents(files)
 		if p != nil {
 			delete(out, "synnax.json")
@@ -1005,10 +1005,9 @@ var _ = Describe("Retention rules", func() {
 			Expect(applyWith(ctx, c, unit, opts)).Error().
 				To(MatchError(resource.DeniedError{ID: id, Refused: id}))
 			// The caller of an export checks each record that it returns.
-			_, shown := MustSucceed2(c.applier().Export(
+			Expect(MustSucceed(c.applier().Export(
 				ctx, c.db, session.Units{Projects: []project.Key{p.Key}}, nil,
-			))
-			Expect(shown).To(ContainElement(id))
+			))).To(ContainElement(HaveField("Records", ContainElement(id))))
 		})
 
 		It("Should not need it for a rule that stays", func(ctx SpecContext) {

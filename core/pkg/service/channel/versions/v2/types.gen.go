@@ -40,7 +40,8 @@ type UnitKey uint16
 // use APIChannel instead.
 type Channel struct {
 	// Name is the human-readable channel name. It can hold any visible text, but no '.'
-	// and no invisible character. A name is unique in its group.
+	// and no invisible character, and it cannot start or end with a space. A name is
+	// unique in its group.
 	Name string `json:"name" msgpack:"name"`
 	// Leaseholder is the node that holds the lease for this channel and is authorized
 	// to accept writes.

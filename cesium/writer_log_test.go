@@ -335,7 +335,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 			var changes []cesium.HistoryChange
 			disconnect := db.OnHistoryChange(
-				func(_ context.Context, c cesium.HistoryChange) {
+				func(c cesium.HistoryChange) {
 					changes = append(changes, c)
 				},
 			)
@@ -386,7 +386,7 @@ var _ = Describe("Writer on the pointer log", func() {
 			}))
 			var changes []cesium.HistoryChange
 			DeferCleanup(db.OnHistoryChange(
-				func(_ context.Context, c cesium.HistoryChange) {
+				func(c cesium.HistoryChange) {
 					changes = append(changes, c)
 				},
 			))
@@ -408,7 +408,7 @@ var _ = Describe("Writer on the pointer log", func() {
 				Expect(w.Close(ctx)).To(Succeed())
 				var changes []cesium.HistoryChange
 				DeferCleanup(db.OnHistoryChange(
-					func(_ context.Context, c cesium.HistoryChange) {
+					func(c cesium.HistoryChange) {
 						changes = append(changes, c)
 					},
 				))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package gorp_test
 
 import (
-	"context"
 	"math"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -414,7 +413,7 @@ var _ = Describe("KeyCodec", func() {
 
 			var deletedKey uint64
 			uint64Table.Observe().OnChange(
-				func(_ context.Context, r gorp.TxReader[uint64, *uint64Entry]) {
+				func(r gorp.TxReader[uint64, *uint64Entry]) {
 					for ch := range r {
 						deletedKey = ch.Key
 					}
@@ -438,7 +437,7 @@ var _ = Describe("KeyCodec", func() {
 
 			var setKey int16
 			int16Table.Observe().OnChange(
-				func(_ context.Context, r gorp.TxReader[int16, *int16Entry]) {
+				func(r gorp.TxReader[int16, *int16Entry]) {
 					for ch := range r {
 						setKey = ch.Key
 					}

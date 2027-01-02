@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -65,7 +66,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			)
 		}
 		d.Group = opts.Group
-		if err := s.NewWriter(tx).replace(ctx, *opts.Record, &d); err != nil {
+		var err error
+		if d.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
+			return resource.ID{}, err
+		}
+		if err = s.NewWriter(tx).replace(ctx, *opts.Record, &d); err != nil {
 			return resource.ID{}, err
 		}
 		return d.ResourceID(), nil
