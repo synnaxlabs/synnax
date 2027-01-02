@@ -1076,6 +1076,89 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       expect(statuses()).toEqual(reported);
     });
 
+    it.each([
+      { changed: "the added channel", at: 1, closed: 1, opened: [1] },
+      { changed: "a first channel", at: 0, closed: 0, opened: [0, 2] },
+    ])(
+      "should open only the writer of $changed again when its first unit needs one",
+      async ({ at, closed, opened }) => {
+        const close = vi.fn();
+        const openWriter: Mock<control.OpenWriter> = vi.fn(async (_, config) => {
+          const call = openWriter.mock.calls.length - 1;
+          return await openWrapped(client, config, (w) => ({
+            close: async () => {
+              close(call);
+              await w.close();
+            },
+          }));
+        });
+        const first = await newVirtualChannel(client);
+        const added = await newVirtualChannel(client);
+        const other = await newVirtualChannel(client);
+        const { controller, status, statuses } = await setup([], openWriter);
+        controller.setState((p) => ({ ...p, authority: 5 }));
+        commandOn(controller, first.key);
+        commandOn(controller, other.key);
+        controller.acquire();
+        await expect.poll(status).toEqual("acquired");
+        commandOn(controller, added.key);
+        await expect
+          .poll(() => controller.state.needsControlOf)
+          .toEqual([first.key, other.key, added.key]);
+        await controller.command(added.key, [1]);
+        const channels = [first, added, other];
+        const { key } = channels[at];
+        await client.channels.dispatch(key, channel.setUnit({ unit: "psi" }));
+        await expect
+          .poll(async () => (await controller.client?.channels.retrieve(key))?.unit)
+          .toEqual("psi");
+        const streamer = await client.openStreamer(key);
+        onTestFinished(() => streamer.close());
+        await controller.command(key, [3.45], "bar");
+        const { series } = (await streamer.read()).get(key);
+        expect(series.map((s) => [Number(Number(s.at(0)).toFixed(3)), s.unit])).toEqual(
+          [[50.038, "psi"]],
+        );
+        expect(close.mock.calls).toEqual([[closed]]);
+        expect(openWriter).toHaveBeenCalledTimes(3);
+        expect(openWriter.mock.calls[2][1]).toMatchObject({
+          channels: opened.map((i) => channels[i].key),
+          units: { [key]: "psi" },
+        });
+        const states = await statesOf(...channels.map(({ key }) => key));
+        expect(states.map(({ authority }) => authority)).toEqual([5, 5, 5]);
+        expect(states.every(({ subject }) => controller.holds(subject))).toBe(true);
+        expect(statuses()).toEqual([]);
+      },
+    );
+
+    it("should fail a command when another writer takes the channel before its resend", async () => {
+      const openWriter: Mock<control.OpenWriter> = vi.fn(async (_, config) => {
+        const isLost = openWriter.mock.calls.length === 2;
+        return await openWrapped(client, config, (w) => ({
+          write: async (...args: Parameters<typeof w.write>) => {
+            if (isLost) throw new StreamClosed();
+            await w.write(...args);
+          },
+          close: async () => {
+            await w.close();
+            // The holder gets the channel between the two writers.
+            if (isLost) await hold(added.key, { authorities: 9 });
+          },
+        }));
+      });
+      const { controller, ch, added, addedStored, authorities, stored } =
+        await setupAdded(openWriter);
+      await expect(controller.command(added.key, [1])).rejects.toThrow(
+        "Control was lost",
+      );
+      expect(await addedStored()).toEqual([]);
+      await controller.command(ch.key, [2]);
+      await expect.poll(stored).toEqual([2]);
+      expect(await authorities()).toEqual([5, null]);
+      expect(openWriter).toHaveBeenCalledTimes(3);
+    });
+
     it("should name a channel by its key when its name cannot be read", async () => {
       const { ends, openWriter } = captureEnds();
       const { controller, added, addedCommand, addedStored, statuses } =
