@@ -248,6 +248,9 @@ var _ = Describe("Units of a calculation", func() {
 			"d_km / 1h * t_s", "d_km * t_s / 1h", "t_s / 1h * d_km"),
 		Entry("a rate times a time", "psi", 100000.0,
 			"p_psi * 1khz * 2s", "1khz * p_psi * 2s", "1khz * 2s * p_psi"),
+		Entry("whole numbers, which drop the fraction of the result", "L", 2.0, `
+			func f(q i64 L/min, t i64 s) f64 L { return f64 L(q * t) }
+			f(5lpm, 30s)`),
 	)
 
 	DescribeTable("Should give a plain number when units cancel",
@@ -312,6 +315,8 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("a ratio of two units", "x := p", "x", "*", "50cm / 1m", "x", 25.0),
 		Entry("a value with no unit", "x := p", "x", "*", "2", "x", 100.0),
 		Entry("units that cancel", "x := 4.0hz", "x", "*", "500ms", "x", 2.0),
+		Entry("two times that cancel",
+			"x := p\ny f64 hz*ms := 500.0", "x", "*", "y", "x", 25.0),
 	)
 
 	DescribeTable("Should compile to the same code as with no units",

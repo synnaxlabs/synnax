@@ -288,8 +288,11 @@ func multiply(factors []factor, u *Unit, power float64) []factor {
 		}
 		factors[i].power += f.power * power
 	}
-	return factors
+	return slices.DeleteFunc(factors, isGone)
 }
+
+// isGone reports whether f canceled.
+func isGone(f factor) bool { return f.power == 0 }
 
 // cancel returns factors without the units of one kind that stand above and below the
 // line, such as the s and the ms of psi·s/ms. A frequency counts as one over a time.
@@ -314,7 +317,7 @@ func cancel(factors []factor) []factor {
 			b.power -= math.Copysign(shared, b.power)
 		}
 	}
-	return kept
+	return slices.DeleteFunc(kept, isGone)
 }
 
 var (
@@ -463,7 +466,6 @@ func isNumbered(factors []factor) bool {
 
 // newUnit returns the unit of factors, or nil for a number with no unit.
 func newUnit(factors []factor) *Unit {
-	factors = lo.Filter(factors, func(f factor, _ int) bool { return f.power != 0 })
 	if len(factors) == 0 {
 		return nil
 	}
@@ -549,9 +551,6 @@ func measure(factors []factor) (d Dimensions, size float64, ok bool) {
 func nameOf(factors []factor) string {
 	var top, bottom []string
 	for _, f := range factors {
-		if f.power == 0 {
-			continue
-		}
 		n := math.Abs(f.power)
 		exponent := "^" + strconv.FormatFloat(n, 'g', -1, 64)
 		name := f.unit.Symbol
