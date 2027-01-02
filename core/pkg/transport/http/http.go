@@ -1096,6 +1096,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/link/retrieve",
 		),
+		LinkTrafficRetrieve: unary[link.RetrieveTrafficRequest, link.RetrieveTrafficResponse](
+			router,
+			"/api/v1/link/traffic/retrieve",
+		),
 		LinkDispatch: unary[link.DispatchRequest, struct{}](
 			router,
 			"/api/v1/link/dispatch",

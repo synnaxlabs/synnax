@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -110,6 +110,7 @@ type Conn struct {
 	// proven is when the last returned beat left.
 	proven atomic.Int64
 	expiry *time.Timer
+	trips  roundTrips
 
 	// unread is the data that no Read returned yet.
 	unread struct {
@@ -448,8 +449,10 @@ func isFrame(kind byte, size uint32) bool {
 
 func (c *Conn) prove(beat []byte) {
 	at := time.Duration(binary.BigEndian.Uint64(beat))
+	now := c.uptime()
+	c.trips.add(now, now-at)
 	c.proven.Store(int64(at))
-	c.expiry.Reset(max(at+maxAge-c.uptime(), 0))
+	c.expiry.Reset(max(at+maxAge-now, 0))
 	c.transit.Lock()
 	defer c.transit.Unlock()
 	c.transit.taken = binary.BigEndian.Uint64(beat[8:])

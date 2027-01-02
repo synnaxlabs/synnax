@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -186,8 +186,10 @@ class Client:
         )
 
     def copy_again(self, link: link.Key) -> None:
-        """Copies again everything that the rules of a link cover and the other Core
-        does not hold, also what a person deleted there.
+        """Makes the old data on the other Core what the rules of a link say now, for
+        all that this Core still has, also what a person deleted there. Where a rule
+        copies less detail now, this deletes the full samples there. What only the other
+        Core still has stays.
 
         :param link: The key of the link.
         :raises LinkDown: If the link is down and only the other Core can tell which

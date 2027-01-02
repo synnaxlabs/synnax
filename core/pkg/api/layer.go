@@ -483,6 +483,11 @@ type Transport struct {
 	// LINK
 	LinkCreate   freighter.UnaryServer[link.CreateRequest, link.CreateResponse]
 	LinkRetrieve freighter.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]
+	// LinkTrafficRetrieve tells what goes over each connected link.
+	LinkTrafficRetrieve freighter.UnaryServer[
+		link.RetrieveTrafficRequest,
+		link.RetrieveTrafficResponse,
+	]
 	LinkDispatch freighter.UnaryServer[link.DispatchRequest, struct{}]
 	LinkDelete   freighter.UnaryServer[link.DeleteRequest, struct{}]
 	// LinkBackupRetrieve lists the backups of linked Cores that the Core keeps.
@@ -1163,6 +1168,7 @@ func (l *Layer) BindTo(t Transport) {
 		// LINK
 		t.LinkCreate,
 		t.LinkRetrieve,
+		t.LinkTrafficRetrieve,
 		t.LinkDispatch,
 		t.LinkDelete,
 		t.LinkBackupRetrieve,
@@ -1759,6 +1765,7 @@ func (l *Layer) BindTo(t Transport) {
 	// LINK
 	bind.Create(l.binder, t.LinkCreate, l.Link.Create, l.Link.Replay())
 	bind.Retrieve(l.binder, t.LinkRetrieve, l.Link.Retrieve)
+	bind.Retrieve(l.binder, t.LinkTrafficRetrieve, l.Link.RetrieveTraffic)
 	t.LinkDispatch.BindHandler(bind.Write(l.binder, l.Link.Dispatch))
 	t.LinkDelete.BindHandler(bind.Write(l.binder, l.Link.Delete))
 	t.LinkBackupRetrieve.BindHandler(l.LinkBackup.Retrieve)

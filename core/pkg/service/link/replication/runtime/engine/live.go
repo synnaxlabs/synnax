@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -254,6 +254,9 @@ func (s *liveSender) makeDeletes(
 				d.TimeRange,
 			); err != nil {
 				return err
+			}
+			for _, key := range crossing {
+				s.cfg.Adopted.lose(key, d.TimeRange)
 			}
 			s.owe(since)
 		}

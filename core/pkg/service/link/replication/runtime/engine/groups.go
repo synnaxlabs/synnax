@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -280,12 +280,16 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 	if err = s.fromParts(ctx, found); err != nil {
 		return err
 	}
-	batches, err := s.batches(ctx, lo.MapValues(
+	missing, err := s.missing(ctx, lo.MapValues(
 		found,
 		func(tr telem.TimeRange, _ channel.Key) []telem.TimeRange {
 			return []telem.TimeRange{tr}
 		},
 	))
+	if err != nil {
+		return err
+	}
+	batches, err := s.batches(ctx, missing)
 	if err != nil {
 		return err
 	}

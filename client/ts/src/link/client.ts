@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { FileTransport } from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
+import * as z from "zod";
 
 import type Synnax from "@/client";
 import { createOf, reduceAll } from "@/link/actions";
@@ -29,6 +30,8 @@ import {
   retrieveResponseZ,
   type Status,
   statusZ,
+  type Traffic,
+  trafficZ,
 } from "@/link/types.gen";
 import {
   compareCursors,
@@ -47,6 +50,8 @@ export const ACTION_CHANNEL_NAME = "sy_core_link_action_set";
 export const DELETE_CHANNEL_NAME = "sy_core_link_delete";
 
 type Stored = Omit<Link, "status">;
+
+const retrieveTrafficResZ = z.object({ traffic: trafficZ.array() });
 
 const schemas = statused.createSchemas(keyZ, retrieveRequestZ, retrieveInputZ);
 
@@ -81,6 +86,7 @@ export class Client extends statused.Client<
   /** The client of the backups that this Core keeps of the linked Cores. */
   readonly backups: backup.Client;
   private readonly connect: ClientConfig["connect"];
+  private readonly unary: UnaryClient;
 
   constructor(cfg: ClientConfig) {
     super(cfg, schemas, {
@@ -107,6 +113,22 @@ export class Client extends statused.Client<
     });
     this.backups = new backup.Client(cfg);
     this.connect = cfg.connect;
+    this.unary = cfg.unary;
+  }
+
+  /**
+   * Retrieves what goes over each link that is connected now and that the caller can
+   * retrieve. The Topology page of the Console asks for it every few seconds.
+   * @internal
+   */
+  async retrieveTraffic(): Promise<Traffic[]> {
+    const { traffic } = await this.unary.send(
+      "/link/traffic/retrieve",
+      {},
+      z.object({}),
+      retrieveTrafficResZ,
+    );
+    return traffic;
   }
 
   /**
