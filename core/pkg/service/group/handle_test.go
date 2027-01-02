@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -58,7 +59,7 @@ func placeOfPump(p *pump) (group.Sibling, bool) {
 // fromStand is a source that differs from the name of p.
 func fromStand(
 	_ context.Context,
-	_ gorp.Tx,
+	_ gorp.Snapshot,
 	p *pump,
 ) (group.HandleSource, error) {
 	return group.HandleSource{Text: "Stand " + p.Name, IfTaken: "Bench B"}, nil
@@ -249,7 +250,10 @@ var _ = Describe("HandledTable", func() {
 			next := prev
 			change(&next)
 			followed, err = pumps.Follow(ctx, db, &prev, &next)
-			return next.Handle, followed, err
+			if err != nil {
+				return "", followed, err
+			}
+			return next.Handle, followed, nil
 		}
 		rename := func(to string) func(*pump) { return func(p *pump) { p.Name = to } }
 
@@ -304,8 +308,8 @@ var _ = Describe("HandledTable", func() {
 				"Slow read",
 			),
 			Entry(
-				"when a scan gave it",
-				handle.Handle("cdaq1mod3"),
+				"when it starts like one that the name gives",
+				handle.Handle("ni_9205_bench"),
 				"NI 9205",
 				"Pressures",
 			),
@@ -323,6 +327,65 @@ var _ = Describe("HandledTable", func() {
 				"when it ends in a word", handle.Handle("daq_old"), "DAQ", "Slow read",
 			),
 		)
+
+		DescribeTable(
+			"Should compare the handle with the source of the entry",
+			func(ctx SpecContext, h, want handle.Handle) {
+				pumps.SourceOf = fromStand
+				got, _ := MustSucceed2(follow(ctx, h, "DAQ", rename("Slow read")))
+				Expect(got).To(Equal(want))
+			},
+			Entry("when the source gave it",
+				handle.Handle("stand_daq"), handle.Handle("stand_slow_read")),
+			Entry("when it has a number",
+				handle.Handle("stand_daq_2"), handle.Handle("stand_slow_read")),
+			Entry("when it has the text for a clash",
+				handle.Handle("stand_daq_bench_b"), handle.Handle("stand_slow_read")),
+			Entry("when it has the text for a clash and a number",
+				handle.Handle("stand_daq_bench_b_2"),
+				handle.Handle("stand_slow_read")),
+			Entry("when only the name gives it",
+				handle.Handle("daq"), handle.Handle("daq")),
+		)
+
+		It("Should use the text for a clash when another entry has the handle", func(
+			ctx SpecContext,
+		) {
+			pumps.SourceOf = fromStand
+			Expect(create(ctx, named("2", "Slow read"))).
+				To(Equal(handle.Handle("stand_slow_read")))
+			got, _ := MustSucceed2(follow(ctx, "stand_daq", "DAQ", rename("Slow read")))
+			Expect(got).To(Equal(handle.Handle("stand_slow_read_bench_b")))
+		})
+
+		It("Should use the text for a clash when the source says so", func(
+			ctx SpecContext,
+		) {
+			pumps.SourceOf = func(
+				ctx context.Context,
+				snap gorp.Snapshot,
+				p *pump,
+			) (group.HandleSource, error) {
+				source, err := fromStand(ctx, snap, p)
+				source.AlwaysSuffixed = true
+				return source, err
+			}
+			got, _ := MustSucceed2(follow(ctx, "stand_daq", "DAQ", rename("Slow read")))
+			Expect(got).To(Equal(handle.Handle("stand_slow_read_bench_b")))
+		})
+
+		It("Should return the error of the source", func(ctx SpecContext) {
+			broken := errors.New("no stand")
+			pumps.SourceOf = func(
+				context.Context,
+				gorp.Snapshot,
+				*pump,
+			) (group.HandleSource, error) {
+				return group.HandleSource{}, broken
+			}
+			Expect(follow(ctx, "daq", "DAQ", rename("Slow read"))).Error().
+				To(MatchError(broken))
+		})
 
 		It("Should keep a handle that the change sets", func(ctx SpecContext) {
 			got, followed := MustSucceed2(follow(ctx, "daq", "DAQ", func(p *pump) {

@@ -116,10 +116,14 @@ var _ = Describe("ImEx", func() {
 
 	It("Should report the form of the files that an export writes", func() {
 		Expect(svc.Format("icd")).To(Equal(imex.Format{
-			Type:    resource.TypeICD,
-			Version: versions.Latest,
-			Links:   versions.Links,
-			Updates: true,
+			Type:       resource.TypeICD,
+			Version:    versions.Latest,
+			Definition: "icd.ICD",
+			Links: []imex.Link{{
+				Path: "messages.*.payload.fields.*.states.enumeration",
+				Type: resource.TypeEnumeration,
+			}},
+			Carried: []string{"enumeration_version", "enumerations"},
 		}))
 	})
 
@@ -565,6 +569,65 @@ var _ = Describe("ImEx", func() {
 				MatchError(`messages.0.payload.fields.0.states.enumeration: the file `+
 					`carries no enumeration `+breaker.Key.String()+`: validation error`),
 			))
+		})
+
+		Describe("A file with no list of enumerations", func() {
+			var env imex.Envelope
+			BeforeEach(func(ctx SpecContext) {
+				full := export(ctx, plant)
+				env = MustSucceed(full.WithoutFields(svc.Format("").Carried...))
+			})
+
+			It("Should link the stored enumerations in a file of a tree", func(
+				ctx SpecContext,
+			) {
+				projects := MustOpen(
+					project.OpenService(ctx, project.ServiceConfig{DB: exportDB}),
+				)
+				proj := project.Project{Name: "Fridge"}
+				commit(ctx, func(tx gorp.Tx) error {
+					return projects.NewWriter(tx).Create(ctx, &proj)
+				})
+				before := count(ctx)
+				ic := importFile(ctx, env, imex.ImportOptions{
+					Tree: true, Parent: proj.ResourceID(), RenameIfTaken: true,
+				})
+				Expect(ic.Project).To(Equal(&proj.Key))
+				Expect(statesOf(ic, 0)).To(SatisfyAll(
+					HaveField("Enumeration", breaker.Key),
+					HaveField("Words", HaveLen(2)),
+				))
+				Expect(count(ctx)).To(Equal(before))
+			})
+
+			It("Should lift to the same file, apart from the list", func(
+				ctx SpecContext,
+			) {
+				text := func(e imex.Envelope) string {
+					GinkgoHelper()
+					frozen := MustSucceed(e.Freeze())
+					return string(MustSucceed(json.Marshal(MustSucceed(
+						frozen.WithoutFields(svc.Format("").Carried...),
+					))))
+				}
+				exported := MustSucceed(
+					exportSvc.Export(ctx, exportDB, icd.ResourceID(plant.Key)),
+				)
+				Expect(text(MustSucceed(exportSvc.Lift(ctx, env)))).
+					To(Equal(text(exported)))
+			})
+
+			It("Should refuse a file of no tree", func(ctx SpecContext) {
+				write := MustSucceed(exportSvc.Decode(ctx, env))
+				Expect(write(ctx, exportDB, imex.ImportOptions{})).Error().
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"messages.0.payload.fields.0.states.enumeration: "+
+								"the file carries no enumeration",
+						)),
+					))
+			})
 		})
 
 		It("Should refuse two carried enumerations with one key", func(

@@ -119,7 +119,7 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	added, err := w.update(ctx, key, func(d Device) (Device, error) {
 		return Reduce(d, acts...)
-	})
+	}, acts...)
 	if err != nil {
 		return err
 	}
@@ -150,11 +150,13 @@ func (w Writer) Update(
 }
 
 // update does what Update does, but returns the actions of the changes that change did
-// not make instead of broadcasting them.
+// not make instead of broadcasting them. acts are the actions that change applies. With
+// none, a new name keeps the handle.
 func (w Writer) update(
 	ctx context.Context,
 	key Key,
 	change func(Device) (Device, error),
+	acts ...Action,
 ) ([]Action, error) {
 	var (
 		prev, next Device
@@ -166,10 +168,10 @@ func (w Writer) update(
 		ChangeErr(func(_ gorp.Context, d *Device) (*Device, error) {
 			prev = *d
 			updated, err := change(*d)
-			if err != nil {
-				return nil, err
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, d, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, d, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(holder(*d), holder(updated), d.Group, updated.Group) {
@@ -206,6 +208,29 @@ func (w Writer) update(
 		}
 	}
 	return added, nil
+}
+
+// replace stores d, read from a file, over the device that id names, and fills d with
+// the stored device. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, d *Device) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if _, err = w.update(ctx, key, func(stored Device) (Device, error) {
+		d.Handle = stored.Handle
+		return *d, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Device](key)), d).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Device: *d}))
+	return nil
 }
 
 // Delete removes the devices stored under keys with their statuses. Delete is

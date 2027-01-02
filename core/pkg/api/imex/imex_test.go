@@ -60,6 +60,13 @@ func (r *recordingImporter) Decode(
 	}, nil
 }
 
+func (*recordingImporter) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	return env, nil
+}
+
 // Match claims typeless envelopes carrying the legacy_marker key so specs can exercise
 // type resolution.
 func (*recordingImporter) Match(body map[string]any) bool {

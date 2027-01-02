@@ -54,3 +54,18 @@ var _ = Describe("Followed", func() {
 		Entry("the number 1, which no create gives", "ox_tank_1", "Ox tank", "Fuel"),
 	)
 })
+
+var _ = Describe("ComesFrom", func() {
+	DescribeTable(
+		"Should report whether a handle is a made one, with or without a number",
+		func(h string, want bool) {
+			Expect(handle.ComesFrom(h, "ox_tank")).To(Equal(want))
+		},
+		Entry("the made one", "ox_tank", true),
+		Entry("the made one in another case", "Ox_Tank", true),
+		Entry("a number that a create adds", "ox_tank_2", true),
+		Entry("the number 1", "ox_tank_1", false),
+		Entry("a text after it", "ox_tank_top", false),
+		Entry("another handle", "fuel_tank", false),
+	)
+})

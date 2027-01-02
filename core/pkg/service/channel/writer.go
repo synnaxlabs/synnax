@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -356,6 +355,19 @@ func (s *Service) Place(
 	return next, added, nil
 }
 
+// FollowedHandle is what a new name does to the handle of a channel that follows it.
+type FollowedHandle struct {
+	// Handle is the handle that the new name gives.
+	Handle handle.Text
+	// Stays is true when the channel keeps its handle, because it cannot take the new
+	// one.
+	Stays bool
+	// Holder is the record that has the new handle. Nil when the handle follows, when
+	// no channel can have the new one there, and when the caller cannot retrieve the
+	// record.
+	Holder *resource.ID
+}
+
 // follow returns what the change of prev to next by acts does to a handle that follows
 // the name, as Place says, or nil when the handle does not follow. It names the holder
 // of a taken handle only when allowed accepts it. A nil allowed accepts each record.
@@ -365,7 +377,7 @@ func (s *Service) follow(
 	prev, next Channel,
 	acts []Action,
 	allowed func(resource.ID) (bool, error),
-) (*impact.Follow, error) {
+) (*FollowedHandle, error) {
 	if next.Name == prev.Name || s.IsBuiltin(prev.Key()) || setsField(acts, "handle") ||
 		(prev.Name != "" &&
 			handle.Fold(prev.Handle) != handle.From(prev.Name, "")) {
@@ -375,7 +387,7 @@ func (s *Service) follow(
 	if h == "" || h == handle.Fold(prev.Handle) {
 		return nil, nil
 	}
-	f := &impact.Follow{Handle: h, Stays: checkPath(next.Group, h) != nil}
+	f := &FollowedHandle{Handle: h, Stays: checkPath(next.Group, h) != nil}
 	if f.Stays {
 		return f, nil
 	}
@@ -410,7 +422,7 @@ func (s *Service) Follow(
 	key Key,
 	allowed func(resource.ID) (bool, error),
 	acts ...Action,
-) (Channel, *impact.Follow, error) {
+) (Channel, *FollowedHandle, error) {
 	var prev Channel
 	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
@@ -505,9 +517,9 @@ func (w Writer) CreateMany(
 
 // ChangeDataType persists dataType to the existing channel with the given key and
 // attaches a set of the data type. It is the write path of the calculation graph, which
-// derives the data type of each calculation output, so unlike Apply it does not refuse
-// a calculated channel. It returns an error wrapping validate.ErrValidation for a
-// built-in channel or an unknown data type.
+// derives the data type of each calculation output, and of an import, so unlike Apply
+// it does not refuse a calculated channel. It returns an error wrapping
+// validate.ErrValidation for a built-in channel or an unknown data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -793,7 +805,7 @@ func (w Writer) takeProject(
 	}
 	if ch.Project != nil && *ch.Project != lo.FromPtr(p) {
 		return project.ValidateGroup(
-			ctx, w.tx, *ch.Project, ch.Group, resource.TypeChannel,
+			ctx, w.tx, ch.Project, ch.Group, resource.TypeChannel,
 		)
 	}
 	ch.Project = p
@@ -953,11 +965,11 @@ func (w Writer) allocateAndWrite(
 		return nil, err
 	}
 	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
-	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
+	keys, err := w.allocate(ctx, len(newIndices)-free, false)
 	if err != nil {
 		return nil, err
 	}
-	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
+	freeKeys, err := w.allocate(ctx, free, true)
 	if err != nil {
 		return nil, err
 	}
@@ -985,25 +997,59 @@ func (w Writer) allocateAndWrite(
 	return KeysFromChannels(toCreate), nil
 }
 
-// recordCreated keeps keys in the external non-virtual set when the transaction
-// commits. When madeClock is true, it then gives storage the recorded clocks.
+// allocate returns the keys of n new channels. When the transaction closes with no
+// commit, as the one of a plan does, a later create gets the keys. A failed commit can
+// leave a key in storage, so its keys stay used.
+func (w Writer) allocate(ctx context.Context, n int, free bool) (Keys, error) {
+	keys, err := w.svc.cfg.Channel.Allocate(ctx, n, free)
+	if err != nil || len(keys) == 0 {
+		return nil, err
+	}
+	committing := false
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		committing = true
+		return nil
+	})
+	gorp.AfterEnd(w.tx, func(bool) {
+		if !committing {
+			w.svc.cfg.Channel.Release(keys)
+		}
+	})
+	return keys, nil
+}
+
+// recordCreated counts keys toward the channel limit in each later create of the
+// transaction, and keeps them in the external non-virtual set when it commits. When
+// madeClock is true, it then gives storage the recorded clocks.
 func (w Writer) recordCreated(keys Keys, madeClock bool) {
+	w.svc.mu.Lock()
+	created := &w.svc.mu.created
+	if created.tx != w.tx {
+		created.tx, created.count = w.tx, 0
+	}
+	created.count += len(keys)
+	w.svc.mu.Unlock()
+	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
+		added = true
 		return nil
 	})
 	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			if madeClock {
-				w.svc.syncRecordedClocks(context.Background())
-			}
-			return
-		}
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		if created.tx == w.tx {
+			created.tx, created.count = nil, 0
+		}
+		// With no commit, another transaction can have the released keys by now.
+		if added && !committed {
+			w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		}
 		w.svc.mu.Unlock()
+		if committed && madeClock {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 	})
 }
 
@@ -1045,9 +1091,12 @@ func (w Writer) checkLimit(
 		return nil
 	}
 	w.svc.mu.RLock()
-	count := w.svc.mu.externalNonVirtualSet.Size()
+	count := int(w.svc.mu.externalNonVirtualSet.Size())
+	if w.svc.mu.created.tx == w.tx {
+		count += w.svc.mu.created.count
+	}
 	w.svc.mu.RUnlock()
-	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
+	return w.svc.cfg.Limit(types.Uint20(count + externalNewCount))
 }
 
 // validateRepeatedHandles rejects a request that holds one channel handle twice in one

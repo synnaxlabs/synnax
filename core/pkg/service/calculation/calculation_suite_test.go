@@ -10,7 +10,9 @@
 package calculation_test
 
 import (
+	"strings"
 	"testing"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,6 +21,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -53,8 +58,8 @@ func openService(
 	return node, channels, openCalculations(ctx, node, channels)
 }
 
-// openChannels opens a channel service on node that does not run. It closes when the
-// spec ends.
+// openChannels opens a channel service on node that does not run, and that keeps each
+// channel with a name that starts with "kept_". It closes when the spec ends.
 func openChannels(ctx SpecContext, node disttestutil.Node) *channel.Service {
 	GinkgoHelper()
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
@@ -66,7 +71,52 @@ func openChannels(ctx SpecContext, node disttestutil.Node) *channel.Service {
 		HostKey: node.Identity.HostKey,
 		Status:  statuses,
 		Group:   channeltestutil.OpenGroups(ctx, node.DB),
+		Internal: func(ch channel.Channel) bool {
+			return strings.HasPrefix(ch.Name, "kept_")
+		},
 	}))
+}
+
+// createProjects opens a project service on db, which closes when the spec ends, and
+// creates a project with each of names.
+func createProjects(
+	ctx SpecContext,
+	db *gorp.DB,
+	names ...string,
+) []project.Project {
+	GinkgoHelper()
+	svc := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
+	projects := make([]project.Project, len(names))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := svc.NewWriter(tx)
+		for i, name := range names {
+			projects[i].Name = name
+			if err := w.Create(ctx, &projects[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})).To(Succeed())
+	return projects
+}
+
+// createFolder creates a channel folder with name at the top of p.
+func createFolder(
+	ctx SpecContext,
+	db *gorp.DB,
+	p project.Project,
+	name string,
+) group.Group {
+	GinkgoHelper()
+	g := group.Group{
+		Key:    uuid.New(),
+		Name:   name,
+		Handle: name,
+		Scope:  resource.TypeChannel,
+		Parent: new(p.ResourceID()),
+	}
+	Expect(gorp.WrapWriter[group.Key, *group.Group](db).Set(ctx, &g)).To(Succeed())
+	return g
 }
 
 // openCalculations opens a calculation service on node and channels. It closes when the

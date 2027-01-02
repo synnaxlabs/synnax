@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -32,15 +32,6 @@
 .console-channel-overview__folder-trigger {
     width: fit-content;
     max-width: 100%;
-}
-
-/* The text of the input starts at its inset, so pull it to the edge of the name. */
-.console-channel-overview__description {
-    margin-left: -1.5rem;
-
-    & textarea {
-        min-height: 0;
-    }
 }
 
 .console-channel-overview__entries {

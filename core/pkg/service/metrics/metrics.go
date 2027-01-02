@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"regexp"
 
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/mem"
@@ -30,6 +31,15 @@ const (
 	tsSizeMetricName = "ts_size_gb"
 	kvSizeMetricName = "kv_size_gb"
 )
+
+// metricHandles matches the handle of each channel that the service of any node keeps.
+var metricHandles = regexp.MustCompile(`^sy_node_[0-9]+_metrics_`)
+
+// Keeps reports whether the metrics service of a node keeps ch. It creates its channels
+// by handle each time it opens.
+func Keeps(ch channel.Channel) bool {
+	return ch.Project == nil && metricHandles.MatchString(ch.Handle)
+}
 
 type metric struct {
 	collect func() (float32, error)

@@ -92,7 +92,7 @@ section, with a picker of nine places for the number.
   The cell shows the same redline in a bar under the number and the line, so its color
   never sits behind either.
 - The line ends at the newest sample, not at the clock, so a stopped signal keeps its
-  last picture and dims with the stale number.
+  last picture.
 - A stretch with no samples breaks the line when it is longer than three spans (§3.2).
   When most points of the channel lie further apart than a span, the limit is eight
   times their usual distance instead. A slow channel then draws one line, not a break at
@@ -260,8 +260,8 @@ beside the line streams every sample.
   pane has no table to draw it.
 - Labels name the ends of the line: "2 min ago" and "Now". The plot of a channel that
   stopped ends at its newest sample, so it shows clock times there, and the age of that
-  sample at the top right. Its number takes the warning color and its line dims, as in a
-  table. Hairlines name the highest and the lowest value on the line.
+  sample at the top right. Its number takes the warning color, and its line keeps its
+  own. Hairlines name the highest and the lowest value on the line.
 - The plot and its number take 44% of the pane between the name and the actions, at
   least 156 px, whatever the channel holds. A long calculation wraps and fades below
   them. In the pane under the list, they take the left half and the facts take the

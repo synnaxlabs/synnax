@@ -79,6 +79,27 @@ const (
 	ChannelGroupingNone ChannelGrouping = v3.ChannelGroupingNone
 )
 
+// ChannelSort is the order of the channels in a channel view.
+type ChannelSort string
+
+const (
+	// ChannelSortName puts the channels in order of name.
+	ChannelSortName ChannelSort = "name"
+	// ChannelSortLargest puts the channel with the most saved data first.
+	ChannelSortLargest ChannelSort = "largest"
+)
+
+// IsValid reports whether c is one of the defined ChannelSort
+// values.
+func (c ChannelSort) IsValid() bool {
+	switch c {
+	case ChannelSortName, ChannelSortLargest:
+		return true
+	default:
+		return false
+	}
+}
+
 // RangeSort is the order of the ranges in a range view.
 type RangeSort = v3.RangeSort
 
@@ -199,6 +220,8 @@ type ChannelView struct {
 	Where *channel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// Grouping is how the view groups the channels.
 	Grouping ChannelGrouping `json:"grouping" msgpack:"grouping"`
+	// Sort is the order of the channels, and of the groups that hold them.
+	Sort ChannelSort `json:"sort" msgpack:"sort"`
 }
 
 func (ChannelView) isViewVariant() {}
@@ -206,6 +229,7 @@ func (ChannelView) isViewVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (c *ChannelView) SetDefaults() {
 	c.Grouping = ChannelGroupingFolder
+	c.Sort = ChannelSortName
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -213,6 +237,7 @@ func (c *ChannelView) SetDefaults() {
 func (c ChannelView) Validate() error {
 	v := validate.New()
 	v.Ternaryf("grouping", !c.Grouping.IsValid(), "invalid grouping: %v", c.Grouping)
+	v.Ternaryf("sort", !c.Sort.IsValid(), "invalid sort: %v", c.Sort)
 	v.Exec(c.Base.Validate)
 	if c.Where != nil {
 		v.Exec(func() error { return validate.PathedError(c.Where.Validate(), "where") })

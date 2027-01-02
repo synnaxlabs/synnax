@@ -56,7 +56,6 @@ Named struct {
     group    group.Key?    {
         @doc value     "is the palette that holds the color, if any."
         @group scope   color
-        @group tiered
         @patch
         @ref kind      place
         @ref on_delete detach
@@ -101,6 +100,7 @@ Named struct {
         color changes each user.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @pb omit

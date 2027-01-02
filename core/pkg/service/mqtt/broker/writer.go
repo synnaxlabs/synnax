@@ -144,12 +144,20 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
-	return w.update(ctx, key, acts)
+	return w.update(ctx, key, func(b Broker) (Broker, error) {
+		return Reduce(b, acts...)
+	}, acts...)
 }
 
-// update does what Apply does, for at least one action. A rename or rack move updates
-// the status, or writes a pending one when it is missing.
-func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
+// update applies change to the broker stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status, or writes a pending
+// one when it is missing. With no acts, a new name keeps the handle.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Broker) (Broker, error),
+	acts ...Action,
+) error {
 	var prev, next Broker
 	var left bool
 	var followed handle.Handle
@@ -157,11 +165,11 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 		Where(gorp.MatchKeys[Key, *Broker](key)).
 		ChangeErr(func(_ gorp.Context, b *Broker) (*Broker, error) {
 			prev = *b
-			updated, err := Reduce(*b, acts...)
-			if err != nil {
-				return nil, err
+			updated, err := change(*b)
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, b, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, b, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -182,7 +190,9 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)
@@ -193,6 +203,29 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
+	return nil
+}
+
+// replace stores b, read from a file, over the broker that id names, and fills b with
+// the stored broker. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, b *Broker) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Broker) (Broker, error) {
+		b.Handle = stored.Handle
+		return *b, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Broker](key)), b).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Broker: *b}))
 	return nil
 }
 

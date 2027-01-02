@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -153,6 +154,31 @@ var _ = Describe("Resources", func() {
 				search.Query[resource.ID]{Term: term, Limit: 1},
 			)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
 		}
+	})
+
+	It("Should mark a channel that the Core keeps, and list it", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		cfg.Internal = func(ch channel.Channel) bool { return ch.Handle == "cpu" }
+		kept := MustOpen(channel.OpenService(ctx, cfg))
+		channels := []channel.Channel{
+			{Handle: "cpu", DataType: telem.Float32T, Virtual: true},
+			{Handle: "pt_01", DataType: telem.Float32T, Virtual: true},
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return kept.NewWriter(tx).CreateMany(ctx, &channels)
+		})).To(Succeed())
+		cpu, pt := channels[0], channels[1]
+		Expect(kept.IsInternal(cpu)).To(BeTrue())
+		Expect(kept.IsInternal(pt)).To(BeFalse())
+		Expect(svc.IsInternal(cpu)).To(BeFalse())
+		Expect(kept.Resources().List(ctx, node.DB, 10, nil)).To(HaveLen(2))
+		Expect(kept.Resources().Placed(ctx, node.DB)).To(ConsistOf(
+			resource.Placed{ID: cpu.ResourceID(), Name: "cpu", Internal: true},
+			resource.Placed{ID: pt.ResourceID(), Name: "pt_01"},
+		))
 	})
 
 	It("Should return a validation error for a malformed key", func(ctx SpecContext) {

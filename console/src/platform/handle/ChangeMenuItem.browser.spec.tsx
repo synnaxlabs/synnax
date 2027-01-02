@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import {
   arc,
   channel,
   DataType,
+  group,
   impact,
   lineplot,
   type resource,
@@ -55,16 +56,35 @@ describe("Handle.ChangeMenuItem", () => {
     const key = await createPlot(handle);
     const input = await open(key);
     expect(input.value).toEqual(handle);
-    expect(screen.getByText(/^Files and scripts name it by this handle/)).toBeTruthy();
     const next = randomHandle();
     save(input, next);
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
     expect((await client.linePlots.retrieve(key)).handle).toEqual(next);
   });
 
-  it.each([
+  const TEXTS: [string, string, () => Promise<resource.ID>][] = [
+    [
+      "a line plot",
+      "Scripts refer to this line plot by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the line plot instead.",
+      async () => lineplot.resourceID(await createPlot(randomHandle())),
+    ],
+    [
+      "a device",
+      "Scripts refer to this device by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the device instead.",
+      async () => {
+        const { key } = await client.labjack.devices.create({
+          rack: (await client.racks.create({ name: `Rack ${id.create()}` })).key,
+          name: `T7 ${id.create()}`,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+        });
+        return { type: "labjack_device", key };
+      },
+    ],
     [
       "an Arc",
+      "Scripts refer to this Arc by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the Arc instead.",
       async () =>
         arc.resourceID(
           (await client.arcs.create({ name: randomHandle(), type: "module" })).key,
@@ -72,6 +92,7 @@ describe("Handle.ChangeMenuItem", () => {
     ],
     [
       "an Arc folder",
+      "Scripts refer to this folder by its handle. A handle you set no longer follows the name, and scripts that use the old handle stop working. We recommend that you rename the folder instead.",
       async () => {
         const { key: parent } = await client.arcs.folders.retrieveRoot();
         const created = await client.arcs.folders.create({
@@ -81,13 +102,31 @@ describe("Handle.ChangeMenuItem", () => {
         return arc.folder.resourceID(created.key);
       },
     ],
-  ])("should say that scripts name %s by its handle", async (_, create) => {
-    await openFor(await create());
-    expect(screen.getByText(/^Files and scripts name it by this handle/)).toBeTruthy();
-  });
+  ];
 
-  it("should say that scripts and automations name a channel by its handle", async () => {
+  it.each(TEXTS)(
+    "should say what a new handle of %s costs",
+    async (_, text, create) => {
+      await openFor(await create());
+      expect(screen.getByText(text)).toBeTruthy();
+    },
+  );
+
+  it.each([
+    [
+      "a channel",
+      "Tank pressure",
+      "A handle you set no longer follows the name, and files and scripts that use the old handle stop working.",
+    ],
+    // Its handle still follows the next name.
+    [
+      "a channel with no name",
+      "",
+      "Files and scripts that use the old handle stop working.",
+    ],
+  ])("should say what a new handle of %s costs", async (_, name, cost) => {
     const { key } = await client.channels.create({
+      name,
       handle: randomHandle(),
       dataType: DataType.FLOAT32,
       virtual: true,
@@ -100,11 +139,27 @@ describe("Handle.ChangeMenuItem", () => {
       { client },
     );
     fireEvent.click(await screen.findByText("Change handle"));
-    expect(
-      await screen.findByText(
-        /^Files, scripts, and Arc automations name it by this handle/,
-      ),
-    ).toBeTruthy();
+    await screen.findByText(
+      `Files, scripts, and Arc automations refer to this channel by its handle. ${cost} We recommend that you rename the channel instead.`,
+    );
+  });
+
+  it("should say what a new handle of a channel folder costs", async () => {
+    const { key } = await client.groups.create({
+      scope: "channel",
+      name: `Tank ${id.create()}`,
+    });
+    await renderMenuItem(
+      <Handle.ChangeMenuItem
+        id={group.resourceID(key)}
+        changeOf={(handle) => impact.editGroup(key, { handle })}
+      />,
+      { client },
+    );
+    fireEvent.click(await screen.findByText("Change handle"));
+    await screen.findByText(
+      "Files, scripts, and Arc automations refer to this folder by its handle. A handle you set no longer follows the name, and files and scripts that use the old handle stop working. We recommend that you rename the folder instead.",
+    );
   });
 
   it("should show why the Core refuses a handle and save a free one", async () => {

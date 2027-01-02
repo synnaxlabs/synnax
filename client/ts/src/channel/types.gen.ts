@@ -95,6 +95,31 @@ export interface PointZ extends PointZSchema {}
 /** Point is a place where a task reads or writes a channel. */
 export const pointZ: PointZ = pointZSchema;
 export interface Point extends z.infer<typeof pointZ> {}
+const countWithinRequestZSchema = z.object({
+  /** within are the groups to count the channels of. */
+  within: group.keyZ.array().default(() => []),
+});
+type CountWithinRequestZSchema = typeof countWithinRequestZSchema;
+export interface CountWithinRequestZ extends CountWithinRequestZSchema {}
+/** CountWithinRequest asks how many channels each of some groups holds. */
+export const countWithinRequestZ: CountWithinRequestZ = countWithinRequestZSchema;
+export interface CountWithinRequest extends z.infer<typeof countWithinRequestZ> {}
+const countWithinResponseZSchema = z.object({
+  /**
+   * counts are how many channels each group of the request holds, in its order, with
+   * the channels of every group under it. Zero for a group that is missing or that the
+   * caller cannot retrieve.
+   */
+  counts: z
+    .uint32()
+    .array()
+    .default(() => []),
+});
+type CountWithinResponseZSchema = typeof countWithinResponseZSchema;
+export interface CountWithinResponseZ extends CountWithinResponseZSchema {}
+/** CountWithinResponse holds the count of the channels in each of some groups. */
+export const countWithinResponseZ: CountWithinResponseZ = countWithinResponseZSchema;
+export interface CountWithinResponse extends z.infer<typeof countWithinResponseZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),

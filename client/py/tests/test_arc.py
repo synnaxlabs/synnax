@@ -715,6 +715,10 @@ class TestArcTask:
             assert [p.record.key for p in programs.programs] == [str(arc.key)]
             assert [c.refused for c in programs.programs[0].changes] == refused
             assert [(m.channel, m.old, m.new) for m in programs.unit_moves] == moves
+        corrected = client.arcs.retrieve_affected_programs(
+            tasks=[task.key], correct_units=True
+        )
+        assert corrected.unit_moves == []
         assert client.channels.retrieve(level.key).data_type == sy.DataType.INT16
 
     def test_retrieve_affected_programs_of_missing_arc(self, client: sy.Synnax) -> None:

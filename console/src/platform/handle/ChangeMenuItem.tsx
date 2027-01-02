@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,10 +12,69 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Resource, Synnax } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Impact } from "@/platform/impact";
 import { Modals } from "@/platform/modals";
+
+/** What the prompt calls a record of each type that has the item in its menu. */
+const KINDS: Partial<Record<resource.Type, string>> = {
+  arc: "Arc",
+  arc_folder: "folder",
+  can_bus: "device",
+  certificate: "certificate",
+  channel: "channel",
+  ethercat_master: "device",
+  ethercat_slave: "device",
+  group: "folder",
+  http_server: "device",
+  icd: "ICD",
+  kafka_cluster: "device",
+  labjack_device: "device",
+  lineplot: "line plot",
+  log: "log",
+  logix_controller: "device",
+  modbus_server: "device",
+  mqtt_broker: "device",
+  ni_chassis: "device",
+  ni_device: "device",
+  opcua_server: "device",
+  panel: "panel",
+  project: "project",
+  rtsp_camera: "device",
+  schematic: "schematic",
+  secret: "secret",
+  serial_port: "device",
+  sift_environment: "device",
+  table: "table",
+  task: "task",
+  tcp_server: "device",
+  udp_socket: "device",
+  video: "video",
+  websocket_server: "device",
+};
+
+/**
+ * Says what refers to a record by its handle, and what a new handle costs. planned says
+ * that the Core changes the Arc automations and calculations that use the handle.
+ */
+const describe = (type: resource.Type, name: string, planned: boolean): string => {
+  const kind = KINDS[type] ?? "record";
+  let users = "Scripts";
+  let broken = "scripts";
+  if (planned) {
+    // Files name channels alone by their handles.
+    users = "Files, scripts, and Arc automations";
+    broken = "files and scripts";
+  }
+  const refer = `${users} refer to this ${kind} by its handle.`;
+  const stop = `${broken} that use the old handle stop working.`;
+  const advice = `We recommend that you rename the ${kind} instead.`;
+  // The handle of a record with no name always follows the next name.
+  if (name === "") return `${refer} ${strings.capitalize(stop)} ${advice}`;
+  return `${refer} A handle you set no longer follows the name, and ${stop} ${advice}`;
+};
 
 export interface ChangeMenuItemProps {
   id: resource.ID;
@@ -35,13 +94,10 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
   const handleError = Status.useErrorHandler();
   const prompt = Modals.useRename();
   const plan = Impact.useDialog();
-  let users = "Files and scripts";
-  // Arc and calculations read channels alone, and only their handles have a plan.
-  if (changeOf != null) users = "Files, scripts, and Arc automations";
   const handleClick = () =>
     handleError(async () => {
       if (client == null) return;
-      const current = await Resource.retrieveHandle(client, id);
+      const { name, handle: current } = await Resource.retrieveHandled(client, id);
       const save = async (handle: string): Promise<boolean> => {
         if (changeOf == null) {
           await Resource.changeHandle(client, id, handle);
@@ -66,7 +122,7 @@ export const ChangeMenuItem = ({ id, changeOf }: ChangeMenuItemProps): ReactElem
         label: "Handle",
         title: "Handle",
         icon: <Icon.Handle />,
-        description: `${users} name it by this handle. The old one stops working.`,
+        description: describe(id.type, name, changeOf != null),
         save,
       });
     }, "Failed to change handle");

@@ -84,6 +84,7 @@ import {
   LuChartNoAxesGantt,
   LuCircle,
   LuCopy,
+  LuEthernetPort,
   LuFile,
   LuFileBadge,
   LuFolder,
@@ -795,6 +796,7 @@ export const Heart = wrapSVGIcon(IoMdHeart, "heart");
 export const StrokeWidth = wrapSVGIcon(BsBorderWidth, "stroke-width");
 export const Downsample = wrapSVGIcon(MdBlurLinear, "downsample");
 export const Waveform = wrapSVGIcon(PiWaveformBold, "waveform");
+export const Port = wrapSVGIcon(LuEthernetPort, "port");
 export const Terminal = wrapSVGIcon(IoTerminal, "terminal");
 export const TerminalOutline = wrapSVGIcon(IoTerminalOutline, "terminal-outline");
 export const Map = wrapSVGIcon(MdOutlineMap, "map");

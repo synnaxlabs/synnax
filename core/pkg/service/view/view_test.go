@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,7 @@ func channelView(name string) view.View {
 	return view.View{
 		Variant: view.ChannelView{
 			Base:     view.Base{Key: uuid.New(), Name: name},
+			Sort:     view.ChannelSortName,
 			Grouping: view.ChannelGroupingFolder,
 		},
 	}
@@ -135,7 +136,7 @@ var _ = Describe("View", func() {
 				},
 			)
 			It(
-				"Should store a channel view with its where and layout",
+				"Should store a channel view with its where, sort, and grouping",
 				func(ctx SpecContext) {
 					s := view.View{Variant: view.ChannelView{
 						Base: view.Base{Name: "Pressures"},
@@ -143,6 +144,7 @@ var _ = Describe("View", func() {
 							Handle:  &filter.String{Contains: new("pt")},
 							Virtual: new(false),
 						},
+						Sort:     view.ChannelSortLargest,
 						Grouping: view.ChannelGroupingDevice,
 					}}
 					Expect(w.Create(ctx, &s)).To(Succeed())
@@ -167,6 +169,7 @@ var _ = Describe("View", func() {
 						Where: &channel.Where{
 							Handle: &filter.String{Regex: new("(")},
 						},
+						Sort:     view.ChannelSortName,
 						Grouping: view.ChannelGroupingFolder,
 					},
 					"where.handle.regex: error parsing regexp: missing closing )",
@@ -177,14 +180,23 @@ var _ = Describe("View", func() {
 						Where: &channel.Where{Or: []channel.Where{
 							{Key: &filter.Set[channel.Key]{}},
 						}},
+						Sort:     view.ChannelSortName,
 						Grouping: view.ChannelGroupingFolder,
 					},
 					"where.or.0.key: no operator set",
 				),
 				Entry(
 					"with an invalid grouping",
-					view.ChannelView{Grouping: "grid"},
+					view.ChannelView{Sort: view.ChannelSortName, Grouping: "grid"},
 					"grouping: invalid grouping: grid",
+				),
+				Entry(
+					"with an invalid sort",
+					view.ChannelView{
+						Sort:     "random",
+						Grouping: view.ChannelGroupingFolder,
+					},
+					"sort: invalid sort: random",
 				),
 			)
 			It("Should reject a view with no name", func(ctx SpecContext) {

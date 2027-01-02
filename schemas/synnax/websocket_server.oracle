@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -170,6 +170,7 @@ Server struct {
     @create
     @doc value     "is a WebSocket server that a rack's Driver connects to."
     @go entry      "websocket_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "websocket_server"
