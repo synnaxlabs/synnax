@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,24 +11,12 @@ package view_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apiview "github.com/synnaxlabs/synnax/pkg/api/view"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Cursor", func() {
-	It("Should accept the name of a view", func() {
-		Expect(apiview.RetrieveRequest{
-			After: &apiview.Cursor{Name: new("Tank  1")},
-		}.Validate()).To(Succeed())
-	})
-
-	It("Should refuse a name that no view can have", func() {
-		Expect(apiview.RetrieveRequest{
-			After: &apiview.Cursor{Name: new("Tank ")},
-		}.Validate()).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("after.name: Name must contain text")),
-		))
+	apitestutil.ItChecksCursorName("view", func(name string) error {
+		return apiview.RetrieveRequest{After: &apiview.Cursor{Name: &name}}.Validate()
 	})
 })

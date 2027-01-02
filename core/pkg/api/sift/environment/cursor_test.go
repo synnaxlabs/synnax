@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,24 +11,14 @@ package environment_test
 
 import (
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 	apienvironment "github.com/synnaxlabs/synnax/pkg/api/sift/environment"
-	"github.com/synnaxlabs/x/validate"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 )
 
 var _ = Describe("Cursor", func() {
-	It("Should accept the name of an environment", func() {
-		Expect(apienvironment.RetrieveRequest{
-			After: &apienvironment.Cursor{Name: new("Tank  1")},
-		}.Validate()).To(Succeed())
-	})
-
-	It("Should refuse a name that no environment can have", func() {
-		Expect(apienvironment.RetrieveRequest{
-			After: &apienvironment.Cursor{Name: new("Tank ")},
-		}.Validate()).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("after.name: Name must contain text")),
-		))
+	apitestutil.ItChecksCursorName("environment", func(name string) error {
+		return apienvironment.RetrieveRequest{
+			After: &apienvironment.Cursor{Name: &name},
+		}.Validate()
 	})
 })
