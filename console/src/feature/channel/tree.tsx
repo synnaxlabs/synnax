@@ -200,7 +200,7 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         onChange
         highlight={highlight}
       />
-      <Tree.MatchGroup id={resource.id} />
+      <Tree.MatchGroup itemKey={resource.key} />
       {place != null && Channel.isLongAddress(address) && <Place place={place} />}
       <Fault calculation={calculation} location="right" />
       {place != null && <Newest channel={params.key} />}

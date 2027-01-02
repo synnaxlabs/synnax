@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,13 +10,10 @@
 import type { z } from "zod";
 
 import { Aether } from "@/aether";
-import { scale } from "@/vis/scale/aether";
-
-export const axisColorFallback = scale.axisColorFallback;
-export const textColorFallback = scale.textColorFallback;
+import { level } from "@/vis/level/aether";
 
 export interface UseProps extends Omit<
-  z.input<typeof scale.Scale.z>,
+  z.input<typeof level.Level.z>,
   "stale" | "received"
 > {
   aetherKey: string;
@@ -31,8 +28,8 @@ export interface UseReturn {
 export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
   Aether.useControlled({
     aetherKey,
-    type: scale.Scale.TYPE,
-    schema: scale.Scale.z,
+    type: level.Level.TYPE,
+    schema: level.Level.z,
     props,
     select: ({ stale, received }) => ({ stale, received }),
   }).reported;

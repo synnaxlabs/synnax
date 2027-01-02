@@ -15,8 +15,8 @@ import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
 import { snap } from "@/vis/diagram/snap";
+import { level } from "@/vis/level/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
 const REGION = box.construct({ x: 0, y: 0 }, { width: 400, height: 400 });
@@ -57,7 +57,7 @@ const setup = (
     state: { position: xy.ZERO, zoom, region: REGION, visible: true },
     theming: { theme: THEME, fontURLs: [] },
     render: recorder,
-    registry: { ...diagram.REGISTRY, ...scale.REGISTRY },
+    registry: { ...diagram.REGISTRY, ...level.REGISTRY },
     children: {
       g: { type: diagram.Grid.TYPE, state: { snap: snaps } },
       ...children,
@@ -121,12 +121,12 @@ describe("diagram grid", () => {
     },
   );
 
-  it("should draw under a level that fills a scale", () => {
+  it("should draw under the level in a vessel", () => {
     const source = telemTest.source<number>(50);
     const recorder = setup(false, 1, {
       s: {
-        type: scale.Scale.TYPE,
-        state: scale.Scale.z.parse({
+        type: level.Level.TYPE,
+        state: level.Level.z.parse({
           box: box.construct(0, 0, 60, 200),
           telem: telemTest.numberSourceSpec(source),
           color: color.construct("#00ff00"),
@@ -136,8 +136,8 @@ describe("diagram grid", () => {
     });
     const ops = recorder.lower2d.calls.map(({ op }) => op);
     const grid = ops.indexOf("fillRect");
-    const level = ops.findIndex((op) => op === "rect" || op === "roundRect");
+    const liquid = ops.findIndex((op) => op === "rect" || op === "roundRect");
     expect(grid).toBeGreaterThanOrEqual(0);
-    expect(level).toBeGreaterThan(grid);
+    expect(liquid).toBeGreaterThan(grid);
   });
 });

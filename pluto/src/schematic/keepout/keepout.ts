@@ -20,7 +20,8 @@ import { CSS } from "@/css";
 
 export interface Part {
   box: box.Box;
-  /** A pipe can meet its own drawing but must keep clear of names and supports. */
+  /** A pipe can meet its own drawing, a scale beside it included, but must keep clear
+   * of names and supports. */
   drawing: boolean;
 }
 
@@ -45,8 +46,8 @@ export type IconRoom = "top" | "bottom";
 
 /**
  * Store holds, for each node, the boxes outside its body that lines keep clear of: its
- * name, a drawing that spills over it, and the supports of a tank. Each box is relative
- * to the node's top left, in diagram units.
+ * name, a drawing that spills over it, its scale, and the supports of a tank. Each box
+ * is relative to the node's top left, in diagram units.
  */
 export interface Store {
   subscribe: (onChange: () => void) => () => void;
@@ -95,13 +96,16 @@ const sameParts = (a: Part[], b: Part[]): boolean =>
   a.length === b.length &&
   a.every(({ box, drawing }, i) => drawing === b[i].drawing && sameBox(box, b[i].box));
 
-const DRAWING = ".pluto-custom-drawing__frame > svg";
+/** SCALE_CLASS marks the room of a scale that the canvas draws beside a body. */
+export const SCALE_CLASS = CSS.BE("grid", "scale");
+
+const DRAWING = `:is(.pluto-custom-drawing__frame > svg, .${SCALE_CLASS})`;
 
 /**
  * PART selects the name of a symbol, a drawing that its frame lets spill over the node,
- * as a line part drawn for a wide pipe does, and each support of a tank. Lines keep
- * clear of these only: status badges come and go with live data and control, and lines
- * must not move when they do.
+ * as a line part drawn for a wide pipe does, its scale, and each support of a tank.
+ * Lines keep clear of these only: status badges come and go with live data and control,
+ * and lines must not move when they do.
  */
 const PART = `.pluto-grid__item .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
 
@@ -121,7 +125,7 @@ const SLOT = `.${CSS.BE("grid", "item")}`;
 
 /** WIDE selects what widens a node. The badges beside a name do not, as they come and
  * go with live data. */
-const WIDE = `${SLOT} .pluto-symbol__label, ${READOUT}, ${ICON}`;
+const WIDE = `${SLOT} .pluto-symbol__label, ${READOUT}, ${ICON}, .${SCALE_CLASS}`;
 
 /** FRAME_CLASS marks the frame that a group draws around its parts and its label. */
 export const FRAME_CLASS = CSS.BE("group-box", "frame");

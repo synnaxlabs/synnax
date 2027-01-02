@@ -146,27 +146,6 @@ func autoMigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig,
 			Dimensions:    variant.Dimensions,
 			BorderRadius:  variant.BorderRadius,
 		}}, nil
-	case v13.TankNodeConfig:
-		labeledConfig, err := MigrateLabeledConfig(ctx, variant.LabeledConfig)
-		if err != nil {
-			return NodeConfig{}, err
-		}
-		return NodeConfig{Variant: TankNodeConfig{
-			LabeledConfig:    labeledConfig,
-			Channel:          variant.Channel,
-			RollingAverage:   variant.RollingAverage,
-			Precision:        variant.Precision,
-			Notation:         variant.Notation,
-			StalenessTimeout: variant.StalenessTimeout,
-			Units:            variant.Units,
-			LevelHidden:      variant.LevelHidden,
-			CaretSide:        variant.CaretSide,
-			Dimensions:       variant.Dimensions,
-			BorderRadius:     variant.BorderRadius,
-			CaretVisible:     variant.CaretVisible,
-			ScaleVisible:     variant.ScaleVisible,
-			Side:             variant.Side,
-		}}, nil
 	case v13.GroupBoxNodeConfig:
 		return NodeConfig{Variant: GroupBoxNodeConfig{}}, nil
 	default:

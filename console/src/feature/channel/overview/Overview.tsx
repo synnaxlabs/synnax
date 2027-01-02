@@ -24,6 +24,7 @@ import { Records } from "@/feature/channel/overview/Source";
 import { useSplitUses } from "@/feature/channel/overview/useSplitUses";
 import { Saved } from "@/feature/channel/saved";
 import { CSS } from "@/platform/css";
+import { Device } from "@/platform/device";
 import type { Panel } from "@/platform/panel";
 import { RecordPage } from "@/platform/record-page";
 import { UsedBy } from "@/platform/used-by";
@@ -60,14 +61,25 @@ const Uses = ({ ch, children }: UsesProps): ReactElement => {
   const written = rest.some(({ direction }) => direction === "write");
   // The calculation has a section of its own, with its expression.
   const records = sources.filter(({ id }) => id.type !== "calculation");
+  const actions = <Device.ChangeSourceButton keys={[ch.key]} />;
   return (
     <>
       <CalculationSection ch={ch} />
       {records.length > 0 && (
-        <Records title="Source" icon={<Icon.Device />} records={records} />
+        <Records
+          title="Source"
+          icon={<Icon.Device />}
+          actions={actions}
+          records={records}
+        />
       )}
       {outputs.length > 0 && (
-        <Records title="Output" icon={<Icon.Device />} records={outputs} />
+        <Records
+          title="Output"
+          icon={<Icon.Device />}
+          actions={actions}
+          records={outputs}
+        />
       )}
       {children}
       {uses != null && (

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -720,6 +720,21 @@ var _ = Describe("Engine", func() {
 				Expect(w.Close()).To(Succeed())
 			}
 
+			move := func(ctx context.Context, unit string) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: unit}),
+					)
+					return err
+				})).To(Succeed())
+			}
+			upload := func(ctx context.Context, tr telem.TimeRange) {
+				GinkgoHelper()
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(e.Upload(ctx, tr, nil)).To(Succeed())
+			}
+
 			It("Should send each stored sample in the unit of its channel", func(
 				ctx SpecContext,
 			) {
@@ -739,33 +754,41 @@ var _ = Describe("Engine", func() {
 				func(
 					ctx SpecContext,
 				) {
-					move := func(text string) {
-						GinkgoHelper()
-						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
-								channel.NewSetUnitAction(channel.SetUnitPayload{Unit: text}),
-							)
-							return err
-						})).To(Succeed())
-					}
-					upload := func() {
-						GinkgoHelper()
-						e := open(ctx, channel.Keys{ch.Key()})
-						Expect(e.Upload(ctx, all, nil)).To(Succeed())
-					}
 					writeIn(ctx, 1, 150, "kPa")
-					upload()
-					move("bar")
-					upload()
+					upload(ctx, all)
+					move(ctx, "bar")
+					upload(ctx, all)
 					Expect(server.Points("stand", ch.Name)).
 						To(Equal([]fake.Point{point(at(1), 150.0)}))
 					Expect(server.PointsIn("stand", ch.Name, "bar")).
 						To(Equal([]fake.Point{point(at(1), 1.5)}))
 					By("Going back to the first unit")
-					move("kPa")
-					upload()
+					move(ctx, "kPa")
+					upload(ctx, all)
 					Expect(server.IngestionConfigs()).To(HaveLen(2))
 				},
+			)
+
+			DescribeTable("Should send a channel that lost its unit in its first one",
+				func(ctx SpecContext, twice bool) {
+					rest := all
+					writeIn(ctx, 1, 150, "kPa")
+					if twice {
+						upload(ctx, all)
+						rest.Start = at(2)
+					}
+					move(ctx, "bar")
+					writeIn(ctx, 2, 2, "bar")
+					move(ctx, "")
+					upload(ctx, rest)
+					Expect(server.IngestionConfigs()).To(HaveLen(1))
+					Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+						point(at(1), 150.0),
+						point(at(2), 200.0),
+					}))
+				},
+				Entry("in one upload", false),
+				Entry("in an upload before the change and one after it", true),
 			)
 
 			It("Should send a channel that gets its first unit to the config that it "+
@@ -1864,16 +1887,19 @@ var _ = Describe("Engine", func() {
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
-			It("Should send each live sample in the unit of its channel", func(
+			DescribeTable("Should send each live sample in the unit", func(
 				ctx SpecContext,
+				unit channel.UnitKey,
 			) {
 				ch := channel.Channel{
 					Name:     "units_" + uuid.New().String()[:8],
 					DataType: telem.Float64T,
 					Units: map[channel.UnitKey]string{
 						channel.UnlabeledUnit: "kPa",
-						1:                     "bar",
+						40000:                 "bar",
+						50000:                 "",
 					},
+					Unit: unit,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -1908,7 +1934,10 @@ var _ = Describe("Engine", func() {
 					point(at(1), 200.0),
 					point(at(2), 300.0),
 				}))
-			})
+			},
+				Entry("of its channel", channel.UnlabeledUnit),
+				Entry("that its channel had first", channel.UnitKey(50000)),
+			)
 
 			It("Should send the samples that only storage holds before a live one",
 				func(ctx SpecContext) {
