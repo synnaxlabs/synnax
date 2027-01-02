@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -172,13 +172,18 @@ function Uninstall-Consoles {
     foreach ($entry in Get-Entries) {
         if ($entry.PSChildName -like "{*}") {
             Invoke-Program "msiexec.exe" "/x $($entry.PSChildName) /qn /norestart"
+        } elseif ($entry.DisplayName -ne $name) {
+            # The uninstaller of 0.62 exits with 2 when Windows holds the program for a
+            # moment, and nothing can change that release.
+            Remove-Item $entry.PSPath
+            Remove-Item -ErrorAction SilentlyContinue "$($menus[0])\Synnax.lnk",
+                "$($desktops[0])\Synnax.lnk"
         } else {
             $folder = $entry.InstallLocation.Trim('"')
             Invoke-Program "$folder\uninstall.exe" "/S _?=$folder"
             # With _? the uninstaller cannot delete itself.
             Remove-Item "$folder\uninstall.exe"
             if (-not (Get-ChildItem $folder)) { Remove-Item $folder }
-            if ($entry.DisplayName -ne $name) { continue }
             Assert (-not (Test-Path "HKCU:\Software\synnaxlabs\Synnax")) `
                 "the uninstaller left the folder for the last stable release"
         }
