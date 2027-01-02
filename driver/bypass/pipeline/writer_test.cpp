@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 
@@ -260,9 +261,11 @@ const synnax::channel::Unit BAR{.key = 2, .text = "bar", .first_text = "psi"};
 /// @brief returns 50 from a task that opens its writer on ch, as a reader in BAR of the
 /// same Driver gets it.
 /// @param server the mock Core of the writer.
+/// @param configured ch as it was when the task was configured, if it was different.
 x::telem::Frame read_in_bar(
     const synnax::channel::Channel &ch,
-    const std::shared_ptr<::driver::pipeline::testutil::WriterFactory> &server
+    const std::shared_ptr<::driver::pipeline::testutil::WriterFactory> &server,
+    const std::optional<synnax::channel::Channel> &configured = std::nullopt
 ) {
     auto bus = std::make_shared<Bus>();
     WriterFactory writers(
@@ -284,7 +287,7 @@ x::telem::Frame read_in_bar(
         {.base_interval = x::telem::MILLISECOND}
     );
     synnax::framer::WriterConfig cfg{.channels = {ch.key}, .subject = TASK};
-    common::name_units(cfg, {ch});
+    common::name_units(cfg, {configured.value_or(ch)});
     const auto writer = ASSERT_NIL_P(writers.open_writer(cfg, nullptr));
     const auto reader = ASSERT_NIL_P(
         readers.open_streamer({.channels = {ch.key}, .units = {{ch.key, BAR}}}, nullptr)
@@ -330,6 +333,23 @@ TEST(WriterFactoryTest, KeepsTheFirstUnitOfAChannelThatHadNone) {
     );
     EXPECT_EQ(read.series->at(0).unit_key, 0);
     EXPECT_FALSE(common::is_in(BAR, read.series->at(0).unit_key));
+}
+
+/// @brief it should convert the samples of a channel that got its first unit between
+/// the configure of the task and the open of its writer.
+TEST(WriterFactoryTest, ConvertsFromAUnitThatTheChannelGotBeforeTheOpen) {
+    synnax::channel::Channel configured;
+    configured.key = 1;
+    auto opened = configured;
+    opened.unit = "psi";
+    opened.units = {{0, "psi"}};
+    const auto read = read_in_bar(
+        opened,
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
+        configured
+    );
+    EXPECT_NEAR(read.at<float>(1, 0), 3.447, 0.001);
+    EXPECT_EQ(read.series->at(0).unit_key, BAR.key);
 }
 
 /// @brief it should name no unit to the Core for a channel that lost it, so that the

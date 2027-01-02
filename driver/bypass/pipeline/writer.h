@@ -444,7 +444,7 @@ public:
         // A channel that cfg does not name is in the unit that it has at the open, as
         // in the Core. The Core and the spool have cfg without these names.
         for (const auto &ch: opener->channels())
-            if (ch.unit_key != 0)
+            if (ch.unit_key != 0 || !ch.unit.empty())
                 cfg.units.try_emplace(
                     ch.key,
                     synnax::channel::Unit{.key = ch.unit_key, .text = ch.unit}
