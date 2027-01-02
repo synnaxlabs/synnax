@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -156,6 +157,37 @@ var _ = Describe("Log file", func() {
 		},
 		Entry("ca", "ca"),
 		Entry("node", "node", "localhost"),
+	)
+})
+
+var _ = Describe("Setting types", func() {
+	BeforeEach(func() {
+		viper.Reset()
+		DeferCleanup(viper.Reset)
+	})
+
+	DescribeTable("Should reject a setting of another type and write no file",
+		func(flag, value, message string, args ...string) {
+			viper.SetConfigType("yaml")
+			Expect(viper.ReadConfig(strings.NewReader(flag + ": " + value))).
+				To(Succeed())
+			dir := filepath.Join(GinkgoT().TempDir(), "certs")
+			cmd := cmdcert.NewCmd(noService)
+			cmd.SetOut(new(bytes.Buffer))
+			cmd.SetErr(new(bytes.Buffer))
+			cmd.SetArgs(append(args, "--certs-dir", dir))
+			Expect(cmd.Execute()).To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix(message)),
+			))
+			Expect(dir).ToNot(BeADirectory())
+		},
+		Entry("a key size of ca", cmdcert.FlagKeySize, "big",
+			`invalid --key-size: "big" is not a number`, "ca"),
+		Entry("a key reuse of ca", cmdcert.FlagAllowKeyReuse, "yes",
+			`invalid --allow-key-reuse: "yes" is not true or false`, "ca"),
+		Entry("a key size of node", cmdcert.FlagKeySize, "big",
+			`invalid --key-size: "big" is not a number`, "node", "localhost"),
 	)
 })
 

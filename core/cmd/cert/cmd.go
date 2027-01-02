@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
+	"github.com/synnaxlabs/synnax/cmd/value"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
@@ -37,15 +38,22 @@ See each sub-command's help for details on how to use them.`,
 	return group
 }
 
+// bindFlags gives viper the flags of the command, and returns an error when one of them
+// has a value of another type.
+func bindFlags(cmd *cobra.Command, _ []string) error {
+	if err := viper.BindPFlags(cmd.Flags()); err != nil {
+		return err
+	}
+	return value.CheckAll(cmd.Flags())
+}
+
 func newCACmd() *cobra.Command {
 	caCmd := &cobra.Command{
-		Use:   "ca",
-		Short: "Generate a self-signed CA certificate",
-		Long:  "Generate a self-signed CA certificate.",
-		Args:  cobra.NoArgs,
-		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			return viper.BindPFlags(cmd.Flags())
-		},
+		Use:     "ca",
+		Short:   "Generate a self-signed CA certificate",
+		Long:    "Generate a self-signed CA certificate.",
+		Args:    cobra.NoArgs,
+		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			cmd.SilenceUsage = true
 			ins, closeLog, err := instrumentation.Configure()
@@ -70,13 +78,11 @@ func newCACmd() *cobra.Command {
 
 func newNodeCmd() *cobra.Command {
 	nodeCmd := &cobra.Command{
-		Use:   "node",
-		Short: "Generate a self-signed node certificate",
-		Long:  "Generate a self-signed node certificate.",
-		Args:  cobra.MinimumNArgs(1),
-		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			return viper.BindPFlags(cmd.Flags())
-		},
+		Use:     "node",
+		Short:   "Generate a self-signed node certificate",
+		Long:    "Generate a self-signed node certificate.",
+		Args:    cobra.MinimumNArgs(1),
+		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, hosts []string) (err error) {
 			cmd.SilenceUsage = true
 			ins, closeLog, err := instrumentation.Configure()

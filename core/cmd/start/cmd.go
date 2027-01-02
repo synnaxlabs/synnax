@@ -249,7 +249,7 @@ func GetCoreConfigFromViper(
 	ins alamos.Instrumentation,
 	serviceConfigPath string,
 ) (CoreConfig, error) {
-	if err := checkSettings(); err != nil {
+	if err := CheckSettings(); err != nil {
 		return CoreConfig{}, err
 	}
 	factoryCfg := cert.BuildCertFactoryConfig(viper.GetViper(), ins)

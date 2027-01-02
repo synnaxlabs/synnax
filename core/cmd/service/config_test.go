@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	cmdcert "github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/service"
@@ -105,6 +106,32 @@ var _ = Describe("WriteConfig", func() {
 		Expect(install("--fips")).To(Equal(map[string]any{
 			"listen": "localhost:9091",
 		}))
+	})
+
+	It("Should write no file when a setting has another type", func() {
+		cmd := &cobra.Command{}
+		cmdstart.AddFlags(cmd)
+		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+		viper.Set(cmdstart.FlagInsecure, "yes")
+		Expect(service.WriteConfig(GinkgoWriter, path)).To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(HavePrefix(`invalid --insecure: "yes" is not true or false`)),
+		))
+		Expect(path).ToNot(BeAnExistingFile())
+	})
+
+	It("Should refuse a flag of only the install command with another type", func() {
+		cmd, _ := MustSucceed2(service.NewCmd().Find([]string{"install"}))
+		cmd.Flags().VisitAll(func(flag *pflag.Flag) {
+			if flag.Name == "encrypt" || flag.Name == "auto-start" {
+				viper.Set(flag.Name, "yes")
+			}
+		})
+		// Only the first step runs, so a failure of the spec installs no service.
+		Expect(cmd.PreRunE(cmd, nil)).To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`"yes" is not true or false`)),
+		))
 	})
 
 	Describe("--encrypt", func() {

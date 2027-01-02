@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -149,6 +149,21 @@ var _ = Describe("Setting types", func() {
 		viper.Reset()
 		setFile("listen: localhost:9090")
 		MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""))
+	})
+
+	Describe("CheckSettings", func() {
+		It("Should accept settings of the correct type", func() {
+			setFile("insecure: true\nlisten: [{address: 'localhost:9090'}]")
+			Expect(start.CheckSettings()).To(Succeed())
+		})
+
+		It("Should return an error for a setting of another type", func() {
+			setFile("insecure: yes")
+			Expect(start.CheckSettings()).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(`invalid --insecure: "yes" is not true or false`),
+			))
+		})
 	})
 
 	It("Should use the default background disk rate for empty text", func() {

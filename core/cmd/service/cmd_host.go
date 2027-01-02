@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/errors"
+	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/term"
 )
@@ -308,7 +309,7 @@ func newStatusCmd() *cobra.Command {
 // relative path that no flag sets is an error, because the folder of that terminal is
 // not known.
 func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
-	if err := viper.BindPFlags(cmd.Flags()); err != nil {
+	if err := bindInstallFlags(cmd.Flags()); err != nil {
 		return err
 	}
 	log := filepath.Join(ConfigDir(), "logs", "synnax.log")
@@ -329,9 +330,21 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 				), validate.ErrValidation)
 			}
 		}
-		return nil
+		cmd.SilenceUsage = true
+		return checkCopiedSettings()
 	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
+}
+
+// checkCopiedSettings returns an error for a setting of another type when the service
+// has no config file. WriteConfig returns it only after the copy of the data, and a
+// second install refuses a service folder that already has data.
+func checkCopiedSettings() error {
+	exists, err := xos.FileExists(ConfigPath())
+	if err != nil || exists {
+		return err
+	}
+	return cmdstart.CheckSettings()
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setting"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/cmd/value"
 	certificate "github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -73,6 +75,7 @@ var configKeysIfSet = set.New(
 // disk-reserve, and background-disk-rate only when a flag, an environment variable, or
 // a config file sets them. With --encrypt, the Core serves TLS with a certificate that
 // it makes, and only to programs on this computer, which can also connect without TLS.
+// A setting with a value of another type is an error, because the Core would not start.
 // If a config file already exists, it is preserved to avoid overwriting user-customized
 // settings during reinstallation.
 //
@@ -94,6 +97,9 @@ func WriteConfig(out io.Writer, path string) error {
 		return xfs.OwnByAdmins(path)
 	}
 
+	if err = cmdstart.CheckSettings(); err != nil {
+		return err
+	}
 	// viper.AllSettings returns defaults instead of the values of bound flags, so each
 	// key is read with viper.Get.
 	settings := make(map[string]any)
@@ -236,4 +242,17 @@ func formatConfig(c *cobra.Command, info configInfo) {
 		}
 		c.Printf("  Insecure:     %t\n", info.Insecure)
 	}
+}
+
+// bindInstallFlags gives viper the flags of the install command. It returns
+// validate.ErrValidation when a flag that no config file has gets a value of another
+// type, such as from an environment variable.
+func bindInstallFlags(flags *pflag.FlagSet) error {
+	err := viper.BindPFlags(flags)
+	flags.VisitAll(func(flag *pflag.Flag) {
+		if err == nil && configKeysToExclude.Contains(flag.Name) {
+			err = value.Check(flag)
+		}
+	})
+	return err
 }
