@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package fs_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,16 +28,16 @@ var _ = Describe("ClaimDir on Windows", func() {
 	BeforeEach(func() {
 		above = MustSucceed(filepath.EvalSymlinks(GinkgoT().TempDir()))
 	})
-	grant := func(path, access string) {
+	grant := func(ctx context.Context, path, access string) {
 		GinkgoHelper()
-		out, err := exec.Command(
-			"icacls", path, "/grant", "*"+usersSID+":"+access,
+		out, err := exec.CommandContext(
+			ctx, "icacls", path, "/grant", "*"+usersSID+":"+access,
 		).CombinedOutput()
 		Expect(err).ToNot(HaveOccurred(), string(out))
 	}
 
-	It("Should close the folder to other accounts", func() {
-		grant(above, "(OI)(CI)(RX)")
+	It("Should close the folder to other accounts", func(ctx SpecContext) {
+		grant(ctx, above, "(OI)(CI)(RX)")
 		path := filepath.Join(above, "data")
 		Expect(xfs.ClaimDir(path)).To(Equal(path))
 		protected, sids := readDACL(path)
@@ -45,10 +46,10 @@ var _ = Describe("ClaimDir on Windows", func() {
 		Expect(sids).To(ContainElements(systemSID, adminsSID))
 	})
 
-	It("Should close a folder that was open to other accounts", func() {
+	It("Should close a folder that was open to other accounts", func(ctx SpecContext) {
 		path := filepath.Join(above, "data")
 		Expect(os.Mkdir(path, 0o755)).To(Succeed())
-		grant(path, "(OI)(CI)(F)")
+		grant(ctx, path, "(OI)(CI)(F)")
 		Expect(xfs.ClaimDir(path)).To(Equal(path))
 		_, sids := readDACL(path)
 		Expect(sids).ToNot(ContainElement(usersSID))
@@ -56,8 +57,8 @@ var _ = Describe("ClaimDir on Windows", func() {
 
 	DescribeTable(
 		"Should refuse a folder that other accounts can replace",
-		func(access string) {
-			grant(above, access)
+		func(ctx SpecContext, access string) {
+			grant(ctx, above, access)
 			path := filepath.Join(above, "data")
 			Expect(xfs.ClaimDir(path)).Error().
 				To(beRefused("can move or replace "+above, `:\Synnax Core`))
@@ -72,8 +73,8 @@ var _ = Describe("ClaimDir on Windows", func() {
 
 	DescribeTable(
 		"Should take a folder that other accounts cannot replace",
-		func(access string) {
-			grant(above, access)
+		func(ctx SpecContext, access string) {
+			grant(ctx, above, access)
 			path := filepath.Join(above, "data")
 			Expect(xfs.ClaimDir(path)).To(Equal(path))
 		},
