@@ -212,6 +212,7 @@ func validateType[T, N antlr.ParserRuleContext](
 			firstType,
 			next,
 			unit,
+			items[0],
 			items[i],
 		); !ok {
 			return
@@ -239,14 +240,20 @@ func checkOperand[T, N antlr.ParserRuleContext](
 	want operand,
 	first, firstType, next basetypes.Type,
 	unit *basetypes.Unit,
-	item T,
+	leftItem, item T,
 ) (basetypes.Type, bool) {
 	nextType := next.Unwrap()
 	// Check the units also for a type variable, because its unit is known at parse
 	// time. analyzePower checks the units of '^'.
 	if firstType.Unit != nil || nextType.Unit != nil {
 		sum := basetypes.WithUnit(firstType, unit)
-		if !units.ValidateBinaryOp(ctx, opName, sum, nextType) {
+		if basetypes.OperandUnit(opName, unit, nextType.Unit) != nil &&
+			basetypes.TemperaturesDiffer(unit, nextType.Unit) {
+			if !checkTemperature(ctx, leftItem, first, next) ||
+				!checkTemperature(ctx, item, next, first) {
+				return firstType, false
+			}
+		} else if !units.ValidateBinaryOp(ctx, opName, sum, nextType) {
 			return firstType, false
 		}
 		CheckOperandUnits(ctx, first, next)
@@ -1171,6 +1178,10 @@ func analyzeTypeCast(
 				targetType,
 			),
 		)
+		return
+	}
+	if basetypes.TemperaturesDiffer(sourceType.Unit, targetType.Unit) &&
+		!checkTemperature(ctx, expr, sourceType, targetType) {
 		return
 	}
 	ReportConversion(ctx, expr, sourceType, targetType)

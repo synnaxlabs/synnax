@@ -10,10 +10,14 @@
 package types_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/unit"
 )
 
 var _ = Describe("UnitsAssignable", func() {
@@ -284,11 +288,61 @@ var _ = Describe("WriteConverts", func() {
 		Entry("another unit of the dimension", s, ns, true),
 		Entry("a rate to a time span", hz, ns, true),
 		Entry("a time span to a rate", ns, hz, false),
+		Entry("a temperature in °C to K",
+			types.ReadUnit("°C"), types.ReadUnit("K"), true),
 		Entry("the same unit", ns, ns, false),
 		Entry("another dimension", psi, ns, false),
 		Entry("no unit on the source", (*types.Unit)(nil), ns, false),
 		Entry("no unit on the target", hz, (*types.Unit)(nil), false),
 	)
+})
+
+var _ = Describe("Temperature", func() {
+	DescribeTable("units of two temperatures with two zeros",
+		func(a, b string, want bool) {
+			Expect(types.TemperaturesDiffer(types.ReadUnit(a), types.ReadUnit(b))).
+				To(Equal(want))
+			Expect(types.TemperaturesDiffer(types.ReadUnit(b), types.ReadUnit(a))).
+				To(Equal(want))
+		},
+		Entry("°C and K", "°C", "K", true),
+		Entry("°C and °F", "°C", "°F", true),
+		Entry("°F and °R", "°F", "°R", true),
+		Entry("one unit", "°C", "°C", false),
+		Entry("K and mK, which a factor converts", "K", "mK", false),
+		Entry("a temperature and a difference", "°C", "Δ°C", false),
+		Entry("a temperature and a rate", "°C", "°C/s", false),
+		Entry("a temperature and a pressure", "°C", "psi", false),
+	)
+
+	It("Should report no difference from a value with no unit", func() {
+		Expect(types.TemperaturesDiffer(types.ReadUnit("°C"), nil)).To(BeFalse())
+	})
+
+	names := []string{"°C", "°F", "K", "°R", "mK"}
+	var pairs []TableEntry
+	for _, from := range names {
+		for _, to := range names {
+			if types.TemperaturesDiffer(types.ReadUnit(from), types.ReadUnit(to)) {
+				pairs = append(pairs, Entry(from+" to "+to, from, to))
+			}
+		}
+	}
+	DescribeTable("the number that a screen shows, from", func(from, to string) {
+		onScreen := MustBeOK(unit.NewConversion(
+			MustBeOK(unit.Find(from)), MustBeOK(unit.Find(to)),
+		))
+		shown := onScreen.Series(telem.Arrange(-500.0, 5501, 1))
+		for i := range 5501 {
+			v := float64(i - 500)
+			want := MustSucceed(telem.ValueAs[float64](shown, i))
+			got := types.ConvertReading(v, types.ReadUnit(from), types.ReadUnit(to))
+			Expect(got).To(BeNumerically("~", want, 1e-9))
+			if want == math.Trunc(want) {
+				Expect(math.Trunc(got)).To(Equal(want), "%v %s in %s", v, from, to)
+			}
+		}
+	}, pairs)
 })
 
 var _ = Describe("PeriodFactor", func() {

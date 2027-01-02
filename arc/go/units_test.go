@@ -87,6 +87,28 @@ var _ = Describe("Units of channels", func() {
 		Entry("from a number with no unit that also goes to a channel in psi",
 			"sequence main() {\nlimit := 0.0\nstage s {\nf64(p_psi) -> limit\n"+
 				"limit -> out_psi\nlimit -> out_bar\n}\n}\np_psi => main()", 50.0),
+		Entry("from a temperature in a variable to an input in °C",
+			"func f(t f64 degC) f64 { return f64(t) }\n"+
+				"sequence main() {\nheld f64 K := 300.0\nstage s {\n"+
+				"p_psi -> f(t=held) -> out_bar\n}\n}\np_psi => main()", 26.85),
+		Entry("from a temperature in a variable that a flow writes to an input in °C",
+			"func f(t f64 degC) f64 { return f64(t) }\n"+
+				"sequence main() {\nheld f64 K := 300.0\nstage s {\n"+
+				"f64 K(f64(p_psi)) -> held\nheld -> f(t=held) -> out_bar\n"+
+				"}\n}\np_psi => main()", 50-273.15),
+		Entry("from a constant in °C to a sequence with an input in K",
+			"start f64 degC := 50degC\nsequence report(t f64 K) {\nstage s {\n"+
+				"f64(t) -> out_bar\n}\n}\nsequence main() {\nstage s {\n"+
+				"p_psi > 10psi => report(t=start)\n}\n}\np_psi => main()", 50+273.15),
+		Entry("from a variable in °C to a sequence with an input in K",
+			"sequence report(t f64 K) {\nstage s {\nf64(t) -> out_bar\n}\n}\n"+
+				"sequence main() {\nheld f64 degC := 0.0\nstage s {\n"+
+				"f64 degC(f64(p_psi)) -> held\nheld > 10degC => report(t=held)\n"+
+				"}\n}\np_psi => main()", 50+273.15),
+		Entry("from a temperature in °C to a variable in K",
+			"sequence main() {\nheld f64 K := 300.0\nstage s {\n"+
+				"f64 degC(f64(p_psi)) -> held\nf64(held) -> out_bar\n"+
+				"}\n}\np_psi => main()", 50+273.15),
 		Entry("from a sum that starts with a literal in the other unit",
 			"1bar + p_psi + p_psi -> out_bar", 1+2*bar),
 		Entry("from an average", "import math\np_psi -> math.avg() -> out_bar", bar),

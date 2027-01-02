@@ -1371,8 +1371,10 @@ func bindVariable[T antlr.ParserRuleContext](
 ) (argument, bool) {
 	var (
 		from     = sym.Type.UnwrapChan()
-		converts = types.UnitsConvertible(from.Unit, param.Type.Unit)
-		write    = expression.Write{AST: expr, Source: sym.Type, Target: param.Type}
+		converts = types.WriteConverts(from.Unit, param.Type.Unit)
+		write    = expression.Write{
+			AST: expr, Value: expr, Source: sym.Type, Target: param.Type,
+		}
 	)
 	outer, constant := shell.args[sym]
 	if register := shell.varNodes[sym].register; !constant && register != nil {
@@ -3924,6 +3926,12 @@ func sinkScale(
 	if len(to) == 0 || !types.WriteConverts(from.Unit, to[0].Type.Unit) {
 		return nodeResult{}, false
 	}
+	// The analyzer types a sink that it checked. It checks no value of a function with
+	// named outputs, which can be a difference of two temperatures.
+	if _, checked := ctx.TypeMap[ctx.AST.Identifier()]; !checked &&
+		types.TemperaturesDiffer(from.Unit, to[0].Type.Unit) {
+		return nodeResult{}, false
+	}
 	return buildScaleNode(from, to[0].Type, kg), true
 }
 
@@ -4295,7 +4303,8 @@ func (p *inputParser) parseVariable(
 	}
 	if check || truncated {
 		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: truncated,
+			AST: expr, Value: expr, Source: sym.Type, Target: paramType,
+			RoundsToZero: truncated,
 		})
 	}
 	if rn == nil {

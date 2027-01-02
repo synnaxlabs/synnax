@@ -70,6 +70,9 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if types.UnitsReciprocal(from.Unit, to.Unit) {
 		return emitPeriod(ctx, from, to)
 	}
+	if types.TemperaturesDiffer(from.Unit, to.Unit) {
+		return emitTemperature(ctx, from, to)
+	}
 	if !types.UnitsConvertible(from.Unit, to.Unit) {
 		return emitKindCast(ctx, from, to)
 	}
@@ -157,6 +160,27 @@ func emitPeriod[ASTNode antlr.ParserRuleContext](
 	if to.IsInteger() {
 		ctx.Writer.WriteOpcode(wasm.OpF64Nearest)
 	}
+	return emitKindCast(ctx, f64, to)
+}
+
+// emitTemperature converts the reading on the stack between units with two zeros.
+func emitTemperature[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	from, to types.Type,
+) error {
+	f64 := types.F64()
+	if err := emitKindCast(ctx, from, f64); err != nil {
+		return err
+	}
+	zero, up, down, offset := types.TemperatureFactors(from.Unit, to.Unit)
+	ctx.Writer.WriteF64Const(zero)
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Sub)
+	ctx.Writer.WriteF64Const(up)
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
+	ctx.Writer.WriteF64Const(down)
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Div)
+	ctx.Writer.WriteF64Const(offset)
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Add)
 	return emitKindCast(ctx, f64, to)
 }
 

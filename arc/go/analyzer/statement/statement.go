@@ -1921,6 +1921,11 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 			// The result of op converts, and not expr.
 			expr = nil
 		}
+	} else if to, value := target.Unwrap(), source.Unwrap(); types.TemperaturesDiffer(
+		to.Unit, value.Unit,
+	) {
+		// The two units count from two zeros, so no sum or remainder takes both.
+		return units.ValidateBinaryOp(ctx, "+", to, value)
 	}
 	_, ok := checkUnits(ctx, varScope.Name, declaration, expr, source, target)
 	return ok

@@ -231,8 +231,12 @@ var _ = Describe("Units of channels", func() {
 			"struct tank {\n    pt chan f64 bar,\n}\n"+
 				"ox := tank{pt = p_psi}\nox.pt -> out",
 			"cannot assign chan f64 psi to 'ox.pt' (type chan f64 bar)"),
-		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
-			"incompatible dimensions: °C vs K"),
+		Entry("a unit that does not convert", "temp > p_psi -> out_bool",
+			"incompatible dimensions: °C vs psi"),
+		Entry("a named output that can be a difference of two temperatures",
+			"func rise(t f64 degC) (r f64 degC) { r = t - 20degC }\n"+
+				"temp -> rise(t=temp) -> temp_k",
+			"expected f64 K, got f64 °C in edge from 'rise' output 'r'"),
 	)
 
 	DescribeTable("Should refuse an unknown unit of a literal in",
@@ -247,6 +251,23 @@ var _ = Describe("Units of channels", func() {
 			"func f(v f64) f64 { return v }\nfunc g() { x := f(5bogus) }"),
 		Entry("a config value",
 			"func f(v f64) {x f64} f64 { return x + v }\nplain -> f(v=5bogus) -> out"),
+	)
+
+	DescribeTable("Should warn when a temperature in a whole number converts",
+		func(ctx SpecContext, from, to string, warns bool) {
+			diag := diagnose(ctx, fmt.Sprintf(
+				"func f(t i32 %s) i32 %s { return t }", from, to,
+			))
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			loss := ContainElement(HaveField("Code", codes.UnitPrecisionLoss.Code))
+			if !warns {
+				loss = Not(loss)
+			}
+			Expect(*diag).To(loss)
+		},
+		Entry("by a zero with a fraction", "degC", "K", true),
+		Entry("by a factor with a fraction", "degC", "degF", true),
+		Entry("but not when each number stays whole", "degC", "mK", false),
 	)
 
 	It("Should warn when a write converts a whole number", func(ctx SpecContext) {
@@ -461,6 +482,9 @@ var _ = Describe("Units of channels", func() {
 			"cannot write K/°C to 'x' (K)"),
 		Entry("a product", "x := c\ny := 1 / k\nx *= y\nreturn f64(x)",
 			"cannot write °C*1/K to 'x' (°C)"),
+		Entry("a sum", "x := k\nx += c\nreturn f64(x)", "K vs °C"),
+		Entry("a difference", "x := c\nx -= k\nreturn f64(x)", "°C vs K"),
+		Entry("a remainder", "x := c\nx %= k\nreturn f64(x)", "°C vs K"),
 	)
 
 	// inFunc returns a program with body in a function that has a parameter t in °C.
@@ -524,6 +548,52 @@ var _ = Describe("Units of channels", func() {
 		Entry("a variable of a flow", "dt := temp - 20degC\nf64(dt / 1s) -> out"),
 	)
 
+	DescribeTable("Should refuse math in the unit of another temperature",
+		func(ctx SpecContext, raw, from, to, name string) {
+			diag := diagnose(ctx, raw)
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			d := diag.Errors()[0]
+			Expect(d.Message).To(Equal(fmt.Sprintf(
+				"incompatible dimensions: only one reading converts from %s to %s, "+
+					"because math can give a difference", from, to,
+			)))
+			Expect(d.Notes).To(ConsistOf(HaveField("Message", fmt.Sprintf(
+				"hint: convert each reading first, such as f64 %s(reading)", name,
+			))))
+			Expect(d.Fixes).To(BeEmpty())
+		},
+		Entry("a difference", "temp - out_temp -> temp_k", "°C", "K", "K"),
+		Entry("a difference in K", "temp_k - 280K -> out_temp", "K", "°C", "degC"),
+		Entry("a cast of a difference",
+			"f64 K(temp - out_temp) -> temp_k", "°C", "K", "K"),
+		Entry("a comparison of a difference",
+			"temp - out_temp > 5K -> out_bool", "°C", "K", "K"),
+		Entry("a comparison with a difference",
+			"temp_k > temp - out_temp -> out_bool", "°C", "K", "K"),
+		Entry("a conversion by hand", "temp * 1.8 + 32 -> temp_f", "°C", "°F", "degF"),
+		Entry("an average", "(temp + out_temp) / 2 -> temp_f", "°C", "°F", "degF"),
+		Entry("the opposite", "-temp -> temp_k", "°C", "K", "K"),
+		Entry("the average of a flow",
+			"import math\ntemp -> math.avg() -> temp_k", "°C", "K", "K"),
+		Entry("the result of a function",
+			"func rise(t f64 degC) f64 degC { return t - 20degC }\n"+
+				"f64 K(rise(temp)) -> temp_k", "°C", "K", "K"),
+		Entry("the result of a function in a flow",
+			"func rise(t f64 degC) f64 degC { return t - 20degC }\n"+
+				"temp -> rise(t=temp) -> temp_k", "°C", "K", "K"),
+		Entry("a variable that starts as math",
+			"func f(t f64 degC) f64 K {\nd := t - 20degC\nreturn d\n}",
+			"°C", "K", "K"),
+		Entry("a variable of a variable, which can hold a difference later",
+			"func f(t f64 degC) f64 K {\nd := t\nd = t - 20degC\nreturn d\n}",
+			"°C", "K", "K"),
+		Entry("an element", "func f(t f64 degC) f64 K { return [t, 5degC][0] }",
+			"°C", "K", "K"),
+		Entry("a series",
+			"func f(t f64 degC) f64 K {\nx series f64 K := [t]\nreturn x[0]\n}",
+			"°C", "K", "K"),
+	)
+
 	DescribeTable("Should not convert a value with no unit",
 		func(ctx SpecContext, raw string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
@@ -554,6 +624,14 @@ var _ = Describe("Units of channels", func() {
 		Entry("a literal that a channel compares with",
 			"p_bar > 50psi -> out_bool", "50psi is 3.44738 bar",
 			"p_bar > 50bar -> out_bool", "p_bar > 3.44738bar -> out_bool"),
+		Entry("a literal that a temperature compares with",
+			"temp > 300K -> out_bool", "300K is 26.85 °C",
+			"temp > 300degC -> out_bool", "temp > 26.85degC -> out_bool"),
+		Entry("a negative literal that a temperature compares with",
+			"temp_f > -10degC -> out_bool", "-10degC is 14 °F",
+			"temp_f > -10degF -> out_bool", "temp_f > 14degF -> out_bool"),
+		Entry("a reading that a temperature compares with",
+			"temp > temp_k -> out_bool", "temp_k converts from K to °C"),
 		Entry("a literal before the channel",
 			"50psi < p_bar -> out_bool", "50psi is 3.44738 bar",
 			"50bar < p_bar -> out_bool", "3.44738bar < p_bar -> out_bool"),
@@ -645,6 +723,12 @@ var _ = Describe("Units of channels", func() {
 		Entry("in a flow of a literal", "f64(5bar) -> out_psi",
 			"removes the unit bar, so 'out_psi' takes the number in psi",
 			"5bar -> out_psi", "5psi -> out_psi"),
+		Entry("in a flow of a temperature", "f64(temp) -> temp_f",
+			"removes the unit °C, so 'temp_f' takes the number in °F",
+			"f64 degF(temp) -> temp_f"),
+		Entry("in a flow of a difference, with no code that converts it",
+			"f64(temp - out_temp) -> temp_f",
+			"removes the unit °C, so 'temp_f' takes the number in °F"),
 	)
 
 	DescribeTable("Should not warn about a write to a channel of",

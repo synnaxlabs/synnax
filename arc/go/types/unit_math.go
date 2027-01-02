@@ -78,6 +78,8 @@ var relative = set.New(
 	unit.KindAbsolutePressure, unit.KindGaugePressure, unit.KindTemperatureDifference,
 )
 
+var comparisons = set.New("==", "!=", "<", "<=", ">", ">=")
+
 const (
 	// absoluteZero is how far below 0 °C each absolute scale of temperature starts.
 	absoluteZero = 273.15
@@ -182,6 +184,9 @@ func UnitKind(u *Unit) unit.Kind {
 // angle or a ratio that only one of them names: %·V over V is in %, and so is mA over
 // mA/%.
 func OperandUnit(op string, a, b *Unit) *Unit {
+	if TemperaturesDiffer(a, b) && comparisons.Contains(op) {
+		return a
+	}
 	if UnitsIncompatible(a, b) || (op == "*" || op == "/") && !sameNumbers(a, b) {
 		return nil
 	}

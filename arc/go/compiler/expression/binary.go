@@ -169,6 +169,16 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 ) (Operand, error) {
 	hint := left.Unwrap()
 	unit := types.OperandUnit(op, hint.Unit, ctx.TypeMap[operand].Unwrap().Unit)
+	if types.TemperaturesDiffer(unit, ctx.TypeMap[operand].Unwrap().Unit) {
+		// Each side compares as an f64 in the unit of left, so no fraction is lost.
+		calc := types.WithUnit(types.F64(), unit)
+		emitNumericCast(ctx, hint, calc)
+		t, err := compile(ctx.Child(operand).WithHint(types.Type{}))
+		if err != nil {
+			return Operand{}, err
+		}
+		return Operand{Type: t, Calculation: calc}, EmitCast(ctx, t.Unwrap(), calc)
+	}
 	calc, wide := calculationType(op, left, ctx.TypeMap[operand])
 	var err error
 	if wide {

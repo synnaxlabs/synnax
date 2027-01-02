@@ -517,11 +517,15 @@ the automation reads in.
 Every unit of the list reaches the compiler. The unit of Arc
 (`schemas/arc/types.oracle`) is dimensions and one factor, so it holds each unit of a
 kind that Arc has. inHg converts, though Arc text has no name for it. That shape cannot
-hold the offset of °C, or tell psig from psi, and it does not change here (§4). Such a
-unit, and one of a kind that Arc does not have, such as kg/s, is a name with no factor.
-It equals only itself. A comparison of a channel in °C with `300K` is an error that
-names both. An exponent can be any number with no unit, since `dp ^ 0.5` must still
-compile when `dp` gets psi.
+hold the offset of °C, or tell psig from psi, and it does not change here. Such a unit,
+and one of a kind that Arc does not have, such as kg/s, is a name with no factor. It
+equals only itself. An exponent can be any number with no unit, since `dp ^ 0.5` must
+still compile when `dp` gets psi.
+
+One reading converts between °C, °F, and K, as on a screen, so a channel in °C compares
+with `300K`. The list gives the zero of each. The result of math does not convert,
+because nothing tells a temperature from a difference: 10 °C is 50 °F, and a rise of 10
+°C is a rise of 18 °F.
 
 A write in text converts to the unit of the channel, as a write to a variable does:
 `p_psi -> p_bar` writes bar. When one of them has no unit, the number goes in as it is.
@@ -562,9 +566,8 @@ entry for a channel in `units` of the Arc or calculation sets what the compiler 
 
 ## 4 Not in this design
 
-Units that follow from math, such as a distance over a time, get their own RFC, and so
-do units with an offset inside Arc. So do limits. Unit conversion inside a scale stays
-in the scale.
+Units that follow from math, such as a distance over a time, get their own design, and
+so do limits. Unit conversion inside a scale stays in the scale.
 
 A label covers a whole entry. So a sensor that someone swaps on Monday and labels on
 Wednesday leaves two days in the wrong unit, and nothing here corrects a part of an

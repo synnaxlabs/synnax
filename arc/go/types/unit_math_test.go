@@ -263,6 +263,9 @@ var _ = Describe("Unit math", func() {
 		Entry("one for a speed over a radius times an angular speed",
 			"/", "m/s", "rpm·m", read("rpm·m")),
 		Entry("one for a sum", "+", "mA", "mA/%", read("mA")),
+		Entry("the left of two temperatures that compare", ">", "°C", "K", read("°C")),
+		Entry("none for a sum of two temperatures", "+", "°C", "K", nil),
+		Entry("none for a remainder of two temperatures", "%", "°C", "K", nil),
 	)
 
 	DescribeTable("Result with no size",

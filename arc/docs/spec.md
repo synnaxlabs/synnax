@@ -236,8 +236,16 @@ is W. A unit per angle, such as mm/rev, does not convert to the unit alone.
 
 A reading in °C or °F does not count from absolute zero, so such a channel in a product,
 a quotient, or a power that gives another unit is an error. It is also an error beside a
-temperature in another unit, such as °C over K. A unit with no known size, such as the
-"widgets" of a channel, takes part in the math and converts to no other unit.
+temperature in another unit, such as °C over K.
+
+One reading converts between °C, °F, and K in a write, an argument, a cast, and a
+comparison. One reading is a literal, a channel, a parameter, a field of a struct, a
+variable with a written type or a literal as its first value, or a cast of one reading.
+Any other value is an error there, because math can give a difference, which has no
+zero.
+
+A unit with no known size, such as the "widgets" of a channel, takes part in the math
+and converts to no other unit.
 
 A number written alone takes the unit of the variable that it is written to. In a sum, a
 number with no unit takes the unit of the other operand. As a factor, it has no unit.

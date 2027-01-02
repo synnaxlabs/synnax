@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 )
 
 // wholeFactorTolerance is the relative error under which a factor is a whole number.
@@ -179,7 +180,34 @@ func UnitsReciprocal(from, to *Unit) bool {
 		to.Dimensions.Equal(DimTime)
 }
 
+// TemperaturesDiffer reports whether a and b are two temperatures that count from two
+// zeros, such as °C and K. A reading converts between them, and a difference does not.
+func TemperaturesDiffer(a, b *Unit) bool {
+	return unitsDiffer(a, b) && UnitKind(a) == unit.KindTemperature &&
+		UnitKind(b) == unit.KindTemperature && (a.Scale == 0 || b.Scale == 0)
+}
+
+// ConvertReading returns the reading v, in from, in the unit to. The units convert, or
+// they are two temperatures.
+func ConvertReading(v float64, from, to *Unit) float64 {
+	if !TemperaturesDiffer(from, to) {
+		return v * UnitFactor(from, to)
+	}
+	zero, up, down, offset := TemperatureFactors(from, to)
+	return (v-zero)*up/down + offset
+}
+
+// TemperatureFactors returns the numbers of (v - zero) * up / down + offset, which
+// converts a reading v between from and to.
+func TemperatureFactors(from, to *Unit) (zero, up, down, offset float64) {
+	f, _ := unit.Find(from.Name)
+	t, _ := unit.Find(to.Name)
+	return f.Zero, f.Factor * t.Divisor, f.Divisor * t.Factor, t.Zero
+}
+
 // WriteConverts reports whether a value in from converts on its way to a target in to.
+// The analyzer refuses a temperature that is not one reading.
 func WriteConverts(from, to *Unit) bool {
-	return UnitsConvertible(from, to) || UnitsReciprocal(from, to)
+	return UnitsConvertible(from, to) || UnitsReciprocal(from, to) ||
+		TemperaturesDiffer(from, to)
 }
