@@ -426,6 +426,8 @@
   it, another takes control, or 5 seconds pass. After that, it is the value that the
   command channel reports.
 - A sent value never shows as the state.
+- The menu opens below the name and the readout of its symbol, or above them, so it
+  covers neither. It lines up with the drawing.
 
 ## The wait for a device
 

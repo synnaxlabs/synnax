@@ -14,13 +14,13 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage, pressInPage } from "@synnaxlabs/lyra/testutil";
-import { id } from "@synnaxlabs/x";
+import { box, id } from "@synnaxlabs/x";
 import { act } from "@testing-library/react";
 import { type NodeProps, ReactFlow, ReactFlowProvider } from "@xyflow/react";
 import { type FC, Profiler, type PropsWithChildren, type ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
-import { render } from "vitest-browser-react";
+import { cleanup, render } from "vitest-browser-react";
 import type { z } from "zod";
 
 import { Keepout } from "@/schematic/keepout";
@@ -74,6 +74,7 @@ const renderNode = async (
   Wrapper: FC<PropsWithChildren>,
   config: Config,
   onConfigChange = vi.fn(),
+  name = "",
 ) =>
   await render(
     <Wrapper>
@@ -86,7 +87,7 @@ const renderNode = async (
               <Node.REGISTRY.symbol.Node
                 nodeKey="s1"
                 selected={false}
-                name=""
+                name={name}
                 onNameChange={() => {}}
                 onConfigChange={onConfigChange}
                 config={schematic.symbolNodeConfigZ.parse({
@@ -344,6 +345,126 @@ describe("Symbol node", () => {
     await clickInPage(open);
     await expect.poll(() => sinks.get(7)?.values).toEqual([1]);
     await expect.element(open).not.toBeInTheDocument();
+  });
+
+  describe("where the command menu opens", () => {
+    const rect = (selector: string): box.Box => {
+      const el = document.querySelector(selector);
+      assert(el != null, `nothing matches ${selector}`);
+      return box.construct(el);
+    };
+
+    // With waiting, a first press sends a command that the device does not answer yet.
+    const openMenu = async (
+      config: Partial<Config> = {},
+      { zoom = 1, waiting = false, top = 200 } = {},
+    ) => {
+      const { factory } = TelemTest.createChannels(waiting ? { 5: 0, 7: 0 } : {});
+      const Wrapper = createSynnaxWrapper({
+        client: null,
+        additionalRegistry: REGISTRY,
+        renderContext: canvasTest.record(),
+        telemFactories: [factory],
+      });
+      const { container } = await renderNode(
+        ({ children }) => (
+          <Wrapper>
+            <div
+              style={{
+                position: "absolute",
+                left: 200,
+                top,
+                transform: `scale(${zoom})`,
+                transformOrigin: "0 0",
+              }}
+            >
+              {children}
+            </div>
+          </Wrapper>
+        ),
+        {
+          spec: { type: "builtin", name: "valve" },
+          states: [{ key: "active", source: { type: "channel", key: 5, command: 7 } }],
+          ...config,
+        },
+        undefined,
+        "Fuel valve",
+      );
+      const button = await vi.waitUntil(() => queryButton(container));
+      if (waiting) {
+        await expect
+          .element(page.getByRole("img", { name: "Unknown" }))
+          .not.toBeInTheDocument();
+        await clickInPage(button);
+        await vi.waitUntil(() => button.querySelector(".pluto-command-light"));
+      }
+      await clickInPage(button);
+      const menu = page.getByRole("dialog");
+      await expect.element(menu).toBeVisible();
+      // The frame places the menu after its first layout.
+      await vi.waitUntil(() => (menu.element() as HTMLElement).style.left !== "");
+      return {
+        node: rect('[data-id="s1"]'),
+        menu: box.construct(menu.element()),
+        // The button is the box of the drawing, a little wider than its lines.
+        body: box.construct(button),
+        drawing: rect(".pluto-symbol__drawing"),
+        readout: rect(".pluto-symbol__readout"),
+        name: rect(".pluto-symbol__label"),
+      };
+    };
+
+    it.each<[string, Partial<Config>]>([
+      ["in its usual place", {}],
+      ["above", { places: { items: [{ item: "readout", side: "top" }], sides: [] } }],
+      ["beside", { places: { items: [{ item: "readout", side: "left" }], sides: [] } }],
+      [
+        "moved by a person",
+        {
+          places: {
+            items: [{ item: "readout", side: "bottom", nudge: { x: 30, y: 25 } }],
+            sides: [],
+          },
+        },
+      ],
+    ])("should keep clear of a readout %s and of the name", async (_, config) => {
+      const { node, menu, readout, name } = await openMenu(config);
+      // The readout is outside the box of the node, so that box cannot place the menu.
+      expect(box.contains(node, readout)).toBe(false);
+      expect(box.area(box.intersection(menu, readout))).toBe(0);
+      expect(box.area(box.intersection(menu, name))).toBe(0);
+    });
+
+    it.each([0.5, 2])(
+      "should open next to the symbol at a zoom of %s",
+      async (zoom) => {
+        const { menu, drawing, readout, name } = await openMenu({}, { zoom });
+        const lowest = Math.max(...[drawing, readout, name].map((b) => box.bottom(b)));
+        const gap = box.top(menu) - lowest;
+        expect(gap).toBeGreaterThanOrEqual(0);
+        // The space around the items of the symbol grows with the zoom.
+        expect(gap).toBeLessThan(20 * zoom);
+      },
+    );
+
+    it("should open above the name and the readout with no room below", async () => {
+      const { menu, body, drawing, readout, name } = await openMenu(
+        {},
+        { top: window.innerHeight - 100 },
+      );
+      const highest = Math.min(...[drawing, readout, name].map((b) => box.top(b)));
+      expect(box.bottom(menu)).toBeLessThanOrEqual(highest);
+      expect(box.left(menu)).toBeCloseTo(box.left(body), 0);
+    });
+
+    it("should open in the same place while the symbol waits for its device", async () => {
+      const usual = await openMenu();
+      await cleanup();
+      const waiting = await openMenu({}, { waiting: true });
+      expect(document.querySelector(".pluto-command-light")).not.toBeNull();
+      expect(box.area(box.intersection(waiting.menu, waiting.readout))).toBe(0);
+      expect(box.topLeft(waiting.menu)).toEqual(box.topLeft(usual.menu));
+    });
   });
 
   it("should take a click on a valve's drawing but not beside it in its box", async () => {
