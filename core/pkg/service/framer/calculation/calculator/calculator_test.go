@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
@@ -63,6 +64,7 @@ func saveReport(context.Context, channel.Key, string, calculator.Status) bool {
 var _ = Describe("Calculator", Ordered, func() {
 	var (
 		db         *gorp.DB
+		framerSvc  *framer.Service
 		channelSvc *channel.Service
 		creator    calctestutil.Creator
 	)
@@ -106,7 +108,7 @@ var _ = Describe("Calculator", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
-		db = node.DB
+		db, framerSvc = node.DB, node.Framer
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: node.DB,
 		}))
@@ -1103,7 +1105,139 @@ var _ = Describe("Calculator", Ordered, func() {
 			Entry("3 s after it", telem.TimeStamp(5), float32(205)),
 			Entry("1 day after it", telem.TimeStamp(86_402), float32(86_602)),
 		)
+
+		It(
+			"Should give a loaded sample in the unit of its input",
+			func(ctx SpecContext) {
+				clocks, next = newClocks(2), [2]uint32{}
+				bases = []channel.Channel{
+					{Handle: UniqueChannelName(), DataType: telem.Float32T},
+					{
+						Handle:   UniqueChannelName(),
+						DataType: telem.Int16T,
+						Units:    map[channel.UnitKey]string{0: "bar", 1: "kPa"},
+						Unit:     1,
+					},
+				}
+				createInputs(ctx, clocks, &bases)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+					Handle: UniqueChannelName(),
+					Expression: fmt.Sprintf(
+						"return %s + f32(%s)", bases[0].Handle, bases[1].Handle,
+					),
+					Primary: new(bases[0].Key()),
+				}, calculator.Config{
+					Units: MustSucceed(framerSvc.NewUnitReader(
+						ctx, framer.UnitSelection{}, channel.Keys{bases[1].Key()},
+					)),
+					Load: func(
+						context.Context,
+						channel.Channel,
+						telem.TimeStamp,
+						telem.TimeStamp,
+						int64,
+					) ([]stljoin.Part, error) {
+						return []stljoin.Part{{
+							Data: telem.NewSeriesV(4.1),
+							Time: telem.NewSeriesSecondsTSV(2),
+						}}, nil
+					},
+				})
+				of, _ := MustSucceed2(c.Next(
+					ctx, clocked(frameAt(5, seconds(5, 5), nil)), frame.Frame{},
+				))
+				Expect(of.Get(calc.Key()).Series).To(ConsistOf(
+					MatchSeriesDataV[float32](415),
+				))
+			},
+		)
 	})
+
+	inUnit := func(key uint16, s telem.Series) telem.Series {
+		s.Unit = key
+		return s
+	}
+
+	// Each case gives the series of a channel of dt that was in bar, then in V, and is
+	// in kPa now. want holds the samples that a calculation in the unit with key takes.
+	DescribeTable("ConvertParts",
+		func(
+			ctx SpecContext,
+			dt telem.DataType,
+			key uint16,
+			want telem.Series,
+			series ...telem.Series,
+		) {
+			ch := channel.Channel{
+				RawKey:   1,
+				DataType: dt,
+				Units:    map[channel.UnitKey]string{0: "bar", 1: "V", 2: "kPa"},
+				Unit:     2,
+			}
+			mod := compiler.Module{Calculation: calculation.Calculation{
+				Units: []channel.UnitUse{
+					{Channel: ch.Key(), Unit: channel.UnitKey(key)},
+				},
+			}}
+			r := units.NewReader(nil)
+			Expect(r.Set(
+				framer.UnitSelection{Keys: map[channel.Key]uint16{ch.Key(): key}},
+				map[channel.Key]distchannel.Channel{ch.Key(): ch.Distribution()},
+			)).To(Succeed())
+			var stamps []telem.TimeStamp
+			parts := make([]stljoin.Part, 0, len(series))
+			for _, data := range series {
+				first := len(stamps)
+				for range data.Len() {
+					stamps = append(stamps, telem.TimeStamp(len(stamps)))
+				}
+				parts = append(parts, stljoin.Part{
+					Data: data, Time: telem.NewSeries(stamps[first:]),
+				})
+			}
+			data, time := []byte{}, []byte{}
+			for _, p := range MustSucceed(
+				calculator.ConvertParts(ctx, mod, r, ch, parts),
+			) {
+				Expect(p.Data.DataType).To(Equal(want.DataType))
+				data, time = append(data, p.Data.Data...), append(time, p.Time.Data...)
+			}
+			Expect(data).To(Equal(want.Data))
+			last := stamps[len(stamps)-int(want.Len()):]
+			Expect(time).To(Equal(telem.NewSeries(last).Data))
+		},
+		Entry("in the unit, then the data type",
+			telem.Int16T, uint16(2), telem.NewSeriesV[int16](410, 420),
+			telem.NewSeriesV(4.1, 4.2),
+		),
+		Entry("with the fractions of a unit that the channel had",
+			telem.Int16T, uint16(0), telem.NewSeriesV(4.15, 4.2),
+			telem.NewSeriesV(4.15), inUnit(2, telem.NewSeriesV[int16](420)),
+		),
+		Entry("of several data types",
+			telem.Float64T, uint16(2), telem.NewSeriesV(1.0, 2, 4.5),
+			inUnit(2, telem.NewSeriesV[float32](1, 2)),
+			inUnit(2, telem.NewSeriesV(4.5)),
+		),
+		Entry("but none from before text that no number holds",
+			telem.Int64T, uint16(2), telem.NewSeriesV[int64](4),
+			inUnit(2, telem.NewSeriesV[int64](3)), telem.NewSeriesV("a", "b"),
+			inUnit(2, telem.NewSeriesV[int64](4)),
+		),
+		Entry("but none from before a unit that does not convert",
+			telem.Float64T, uint16(2), telem.NewSeriesV(420.0),
+			telem.NewSeriesV(4.1), inUnit(1, telem.NewSeriesV(1.5)),
+			telem.NewSeriesV(4.2),
+		),
+		Entry("but only the last one of a series with one out of range",
+			telem.Uint8T, uint16(2), telem.NewSeriesV[uint8](5),
+			inUnit(2, telem.NewSeriesV[int64](1, 300, 5)),
+		),
+		Entry("but none when the last one is out of range",
+			telem.Uint8T, uint16(2), telem.NewSeries([]uint8{}),
+			inUnit(2, telem.NewSeriesV[int64](1, 300)),
+		),
+	)
 
 	Describe("No primary", func() {
 		var (

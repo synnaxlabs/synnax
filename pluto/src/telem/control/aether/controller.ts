@@ -491,7 +491,8 @@ export class Controller
     const written = named === "" ? ch.unit : named;
     if (unit.show(written, units).mismatched)
       throw new ValidationError(
-        `"${channel.displayName(ch)}" takes ${written}, and ${units} does not convert to it.`,
+        `"${channel.displayName(ch)}" takes ${written}, and ${units} does not convert to it. ` +
+          "Pick another unit for the control.",
       );
     const { conversion } = unit.show(units, written);
     // The writer opened while the channel had no unit, so each reader takes its numbers

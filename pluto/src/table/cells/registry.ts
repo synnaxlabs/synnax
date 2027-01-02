@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -249,6 +249,9 @@ export const changeConfig = <V extends Variant>(
   const from: record.Unknown = { ...config };
   if ("channel" in config) from.stateChannel = config.channel;
   if ("stateChannel" in config) from.channel = config.stateChannel;
+  // A readout names samples in the unit of its channel, and a select in its own.
+  if (variant === "select" && config.variant === "readout" && config.enumeration)
+    delete from.units;
   const start: record.Unknown = { ...defaultConfig(config.variant) };
   if (deep.equal(from.textStyle, start.textStyle)) delete from.textStyle;
   return deep.overrideValidItems(

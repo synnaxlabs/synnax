@@ -130,9 +130,11 @@ class SelectConfig(SettableConfig):
 
     Attributes:
         enumeration: Is the enumeration whose entries the select offers.
+        units: Is the unit of the entry values. Empty follows the command channel.
     """
 
     enumeration: enumeration_.Key | None = None
+    units: str = ""
 
 
 class ButtonConfig(SettableConfig):

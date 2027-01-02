@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -512,6 +512,83 @@ jobs:
       base: ${{ needs.go-bench-base.outputs.sha }}
       manifest: .github/bench-go-nightly.json
 
+  # Outside CI, so a script that a Console change breaks fails neither PRs nor a Release
+  # that reuses this run. Each break fails one run: studio_breaks.py tells how.
+  studio-rehearsal:
+    name: Rehearse the Studio scripts
+    needs: ci
+    if: ${{ !cancelled() && needs.ci.outputs.integration_build_run_id != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 120
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The Core image of CI holds neither the Console nor the Driver. This Core holds
+      # both. It goes first, so the job ends at once when the build left no Core.
+      - name: Download the Core
+        uses: ./.github/actions/download-run-artifact
+        with:
+          name: synnax-core-linux
+          path: ${{ runner.temp }}/core
+          run-id: ${{ needs.ci.outputs.integration_build_run_id }}
+
+      - name: Set up Studio
+        uses: ./.github/actions/setup-studio
+        timeout-minutes: 30
+
+      # The batch fails while any script is broken, so the next step judges the result.
+      # When no script played, the Core or the browser is at fault, not the scripts. A
+      # step timeout still saves the screens below, and a job timeout saves nothing.
+      - name: Rehearse
+        id: rehearse
+        timeout-minutes: 80
+        working-directory: studio
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        run: |
+          core=$(find "$RUNNER_TEMP/core" -type f -name 'synnax-v*')
+          chmod +x "$core"
+          pnpm run batch --rehearse --jobs 4 --core-bin "$core" \
+            || jq --exit-status '.played != []' out/rehearsal.json
+
+      - name: Find the scripts that broke
+        id: breaks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/studio_breaks.py "$GITHUB_REPOSITORY" \
+            "$GITHUB_RUN_ID" studio/out/rehearsal.json
+
+      # The next scheduled run compares with this. Without a comparison, tonight's breaks
+      # would pass as old ones, so the next run then compares with an earlier result.
+      - name: Save the result
+        if: ${{ !cancelled() && steps.breaks.outputs.compared == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: studio-rehearsal
+          path: studio/out/rehearsal.json
+          overwrite: true
+          retention-days: 90
+
+      - name: Save the screens where scripts stopped
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: studio-rehearsal-screens
+          path: studio/out/**/failure.*
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
   # Only this run saves the Go caches of most modules, and a failed run saves some.
   prune:
     name: Prune older caches
@@ -698,6 +775,7 @@ jobs:
       - newest-ts
       - newest-ts-freighter
       - newest-ts-client
+      - studio-rehearsal
       - prune
       - triage-prompt
       - triage
