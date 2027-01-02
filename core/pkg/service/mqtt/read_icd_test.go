@@ -629,6 +629,84 @@ var _ = Describe("Read task ICD messages", func() {
 			Expect(stored(ctx, data[0]).Len()).To(BeZero())
 		})
 
+		It("Should skip the invalid values of a field that skips them with no warning",
+			func(ctx SpecContext) {
+				m := jsonMessage("Status", nil,
+					jsonField("temp", "/temp", icd.FloatJSONField{}),
+					jsonField("level", "/level", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				data := createChannels(ctx, telem.Float64T, telem.Float64T)
+				skipping := binding(m, 0, data[0])
+				skipping["invalid_skipped"] = true
+				t := start(ctx, readConfig(ctx, dev, icdEntry(
+					"plant/status",
+					ic,
+					readMessage(m, skipping, binding(m, 1, data[1])),
+				)))
+				described := func(description string) {
+					GinkgoHelper()
+					Eventually(func(g Gomega) {
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
+						g.Expect(stat.Description).To(Equal(description))
+					}).Should(Succeed())
+				}
+				broker.publish("plant/status", `{"temp":null,"level":1}`, false)
+				described("Waiting for the first valid value of temp (plant/status).")
+				Eventually(func() telem.Series { return stored(ctx, data[1]) }).
+					Should(MatchSeriesData(telem.NewSeriesV(1.0)))
+				Expect(stored(ctx, data[0]).Len()).To(BeZero())
+				broker.publish("plant/status", `{"temp":20,"level":2}`, false)
+				described("")
+				Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+					Should(MatchSeriesData(telem.NewSeriesV(20.0)))
+			},
+		)
+
+		It("Should name the skipped fields anew in each run", func(ctx SpecContext) {
+			data := createChannels(ctx, telem.Float64T, telem.Float64T)
+			skippingEntry := func(topic string, ch channel.Channel) map[string]any {
+				m := jsonMessage("Status", nil,
+					jsonField("temp", "/temp", icd.FloatJSONField{}),
+				)
+				b := binding(m, 0, ch)
+				b["invalid_skipped"] = true
+				return icdEntry(topic, createICD(ctx, m), readMessage(m, b))
+			}
+			t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
+				ctx,
+				dev,
+				skippingEntry("plant/oven", data[0]),
+				skippingEntry("plant/kiln", data[1]),
+			))
+			configured := configure(ctx, factory, t)
+			exec := func(command string, subscriptions int) {
+				GinkgoHelper()
+				Expect(configured.Exec(ctx, task.Command{
+					Type: command, Key: command,
+				})).To(Succeed())
+				Eventually(broker.subscriptions).Should(Equal(subscriptions))
+			}
+			described := func(topic string) {
+				GinkgoHelper()
+				Eventually(func() string { return taskStatus(ctx, t).Description }).
+					Should(Equal(
+						"Waiting for the first valid value of temp (" + topic + ").",
+					))
+			}
+			exec("start", 2)
+			broker.publish("plant/oven", `{"temp":20}`, false)
+			Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
+				Should(BeEquivalentTo(1))
+			broker.publish("plant/kiln", `{"temp":null}`, false)
+			described("plant/kiln")
+			exec("stop", 0)
+			exec("start", 2)
+			broker.publish("plant/oven", `{"temp":null}`, false)
+			described("plant/oven")
+		})
+
 		It("Should warn and write nothing for a value that does not decode",
 			func(ctx SpecContext) {
 				m := jsonMessage("Status", nil,

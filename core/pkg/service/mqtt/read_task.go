@@ -190,6 +190,8 @@ func (b *batch) frame() frame.Frame {
 type readSource struct {
 	pool   *pool
 	topics map[string]*readTopic
+	// unseen describes the fields of topics that skip their invalid values.
+	unseen *read.Unseen
 	// tags holds the Sparkplug B tags of the task.
 	tags map[tagID]readTag
 	// lastStamp is the last timestamp of each group and tag with a time, stored or
@@ -239,6 +241,7 @@ func (s *readSource) Open(ctx context.Context) (driver.Reader, error) {
 		return nil, err
 	}
 	r.history = newHistory(s)
+	s.unseen.Reset()
 	return r, nil
 }
 

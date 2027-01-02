@@ -439,6 +439,77 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
+	It("Should skip the invalid values of a field that skips them with no warning",
+		func(ctx SpecContext) {
+			data := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			records := unstampedRecords(ctx, data)
+			records[0].Messages[0].Bindings[0].InvalidSkipped = true
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key), Topics: oneTopic(topic, records),
+			})
+			start(ctx, dt, t)
+			described := func(description string) {
+				GinkgoHelper()
+				Eventually(func() task.Status { return taskStatus(ctx, t) }).
+					WithTimeout(15 * time.Second).Should(And(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", description),
+				))
+			}
+			produceAt(ctx, topic, 10_000, map[string]any{"v": nil})
+			described("Waiting for the first valid value of v (" + topic + ").")
+			produceAt(ctx, topic, 11_000, map[string]any{"v": 2.0})
+			Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{2}))
+			described("")
+		},
+	)
+
+	It("Should name the skipped fields of each record key, anew in each run",
+		func(ctx SpecContext) {
+			pump := createChannel(ctx, telem.Float64T)
+			valve := createChannel(ctx, telem.Float64T)
+			dev := createCluster(ctx, clusterProperties())
+			topic := newTopic()
+			record := func(key string, ch channel.Channel) kafka.ReadRecord {
+				rec := unstampedRecords(ctx, ch)[0]
+				rec.Key, rec.RecordKey = "r-"+key, key
+				rec.Messages[0].Bindings[0].InvalidSkipped = true
+				return rec
+			}
+			records := []kafka.ReadRecord{record("pump", pump), record("valve", valve)}
+			dt, t := configure(ctx, kafka.ReadConfig{
+				Device: new(dev.Key), Topics: oneTopic(topic, records),
+			})
+			const waiting = "Waiting for the first valid value of "
+			from := func(key string) string {
+				return "v (" + topic + ", key " + key + ")"
+			}
+			described := func(description string) {
+				GinkgoHelper()
+				Eventually(func() string { return taskStatus(ctx, t).Description }).
+					WithTimeout(15 * time.Second).Should(Equal(description))
+			}
+			produce := func(key string, v any) {
+				GinkgoHelper()
+				produceJSON(ctx, producer, topic, key, map[string]any{"v": v})
+			}
+			start(ctx, dt, t)
+			produce("pump", 1.0)
+			expectStored(ctx, pump.Key(), 1)
+			produce("valve", nil)
+			described(waiting + from("valve") + ".")
+			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-3"})).
+				To(Succeed())
+			start(ctx, dt, t)
+			produce("pump", nil)
+			described(waiting + from("pump") + ".")
+			produce("valve", nil)
+			described(waiting + from("pump") + " and " + from("valve") + ".")
+		},
+	)
+
 	It("Should write records after the start command's context ends",
 		func(ctx SpecContext) {
 			data := createChannel(ctx, telem.Float64T)

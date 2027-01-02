@@ -88,6 +88,8 @@ type readRecords struct {
 	records map[string]map[string]*readRecord
 	// groups holds the groups of every record.
 	groups []*readGroup
+	// unseen describes the fields that skip their invalid values.
+	unseen *read.Unseen
 }
 
 // recordID locates a record.
@@ -207,7 +209,9 @@ func (f *factory) buildReadRecords(ctx context.Context, t *readTask) error {
 
 // bindRecords returns enabled with buffers of their own.
 func bindRecords(c read.Checker, enabled []topicRecord) (readRecords, error) {
-	rs := readRecords{records: make(map[string]map[string]*readRecord)}
+	rs := readRecords{
+		records: make(map[string]map[string]*readRecord), unseen: new(read.Unseen),
+	}
 	for _, rec := range enabled {
 		keys, ok := rs.records[rec.topic]
 		if !ok {
@@ -225,6 +229,11 @@ func bindRecords(c read.Checker, enabled []topicRecord) (readRecords, error) {
 		if err != nil {
 			return readRecords{}, err
 		}
+		from := rec.topic
+		if rec.RecordKey != "" {
+			from += ", key " + rec.RecordKey
+		}
+		rs.unseen.Add(source, from)
 		rd := newReadRecord(rec.topic, rec.ReadRecord, source)
 		keys[rec.RecordKey] = rd
 		rs.groups = append(rs.groups, rd.groups...)
@@ -359,6 +368,7 @@ func (t *readTask) open(
 	t.skipped = make(set.Set[recordID])
 	t.disconnected = false
 	t.scaler.Reset()
+	t.unseen.Reset()
 	return func(ctx context.Context) error {
 		defer cancelWriter()
 		return t.consumeAndFill(ctx)
@@ -641,6 +651,7 @@ func (t *readTask) process(ctx context.Context, fetches kgo.Fetches) error {
 	keys, size := t.keepGroups()
 	t.reportSkips(ctx, time.Now())
 	t.ShowScaling(ctx, t.scaler)
+	t.ShowNote(ctx, t.unseen.Note())
 	if keys > 0 {
 		if _, err := t.writer.Write(t.frame(keys, size)); err != nil {
 			// A failed write closes the writer, and err holds its close error.

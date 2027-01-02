@@ -490,6 +490,14 @@ func (r *Runner) ShowScaling(ctx context.Context, scaler *scale.Scaler) {
 	)
 }
 
+// ShowNote sets note, a fact that needs no action, as the description of the status of
+// a task that runs well. An empty note clears it. Any goroutine of a run can call it.
+func (r *Runner) ShowNote(ctx context.Context, note string) {
+	if err := r.status.setNote(ctx, note); err != nil {
+		r.cfg.L.Error("failed to write task status note", zap.Error(err))
+	}
+}
+
 // describe returns the text of err for a status: the description of a Failure, or err
 // with its channels named.
 func (r *Runner) describe(ctx context.Context, err error) string {

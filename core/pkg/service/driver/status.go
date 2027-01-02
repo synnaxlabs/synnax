@@ -45,8 +45,8 @@ const (
 type StatusHandler struct {
 	db  *gorp.DB
 	svc *status.Service
-	// mu guards stat, prior, and background. Every write holds it, so writes land in
-	// the order of the transitions they carry. A write must not call back into the
+	// mu guards stat, prior, background, and note. Every write holds it, so writes land
+	// in the order of the transitions they carry. A write must not call back into the
 	// handler.
 	mu sync.Mutex
 	// stat is the last status sent, seeded at construction before any send.
@@ -60,6 +60,8 @@ type StatusHandler struct {
 	}
 	// background holds the warning of each source, indexed by Background.
 	background [backgroundSources]Warning
+	// note is the description of a running success status that has none.
+	note string
 }
 
 // NewStatusHandler seeds a handler for a fresh instance of t: success variant, not
@@ -77,7 +79,7 @@ func NewStatusHandler(db *gorp.DB, svc *status.Service, t task.Task) *StatusHand
 // Send records a status transition and writes it, answering cmdKey (NoCommand for
 // unsolicited updates). It replaces the prior description, so an empty one clears it,
 // and clears the data of a prior warning. A status that does not run clears the
-// background warnings.
+// background warnings and the note.
 func (h *StatusHandler) Send(
 	ctx context.Context,
 	cmdKey string,
@@ -95,9 +97,42 @@ func (h *StatusHandler) Send(
 	h.stat.Details.Running = running
 	h.stat.Details.Cmd = cmdKey
 	if !running {
-		h.background = [backgroundSources]Warning{}
+		h.background, h.note = [backgroundSources]Warning{}, ""
 	}
 	return h.write(ctx, h.stamp())
+}
+
+// setNote sets a fact that needs no action. It shows as the description of the status
+// while the instance runs with no warning, error, or description of its own. An empty
+// note clears it. It does nothing while the instance does not run, or when note is the
+// current one. A failed write leaves the current one, so the next call writes note
+// again.
+func (h *StatusHandler) setNote(ctx context.Context, note string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.stat.Details.Running || h.note == note {
+		return nil
+	}
+	prev := h.note
+	h.note = note
+	if !h.showsNote(h.stat) {
+		return nil
+	}
+	stat := h.stamp()
+	stat.Details.Cmd = NoCommand
+	if err := h.write(ctx, stat); err != nil {
+		h.note = prev
+		return err
+	}
+	return nil
+}
+
+// showsNote reports whether the note is the description of stat. Requires mu.
+func (h *StatusHandler) showsNote(stat task.Status) bool {
+	return stat.Details.Running &&
+		stat.Variant == status.VariantSuccess &&
+		stat.Description == "" &&
+		h.shownBackground().Message == ""
 }
 
 // SetBackground sets the background warning of source to w. The first source in
@@ -271,8 +306,8 @@ func (h *StatusHandler) stamp() task.Status {
 	return h.stat
 }
 
-// write stores stat with the background warning over it, when stat runs with no
-// warning or error. Requires mu.
+// write stores stat with the background warning over it, or else the note in it, when
+// stat runs with no warning or error. Requires mu.
 func (h *StatusHandler) write(ctx context.Context, stat task.Status) error {
 	if w := h.shownBackground(); w.Message != "" &&
 		stat.Details.Running &&
@@ -280,6 +315,8 @@ func (h *StatusHandler) write(ctx context.Context, stat task.Status) error {
 		stat.Variant = status.VariantWarning
 		stat.Message = w.Message
 		stat.Description = w.Description
+	} else if h.showsNote(stat) {
+		stat.Description = h.note
 	}
 	return h.store(ctx, stat)
 }
