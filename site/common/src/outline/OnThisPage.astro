@@ -19,7 +19,7 @@ type Props = Omit<ComponentProps<typeof Outline>, "select">;
 const hasHeadings = Astro.props.headings.length > 0;
 ---
 
-<Flex.Box el="nav" className="on-this-page" gap="medium">
+<Flex.Box el="nav" className="on-this-page" aria-label="On this page" gap="medium">
     {hasHeadings && (
         <Flex.Box direction="y" gap={2} className="on-this-page__header">
             <Text.Text level="small" weight={500} color="var(--site-muted-color)">

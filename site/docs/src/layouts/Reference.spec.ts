@@ -113,4 +113,9 @@ describe("Reference", () => {
     expect(withClass(page, "outline-bar")).toEqual([]);
     expect(feedback(page)).toEqual([]);
   });
+
+  it("should name the list of headings", async () => {
+    const { properties } = only(await render(), "on-this-page");
+    expect(properties.ariaLabel).toBe("On this page");
+  });
 });
