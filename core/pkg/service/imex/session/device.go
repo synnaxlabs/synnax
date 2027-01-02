@@ -31,11 +31,31 @@ type named struct {
 }
 
 // nameOf returns what the files of the unit name r by.
-func nameOf(r *unitRecord) named {
-	if resource.IsDevice(r.typ) {
-		return named{typ: r.typ, path: r.env.Name}
-	}
-	return named{typ: r.typ, path: r.fileRecord.path()}
+func nameOf(r *unitRecord) named { return named{typ: r.typ, path: r.linkName()} }
+
+var (
+	errNoDevice = errors.Wrap(
+		validate.ErrValidation,
+		"a scan finds this device, so a person must pick the device that it is, or "+
+			"leave the file out",
+	)
+	errDeviceAndKeep = errors.Wrap(
+		validate.ErrValidation, "pick its device or leave it out, not both",
+	)
+	errManyRacks = errors.Wrap(
+		validate.ErrValidation, "needs a rack, and more than one fits",
+	)
+)
+
+// notFree returns the validation error for a pick of id for the file of a found device
+// of type t that cannot be id.
+func notFree(id resource.ID, t resource.Type) error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"cannot be %s: no %s with no file has this key",
+		id,
+		t,
+	)
 }
 
 // needsDevice reports whether c is the file of a found device that has no record. An
@@ -102,16 +122,30 @@ func (w *unitApply) freeDevices(
 	global := &Tree{
 		export: w.stored.export, recs: w.stored.recs.in(resource.ID{}),
 	}
-	files, err := global.Files(types...)
+	devices, err := global.devices(types...)
 	if err != nil {
 		return nil, err
 	}
+	for _, r := range devices {
+		free[r.id] = r
+	}
+	return free, nil
+}
+
+// devices returns the devices of types in the unit of t that the subject can read,
+// sorted by path.
+func (t *Tree) devices(types ...resource.Type) ([]*unitRecord, error) {
+	files, err := t.Files(types...)
+	if err != nil {
+		return nil, err
+	}
+	var out []*unitRecord
 	for _, f := range files {
 		// The file of a folder holds no device.
 		if len(f.Records) == 0 {
 			continue
 		}
-		stored, _, err := global.recs.get(f.Records[0])
+		stored, _, err := t.recs.get(f.Records[0])
 		if err != nil {
 			return nil, err
 		}
@@ -135,9 +169,9 @@ func (w *unitApply) freeDevices(
 			return nil, err
 		}
 		r.id = stored.ID
-		free[r.id] = r
+		out = append(out, r)
 	}
-	return free, nil
+	return out, nil
 }
 
 // pickDevice makes the device of p the record of the file of p, and takes it from free.
@@ -161,18 +195,11 @@ func (m *matcher) pickDevice(
 		))
 	}
 	if p.Choice != nil && *p.Choice == impact.UnitChoiceKeep {
-		return c.target.at(errors.Wrap(
-			validate.ErrValidation, "pick its device or leave it out, not both",
-		))
+		return c.target.at(errDeviceAndKeep)
 	}
 	r := free[*p.Device]
 	if r == nil || r.typ != c.target.typ {
-		return c.target.at(errors.Wrapf(
-			validate.ErrValidation,
-			"cannot be %s: no %s with no file has this key",
-			*p.Device,
-			c.target.typ,
-		))
+		return c.target.at(notFree(*p.Device, c.target.typ))
 	}
 	delete(free, r.id)
 	// A global device can have the name of one in the unit.

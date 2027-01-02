@@ -973,18 +973,18 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			everyType,
 		)
 
-		DescribeTable("Should add no file to a copy of the project",
+		DescribeTable("Should give a copy of the project the same file as the tree",
 			func(ctx SpecContext, d typedDevice) {
-				create(ctx, d, &stand3)
+				id := create(ctx, d, &stand3)
 				files := Contents(MustSucceed(layer.Bundle.Export(
 					ctx,
 					db,
 					stand3,
 					func(resource.ID) bool { return true },
 				)))
-				Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
-					imex.FormatFilename, MatchRegexp(`^projects/[^/]+/project\.json$`),
-				))
+				path, text := file(ctx, id.Type, stand3)
+				Expect(files).To(HaveLen(3))
+				Expect(files).To(HaveKeyWithValue(path, MatchJSON(text)))
 			},
 			everyType,
 		)

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
 import { binary, zip } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -15,6 +15,7 @@ import { sizeChecked, ValidationError } from "@/errors";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
 import type { project } from "@/project";
+import type { query } from "@/query";
 
 /** The text of files, by their paths from the root of a tree. */
 export type Files = Record<string, string>;
@@ -62,6 +63,26 @@ export interface PlanOptions {
 
 /** The picks and the token of {@link Client.apply}. */
 export interface ApplyOptions extends PlanOptions {
+  /** token is the token of the plan that the caller saw. */
+  token: string;
+}
+
+/** The archive of {@link Client.planCopy}, and the picks for its devices. */
+export interface CopyOptions extends query.NameOptions {
+  /**
+   * filename is the name of the archive. Its extension-stripped form names the project
+   * when the archive carries no name.
+   */
+  filename: string;
+  /**
+   * picks are the picks for the devices of the archive, at most one for each path. The
+   * copy leaves out a device with no pick.
+   */
+  picks?: impact.CopyPick[];
+}
+
+/** The picks and the token of {@link Client.applyCopy}. */
+export interface ApplyCopyOptions extends CopyOptions {
   /** token is the token of the plan that the caller saw. */
   token: string;
 }
@@ -184,6 +205,79 @@ export class Client {
     return await this.send("/impact/unit/apply", unit, params, impact.unitApplyParamsZ);
   }
 
+  /**
+   * Returns what {@link applyCopy} does with archive, a zip archive that the export of
+   * projects wrote, and the picks of options. Writes nothing. The plan lists each
+   * device, and each other record with a link that the Core has no match for. Throws a
+   * {@link ValidationError} when the archive is no export of a project, a file or a
+   * pick cannot be applied, or another project holds the name, and a `TooLargeError`
+   * when the archive is too large for one request.
+   */
+  async planCopy(archive: UploadBody, options: CopyOptions): Promise<impact.CopyPlan> {
+    return await this.sendCopy(
+      "/impact/copy/plan",
+      archive,
+      impact.copyPlanParamsZ.parse(toCopyParams(options)),
+      impact.copyPlanParamsZ,
+      impact.copyPlanZ,
+    );
+  }
+
+  /**
+   * Makes a new project from archive with the picks of options, in one transaction.
+   * The import of projects does the same with no pick, so it makes no device. Throws
+   * what {@link planCopy} throws, a `PlanChangedError` before any write when the plan
+   * is no longer the one that the token names, and a {@link ValidationError} when a
+   * device needs a pick of its rack.
+   *
+   * @returns the new project.
+   */
+  async applyCopy(
+    archive: UploadBody,
+    { token, ...options }: ApplyCopyOptions,
+  ): Promise<project.Project> {
+    const res = await this.sendCopy(
+      "/impact/copy/apply",
+      archive,
+      impact.copyApplyParamsZ.parse({ ...toCopyParams(options), token }),
+      impact.copyApplyParamsZ,
+      impact.copyApplyResponseZ,
+    );
+    return res.project;
+  }
+
+  private async sendCopy<R extends z.ZodType>(
+    target: string,
+    archive: UploadBody,
+    params: impact.CopyPlanParams,
+    paramsSchema: z.ZodType,
+    resSchema: R,
+  ): Promise<z.infer<R>> {
+    const body = zip.create([
+      {
+        path: "params.json",
+        read: async () => binary.JSON_CODEC.encode(params, paramsSchema),
+      },
+      { path: "import.zip", read: async () => await new Response(archive).blob() },
+    ]);
+    return await this.upload(target, body, resSchema, "file");
+  }
+
+  private async upload<R extends z.ZodType>(
+    target: string,
+    archive: ReadableStream<Uint8Array>,
+    resSchema: R,
+    what: "unit" | "file",
+  ): Promise<z.infer<R>> {
+    // Not every engine streams the body of a request.
+    const body = await new Response(archive).blob();
+    return await sizeChecked(
+      async () =>
+        await this.cfg.file.upload(target, body, { encoding: "ZIP" }, resSchema),
+      what,
+    );
+  }
+
   private async send(
     target: string,
     { files, base }: Unit,
@@ -201,15 +295,19 @@ export class Client {
       ],
       { compressed: true },
     );
-    // Not every engine streams the body of a request.
-    const body = await new Response(archive).blob();
-    return await sizeChecked(
-      async () =>
-        await this.cfg.file.upload(target, body, { encoding: "ZIP" }, impact.unitPlanZ),
-      "unit",
-    );
+    return await this.upload(target, archive, impact.unitPlanZ, "unit");
   }
 }
+
+const toCopyParams = ({
+  filename,
+  renameIfTaken,
+  picks,
+}: CopyOptions): z.input<typeof impact.copyPlanParamsZ> => ({
+  filename,
+  renameIfTaken,
+  picks: impact.onePerPath(picks),
+});
 
 const toParams = (
   { path, project, newProject = false, commit, base }: Unit,

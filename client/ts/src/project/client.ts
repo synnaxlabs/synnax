@@ -280,8 +280,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * Imports a zip archive that `export` or an older Console wrote. The Core creates a
    * new project and imports every file in a single transaction, so a failure leaves
    * nothing behind. The project uses each global item that the Core already has, and
-   * gets its own copy of the others. A status lists each link that the Core has no
-   * match for, such as a device.
+   * gets its own copy of the others. It makes no device: `client.tree.applyCopy` does.
+   * A status lists each device left out, and each link that the Core has no match for.
    *
    * An archive from v0.62 or older names each channel by key, and a newer one does so
    * for a channel that its exporter could not see. The Core keeps a key only when it

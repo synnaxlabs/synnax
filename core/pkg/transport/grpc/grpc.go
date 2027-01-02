@@ -264,6 +264,11 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.ImpactUnitPlan = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
 	t.ImpactUnitApply = noop.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]{}
+	t.ImpactCopyPlan = noop.UnaryServer[apiimpact.CopyFiles, impact.CopyPlan]{}
+	t.ImpactCopyApply = noop.UnaryServer[
+		apiimpact.CopyFiles,
+		apiimpact.CopyApplyResponse,
+	]{}
 	t.ImpactPullPlan = noop.UnaryServer[apiimpact.PullPlanRequest, apiimpact.PullPlan]{}
 	t.ImpactPullApply = noop.UnaryServer[
 		apiimpact.PullApplyRequest,

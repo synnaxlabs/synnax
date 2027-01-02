@@ -215,6 +215,8 @@ var _ = Describe("Routes", Ordered, func() {
 			Status:   layer.Status,
 			Applier:  layer.Applier,
 			GitUnit:  layer.GitUnit,
+			Bundle:   layer.Bundle,
+			DB:       db,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)

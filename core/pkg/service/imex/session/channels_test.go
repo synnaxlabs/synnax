@@ -203,7 +203,7 @@ var _ = Describe("Tree of channels", func() {
 			ctx SpecContext, to core, files map[string]string,
 		) (session.Copy, error) {
 			copier := copierOf(to)
-			read, err := copier.ReadProject(ctx, files)
+			read, err := copier.ReadProject(ctx, files, nil)
 			if err != nil {
 				return session.Copy{}, err
 			}

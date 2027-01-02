@@ -361,3 +361,43 @@ func (u UnitPlan) Validate() error {
 	v.Exec(func() error { return validate.PathedError(u.Holders.Validate(), "holders") })
 	return v.Error()
 }
+
+// CopyPick is what a person picks for the lines of the plan of a copy at one path.
+type CopyPick struct {
+	UnitPick
+	// File is the file of a device that a person set up, with the changes of the person
+	// who copies it, such as the address of other equipment. Absent takes the file as
+	// it is.
+	File *string `json:"file,omitzero" msgpack:"file,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CopyPick) Validate() error {
+	v := validate.New()
+	v.Exec(c.UnitPick.Validate)
+	return v.Error()
+}
+
+// CopyPlan is what the copy of a project from its files does, as far as a person must
+// know or pick it.
+type CopyPlan struct {
+	// Lines are the devices of the files, and each other record with a link to a record
+	// that the Core does not have, sorted by path. A path starts at the root of the
+	// files. The apply leaves out a device with no pick. A link to it stays empty,
+	// unless the Core has a global device with its name.
+	Lines []UnitLine `json:"lines" msgpack:"lines"`
+	// Token is the hex form of a hash of the plan, the files, and the picks. Apply
+	// refuses a token that no longer matches.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CopyPlan) Validate() error {
+	v := validate.New()
+	for i := range c.Lines {
+		v.Exec(func() error { return validate.PathedError(c.Lines[i].Validate(), "lines", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}

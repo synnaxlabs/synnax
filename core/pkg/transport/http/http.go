@@ -288,6 +288,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/impact/unit/apply",
 			http.WithRequestDecoders(zip.Codec),
 		),
+		ImpactCopyPlan: unary[apiimpact.CopyFiles, impact.CopyPlan](
+			router,
+			"/api/v1/impact/copy/plan",
+			http.WithRequestDecoders(zip.Codec),
+		),
+		ImpactCopyApply: unary[apiimpact.CopyFiles, apiimpact.CopyApplyResponse](
+			router,
+			"/api/v1/impact/copy/apply",
+			http.WithRequestDecoders(zip.Codec),
+		),
 		ImpactPullPlan: unary[apiimpact.PullPlanRequest, apiimpact.PullPlan](
 			router,
 			"/api/v1/impact/pull/plan",

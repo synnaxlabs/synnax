@@ -399,6 +399,46 @@ UnitApplyParams struct extends UnitPlanParams {
     @doc value "are the params of the apply of a unit, whose body is that of its plan."
 }
 
+CopyPlanParams struct {
+    filename        string            {
+        @doc value """
+            is the name of the archive, which names the project when its files do not.
+        """
+    }
+    rename_if_taken bool = false {
+        @doc value """
+            gives the project the first free number, such as "Stand 4 (1)", when another
+            project holds its name. Without it, a taken name fails the copy.
+        """
+    }
+    picks           impact.CopyPick[] {
+        @doc value "are the picks for the lines of the plan."
+    }
+
+    @doc value """
+        are the params of the plan of a copy. The body is a zip with these params in
+        params.json, and the archive of the project in import.zip.
+    """
+}
+
+CopyApplyParams struct extends CopyPlanParams {
+    token string = "" {
+        @doc value """
+            is the token of the plan that the caller saw. Empty skips the check.
+        """
+    }
+
+    @doc value "are the params of the apply of a copy, whose body is that of its plan."
+}
+
+CopyApplyResponse struct {
+    project project.Project {
+        @doc value "is the new project."
+    }
+
+    @doc value "is the project that a copy made."
+}
+
 PullPlanRequest struct {
     project      project.Key?               {
         @doc value """

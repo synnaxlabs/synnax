@@ -237,6 +237,16 @@ class UnitFindResponse(BaseModel):
     commit_path: str | None = None
 
 
+class CopyApplyResponse(BaseModel):
+    """Is the project that a copy made.
+
+    Attributes:
+        project: Is the new project.
+    """
+
+    project: project_.Project
+
+
 class DeleteChange(BaseModel):
     """Deletes records."""
 
@@ -414,6 +424,18 @@ class UnitLine(BaseModel):
     choice: UnitChoice | None = None
     shortened: int = Field(ge=0, le=4294967295)
     running: bool
+
+
+class CopyPick(UnitPick):
+    """Is what a person picks for the lines of the plan of a copy at one path.
+
+    Attributes:
+        file: Is the file of a device that a person set up, with the changes of the
+            person who copies it, such as the address of other equipment. Absent takes
+            the file as it is.
+    """
+
+    file: str | None = None
 
 
 class UnitPlanParams(BaseModel):
@@ -635,6 +657,41 @@ class UnitPlan(BaseModel):
     token: str
 
 
+class CopyPlan(BaseModel):
+    """Is what the copy of a project from its files does, as far as a person must know
+    or pick it.
+
+    Attributes:
+        lines: Are the devices of the files, and each other record with a link to a
+            record that the Core does not have, sorted by path. A path starts at the
+            root of the files. The apply leaves out a device with no pick. A link to it
+            stays empty, unless the Core has a global device with its name.
+        token: Is the hex form of a hash of the plan, the files, and the picks. Apply
+            refuses a token that no longer matches.
+    """
+
+    lines: list[UnitLine] = Field(default_factory=list)
+    token: str
+
+
+class CopyPlanParams(BaseModel):
+    """Are the params of the plan of a copy. The body is a zip with these params in
+    params.json, and the archive of the project in import.zip.
+
+    Attributes:
+        filename: Is the name of the archive, which names the project when its files do
+            not.
+        rename_if_taken: Gives the project the first free number, such as "Stand 4 (1)",
+            when another project holds its name. Without it, a taken name fails the
+            copy.
+        picks: Are the picks for the lines of the plan.
+    """
+
+    filename: str
+    rename_if_taken: bool = False
+    picks: list[CopyPick] = Field(default_factory=list)
+
+
 class UnitApplyParams(UnitPlanParams):
     """Are the params of the apply of a unit, whose body is that of its plan.
 
@@ -705,3 +762,13 @@ class RestorePlan(UnitPlan):
     base_commit: str | None = None
     lost_edits: int = Field(ge=0, le=4294967295)
     restored: str | None = None
+
+
+class CopyApplyParams(CopyPlanParams):
+    """Are the params of the apply of a copy, whose body is that of its plan.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""

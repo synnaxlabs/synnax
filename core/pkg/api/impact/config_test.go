@@ -12,6 +12,7 @@ package impact_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 )
@@ -36,6 +38,8 @@ var _ = Describe("ServiceConfig", func() {
 			Status:   &status.Service{},
 			Applier:  &session.Applier{},
 			GitUnit:  &unit.Service{},
+			Bundle:   &bundle.Service{},
+			DB:       &gorp.DB{},
 		}
 	}
 
@@ -95,6 +99,16 @@ var _ = Describe("ServiceConfig", func() {
 				"git unit",
 				func(c *apiimpact.ServiceConfig) { c.GitUnit = nil },
 				"git_unit: must be non-nil",
+			),
+			Entry(
+				"bundle",
+				func(c *apiimpact.ServiceConfig) { c.Bundle = nil },
+				"bundle: must be non-nil",
+			),
+			Entry(
+				"db",
+				func(c *apiimpact.ServiceConfig) { c.DB = nil },
+				"db: must be non-nil",
 			),
 		)
 	})

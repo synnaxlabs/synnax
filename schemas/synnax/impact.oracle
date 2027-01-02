@@ -332,3 +332,37 @@ UnitPlan struct {
         Global tier.
     """
 }
+
+CopyPick struct extends UnitPick {
+    file string? {
+        @doc value """
+            is the file of a device that a person set up, with the changes of the person
+            who copies it, such as the address of other equipment. Absent takes the file
+            as it is.
+        """
+    }
+
+    @doc value "is what a person picks for the lines of the plan of a copy at one path."
+}
+
+CopyPlan struct {
+    lines UnitLine[] {
+        @doc value """
+            are the devices of the files, and each other record with a link to a record
+            that the Core does not have, sorted by path. A path starts at the root of
+            the files. The apply leaves out a device with no pick. A link to it stays
+            empty, unless the Core has a global device with its name.
+        """
+    }
+    token string     {
+        @doc value """
+            is the hex form of a hash of the plan, the files, and the picks. Apply
+            refuses a token that no longer matches.
+        """
+    }
+
+    @doc value """
+        is what the copy of a project from its files does, as far as a person must know
+        or pick it.
+    """
+}

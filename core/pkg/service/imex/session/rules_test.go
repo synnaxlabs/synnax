@@ -1242,7 +1242,7 @@ var _ = Describe("Retention rules", func() {
 		) session.Copy {
 			GinkgoHelper()
 			copier := copierOf(on)
-			read := MustSucceed(copier.ReadProject(ctx, files))
+			read := MustSucceed(copier.ReadProject(ctx, files, nil))
 			var out session.Copy
 			Expect(on.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				out, err = copier.CreateProject(ctx, tx, read, session.CopyOptions{

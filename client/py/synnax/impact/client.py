@@ -97,7 +97,7 @@ def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
     return by_record
 
 
-def _one_per_path(picks: list[UnitPick] | None) -> list[UnitPick]:
+def _one_per_path[P: UnitPick](picks: list[P] | None) -> list[P]:
     paths = set[str]()
     for pick in picks or []:
         if pick.path in paths:

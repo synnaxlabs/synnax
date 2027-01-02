@@ -218,6 +218,15 @@ export interface UnitFindResponseZ extends UnitFindResponseZSchema {}
 /** UnitFindResponse names the project of a unit and the commit that it last applied. */
 export const unitFindResponseZ: UnitFindResponseZ = unitFindResponseZSchema;
 export interface UnitFindResponse extends z.infer<typeof unitFindResponseZ> {}
+const copyApplyResponseZSchema = z.object({
+  /** project is the new project. */
+  project: project.projectZ,
+});
+type CopyApplyResponseZSchema = typeof copyApplyResponseZSchema;
+export interface CopyApplyResponseZ extends CopyApplyResponseZSchema {}
+/** CopyApplyResponse is the project that a copy made. */
+export const copyApplyResponseZ: CopyApplyResponseZ = copyApplyResponseZSchema;
+export interface CopyApplyResponse extends z.infer<typeof copyApplyResponseZ> {}
 
 const deleteChangeZSchema = z.object({
   type: z.literal("delete"),
@@ -517,6 +526,14 @@ export interface UnitLineZ extends UnitLineZSchema {}
 /** UnitLine is one difference between the files of a unit and the Core. */
 export const unitLineZ: UnitLineZ = unitLineZSchema;
 export interface UnitLine extends z.infer<typeof unitLineZ> {}
+
+const copyPickZSchema = unitPickZ.extend({
+  file: z.string().optional(),
+});
+type CopyPickZSchema = typeof copyPickZSchema;
+export interface CopyPickZ extends CopyPickZSchema {}
+export const copyPickZ: CopyPickZ = copyPickZSchema;
+export interface CopyPick extends z.infer<typeof copyPickZ> {}
 const unitPlanParamsZSchema = z.object({
   /** path is the folder of the unit in the tree, or empty for the Global tier. */
   path: z.string(),
@@ -853,6 +870,49 @@ export interface UnitPlanZ extends UnitPlanZSchema {}
  */
 export const unitPlanZ: UnitPlanZ = unitPlanZSchema;
 export interface UnitPlan extends z.infer<typeof unitPlanZ> {}
+const copyPlanZSchema = z.object({
+  /**
+   * lines are the devices of the files, and each other record with a link to a record
+   * that the Core does not have, sorted by path. A path starts at the root of the
+   * files. The apply leaves out a device with no pick. A link to it stays empty, unless
+   * the Core has a global device with its name.
+   */
+  lines: unitLineZ.array().default(() => []),
+  /**
+   * token is the hex form of a hash of the plan, the files, and the picks. Apply
+   * refuses a token that no longer matches.
+   */
+  token: z.string(),
+});
+type CopyPlanZSchema = typeof copyPlanZSchema;
+export interface CopyPlanZ extends CopyPlanZSchema {}
+/**
+ * CopyPlan is what the copy of a project from its files does, as far as a person must
+ * know or pick it.
+ */
+export const copyPlanZ: CopyPlanZ = copyPlanZSchema;
+export interface CopyPlan extends z.infer<typeof copyPlanZ> {}
+const copyPlanParamsZSchema = z.object({
+  /**
+   * filename is the name of the archive, which names the project when its files do not.
+   */
+  filename: z.string(),
+  /**
+   * renameIfTaken gives the project the first free number, such as "Stand 4 (1)", when
+   * another project holds its name. Without it, a taken name fails the copy.
+   */
+  renameIfTaken: z.boolean().default(false),
+  /** picks are the picks for the lines of the plan. */
+  picks: copyPickZ.array().default(() => []),
+});
+type CopyPlanParamsZSchema = typeof copyPlanParamsZSchema;
+export interface CopyPlanParamsZ extends CopyPlanParamsZSchema {}
+/**
+ * CopyPlanParams are the params of the plan of a copy. The body is a zip with these
+ * params in params.json, and the archive of the project in import.zip.
+ */
+export const copyPlanParamsZ: CopyPlanParamsZ = copyPlanParamsZSchema;
+export interface CopyPlanParams extends z.infer<typeof copyPlanParamsZ> {}
 
 const unitApplyParamsZSchema = unitPlanParamsZ.extend({
   token: z.string().default(""),
@@ -900,3 +960,11 @@ type RestorePlanZSchema = typeof restorePlanZSchema;
 export interface RestorePlanZ extends RestorePlanZSchema {}
 export const restorePlanZ: RestorePlanZ = restorePlanZSchema;
 export interface RestorePlan extends z.infer<typeof restorePlanZ> {}
+
+const copyApplyParamsZSchema = copyPlanParamsZ.extend({
+  token: z.string().default(""),
+});
+type CopyApplyParamsZSchema = typeof copyApplyParamsZSchema;
+export interface CopyApplyParamsZ extends CopyApplyParamsZSchema {}
+export const copyApplyParamsZ: CopyApplyParamsZ = copyApplyParamsZSchema;
+export interface CopyApplyParams extends z.infer<typeof copyApplyParamsZ> {}

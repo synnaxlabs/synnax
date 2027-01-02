@@ -80,6 +80,8 @@ func openRoutes(db *gorp.DB, layer *service.Layer) (*apiimpact.Service, *bind.Se
 		Status:   layer.Status,
 		Applier:  layer.Applier,
 		GitUnit:  layer.GitUnit,
+		Bundle:   layer.Bundle,
+		DB:       db,
 	}))
 	return svc, NewBinder(db, layer)
 }

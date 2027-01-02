@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { defaultConnector, HTTPClient } from "@synnaxlabs/freighter";
+import {
+  defaultConnector,
+  HTTPClient,
+  REQUEST_SIZE_LIMIT,
+} from "@synnaxlabs/freighter";
 import { binary, id, sleep, TimeSpan, TimeStamp, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -307,6 +311,73 @@ describe("Tree", () => {
         Math.random().toString(36),
       ).join("");
       await expect(client.tree.plan(editUnit(unit, { noise }))).rejects.toThrow(
+        TooLargeError,
+      );
+    });
+  });
+
+  describe("copies", () => {
+    /** Returns the export of a project with one device, which the Core then deletes. */
+    const createArchive = async () => {
+      const suffix = id.create();
+      const rack = await client.racks.create({
+        name: `tree-copy-${suffix}`,
+        integrations: ["modbus"],
+      });
+      const project = await client.projects.create({ name: `Stand ${suffix}` });
+      const name = `PLC ${suffix}`;
+      const server = await client.modbus.servers.create({
+        rack: rack.key,
+        name,
+        project: project.key,
+        connection: { transport: "tcp", address: { host: "10.0.0.4", port: 502 } },
+      });
+      const { stream } = await client.projects.export(project.key, {
+        encoding: "JSON",
+      });
+      const archive = await new Response(stream).blob();
+      await client.modbus.servers.delete(server.key);
+      const path = `projects/${project.name.toLowerCase()}/devices/${name.toLowerCase()}.json`;
+      const confirm: impact.CopyPick = { path, choice: "apply", rack: rack.key };
+      return { archive, project, name, path, confirm };
+    };
+    const OPTIONS = { filename: "Stand.zip", renameIfTaken: true };
+
+    it("should list a device that no pick confirms, and make none", async () => {
+      const { archive, path } = await createArchive();
+      const { lines } = await client.tree.planCopy(archive, OPTIONS);
+      expect(lines).toEqual([expect.objectContaining({ path, choice: "keep" })]);
+    });
+
+    it("should make the project with the devices that the plan showed", async () => {
+      const { archive, project, name, path, confirm } = await createArchive();
+      const options = { ...OPTIONS, picks: [confirm] };
+      const { lines, token } = await client.tree.planCopy(archive, options);
+      expect(lines).toEqual([expect.objectContaining({ path, choice: "apply" })]);
+      const copy = await client.tree.applyCopy(archive, { ...options, token });
+      expect(copy.name).toEqual(`${project.name} (1)`);
+      const device = await client.modbus.servers.retrieve({ name });
+      expect(device.project).toEqual(copy.key);
+    });
+
+    it("should refuse the token of a plan with other picks", async () => {
+      const { archive, confirm } = await createArchive();
+      const { token } = await client.tree.planCopy(archive, OPTIONS);
+      await expect(
+        client.tree.applyCopy(archive, { ...OPTIONS, picks: [confirm], token }),
+      ).rejects.toThrow(PlanChangedError);
+    });
+
+    it("should refuse two picks for one path", async () => {
+      const { archive, path, confirm } = await createArchive();
+      await expect(
+        client.tree.planCopy(archive, { ...OPTIONS, picks: [confirm, confirm] }),
+      ).rejects.toThrow(new ValidationError(`two picks for the path ${path}`));
+    });
+
+    it("should refuse an archive that is too large for one request", async () => {
+      const archive = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      await expect(client.tree.planCopy(archive, OPTIONS)).rejects.toThrow(
         TooLargeError,
       );
     });

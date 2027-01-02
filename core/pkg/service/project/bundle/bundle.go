@@ -29,9 +29,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -89,6 +91,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// Rack finds the racks for the devices of an imported project.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
 	// Status stores what an import could not match.
 	//
 	// [REQUIRED]
@@ -117,6 +123,7 @@ func (c Config) Override(other Config) Config {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Arc = override.Nil(c.Arc, other.Arc)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -136,6 +143,7 @@ func (c Config) Validate() error {
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("arc", c.Arc)
 	v.NotNil("task", c.Task)
+	v.NotNil("rack", c.Rack)
 	v.NotNil("status", c.Status)
 	v.NotNil("db", c.DB)
 	return v.Error()
@@ -163,6 +171,7 @@ func NewService(cfgs ...Config) (*Service, error) {
 		Group:       cfg.Group,
 		Arc:         cfg.Arc,
 		Task:        cfg.Task,
+		Rack:        cfg.Rack,
 	})
 	if err != nil {
 		return nil, err
@@ -204,6 +213,14 @@ type Bundle struct {
 	// RenameIfTaken gives the project that Import creates a free name, such as
 	// "Stand 4 (1)", when another project holds its name.
 	RenameIfTaken bool
+	// Token is the token of the plan that the caller saw. Empty skips the check. Plan
+	// ignores it.
+	Token string
+	// files are the files of the archive, file is its name, and picks are the picks for
+	// its devices. They go into the token.
+	files zip.Files
+	file  string
+	picks []impact.CopyPick
 	// name names the project that Import creates.
 	name string
 	// members are the members of a version 1 bundle.
@@ -251,10 +268,30 @@ func (s *Service) Decode(
 	readable func(resource.ID) bool,
 	allows func(access.Action, resource.ID) bool,
 ) (Bundle, error) {
-	b, err := s.read(ctx, files, file)
+	return s.DecodePicked(ctx, files, file, nil, readable, allows)
+}
+
+// DecodePicked decodes files as Decode does, with picks for the files of the devices of
+// a tree. The import leaves out a device with no pick. An older bundle holds no device,
+// so DecodePicked returns a validation error for picks for one.
+func (s *Service) DecodePicked(
+	ctx context.Context,
+	files zip.Files,
+	file string,
+	picks []impact.CopyPick,
+	readable func(resource.ID) bool,
+	allows func(access.Action, resource.ID) bool,
+) (Bundle, error) {
+	b, err := s.read(ctx, files, file, picks)
 	if err != nil {
 		return Bundle{}, err
 	}
+	if b.tree == nil && len(picks) > 0 {
+		return Bundle{}, errors.Wrap(
+			validate.ErrValidation, "the archive holds no device to pick for",
+		)
+	}
+	b.files, b.file, b.picks = files, file, picks
 	b.readable, b.allows = readable, allows
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.decodeMembers(ctx, snap, &b, readable)
@@ -270,6 +307,7 @@ func (s *Service) read(
 	ctx context.Context,
 	files zip.Files,
 	file string,
+	picks []impact.CopyPick,
 ) (Bundle, error) {
 	manifestFilename := imex.ManifestBaseName + json.Codec.Extension()
 	manifestData, ok := files[manifestFilename]
@@ -277,7 +315,7 @@ func (s *Service) read(
 		layout, ok := files[legacy.LayoutFilename]
 		// A member of an older format can have the name "synnax" and take this path.
 		if _, isTree := files[imex.FormatFilename]; isTree && !ok {
-			return s.readTree(ctx, files)
+			return s.readTree(ctx, files, picks)
 		}
 		if !ok {
 			return Bundle{}, errors.Wrapf(
@@ -369,8 +407,11 @@ func (s *Service) decodeMembers(
 // Arcs, and each global item that is not on this Core. Its Arcs get no task, so none
 // can start before a person deploys it. Import stores a status that lists each link of
 // a tree that it left empty, one that lists each Arc to deploy, and one that lists each
-// task that starts with the Driver, or whose auto start it turned off. For every
-// format, it stores one that lists each link that a file of b holds by channel key.
+// task that starts with the Driver, or whose auto start it turned off. A tree makes
+// only the devices that a person picked, and a status lists each other one. For every
+// format, Import stores one that lists each link that a file of b holds by channel key.
+// Import fails with an impact.PlanChangedError when the token of b is not that of its
+// plan.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -378,6 +419,9 @@ func (s *Service) Import(
 ) (project.Project, error) {
 	if b.tree != nil {
 		return s.importTree(ctx, tx, b)
+	}
+	if err := b.checkToken(nil); err != nil {
+		return project.Project{}, err
 	}
 	create := s.importMembers
 	if b.layout != nil {
@@ -402,7 +446,7 @@ func (s *Service) Import(
 	return proj, nil
 }
 
-// importMembers recreates the project of a version 1 bundle.
+// importMembers recreates a project from the members of a bundle with a manifest.
 func (s *Service) importMembers(
 	ctx context.Context,
 	tx gorp.Tx,
