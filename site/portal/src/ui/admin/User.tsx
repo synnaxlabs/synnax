@@ -116,7 +116,7 @@ export const User = ({
         <Fact label="Active days" value={`${usage.days} of the last ${MONTH}`} />
         <Fact label="Desktop channels" value={describeCap(personal)} />
         <Fact label="Joined" value={clock.date(account.joinedAt)} />
-        <Fact label="User ID" value={account.userID} />
+        <Fact label="User ID" value={account.userID} long copyLabel="Copy user ID" />
       </Facts>
       <Section title="Machines">
         <Machines machines={machines} now={now} clock={clock} />

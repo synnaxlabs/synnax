@@ -277,6 +277,6 @@ const LicenseFacts = ({
     {lic.revokedAt != null && (
       <Fact label="Revoked" value={clock.date(lic.revokedAt)} />
     )}
-    <Fact label="Key" value={lic.key} />
+    <Fact label="Key" value={lic.key} long copyLabel="Copy license key" />
   </Facts>
 );

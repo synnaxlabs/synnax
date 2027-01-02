@@ -38,7 +38,7 @@ export const Settings = ({ name, email }: SettingsProps): ReactElement => {
       >
         <Facts>
           <Fact label="Name" value={name} />
-          <Fact label="Email" value={email} />
+          <Fact label="Email" value={email} long />
         </Facts>
       </Section>
     </Page>

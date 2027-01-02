@@ -405,8 +405,39 @@ section.portal {
     margin-top: 2rem;
 }
 
-.portal-fact {
+.portal-fact,
+.portal-fact__value {
     min-width: 0;
+}
+
+/* The button is taller than the text, so it must not make its row taller. */
+.portal-fact__copy {
+    flex-shrink: 0;
+    margin-block: -1rem;
+}
+
+@media (width <= 800px) {
+    /* A long value wraps, because a phone has no hover to read a cut one. */
+    .portal-fact__value {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+}
+
+.portal-fact--long {
+    grid-column: span 2;
+}
+
+.portal-fact--long .portal-fact__value {
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+/* The narrowest phones have one column, where a span would add a second. */
+@media (width <= 480px) {
+    .portal-fact--long {
+        grid-column: 1 / -1;
+    }
 }
 
 .portal-enterprise {
