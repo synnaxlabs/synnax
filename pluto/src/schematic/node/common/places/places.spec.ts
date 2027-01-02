@@ -450,26 +450,6 @@ describe("Places", () => {
     });
   });
 
-  describe("rearrange", () => {
-    it("should move one item to the side that holds it, and keep the others", () => {
-      const sides = arrange({
-        items: [
-          { item: "label", side: "left" },
-          { item: "readout", side: "left" },
-          { item: "control", side: "right" },
-        ],
-      });
-      const [label] = sides.left.items;
-      const next = Places.rearrange(sides, "label", {
-        ...sides.right,
-        items: [...sides.right.items, label],
-      });
-      expect(keysOn(next, "left")).toEqual(["readout"]);
-      expect(keysOn(next, "right")).toEqual(["control", "label"]);
-      expect(keysOn(sides, "left")).toEqual(["label", "readout"]);
-    });
-  });
-
   describe("freeEdge", () => {
     const sidesOf = (
       side: location.Location,

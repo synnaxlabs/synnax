@@ -50,8 +50,6 @@ interface Landed<I extends Places.Placeable> {
 
 interface Drag {
   itemKey: string;
-  /** sides are the items as the places arrange them, the held one included. */
-  sides: Places.Sides;
   zoom: number;
   /** origin is where the item sat when the drag started. */
   origin: box.Box;
@@ -172,15 +170,20 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   const drag = useRef<Drag | null>(null);
 
   // A floating item is on no side, so it takes a place as an item that does not float.
-  const settledWith = (itemKey: string): I[] =>
-    items.map((i) => (i.itemKey === itemKey ? { ...i, floating: false } : i));
-  const sidesWith = (itemKey: string): Places.Sides<I> =>
-    Places.arrange(settledWith(itemKey), places, frame, inside);
+  const sidesWith = (itemKey: string, at = places): Places.Sides<I> => {
+    const settled = items.map((i) =>
+      i.itemKey === itemKey ? { ...i, floating: false } : i,
+    );
+    return Places.arrange(settled, at, frame, inside);
+  };
+  // The places once an item lands on a side.
+  const placesWith = (itemKey: string, to: Places.Side): schematic.Places =>
+    Places.drop(places, frame, sidesWith(itemKey), itemKey, to);
 
   const tellOthers = useDrops(nodeKey, movable, (itemKey, to) => {
     if (!Places.canHold(itemKey, to.side, inside)) return;
-    const next = Places.drop(places, frame, sidesWith(itemKey), itemKey, to);
-    const after = Places.arrange(settledWith(itemKey), next, frame, inside);
+    const next = placesWith(itemKey, to);
+    const after = sidesWith(itemKey, next);
     // A symbol that has the item there already, or has no such item, stores nothing.
     if (Places.layoutKey(after) !== Places.layoutKey(sides)) onChange(next);
   });
@@ -226,7 +229,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     });
     if (target != null && target !== d.target) {
       d.target = target;
-      const next = Places.rearrange(d.sides, itemKey, target.side);
+      const next = sidesWith(itemKey, placesWith(itemKey, target.side));
       d.layout = { sides: next, boxes: d.locate(next) };
       const room = offsetsOf(d.locate(sides), d.layout.boxes);
       room.delete(itemKey);
@@ -305,7 +308,6 @@ export const usePlaceDrag = <I extends Places.Placeable>({
       const locate: Drag["locate"] = (s) => Places.locateAll(s, body, sizes, SPACING);
       const d: Drag = {
         itemKey,
-        sides: all,
         zoom,
         origin: boxOf(el),
         spots,
@@ -344,20 +346,18 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     onEnd: () => {
       const d = drag.current;
       if (d?.target == null) return finish();
-      const { itemKey, origin, sides: all, target, free } = d;
-      const placesOn = (side: Places.Side): schematic.Places =>
-        Places.drop(places, frame, all, itemKey, side);
+      const { itemKey, origin, target, free } = d;
       const at = box.translate(origin, offsetOf(d));
       const was = boxes().set(itemKey, at);
       let to = target.side;
       if (free) {
-        place(itemKey, placesOn(to));
+        place(itemKey, placesWith(itemKey, to));
         const from = boxes().get(itemKey);
         if (from == null) return setLanded(null);
         const { x, y } = xy.sub(box.topLeft(at), box.topLeft(from));
         to = Places.nudge(to, itemKey, { x: Math.round(x), y: Math.round(y) });
       }
-      const next = placesOn(to);
+      const next = placesWith(itemKey, to);
       settle(itemKey, next, was);
       if (deep.equal(next, places)) return;
       onChange(next);

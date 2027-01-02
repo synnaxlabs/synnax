@@ -340,21 +340,6 @@ export const drop = (
   return write(places, frame, [left, target]);
 };
 
-/**
- * rearrange returns the sides with one item moved to where it sits on the given side.
- * @param to - A side of the screen that holds the item, such as one that spots returns.
- */
-export const rearrange = (sides: Sides, itemKey: string, to: Side): Sides => {
-  const next = { ...sides };
-  for (const side of Object.values(sides))
-    next[side.side] = {
-      ...side,
-      items: side.items.filter(({ item }) => item.itemKey !== itemKey),
-    };
-  next[to.side] = to;
-  return next;
-};
-
 /** @returns the side with an item moved off its place, in the pixels of the screen. */
 export const nudge = <I extends Placeable>(
   side: Side<I>,
