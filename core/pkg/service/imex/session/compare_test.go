@@ -27,6 +27,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
@@ -836,6 +838,44 @@ var _ = Describe("Applier.Compare", func() {
 			})
 			Expect(changed(ctx)[main+".json"].Remove).
 				To(HaveExactElements(main+".json", main+".arc"))
+		})
+	})
+
+	Describe("A device", func() {
+		const plc = root + "devices/plc.json"
+		var server modbus.Server
+		BeforeEach(func(ctx SpecContext) {
+			server = modbustestutil.NewServer(embeddedRack)
+			server.Name, server.Project = "PLC", &stand.Key
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Modbus.Servers.NewWriter(tx).Create(ctx, &server)
+			})
+			commit(changed(ctx))
+			Expect(changed(ctx)).To(BeEmpty())
+		})
+
+		It("Should return the text of a changed address", func(ctx SpecContext) {
+			stored := tree[plc]
+			Expect(stored).To(ContainSubstring("127.0.0.1"))
+			tree[plc] = strings.Replace(stored, "127.0.0.1", "10.0.0.7", 1)
+			Expect(
+				slices.Collect(maps.Values(changed(ctx))),
+			).To(HaveExactElements(session.Compared{
+				Path:   plc,
+				File:   file(ctx, modbus.ResourceID(server.Key)),
+				Exists: true,
+				Edited: []resource.ID{modbus.ResourceID(server.Key)},
+				Write:  map[string]string{plc: stored},
+			}))
+		})
+
+		It("Should remove the file of a deleted one", func(ctx SpecContext) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Modbus.Servers.NewWriter(tx).Delete(ctx, server.Key)
+			})
+			files := changed(ctx)
+			Expect(files).To(HaveLen(1))
+			Expect(files[plc].Remove).To(HaveExactElements(plc))
 		})
 	})
 })
