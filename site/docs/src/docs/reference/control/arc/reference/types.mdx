@@ -303,8 +303,10 @@ or absolute pressure counts from its own zero: `p_gauge * area` is the net force
 A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
 ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
 `arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
-A value over a unit per turn or per percent keeps it: `counts / (4096count / 1rev)` is in
-rev, and `(loop_ma - 4mA) / (16mA / 100pct)` is in %.
+
+A value over a unit per turn or per percent is in turns or percent:
+`counts / (4096count / 1rev)` is in rev, and `(loop_ma - 4mA) / (16mA / 100pct)` is in
+%.
 
 A channel in °C or °F does not compile in math that gives another unit, such as
 `temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. Use a difference:
