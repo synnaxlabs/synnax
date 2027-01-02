@@ -1307,7 +1307,10 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
       command.set(50);
       await expect
         .poll(() => statuses().at(-1)?.description)
-        .toEqual(`"${ch.handle}" takes psi, and °C does not convert to it.`);
+        .toEqual(
+          `"${ch.handle}" takes psi, and °C does not convert to it. ` +
+            "Pick another unit for the control.",
+        );
     });
 
     it("should follow a corrected label of the unit that its writer opened in", async () => {
