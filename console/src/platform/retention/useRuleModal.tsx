@@ -18,12 +18,13 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { useClock } from "@synnaxlabs/lyra/hooks";
+import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Telem } from "@synnaxlabs/lyra/telem";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Color, Label, Synnax } from "@synnaxlabs/pluto";
 import { color, type Size, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -79,12 +80,12 @@ const loadPlan = async (
   { id }: Target,
   { own, above }: Scope,
   { follows, draft }: Edited,
-  opened: TimeStamp,
+  now: TimeStamp,
 ): Promise<Plan> => {
   if (!follows)
     return await client.retentionRules.preview({ target: id, ...timesOf(draft) });
   // The Core waits a day before it deletes from channels that are new to a rule.
-  if (own != null || above == null) return { starts: opened.add(TimeSpan.DAY) };
+  if (own != null || above == null) return { starts: now.add(TimeSpan.DAY) };
   const { target = null, keep, keepLonger } = above.rule;
   const { starts } = await client.retentionRules.preview({ target, keep, keepLonger });
   return { starts };
@@ -206,6 +207,7 @@ const Editor = ({ target, close, onGo }: EditorProps): ReactElement => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const [opened] = useState(() => clock());
+  const [planned, setPlanned] = useState(opened);
   const [edited, setEdited] = useState<Edited>();
   const [lit, setLit] = useState<Fate>();
   const [hovered, setHovered] = useState<ranger.Key>();
@@ -227,16 +229,25 @@ const Editor = ({ target, close, onGo }: EditorProps): ReactElement => {
   const plan = SavedData.useLoaded(
     client == null || scope == null || !canEdit || applied.keep == null
       ? null
-      : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around}`,
-    async () => await loadPlan(client!, target, scope!, current, opened),
+      : `${follows} ${own?.key} ${above?.rule.key} ${hash(draft)} ${around} ${planned.valueOf()}`,
+    async () => await loadPlan(client!, target, scope!, current, planned),
     { version },
   );
   const { starts: next } = plan.value ?? {};
-  const starts = next?.after(opened) === true ? next : undefined;
+  const now = useNow((now) => {
+    const midnight = Telem.Text.nextMidnight(now);
+    return next?.after(now) === true ? TimeStamp.min(next, midnight) : midnight;
+  });
+  const starts = next?.after(now) === true ? next : undefined;
+  // A rule that is not saved starts a day after its save, so its plan loads again once
+  // its start passes. A saved rule keeps its start, which is then before the new plan.
+  if (starts == null && next?.after(planned) === true) setPlanned(now);
   // The Core gives a new rule a day from each preview. The timeline must not follow
-  // that, or each change of the rule would move it.
+  // that, or each change of the rule would move it. It stays when the start passes.
   const deletesAt =
-    starts == null ? opened : TimeStamp.min(starts, opened.add(TimeSpan.DAY));
+    next?.after(opened) === true
+      ? TimeStamp.min(next, opened.add(TimeSpan.DAY))
+      : opened;
   const at = Number(deletesAt.valueOf());
 
   const { all, pieces } = usePieces(applied, deletesAt, stored, ranges);
@@ -366,7 +377,7 @@ const Editor = ({ target, close, onGo }: EditorProps): ReactElement => {
             keep={applied.keep}
             first={plan.value?.size}
             starts={starts}
-            now={opened}
+            now={now}
             failure={
               plan.error == null
                 ? result

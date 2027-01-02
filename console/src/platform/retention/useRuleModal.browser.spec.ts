@@ -24,6 +24,8 @@ import {
   createTestClient,
   failRequests,
   holdRequests,
+  requestsTo,
+  spyOnSend,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -227,6 +229,62 @@ describe("useRuleModal", () => {
         }),
       ),
     );
+  });
+
+  it("should name the day again when midnight passes", async () => {
+    const { ch } = await createTestSavedData(client);
+    const began = TimeStamp.now();
+    const midnight = Telem.Text.nextMidnight(began);
+    let read: TimeStamp | undefined;
+    // The dialog opens a second before midnight, however long the setup takes.
+    const clock = (): TimeStamp => {
+      const now = TimeStamp.now();
+      read ??= now;
+      return midnight.sub(TimeSpan.SECOND).add(read.span(now));
+    };
+    await open(targetOf(ch), { clock });
+    await pick(AGE, "30 days");
+    await waitFor(() => {
+      const { textContent } = screen.getByText(/^will be deleted/);
+      // The real midnight can pass before the Core gives the rule its day.
+      const days = [began, TimeStamp.now()].map((from) =>
+        Telem.Text.describeDay(from.add(TimeSpan.DAY), midnight).toLowerCase(),
+      );
+      expect(textContent).toMatch(
+        new RegExp(`^will be deleted (${days.join("|")}) at`),
+      );
+    });
+  });
+
+  describe("when the start passes while the dialog is open", () => {
+    // The Core starts a rule a day from now, which is two seconds later by this clock.
+    const clock = (): TimeStamp =>
+      TimeStamp.now().add(TimeSpan.DAY.sub(TimeSpan.seconds(2)));
+
+    it("should name a new start for a rule that is not saved", async () => {
+      const { ch } = await createTestSavedData(client);
+      const own = createTestClient();
+      const send = spyOnSend(own);
+      await open(targetOf(ch), { client: own, clock });
+      await pick(AGE, "30 days");
+      await waitFor(() =>
+        expect(requestsTo(send, "/retention/rule/preview").length).toBeGreaterThan(1),
+      );
+      expect(await screen.findByText(/^will be deleted \w+ at/)).toBeTruthy();
+    });
+
+    it("should say that a saved rule deletes", async () => {
+      const { ch } = await createTestSavedData(client);
+      const target = targetOf(ch);
+      await createRule(target, { keep: TimeSpan.days(30) });
+      const starts = TimeStamp.now().add(TimeSpan.DAY);
+      await open(target, { clock });
+      await waitFor(() => expect(clock().after(starts)).toBe(true));
+      expect(
+        await screen.findByText("will be deleted in the next 24 hours"),
+      ).toBeTruthy();
+      expect(screen.getByText("160 B")).toBeTruthy();
+    });
   });
 
   it("should keep data for a time that the user types", async () => {
