@@ -66,6 +66,7 @@ export {
   PathError,
   PlanChangedError,
   ProviderLinkedError,
+  PullFirstError,
   QueryError,
   RepeatedUsernameError,
   ReversalTooLargeError,

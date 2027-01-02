@@ -929,6 +929,7 @@ func (b *boot) openAPI(ctx context.Context) (context.Context, error) {
 		&server.GRPCBranch{Transports: transportLayer.GRPC},
 		&server.SecureHTTPBranch{
 			Router:     r,
+			Handlers:   transportLayer.HTTP,
 			Fallback:   embeddedConsole,
 			HSTSMaxAge: b.cfg.hstsMaxAge,
 		},
