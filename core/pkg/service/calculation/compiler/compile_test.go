@@ -156,7 +156,7 @@ var _ = Describe("Compile", func() {
 				Channel:        calc,
 				Calculation:    record,
 			}))
-			result := mod.Functions[0].Outputs[0].Type
+			result := mod.Functions[len(mod.Functions)-1].Outputs[0].Type
 			if expected == "" {
 				Expect(result.Unit).To(BeNil())
 			} else {
@@ -171,19 +171,19 @@ var _ = Describe("Compile", func() {
 		Entry("an expression with no unit",
 			"return %s / %s", "bar", false, "", telem.Float32T),
 		Entry("a derivative, which divides by a second",
-			"return %s", "bar/s", false, "bar", telem.Float64T, derivative),
+			"return %s", "bar/s", false, "bar/s", telem.Float64T, derivative),
 		Entry(
 			"a derivative of a derivative",
 			"return %s",
 			"bar/s²",
 			false,
-			"bar",
+			"bar/s²",
 			telem.Float64T,
 			derivative,
 			derivative,
 		),
 		Entry("a derivative with a listed unit",
-			"return %s * 1L", "kW", false, "kW·s", telem.Float64T, derivative),
+			"return %s * 1L", "kW", false, "kW", telem.Float64T, derivative),
 		Entry("a derivative into an output with no unit",
 			"return %s", "", false, "psi", telem.Float64T, derivative),
 	)

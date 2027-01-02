@@ -108,37 +108,36 @@ func (c Config) Validate() error {
 
 const (
 	calculationKey = "calculation"
+	rateKey        = "rate"
 	writeKey       = "write"
 	joinKey        = "join"
 )
 
 // outputType returns the type of the output of the calculation of cfg, which result
 // analyzes: the expression's type, or the output channel's when they differ. An
-// expression with a unit gives the unit that the operations turn into the one of the
-// output channel, when that has one, so a result in psi converts to a channel in bar.
+// expression with a unit gives the unit of the output channel when that has one, so a
+// result in psi converts to a channel in bar. With a derivative, the rate converts.
 func outputType(cfg Config, result AnalysisResult) types.Type {
 	if cfg.Channel.DataType != result.ChanDataType {
 		return types.FromTelem(cfg.Channel.DataType)
 	}
 	t := result.ExpressionReturnType
-	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
-	in := derive(
-		arcunits.In(types.F64(), unit),
-		cfg.Calculation.Operations,
-		types.PowerUnit(types.ReadUnit("s"), -1),
-	)
-	if t.Unit == nil || in.Unit == nil {
+	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
 		return t
 	}
-	return arcunits.InUnitOf(t, in)
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	if in := arcunits.In(t, unit); in.Unit != nil {
+		return in
+	}
+	return t
 }
 
-// derive returns the type of a value of the type t after ops. Each derivative gives an
-// f64 in the unit of its input per the unit per.
-func derive(t types.Type, ops []calculation.Operation, per *types.Unit) types.Type {
+// rateOf returns the type that the derivatives of ops give for a value of the type t,
+// or t when ops holds none.
+func rateOf(t types.Type, ops []calculation.Operation) types.Type {
 	for _, op := range ops {
 		if _, ok := op.Variant.(calculation.DerivativeOperation); ok {
-			t = types.WithUnit(types.F64(), types.UnitPer(t.Unit, per))
+			t = types.WithUnit(types.F64(), types.UnitPer(t.Unit, types.ReadUnit("s")))
 		}
 	}
 	return t
@@ -293,14 +292,31 @@ func operationNode(op calculation.Operation) (string, calculation.Window) {
 	}
 }
 
-// addOperations chains ops between the calculation and write nodes of g, or connects
+// addConversion adds a function to g that converts a value of the type from to the unit
+// of the type to, and connects it to the write node.
+func addConversion(g *arc.Graph, from, to types.Type) {
+	g.Functions = append(g.Functions, ir.Function{
+		Key:     rateKey,
+		Inputs:  types.Params{{Name: ir.DefaultInputParam, Type: from}},
+		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: to}},
+		Body:    ir.Body{Raw: parser.WrapBlock("return " + ir.DefaultInputParam)},
+	})
+	addNode(g, rateKey, rateKey, nil)
+	addEdge(
+		g,
+		ir.Handle{Node: rateKey, Param: ir.DefaultOutputParam},
+		ir.Handle{Node: writeKey, Param: ir.DefaultInputParam},
+	)
+}
+
+// addOperations chains ops between the calculation node of g and target, or connects
 // the two nodes directly when ops is empty.
-func addOperations(g *arc.Graph, ops []calculation.Operation) {
+func addOperations(g *arc.Graph, ops []calculation.Operation, target string) {
 	if len(ops) == 0 {
 		addEdge(
 			g,
 			ir.Handle{Node: calculationKey, Param: ir.DefaultOutputParam},
-			ir.Handle{Node: writeKey, Param: ir.DefaultInputParam},
+			ir.Handle{Node: target, Param: ir.DefaultInputParam},
 		)
 		return
 	}
@@ -330,7 +346,7 @@ func addOperations(g *arc.Graph, ops []calculation.Operation) {
 		}
 		nextKey := fmt.Sprintf("op_%d", i+1)
 		if i == len(ops)-1 {
-			nextKey = writeKey
+			nextKey = target
 		}
 		addEdge(
 			g,
@@ -605,7 +621,17 @@ func newGraph(cfg Config, output types.Type) arc.Graph {
 	}
 	addNode(&g, calculationKey, calculationKey, nil)
 	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
-	addOperations(&g, cfg.Calculation.Operations)
+	target := writeKey
+	if HasDerivative(cfg.Calculation.Operations) {
+		_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+		rate := rateOf(output, cfg.Calculation.Operations)
+		to := arcunits.In(types.F64(), unit)
+		if rate.Unit != nil && to.Unit != nil {
+			target = rateKey
+			addConversion(&g, rate, to)
+		}
+	}
+	addOperations(&g, cfg.Calculation.Operations, target)
 	return g
 }
 

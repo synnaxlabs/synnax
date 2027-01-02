@@ -3033,45 +3033,65 @@ var _ = Describe("Calculator", Ordered, func() {
 		},
 	)
 
-	It("Should convert a derivative to the unit of its channel", func(ctx SpecContext) {
-		clocks := newClocks(1)
-		bases := []channel.Channel{{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float64T,
-			Units:    map[channel.UnitKey]string{0: "psi"},
-		}}
-		createInputs(ctx, clocks, &bases)
-		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float64T,
-			Expression: "return " + bases[0].Name,
-			Operations: []calculation.Operation{
-				{Variant: calculation.DerivativeOperation{}},
-			},
-		}))
-		out.Units = map[channel.UnitKey]string{0: "psi/min"}
-		record := MustSucceed(creator.CalculationOf(ctx, out.Key()))
-		c := MustOpenContext(calculator.Open(ctx, calculator.Config{
-			Module: MustSucceed(compiler.Compile(ctx, db, compiler.Config{
-				ChannelService: channelSvc,
-				Channel:        out,
-				Calculation:    record,
-				Clocks: MustSucceed(
-					creator.Calculation.Clocks(ctx, db, record.Reads),
-				),
-			})),
-		}))
-		fr := frame.NewMulti(
-			[]channel.Key{clocks[0], bases[0].Key()},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 4),
-				telem.NewSeriesV[float64](10, 11, 15),
-			},
-		)
-		of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
-		Expect(of.Get(out.Key()).Series).
-			To(ConsistOf(MatchSeriesDataV[float64](0, 60, 120)))
-	})
+	DescribeTable("Should convert a derivative to the unit of its channel",
+		func(
+			ctx SpecContext,
+			unit, rate string,
+			data telem.Series,
+			expected ...float64,
+		) {
+			clocks := newClocks(1)
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: data.DataType,
+				Units:    map[channel.UnitKey]string{0: unit},
+			}}
+			createInputs(ctx, clocks, &bases)
+			out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: "return " + bases[0].Name,
+				Operations: []calculation.Operation{
+					{Variant: calculation.DerivativeOperation{}},
+				},
+			}))
+			out.Units = map[channel.UnitKey]string{0: rate}
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
+				Set(ctx, &out)).To(Succeed())
+			record := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+			c := MustOpenContext(calculator.Open(ctx, calculator.Config{
+				Module: MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+					ChannelService: channelSvc,
+					Channel:        out,
+					Calculation:    record,
+					Clocks: MustSucceed(
+						creator.Calculation.Clocks(ctx, db, record.Reads),
+					),
+				})),
+			}))
+			fr := frame.NewMulti(
+				[]channel.Key{clocks[0], bases[0].Key()},
+				[]telem.Series{telem.NewSeriesSecondsTSV(1, 2, 4), data},
+			)
+			of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
+			Expect(of.Get(out.Key()).Series).To(HaveLen(1))
+			rates := of.Get(out.Key()).Series[0].Unmarshal[float64]()
+			Expect(rates).To(HaveLen(len(expected)))
+			for i, rate := range rates {
+				Expect(rate).To(BeNumerically("~", expected[i], 1e-9))
+			}
+		},
+		Entry("in another unit of time", "psi", "psi/min",
+			telem.NewSeriesV[float64](10, 11, 15), 0.0, 60.0, 120.0),
+		Entry("of whole numbers that overflow in the other unit", "psi", "psi/min",
+			telem.NewSeriesV[int16](0, 500, 600), 0.0, 30000.0, 3000.0),
+		Entry("of whole numbers that are less than one in the other unit",
+			"kPa", "MPa/s", telem.NewSeriesV[int16](100, 200, 600), 0.0, 0.1, 0.2),
+		Entry("of a temperature", "degC", "degC/min",
+			telem.NewSeriesV[float64](10, 11, 15), 0.0, 60.0, 120.0),
+		Entry("of a temperature to a unit with another zero", "degC", "degF/s",
+			telem.NewSeriesV[float64](10, 11, 15), 0.0, 1.8, 3.6),
+	)
 
 	It("Should correctly chain multiple operations", func(ctx SpecContext) {
 		clocks := newClocks(1)
