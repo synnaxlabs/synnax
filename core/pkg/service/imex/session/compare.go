@@ -152,37 +152,8 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 	if err = c.theirs.nameDefaults(c.registry, c.stored); err != nil {
 		return nil, err
 	}
-	for p := range c.texts {
-		for _, key := range c.ours.foldersAbove(p) {
-			c.current.Add(key)
-		}
-	}
-	for p := range c.tree {
-		for dir, key := range c.theirs.foldersAbove(p) {
-			c.dirs[filename.Fold(dir)] = key
-		}
-	}
-	// Each file that has its records in the tree gets their place before a new file can
-	// take it.
-	held := make([][]*unitRecord, len(rest))
-	for i, f := range rest {
-		held[i] = c.held(f)
-		for _, r := range held[i] {
-			c.taken.Add(r.file)
-		}
-	}
-	at := make([]string, len(rest))
-	for i, f := range rest {
-		at[i] = c.pathOf(f, held[i])
-		c.given.Add(at[i])
-		if ours, ok := lo.First(c.ours.records[f.Path]); ok {
-			dir := path.Dir(at[i])
-			for _, name := range slices.Backward(ours.folders) {
-				c.named[dir] = name
-				dir = path.Dir(dir)
-			}
-		}
-	}
+	c.indexFolders()
+	held, at := c.placeFiles(rest)
 	for i, f := range rest {
 		compared, err := c.compareFile(f, at[i], held[i])
 		if err != nil {
@@ -202,6 +173,47 @@ func (c *comparer) compare(ctx context.Context, files []TreeFile) ([]Compared, e
 	}
 	slices.SortFunc(out, func(a, b Compared) int { return cmp.Compare(a.Path, b.Path) })
 	return out, nil
+}
+
+// indexFolders fills current and dirs.
+func (c *comparer) indexFolders() {
+	for p := range c.texts {
+		for _, key := range c.ours.foldersAbove(p) {
+			c.current.Add(key)
+		}
+	}
+	for p := range c.tree {
+		for dir, key := range c.theirs.foldersAbove(p) {
+			c.dirs[filename.Fold(dir)] = key
+		}
+	}
+}
+
+// placeFiles returns for each of files, which are files of the Core, the records of the
+// tree that take the place of one of its records, and the path that it gets there.
+func (c *comparer) placeFiles(files []TreeFile) (held [][]*unitRecord, at []string) {
+	// Each file that has its records in the tree gets their place before a new file can
+	// take it.
+	held = make([][]*unitRecord, len(files))
+	for i, f := range files {
+		held[i] = c.held(f)
+		for _, r := range held[i] {
+			c.taken.Add(r.file)
+		}
+	}
+	at = make([]string, len(files))
+	for i, f := range files {
+		at[i] = c.pathOf(f, held[i])
+		c.given.Add(at[i])
+		if ours, ok := lo.First(c.ours.records[f.Path]); ok {
+			dir := path.Dir(at[i])
+			for _, name := range slices.Backward(ours.folders) {
+				c.named[dir] = name
+				dir = path.Dir(dir)
+			}
+		}
+	}
+	return held, at
 }
 
 // inTree returns the path in the tree of the file of the Core at p, when no person gave
@@ -460,11 +472,12 @@ func (s side) foldersAbove(p string) map[string]string {
 	folder, rest := split(p)
 	var (
 		parts = strings.Split(rest, "/")
+		above = parts[1:max(1, len(parts)-1)]
 		dir   = path.Join(folder, parts[0])
-		keys  = make(map[string]string)
-		names []string
+		names = make([]string, 0, len(above))
+		keys  = make(map[string]string, len(above))
 	)
-	for _, part := range parts[1:max(1, len(parts)-1)] {
+	for _, part := range above {
 		dir = path.Join(dir, part)
 		names = append(names, s.nameOf(dir))
 		keys[dir] = treeFolderKey(parts[0], names)
