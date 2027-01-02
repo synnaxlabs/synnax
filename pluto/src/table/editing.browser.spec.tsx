@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,10 +26,10 @@ import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -134,7 +134,7 @@ const setup = async ({
     client,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...setpoint.REGISTRY,
       ...stateIndicator.REGISTRY,
     },
@@ -1028,7 +1028,7 @@ describe("Table editing", () => {
       expect(inner.right).toBeLessThanOrEqual(outer.right);
     });
 
-    it("should cover the values that the canvas draws", async () => {
+    it("should cover the readouts that the canvas draws", async () => {
       const { items } = await createChannels("_a");
       await setup({ items, confirmLosses: allow() });
       startDrag();

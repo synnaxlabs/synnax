@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,6 @@ export const tabKeyZ = z.enum([
   "telemetry",
   "options",
   "redline",
-  "fill",
   "arrange",
   "label",
 ]);
@@ -34,7 +33,6 @@ const TABS: Record<TabKey, { name: string; icon: ReactElement }> = {
   telemetry: { name: "Telemetry", icon: <Icon.Channel /> },
   options: { name: "Options", icon: <Icon.Menu /> },
   redline: { name: "Redline", icon: <Icon.Redline /> },
-  fill: { name: "Fill", icon: <Icon.Tank /> },
   arrange: { name: "Arrange", icon: <Icon.Arrange /> },
   label: { name: "Label", icon: <Icon.Text /> },
 };

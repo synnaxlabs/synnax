@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,22 +10,25 @@
 import { channel } from "@synnaxlabs/client";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel } from "@synnaxlabs/pluto";
 import { unit } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { ConfirmEdit } from "@/feature/channel/overview/ConfirmEdit";
 import type { PartProps } from "@/feature/channel/overview/Header";
+import { UnitSource } from "@/feature/channel/overview/UnitSource";
+import { useSplitUses } from "@/feature/channel/overview/useSplitUses";
+import { Channel as PlatformChannel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { RecordPage } from "@/platform/record-page";
+import { Task } from "@/platform/task";
 
 const UNKNOWN_NOTE = " Synnax does not know this unit, so it never converts it.";
 
-type ChoiceKey = "new" | "all";
-
 /** One way to save a unit that the user typed. */
 interface Choice {
-  key: ChoiceKey;
+  key: PlatformChannel.UnitChoice;
   label: string;
   /** What the choice does to the samples. */
   note: string;
@@ -37,23 +40,10 @@ interface Choice {
 const hadUnit = ({ units = {} }: channel.Channel): boolean =>
   Object.values(units).some((text) => text !== "");
 
-/**
- * @returns the query for the programs that an edit changes. Null for the first unit of
- * the channel, since the programs from before it go on as they are.
- */
-const queryOf = (
-  ch: channel.Channel,
-  edit: Choice["edit"],
-): Arc.AffectedProgramsQuery | null =>
-  hadUnit(ch) ? { channel: { key: ch.key, ...edit } } : null;
-
 /** What happens to the stored samples in now, once new samples are in next. */
 const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
-  const refused = unit.find(next) != null && unit.Conversion.between(now, next) == null;
   const samples = virtual ? "" : `Stored samples stay in ${now}. `;
-  return refused
-    ? `${samples}Synnax cannot convert ${next} to ${now}.`
-    : `${samples}Automations, calculations, and screens keep their numbers.`;
+  return samples + PlatformChannel.describeNumbers([{ old: now, new: next }]);
 };
 
 /**
@@ -108,13 +98,8 @@ const propose = (ch: channel.Channel, next: string): Choice[] => {
 };
 
 /** The usual choice: a first unit is for every sample, and a later one for new ones. */
-const usualChoice = ({ unit: now }: channel.Channel): ChoiceKey =>
+const usualChoice = ({ unit: now }: channel.Channel): PlatformChannel.UnitChoice =>
   now === "" ? "all" : "new";
-
-const PROGRAMS_TITLES: Record<ChoiceKey, string> = {
-  new: "These automations and calculations need attention:",
-  all: "These automations and calculations change:",
-};
 
 /** @returns the full name of a unit, so that MA is not taken for mA. */
 const spell = ({ symbol, name }: unit.Unit): string =>
@@ -136,17 +121,19 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
   const { note, confirm, edit } =
     choices.find(({ key }) => key === picked) ?? choices[0];
   const known = unit.find(next);
+  // The note on new samples after a first unit already says that it does not convert.
+  const isSaid = ch.unit !== "" && picked === "new";
   return (
     <>
       {choices.length > 1 && (
-        <Select.Buttons<ChoiceKey>
+        <Select.Buttons<PlatformChannel.UnitChoice>
           value={picked}
           onChange={setPicked}
           aria-label="Samples in the unit"
           className={CSS.BE("channel-overview", "choices")}
         >
           {choices.map(({ key, label }) => (
-            <Select.Item<ChoiceKey> key={key} itemKey={key}>
+            <Select.Item<PlatformChannel.UnitChoice> key={key} itemKey={key}>
               {label}
             </Select.Item>
           ))}
@@ -157,11 +144,11 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           <>
             {known != null && spell(known)}
             {note}
-            {known == null && next !== "" && UNKNOWN_NOTE}
+            {known == null && next !== "" && !isSaid && UNKNOWN_NOTE}
           </>
         }
-        title={PROGRAMS_TITLES[picked]}
-        query={queryOf(ch, edit)}
+        title={PlatformChannel.UNIT_CHOICE_TITLES[picked]}
+        edit={{ key: ch.key, ...edit }}
         label={confirm}
         saving={saving}
         onConfirm={() => onSave(edit)}
@@ -171,7 +158,10 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
   );
 };
 
-/** The unit of the channel, which a person sets, changes, or corrects. */
+/**
+ * The unit of the channel. A person sets, changes, or corrects it here, unless the task
+ * that writes the channel gives it one.
+ */
 export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
   const [draft, setDraft] = useState<string | null>(null);
   // A failed change keeps the text, so the user can try again. Text typed while the
@@ -183,35 +173,42 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     },
   });
   const invalidateChanges = Arc.useInvalidateAffectedPrograms();
+  const sources = useSplitUses(ch.key)?.sources ?? [];
+  const tasks = sources.filter(({ id }) => id.type === "task").map(({ id }) => id.key);
+  const stated = Task.useStatedUnit(tasks, ch.key);
   if (!unit.measures(ch.dataType) || (!canEdit && ch.unit === "")) return null;
   const handleChange = (text: string): void => {
     const typed = unit.normalize(text);
     if (typed === ch.unit) return setDraft(null);
     // The programs can be others than when the user last typed this unit.
-    for (const { edit } of propose(ch, typed)) {
-      const query = queryOf(ch, edit);
-      if (query != null) invalidateChanges(query);
-    }
+    for (const { edit } of propose(ch, typed))
+      invalidateChanges({ key: ch.key, ...edit });
     setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.
-  const next = draft === ch.unit ? null : draft;
+  const next = draft === ch.unit || stated != null ? null : draft;
   return (
     <RecordPage.Field
       name={<RecordPage.FieldName>Unit</RecordPage.FieldName>}
       draft={next != null}
     >
       <div className={CSS.BE("record-page", "field-value")}>
-        <Input.Text
-          value={next ?? ch.unit}
-          onChange={handleChange}
-          onlyChangeOnBlur
-          variant="shadow"
-          placeholder="None"
-          disabled={!canEdit}
-          aria-label="Unit"
-          className={CSS.BE("channel-overview", "unit")}
-        />
+        {canEdit && stated == null ? (
+          <Input.Text
+            value={next ?? ch.unit}
+            onChange={handleChange}
+            onlyChangeOnBlur
+            variant="shadow"
+            placeholder="None"
+            aria-label="Unit"
+            className={CSS.BE("channel-overview", "unit")}
+          />
+        ) : (
+          <Text.Text className={CSS.BE("channel-overview", "plain")}>
+            {ch.unit === "" ? "None" : ch.unit}
+          </Text.Text>
+        )}
+        {stated != null && <UnitSource stated={stated} unit={ch.unit} />}
         {next != null && (
           <Change
             key={next}

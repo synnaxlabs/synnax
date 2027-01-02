@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -226,7 +226,6 @@ func (t frameIteratorResponseTranslator) Forward(
 		Variant: int32(msg.Variant),
 		Command: int32(msg.Command),
 		Ack:     msg.Ack,
-		Units:   unitsToPB(msg.Units),
 	}
 	if msg.Error != nil {
 		res.Error = errors.TranslatePayloadForward(t.errs.Encode(msg.Error, false))
@@ -266,18 +265,18 @@ func (t frameStreamerRequestTranslator) Backward(
 	}
 	opened := *t.opened
 	*t.opened = true
-	// The relay applies the keys of the open request before its first frame, and those
-	// of each later request at the first response whose Applied counts it.
-	if opened {
-		if err := t.codec.Stage(ctx, rq.Keys); err != nil {
-			return framer.StreamerRequest{}, err
-		}
-		return rq, nil
-	}
 	if len(rq.Keys) == 0 {
 		return rq, nil
 	}
-	if err := t.codec.Update(ctx, rq.Keys); err != nil {
+	// The relay applies the keys of the open request before its first frame, and those
+	// of each later request at the first response whose KeyUpdate counts it.
+	var err error
+	if opened {
+		rq.DataTypes, err = t.codec.Resolve(ctx, rq.Keys)
+	} else {
+		err = t.codec.Update(ctx, rq.Keys)
+	}
+	if err != nil {
 		return framer.StreamerRequest{}, err
 	}
 	return rq, nil
@@ -287,14 +286,13 @@ func (t frameStreamerResponseTranslator) Forward(
 	ctx context.Context,
 	msg framer.StreamerResponse,
 ) (*StreamerResponse, error) {
-	if err := t.codec.Apply(msg.Applied); err != nil {
-		return nil, err
+	if u := msg.KeyUpdate; u != nil {
+		t.codec.Advance(u.Named, u.Keys, u.DataTypes)
 	}
 	if t.codec.Initialized() {
 		res := &StreamerResponse{
 			Ack:    msg.Ack,
 			Missed: msg.Missed,
-			Units:  unitsToPB(msg.Units),
 		}
 		if msg.Frame.Empty() {
 			return res, nil
@@ -314,19 +312,17 @@ func (t frameStreamerResponseTranslator) Forward(
 		Frame:  frm,
 		Ack:    msg.Ack,
 		Missed: msg.Missed,
-		Units:  unitsToPB(msg.Units),
 	}, nil
 }
 
 func unitsFromPB(pb *UnitSelection) framer.UnitSelection {
-	s := framer.UnitSelection{Stored: pb.GetStored()}
+	s := framer.UnitSelection{Keys: unitKeysFromPB(pb.GetKeys())}
 	if texts := pb.GetTexts(); len(texts) > 0 {
 		s.Texts = make(map[channel.Key]string, len(texts))
 		for k, text := range texts {
 			s.Texts[channel.Key(k)] = text
 		}
 	}
-	s.Keys = unitKeysFromPB(pb.GetKeys())
 	return s
 }
 
@@ -341,25 +337,6 @@ func unitKeysFromPB(keys map[uint32]uint32) map[channel.Key]uint16 {
 		units[channel.Key(k)] = uint16(min(key, uint32(telem.UnknownUnit)))
 	}
 	return units
-}
-
-// unitsToPB returns nil for a selection that names no unit.
-func unitsToPB(s framer.UnitSelection) *UnitSelection {
-	if s.IsZero() {
-		return nil
-	}
-	pb := &UnitSelection{
-		Stored: s.Stored,
-		Texts:  make(map[uint32]string, len(s.Texts)),
-		Keys:   make(map[uint32]uint32, len(s.Keys)),
-	}
-	for k, text := range s.Texts {
-		pb.Texts[uint32(k)] = text
-	}
-	for k, key := range s.Keys {
-		pb.Keys[uint32(k)] = uint32(key)
-	}
-	return pb
 }
 
 type writerServer struct{ *framerWriterServerCore }

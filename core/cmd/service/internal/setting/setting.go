@@ -139,6 +139,13 @@ func parseChange(name, value string) (change, error) {
 		if err != nil || port == 0 {
 			return change{}, validate.Errorf("a port is a number from 1 to 65535")
 		}
+		if isBlocked(port) {
+			return change{}, validate.Errorf(
+				"web browsers block port %d, so the Console cannot connect to it. "+
+					"Use another port, such as 9090",
+				port,
+			)
+		}
 		return change{
 			name:  portName,
 			value: format(uint16(port)),
@@ -172,6 +179,22 @@ func parseChange(name, value string) (change, error) {
 				rateName, driverName, verboseName, "and " + consoleUpdatesName,
 			}, ", "),
 		)
+	}
+}
+
+// isBlocked reports whether web browsers refuse to connect to the port. The Console
+// runs in the engine of one. The ports are the bad ports of the Fetch standard.
+func isBlocked(port uint64) bool {
+	switch port {
+	case 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79,
+		87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137,
+		139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540,
+		548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049,
+		3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679,
+		6697, 10080:
+		return true
+	default:
+		return false
 	}
 }
 

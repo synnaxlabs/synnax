@@ -1,0 +1,60 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* A fixed width, so the bars of every line start and end at the same place. */
+.console-channel-measure {
+    display: flex;
+    flex: none;
+    align-items: center;
+    width: 32rem;
+    margin-left: 2rem;
+}
+
+/* The bar of the Disk space list. A sliver shows for the smallest size. */
+.console-channel-measure__bar {
+    --console-channel-measure-fill: max(0.5rem, var(--console-channel-measure));
+
+    flex: 1 1 0;
+    height: 1.25rem;
+    border-radius: 0.5rem;
+    background: linear-gradient(
+        to right,
+        var(--pluto-primary-z) var(--console-channel-measure-fill),
+        var(--pluto-gray-l3) var(--console-channel-measure-fill)
+    );
+}
+
+.console-channel-measure__size {
+    display: block;
+    flex: none;
+    width: 11rem;
+    margin-left: auto;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* As the pane narrows, the bar gets short and then goes. The size always stays. */
+@container view-frame (width < 120rem) {
+    .console-channel-measure {
+        width: 22rem;
+    }
+}
+
+@container view-frame (width < 80rem) {
+    .console-channel-measure {
+        width: auto;
+        margin-left: 0;
+    }
+
+    .console-channel-measure__bar {
+        display: none;
+    }
+}

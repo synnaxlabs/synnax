@@ -351,6 +351,25 @@ describe("Select rename", () => {
       await waitFor(() => expect(onChange).toHaveBeenCalledWith("2"));
     });
 
+    it("should answer a key as soon as the edit ends", async () => {
+      await rename(option("Second Item"));
+      // The observer runs right after React removes the editor, before any other task.
+      const ended = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (countEditors() > 0) return;
+          observer.disconnect();
+          fireEvent.keyDown(search(), { key: "ArrowDown" });
+          fireEvent.keyUp(search(), { key: "ArrowDown" });
+          fireEvent.keyDown(search(), { key: "Enter" });
+          resolve();
+        });
+        observer.observe(document.body, { subtree: true, childList: true });
+      });
+      await userEvent.keyboard("Other{Enter}");
+      await ended;
+      expect(onChange).toHaveBeenCalledWith("2");
+    });
+
     it("should move the caret on a click in the name", async () => {
       const name = await rename(option("Second Item"));
       await userEvent.click(name);

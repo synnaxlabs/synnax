@@ -58,6 +58,7 @@ export const ExpressionEditor = ({
         // The editor reads its resource only on mount.
         key={resource?.key}
         ref={editor}
+        className={CSS.BE("calculated-editor", "code")}
         initialValue={value}
         language={Arc.NAME}
         // The Core edits the stored expression on a channel rename, and the form brings

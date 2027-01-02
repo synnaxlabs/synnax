@@ -7,10 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.git.unit.client import Client
+from synnax.git.unit.client import ChangesClient, Client
 from synnax.git.unit.types_gen import (
     BehindState,
+    ChangeKind,
+    Changes,
     CurrentState,
+    FileChange,
     MissingState,
     OffBranchState,
     State,
@@ -19,8 +22,12 @@ from synnax.git.unit.types_gen import (
 
 __all__ = [
     "BehindState",
+    "ChangeKind",
+    "Changes",
+    "ChangesClient",
     "Client",
     "CurrentState",
+    "FileChange",
     "MissingState",
     "OffBranchState",
     "State",

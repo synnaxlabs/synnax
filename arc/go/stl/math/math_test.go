@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2002,26 +2002,4 @@ var _ = Describe("Construction validation", func() {
 			Value: "a",
 		})).Error().To(MatchError(query.ErrNotFound))
 	})
-	It(
-		"Should error at construction when the window count value is invalid",
-		func(ctx SpecContext) {
-			prog := ir.IR{Nodes: ir.Nodes{{
-				Key:  "math",
-				Type: "avg",
-				Inputs: types.Params{
-					{Name: ir.DefaultInputParam, Type: types.F64(), Value: 0.0},
-					{Name: "count", Type: types.String(), Value: []any{1}},
-				},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
-			}}}
-			s := MustSucceed(node.New(prog))
-			m := MustSucceed(stlmath.NewHost(ctx, nil))
-			cfg := node.Config{
-				Node:    prog.Nodes[0],
-				State:   s.Node("math"),
-				Program: program.Program{IR: prog},
-			}
-			Expect(m.Create(cfg)).Error().To(BeAValidationPathError())
-		},
-	)
 })

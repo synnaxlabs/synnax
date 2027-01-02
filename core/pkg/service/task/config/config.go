@@ -184,7 +184,13 @@ type Decoded struct {
 		name string,
 		opts imex.ImportOptions,
 	) (msgpack.EncodedJSON, error)
+	encode func(env *imex.Envelope) error
 }
+
+// Encode encodes the config into env as Store.Export encodes its record. It returns a
+// validation error scoped to the "version" field for a config of a version that
+// ServiceConfig.MigrateEntry finishes. An error leaves env untouched.
+func (d Decoded) Encode(env *imex.Envelope) error { return d.encode(env) }
 
 // Normalize drops each target of the config's references that does not exist in tx and
 // that its reference can drop, then reconciles the config with the resources in tx.
@@ -361,7 +367,7 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
 	// ImportEntry changes an entry that Decode decoded from a file, after
-	// ReconcileEntry. name is the name of the imported task, and opts.Report tells a
+	// ReconcileEntry. name is the name of the imported task. report.Write tells a
 	// person of a change that they must know. older is true for a file of a version
 	// older than Ladder.Latest. Import runs it. Normalize does not, since a stored
 	// config takes the same change from a migration.
@@ -967,7 +973,7 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(d.entry)
 		}
 	}
-	return Decoded{normalize: d.normalize, importAs: d.importAs}, nil
+	return Decoded{normalize: d.normalize, importAs: d.importAs, encode: d.encode}, nil
 }
 
 // decoding is a config that Decode decoded, before the changes that need the store.
@@ -978,6 +984,23 @@ type decoding[T any, E entry[T]] struct {
 	entry E
 	// older is true when the version of data is before the latest one.
 	older bool
+}
+
+// migrates reports whether the config needs ServiceConfig.MigrateEntry.
+func (d decoding[T, E]) migrates() bool {
+	return d.older && d.svc.cfg.MigrateEntry != nil
+}
+
+func (d decoding[T, E]) encode(env *imex.Envelope) error {
+	cfg := d.svc.cfg
+	if d.migrates() {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"a %s file of this version needs a step that only an import takes",
+			cfg.Type,
+		), "version")
+	}
+	return env.Encode(*d.entry, cfg.Ladder.Omit...)
 }
 
 func (d decoding[T, E]) normalize(
@@ -1011,7 +1034,7 @@ func (d decoding[T, E]) convert(
 	change func() error,
 ) (msgpack.EncodedJSON, error) {
 	cfg := d.svc.cfg
-	migrate := d.older && cfg.MigrateEntry != nil
+	migrate := d.migrates()
 	if migrate {
 		if err := cfg.MigrateEntry(ctx, tx, d.data, d.entry); err != nil {
 			return nil, err
@@ -1096,10 +1119,10 @@ func (s *Service[T, E]) moveTargets(
 // Format implements Store.
 func (s *Service[T, E]) Format() imex.Format {
 	return imex.Format{
-		Type:    resource.TypeTask,
-		Version: s.cfg.Ladder.Latest,
-		Links:   s.cfg.Ladder.Links,
-		Updates: true,
+		Type:       resource.TypeTask,
+		Version:    s.cfg.Ladder.Latest,
+		Definition: s.cfg.Ladder.Definition,
+		Links:      s.cfg.Ladder.Links,
 	}
 }
 

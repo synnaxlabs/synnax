@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,10 +16,8 @@ import (
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/zyn"
 )
 
 const (
@@ -106,16 +104,8 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != symbolName {
 		return nil, query.ErrNotFound
 	}
-	if err := schema.Validate(cfg.Node.Inputs.ValueMap()); err != nil {
-		return nil, errors.Wrap(err, "control.set_authority inputs")
-	}
 	return &setAuthority{State: cfg.State, auth: h.auth}, nil
 }
-
-var schema = zyn.Object(map[string]zyn.Schema{
-	"value":   zyn.Number().Uint8(),
-	"channel": zyn.Number().Uint32(),
-})
 
 type setAuthority struct {
 	*node.State

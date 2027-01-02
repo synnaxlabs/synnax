@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,7 @@ import (
 	casn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
-var start = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+var start = time.Date(2026, time.November, 3, 12, 0, 0, 0, time.UTC)
 
 // coreRack is the Core's rack in each env, and otherRack is another rack.
 const (
@@ -481,6 +481,39 @@ func (e *env) resolveKey(ctx SpecContext, c certificate.Certificate) []byte {
 	return MustSucceed(e.secrets.Reveal(ctx, e.db, key))[key]
 }
 
+// createNumbered creates two certificates with the given name and a private key, and
+// returns the second one, whose name has a number.
+func (e *env) createNumbered(ctx SpecContext, name string) certificate.Certificate {
+	GinkgoHelper()
+	var c certificate.Certificate
+	for range 2 {
+		key := newKey()
+		c = stored(name, newCertificate(key, "a", time.Hour))
+		Expect(e.write(ctx, func(w certificate.Writer) error {
+			return w.WithRenameIfTaken(true).Create(ctx, &c, encodeKey(key))
+		})).To(Succeed())
+	}
+	Expect(c.Base().Name).To(Equal(name + " (1)"))
+	Expect(e.keyName(ctx, c)).To(Equal(name + " private key (1)"))
+	return c
+}
+
+// share creates a certificate with the given name that uses the private key secret of
+// c.
+func (e *env) share(
+	ctx SpecContext,
+	c certificate.Certificate,
+	name string,
+) certificate.Certificate {
+	GinkgoHelper()
+	other := storedOf(c)
+	other.Key, other.Name = uuid.New(), name
+	shared := certificate.Certificate{Variant: other}
+	Expect(gorp.WrapWriter[certificate.Key, *certificate.Certificate](e.db).
+		Set(ctx, &shared)).To(Succeed())
+	return shared
+}
+
 // keyName returns the name of the private key secret of c.
 func (e *env) keyName(ctx SpecContext, c certificate.Certificate) string {
 	GinkgoHelper()
@@ -838,7 +871,7 @@ var _ = Describe("Service", func() {
 				newKey(),
 				"a",
 				start.Add(-time.Hour),
-				time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+				time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC),
 			)), nil)
 			details := MustBeOK(c.Details())
 			Expect(details.NotAfter).To(Equal(telem.TimeStampMax))

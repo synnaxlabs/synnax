@@ -64,6 +64,71 @@ var _ = Describe("TS Actions Plugin", func() {
 			})
 		})
 
+		Context("two modules with one name", func() {
+			BeforeEach(func() {
+				add := func(path, output, typ string) {
+					loader.Add(path, `
+						@ts output "`+output+`"
+
+						`+typ+` struct {
+							name string
+						}
+					`)
+				}
+				add("schemas/x/color", "x/ts/src/color", "Shade")
+				add("schemas/synnax/color", "client/ts/src/color", "Kind")
+				add("schemas/synnax/actions", "client/ts/src/symbol/actions", "Kind")
+			})
+
+			It("Should import each under its own name", func() {
+				resp := MustGenerate(`
+					import "schemas/x/color"
+					import "schemas/synnax/color"
+
+					@ts output "client/ts/src/look"
+
+					Look struct {
+						key uuid
+
+						action SetFill {
+							fill color.Kind
+						}
+						action SetShade {
+							shade color.Shade
+						}
+					}
+				`, "look", loader, p)
+				ExpectContent(resp, "actions.gen.ts").ToContain(
+					`import { color as xcolor } from "@synnaxlabs/x";`,
+					`import { color } from "@/color";`,
+					"fill: color.kindZ,",
+					"shade: xcolor.shadeZ,",
+				)
+			})
+
+			It("Should keep the name of the module that the template uses", func() {
+				resp := MustGenerate(`
+					import "schemas/synnax/actions"
+
+					@ts output "client/ts/src/look"
+
+					Look struct {
+						key uuid
+
+						action SetKind {
+							kind actions.Kind
+						}
+					}
+				`, "look", loader, p)
+				ExpectContent(resp, "actions.gen.ts").ToContain(
+					`import { actions } from "@/actions";`,
+					`import { actions as actionsModule } from "@/symbol/actions";`,
+					"kind: actionsModule.kindZ,",
+					"const build = actions.createBuilder(",
+				)
+			})
+		})
+
 		Context("two types with actions in one output", func() {
 			It("Should return an error", func() {
 				source := `

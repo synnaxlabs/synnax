@@ -54,7 +54,8 @@ type Merge struct {
 	From Hash
 }
 
-// Merge stores the commit of m and returns its hash. It moves no branch.
+// Merge stores the commit of m and returns its hash. It moves no branch. When m.Into
+// or m.From holds the other, it stores no commit and returns that one.
 //
 // It looks at whole files and joins no lines. When both sides changed a file to
 // different content, or one side deleted a file or a folder that the other changed, it
@@ -81,6 +82,12 @@ func (w Writer) Merge(
 	base, err := w.commit(ctx, m.Base)
 	if err != nil {
 		return "", nil, err
+	}
+	switch m.Base {
+	case m.From:
+		return m.Into, nil, nil
+	case m.Into:
+		return m.From, nil, nil
 	}
 	join := merger{store: w.store(ctx)}
 	root, err := join.folder("", rootOf(base), rootOf(into), rootOf(from), false)
