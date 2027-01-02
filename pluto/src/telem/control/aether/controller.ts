@@ -129,11 +129,11 @@ export interface CommandOptions {
    * The unit of the values. Empty, or text that names no unit, writes them as they are.
    */
   units?: string;
-  /** Sends the command however long it waited. */
+  /** Sends the command however long it waited, until the Core confirms it. */
   anyAge?: boolean;
 }
 
-/** The end of a hold that no writer took yet. */
+/** The end of a hold that the Core did not take yet. */
 interface HoldEnd {
   /** Why it is not to be sent any more. */
   outcome?: "replaced" | "released";
@@ -228,7 +228,7 @@ export class Controller
   private readonly requests = sync.createMutex({});
   /** The commands not sent yet. A release waits for them, as it closes the writer. */
   private readonly commands = new Set<Promise<void>>();
-  /** The newest end of a hold on each channel, until a writer takes it. */
+  /** The newest end of a hold on each channel, until the Core takes it. */
   private readonly holdEnds = new Map<channel.Key, HoldEnd>();
   /** Notifies when {@link holds} or {@link authorityOf} can give another answer. */
   private readonly holdsObs = new observe.Observer<void>();
@@ -503,9 +503,14 @@ export class Controller
   /**
    * Writes values to a channel, and takes the channel back first if it is free. Drops
    * the values with a status when they waited too long, such as for a lost connection.
+   *
+   * With `anyAge`, it tries again until the Core takes or refuses the values, a newer
+   * command to the channel replaces them, or control is released. It throws only for the
+   * first try. After that, a status says how the command ended.
    * @throws ValidationError when the values do not convert to the unit of the writer,
    * or when control is released before they are sent.
-   * @throws UnauthorizedError when another writer takes control before they are resent.
+   * @throws UnauthorizedError when another writer takes control before they are resent,
+   * or, with `anyAge`, has control when they are sent.
    */
   async command(
     key: channel.Key,
@@ -576,8 +581,8 @@ export class Controller
   }
 
   /**
-   * Tries to send the end of a hold until a writer takes it. A newer command to the
-   * channel or a release of control ends the tries.
+   * Tries to send the end of a hold until the Core takes or refuses it. A newer command
+   * to the channel or a release of control ends the tries.
    */
   private async retryHoldEnd(
     key: channel.Key,

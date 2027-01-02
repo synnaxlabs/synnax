@@ -228,7 +228,8 @@ device, then send the command again.
 The off command of a **Momentary** button has no such limit, so the output does not stay
 on. Until the Core takes it, the Console shows "Off command not sent" and tries again. A
 newer command to the same channel replaces it. If you return control first, the Console
-does not send it. Then check the state of the device.
+does not send it. If another writer has control, the Core does not take it. In both
+cases, check the state of the device.
 
 <Divider.Divider x />
 
