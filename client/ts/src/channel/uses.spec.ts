@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -202,6 +202,52 @@ describe("Uses", () => {
       .toEqual([
         { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
       ]);
+  });
+
+  describe("a channel retrieved by its key", () => {
+    it("should hold its uses when asked for them", async () => {
+      const ch = await createChannel();
+      const sch = await createSchematic(ch);
+      const reader = createTestClient();
+      // The bare read leaves a cached channel with no uses.
+      expect((await reader.channels.retrieve(ch.key)).uses).toBeUndefined();
+      const found = await reader.channels.retrieve({ key: ch.key, includeUses: true });
+      expect(found.uses).toEqual([
+        { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
+      ]);
+    });
+
+    it("should show the uses of a cached channel to a subscriber, and follow them", async () => {
+      const ch = await createChannel();
+      const reader = createTestClient();
+      await reader.connect();
+      await reader.channels.retrieve(ch.key);
+      const live = reader.channels.watch({ key: ch.key, includeUses: true });
+      let uses: channel.Use[] | undefined;
+      onTestFinished(
+        live.onChange((c) => (uses = query.isLive(c) ? c.uses : undefined)),
+      );
+      await expect.poll(() => uses).toEqual([]);
+      const sch = await createSchematic(ch);
+      await expect
+        .poll(() => uses)
+        .toEqual([
+          { id: { type: "schematic", key: sch.key }, direction: "read", points: [] },
+        ]);
+    });
+
+    it("should read the uses of many channels in one request", async () => {
+      const channels = await Promise.all([createChannel(), createChannel()]);
+      const reader = createTestClient();
+      await reader.channels.retrieve({
+        where: { key: { in: channels.map(({ key }) => key) } },
+      });
+      const count = await countRequests(reader);
+      await Promise.all(
+        channels.map(({ key }) => reader.channels.retrieve({ key, includeUses: true })),
+      );
+      expect(count.to("/channel/retrieve")).toHaveLength(1);
+    });
   });
 
   describe("the points of a task", () => {

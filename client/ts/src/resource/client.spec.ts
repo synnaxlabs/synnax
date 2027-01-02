@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import {
   createStreamedCache,
   createTestClient,
   expectLive,
+  newPortChannel,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -90,6 +91,18 @@ describe("Resource", () => {
           ValidationError.matches(e) &&
           (e as Error).message === 'types: unknown resource type "builtin"',
       );
+    });
+  });
+
+  describe("search by point", () => {
+    it("should find a channel by its device and its port", async () => {
+      const token = randomToken();
+      const { channel: ch } = await newPortChannel(client, `daq ${token}`, "AIN2");
+      const types: resource.Type[] = ["channel"];
+      const searchTerm = `${token} ain2`;
+      const found = await client.resources.search({ searchTerm, types, byPoint: true });
+      expect(found.map(({ name }) => name)).toEqual([ch.name]);
+      expect(await client.resources.search({ searchTerm, types })).toEqual([]);
     });
   });
 

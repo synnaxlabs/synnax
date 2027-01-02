@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -22,6 +22,12 @@
     .console-channel-tree-item__value {
         display: none;
     }
+}
+
+/* As the folder of a search hit, which the device and the port stand in for. */
+.console-channel-tree-item__point {
+    flex: 0 1 auto;
+    max-width: 50%;
 }
 
 /* A channel with no samples, such as a command, gives that room to its name. */

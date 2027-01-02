@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -308,11 +308,15 @@ const retrieveResZ = retrieveResponseZ.extend({
 // Oracle cannot infer which fields a typed filter reads.
 const LIST_ACTION_FIELDS = [...LIST_FIELDS, "calculated"];
 
-/** The window in which the path reads of single queries share one request. */
-const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
+/** The window in which the path and use reads of single queries share one request. */
+const READ_WINDOW = TimeSpan.milliseconds(10);
 
 /** Names one channel, and asks for its path when `includePath` is true. */
-export type RetrieveSingleParams = { key: Key; includePath?: boolean };
+export type RetrieveSingleParams = {
+  key: Key;
+  includePath?: boolean;
+  includeUses?: boolean;
+};
 
 type OneParams = query.OneInput<typeof retrieveParamsZ>;
 
@@ -323,7 +327,11 @@ const isOneParams = (params: object): params is RetrieveSingleParams | OneParams
 const stripComposed = ({ uses: _uses, path: _path, ...rest }: Payload): Payload => rest;
 
 const singleParamsZ = z.union([
-  z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
+  z.strictObject({
+    key: z.uint32(),
+    includePath: z.boolean().optional(),
+    includeUses: z.boolean().optional(),
+  }),
   z.uint32().transform((key) => ({ key })),
 ]);
 
@@ -434,11 +442,20 @@ export class Client extends query.Retriever<
   });
   /** Reads the paths of the single queries of one window in one request. */
   private readonly pathReads = new scheduler.Batcher<Key>({
-    interval: PATH_READ_WINDOW,
+    interval: READ_WINDOW,
     exec: async (entries) => {
       const keys = [...new Set(entries.map(({ req }) => req))];
       const req = { where: { key: { in: keys } }, includePath: true };
       await this.paths.fill((await this.execRetrieve(req)).records);
+      entries.forEach(({ resolve }) => resolve());
+    },
+  });
+  /** Reads the uses of the single queries of one window in one request. */
+  private readonly usesReads = new scheduler.Batcher<Key>({
+    interval: READ_WINDOW,
+    exec: async (entries) => {
+      const keys = [...new Set(entries.map(({ req }) => req))];
+      await this.uses.fetch({ where: { key: { in: keys } }, includeUses: true });
       entries.forEach(({ resolve }) => resolve());
     },
   });
@@ -545,8 +562,10 @@ export class Client extends query.Retriever<
       fetch: async (query) => [(await this.fetchSingle(query)).key],
       compose: ([ch], query) => this.composeRequest(ch, query),
       keyOf: (query) => query.key,
-      covers: (ch, query) => query.includePath !== true || paths.known(ch),
-      triggers: paths.triggers,
+      covers: (ch, query) =>
+        (query.includePath !== true || paths.known(ch)) &&
+        (query.includeUses !== true || uses.usesOf(ch.key) != null),
+      triggers: [uses.trigger, ...paths.triggers],
       single: true,
     });
     super(cache, {
@@ -995,6 +1014,7 @@ export class Client extends query.Retriever<
   private async fetchSingle({
     key,
     includePath,
+    includeUses,
   }: RetrieveSingleParams): Promise<Channel> {
     let ch = this.store.get(key);
     if (ch == null) {
@@ -1011,6 +1031,8 @@ export class Client extends query.Retriever<
     }
     if (includePath === true && !this.paths.known(ch))
       await this.pathReads.enqueue(key);
+    if (includeUses === true && this.uses.usesOf(key) == null)
+      await this.usesReads.enqueue(key);
     return ch;
   }
 
