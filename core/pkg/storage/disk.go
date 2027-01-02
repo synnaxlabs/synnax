@@ -176,8 +176,7 @@ type disk struct {
 	lowRate  float64
 	lowUntil time.Time
 	// longerSince is the time since which each reading gives at least two days more
-	// than
-	// the report, or zero.
+	// than the report, or zero.
 	longerSince time.Time
 }
 

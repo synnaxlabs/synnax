@@ -65,8 +65,9 @@ func (f *diskForecast) add(r diskReading) bool {
 
 // fallsFrom returns the free space from which a fall since the last reading counts: the
 // lowest just before it when the disk made a round trip, from about as free as now to
-// that low and back. After a cleanup the disk is then as low again only when it falls
-// further. A disk that stayed low until a delete made room made no round trip.
+// that low and back, and else that of the last reading. So a fall that only takes the
+// room that a cleanup gave back does not count. A disk that stayed low until a delete
+// made room made no round trip.
 func (f *diskForecast) fallsFrom() uint64 {
 	last := len(f.readings) - 1
 	now, low := f.readings[last], last
@@ -76,6 +77,7 @@ func (f *diskForecast) fallsFrom() uint64 {
 		}
 	}
 	lowest := f.readings[low]
+	// About as free as now: at most a quarter of the rise is missing.
 	before := now.free - (now.free-lowest.free)/4
 	for i := low; i >= 0 && lowest.at.Sub(f.readings[i].at) <= roundTripSpan; i-- {
 		if f.readings[i].free >= before {
@@ -112,19 +114,19 @@ func (f *diskForecast) fullIn(reserve uint64) (left, over time.Duration, ok bool
 }
 
 // keepsFalling reports whether the free space fell all along from the reading at index
-// from to the last one: in each quarter by at least half of the mean. A quarter counts
+// start to the last one: in each quarter by at least half of the mean. A quarter counts
 // by its lowest reading, as single readings of a cleanup can line up like a fall.
-func (f *diskForecast) keepsFalling(from int) bool {
+func (f *diskForecast) keepsFalling(start int) bool {
 	const quarters = 4
 	var (
 		last  = len(f.readings) - 1
-		free  = f.readings[from].from
+		free  = f.readings[start].from
 		least = (free - f.readings[last].free) / (2 * quarters)
-		next  = from
+		next  = start
 	)
 	for quarter := 1; quarter <= quarters; quarter++ {
 		lowest := uint64(math.MaxUint64)
-		for end := from + quarter*(last-from)/quarters; next <= end; next++ {
+		for end := start + quarter*(last-start)/quarters; next <= end; next++ {
 			lowest = min(lowest, f.readings[next].free)
 		}
 		if lowest >= free || free-lowest < least {
