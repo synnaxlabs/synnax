@@ -73,7 +73,8 @@ function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
     $process.Handle | Out-Null
     # An install takes seconds, but one that shows a dialog waits for a person forever.
     if (-not $process.WaitForExit(120000)) {
-        $text = Get-WindowText $process.Id
+        # A window that hangs can fail this read, and the program must still stop.
+        $text = try { Get-WindowText $process.Id } catch { "$_" }
         $process.Kill()
         $process.WaitForExit()
         throw "$leaf did not end in 2 minutes. Its windows show: $text"
@@ -198,6 +199,9 @@ function Test-Check([string]$title, [scriptblock]$body) {
             Out-Host
         $script:failed += $title
         try { Uninstall-Consoles } catch { Write-Host "cannot uninstall: $_" }
+        # After a check that passes, one of these that is left fails the next check.
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+            "$env:LOCALAPPDATA\$name", "$env:ProgramFiles\$name"
     }
     Get-Shortcuts ($menus + $desktops) | Remove-Item
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
