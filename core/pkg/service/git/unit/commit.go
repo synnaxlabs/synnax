@@ -182,11 +182,13 @@ func (s *Service) authorOf(
 	key user.Key,
 ) (git.Author, error) {
 	var u user.User
-	err := s.cfg.User.NewRetrieve().
+	if err := s.cfg.User.NewRetrieve().
 		Where(user.MatchKeys(key)).
 		Entry(&u).
-		Exec(ctx, snap)
-	return git.Author{Name: u.Name, Email: key.String() + emailDomain}, err
+		Exec(ctx, snap); err != nil {
+		return git.Author{}, err
+	}
+	return git.Author{Name: u.Name, Email: key.String() + emailDomain}, nil
 }
 
 // pick returns the lines that c commits.

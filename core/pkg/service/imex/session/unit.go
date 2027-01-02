@@ -161,13 +161,16 @@ func projectRecord(unit unitFiles) (fileRecord, error) {
 		return fileRecord{}, err
 	}
 	text, err := encode(env)
+	if err != nil {
+		return fileRecord{}, err
+	}
 	return fileRecord{
 		text: text,
 		file: path.Join(unit.folder, projectFilename),
 		typ:  resource.TypeProject,
 		env:  env,
 		rule: unit.rule,
-	}, err
+	}, nil
 }
 
 // recordsOf returns a copy of each record and rule of the unit of units at folder. It

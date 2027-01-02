@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -17,13 +17,10 @@ import pytest
 from pydantic import BaseModel
 
 import synnax as sy
-from alamos import NOOP
 from freighter import UnaryClient
 from freighter.mock import MockUnaryClient
 from synnax import git, impact, resource, secret
-from synnax.exceptions import create_registry
 from synnax.git import remote, unit
-from synnax.transport import Transport
 from tests.http_core import HTTPCore
 from x.testutil import assert_eventually
 
@@ -118,17 +115,10 @@ def test_slow_host() -> None:
     """
     core = HTTPCore()
     try:
-        transport = Transport(
-            url=core.url,
-            instrumentation=NOOP,
-            registry=create_registry(),
-            read_timeout=0.1,
-            replayable=lambda _target, _params: True,
-        )
+        transport = core.slow()
         client = git.Client(
             client=transport.unary, no_read_timeout=transport.no_read_timeout
         )
-        core.delay = 0.3
         core.replies = [
             (200, '{"units": []}'),
             (200, f'{{"commit": "{COMMIT}"}}'),
