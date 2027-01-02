@@ -58,7 +58,7 @@ const Edit = ({ link: of, links, kept }: HereActionsProps): ReactElement | null 
       variant="outlined"
       size="small"
       onClick={() =>
-        open({ link: of, stored, sharers: CoreLink.findSharers(links, of, true) })
+        open({ link: of, stored, sharers: CoreLink.findSharers(links, of) })
       }
     >
       {kept == null ? "Keep backups" : "Edit"}

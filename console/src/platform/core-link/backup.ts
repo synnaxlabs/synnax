@@ -33,19 +33,67 @@ const WITH_BACKUPS: Record<string, string> = {
 /**
  * Finds the other links that also keep backups of the Core that a link leads to. Two
  * links can lead to one Core, whose backups they then share. A link that never
- * connected can lead to it too, so it counts when mayLead is set.
+ * connected is one of them, since it can lead there too.
  */
 export const findSharers = (
   links: link.Link[],
   { key, status }: link.Link,
-  mayLead = false,
 ): link.Link[] => {
   const cluster = status?.details.cluster;
   return links.filter((other) => {
     if (other.key === key || other.backups == null) return false;
     const leadsTo = other.status?.details.cluster;
-    return leadsTo == null ? mayLead : leadsTo === cluster;
+    return leadsTo == null || leadsTo === cluster;
   });
+};
+
+const isKnown = ({ status }: link.Link): boolean => status?.details.cluster != null;
+
+const keepOf = ({ backups }: link.Link): number => backups?.keep ?? 0;
+
+/** Finds the link whose number holds, of those known to lead to one Core. */
+export const findKeeper = (sharers: link.Link[]): link.Link | undefined =>
+  sharers.filter(isKnown).sort((a, b) => keepOf(b) - keepOf(a))[0];
+
+/**
+ * Counts the backups that this Core deletes when the given links keep them. The known
+ * link with the lowest key deletes, and the largest number holds. Nothing goes while a
+ * link that never connected has a key that is lower still.
+ */
+export const countSurplus = (stored: number, sharers: link.Link[]): number => {
+  const [lowest] = sharers
+    .filter(isKnown)
+    .map(({ key }) => key)
+    .sort();
+  if (lowest == null) return 0;
+  if (sharers.some((l) => !isKnown(l) && l.key < lowest)) return 0;
+  return Math.max(0, stored - Math.max(...sharers.map(keepOf)));
+};
+
+export interface DescribeRestParams {
+  hereName: string;
+  /** The name of the other Core. */
+  name: string;
+  /** How many backups of it this Core has. */
+  stored: number;
+  sharers: link.Link[];
+}
+
+/** Says what happens to the backups of a Core when one link keeps no more of them. */
+export const describeRest = ({
+  hereName,
+  name,
+  stored,
+  sharers,
+}: DescribeRestParams): string => {
+  const keeper = findKeeper(sharers);
+  if (keeper == null) return `${hereName} makes no more backups of ${name}.`;
+  const surplus = countSurplus(stored, sharers);
+  const deleted =
+    surplus === 0
+      ? ""
+      : ` It deletes the ${surplus === 1 ? "oldest one" : `${surplus} oldest ones`}.`;
+  return `${hereName} still keeps backups of ${name} over the link ${keeper.name}.${deleted}`;
 };
 
 /** Whether this Core may make backups of a linked one. */

@@ -30,9 +30,9 @@ export interface Scope {
   user?: user.User;
   /** Whether a person can log in as the user, with a password or a provider account. */
   isUserPersonal: boolean;
-  /** Another link that still keeps backups of the other Core, which it needs. */
-  sharer?: link.Link;
-  /** The backups of the other Core here that no link needs without this one. */
+  /** The other links that keep, or can keep, backups of the same Core. */
+  sharers: link.Link[];
+  /** The backups of the other Core here. */
   backups: link.backup.Backup[];
 }
 
@@ -109,18 +109,17 @@ export const retrieveScope = async (client: Synnax, key: link.Key): Promise<Scop
   const links = await client.links.retrieve({ includeStatus: true });
   const deleted = links.find((l) => l.key === key);
   if (deleted == null) throw new NotFoundError(`link ${key} not found`);
-  const [sharer] = CoreLink.findSharers(links, deleted);
   const [stored, keepsSecret, backups, userScope] = await Promise.all([
     unlessDenied(client.secrets.retrieve(deleted.secret)),
     isSecretShared(client, deleted),
-    sharer == null ? retrieveBackups(client, deleted) : [],
+    retrieveBackups(client, deleted),
     retrieveUser(client, deleted),
   ]);
   return {
     link: deleted,
     secret: keepsSecret ? undefined : stored,
     backups,
-    sharer,
+    sharers: CoreLink.findSharers(links, deleted),
     ...userScope,
   };
 };

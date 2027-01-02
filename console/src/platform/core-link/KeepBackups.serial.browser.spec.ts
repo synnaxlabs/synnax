@@ -32,6 +32,7 @@ import {
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
+import { clickAndSettle } from "@/testutil";
 
 const client = createTestClient();
 
@@ -98,6 +99,30 @@ const open = async (
 };
 
 const DAILY = { interval: TimeSpan.days(1), keep: 7 };
+
+const createIdleLinks = async (...prefixes: string[]): Promise<link.Link[]> => {
+  const names = prefixes.map((prefix) => uniqueName(prefix));
+  onTestFinished(async () => await deleteMade(client, names));
+  return await Promise.all(names.map((name) => createIdleLink(client, name)));
+};
+
+/** Returns the link as one that keeps backups, and that led to the given Core. */
+const leadTo = (
+  l: link.Link,
+  cluster: string,
+  state: link.State = "disconnected",
+): link.Link => ({
+  ...l,
+  backups: DAILY,
+  status: status.create<typeof link.statusDetailsZ>({
+    key: l.key,
+    name: l.name,
+    variant: "info",
+    message: "Disconnected",
+    time: TimeStamp.now(),
+    details: { link: l.key, state, cluster },
+  }),
+});
 
 describe("CoreLink.useKeepBackupsModal", () => {
   it("should give the right with the login of a person and keep backups", async () => {
@@ -174,10 +199,8 @@ describe("CoreLink.useKeepBackupsModal", () => {
   });
 
   it("should say how many backups a smaller number deletes", async () => {
-    const name = uniqueName("Hall");
-    onTestFinished(async () => await deleteMade(client, [name]));
-    const idle = await createIdleLink(client, name);
-    await open({ ...idle, backups: DAILY }, { stored: 7 });
+    const [hall] = await createIdleLinks("Hall");
+    await open(leadTo(hall, uuid.create()), { stored: 7 });
     expect(screen.queryByText(/^Save deletes/)).toBeNull();
     type(/Keep the last/, "5");
     await screen.findByText("Save deletes the 2 oldest backups.");
@@ -185,39 +208,54 @@ describe("CoreLink.useKeepBackupsModal", () => {
     await screen.findByText("Save deletes the oldest backup.");
   });
 
-  it.each([
-    { title: "another link keeps them", cluster: uuid.create() },
-    { title: "another link never said where it leads", cluster: undefined },
-  ])("should not say that Save deletes backups while $title", async ({ cluster }) => {
-    const names = [uniqueName("Hall"), uniqueName("Hall_spare")];
-    onTestFinished(async () => await deleteMade(client, names));
-    const [idle, spare] = await Promise.all(
-      names.map(async (name) => await createIdleLink(client, name)),
-    );
-    const details = link.statusDetailsZ.parse({
-      link: spare.key,
-      state: "disconnected",
-      cluster,
-    });
-    const sharer: link.Link = {
-      ...spare,
-      backups: DAILY,
-      status: status.create<typeof link.statusDetailsZ>({
-        key: spare.key,
-        name: spare.name,
-        variant: "info",
-        message: "Disconnected",
-        time: TimeStamp.now(),
-        details,
-      }),
-    };
-    await open({ ...idle, backups: DAILY }, { stored: 9, sharers: [sharer] });
+  it("should count the larger number of another link to that Core", async () => {
+    const [hall, spare] = await createIdleLinks("Hall", "Hall_spare");
+    const cluster = uuid.create();
+    const sharers = [leadTo(spare, cluster)];
+    await open(leadTo(hall, cluster), { stored: 9, sharers });
     type(/Keep the last/, "5");
-    await vi.waitFor(() =>
-      expect(screen.queryByText("Save deletes the 4 oldest backups.")).toBeNull(),
+    await screen.findByText("Save deletes the 2 oldest backups.");
+  });
+
+  it("should say that the other link to that Core keeps its backups", async () => {
+    const [hall, spare] = await createIdleLinks("Hall", "Hall_spare");
+    const cluster = uuid.create();
+    const sharers = [leadTo(spare, cluster)];
+    await open(leadTo(hall, cluster), { stored: 9, sharers });
+    await clickAndSettle("Stop backups");
+    await screen.findByText(
+      new RegExp(
+        `still keeps backups of ${hall.name} over the link ${spare.name}\\. ` +
+          "It deletes the 2 oldest ones\\.$",
+      ),
     );
-    if (cluster == null) expect(screen.queryByText(/^Save deletes/)).toBeNull();
-    else await screen.findByText("Save deletes the 2 oldest backups.");
+  });
+
+  it("should say whom to ask when no built-in role adds only the right", async () => {
+    const name = uniqueName("Hall");
+    const { key: role } = await client.access.roles.create({
+      name,
+      description: "No rights",
+    });
+    onTestFinished(async () => {
+      await deleteMade(client, [name]);
+      const users = await client.users.retrieve({});
+      const holders = users.filter((u) => u.role === role);
+      await client.users.delete(holders.map(({ key }) => key));
+      await client.access.roles.delete(role);
+    });
+    const { key } = await createLinkToItself(client, name, name);
+    await open(await awaitConnected(client, key));
+    await screen.findByText(/Ask an Owner of .* a role that may create backups\./);
+    expect(screen.queryByRole("textbox", { name: /Username/ })).toBeNull();
+  });
+
+  it("should warn and still save when the other Core does not say the right", async () => {
+    const [hall] = await createIdleLinks("Hall");
+    // The link went down after the page read it.
+    await open(leadTo(hall, uuid.create(), "connected"));
+    await screen.findByText(new RegExp(`^${hall.name} does not say whether`));
+    expect(findButton("Keep backups").className).not.toContain("disabled");
   });
 
   it("should not save before it knows whether it needs a login", async () => {

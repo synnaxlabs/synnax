@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,9 @@ describe("Role.Select", () => {
     await open();
     for (const [name, icon] of Object.entries(BUILTIN_ICONS)) {
       await fillInPage(page.getByPlaceholder("Search roles..."), name);
-      const option = page.getByRole("option", { name: new RegExp(`^${name}`) });
+      const option = page.getByRole("option", {
+        name: new RegExp(`^${name}(?! with backups)`),
+      });
       await expect.element(option).toBeInTheDocument();
       expect(option.element().querySelector(`.lyra-icon--${icon}`)).not.toBeNull();
     }

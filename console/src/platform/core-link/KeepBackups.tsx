@@ -24,6 +24,9 @@ import * as z from "zod";
 
 import {
   allowBackups,
+  countSurplus,
+  describeRest,
+  findKeeper,
   keepBackups,
   retrieveRight,
   type Right,
@@ -169,7 +172,7 @@ const KeepBackups = ({
   };
   const handleStop = async (): Promise<void> => {
     const kept =
-      stored === 0
+      stored === 0 || findKeeper(sharers) != null
         ? ""
         : ` It keeps the ${pluralize("backup", stored, true)} that it has.`;
     const user =
@@ -180,17 +183,16 @@ const KeepBackups = ({
       title: "Backups.Stop",
       icon: <Icon.Core />,
       message: `Stop the backups of ${name}?`,
-      description: `${hereName} makes no more backups of ${name}.${kept}${user}`,
+      description: `${describeRest({ hereName, name, stored, sharers })}${kept}${user}`,
       confirm: { label: "Stop backups", variant: "error" },
     });
     if (isSure === true)
       await submit(async () => await keepBackups({ here, key, backups: null }));
   };
-  // Of several links to one Core, the largest number holds, and nothing goes while one
-  // of them has not said where it leads.
-  const isCertain = sharers.every(({ status }) => status?.details.cluster != null);
-  const most = Math.max(keep, ...sharers.map((l) => l.backups?.keep ?? 0));
-  const surplus = isCertain ? stored - most : 0;
+  const surplus = countSurplus(stored, [
+    { ...target, backups: { interval, keep } },
+    ...sharers,
+  ]);
   return (
     <Device.ConnectFrame>
       <Modal.Header icon={<Icon.Core />}>{`Back up ${name}`}</Modal.Header>

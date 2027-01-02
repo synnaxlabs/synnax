@@ -45,20 +45,19 @@ const { useUpdate: useRemove } = Flux.createUpdate<RemoveParams>({
 
 /** Says what goes on this Core, and whether the other one can still log in to it. */
 const describeHere = (
-  { link: { name, route, backups }, secret, sharer, user }: Scope,
+  { link, secret, sharers, backups, user }: Scope,
   hereName: string,
   deletesUser: boolean,
 ): string => {
+  const { name, route } = link;
   const deleted: string[] = [];
   if (user != null && deletesUser)
     deleted.push(`the user ${user.name} with its API keys`);
   if (secret != null) deleted.push(`the secret ${secret.name}`);
   const sentences: string[] = [];
-  if (backups != null)
+  if (link.backups != null)
     sentences.push(
-      sharer == null
-        ? `${hereName} makes no more backups of ${name}.`
-        : `${hereName} still keeps backups of ${name} over the link ${sharer.name}.`,
+      CoreLink.describeRest({ hereName, name, stored: backups.length, sharers }),
     );
   if (user != null)
     sentences.push(
@@ -107,7 +106,10 @@ const Delete = ({
   Modals.useBusy(isBusy);
   const deletesUser =
     scope?.user != null && canDeleteUser && (choosesUser ?? !scope.isUserPersonal);
-  const stored = scope?.backups.length ?? 0;
+  // Another link that keeps the backups needs them.
+  const canOffer =
+    scope != null && canDeleteBackups && CoreLink.findKeeper(scope.sharers) == null;
+  const stored = canOffer ? scope.backups.length : 0;
   const handleConfirm = (): void => {
     if (scope == null) return;
     update({
@@ -143,7 +145,7 @@ const Delete = ({
           disabled={!canDeleteUser}
         />
       )}
-      {stored > 0 && canDeleteBackups && (
+      {stored > 0 && (
         <Modals.ConfirmCheckbox
           label={`Also delete its ${pluralize("backup", stored, true)}`}
           description={`Without them, ${name} cannot be restored from this Core.`}
