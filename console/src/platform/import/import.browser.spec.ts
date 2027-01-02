@@ -454,7 +454,12 @@ describe("import through the change dialog", () => {
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
     await pickFiles(client, proj, [{ name: "Missing.json", text: logFile([path]) }]);
     const dialog = await findModalWithText("Failed to import Missing.json");
-    expect(dialog.textContent).toContain(`No channel is at "${path}"`);
+    const error = await within(dialog).findByRole("alert");
+    expect(error.textContent).toContain("Failed to import Missing.json");
+    expect(error.textContent).toContain(`No channel is at "${path}"`);
+    expect(error.parentElement).toContainElement(findLastButton("Cancel"));
+    // The dialog has no list to check.
+    expect(dialog.textContent).not.toContain("Check the channels below");
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
     expect(within(dialog).queryByText(/Try again/)).toBeNull();

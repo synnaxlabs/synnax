@@ -160,11 +160,12 @@ interface ChangeSpec {
   message: (names: string[], to?: string) => string;
   /**
    * description says what the change does. empty is true for a plan with no entry, and
-   * changes is true when the plan changes a record that it lists.
+   * null while there is no plan. changes is true when the plan changes a record that it
+   * lists.
    */
   description: (
     names: string[],
-    empty: boolean,
+    empty: boolean | null,
     changes: boolean,
     change: Change,
   ) => string;
@@ -317,7 +318,7 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
       const text = one
         ? "Deletes the channel and its data."
         : "Deletes the channels and their data.";
-      if (!empty) return `${text} ${PERMANENT}`;
+      if (empty !== true) return `${text} ${PERMANENT}`;
       return `${text} Nothing else uses ${one ? "it" : "them"}. ${PERMANENT}`;
     },
     failure: (names) =>
@@ -542,9 +543,9 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     destructive: false,
     message: (names) => `Import ${names[0]}`,
     description: (_, empty) =>
-      empty
-        ? "Imports the file."
-        : "Check the channels below before you import the file.",
+      empty === false
+        ? "Check the channels below before you import the file."
+        : "Imports the file.",
     failure: (names) => `Failed to import ${names[0]}`,
     denied: (names) => `Cannot import ${names[0]}`,
     tooLarge: IMPORT_TOO_LARGE,
@@ -1020,6 +1021,8 @@ interface FooterStatus {
   variant: "error" | "loading";
   message: string;
   description?: string;
+  /** retry is true when the error can pass on a retry. */
+  retry?: boolean;
 }
 
 const UPDATING: FooterStatus = { variant: "loading", message: "Updating the records" };
@@ -1897,14 +1900,20 @@ const Dialog = ({
     dispatch({ type: "pickAll", keys, picked });
   };
 
-  // A held spinner hides a failure until it ends, so the two never show together. A
-  // failure shows where its spinner showed: the first plan's in the body, in place of
-  // the list, and a later plan's in the footer, under the list it would update.
+  // A held spinner hides a failure until it ends, so the two never show together.
   const failure = listing || updating ? null : planError;
-  const listFailed = failure != null && view == null;
-  const shown = listing || listFailed ? null : view;
+  const shown = listing ? null : view;
   const plan = shown?.plan;
-  const status = updating ? UPDATING : footer;
+  let status = updating ? UPDATING : footer;
+  if (failure != null) {
+    let message = "Failed to update the records";
+    if (view == null)
+      message = invalid
+        ? spec.failure(names)
+        : `Failed to list the records that this ${spec.noun} touches`;
+    status = { variant: "error", message, description: failure, retry: !invalid };
+  }
+  const failed = status?.variant === "error";
   // Once the first records show, focus goes to the first pick control when a record
   // holds the change. Otherwise it stays on the dialog, so Enter never deletes, and a
   // Space never clears a pick that the change makes by default, such as a reconnect.
@@ -1914,7 +1923,7 @@ const Dialog = ({
     if (!shown.plan.entries.some(({ effect }) => effect === "restrict")) return;
     frameRef.current?.querySelector<HTMLElement>(PICK_CONTROLS)?.focus();
   }, [drawn, shown]);
-  const empty = plan != null && touchesNothing(plan);
+  const empty = plan == null ? null : touchesNothing(plan);
   const changes = plan != null && plan.entries.some(({ effect }) => effect !== "keep");
 
   return (
@@ -1942,32 +1951,6 @@ const Dialog = ({
             message={`Listing the records that this ${spec.noun} touches`}
           />
         )}
-        {listFailed && (
-          <Flex.Box
-            y
-            align="start"
-            gap="medium"
-            role="alert"
-            className={CSS.BE("impact", "failure")}
-          >
-            <Status.Summary
-              variant="error"
-              message={
-                invalid
-                  ? spec.failure(names)
-                  : `Failed to list the records that this ${spec.noun} touches`
-              }
-              description={failure}
-              center={false}
-            />
-            {!invalid && (
-              <Button.Button variant="outlined" onClick={handleRetry}>
-                <Icon.Refresh />
-                Try again
-              </Button.Button>
-            )}
-          </Flex.Box>
-        )}
         {shown != null && !empty && (
           <Entries
             view={shown}
@@ -1986,13 +1969,23 @@ const Dialog = ({
           </Text.Text>
         )}
       </Modal.Body>
-      <Modal.Footer>
-        {/* A live region stays mounted, so a screen reader reads each status. */}
-        <Nav.Bar.Start role="status" className={CSS.BE("impact", "status")}>
-          {failure != null && !listFailed ? (
-            <Status.Summary variant="error" description={failure} center={false}>
-              Failed to update the records
-              {!invalid && (
+      <Modal.Footer className={CSS.BE("impact", "footer")}>
+        {/* The status region stays mounted, so a screen reader reads each status. An
+            error mounts an alert in its place, which it reads also when the dialog opens
+            with the error. */}
+        <Nav.Bar.Start
+          key={failed ? "alert" : "status"}
+          role={failed ? "alert" : "status"}
+          className={CSS.BE("impact", "status")}
+        >
+          {status != null && (
+            <Status.Summary
+              variant={status.variant}
+              description={status.description}
+              center={false}
+            >
+              {status.message}
+              {status.retry && (
                 <Button.Button
                   variant="text"
                   size="tiny"
@@ -2003,18 +1996,9 @@ const Dialog = ({
                 </Button.Button>
               )}
             </Status.Summary>
-          ) : (
-            status != null && (
-              <Status.Summary
-                variant={status.variant}
-                message={status.message}
-                description={status.description}
-                center={false}
-              />
-            )
           )}
         </Nav.Bar.Start>
-        <Nav.Bar.End x align="center">
+        <Nav.Bar.End x align="center" className={CSS.BE("impact", "actions")}>
           <Button.Button
             variant="outlined"
             shortcut={Shortcut.CANCEL_COMMAND}

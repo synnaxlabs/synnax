@@ -18,9 +18,12 @@
   edge holds only Back, a mode switch ("Create more"), a status summary, or, in a dialog
   that creates an item, a text button that imports the item instead (Import folder in
   Create folder, Import symbol in the editor of a new symbol). A dialog that deletes for
-  good says "This cannot be undone." there. Under a body, the footer lines up with the
-  content edge of the body: a leading summary starts on it, with its description under
-  its message, not centered, and the last button ends on it.
+  good says "This cannot be undone." there. The shared dialog of an import, a delete, a
+  move, or a rename (`platform/impact/Dialog.tsx`) shows every error in that summary,
+  never in the body. A record that blocks the change also keeps its mark in the list.
+  Under a body, the footer lines up with the content edge of the body: a leading summary
+  starts on it, with its description under its message, not centered, and the last
+  button ends on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it

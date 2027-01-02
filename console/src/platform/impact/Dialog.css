@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -21,20 +21,46 @@
     overflow-wrap: anywhere;
 }
 
+.console-impact__footer {
+    --console-impact-inset: calc(
+        var(--pluto-modal-body-inset) - var(--pluto-scrollbar-width)
+    );
+
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 2rem;
+}
+
+/* each line takes the height of its content, not of the whole footer */
+.console-impact__status,
+.console-impact__actions {
+    height: auto;
+}
+
+/* beside the status, the buttons take back its margin */
+.console-impact__actions {
+    margin-left: calc(-1 * var(--console-impact-inset));
+}
+
 /*
- * a long error wraps in place, so the dialog keeps its width. The status keeps the
- * space of a message and two description lines while empty, so nothing moves.
+ * a long error wraps in the space that the buttons leave, and a very long one scrolls.
+ * In a narrow window, the buttons take the line under it, and the margin ends the error
+ * on the content edge of the body. The status keeps the space of a message and two
+ * description lines while empty, so nothing moves.
  */
 .console-impact__status {
-    flex: 1 1 auto;
+    flex: 1 1 45rem;
     min-width: 0;
-    padding-right: 3rem;
+    margin-right: var(--console-impact-inset);
     -webkit-user-select: text;
     user-select: text;
     overflow-wrap: anywhere;
     min-height: calc(
         var(--pluto-p-line-height) + 1rem + 2 * var(--pluto-small-line-height)
     );
+    max-height: 40vh;
+    overflow-y: var(--pluto-scrollbar-overflow);
+    align-items: safe center;
 }
 
 /* keeps the message line's height, so the band does not grow */
@@ -42,8 +68,7 @@
     margin-block: calc((var(--pluto-p-line-height) - var(--pluto-height-tiny)) / 2);
 }
 
-.console-impact__entries,
-.console-impact__failure {
+.console-impact__entries {
     margin-top: 1rem;
 }
 
