@@ -13,6 +13,7 @@ import { type PropsWithChildren, type ReactElement, useId } from "react";
 import { context } from "@/context";
 import { useFieldValue, useStatuses } from "@/form/useField";
 import { Input } from "@/input";
+import type { Status } from "@/status";
 
 interface RowsContextValue {
   /** @returns the id of the text for the field at the path, if the rows show it. */
@@ -54,6 +55,11 @@ export interface RowsProps<E extends record.Keyed<string>> extends PropsWithChil
    */
   fields: Record<string, string>;
   /**
+   * Statuses that the form does not hold, such as a failed read, each keyed by the path
+   * of its field. A status in the form takes the place of one here.
+   */
+  statuses?: Status.Crude[];
+  /**
    * The key of the row whose details show beside the rows, with the text of its errors.
    * The {@link RowErrorLine} leaves these errors out.
    */
@@ -68,13 +74,14 @@ export const Rows = <E extends record.Keyed<string>>({
   path,
   rowName,
   fields,
+  statuses: given = [],
   detailed,
   children,
 }: RowsProps<E>): ReactElement => {
   const id = useId();
   const list = String(path);
   const entries = useFieldValue(path);
-  const all = useStatuses(path);
+  const all = [...useStatuses(path), ...given];
   const statusesOf = (entry: E, i: number): Input.FieldStatus[] =>
     Object.entries(fields).flatMap(([field, word]) => {
       const at = `${entry.key}.${field}`;

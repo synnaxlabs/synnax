@@ -16,7 +16,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { createTestClient, failRequests, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { deep } from "@synnaxlabs/x";
@@ -499,6 +499,22 @@ describe("Scale.Section", () => {
       fireEvent.click(box);
       await waitFor(() => expect(screen.queryByText("inlet_raw")).toBeNull());
       await waitFor(async () => expect(await rawOf()).toBeUndefined());
+    });
+
+    it("should show why the read of the raw channel failed", async () => {
+      const [main, raw] = await createPair(false);
+      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
+      // The client also reports the failure of its own background reads.
+      const as = createTestClient({ onInternalError: () => {} });
+      failRequests(
+        as,
+        (target, req) =>
+          target === "/channel/retrieve" &&
+          JSON.stringify(req).includes(String(raw.key)),
+        new Error("the disk is gone"),
+      );
+      await renderSection(tsk, { as, rawPath });
+      expect(await screen.findByText(/The disk is gone/)).toBeTruthy();
     });
 
     it("should give the channel back when the box is checked again", async () => {

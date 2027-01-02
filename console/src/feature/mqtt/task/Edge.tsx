@@ -68,6 +68,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   const path = root.config.tags[itemKey];
   const tag = PForm.useFieldValue(path);
   const { command } = tag;
+  const { failure } = Task.useChannelRead(tag.channel);
   const { set } = PForm.useContext();
   const commandName = deriveCommandChannelName(tag);
   const commandPath = deep.variant(path.command, "type", "channel").channel;
@@ -97,6 +98,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
         showLabel={false}
         showHelpText={false}
         onChange={handleChannelChange}
+        {...(failure != null && { status: "error", helpText: failure })}
       >
         {renderSelectChannel}
       </PForm.Field>
@@ -235,6 +237,7 @@ const ROW_ERRORS: Task.RowErrors<EdgeTag> = {
     "command.channel": "command channel",
     "command.name": "command name",
   },
+  channelFields: ["channel", "command.channel"],
 };
 
 const Content = () => (

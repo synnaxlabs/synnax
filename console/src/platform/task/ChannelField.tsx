@@ -16,6 +16,7 @@ import { type DataType, type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
+import { useReadFailure } from "@/platform/task/channelReads";
 import { useChannelSlot, useHeldChannels } from "@/platform/task/channelSlots";
 import { NewChannelNameFormField } from "@/platform/task/NewChannelNameField";
 import { useKey } from "@/platform/task/useKey";
@@ -172,9 +173,16 @@ export const ChannelField = ({
 }: ChannelFieldProps): ReactElement => {
   const value = Form.useFieldValue(rest.path);
   const paths = { ...rest, namePath };
+  // Without a namePath, the name field below shows the failure.
+  const failure = useReadFailure(namePath == null ? 0 : value);
   return (
     <>
-      <Form.Field path={paths.path} label="Channel" padHelpText={false}>
+      <Form.Field
+        path={paths.path}
+        label="Channel"
+        padHelpText={false}
+        {...(failure != null && { status: "error", helpText: failure })}
+      >
         {({ preview }) => <ChannelSelect {...paths} preview={preview} full="x" />}
       </Form.Field>
       {namePath == null ? (

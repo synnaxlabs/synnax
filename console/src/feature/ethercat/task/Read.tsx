@@ -102,6 +102,7 @@ const Form: FC = () => {
       <Task.Views.ListAndDetails<ReadChannel>
         path={path.config.channels}
         rowName={(ch, i) => getRowName(slaves ?? [], ch, i, "inputs")}
+        devices={slaves}
         listItem={listItem}
         details={channelDetails}
         detailsTitle={detailsTitle}
