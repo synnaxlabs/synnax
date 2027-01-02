@@ -1187,6 +1187,18 @@ var _ = Describe("Expressions", func() {
 		Entry("a read", "x := c", map[uint32]string{10: "ch"}, map[uint32]string{}),
 	)
 
+	It("Should report a name that does not exist for a chan parameter", func(
+		specCtx SpecContext,
+	) {
+		expectFailure(specCtx, `
+			func g(c chan f32) {
+				c = 1.0
+			}
+			func f() {
+				g(missing)
+			}`, nil, "undefined symbol: missing")
+	})
+
 	Describe("Optional Parameter Function Calls", func() {
 		DescribeTable("valid optional parameter calls",
 			func(ctx SpecContext, code string) { expectSuccess(ctx, code, nil) },
