@@ -405,9 +405,7 @@ type Service struct {
 func (s *Service) ControlStates() []ControlState { return s.controls.states() }
 
 // OnControlUpdate calls handler with each batch of control transfers between writers.
-func (s *Service) OnControlUpdate(
-	handler func(context.Context, ControlUpdate),
-) observe.Disconnect {
+func (s *Service) OnControlUpdate(handler func(ControlUpdate)) observe.Disconnect {
 	return s.controls.updates.OnChange(handler)
 }
 

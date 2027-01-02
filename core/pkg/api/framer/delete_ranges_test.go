@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package framer_test
 
 import (
-	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -223,18 +222,15 @@ var _ = Describe("Delete and the ranges in its bounds", func() {
 		ch := written(ctx)
 		createRange(ctx, "kept", 4, 6)
 		var commits int
-		disconnect := framerSvc.OnHistoryChange(func(
-			hCtx context.Context,
-			change svcframer.HistoryChange,
-		) {
+		disconnect := framerSvc.OnHistoryChange(func(change svcframer.HistoryChange) {
 			if change.Key != ch.Key() {
 				return
 			}
 			defer GinkgoRecover()
 			commits++
 			r := ranger.Range{Name: "during", TimeRange: between(500, 501)}
-			Expect(db.WithTx(hCtx, func(tx gorp.Tx) error {
-				return svc.Ranger.NewWriter(tx).Create(hCtx, &r)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Ranger.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
 		})
 		defer disconnect()

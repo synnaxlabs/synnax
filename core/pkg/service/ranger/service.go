@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -167,7 +168,7 @@ func announced(r Range) Range {
 // transaction commits. handler runs as a reader of gorp.DB.Observe does, so it must not
 // commit on its own goroutine. The returned Disconnect removes the handler.
 func (s *Service) OnAction(
-	handler func(context.Context, actions.Scoped[Key, Action]),
+	handler func(actions.Scoped[Key, Action]),
 ) observe.Disconnect {
 	return s.state.OnChange(handler)
 }
@@ -206,10 +207,7 @@ func (s *Service) Derive(
 	ranges []Range,
 	visible func(Key) bool,
 ) error {
-	keys := make([]Key, len(ranges))
-	for i, r := range ranges {
-		keys[i] = r.Key
-	}
+	keys := lo.Map(ranges, func(r Range, _ int) Key { return r.Key })
 	parents, err := s.indexes.parent.Referenced(ctx, snap, visible, keys...)
 	if err != nil {
 		return err

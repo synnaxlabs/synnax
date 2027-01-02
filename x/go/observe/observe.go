@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package observe
 
 import (
-	"context"
 	"sync"
 
 	"github.com/synnaxlabs/x/set"
@@ -27,7 +26,7 @@ type Observable[T any] interface {
 	// OnChange is called when the state of the observable changes. The returned
 	// function can be used to disconnect the handler, stopping it from being called
 	// when the observable changes.
-	OnChange(handler func(ctx context.Context, value T)) Disconnect
+	OnChange(handler func(value T)) Disconnect
 }
 
 // Observer is an interface that can notify subscribers of changes to an observable.
@@ -36,21 +35,21 @@ type Observer[T any] interface {
 	// Notify notifies all subscribers of the Value. It calls the handlers while it
 	// holds a lock, so a handler must not call Notify, OnChange, or a Disconnect on the
 	// same Observer: the call can deadlock.
-	Notify(ctx context.Context, value T)
+	Notify(value T)
 }
 
 type base[T any] struct {
-	handlers set.Set[*func(context.Context, T)]
+	handlers set.Set[*func(T)]
 	mu       sync.RWMutex
 }
 
 // New creates a new observer. A Disconnect from it blocks until every running Notify
 // returns, so the handler never runs after Disconnect returns.
 func New[T any]() Observer[T] {
-	return &base[T]{handlers: set.New[*func(context.Context, T)]()}
+	return &base[T]{handlers: set.New[*func(T)]()}
 }
 
-func (b *base[T]) OnChange(handler func(context.Context, T)) Disconnect {
+func (b *base[T]) OnChange(handler func(T)) Disconnect {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := &handler
@@ -62,11 +61,11 @@ func (b *base[T]) OnChange(handler func(context.Context, T)) Disconnect {
 	}
 }
 
-func (b *base[T]) Notify(ctx context.Context, v T) {
+func (b *base[T]) Notify(v T) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for h := range b.handlers {
-		(*h)(ctx, v)
+		(*h)(v)
 	}
 }
 
@@ -75,18 +74,18 @@ func (b *base[T]) Notify(ctx context.Context, v T) {
 // notify the handler. If the boolean is false, the handler is not called.
 type Translator[I any, O any] struct {
 	Observable[I]
-	Translate func(context.Context, I) (O, bool)
+	Translate func(I) (O, bool)
 }
 
 var _ Observable[struct{}] = Translator[any, struct{}]{}
 
-func (t Translator[I, O]) OnChange(handler func(context.Context, O)) Disconnect {
-	return t.Observable.OnChange(func(ctx context.Context, v I) {
-		result, ok := t.Translate(ctx, v)
+func (t Translator[I, O]) OnChange(handler func(O)) Disconnect {
+	return t.Observable.OnChange(func(v I) {
+		result, ok := t.Translate(v)
 		if !ok {
 			return
 		}
-		handler(ctx, result)
+		handler(result)
 	})
 }
 
@@ -98,7 +97,7 @@ func Merge[T any](observables ...Observable[T]) Observable[T] {
 
 type merged[T any] []Observable[T]
 
-func (m merged[T]) OnChange(handler func(context.Context, T)) Disconnect {
+func (m merged[T]) OnChange(handler func(T)) Disconnect {
 	disconnects := make([]Disconnect, len(m))
 	for i, o := range m {
 		disconnects[i] = o.OnChange(handler)

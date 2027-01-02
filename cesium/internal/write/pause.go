@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -268,6 +268,9 @@ func (w *Writer) movePauses(
 	ctx context.Context,
 	fr channel.Frame,
 ) (channel.Frame, bool, error) {
+	if !w.adaptive {
+		return fr, false, nil
+	}
 	moved := false
 	for i := 0; i < len(w.groups); i++ {
 		g := w.groups[i]
@@ -297,10 +300,7 @@ func (w *Writer) movePauses(
 			if err != nil {
 				for _, o := range opens[j+1 : len(sets)] {
 					if o.w.st != nil {
-						err = errors.Join(
-							err,
-							o.w.close(context.WithoutCancel(ctx)),
-						)
+						err = errors.Join(err, o.w.close(ctx))
 					}
 				}
 				return fr, moved, err
@@ -389,7 +389,7 @@ func (w *Writer) movePause(
 		}
 	}
 	if p.st != nil {
-		err = errors.Join(err, p.close(context.WithoutCancel(ctx)))
+		err = errors.Join(err, p.close(ctx))
 	}
 	if ctx.Err() != nil {
 		return nil, errors.Join(err, ctx.Err())
@@ -585,7 +585,7 @@ func (w *Writer) adapt(ctx context.Context, cfg WriterConfig) error {
 		w.skips.skipped = make(set.Set[channel.Key])
 		if err := lw.adapt.load(lw, lw.keys[1:]); err != nil {
 			for _, opened := range w.groups {
-				err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))
+				err = errors.Join(err, opened.close(ctx))
 			}
 			return err
 		}

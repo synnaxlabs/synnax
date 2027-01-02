@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 )
 
 var _ = Describe("ServiceConfig", func() {
@@ -24,6 +25,7 @@ var _ = Describe("ServiceConfig", func() {
 			ImEx:     &imex.Service{},
 			Channel:  &channel.Service{},
 			Resource: &resource.Service{},
+			Status:   &status.Service{},
 		}
 	}
 
@@ -54,6 +56,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiimex.ServiceConfig) { c.Resource = nil },
 				"resource: must be non-nil",
 			),
+			Entry(
+				"status",
+				func(c *apiimex.ServiceConfig) { c.Status = nil },
+				"status: must be non-nil",
+			),
 		)
 	})
 
@@ -64,6 +71,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.ImEx).To(BeIdenticalTo(cfg.ImEx))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Resource).To(BeIdenticalTo(cfg.Resource))
+			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -72,6 +80,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.ImEx).To(BeIdenticalTo(cfg.ImEx))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Resource).To(BeIdenticalTo(cfg.Resource))
+			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
 		})
 	})
 })

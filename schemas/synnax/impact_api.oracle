@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -397,4 +397,178 @@ UnitApplyParams struct extends UnitPlanParams {
     }
 
     @doc value "are the params of the apply of a unit, whose body is that of its plan."
+}
+
+PullPlanRequest struct {
+    project      project.Key?               {
+        @doc value """
+            is the project to pull. With neither a project nor a path, the pull is of
+            the Global tier.
+        """
+    }
+    path         string = "" {
+        @doc value """
+            is the folder to pull in the tree on the branch, such as "projects/stand 3".
+            Empty lets the Core find the folder of the project. With a path alone, the
+            Core finds the project that the folder belongs to.
+        """
+    }
+    commit       string?                    {
+        @doc value        """
+            is the hash of the commit to pull, which the branch must hold. Absent
+            fetches the branch and takes its head.
+        """
+        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
+    }
+    new_project  bool = false {
+        @doc value """
+            makes a new project when the Core has none that the files belong to. Without
+            it, the apply then refuses.
+        """
+    }
+    no_base      bool = false {
+        @doc value """
+            pulls as if the unit never applied a commit: the plan deletes nothing, and
+            each difference is a conflict.
+        """
+    }
+    picks        impact.UnitPick[]          {
+        @doc value "are the picks for the lines of the plan."
+    }
+    holder_picks map<string, impact.Effect> {
+        @doc value        """
+            maps the text form of a record that holds a deleted record to the pick for
+            it.
+        """
+        @ts preserve_keys
+    }
+
+    @doc value """
+        asks what a pull of one unit does. A pull applies the files of a unit from the
+        Git branch that the Core follows.
+    """
+}
+
+PullApplyRequest struct extends PullPlanRequest {
+    token string = "" {
+        @doc value """
+            is the token of the plan that the caller saw. Empty skips the check.
+        """
+    }
+
+    @doc value """
+        pulls one unit. With the commit of the plan, a later commit on the branch does
+        not change what it does.
+    """
+}
+
+PullPlan struct extends impact.UnitPlan {
+    path        string        {
+        @doc value """
+            is the folder of the unit in the tree on the branch, or empty for the Global
+            tier.
+        """
+    }
+    commit      string        {
+        @doc value "is the hash of the commit that the pull applies."
+    }
+    base_commit string?       {
+        @doc value """
+            is the commit that the unit last applied, which tells what changed since.
+            Absent for a unit that applied none, and with no_base.
+        """
+    }
+    candidates  project.Key[] {
+        @doc value """
+            are the projects that the files may belong to, when the Core cannot tell. To
+            pull into one of them, name it in the request.
+        """
+    }
+
+    @doc value "is what the pull of one unit does."
+}
+
+RestorePlanRequest struct {
+    project      project.Key?               {
+        @doc value """
+            is the project to restore. Absent restores the Global tier, or with the
+            folder of a project, makes a new project.
+        """
+    }
+    folder       string?                    {
+        @doc value """
+            is the folder of the unit at the commit from the root of the repository, as
+            the configuration of a range holds it. The Global tier can have an empty
+            one. Absent lets the Core find the folder below the one that it follows.
+        """
+    }
+    commit       string                     {
+        @doc value        """
+            is the hash of the commit to restore. The branch does not need to hold it.
+        """
+        @validate pattern "^([0-9a-f]{40}|[0-9a-f]{64})$" "must be a full commit hash"
+    }
+    new_project  bool = false {
+        @doc value """
+            makes a new project for the folder of a project when the request names none.
+            Without it, the apply then refuses.
+        """
+    }
+    picks        impact.UnitPick[]          {
+        @doc value "are the picks for the lines of the plan."
+    }
+    holder_picks map<string, impact.Effect> {
+        @doc value        """
+            maps the text form of a record that holds a deleted record to the pick for
+            it.
+        """
+        @ts preserve_keys
+    }
+
+    @doc value """
+        asks what a restore of one unit does. A restore takes the records of a unit back
+        to how a commit has them.
+    """
+}
+
+RestoreApplyRequest struct extends RestorePlanRequest {
+    token string = "" {
+        @doc value """
+            is the token of the plan that the caller saw. Empty skips the check.
+        """
+    }
+
+    @doc value "restores one unit, and commits the files that change."
+}
+
+RestorePlan struct extends impact.UnitPlan {
+    folder      string  {
+        @doc value """
+            is the folder that the Core read at the commit, from the root of the
+            repository.
+        """
+    }
+    commit      string  {
+        @doc value "is the hash of the commit that the restore applies."
+    }
+    base_commit string? {
+        @doc value """
+            is the commit that the unit last applied, which tells what changed since.
+            Absent for a unit that applied none.
+        """
+    }
+    lost_edits  uint32  {
+        @doc value """
+            is how many lines take back an edit that no commit holds. To keep the edits
+            in Git, commit them first.
+        """
+    }
+    restored    string? {
+        @doc value """
+            is the hash of the commit that the restore made. Absent in a plan, and when
+            no file on the branch changed.
+        """
+    }
+
+    @doc value "is what the restore of one unit does."
 }

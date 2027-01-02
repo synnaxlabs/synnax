@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,7 +151,7 @@ var _ = Describe("ImEx paths", func() {
 			batches []actions.Scoped[arc.Key, arc.Action]
 		)
 		DeferCleanup(svc.OnAction(
-			func(_ context.Context, b actions.Scoped[arc.Key, arc.Action]) {
+			func(b actions.Scoped[arc.Key, arc.Action]) {
 				mu.Lock()
 				defer mu.Unlock()
 				batches = append(batches, b)

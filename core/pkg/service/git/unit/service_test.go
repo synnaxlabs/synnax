@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -210,7 +210,7 @@ var _ = Describe("Service", func() {
 			e.apply(ctx, p, first, stand)
 			svc = e.open()
 			changes = make(chan string, 10)
-			DeferCleanup(svc.Observe().OnChange(func(_ context.Context, s string) {
+			DeferCleanup(svc.Observe().OnChange(func(s string) {
 				changes <- s
 			}))
 			StartRun(svc.Run)

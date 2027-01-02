@@ -71,8 +71,8 @@ export const placesOf = (uses: readonly channel.Use[]): Place[] => {
   const { sources, outputs } = split(uses);
   return [...sources, ...outputs].map(({ id, points }) => {
     const point = points.find(({ device }) => device != null) ?? points.at(0);
-    const { address = "", disabled = false } = point ?? {};
-    return { source: id, device: point?.device, address, disabled };
+    const { address = "", names = [], disabled = false } = point ?? {};
+    return { source: id, device: point?.device, address, names, disabled };
   });
 };
 

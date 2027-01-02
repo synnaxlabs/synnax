@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -489,7 +489,7 @@ var _ = Describe("Group", Ordered, func() {
 		It("Should return the group that a commit creates", func(ctx SpecContext) {
 			var names []string
 			DeferCleanup(
-				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+				db.Observe().OnChange(func(c gorp.Commit) {
 					for ch := range svc.Changes(c) {
 						names = append(names, ch.Value.Name)
 					}

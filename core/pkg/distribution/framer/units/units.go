@@ -354,6 +354,34 @@ func (r *Reader) differsFrom(key channel.Key, unit uint16) bool {
 	return ok
 }
 
+// addStep adds and returns the step of src, the channel with key, for a series in the
+// unit from.
+func (r *Reader) addStep(
+	ctx context.Context,
+	key channel.Key,
+	src *source,
+	from uint16,
+) (step, error) {
+	if !src.has(from) {
+		channels, err := r.resolver.Resolve(ctx, channel.Keys{key})
+		if err != nil {
+			return step{}, err
+		}
+		src.name = cmp.Or(src.name, channels[key].Name)
+		src.settle(channels[key].Units)
+		src.add(channels[key].Units)
+		if src.key != 0 {
+			r.keys[key] = src.key
+		}
+	}
+	st := src.newStep(from)
+	if src.steps == nil {
+		src.steps = make(map[uint16]step)
+	}
+	src.steps[from] = st
+	return st, nil
+}
+
 func (r *Reader) convert(
 	ctx context.Context,
 	key channel.Key,
@@ -370,23 +398,10 @@ func (r *Reader) convert(
 	}
 	st, ok := src.steps[s.Unit]
 	if !ok {
-		if !src.has(s.Unit) {
-			channels, err := r.resolver.Resolve(ctx, channel.Keys{key})
-			if err != nil {
-				return telem.Series{}, err
-			}
-			src.name = cmp.Or(src.name, channels[key].Name)
-			src.settle(channels[key].Units)
-			src.add(channels[key].Units)
-			if src.key != 0 {
-				r.keys[key] = src.key
-			}
+		var err error
+		if st, err = r.addStep(ctx, key, src, s.Unit); err != nil {
+			return telem.Series{}, err
 		}
-		st = src.newStep(s.Unit)
-		if src.steps == nil {
-			src.steps = make(map[uint16]step)
-		}
-		src.steps[s.Unit] = st
 	}
 	if st.converts {
 		s = st.conversion.Series(s)

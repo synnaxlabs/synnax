@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -325,11 +325,7 @@ var _ = Describe("Format String Compilation", func() {
 	Describe("Unsupported Placeholder Type", func() {
 		It("rejects a bool series placeholder", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "s",
-				Kind: symbol.KindVariable,
-				Type: types.Series(types.Bool()),
-			}))
+			addSymbol(ctx, "s", symbol.KindVariable, types.Series(types.Bool()))
 			expr := MustSucceed(parser.ParseExpression(`f"{s}"`))
 			strTerm := parser.StringTerminal(parser.GetLiteral(expr))
 			placeholder := MustSucceed(parser.ParseExpression("s"))

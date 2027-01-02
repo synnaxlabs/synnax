@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -490,18 +490,14 @@ func (s *Service) ControlStates() []ControlState { return s.cfg.Framer.ControlSt
 // OnControlUpdate registers handler to receive every transfer of control between
 // writers. A writer waits for the handler, so the handler must be fast. The returned
 // function unregisters the handler.
-func (s *Service) OnControlUpdate(
-	handler func(context.Context, ControlUpdate),
-) observe.Disconnect {
+func (s *Service) OnControlUpdate(handler func(ControlUpdate)) observe.Disconnect {
 	return s.cfg.Framer.OnControlUpdate(handler)
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored
 // on this Core. A writer or a delete waits for the handler, so the handler must be
 // fast. The returned function unregisters the handler.
-func (s *Service) OnHistoryChange(
-	handler func(context.Context, HistoryChange),
-) observe.Disconnect {
+func (s *Service) OnHistoryChange(handler func(HistoryChange)) observe.Disconnect {
 	return s.cfg.Framer.OnHistoryChange(handler)
 }
 

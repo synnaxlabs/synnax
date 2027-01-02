@@ -21,11 +21,14 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
+	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
@@ -59,8 +62,7 @@ var _ = Describe("Applier.Compare", func() {
 	}
 	export := func(ctx SpecContext) []session.TreeFile {
 		GinkgoHelper()
-		files, _ := MustSucceed2(c.applier().Export(ctx, c.db, units, nil))
-		return files
+		return MustSucceed(c.applier().Export(ctx, c.db, units, nil))
 	}
 	// file returns the file of the record id in the Core.
 	file := func(ctx SpecContext, id resource.ID) *session.TreeFile {
@@ -192,8 +194,102 @@ var _ = Describe("Applier.Compare", func() {
 			Path:   events,
 			File:   file(ctx, record.ResourceID()),
 			Exists: true,
+			Edited: []resource.ID{record.ResourceID()},
 			Write:  map[string]string{events: texts(ctx)[events]},
 		}))
+	})
+
+	Describe("A file with a list", func() {
+		const (
+			list = root + "channels/daq/channels.json"
+			// entry is the path of a record of the list, without its name.
+			entry = "channels/daq/channels.json#"
+		)
+		var (
+			average, pt, tc, lt channel.Channel
+			calc                calculation.Calculation
+		)
+		rename := func(ctx SpecContext, ch channel.Channel, name string) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Channel.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			})
+		}
+		remove := func(ctx SpecContext, ch channel.Channel) {
+			GinkgoHelper()
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+			})
+		}
+		BeforeEach(func(ctx SpecContext) {
+			daq := c.createGroup(ctx, group.Group{
+				Name:   "daq",
+				Scope:  resource.TypeChannel,
+				Parent: new(stand.ResourceID()),
+			})
+			create := func(
+				name string, calc *calculation.Calculation,
+			) channel.Channel {
+				GinkgoHelper()
+				return c.createChannel(
+					ctx, name, telem.Float32T, daq, &stand.Key, calc,
+				)
+			}
+			pt, tc, lt = create("feed_pt", nil), create("feed_tc", nil),
+				create("feed_lt", nil)
+			// The file holds two records of this channel, before those of the others.
+			calc = calculation.Calculation{Expression: "return daq.feed_lt * 2"}
+			average = create("average", &calc)
+			tree = texts(ctx)
+			Expect(tree).To(HaveKey(list))
+		})
+
+		It("Should name only the records that differ", func(ctx SpecContext) {
+			rename(ctx, pt, "purge_pt")
+			remove(ctx, tc)
+			files := changed(ctx)
+			Expect(files).To(HaveLen(1))
+			Expect(files[list]).To(SatisfyAll(
+				HaveField("Edited", HaveExactElements(pt.ResourceID())),
+				HaveField("Deleted", HaveExactElements(
+					entry+"feed_pt", entry+"feed_tc",
+				)),
+			))
+		})
+
+		It("Should name the channel of an edited calculation once", func(
+			ctx SpecContext,
+		) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				_, err := c.Calculation.NewWriter(tx).Apply(
+					ctx, calc.Key, calculation.NewSetExpressionAction(
+						calculation.SetExpressionPayload{
+							Expression: "return daq.feed_lt * 3",
+						},
+					),
+				)
+				return err
+			})
+			Expect(changed(ctx)[list]).To(SatisfyAll(
+				HaveField("Edited", HaveExactElements(average.ResourceID())),
+				HaveField("Deleted", BeEmpty()),
+			))
+		})
+
+		It("Should name a record when no record of the file is the same", func(
+			ctx SpecContext,
+		) {
+			for _, ch := range []channel.Channel{average, tc, lt} {
+				remove(ctx, ch)
+			}
+			tree = texts(ctx)
+			rename(ctx, pt, "purge_pt")
+			Expect(changed(ctx)[list]).To(SatisfyAll(
+				HaveField("Exists", BeTrue()),
+				HaveField("Edited", HaveExactElements(pt.ResourceID())),
+				HaveField("Deleted", HaveExactElements(entry+"feed_pt")),
+			))
+		})
 	})
 
 	Describe("A name that a person gave", func() {
@@ -244,7 +340,10 @@ var _ = Describe("Applier.Compare", func() {
 		Expect(
 			slices.Collect(maps.Values(changed(ctx))),
 		).To(HaveExactElements(session.Compared{
-			Path: events, Exists: true, Remove: []string{events},
+			Path:    events,
+			Exists:  true,
+			Deleted: []string{"logs/feed/events.json"},
+			Remove:  []string{events},
 		}))
 	})
 
@@ -350,9 +449,10 @@ var _ = Describe("Applier.Compare", func() {
 		Expect(
 			slices.Collect(maps.Values(changed(ctx))),
 		).To(HaveExactElements(session.Compared{
-			Path:   root + "logs/feed/copy.json",
-			Exists: true,
-			Remove: []string{root + "logs/feed/copy.json"},
+			Path:    root + "logs/feed/copy.json",
+			Exists:  true,
+			Deleted: []string{"logs/feed/copy.json"},
+			Remove:  []string{root + "logs/feed/copy.json"},
 		}))
 	})
 
@@ -475,42 +575,67 @@ var _ = Describe("Applier.Compare", func() {
 		DescribeTable("Should find only the file of the target of a rule", func(
 			ctx SpecContext,
 			target func() resource.ID,
-			at string,
+			at, line string,
 		) {
-			beItsFile := HaveExactElements(SatisfyAll(
-				HaveField("Path", at), HaveField("Exists", BeTrue()),
-			))
-			expectChange := func() {
+			expectChange := func(edited []resource.ID, deleted ...string) {
 				GinkgoHelper()
 				files := changed(ctx)
-				Expect(slices.Collect(maps.Values(files))).To(beItsFile)
+				Expect(slices.Collect(maps.Values(files))).To(HaveExactElements(
+					SatisfyAll(
+						HaveField("Path", at),
+						HaveField("Exists", BeTrue()),
+						HaveField("Edited", Equal(edited)),
+						HaveField("Deleted", Equal(deleted)),
+					),
+				))
 				commit(files)
 				Expect(tree).To(Equal(texts(ctx)))
 				Expect(changed(ctx)).To(BeEmpty())
 			}
 			rule := createRule(ctx, new(target()))
-			expectChange()
+			expectChange([]resource.ID{rule.ResourceID()})
 			keepLonger(ctx, rule)
-			expectChange()
+			expectChange([]resource.ID{rule.ResourceID()})
 			deleteRule(ctx, rule)
-			expectChange()
+			expectChange(nil, line)
 		},
 			Entry(
 				"of a project",
 				func() resource.ID { return stand.ResourceID() },
 				root+"project.json",
+				"project.json:retention",
 			),
 			Entry(
 				"of a folder",
 				func() resource.ID { return lines.ResourceID() },
 				ofFolder,
+				"channels/lines/folder.json:retention",
 			),
 			Entry(
 				"of a channel",
 				func() resource.ID { return feed.ResourceID() },
 				channels,
+				"channels/lines/channels.json:retention#feed_pt",
 			),
 		)
+
+		It("Should name the rule of a channel with a new name", func(ctx SpecContext) {
+			rule := createRule(ctx, new(feed.ResourceID()))
+			tree = texts(ctx)
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Channel.NewWriter(tx).
+					Rename(ctx, feed.Key(), "purge_pt", false)
+			})
+			Expect(changed(ctx)[channels]).To(SatisfyAll(
+				HaveField("Edited", HaveExactElements(
+					feed.ResourceID(), rule.ResourceID(),
+				)),
+				HaveField("Deleted", HaveExactElements(
+					"channels/lines/channels.json#feed_pt",
+					"channels/lines/channels.json:retention#feed_pt",
+				)),
+			))
+		})
 
 		It("Should find the rule of the whole Core", func(ctx SpecContext) {
 			units, folder = session.Units{Global: true}, ""
@@ -531,9 +656,10 @@ var _ = Describe("Applier.Compare", func() {
 			deleteRule(ctx, rule)
 			Expect(slices.Collect(maps.Values(changed(ctx)))).
 				To(HaveExactElements(session.Compared{
-					Path:   "retention.json",
-					Exists: true,
-					Remove: []string{"retention.json"},
+					Path:    "retention.json",
+					Exists:  true,
+					Deleted: []string{"retention.json"},
+					Remove:  []string{"retention.json"},
 				}))
 		})
 
@@ -651,7 +777,10 @@ var _ = Describe("Applier.Compare", func() {
 			deleteRule(ctx, rule)
 			Expect(slices.Collect(maps.Values(changed(ctx)))).
 				To(HaveExactElements(session.Compared{
-					Path: ofFolder, Exists: true, Remove: []string{ofFolder},
+					Path:    ofFolder,
+					Exists:  true,
+					Deleted: []string{"channels/lines/folder.json:retention"},
+					Remove:  []string{ofFolder},
 				}))
 		})
 
@@ -708,6 +837,44 @@ var _ = Describe("Applier.Compare", func() {
 			})
 			Expect(changed(ctx)[main+".json"].Remove).
 				To(HaveExactElements(main+".json", main+".arc"))
+		})
+	})
+
+	Describe("A device", func() {
+		const plc = root + "devices/plc.json"
+		var server modbus.Server
+		BeforeEach(func(ctx SpecContext) {
+			server = modbustestutil.NewServer(embeddedRack)
+			server.Name, server.Project = "PLC", &stand.Key
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Modbus.Servers.NewWriter(tx).Create(ctx, &server)
+			})
+			commit(changed(ctx))
+			Expect(changed(ctx)).To(BeEmpty())
+		})
+
+		It("Should return the text of a changed address", func(ctx SpecContext) {
+			stored := tree[plc]
+			Expect(stored).To(ContainSubstring("127.0.0.1"))
+			tree[plc] = strings.Replace(stored, "127.0.0.1", "10.0.0.7", 1)
+			Expect(
+				slices.Collect(maps.Values(changed(ctx))),
+			).To(HaveExactElements(session.Compared{
+				Path:   plc,
+				File:   file(ctx, modbus.ResourceID(server.Key)),
+				Exists: true,
+				Edited: []resource.ID{modbus.ResourceID(server.Key)},
+				Write:  map[string]string{plc: stored},
+			}))
+		})
+
+		It("Should remove the file of a deleted one", func(ctx SpecContext) {
+			c.write(ctx, func(tx gorp.Tx) error {
+				return c.Modbus.Servers.NewWriter(tx).Delete(ctx, server.Key)
+			})
+			files := changed(ctx)
+			Expect(files).To(HaveLen(1))
+			Expect(files[plc].Remove).To(HaveExactElements(plc))
 		})
 	})
 })

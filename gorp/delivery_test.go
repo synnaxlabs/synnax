@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,7 +66,7 @@ var _ = Describe("Delivery", func() {
 		}
 		collect = func() *[]gorp.Commit {
 			var commits []gorp.Commit
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				commits = append(commits, c)
 			}))
 			return &commits
@@ -201,7 +201,7 @@ var _ = Describe("Delivery", func() {
 
 	It("Should deliver before Commit returns", func(ctx SpecContext) {
 		var calls []string
-		DeferCleanup(db.Observe().OnChange(func(context.Context, gorp.Commit) {
+		DeferCleanup(db.Observe().OnChange(func(gorp.Commit) {
 			calls = append(calls, "reader")
 		}))
 		tx := DeferClose(db.OpenTx())
@@ -217,7 +217,7 @@ var _ = Describe("Delivery", func() {
 			release := make(chan struct{})
 			firstApplied, secondApplied := holdFirstCommit(ctx, release)
 			delivered := make(chan uint64, 2)
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				delivered <- c.Seq
 			}))
 			first := make(chan error, 1)
@@ -239,7 +239,7 @@ var _ = Describe("Delivery", func() {
 		func(ctx SpecContext) {
 			release := make(chan struct{})
 			firstApplied, secondApplied := holdFirstCommit(ctx, release)
-			disconnect := db.Observe().OnChange(func(context.Context, gorp.Commit) {})
+			disconnect := db.Observe().OnChange(func(gorp.Commit) {})
 			first := make(chan error, 1)
 			go func() { first <- create(ctx, 1)(db) }()
 			Eventually(firstApplied).Should(BeClosed())
@@ -248,7 +248,7 @@ var _ = Describe("Delivery", func() {
 			go func() { second <- create(ctx, 2)(db) }()
 			Eventually(secondApplied).Should(BeClosed())
 			delivered := make(chan uint64, 3)
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				delivered <- c.Seq
 			}))
 			close(release)
@@ -267,7 +267,7 @@ var _ = Describe("Delivery", func() {
 			release   = make(chan struct{})
 			delivered = make(chan uint64, 2)
 		)
-		DeferCleanup(db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+		DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 			if c.Seq == 1 {
 				close(reading)
 				select {
@@ -296,7 +296,7 @@ var _ = Describe("Delivery", func() {
 
 	It("Should stop delivering to a reader once it disconnects", func(ctx SpecContext) {
 		var stopped []uint64
-		disconnect := db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		disconnect := db.Observe().OnChange(func(c gorp.Commit) {
 			stopped = append(stopped, c.Seq)
 		})
 		commits := collect()

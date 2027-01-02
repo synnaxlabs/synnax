@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -209,7 +209,7 @@ func newGroupPipeline(
 	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, wrt)
 	p.SetSegment[framer.StreamerResponse, framer.WriterRequest](calculatorAddr, c)
 	o := confluence.NewObservableSubscriber[framer.WriterResponse]()
-	o.OnChange(func(ctx context.Context, res framer.WriterResponse) {
+	o.OnChange(func(res framer.WriterResponse) {
 		cfg.L.DPanic("write of calculated channel value failed", zap.Error(res.Err))
 	})
 	p.SetSink[framer.WriterResponse](writerObserverAddr, o)

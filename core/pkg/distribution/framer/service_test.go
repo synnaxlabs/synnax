@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -353,7 +353,7 @@ var _ = Describe("Service", func() {
 			It("Should notify each transfer of control", func(ctx SpecContext) {
 				updates := make(chan writer.ControlUpdate, 10)
 				DeferCleanup(svc.OnControlUpdate(
-					func(_ context.Context, u writer.ControlUpdate) { updates <- u },
+					func(u writer.ControlUpdate) { updates <- u },
 				))
 				w1 := open(ctx, low, 10)
 				Eventually(updates).Should(Receive(

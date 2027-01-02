@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package gorp_test
 
 import (
-	"context"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -49,7 +48,6 @@ var _ = Describe("Observe", func() {
 			table = DeferClose(openIndexedTable(ctx, db, nameIdx))
 			found = nil
 			DeferCleanup(table.Observe().OnChange(func(
-				ctx context.Context,
 				r gorp.TxReader[int32, *indexedEntry],
 			) {
 				for ch := range r {
@@ -89,7 +87,7 @@ var _ = Describe("Observe", func() {
 				Exec(ctx, tx)).To(Succeed())
 			called := false
 			entryTable.Observe().
-				OnChange(func(ctx context.Context, r gorp.TxReader[int32, *entry]) {
+				OnChange(func(r gorp.TxReader[int32, *entry]) {
 					for ch := range r {
 						Expect(ch.Value).To(Equal(&entry{ID: 42, Data: "data"}))
 						Expect(ch.Kind).To(Equal(gorp.ChangeCreate))
@@ -111,7 +109,7 @@ var _ = Describe("Observe", func() {
 			).To(Succeed())
 			called := false
 			grapeTable.Observe().
-				OnChange(func(ctx context.Context, r gorp.TxReader[int32, *grape]) {
+				OnChange(func(r gorp.TxReader[int32, *grape]) {
 					called = true
 				})
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -142,13 +140,13 @@ var _ = Describe("Observe", func() {
 			)
 
 			entryTable.Observe().
-				OnChange(func(ctx context.Context, r gorp.TxReader[int32, *entry]) {
+				OnChange(func(r gorp.TxReader[int32, *entry]) {
 					for ch := range r {
 						entryChanges = append(entryChanges, ch)
 					}
 				})
 			grapeTable.Observe().
-				OnChange(func(ctx context.Context, r gorp.TxReader[int32, *grape]) {
+				OnChange(func(r gorp.TxReader[int32, *grape]) {
 					for ch := range r {
 						grapeChanges = append(grapeChanges, ch)
 					}
@@ -180,7 +178,7 @@ var _ = Describe("Observe", func() {
 
 			var deleteChanges []gorp.EntryChange[int32, *entry]
 			entryTable.Observe().
-				OnChange(func(ctx context.Context, r gorp.TxReader[int32, *entry]) {
+				OnChange(func(r gorp.TxReader[int32, *entry]) {
 					for ch := range r {
 						deleteChanges = append(deleteChanges, ch)
 					}
@@ -208,7 +206,7 @@ var _ = Describe("Changes", func() {
 		)
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, *grape]{DB: db}))
 		commits = nil
-		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 			commits = append(commits, c)
 		}))
 	})

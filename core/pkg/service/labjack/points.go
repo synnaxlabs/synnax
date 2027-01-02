@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,7 @@ func readPoints(c *ReadConfig) []config.Point {
 			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
+			Names:    namesOf(base.Port),
 			Needs:    needs,
 			Disabled: base.Disabled,
 		})
@@ -63,6 +64,7 @@ func writePoints(c *WriteConfig) []config.Point {
 			Entry:    base.Key,
 			Device:   dev,
 			Address:  base.Port,
+			Names:    namesOf(base.Port),
 			Disabled: base.Disabled,
 		})
 	})

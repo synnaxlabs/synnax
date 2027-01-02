@@ -33,13 +33,11 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
-
-// closeMarker marks the ctx that a spec gives to Close.
-type closeMarker struct{}
 
 // The Driver opens a live writer after an outage, then stores the samples of the outage
 // behind it. These specs write samples at milliseconds after base, a time after the
@@ -319,7 +317,7 @@ var _ = Describe("Late data", func() {
 			))
 			var kinds []cesium.HistoryKind
 			DeferCleanup(framerSvc.OnHistoryChange(
-				func(_ context.Context, c framer.HistoryChange) {
+				func(c framer.HistoryChange) {
 					if c.Key == ch.Key() {
 						kinds = append(kinds, c.Kind)
 					}
@@ -342,21 +340,13 @@ var _ = Describe("Late data", func() {
 			// save to Close.
 			idle := MustOpenContext(sift.OpenFactory(ctx, factoryConfig()))
 			store(ctx, 5, 6, 7)
-			var saves []bool
-			disconnect := db.Observe().OnChange(
-				func(ctx context.Context, c gorp.Commit) {
-					for _, change := range c.Changes {
-						if change.Record.Key == sift.ProgressKey(t.Key) {
-							saves = append(saves, ctx.Value(closeMarker{}) != nil)
-						}
-					}
-				},
-			)
-			defer disconnect()
 			Expect(fillsOf(ctx)).To(BeEmpty())
-			Expect(idle.Close(context.WithValue(ctx, closeMarker{}, true))).
-				To(Succeed())
-			Expect(saves).To(HaveExactElements(BeTrue()))
+			saves := 0
+			Expect(idle.Close(hookkv.WithHook(ctx, func(commit func() error) error {
+				saves++
+				return commit()
+			}))).To(Succeed())
+			Expect(saves).To(Equal(1))
 			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 		})
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -152,16 +152,24 @@ func startCore(flags ...string) (*gexec.Session, io.WriteCloser, string) {
 	return session, stdin, running.FindStringSubmatch(string(session.Out.Contents()))[1]
 }
 
-// configureCore sets the flags of an insecure Core without the embedded Driver, for
-// newCore, and returns its new data folder. The flags reset when the spec ends.
-func configureCore() string {
+// isolateCore gives a Core in this process an empty cache folder and no config. Both
+// reset when the spec ends.
+func isolateCore() {
 	GinkgoHelper()
-	data, cache := GinkgoT().TempDir(), GinkgoT().TempDir()
+	cache := GinkgoT().TempDir()
 	GinkgoT().Setenv("HOME", cache)
 	GinkgoT().Setenv("XDG_CACHE_HOME", cache)
 	GinkgoT().Setenv("LocalAppData", cache)
 	viper.Reset()
 	DeferCleanup(viper.Reset)
+}
+
+// configureCore sets the flags of an insecure Core without the embedded Driver, for
+// newCore, and returns its new data folder. The flags reset when the spec ends.
+func configureCore() string {
+	GinkgoHelper()
+	data := GinkgoT().TempDir()
+	isolateCore()
 	cmd := &cobra.Command{}
 	start.AddFlags(cmd)
 	Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())

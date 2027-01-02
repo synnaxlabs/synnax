@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -267,14 +267,7 @@ var _ = Describe("HasSegments", func() {
 			Expect(s.HasSegments(5)).To(BeTrue())
 			Expect(s.HasSegments(6)).To(BeFalse())
 			Expect(s.HasSegments(9)).To(BeFalse())
-			Expect(s.Parted(
-				1,
-				nil,
-				[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
-				[]state.Part{{ID: 7}},
-				nil,
-				func(uint64) {},
-			)).To(Succeed())
+			expectParted(s, 1, 6)
 			Expect(s.Settle()).To(Succeed())
 			Expect(s.Channel(6).Len()).To(BeZero())
 			Expect(s.HasSegments(6)).To(BeTrue())
@@ -314,13 +307,13 @@ var _ = Describe("Cuts", func() {
 			w  *state.Writer
 			id uint64
 		)
-		BeforeEach(func() {
+		BeforeEach(func(ctx SpecContext) {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), sample()))
 			a.s, a.seq = s, sample().Sequence
 			run(s)
 			w = MustSucceed(
-				s.OpenWriter(context.Background(), clockWriter(100, false, 9)),
+				s.OpenWriter(ctx, clockWriter(100, false, 9)),
 			)
 			id = MustSucceed(w.NewSegment(9))
 		})

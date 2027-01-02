@@ -28,12 +28,14 @@ import (
 // handle to it.
 func serve() protocol.Server {
 	GinkgoHelper()
+	// The server outlives the setup node that starts it.
+	ctx := GinkgoT().Context()
 	serverSide, clientSide := net.Pipe()
 	served := make(chan error, 1)
 	logger := log.New(GinkgoWriter, "", 0)
-	go func() { served <- lsp.New(logger).Serve(context.Background(), serverSide) }()
+	go func() { served <- lsp.New(logger).Serve(ctx, serverSide) }()
 	_, conn, server := protocol.NewClient(
-		context.Background(),
+		ctx,
 		&MockClient{},
 		jsonrpc2.NewStream(clientSide),
 	)
@@ -230,10 +232,10 @@ var _ = Describe("Completion", func() {
 })
 
 var _ = Describe("Initialize", func() {
-	It("should return server capabilities", func() {
+	It("should return server capabilities", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
 		result := MustSucceed(server.Initialize(
-			context.Background(),
+			ctx,
 			&protocol.InitializeParams{},
 		))
 		Expect(result.ServerInfo.Name).To(Equal("oracle-lsp"))
@@ -248,19 +250,19 @@ var _ = Describe("Initialize", func() {
 })
 
 var _ = Describe("Initialized", func() {
-	It("should return nil", func() {
+	It("should return nil", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
 		Expect(server.Initialized(
-			context.Background(),
+			ctx,
 			&protocol.InitializedParams{},
 		)).To(Succeed())
 	})
 })
 
 var _ = Describe("Shutdown", func() {
-	It("should return nil", func() {
+	It("should return nil", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
-		Expect(server.Shutdown(context.Background())).To(Succeed())
+		Expect(server.Shutdown(ctx)).To(Succeed())
 	})
 })
 

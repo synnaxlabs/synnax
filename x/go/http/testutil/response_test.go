@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,14 +104,16 @@ var _ = Describe("Send", func() {
 })
 
 var _ = Describe("Serve", func() {
-	It("Should return the status, the headers, and the body", func() {
+	It("Should return the status, the headers, and the body", func(ctx SpecContext) {
 		res := testutil.Serve(
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				http.SetCookie(w, &http.Cookie{Name: "method", Value: r.Method})
 				w.WriteHeader(http.StatusTeapot)
 				MustSucceed(io.Copy(w, r.Body))
 			}),
-			httptest.NewRequest(http.MethodPost, "/", strings.NewReader("hello")),
+			httptest.NewRequestWithContext(
+				ctx, http.MethodPost, "/", strings.NewReader("hello"),
+			),
 		)
 		Expect(res.StatusCode).To(Equal(http.StatusTeapot))
 		Expect(res.Cookies()).To(HaveLen(1))
@@ -120,10 +122,10 @@ var _ = Describe("Serve", func() {
 	})
 
 	It("Should return the default status and an empty body for a handler that "+
-		"writes nothing", func() {
+		"writes nothing", func(ctx SpecContext) {
 		res := testutil.Serve(
 			http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-			httptest.NewRequest(http.MethodGet, "/", http.NoBody),
+			httptest.NewRequestWithContext(ctx, http.MethodGet, "/", http.NoBody),
 		)
 		Expect(res.StatusCode).To(Equal(http.StatusOK))
 		Expect(res.Body).To(BeEmpty())

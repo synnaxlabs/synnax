@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,9 +52,9 @@ var _ = Describe("A delete while a writer records", func() {
 		Expect(a.durable(records)).To(Succeed())
 		Expect(s.Err()).To(Succeed())
 	}
-	open := func(cfg state.WriterConfig) *state.Writer {
+	open := func(ctx context.Context, cfg state.WriterConfig) *state.Writer {
 		GinkgoHelper()
-		return MustSucceed(s.OpenWriter(context.Background(), cfg))
+		return MustSucceed(s.OpenWriter(ctx, cfg))
 	}
 	// against returns the config of a writer of key 9 that times its samples by the
 	// stored stamps of clock 5 from start.
@@ -65,10 +65,10 @@ var _ = Describe("A delete while a writer records", func() {
 			Start: start,
 		}
 	}
-	record := func(h *state.Snapshot) {
+	record := func(ctx context.Context, h *state.Snapshot) {
 		GinkgoHelper()
 		start(h)
-		w = open(clockWriter(100, false, 5, 6, 7, 8))
+		w = open(ctx, clockWriter(100, false, 5, 6, 7, 8))
 		c5, c6 = MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 		c7 = MustSucceed(w.NewSegment(7))
 		n = MustSucceed(w.NewAlignment())
@@ -83,7 +83,7 @@ var _ = Describe("A delete while a writer records", func() {
 	all := telem.TimeRange{Start: 0, End: 1000}
 
 	Describe("Of one key", func() {
-		BeforeEach(func() { record(head(20, 10)) })
+		BeforeEach(func(ctx SpecContext) { record(ctx, head(20, 10)) })
 
 		DescribeTable("Should take what is durable up to the newest such sample",
 			func(tr telem.TimeRange, end int64) {
@@ -141,7 +141,7 @@ var _ = Describe("A delete while a writer records", func() {
 			"to a writer with no commit", func(ctx SpecContext) {
 			cfg := clockWriter(131, false, 5, 6)
 			cfg.Inheriting = true
-			next := open(cfg)
+			next := open(ctx, cfg)
 			Expect(w.MoveTo(ctx, next, []uint32{5, 6})).To(BeTrue())
 			expectEnd(s, 6, all, 120)
 			durable(late)
@@ -149,11 +149,11 @@ var _ = Describe("A delete while a writer records", func() {
 		})
 
 		It("Should keep the newest sample of a writer that took over an open segment "+
-			"and has not committed", func() {
+			"and has not committed", func(ctx SpecContext) {
 			durable(late)
 			Expect(w.Close()).To(Succeed())
 			expectEnd(s, 6, all, all.End)
-			w = open(clockWriter(200, false, 5, 6))
+			w = open(ctx, clockWriter(200, false, 5, 6))
 			expectEnd(s, 6, all, 130)
 		})
 
@@ -162,7 +162,7 @@ var _ = Describe("A delete while a writer records", func() {
 			durable(late)
 			cfg := clockWriter(50, false, 9, 6)
 			cfg.Inheriting = true
-			next := open(cfg)
+			next := open(ctx, cfg)
 			Expect(w.MoveTo(ctx, next, []uint32{6})).To(BeTrue())
 			c9, m := MustSucceed(next.NewSegment(9)), MustSucceed(next.NewAlignment())
 			Expect(next.Commit(nil, commit(1, m, 0, 50, 50, slot(c9, 8)))).Error().
@@ -170,12 +170,14 @@ var _ = Describe("A delete while a writer records", func() {
 			expectEnd(s, 6, all, 130)
 		})
 
-		It("Should take all samples of a key that an idle writer lists", func() {
+		It("Should take all samples of a key that an idle writer lists", func(
+			ctx SpecContext,
+		) {
 			durable(late)
 			Expect(w.Close()).To(Succeed())
 			cfg := clockWriter(200, false, 5, 6)
 			cfg.Idle = true
-			open(cfg)
+			open(ctx, cfg)
 			expectEnd(s, 6, all, all.End)
 		})
 
@@ -200,7 +202,7 @@ var _ = Describe("A delete while a writer records", func() {
 	})
 
 	Describe("With newer data on the key", func() {
-		BeforeEach(func() {
+		BeforeEach(func(ctx SpecContext) {
 			h := head(20, 10)
 			h.Channels = []*state.Channel{
 				state.NewChannel(6, state.Segment{
@@ -212,7 +214,7 @@ var _ = Describe("A delete while a writer records", func() {
 					Pointers: state.NewPointers(pointer(1, 0, 500, 510, 0, 16, 2)),
 				}),
 			}
-			record(h)
+			record(ctx, h)
 		})
 
 		It("Should refuse a range that covers both, and claim nothing", func() {
@@ -241,7 +243,7 @@ var _ = Describe("A delete while a writer records", func() {
 				BeforeEach(func(ctx SpecContext) {
 					cfg := clockWriter(50, false, 9, 6)
 					cfg.Inheriting = true
-					next = open(cfg)
+					next = open(ctx, cfg)
 					c9 = MustSucceed(next.NewSegment(9))
 					m = MustSucceed(next.NewAlignment())
 					first := commit(1, m, 0, 50, 50, slot(c9, 8))
@@ -290,7 +292,7 @@ var _ = Describe("A delete while a writer records", func() {
 	})
 
 	Describe("Of a clock", func() {
-		BeforeEach(func() { record(head(20, 10)) })
+		BeforeEach(func(ctx SpecContext) { record(ctx, head(20, 10)) })
 
 		ends := func(keys ...uint32) map[uint32]telem.TimeStamp {
 			GinkgoHelper()
@@ -358,15 +360,17 @@ var _ = Describe("A delete while a writer records", func() {
 				Expect(d.Release()).To(Succeed())
 			})
 
-		It("Should keep the stamps from the start of a writer against them on", func() {
+		It("Should keep the stamps from the start of a writer against them on", func(
+			ctx SpecContext,
+		) {
 			durable(late)
-			open(against(110))
+			open(ctx, against(110))
 			Expect(ends(5, 6)).To(Equal(map[uint32]telem.TimeStamp{5: 110, 6: 130}))
 		})
 	})
 
 	Describe("A commit that reaches the delete", func() {
-		BeforeEach(func() { record(head(20, 10)) })
+		BeforeEach(func(ctx SpecContext) { record(ctx, head(20, 10)) })
 
 		// waits runs call beside a delete of key from start to end, and expects it to
 		// return nil only after the delete ends.
@@ -390,8 +394,8 @@ var _ = Describe("A delete while a writer records", func() {
 			})
 		})
 
-		It("Should wait for the delete in a bounded writer", func() {
-			b := open(clockWriter(200, true, 9))
+		It("Should wait for the delete in a bounded writer", func(ctx SpecContext) {
+			b := open(ctx, clockWriter(200, true, 9))
 			id, m := MustSucceed(b.NewSegment(9)), MustSucceed(b.NewAlignment())
 			c := commit(2, m, 0, 200, 210, slot(id, 16))
 			waits(9, 205, 300, func() error {
@@ -401,7 +405,9 @@ var _ = Describe("A delete while a writer records", func() {
 		})
 	})
 
-	It("Should keep the newest sample when a part of the log head holds it", func() {
+	It("Should keep the newest sample when a part of the log head holds it", func(
+		ctx SpecContext,
+	) {
 		var parted state.Segment
 		h := head(20, 10)
 		parted = state.Segment{
@@ -416,12 +422,12 @@ var _ = Describe("A delete while a writer records", func() {
 			cfg.Preload = preloadOf(&s, &parted)
 		})
 		expectEnd(s, 6, all, all.End)
-		open(clockWriter(100, false, 5, 6))
+		open(ctx, clockWriter(100, false, 5, 6))
 		expectEnd(s, 6, all, 30)
 	})
 
 	It("Should keep the stamp of the newest sample of a slower key that a part of the "+
-		"log head holds", func() {
+		"log head holds", func(ctx SpecContext) {
 		h := head(20, 10)
 		parted := state.Segment{
 			ID: 1, Clock: 5, Version: 1, DataType: 4, Length: 12, Sealed: true, Part: 7,
@@ -452,7 +458,7 @@ var _ = Describe("A delete while a writer records", func() {
 				return pre, err
 			}
 		})
-		open(clockWriter(100, false, 5, 6))
+		open(ctx, clockWriter(100, false, 5, 6))
 		d := MustSucceed(beginDelete(s, []uint32{5, 6}, s.Drops(), 0, 1000))
 		Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(30)))
 		Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(30)))
@@ -460,7 +466,7 @@ var _ = Describe("A delete while a writer records", func() {
 	})
 
 	It("Should keep the stamps of the samples that a clock keeps on a clock of its own",
-		func() {
+		func(ctx SpecContext) {
 			// Key 6 is on clock 5 up to 30. Key 5 then moved to clock 9, and key 6 to
 			// clock 8.
 			sealed := func(id uint64, clock uint32, p state.Pointer) state.Segment {
@@ -478,7 +484,7 @@ var _ = Describe("A delete while a writer records", func() {
 				state.NewChannel(9, sealed(4, 9, moved)),
 			}
 			start(h)
-			open(clockWriter(100, false, 8, 6))
+			open(ctx, clockWriter(100, false, 8, 6))
 			d := MustSucceed(beginDelete(s, []uint32{9, 5, 6}, s.Drops(), 0, 1000))
 			Expect(endOf(d, 6)).To(Equal(telem.TimeStamp(30)))
 			Expect(endOf(d, 5)).To(Equal(telem.TimeStamp(30)))

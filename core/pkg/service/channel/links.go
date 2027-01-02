@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -194,9 +194,13 @@ type LinkReader struct {
 	missing  set.Set[string]
 	// raw holds each key other than 0 read as a number.
 	raw set.Set[Key]
+	// taken holds each key of raw read since the last TakeRawKeys.
+	taken set.Set[Key]
 	// zero holds each key of raw that no live channel and no RetiredClock holds, and
 	// each key passed to Drop. Each reads as 0.
 	zero set.Set[Key]
+	// dropNew is true after DropNew.
+	dropNew bool
 }
 
 // NewLinkReader returns a LinkReader that resolves paths against snap as a record of
@@ -222,20 +226,31 @@ func (s *Service) NewLinkReader(
 		folders:  make(map[string][]group.Key),
 		missing:  make(set.Set[string]),
 		raw:      make(set.Set[Key]),
+		taken:    make(set.Set[Key]),
 		zero:     make(set.Set[Key]),
 	}
 }
 
-// RawKeys returns each key other than 0 that r read as a number, sorted.
-func (r *LinkReader) RawKeys() []Key {
-	keys := r.raw.Slice()
+// TakeRawKeys returns each key other than 0 that r read as a number since the last
+// call, sorted. Call it after each file to learn the raw keys of that file alone.
+func (r *LinkReader) TakeRawKeys() []Key {
+	keys := r.taken.Slice()
 	slices.Sort(keys)
+	clear(r.taken)
 	return keys
 }
 
 // Drop makes r read each of keys as 0 when a file holds it as a number, so the importer
 // drops the link, as it drops a link to no channel.
 func (r *LinkReader) Drop(keys ...Key) { r.zero.Add(keys...) }
+
+// DropNew makes r read a raw key as 0 when this Core gave it to a channel after the
+// first open of its storage by a version later than v0.62. Another Core wrote a file of
+// v0.62 that holds such a key. Call it before r reads a file.
+func (r *LinkReader) DropNew() { r.dropNew = true }
+
+// Dropped reports whether r reads the raw key k as 0.
+func (r *LinkReader) Dropped(k Key) bool { return r.zero.Contains(k) }
 
 // Options returns the JSON options that decode each channel key through r.
 func (r *LinkReader) Options() json.Options {
@@ -293,6 +308,9 @@ func (r *LinkReader) readRaw(dec *jsontext.Decoder, k *Key) error {
 		return errors.Wrapf(validate.ErrValidation, "%s is not a channel key", v)
 	}
 	key := Key(raw)
+	if key != 0 {
+		r.taken.Add(key)
+	}
 	if key != 0 && !r.raw.Contains(key) {
 		r.raw.Add(key)
 		if err = r.zeroDead(key); err != nil {
@@ -306,11 +324,15 @@ func (r *LinkReader) readRaw(dec *jsontext.Decoder, k *Key) error {
 	return nil
 }
 
-// zeroDead makes r read key as 0 when no live channel and no RetiredClock holds it. A
-// key that the subject cannot retrieve stays as it is, so that the write refuses it
-// whether or not a channel holds it.
+// zeroDead makes r read key as 0 when no live channel and no RetiredClock holds it, or
+// when DropNew drops it. A key that the subject cannot retrieve stays as it is, so that
+// the write refuses it whether or not a channel holds it.
 func (r *LinkReader) zeroDead(key Key) error {
 	if !r.readable(ResourceID(key)) {
+		return nil
+	}
+	if r.dropNew && !r.svc.cfg.Channel.IssuedAtFirstOpen(key) {
+		r.zero.Add(key)
 		return nil
 	}
 	live, err := r.svc.NewRetrieve().Where(MatchKeys(key)).Exists(r.ctx, r.snap)

@@ -1325,6 +1325,28 @@ var _ = Describe("Service", func() {
 			Entry("the sensor of the device", "TEMPERATURE_DEVICE_K", nil),
 		)
 
+		DescribeTable("Should give the other name of a digital line",
+			func(ctx SpecContext, port string, names []string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{"key": "a", "type": "digital", "port": port},
+					},
+				}))
+				points := MustSucceed(svc.Read.Points(ctx, db, key))
+				Expect(points).To(HaveLen(1))
+				Expect(points[0].Names).To(Equal(names))
+			},
+			Entry("the first line", "DIO0", []string{"FIO0"}),
+			Entry("the last line before a group", "DIO7", []string{"FIO7"}),
+			Entry("the first line of a group", "DIO8", []string{"EIO0"}),
+			Entry("a CIO line", "DIO19", []string{"CIO3"}),
+			Entry("a MIO line", "DIO22", []string{"MIO2"}),
+			Entry("a terminal", "EIO0", []string{"DIO8"}),
+			Entry("another port", "AIN2", nil),
+			Entry("no line number", "DIO", nil),
+		)
+
 		var channels channel.Keys
 		BeforeEach(func(ctx SpecContext) {
 			channels = MustSucceed(
@@ -1370,9 +1392,12 @@ var _ = Describe("Service", func() {
 				{Entry: "b", Channel: channels[4], Device: id, Address: "AIN2"},
 				{
 					Entry: "c", Channel: channels[2], Device: id, Address: "DIO4",
-					Disabled: true,
+					Names: []string{"FIO4"}, Disabled: true,
 				},
-				{Entry: "d", Device: id, Address: "DIO5"},
+				{
+					Entry: "d", Device: id, Address: "DIO5",
+					Names: []string{"FIO5"},
+				},
 			}))
 		})
 
@@ -1404,11 +1429,11 @@ var _ = Describe("Service", func() {
 				{Entry: "a", Channel: channels[1], Device: id, Address: "DAC0"},
 				{
 					Entry: "b", Channel: channels[2], Device: id, Address: "DIO4",
-					Disabled: true,
+					Names: []string{"FIO4"}, Disabled: true,
 				},
 				{
 					Entry: "b", Channel: channels[3], Device: id, Address: "DIO4",
-					Disabled: true,
+					Names: []string{"FIO4"}, Disabled: true,
 				},
 			}))
 		})

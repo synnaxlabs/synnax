@@ -119,6 +119,46 @@ var _ = Describe("Followed", func() {
 		})
 	})
 
+	Describe("Service.Fetch", func() {
+		It("Should return what the host has now", func(ctx SpecContext) {
+			first := repository.Commit(map[string]string{"channels.json": "{}"})
+			connect(ctx)
+			Expect(e.svc.Fetch(ctx)).To(Equal(
+				remote.Followed{Remote: r, Own: first, Theirs: first},
+			))
+			second := repository.Commit(map[string]string{"channels.json": "[]"})
+			Expect(e.svc.Fetch(ctx)).To(HaveField("Theirs", second))
+			Expect(e.git.NewReader(e.db).Files(ctx, second, "")).
+				To(Equal(map[string]string{"channels.json": "[]"}))
+		})
+
+		It("Should have no heads for an empty repository", func(ctx SpecContext) {
+			connect(ctx)
+			Expect(e.svc.Fetch(ctx)).To(Equal(remote.Followed{Remote: r}))
+		})
+
+		It("Should say what to do when the host refuses the credential", func(
+			ctx SpecContext,
+		) {
+			host := repository.ServeHTTPS(nil)
+			e.create(ctx, newRemote(host.Repository(), remote.TokenAuth{
+				TLS:      e.trust(ctx, host),
+				Username: testutil.Username,
+				Token:    e.secret(ctx, "wrong"),
+			}))
+			Expect(e.svc.Fetch(ctx)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring("Check that it did not expire")),
+				MatchError(ContainSubstring("the host refused the credential")),
+			))
+		})
+
+		It("Should return an error when the Core has no remote", func(
+			ctx SpecContext,
+		) {
+			Expect(e.svc.Fetch(ctx)).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Service.Reread", func() {
 		var f remote.Followed
 		BeforeEach(func(ctx SpecContext) {

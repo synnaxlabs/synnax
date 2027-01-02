@@ -16,6 +16,14 @@ import path from "path";
 import { defineConfig } from "vite";
 import { copyFileSync, mkdirSync } from "fs";
 
+// The spec files that also run in Firefox, which starts a drag and takes the keys of a
+// name in its own way.
+const FIREFOX_SPECS = [
+  "src/haul/Haul.browser.spec.tsx",
+  "src/select/rename.browser.spec.tsx",
+  "src/text/Editable.browser.spec.tsx",
+];
+
 export default defineConfig({
   base: "/lyra/",
   plugins: [
@@ -78,10 +86,11 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            // V8 coverage reads only Chromium, so `cov` leaves out WebKit.
+            // V8 coverage reads only Chromium, so `cov` leaves out the others.
             instances: [
               { browser: "chromium", name: "chromium" },
               { browser: "webkit", name: "webkit" },
+              { browser: "firefox", name: "firefox", include: FIREFOX_SPECS },
             ],
             commands: {
               emulateReducedMotion: async ({ page }, reduced: boolean) =>

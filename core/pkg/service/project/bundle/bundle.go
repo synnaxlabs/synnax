@@ -213,6 +213,8 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
+	// keyLinks are the links that the members hold by channel key.
+	keyLinks []session.KeyLink
 	// tree is the tree of a project, and nil for the other formats.
 	tree *session.ProjectFiles
 	// readable reports whether the importer can retrieve a record.
@@ -328,6 +330,7 @@ func (s *Service) decodeMembers(
 	imp := session.NewImport(
 		ctx, s.cfg.ImEx, s.cfg.Channel, snap, uuid.Nil(), readable,
 	)
+	imp.DropNew()
 	for i, m := range b.legacyMembers {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -351,7 +354,12 @@ func (s *Service) decodeMembers(
 		}
 		b.members[i].write = write
 	}
-	return imp.Err()
+	if err := imp.Err(); err != nil {
+		return err
+	}
+	var err error
+	b.keyLinks, err = imp.KeyLinks()
+	return err
 }
 
 // Import creates a fresh project from b on tx: directories become groups, members
@@ -361,7 +369,8 @@ func (s *Service) decodeMembers(
 // Arcs, and each global item that is not on this Core. Its Arcs get no task, so none
 // can start before a person deploys it. Import stores a status that lists each link of
 // a tree that it left empty, one that lists each Arc to deploy, and one that lists each
-// task that starts with the Driver, or whose auto start it turned off.
+// task that starts with the Driver, or whose auto start it turned off. For every
+// format, it stores one that lists each link that a file of b holds by channel key.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -370,9 +379,35 @@ func (s *Service) Import(
 	if b.tree != nil {
 		return s.importTree(ctx, tx, b)
 	}
+	create := s.importMembers
 	if b.layout != nil {
-		return s.importLegacy(ctx, tx, b)
+		create = s.importLegacy
 	}
+	proj, err := create(ctx, tx, b)
+	if err != nil {
+		return project.Project{}, err
+	}
+	if err = session.ReportKeyLinks(
+		ctx,
+		tx,
+		imex.ImportOptions{Allows: b.allows},
+		s.cfg.Status,
+		s.cfg.Resource,
+		s.cfg.Instrumentation,
+		proj.ResourceID(),
+		b.keyLinks,
+	); err != nil {
+		return project.Project{}, err
+	}
+	return proj, nil
+}
+
+// importMembers recreates the project of a version 1 bundle.
+func (s *Service) importMembers(
+	ctx context.Context,
+	tx gorp.Tx,
+	b Bundle,
+) (project.Project, error) {
 	proj := project.Project{Name: b.name}
 	if err := s.cfg.Project.NewWriter(tx).
 		WithRenameIfTaken(b.RenameIfTaken).

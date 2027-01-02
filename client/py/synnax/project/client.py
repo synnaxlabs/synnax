@@ -208,6 +208,11 @@ class Client:
         already has, and gets its own copy of the others. A status lists each link that
         the Core has no match for, such as a device.
 
+        An archive from v0.62 or older names each channel by key, and a newer one does
+        so for a channel that its exporter could not see. The Core keeps a key only when
+        it had that channel in v0.62, leaves out each other link, and stores a status
+        that lists them all.
+
         :param source: The path of the archive. It must have a ``.zip`` extension.
         :param rename_if_taken: Whether a project whose name is taken gets the first
             free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,14 +67,9 @@ func prepareConfig(_ io.Writer, path string) error {
 // tool returns the management tool of this computer.
 func tool() manager.Tool { return manager.System(core().Dir()) }
 
-// customize adds the commands that launchd runs.
-func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
-	installCmd.Flags().Bool(
-		flagCopyData,
-		false,
-		"Give the service a copy of the data folder. The old folder does not change",
-	)
-	group.AddCommand(&cobra.Command{
+// newRunCmd returns the command that runs the Core for launchd.
+func newRunCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
 		Args:   cobra.NoArgs,
@@ -107,7 +102,17 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 				),
 			})
 		},
-	}, &cobra.Command{
+	}
+}
+
+// customize adds the commands that launchd runs.
+func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
+	installCmd.Flags().Bool(
+		flagCopyData,
+		false,
+		"Give the service a copy of the data folder. The old folder does not change",
+	)
+	group.AddCommand(newRunCmd(), &cobra.Command{
 		Use:    "control",
 		Short:  "Answer one request of a user of this computer, for launchd",
 		Args:   cobra.NoArgs,

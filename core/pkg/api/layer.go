@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -193,6 +193,23 @@ type Transport struct {
 	ImpactUnitPlan freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
 	// ImpactUnitApply applies the files of its body with the caller's picks.
 	ImpactUnitApply freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
+	// ImpactPullPlan returns what a pull of a unit from Git would do.
+	ImpactPullPlan freighter.UnaryServer[apiimpact.PullPlanRequest, apiimpact.PullPlan]
+	// ImpactPullApply pulls a unit from Git with the caller's picks.
+	ImpactPullApply freighter.UnaryServer[
+		apiimpact.PullApplyRequest,
+		apiimpact.PullPlan,
+	]
+	// ImpactRestorePlan returns what a restore of a unit from a commit would do.
+	ImpactRestorePlan freighter.UnaryServer[
+		apiimpact.RestorePlanRequest,
+		apiimpact.RestorePlan,
+	]
+	// ImpactRestoreApply restores a unit from a commit with the caller's picks.
+	ImpactRestoreApply freighter.UnaryServer[
+		apiimpact.RestoreApplyRequest,
+		apiimpact.RestorePlan,
+	]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -872,6 +889,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactUnitFind,
 		t.ImpactUnitPlan,
 		t.ImpactUnitApply,
+		t.ImpactPullPlan,
+		t.ImpactPullApply,
+		t.ImpactRestorePlan,
+		t.ImpactRestoreApply,
 		t.ChannelCountLimited,
 		t.ChannelCountWithin,
 		t.ChannelDispatch,
@@ -1339,6 +1360,18 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.UnitPlanHandler(l.binder),
 	)
 	t.ImpactUnitApply.BindHandler(l.Impact.UnitApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactPullPlan,
+		l.Impact.PullPlanHandler(l.binder),
+	)
+	t.ImpactPullApply.BindHandler(l.Impact.PullApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactRestorePlan,
+		l.Impact.RestorePlanHandler(l.binder),
+	)
+	t.ImpactRestoreApply.BindHandler(l.Impact.RestoreApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	bind.Retrieve(l.binder, t.ChannelCountWithin, l.Channel.CountWithin)
 	t.ChannelDispatch.BindHandler(bind.WritePrepared(
@@ -2003,7 +2036,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel:  cfg.Service.Channel,
 		Resource: cfg.Service.Resource,
 		ImEx:     cfg.Service.ImEx,
+		Status:   cfg.Service.Status,
 		Applier:  cfg.Service.Applier,
+		GitUnit:  cfg.Service.GitUnit,
+
+		Instrumentation: cfg.Child("impact"),
 	}); err != nil {
 		return nil, err
 	}
@@ -2343,9 +2380,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.ImEx, err = imex.NewService(imex.ServiceConfig{
-		ImEx:     cfg.Service.ImEx,
-		Channel:  cfg.Service.Channel,
-		Resource: cfg.Service.Resource,
+		Instrumentation: cfg.Child("imex"),
+		ImEx:            cfg.Service.ImEx,
+		Channel:         cfg.Service.Channel,
+		Resource:        cfg.Service.Resource,
+		Status:          cfg.Service.Status,
 	}); err != nil {
 		return nil, err
 	}

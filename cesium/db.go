@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -336,9 +336,7 @@ const (
 // OnHistoryChange registers handler to receive every HistoryChange. The DB calls
 // handlers after it releases its locks, so a handler may call the DB. The returned
 // function unregisters the handler.
-func (db *DB) OnHistoryChange(
-	handler func(context.Context, HistoryChange),
-) observe.Disconnect {
+func (db *DB) OnHistoryChange(handler func(HistoryChange)) observe.Disconnect {
 	db.guard.Check()
 	return db.historyChanges.OnChange(handler)
 }

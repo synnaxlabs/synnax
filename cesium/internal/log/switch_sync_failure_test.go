@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,7 +50,7 @@ var _ = Describe("Switch after a failed sync", func() {
 			DeleteReserve: reserve,
 		}))
 		ran := make(chan error, 1)
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
 		go func() { ran <- l.Run(ctx) }()
 		// A loaded host can take seconds to fill the next log with zeros.

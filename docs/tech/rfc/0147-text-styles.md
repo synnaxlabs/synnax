@@ -180,10 +180,11 @@ size and the weight of the style into each place that uses it. A place with no c
 its own goes back to the theme's color, because the reference holds no color. When the
 style has one, the delete dialog says so.
 
-An import with a style that the Core lacks takes the default of the field, as an import
-with an unknown named color goes back to the theme. An import with a style of another
-project is refused, as for every link (RFC 0135 §4.2). A bundle leaves out the styles
-that its project holds, as it does the named colors.
+An import of a single file with a style that the Core lacks takes the default of the
+field, as one with an unknown named color goes back to the theme. An import with a style
+of another project is refused, as for every link (RFC 0135 §4.2). A tree and a project
+ZIP hold a file for each style that they use, and a style that neither the files nor the
+Core hold is refused with its path.
 
 A client can still hold the key of a deleted style, in its undo history or on the
 clipboard, and the Core refuses a write of it. A refused undo also stays on top of the

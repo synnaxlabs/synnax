@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -259,7 +259,7 @@ type coalescer struct {
 	due map[channel.Key]time.Time
 }
 
-func (c *coalescer) add(_ context.Context, change framer.HistoryChange) {
+func (c *coalescer) add(change framer.HistoryChange) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	merge(c.mu.changes, change.Key, change.TimeRange)
@@ -283,7 +283,7 @@ func merge(
 
 // addCalculations records the output of each calculation that commit changes the values
 // of.
-func (c *coalescer) addCalculations(_ context.Context, commit gorp.Commit) {
+func (c *coalescer) addCalculations(commit gorp.Commit) {
 	outputs := c.cfg.Calculation.Recomputed(commit)
 	if len(outputs) == 0 {
 		return
@@ -295,12 +295,12 @@ func (c *coalescer) addCalculations(_ context.Context, commit gorp.Commit) {
 }
 
 // addUnits records the whole history of each channel that commit changes a unit of.
-func (c *coalescer) addUnits(ctx context.Context, commit gorp.Commit) {
+func (c *coalescer) addUnits(commit gorp.Commit) {
 	for _, batch := range c.cfg.Channel.Actions().Of(commit) {
 		if slices.ContainsFunc(batch.Actions, func(a channel.Action) bool {
 			return a.SetUnit != nil || a.LabelUnit != nil
 		}) {
-			c.add(ctx, framer.HistoryChange{
+			c.add(framer.HistoryChange{
 				Key:         batch.Key,
 				TimeRange:   telem.TimeRangeMax,
 				UnitChanged: true,
@@ -409,7 +409,7 @@ func (c *coalescer) flush(ctx context.Context, last bool) {
 	slices.SortFunc(changes, func(a, b framer.HistoryChange) int {
 		return cmp.Compare(a.Key, b.Key)
 	})
-	c.Notify(ctx, changes)
+	c.Notify(changes)
 }
 
 // take returns the recorded changes, the outputs of the calculations that changed, and

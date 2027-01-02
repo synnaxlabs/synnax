@@ -127,6 +127,7 @@ var uniqueTypes = set.New(
 	resource.TypeScale,
 	resource.TypeSecret,
 	resource.TypeTask,
+	resource.TypeTextStyle,
 )
 
 // place returns text that is equal for two records that take one place in the Core, so
@@ -151,8 +152,8 @@ func (r fileRecord) place() string {
 // name or folder starts with a dot, and each file that is not JSON and not the text of
 // a record, such as a README. The error names every file that it cannot read. readFiles
 // does not look for the records that the links name. lift brings each record to the
-// form that an export writes today. A nil lift means that an export of this Core wrote
-// files.
+// form that an export writes today. A nil lift means that this Core wrote files, which
+// can then hold the retention rule of a folder with no channel.
 func readFiles(
 	registry *imex.Service,
 	files map[string]string,
@@ -169,7 +170,11 @@ func readFiles(
 	for _, folder := range slices.Sorted(maps.Keys(r.units)) {
 		units = append(units, *r.units[folder])
 	}
-	return units, errors.Join(checkPlaces(units), checkFolderRules(units))
+	err := checkPlaces(units)
+	if lift != nil {
+		err = errors.Join(err, checkFolderRules(units))
+	}
+	return units, err
 }
 
 // isHidden reports whether the name of the file at p, or of a folder above it, starts

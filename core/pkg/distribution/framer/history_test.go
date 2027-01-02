@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,6 @@
 package framer_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -49,7 +47,7 @@ var _ = Describe("OnHistoryChange", func() {
 		}
 		var changes []framer.HistoryChange
 		disconnect := dist.Framer.OnHistoryChange(
-			func(_ context.Context, c framer.HistoryChange) {
+			func(c framer.HistoryChange) {
 				changes = append(changes, c)
 			},
 		)
@@ -79,7 +77,7 @@ var _ = Describe("OnHistoryChange", func() {
 			}}))[0].Key()
 			var changes []framer.HistoryChange
 			DeferCleanup(dist.Framer.OnHistoryChange(
-				func(_ context.Context, c framer.HistoryChange) {
+				func(c framer.HistoryChange) {
 					changes = append(changes, c)
 				},
 			))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package channel_test
 
 import (
-	"context"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -52,7 +51,7 @@ var _ = Describe("Service", func() {
 		It("Should notify when a channel is created", func(ctx SpecContext) {
 			var called atomic.Bool
 			disconnect := svc.Observe().OnChange(
-				func(context.Context, gorp.TxReader[channel.Key, *channel.Channel]) {
+				func(gorp.TxReader[channel.Key, *channel.Channel]) {
 					called.Store(true)
 				},
 			)
@@ -66,7 +65,7 @@ var _ = Describe("Service", func() {
 		It("Should return the channel that a commit creates", func(ctx SpecContext) {
 			var names []string
 			DeferCleanup(
-				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+				db.Observe().OnChange(func(c gorp.Commit) {
 					for ch := range svc.Changes(c) {
 						names = append(names, ch.Value.Name)
 					}

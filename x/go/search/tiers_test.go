@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -194,6 +194,61 @@ var _ = Describe("Tiers", func() {
 		It("Should hold no matches for no tiers", func() {
 			Expect(search.MergeTiers[string]().Gate(0, nil)).To(BeEmpty())
 		})
+	})
+
+	Describe("Join", func() {
+		const term = "daq ain2"
+		more := func(texts map[string]string) search.Result[string] {
+			return newIndex(texts).Search(search.Query[string]{Term: term})
+		}
+
+		It("Should gate the full matches of both texts together", func() {
+			tiers := newIndex(map[string]string{"named": "daq ain2", "partial": "daq"}).
+				Match(term, nil).
+				Join(more(map[string]string{"used": "daq left ain2"}))
+			Expect(tiers.Gate(0, nil)).To(Equal([]string{"named", "used"}))
+		})
+
+		It("Should return the partial matches when kept refuses every full match",
+			func() {
+				var checked []string
+				Expect(
+					newIndex(map[string]string{"named": "daq ain2", "partial": "daq"}).
+						Match(term, nil).
+						Join(more(map[string]string{"used": "daq left ain2"})).
+						Gate(0, refuse(&checked, "named", "used")),
+				).
+					To(Equal([]string{"partial"}))
+				Expect(checked).To(Equal([]string{"named", "used"}))
+			},
+		)
+
+		It(
+			"Should count a full match of secondary text as primary when the other text "+
+				"matches it in full",
+			func() {
+				idx := search.New[string]()
+				idx.SetText("described", search.Text{
+					Primary: []string{"valve"}, Secondary: []string{"daq ain2"},
+				})
+				idx.SetText("partial", search.Text{Primary: []string{"daq"}})
+				tiers := idx.Match(term, nil)
+				Expect(tiers.Gate(0, nil)).To(Equal([]string{"partial", "described"}))
+				Expect(tiers.
+					Join(more(map[string]string{"described": "daq left ain2"})).
+					Gate(0, nil)).To(Equal([]string{"described"}))
+			},
+		)
+
+		It(
+			"Should return the same tiers when the other text has no full match",
+			func() {
+				Expect(newIndex(map[string]string{"partial": "daq"}).
+					Match(term, nil).
+					Join(more(map[string]string{"used": "ain2"})).
+					Gate(0, nil)).To(Equal([]string{"partial"}))
+			},
+		)
 	})
 
 	DescribeTable("Agreeing with Search and Merge",

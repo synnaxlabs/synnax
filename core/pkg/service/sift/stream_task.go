@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -258,20 +258,14 @@ func (r *runSync) signal() {
 	}
 }
 
-func (r *runSync) observe(
-	_ context.Context,
-	a actions.Scoped[ranger.Key, ranger.Action],
-) {
+func (r *runSync) observe(a actions.Scoped[ranger.Key, ranger.Action]) {
 	r.mu.Lock()
 	r.changed.Add(a.Key)
 	r.mu.Unlock()
 	r.signal()
 }
 
-func (r *runSync) observeLabel(
-	_ context.Context,
-	a actions.Scoped[label.Key, label.Action],
-) {
+func (r *runSync) observeLabel(a actions.Scoped[label.Key, label.Action]) {
 	r.mu.Lock()
 	r.labels.Add(a.Key)
 	r.mu.Unlock()
