@@ -634,6 +634,30 @@ TEST(stateTests, ReportsHealth) {
     EXPECT_TRUE(beat.details.running);
 }
 
+/// @brief it should start the description of a health, such as the text of an error,
+/// with a capital.
+TEST(stateTests, StartsDescriptionWithCapital) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
+    const auto transport = route_statuses<BeatRecorder>(*client, rack.key);
+    const auto ctx = create_context(client, rack.key);
+    const auto alert = std::make_shared<Alert>();
+    alert->raise(
+        Health{
+            .variant = synnax::status::VARIANT_WARNING,
+            .message = "Failed to save API key",
+            .description = "failed to write the file. The Driver tries again.",
+        }
+    );
+    Task hb(rack, state_task(), ctx, Health{}, {alert});
+    x::defer::defer stop([&hb]() { hb.stop(false); });
+    ASSERT_NO_FATAL_FAILURE(await_beats(transport->beats, 1));
+    EXPECT_EQ(
+        transport->last_beat().description,
+        "Failed to write the file. The Driver tries again."
+    );
+}
+
 /// @brief it should report a raised alert over a health that is a success, and its own
 /// health again once the alert clears.
 TEST(stateTests, ReportsRaisedAlert) {

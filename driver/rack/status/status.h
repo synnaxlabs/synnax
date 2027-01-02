@@ -22,6 +22,7 @@
 #include "client/cpp/synnax.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/loop/loop.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/common/factory.h"
 #include "driver/pipeline/base.h"
@@ -227,7 +228,7 @@ public:
                 .name = this->ctx->rack_name(),
                 .variant = health.variant,
                 .message = health.message,
-                .description = health.description,
+                .description = x::strings::start_sentence(health.description),
                 .time = x::telem::Timestamp::now(),
                 .details = synnax::rack::StatusDetails{.running = true},
                 .owner = synnax::rack::resource_id(this->rack_key),
