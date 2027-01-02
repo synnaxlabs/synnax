@@ -23,7 +23,6 @@ import { telem } from "@/telem/aether";
 import { Text as PText } from "@/text";
 import type { text } from "@/text/aether";
 import { Readout } from "@/vis/readout";
-import { Value } from "@/vis/value";
 
 const NUMBER_LOOK: text.Look = { size: 16, weight: 400 };
 const NAME_LOOK: text.Look = { size: 16, weight: 500 };
@@ -80,7 +79,7 @@ const Number = ({
   const y = useNodesStore(
     (s) => s.nodeLookup.get(nodeKey)?.internals.positionAbsolute.y ?? 0,
   );
-  // The box is empty until the first measure, and a value draws nothing in it then.
+  // The box is empty until the first measure, and a readout draws nothing in it then.
   const { layout: slot } = Grid.useSlot();
   const position = { x, y };
   const place = `${layout} ${slot}`;
@@ -92,7 +91,7 @@ const Number = ({
     width,
     groupWidth,
     units: shown = unit,
-  } = Value.use({
+  } = Readout.useNumeric({
     faded,
     aetherKey: `${nodeKey}-readout`,
     look: NUMBER_LOOK,

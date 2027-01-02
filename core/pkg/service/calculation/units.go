@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -145,8 +146,7 @@ func outputRefusal(
 func checkUnit(output channel.Channel, units []channel.UnitUse) error {
 	key, _ := channel.UnitOf(output, units)
 	gives, has := output.Units[key], output.UnitText()
-	if gives == "" || has == "" || !unit.Differ(gives, has) ||
-		unit.Converts(gives, has) {
+	if gives == "" || has == "" || unit.Converts(gives, has) {
 		return nil
 	}
 	return validate.Errorf(
@@ -298,7 +298,7 @@ func (s *Service) AffectedBy(
 		programs = append(programs, channel.AffectedProgram{
 			Record:  output.ResourceID(),
 			Name:    channel.DisplayName(output),
-			Changes: found,
+			Changes: lo.Uniq(found),
 		})
 	}
 	return programs, hidden, nil

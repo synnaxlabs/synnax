@@ -23,13 +23,13 @@ import { Tank } from "@/schematic/node/vessels/tank";
 import { createSynnaxWrapper } from "@/testutil";
 import { gauge } from "@/vis/gauge/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { value } from "@/vis/value/aether";
 
 const Wrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: {
-    ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+    ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
     ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
     ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
   },
@@ -49,7 +49,7 @@ const createSilentRegistry = <S extends z.ZodType<record.Unknown>>(
 const SilentWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: {
-    ...createSilentRegistry(value.Value.TYPE, value.Value.z),
+    ...createSilentRegistry(readout.Numeric.TYPE, readout.Numeric.z),
     ...createSilentRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
     ...createSilentRegistry(level.Level.TYPE, level.Level.z),
   },

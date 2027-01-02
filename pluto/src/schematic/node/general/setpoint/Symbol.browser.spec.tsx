@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,9 @@ import { render } from "vitest-browser-react";
 import { Setpoint } from "@/schematic/node/general/setpoint";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
-import { value } from "@/vis/value/aether";
 
 describe("Setpoint.Symbol staleness", () => {
   // The readback beside it reads a channel that sends, so the state channel is the only
@@ -41,7 +41,7 @@ describe("Setpoint.Symbol staleness", () => {
     const Wrapper = createSynnaxWrapper({
       client: null,
       controlled: true,
-      additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
+      additionalRegistry: { ...readout.REGISTRY, ...setpoint.REGISTRY },
       telemFactories: [telemTest.createRemoteFactory(core)],
       renderContext: canvasTest.record(),
     });

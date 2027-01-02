@@ -39,11 +39,10 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { fade } from "@/vis/fade/aether";
 import { Problem } from "@/vis/problem";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -153,11 +152,11 @@ const setup = async (
       return factory.create(spec);
     },
   };
-  const fadedValues = new Map<string, boolean>();
-  class ValueProbe extends value.Value {
+  const fadedReadouts = new Map<string, boolean>();
+  class ReadoutProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
-      fadedValues.set(this.key, this.state.faded);
+      fadedReadouts.set(this.key, this.state.faded);
     }
   }
   const recorder = canvasTest.record();
@@ -166,8 +165,8 @@ const setup = async (
     connectionStatus: CONNECTED,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      [value.Value.TYPE]: ValueProbe,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
+      [readout.Numeric.TYPE]: ReadoutProbe,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...setpoint.REGISTRY,
@@ -247,7 +246,7 @@ const setup = async (
       source.end = end;
       await act(async () => source.setValue(sample));
     },
-    fadedValues,
+    fadedReadouts,
     read,
     /** Lays out and draws the cells in view, as a frame of the render loop does. */
     draw: () => recorder.renderLast(aetherTable.Table.TYPE),
@@ -466,7 +465,7 @@ describe("problems of a table", () => {
 
     it("should fade the readings and the controls outside it, and no label", async () => {
       const s = await createCells();
-      await expect.poll(() => s.fadedValues.size).toBe(2);
+      await expect.poll(() => s.fadedReadouts.size).toBe(2);
       const looks = () => KEYS.map((key) => computed(s.content(key), "filter"));
       const fill = computed(s.cell("b"), "background-color");
       expect(looks()).toEqual(["none", "none", "none", "none"]);
@@ -474,13 +473,13 @@ describe("problems of a table", () => {
       // The canvas draws with the same opacity and saturation.
       await expect.poll(looks).toEqual(["none", FADED, FADED, "none"]);
       await expect
-        .poll(() => [...s.fadedValues.values()].sort())
+        .poll(() => [...s.fadedReadouts.values()].sort())
         .toEqual([false, true]);
       expect(computed(s.cell("b"), "opacity")).toBe("1");
       expect(computed(s.cell("b"), "background-color")).toBe(fill);
       await s.focus();
       await expect.poll(looks).toEqual(["none", "none", "none", "none"]);
-      await expect.poll(() => [...s.fadedValues.values()]).toEqual([false, false]);
+      await expect.poll(() => [...s.fadedReadouts.values()]).toEqual([false, false]);
     });
 
     it("should ease both ways", async () => {
@@ -512,7 +511,7 @@ describe("problems of a table", () => {
       };
       const viewer = createTestClient();
       const s = await createCells({ viewer });
-      await expect.poll(() => s.fadedValues.size).toBe(2);
+      await expect.poll(() => s.fadedReadouts.size).toBe(2);
       // A color that another spec file saves draws each cell that can take its color.
       // With the client closed, no such change comes from the Core.
       await viewer.close();
