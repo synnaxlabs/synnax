@@ -380,6 +380,7 @@ var _ = Describe("Unit math", func() {
 
 	It("Should tell a rate from an angular speed", func() {
 		Expect(types.UnitsIncompatible(read("Hz"), read("rpm"))).To(BeTrue())
+		Expect(types.UnitsIncompatible(read("1/s"), read("rpm"))).To(BeTrue())
 		Expect(
 			types.UnitsIncompatible(quotient("rev", "min"), read("rpm")),
 		).To(BeFalse())
