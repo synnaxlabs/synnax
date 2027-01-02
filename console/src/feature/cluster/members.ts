@@ -9,13 +9,15 @@
 
 import {
   AccessDeniedError,
-  type link,
+  link,
   type metrics,
   type status,
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { errors, sync, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { errors, map, sync, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+
+import { CoreLink } from "@/platform/core-link";
 
 /**
  * Whether a Core or a link works. "silent" is a Core that does not answer over a link
@@ -50,6 +52,22 @@ export interface Report {
   load?: metrics.Load;
   /** The delay of each of its links that is up. */
   delays: Delays;
+  /** The status of the backups that it keeps, by the key of the link. */
+  backups: Readonly<Record<link.Key, BackupStatus>>;
+}
+
+/** How the backups of a linked Core go. */
+export type BackupStatus = status.Status<typeof link.backup.statusDetailsZ>;
+
+/** Backups of a Core that another one keeps. */
+export interface Kept {
+  /** The Core that keeps them. */
+  on: { key: string; name: string };
+  /** The key of the link there that makes them. */
+  link: link.Key;
+  backups: link.Backups;
+  /** Absent until that Core has looked at them. */
+  status?: BackupStatus;
 }
 
 /** What the page knows of a Core after it asked. */
@@ -61,7 +79,7 @@ export interface Reading {
 }
 
 /** The key of the Core that the Console is connected to. No link leads to it. */
-const HERE = "here";
+export const HERE = "here";
 
 /** A Core in the picture. */
 export interface Member {
@@ -80,6 +98,8 @@ export interface Member {
   failed: status.Status[];
   /** Absent while the Core does not say it. */
   load?: metrics.Load;
+  /** The backups of it that the Cores in the picture keep, those of this Core first. */
+  kept: Kept[];
 }
 
 /** The link between two Cores. */
@@ -112,24 +132,45 @@ const readAllowed = async <T, F>(read: Promise<T>, refused: F): Promise<T | F> =
   }
 };
 
+/** Reads the links of a Core, and how the backups go that it keeps over them. */
+const retrieveLinks = async (
+  client: Synnax,
+): Promise<Pick<Report, "links" | "backups">> => {
+  const links = await readAllowed(client.links.retrieve({ includeStatus: true }), []);
+  const keys = links
+    .filter((l) => l.backups != null)
+    .map((l) => `${CoreLink.BACKUP_KEY_PREFIX}${l.key}`);
+  if (keys.length === 0) return { links, backups: {} };
+  const statuses = await readAllowed(
+    client.statuses.retrieve({ where: { key: { in: keys } } }),
+    [],
+  );
+  const backups: Record<link.Key, BackupStatus> = {};
+  statuses.forEach((s) => {
+    const details = link.backup.statusDetailsZ.parse("details" in s ? s.details : null);
+    backups[details.link] = { ...s, details };
+  });
+  return { links, backups };
+};
+
 /**
- * Reads the links, the failed tasks, and the load of a Core.
+ * Reads the links and how their backups go, the failed tasks, and the load of a Core.
  * @throws if the Core does not answer within four seconds.
  */
 export const retrieveReport = async (client: Synnax): Promise<Report> => {
   const reads = Promise.all([
-    readAllowed(client.links.retrieve({ includeStatus: true }), []),
+    retrieveLinks(client),
     readAllowed(client.statuses.retrieve({ where: { variant: { eq: "error" } } }), []),
     readAllowed(client.metrics.retrieveLoad(), undefined),
     client.links.retrieveTraffic(),
   ]);
-  const [links, statuses, load, traffic] = await sync.withTimeout(
+  const [linked, statuses, load, traffic] = await sync.withTimeout(
     reads,
     LIMIT,
     () => new Error(`The Core did not answer within ${LIMIT.toString()}.`),
   );
   return {
-    links,
+    ...linked,
     failed: statuses.filter(({ owner }) => owner?.type === task.TYPE_RESOURCE_ID.type),
     load,
     delays: Object.fromEntries(traffic.map(({ link, delay }) => [link, delay])),
@@ -176,6 +217,7 @@ const memberOf = (l: link.Link, reading?: Reading): Member => {
     address: addressOf(l),
     failed: answer?.failed ?? [],
     load: answer?.load,
+    kept: [],
   };
 };
 
@@ -193,7 +235,10 @@ const WORST: State[] = [
 const pairKey = (a: string, b: string): string => [a, b].sort().join("/");
 
 export interface CreateClusterParams {
-  here: Pick<Member, "name" | "version">;
+  here: Pick<Member, "name" | "version"> & {
+    /** The key of its cluster, by which the other Cores know it. */
+    cluster?: string;
+  };
   /** What this Core answered. */
   reading: Reading;
   /** Whether the Console reaches this Core now. */
@@ -220,9 +265,34 @@ const uniqueByCluster = (links: link.Link[]): link.Link[] => {
   });
 };
 
+/** Collects the backups that each Core keeps of the others, by the key of the other. */
+const collectKept = (
+  members: Member[],
+  reports: Map<string, Pick<Report, "links" | "backups">>,
+  keyOf: (l: link.Link) => string | undefined,
+): Map<string, Kept[]> => {
+  const all = new Map<string, Kept[]>();
+  members.forEach(({ key: on, name }) => {
+    const report = reports.get(on);
+    report?.links.forEach((l) => {
+      const of = keyOf(l);
+      if (l.backups == null || of == null || of === on) return;
+      map
+        .getOrInsert(all, of, () => [])
+        .push({
+          on: { key: on, name },
+          link: l.key,
+          backups: l.backups,
+          status: report.backups[l.key],
+        });
+    });
+  });
+  return all;
+};
+
 /** Puts together every linked Core, and every link that one of them reports. */
 export const createCluster = ({
-  here,
+  here: { cluster: hereCluster, ...here },
   reading,
   isConnected,
   links: all,
@@ -238,6 +308,7 @@ export const createCluster = ({
       message: MESSAGES.connected,
       failed: answer?.failed ?? [],
       load: answer?.load,
+      kept: [],
     },
     ...links.map((l) => memberOf(l, readings[l.key])),
   ];
@@ -282,7 +353,25 @@ export const createCluster = ({
       });
     }),
   );
-  if (isConnected) return { members, pairs: [...pairs.values()] };
+  // The time of the last backup stays true while a Core does not answer.
+  const reports = new Map<string, Pick<Report, "links" | "backups">>([
+    [HERE, { links: all, backups: reading.report?.backups ?? {} }],
+  ]);
+  members.forEach(({ key }) => {
+    const report = readings[key]?.report;
+    if (report != null) reports.set(key, report);
+  });
+  // A link that never connected knows no cluster, and only its own Core can name it.
+  const kept = collectKept(members, reports, ({ key, status }) => {
+    const cluster = status?.details.cluster;
+    if (cluster == null) return states.has(key) ? key : undefined;
+    return cluster === hereCluster ? HERE : byCluster.get(cluster);
+  });
+  if (isConnected)
+    return {
+      members: members.map((m) => ({ ...m, kept: kept.get(m.key) ?? [] })),
+      pairs: [...pairs.values()],
+    };
   return {
     members: members.map(({ key, name, version, address }) => ({
       key,
@@ -290,6 +379,7 @@ export const createCluster = ({
       version,
       address,
       failed: [],
+      kept: [],
       ...UNKNOWN,
     })),
     pairs: [...pairs.values()].map(({ key, ends }) => ({ key, ends, ...UNKNOWN })),

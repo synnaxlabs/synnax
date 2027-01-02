@@ -95,6 +95,7 @@ var _ = Describe("Run", func() {
 			DB:      b.db,
 			Storage: b.storage.Layer,
 			Link:    b.Link,
+			Core:    b.Core,
 			Status:  b.Status,
 			Clock:   clock,
 		})).Run)
@@ -658,15 +659,15 @@ var _ = Describe("Run", func() {
 			},
 			Entry(
 				"with a lower key, whatever it asks for", true, uint32(1),
-				"This Core deletes no old backup until the link Core A",
+				"Core B deletes no old backup until the link Core A",
 			),
 			Entry(
 				"with a lower key and a larger number", true, uint32(2),
-				"This Core deletes no old backup until the link Core A",
+				"Core B deletes no old backup until the link Core A",
 			),
 			Entry(
 				"with a higher key and a larger number", false, uint32(2),
-				"This Core keeps the newest 2 backups, as many as the link Core A",
+				"Core B keeps the newest 2 backups, as many as the link Core A",
 			),
 		)
 
@@ -745,7 +746,7 @@ var _ = Describe("Run", func() {
 				Expect(findStatus(ctx, most)).To(HaveField("Description", ""))
 				Expect(findStatus(ctx, fewer)).To(SatisfyAll(
 					HaveField("Variant", status.VariantSuccess),
-					HaveField("Description", "This Core keeps the newest 2 backups, "+
+					HaveField("Description", "Core B keeps the newest 2 backups, "+
 						"as many as the link "+l.Name+" asks for."),
 				))
 			},
@@ -876,8 +877,8 @@ var _ = Describe("Run", func() {
 					MustSucceed(w.Write(newArchive()))
 				})
 			}, status.VariantError, "Failed to back up Core A",
-				"This Core has no room: a backup needs 2064 MB of free space, and the "+
-					"disk of the Core has 2000 MB. Free space on this Core, or delete "+
+				"Core B has no room: a backup needs 2064 MB of free space, and the "+
+					"disk of the Core has 2000 MB. Free space on Core B, or delete "+
 					"old backups."),
 			Entry("when the other Core has no room", func() {
 				a.refuseWith(errors.Wrap(storage.ErrDiskFull, "a backup needs 9 MB"))
@@ -887,7 +888,7 @@ var _ = Describe("Run", func() {
 				a.refuseWith(access.ErrDenied)
 			}, status.VariantError, "Not allowed to back up Core A",
 				"The user Backup of Core B of Core A may not create backups. Ask an "+
-					"admin of Core A to give this user a role with `create` on backups."),
+					"Owner of Core A to give this user a role with `create` on backups."),
 		)
 
 		It("Should start its waits over after the link was down",
@@ -922,7 +923,7 @@ var _ = Describe("Run", func() {
 			Expect(times()).To(HaveExactElements(start))
 			Expect(statusOf(ctx)).To(haveStatus(
 				status.VariantError, "Failed to back up Core A",
-				"This Core has no room: a backup needs", &list()[0].Time,
+				"Core B has no room: a backup needs", &list()[0].Time,
 			))
 		})
 
@@ -953,7 +954,7 @@ var _ = Describe("Run", func() {
 				settle()
 				Expect(statusOf(ctx)).To(haveStatus(
 					status.VariantError, "Failed to back up Core A",
-					"This Core has no room: after 64 MB of the backup: a backup needs "+
+					"Core B has no room: after 64 MB of the backup: a backup needs "+
 						"2064 MB of free space, and the disk of the Core has 2000 MB.",
 					nil,
 				))
@@ -969,7 +970,7 @@ var _ = Describe("Run", func() {
 				pass(time.Minute)
 				Expect(statusOf(ctx)).To(haveStatus(
 					status.VariantError, "Failed to back up Core A",
-					"This Core cannot keep the backup: faulty file system", nil,
+					"Core B cannot keep the backup: faulty file system", nil,
 				))
 				b.fs.SetOptions()
 				pass(2 * time.Minute)
@@ -995,7 +996,7 @@ var _ = Describe("Run", func() {
 				Expect(times()).To(HaveExactElements(start, start.Add(interval)))
 				Expect(statusOf(ctx)).To(haveStatus(
 					status.VariantError, "Failed to delete an old backup of Core A",
-					"This Core has a new backup", &list()[1].Time,
+					"Core B has a new backup", &list()[1].Time,
 				))
 				b.fs.SetOptions()
 				pass(time.Minute)

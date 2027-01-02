@@ -67,7 +67,7 @@ const useIsReady = (hasLinks: boolean, hasAnswers: boolean): boolean => {
 export const Topology = (): ReactElement => {
   const { variant, status, data: links } = Link.useResultList(ALL_LINKS);
   const { data: report, error: reportError } = Core.usePoll(retrieveReport);
-  const { nodeVersion } = Synnax.useConnectionStatus().details;
+  const { nodeVersion, clusterKey } = Synnax.useConnectionStatus().details;
   const isConnected = Core.useConnected();
   const name = CoreLink.useHereName();
   const now = useNow(CoreLink.nextMinute);
@@ -101,7 +101,7 @@ export const Topology = (): ReactElement => {
   );
   if (variant === "error") return <Status.Summary status={status} />;
   const cluster = createCluster({
-    here: { name, version: nodeVersion },
+    here: { name, version: nodeVersion, cluster: clusterKey },
     reading: { report, error: reportError },
     isConnected,
     links: links ?? [],
@@ -172,6 +172,7 @@ export const Topology = (): ReactElement => {
           {isChosen && (
             <Panel
               cluster={cluster}
+              links={links}
               now={now}
               chosen={chosen}
               onChoose={handlePanelChoose}

@@ -58,8 +58,9 @@ class Client:
         :param dest: The path to write the archive to. It must have a ``.tar``
             extension. The write is atomic: a failure leaves an existing dest as it was.
         :raises ValueError: If dest does not end in ``.tar``.
-        :raises AccessDenied: If the caller lacks permission to create a backup, or
-            calls through a link.
+        :raises AccessDenied: If the caller lacks create on the built-in resource
+            ``link_backup``, or calls through a link. The right to back up this Core is
+            not enough.
         :raises NotFoundError: If this Core keeps no such backup.
         """
         check_backup_path(dest)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,7 +20,10 @@ import {
   type tls,
   user,
 } from "@synnaxlabs/client";
-import { deep, errors, type net, sync, TimeSpan } from "@synnaxlabs/x";
+import { deep, errors, type net, sync } from "@synnaxlabs/x";
+
+import { ANSWER_LIMIT } from "@/platform/core-link/limit";
+import { allOrNothing, type Undo } from "@/platform/core-link/undo";
 
 /** The role that the user of this Core gets on the other Core. */
 export const ROLE_THERE = "Engineer";
@@ -30,65 +33,6 @@ export const ROLE_HERE = "Viewer";
 
 /** Raised when the name of a link does not fit, as when another link here has it. */
 export class NameError extends errors.createTyped("console.core_link.name") {}
-
-/**
- * How long this Core has to say whether a new link connects. It gives up on the other
- * Core after 10 seconds, so a longer silence is its own.
- */
-const ANSWER_LIMIT = TimeSpan.seconds(20);
-
-/** A failed step of a pairing takes back the steps before it, the last one first. */
-class Undo {
-  private readonly steps: { made: string; remove: () => Promise<unknown> }[] = [];
-
-  add(made: string, remove: () => Promise<unknown>): void {
-    this.steps.push({ made, remove });
-  }
-
-  /**
-   * @returns what stays, because it could not be removed or its Core does not answer.
-   */
-  async apply(): Promise<string[]> {
-    const left = this.steps.toReversed();
-    const removeAll = async (): Promise<void> => {
-      for (const step of [...left])
-        try {
-          await step.remove();
-          left.splice(left.indexOf(step), 1);
-        } catch (e) {
-          console.error(`failed to remove ${step.made}`, e);
-        }
-    };
-    try {
-      await sync.withTimeout(
-        removeAll(),
-        ANSWER_LIMIT,
-        () => new Error(`no answer within ${ANSWER_LIMIT.toString()}`),
-      );
-    } catch (e) {
-      console.error("failed to remove all that a link made", e);
-    }
-    return left.map(({ made }) => made);
-  }
-}
-
-const describeLeft = (left: string[]): string =>
-  `Delete what is left: ${left.join(", ")}.`;
-
-const allOrNothing = async <T>(
-  make: (undo: Undo) => Promise<T>,
-  describe = describeLeft,
-): Promise<T> => {
-  const undo = new Undo();
-  try {
-    return await make(undo);
-  } catch (e) {
-    const left = await undo.apply();
-    if (left.length === 0) throw errors.fromUnknown(e);
-    const reason = errors.fromUnknown(e).message;
-    throw new Error(`${reason} ${describe(left)}`, { cause: e });
-  }
-};
 
 /**
  * Returns the name of the Core of a client, or undefined when nobody named the Core.
