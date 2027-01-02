@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,6 +51,10 @@ var (
 		apilink.RetrieveRequest,
 		apilink.RetrieveResponse,
 	]
+	retrieveTraffic freighter.UnaryHandler[
+		apilink.RetrieveTrafficRequest,
+		apilink.RetrieveTrafficResponse,
+	]
 	dispatch freighter.UnaryHandler[apilink.DispatchRequest, struct{}]
 	del      freighter.UnaryHandler[apilink.DeleteRequest, struct{}]
 )
@@ -81,4 +85,5 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
+	retrieveTraffic = bind.Read(binder, apiSvc.RetrieveTraffic)
 })
