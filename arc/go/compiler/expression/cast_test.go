@@ -783,7 +783,7 @@ var _ = Describe("EmitCast", func() {
 			OpF64Const, float64(0.001), OpCall, uint32(0)),
 		Entry("a 32-bit series by a factor that does not fit",
 			types.Series(in(types.I32(), h)), types.Series(in(types.I32(), ns)),
-			OpI32Const, int32(3600e9%(1<<32)), OpCall, uint32(0)),
+			OpI32Const, int32(int64(3600e9)%(1<<32)), OpCall, uint32(0)),
 		Entry("a 32-bit series by a divisor that does not fit",
 			types.Series(in(types.I32(), ns)), types.Series(in(types.I32(), h)),
 			OpF64Const, types.UnitFactor(ns, h), OpCall, uint32(0)),
