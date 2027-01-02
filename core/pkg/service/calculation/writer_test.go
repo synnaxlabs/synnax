@@ -1280,6 +1280,45 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		DescribeTable("Should write an output in the text of a person",
+			func(ctx SpecContext, expression, refusal string) {
+				label(ctx, in, "", "psi", nil)
+				label(ctx, createVirtual(ctx, "parts"), "", "widgets", nil)
+				out := createVirtual(ctx, "out")
+				label(ctx, out, "", "widgets", nil)
+				err := create(ctx, &calculation.Calculation{
+					Output: out.Key(), Expression: expression,
+				})
+				if refusal == "" {
+					Expect(err).To(Succeed())
+					return
+				}
+				Expect(err).To(MatchError(ContainSubstring(refusal)))
+			},
+			Entry("from the same text", "return parts * 2", ""),
+			Entry("from a number with no unit", "return other", ""),
+			Entry("from a cast to a number with no unit", "return f32(in)", ""),
+			Entry("but not from psi", "return in",
+				"cannot write psi to the result of 'calculation' (widgets)"),
+			Entry("but not from a product of the text", "return parts * in",
+				"cannot write widgets·psi to the result of 'calculation' (widgets)"),
+		)
+
+		It("Should keep the results of an output that gets the text of a person", func(
+			ctx SpecContext,
+		) {
+			label(ctx, in, "", "psi", nil)
+			c := MustSucceed(output(ctx, "out", "return in"))
+			var out channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&out).
+				Exec(ctx, node.DB)).To(Succeed())
+			label(ctx, out, "", "widgets", nil)
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: c.Output, Unit: ignored}))
+		})
+
 		It("Should ignore the first unit of a channel that it read before", func(
 			ctx SpecContext,
 		) {
