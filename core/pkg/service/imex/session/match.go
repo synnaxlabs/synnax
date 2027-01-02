@@ -34,12 +34,17 @@ import (
 // unit applied last, the files to apply, or the records of the Core.
 type unitRecord struct {
 	fileRecord
+	// rule is the retention rule of the record, or nil. Its folders are nil, since it
+	// goes where its record goes.
+	rule *unitRecord
 	// id is the stored record, for a record of the Core, and partID the stored part of
 	// one that has a part.
 	id, partID resource.ID
 	// filePath is the path of the file of the record from the folder of its unit.
 	filePath string
-	// path is filePath, and for a record in a list also "#" and the name of the record.
+	// path is filePath, for a retention rule in the file of its target also ":" and the
+	// field of the rule, and for a record in a list also "#" and the name of the
+	// record.
 	path string
 	// content is what the record holds, without its name and folder.
 	content fileContent
@@ -49,7 +54,7 @@ type unitRecord struct {
 }
 
 // newUnitRecord returns rec, a record of unit. The text of a record with a part holds
-// the part too.
+// the part too, but not the retention rule of the record.
 func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	r := &unitRecord{fileRecord: rec, origin: rec.path()}
 	if rec.part != nil {
@@ -66,6 +71,14 @@ func newUnitRecord(unit unitFiles, rec fileRecord) (*unitRecord, error) {
 	var err error
 	if r.content, err = contentOf(rec.typ, r.text, r.beside); err != nil {
 		return nil, rec.at(err)
+	}
+	if rec.rule != nil {
+		rule := *rec.rule
+		rule.folders = nil
+		if r.rule, err = newUnitRecord(unit, rule); err != nil {
+			return nil, err
+		}
+		r.rule.path = r.rulePath()
 	}
 	return r, nil
 }
@@ -176,6 +189,12 @@ func (r *unitRecord) same(other *unitRecord) bool {
 		slices.Equal(r.folders, other.folders) && r.content.same(other.content)
 }
 
+// equal reports whether r and other are the same and have the same retention rule.
+func (r *unitRecord) equal(other *unitRecord) bool {
+	return r.same(other) &&
+		(r.rule == nil && other.rule == nil || r.rule.same(other.rule))
+}
+
 // same reports whether c and other hold the same. A channel that only one of them names
 // a unit for does not differ: an apply keeps the unit that it has.
 func (c fileContent) same(other fileContent) bool {
@@ -228,13 +247,13 @@ func sameItem(a, b jsontext.Value) bool {
 }
 
 // folderScope returns the type that tells apart the folders of records of type t, or
-// the zero type when no folder holds one. All views share their folders, and a
-// calculation is in the folder of its channel.
+// the zero type when no folder holds one. All views share their folders, a calculation
+// is in the folder of its channel, and only a folder of channels has a retention rule.
 func folderScope(t resource.Type) resource.Type {
 	if t == resource.TypeArc {
 		return t
 	}
-	if t == resource.TypeCalculation {
+	if t == resource.TypeCalculation || t == resource.TypeRetentionRule {
 		t = resource.TypeChannel
 	}
 	return group.ScopeOf(t)
@@ -257,10 +276,15 @@ type unitFolder struct {
 	holds set.Set[string]
 }
 
-// foldersOf returns each folder that holds a record of recs, by its scope and names.
+// foldersOf returns each folder that holds a record of recs, by its scope and names. It
+// leaves out the folders of devices: each one is below a rack, which is not in the
+// unit, and can hold the devices of other projects too.
 func foldersOf(recs []*unitRecord) map[string]*unitFolder {
 	folders := make(map[string]*unitFolder)
 	for _, r := range recs {
+		if resource.IsDevice(r.typ) {
+			continue
+		}
 		dir := path.Dir(r.filePath)
 		for n := len(r.folders); n > 0; n, dir = n-1, path.Dir(dir) {
 			scope := folderScope(r.typ)
@@ -320,14 +344,15 @@ func (m folderMove) follow(recs []*unitRecord) {
 }
 
 // moveFolders returns the folders of core that target holds under another name, from
-// the top down, and puts the records of base and core below each one in its new place.
-// A folder moved when one folder of base is gone and one new folder has the same path
-// on disk, or holds the same records. A folder did not move when core holds both.
-func moveFolders(base, target, core []*unitRecord) []folderMove {
+// the top down, and puts the records of base and core below each one, and the retention
+// rules of its folders, in its new place. A folder moved when one folder of base is
+// gone and one new folder has the same path on disk, or holds the same records. A
+// folder did not move when core holds both.
+func moveFolders(base, target, core unitRecords) []folderMove {
 	var moves []folderMove
-	is := foldersOf(target)
+	is := foldersOf(target.records)
 	for depth := 1; ; depth++ {
-		was := foldersOf(base)
+		was := foldersOf(base.records)
 		if !lo.SomeBy(lo.Values(was), func(f *unitFolder) bool {
 			return len(f.names) >= depth
 		}) {
@@ -342,16 +367,18 @@ func moveFolders(base, target, core []*unitRecord) []folderMove {
 			if to == nil {
 				continue
 			}
-			stored := foldersOf(core)
+			stored := foldersOf(core.records)
 			_, old := stored[folderKey(f.scope, f.names)]
 			_, moved := stored[folderKey(f.scope, to.names)]
 			if old && moved {
 				continue
 			}
 			m := newFolderMove(f, to)
-			m.follow(base)
+			m.follow(base.records)
+			m.follow(base.rules)
 			if old {
-				m.follow(core)
+				m.follow(core.records)
+				m.follow(core.rules)
 				moves = append(moves, m)
 			}
 		}
@@ -402,6 +429,15 @@ type match struct {
 	// fits are the records that target is most likely a rename of: a record of base
 	// with no file now, or a record of the Core with no file.
 	fits []*unitRecord
+	// device reports whether a pick made core the record of target, the file of a found
+	// device.
+	device bool
+	// devices are the records that target, the file of a found device with no record,
+	// can be.
+	devices []*unitRecord
+	// of is the match of the channel or the project whose retention rule the match is,
+	// or nil.
+	of *match
 }
 
 // matcher pairs the records of three trees of one unit.
@@ -580,13 +616,23 @@ func (m *matcher) pairBase(c *match, b *unitRecord) {
 	}
 }
 
+// at returns the match of the file at path. It returns a validation error when no file
+// is there.
+func (m *matcher) at(path string) (*match, error) {
+	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	}
+	return c, nil
+}
+
 // pick pairs the file at path with the record at the path from. It returns a validation
 // error when no file is at path, the file has a record, or no record that a file can
 // take is at from.
 func (m *matcher) pick(path, from string) error {
-	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
-	if !ok {
-		return errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	c, err := m.at(path)
+	if err != nil {
+		return err
 	}
 	if c.core != nil {
 		return errors.Wrapf(

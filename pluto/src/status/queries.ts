@@ -19,6 +19,7 @@ import { useEffect } from "react";
 import * as z from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "status";
@@ -69,6 +70,14 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   onChange: ({ client, query: { keys } }, handler) =>
     client.statuses.watch(keys).onChange(handler),
   getCached: ({ client, query: { keys } }) => client.statuses.watch(keys).getCached(),
+});
+
+export const { useResult: useResultList } = Flux.createRetrieve<
+  status.RetrieveMultipleParams,
+  status.Status[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query }) => client.statuses.watch(query)),
 });
 
 export const { use, useResult } = createRetrieve();

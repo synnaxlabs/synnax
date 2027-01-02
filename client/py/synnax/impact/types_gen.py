@@ -118,53 +118,18 @@ class Entry(BaseModel):
     notes: list[Note] = Field(default_factory=list)
 
 
-class UnitLine(BaseModel):
-    """Is one difference between the files of a unit and the Core.
+class UnmatchedLink(BaseModel):
+    """Is a link of a file to a record that the Core does not have.
 
     Attributes:
-        path: Is the path of the record from the folder of the unit. That of a record in
-            a file with a list ends with "#" and the name of the record. That of a
-            folder of records is the path of the folder.
-        type: Is the type of the record, or of the folder.
-        change: Is what the files ask for.
-        side: Is where the record changed.
-        record: Is the record that changes. Absent for a new one.
-        from_: Is the path that the record has now, for a rename.
-        before: Is the file of the record now. Absent for a new one.
-        before_text: Is the text beside the file of the record now, such as the source
-            of an Arc.
-        after: Is the file of the record after the apply. Absent for a delete.
-        after_text: Is the text beside the file of the record after the apply.
-        fits: Are the paths of the records with no file that the file is most likely a
-            rename of, when the plan cannot tell. A pick can name one of them.
-        racks: Are the racks that a person can pick for a new record that needs one,
-            when more than one fits.
-        choice: Is what the apply does: the pick, or else the default. Absent when a
-            person must pick, and then the apply fails: one of racks, or the delete of a
-            channel with recorded data.
-        running: Reports whether the record is a task that runs now, or an Arc whose
-            task does. The apply does not deploy a changed task, so it goes on with its
-            old config. The apply stops a task before it deletes it.
+        field: Is the path of the link in the record, with its segments joined by a dot.
+        type: Is the type of the record that the link names.
+        name: Is the name of that record in the file.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-
-    path: str
+    field: str
     type: resource.Type
-    change: UnitChange
-    side: UnitSide
-    record: resource.ID | None = None
-    from_: str | None = Field(default=None, alias="from")
-    before: str | None = None
-    before_text: str | None = None
-    after: str | None = None
-    after_text: str | None = None
-    fits: list[str] = Field(default_factory=list)
-    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=list
-    )
-    choice: UnitChoice | None = None
-    running: bool
+    name: str
 
 
 class UnitPick(BaseModel):
@@ -178,6 +143,8 @@ class UnitPick(BaseModel):
             where the Core has it, or where the last apply had it. Absent leaves the
             file a new record.
         rack: Is the rack of a new record that needs one.
+        device: Is the device that the file is, one of the devices of its line. The
+            apply writes the file to that device and moves a global one into the unit.
     """
 
     model_config = ConfigDict(populate_by_name=True)
@@ -186,6 +153,7 @@ class UnitPick(BaseModel):
     choice: UnitChoice | None = None
     from_: str | None = Field(default=None, alias="from")
     rack: rack_.Key | None = Field(default=None, ge=0, le=4294967295)
+    device: resource.ID | None = None
 
 
 class ImportPlanParams(BaseModel):
@@ -379,6 +347,75 @@ class Plan(BaseModel):
     records: list[resource.ID] = Field(default_factory=list)
 
 
+class UnitLine(BaseModel):
+    """Is one difference between the files of a unit and the Core.
+
+    Attributes:
+        path: Is the path of the record from the folder of the unit. That of a record in
+            a file with a list ends with "#" and the name of the record. That of a
+            folder of records is the path of the folder.
+        type: Is the type of the record, or of the folder.
+        change: Is what the files ask for.
+        side: Is where the record changed.
+        record: Is the record that changes. Absent for a new one.
+        from_: Is the path that the record has now, for a rename. That of a global
+            device that the apply moves into the unit is its path among the global
+            records.
+        before: Is the file of the record now. Absent for a new one.
+        before_text: Is the text beside the file of the record now, such as the source
+            of an Arc.
+        after: Is the file of the record after the apply. Absent for a delete.
+        after_text: Is the text beside the file of the record after the apply.
+        fits: Are the paths of the records with no file that the file is most likely a
+            rename of, when the plan cannot tell. A pick can name one of them.
+        racks: Are the racks that a person can pick for a new record that needs one,
+            when more than one fits.
+        devices: Are the devices that the file of a found device can be, when it has
+            none yet: each device of its type that the unit holds with no file, and each
+            global one.
+        waits_for: Are the paths of the devices that the record uses and that the apply
+            leaves out. The apply then leaves out the record too.
+        unmatched: Are the links of the file to records that the Core does not have: the
+            secrets and the certificates of a device, and the records that an apply
+            leaves out of the tabs of a panel. An apply does not set such a link. A new
+            device has none, a stored device keeps the one that it has, if any, and a
+            panel has no such tab.
+        choice: Is what the apply does: the pick, or else the default. Absent when a
+            person must pick, and then the apply fails: one of racks, the device of a
+            file that has none yet, the delete of a channel with recorded data, or a
+            line with shortened above zero.
+        shortened: Is how many channels with recorded data the Core keeps for less time
+            because of the line, such as a shorter retention rule. Above zero, a person
+            must pick.
+        running: Reports whether the record is a task that runs now, or an Arc whose
+            task does. The apply does not deploy a changed task, so it goes on with its
+            old config. The apply stops a task before it deletes it.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    type: resource.Type
+    change: UnitChange
+    side: UnitSide
+    record: resource.ID | None = None
+    from_: str | None = Field(default=None, alias="from")
+    before: str | None = None
+    before_text: str | None = None
+    after: str | None = None
+    after_text: str | None = None
+    fits: list[str] = Field(default_factory=list)
+    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    devices: list[resource.ID] = Field(default_factory=list)
+    waits_for: list[str] = Field(default_factory=list)
+    unmatched: list[UnmatchedLink] = Field(default_factory=list)
+    choice: UnitChoice | None = None
+    shortened: int = Field(ge=0, le=4294967295)
+    running: bool
+
+
 class UnitPlanParams(BaseModel):
     """Are the params of the plan of a unit. The body is a zip with these params in
     params.json, the files of the unit in the folder files, and those of the last apply
@@ -401,6 +438,63 @@ class UnitPlanParams(BaseModel):
     project: project_.Key | None = None
     commit: str
     base_commit: str | None = None
+    picks: list[UnitPick] = Field(default_factory=list)
+    holder_picks: dict[str, Effect] = Field(default_factory=dict)
+
+
+class PullPlanRequest(BaseModel):
+    """Asks what a pull of one unit does. A pull applies the files of a unit from the
+    Git branch that the Core follows.
+
+    Attributes:
+        project: Is the project to pull. With neither a project nor a path, the pull is
+            of the Global tier.
+        path: Is the folder to pull in the tree on the branch, such as "projects/stand
+            3". Empty lets the Core find the folder of the project. With a path alone,
+            the Core finds the project that the folder belongs to.
+        commit: Is the hash of the commit to pull, which the branch must hold. Absent
+            fetches the branch and takes its head.
+        new_project: Makes a new project when the Core has none that the files belong
+            to. Without it, the apply then refuses.
+        no_base: Pulls as if the unit never applied a commit: the plan deletes nothing,
+            and each difference is a conflict.
+        picks: Are the picks for the lines of the plan.
+        holder_picks: Maps the text form of a record that holds a deleted record to the
+            pick for it.
+    """
+
+    project: project_.Key | None = None
+    path: str = ""
+    commit: str | None = Field(default=None, pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
+    new_project: bool = False
+    no_base: bool = False
+    picks: list[UnitPick] = Field(default_factory=list)
+    holder_picks: dict[str, Effect] = Field(default_factory=dict)
+
+
+class RestorePlanRequest(BaseModel):
+    """Asks what a restore of one unit does. A restore takes the records of a unit back
+    to how a commit has them.
+
+    Attributes:
+        project: Is the project to restore. Absent restores the Global tier, or with the
+            folder of a project, makes a new project.
+        folder: Is the folder of the unit at the commit from the root of the repository,
+            as the configuration of a range holds it. The Global tier can have an empty
+            one. Absent lets the Core find the folder below the one that it follows.
+        commit: Is the hash of the commit to restore. The branch does not need to hold
+            it.
+        new_project: Makes a new project for the folder of a project when the request
+            names none. Without it, the apply then refuses.
+        picks: Are the picks for the lines of the plan.
+        holder_picks: Maps the text form of a record that holds a deleted record to the
+            pick for it.
+    """
+
+    project: project_.Key | None = None
+    folder: str | None = None
+    commit: str = Field(pattern="^([0-9a-f]{40}|[0-9a-f]{64})$")
+    new_project: bool = False
     picks: list[UnitPick] = Field(default_factory=list)
     holder_picks: dict[str, Effect] = Field(default_factory=dict)
 
@@ -440,27 +534,6 @@ class ApplyRequest(BaseModel):
     change: Change
     token: str = ""
     picks: dict[str, Effect] = Field(default_factory=dict)
-
-
-class UnitPlan(BaseModel):
-    """Is what the apply of the files of one unit does. A unit is one project, or the
-    Global tier.
-
-    Attributes:
-        project: Is the project that the unit is. Absent for the Global tier, and for a
-            project that the apply makes.
-        lines: Are the differences between the files and the Core, sorted by path. A
-            file that the Core holds with the same contents has no line, and neither
-            does a record with no file.
-        holders: Is the plan of the deletes, with the records that hold them.
-        token: Is the hex form of a hash of the plan, the files, and the picks. Apply
-            refuses a token that no longer matches.
-    """
-
-    project: project_.Key | None = None
-    lines: list[UnitLine] = Field(default_factory=list)
-    holders: Plan
-    token: str
 
 
 class DeleteResponse(BaseModel):
@@ -541,6 +614,27 @@ Response = Annotated[
 ]
 
 
+class UnitPlan(BaseModel):
+    """Is what the apply of the files of one unit does. A unit is one project, or the
+    Global tier.
+
+    Attributes:
+        project: Is the project that the unit is. Absent for the Global tier, and for a
+            project that the apply makes.
+        lines: Are the differences between the files and the Core, sorted by path. A
+            file that the Core holds with the same contents has no line, and neither
+            does a record with no file.
+        holders: Is the plan of the deletes, with the records that hold them.
+        token: Is the hex form of a hash of the plan, the files, and the picks. Apply
+            refuses a token that no longer matches.
+    """
+
+    project: project_.Key | None = None
+    lines: list[UnitLine] = Field(default_factory=list)
+    holders: Plan
+    token: str
+
+
 class UnitApplyParams(UnitPlanParams):
     """Are the params of the apply of a unit, whose body is that of its plan.
 
@@ -549,3 +643,65 @@ class UnitApplyParams(UnitPlanParams):
     """
 
     token: str = ""
+
+
+class PullApplyRequest(PullPlanRequest):
+    """Pulls one unit. With the commit of the plan, a later commit on the branch does
+    not change what it does.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
+
+
+class RestoreApplyRequest(RestorePlanRequest):
+    """Restores one unit, and commits the files that change.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
+
+
+class PullPlan(UnitPlan):
+    """Is what the pull of one unit does.
+
+    Attributes:
+        path: Is the folder of the unit in the tree on the branch, or empty for the
+            Global tier.
+        commit: Is the hash of the commit that the pull applies.
+        base_commit: Is the commit that the unit last applied, which tells what changed
+            since. Absent for a unit that applied none, and with no_base.
+        candidates: Are the projects that the files may belong to, when the Core cannot
+            tell. To pull into one of them, name it in the request.
+    """
+
+    path: str
+    commit: str
+    base_commit: str | None = None
+    candidates: list[project_.Key] = Field(default_factory=list)
+
+
+class RestorePlan(UnitPlan):
+    """Is what the restore of one unit does.
+
+    Attributes:
+        folder: Is the folder that the Core read at the commit, from the root of the
+            repository.
+        commit: Is the hash of the commit that the restore applies.
+        base_commit: Is the commit that the unit last applied, which tells what changed
+            since. Absent for a unit that applied none.
+        lost_edits: Is how many lines take back an edit that no commit holds. To keep
+            the edits in Git, commit them first.
+        restored: Is the hash of the commit that the restore made. Absent in a plan, and
+            when no file on the branch changed.
+    """
+
+    folder: str
+    commit: str
+    base_commit: str | None = None
+    lost_edits: int = Field(ge=0, le=4294967295)
+    restored: str | None = None

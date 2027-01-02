@@ -254,7 +254,8 @@
   picture shows the one with the most items, and each change goes to them all. A drag
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
-- Items grow away from the body, so a long name or a live number never covers it.
+- Items grow away from the body, so a long name or a live number never covers it. Only a
+  name, and the readout of a tank, can sit inside the body.
 - The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
   away from the symbol: before the name, or after it when the name is on the right of
   the symbol. When another item is there, they take the free end of the name. They
@@ -380,6 +381,12 @@
 - Set shows only while an edit waits. It takes its room from the field, so the symbol
   keeps its size and its lines stay in place. Only a field too narrow for both grows
   while a person types.
+- After Set, a field keeps what was sent, because the reported value and the check under
+  it are read against what was asked. A click on a setpoint selects the whole number, so
+  the next one replaces it. Enter keeps a typed value and sends nothing. Esc in a
+  setpoint, a text input, or a select drops the edit and shows the last command again.
+  While a select's list is open, the first Esc only closes the list. Rejected: an empty
+  field after Set, which also leaves a step with no number to start from.
 - With a **Step**, a button joins each side of the field, as tall as both values. A
   press changes the edit, and Set sends it. While a typed number waits, both are dimmed
   and take no press, because a step from it has no clear start. A change of unit
@@ -505,7 +512,10 @@
   always 16 px. A button, an input, a setpoint, and a select keep the five size steps.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
-  fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
+  fill the quiet color of its units. While no command is known, the field of a setpoint
+  and of a text input shows them as its placeholder. Empty text that was sent is a
+  value, so that field is blank. On a schematic, the reported value under either stays
+  blank with no data.
 - The color of a name's entry fills the strip under the box, and the person's fill,
   stroke, and text color always stay. An entry with no color leaves the strip empty. An
   enumeration with no colors has no strip. The box is as wide as the longest name, so it
@@ -605,10 +615,10 @@
 
 - A gauge and a scale are one instrument: a scale is the gauge laid out straight, and
   one form edits both. The ring covers 240° of a circle at first, and 180° or 270° when
-  a person picks it. There is no bezel and no needle hub. Put the name above. The number
-  is in the middle of a ring, or between the name and the bar of a scale.
-- The number tells the value, and the track tells how close it is to the limits. So a
-  new gauge has no color, and the number never takes the color of a band.
+  a person picks it. There is no bezel and no needle hub. Put the name above. The
+  readout is in the middle of a ring, or between the name and the bar of a scale.
+- The readout tells the value, and the track tells how close it is to the limits. So a
+  new gauge has no color, and the readout never takes the color of a band.
 - With only a redline, the zones show at 22% in the colors that the person picked, the
   good zone too. A pointer in gray l11 shows the value, with a gap of gray l1 on each
   side. Out of bounds the whole ring takes the color of the band, as in the strip of a
@@ -623,13 +633,13 @@
   is away from it, a 2.5 px line joins the two. The symbol keeps the room for it, so a
   target that a person adds moves nothing.
 - More than 2% past an end, the track stops short and an arrow takes the rest. The
-  number stays true.
-- With no data the track is empty and the number is two dashes. Old data keeps its look.
-  Both have the badge of every symbol beside the name.
+  readout stays true.
+- With no data the track is empty and the readout is two dashes. Old data keeps its
+  look. Both have the badge of every symbol beside the name.
 - When zero is not an end of the range, a tick and a `0` mark it.
 - The ends of a track are round by 45% of its width, at most 5 px. Breaks between zones
   are square.
-- There are five sizes. The size sets the number, the unit, the track, and the built-in
+- There are five sizes. The size sets the readout, the unit, the track, and the built-in
   text style of the name. A name with a style that a person picked keeps it. Each track
   has its own width field, which is Auto until a person types one.
 - A gauge shows the numbers of its two ends, and a scale shows all its numbers, right of
@@ -639,17 +649,37 @@
   limits on one track, a gray good zone, an empty gray track for a clear color, a clock
   icon of its own for old data, and the name in the gap of the ring.
 
+## The level of a tank
+
+- A tank can show its level on a scale, in a readout, or both. Each has its own switch,
+  both are off on a new tank, and one never moves the other. The tank keeps its look.
+- The scale belongs to the tank: it moves and resizes with it. A 3 px bar stands 5 px
+  outside the wall, as tall as the liquid, with its ticks and numbers away from the
+  tank. It is on the right, or on the left when a person picks that.
+- The bar shows the limits in their own colors. The target sits on the ends of the
+  ticks, on the side of the numbers, and its arrow points at the bar. It takes no added
+  room, and with no ticks it sits right beside the bar.
+- The scale leaves out a number that a pipe crosses. A person can turn all its numbers
+  off on a crowded schematic, which takes the scale from about 40 px to 15 px.
+- The readout is an item of the tank, in the same box as every readout. It starts in the
+  center, with the scale on or off, or above a tank that is less than 100 px wide. It
+  snaps as the readout of a symbol does, and also over and under the scale. With the
+  scale off, the limits show in a strip under it.
+- A jacket shows no scale and no readout.
+- The scale symbol stays, for a value that belongs to no tank.
+- Rejected: an arrow that rides the level, and a readout with no box.
+
 ## Lenses
 
 - The lens picker is three buttons, All, Active, and Controls, first in the controls at
   the top right. It hides while the schematic is edited, and no lens applies then.
 - Active keeps open and running symbols, moving lines, and readings that are off
   nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
-  a sensor whose readout hides included, and each symbol, button, and input that can
-  send a command and is not disabled.
-- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
-  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
-  part stays solid, so no line shows through it.
+  a sensor whose readout hides and a tank that shows its readout or its scale included,
+  and each symbol, button, and input that can send a command and is not disabled.
+- Everything else fades, other tanks included: to 25% over the canvas at a saturation of
+  0.45, over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A
+  faded part stays solid, so no line shows through it.
 - Stale, missing, and deleted data never fades, except while a person points at a line
   in the list of causes ("Why data is lost").
 - A part brightens at once, and fades only after one second at rest.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -158,62 +158,95 @@ UnitChoice enum {
 }
 
 UnitLine struct {
-    path        string        {
+    path        string          {
         @doc value """
             is the path of the record from the folder of the unit. That of a record in a
             file with a list ends with "#" and the name of the record. That of a folder
             of records is the path of the folder.
         """
     }
-    type        resource.Type {
+    type        resource.Type   {
         @doc value "is the type of the record, or of the folder."
     }
-    change      UnitChange    {
+    change      UnitChange      {
         @doc value "is what the files ask for."
     }
-    side        UnitSide      {
+    side        UnitSide        {
         @doc value "is where the record changed."
     }
-    record      resource.ID?  {
+    record      resource.ID?    {
         @doc value "is the record that changes. Absent for a new one."
     }
-    from        string?       {
-        @doc value "is the path that the record has now, for a rename."
+    from        string?         {
+        @doc value """
+            is the path that the record has now, for a rename. That of a global device
+            that the apply moves into the unit is its path among the global records.
+        """
     }
-    before      string?       {
+    before      string?         {
         @doc value "is the file of the record now. Absent for a new one."
     }
-    before_text string?       {
+    before_text string?         {
         @doc value """
             is the text beside the file of the record now, such as the source of an Arc.
         """
     }
-    after       string?       {
+    after       string?         {
         @doc value "is the file of the record after the apply. Absent for a delete."
     }
-    after_text  string?       {
+    after_text  string?         {
         @doc value "is the text beside the file of the record after the apply."
     }
-    fits        string[]      {
+    fits        string[]        {
         @doc value """
             are the paths of the records with no file that the file is most likely a
             rename of, when the plan cannot tell. A pick can name one of them.
         """
     }
-    racks       rack.Key[]    {
+    racks       rack.Key[]      {
         @doc value """
             are the racks that a person can pick for a new record that needs one, when
             more than one fits.
         """
     }
-    choice      UnitChoice?   {
+    devices     resource.ID[]   {
         @doc value """
-            is what the apply does: the pick, or else the default. Absent when a person
-            must pick, and then the apply fails: one of racks, or the delete of a
-            channel with recorded data.
+            are the devices that the file of a found device can be, when it has none
+            yet: each device of its type that the unit holds with no file, and each
+            global one.
         """
     }
-    running     bool          {
+    waits_for   string[]        {
+        @doc value """
+            are the paths of the devices that the record uses and that the apply leaves
+            out. The apply then leaves out the record too.
+        """
+    }
+    unmatched   UnmatchedLink[] {
+        @doc value """
+            are the links of the file to records that the Core does not have: the
+            secrets and the certificates of a device, and the records that an apply
+            leaves out of the tabs of a panel. An apply does not set such a link. A new
+            device has none, a stored device keeps the one that it has, if any, and a
+            panel has no such tab.
+        """
+    }
+    choice      UnitChoice?     {
+        @doc value """
+            is what the apply does: the pick, or else the default. Absent when a person
+            must pick, and then the apply fails: one of racks, the device of a file that
+            has none yet, the delete of a channel with recorded data, or a line with
+            shortened above zero.
+        """
+    }
+    shortened   uint32          {
+        @doc value """
+            is how many channels with recorded data the Core keeps for less time because
+            of the line, such as a shorter retention rule. Above zero, a person must
+            pick.
+        """
+    }
+    running     bool            {
         @doc value """
             reports whether the record is a task that runs now, or an Arc whose task
             does. The apply does not deploy a changed task, so it goes on with its old
@@ -224,25 +257,47 @@ UnitLine struct {
     @doc value "is one difference between the files of a unit and the Core."
 }
 
+UnmatchedLink struct {
+    field string        {
+        @doc value """
+            is the path of the link in the record, with its segments joined by a dot.
+        """
+    }
+    type  resource.Type {
+        @doc value "is the type of the record that the link names."
+    }
+    name  string        {
+        @doc value "is the name of that record in the file."
+    }
+
+    @doc value "is a link of a file to a record that the Core does not have."
+}
+
 UnitPick struct {
-    path   string      {
+    path   string       {
         @doc value """
             is the path of the lines that the pick is for. A plan refuses a path that no
             file and no record has, and a second pick for one path.
         """
     }
-    choice UnitChoice? {
+    choice UnitChoice?  {
         @doc value "is what the apply does with the lines. Absent takes the default."
     }
-    from   string?     {
+    from   string?      {
         @doc value """
             is the path of the record with no file that the file is a rename of: where
             the Core has it, or where the last apply had it. Absent leaves the file a
             new record.
         """
     }
-    rack   rack.Key?   {
+    rack   rack.Key?    {
         @doc value "is the rack of a new record that needs one."
+    }
+    device resource.ID? {
+        @doc value """
+            is the device that the file is, one of the devices of its line. The apply
+            writes the file to that device and moves a global one into the unit.
+        """
     }
 
     @doc value "is what a person picks for the lines of a unit plan at one path."

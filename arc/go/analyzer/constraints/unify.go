@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -316,6 +316,10 @@ func (s *System) unifyTypeVariableWithVisited(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
+	// A literal keeps its own unit, so it never takes the unit of other.
+	if s.literals.Contains(tv.Name) {
+		other = types.WithUnit(other, nil)
+	}
 	if existing, exists := s.Substitutions[tv.Name]; exists {
 		return s.unifySubstituted(tv, existing, other, source, visiting)
 	}

@@ -492,6 +492,8 @@ func (scc *SelectCellConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&scc.SelectConfig.SettableConfig.StateChannel, c.Next())
 	case "enumeration":
 		return patch.OptionalValue(&scc.SelectConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&scc.SelectConfig.Units, c.Next())
 	default:
 		return c.UnknownField()
 	}

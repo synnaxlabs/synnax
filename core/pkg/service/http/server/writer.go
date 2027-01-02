@@ -170,6 +170,29 @@ func (w Writer) update(
 	return nil
 }
 
+// replace stores s, read from a file, over the server that id names, and fills s with
+// the stored server. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Server) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Server) (Server, error) {
+		s.Handle = stored.Handle
+		return *s, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Server](key)), s).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Server: *s}))
+	return nil
+}
+
 // Delete removes the servers stored under keys with their statuses. Delete is
 // idempotent.
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {

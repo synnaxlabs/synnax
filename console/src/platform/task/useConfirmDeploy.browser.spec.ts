@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -100,6 +100,24 @@ describe("useConfirmDeploy", () => {
       await expect(result()).resolves.toEqual({ correctUnits: entry.correctUnits });
     });
 
+    it("should say that no program converts a unit that Synnax does not know", async () => {
+      const ch = await createChannel("psi");
+      const { key: scale } = await createScale(client, { scaledUnit: "widgets" });
+      await ask(
+        await createTask("labjack_read", {
+          port: "AIN0",
+          range: 10,
+          channel: ch.key,
+          scale,
+        }),
+      );
+      expect(
+        await screen.findByText(
+          "Stored samples stay in psi. Synnax cannot convert widgets to psi.",
+        ),
+      ).toBeTruthy();
+    });
+
     it("should not deploy a first unit that an output does not take", async () => {
       const ch = await createChannel("");
       const { key: scale } = await createScale(client);
@@ -127,7 +145,7 @@ describe("useConfirmDeploy", () => {
       });
       const { result } = await ask(await createRead(ch));
       await screen.findByText(
-        "sends the numbers as they are, so its channel must stay in psi",
+        "sends the numbers as they are, so the unit of its channel must not change",
       );
       expect(findButton("Deploy")).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(screen.getByText("It was always V"));

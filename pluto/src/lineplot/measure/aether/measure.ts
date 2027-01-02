@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -670,7 +670,9 @@ export class Measure
     this.drawPointMarker(twoPos, twoValue.color);
 
     const units = unitsOf(oneValue);
-    const yValue = `${math.smartRound(yDist, bounds.construct(yDist))} ${units}`;
+    const shared = units === unitsOf(twoValue) ? units : "";
+    const delta = math.smartRound(yDist, bounds.construct(yDist));
+    const yValue = `${delta} ${shared}`.trimEnd();
     const trunc = xDist.lessThan(TIME_FORMAT_THRESHOLD)
       ? TimeSpan.MICROSECOND
       : TimeSpan.MILLISECOND;
@@ -679,7 +681,7 @@ export class Measure
     let slopeValue: string | null = broken
       ? null
       : math.smartRound(slope, bounds.construct(Math.abs(slope))).toString();
-    if (slopeValue != null && units.length > 0) slopeValue += ` ${units} / s`;
+    if (slopeValue != null && shared !== "") slopeValue += ` ${shared} / s`;
 
     const oneIsTop = onePos.y < twoPos.y;
     const onePoint: PointLabelParams = {

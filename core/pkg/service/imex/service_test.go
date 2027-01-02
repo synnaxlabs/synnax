@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -859,22 +859,20 @@ var _ = Describe("Service", func() {
 			},
 		)
 
-		It("Should wrap an error from the importer's Decode", func(ctx SpecContext) {
+		It("Should return an error from the importer's Decode", func(ctx SpecContext) {
 			Expect(svc.Decode(
 				ctx, sampleEnvelope("Erroring", resource.TypeDevice), "",
-			)).Error().To(MatchError(ContainSubstring(
-				"import envelope: importer error: forced failure",
-			)))
+			)).Error().To(MatchError("importer error: forced failure"))
 		})
 
-		It("Should wrap an error from the returned Write", func(ctx SpecContext) {
+		It("Should return an error from the returned Write", func(ctx SpecContext) {
 			s := imex.NewService()
 			Expect(s.RegisterImporter("failing", writeErrorImporter{})).To(Succeed())
 			write := MustSucceed(s.Decode(
 				ctx, imex.Envelope{Version: 1, Type: "failing", Name: "x"}, "",
 			))
 			Expect(write(ctx, db, imex.ImportOptions{})).Error().To(
-				MatchError("import envelope: write failed"),
+				MatchError("write failed"),
 			)
 		})
 	})
@@ -1033,13 +1031,13 @@ var _ = Describe("Service", func() {
 			"Should be safe to register and look up handlers from multiple goroutines",
 			func(ctx SpecContext) {
 				s := imex.NewService()
-				const N = 64
-				types := make([]string, N)
+				const n = 64
+				types := make([]string, n)
 				for i := range types {
 					types[i] = fmt.Sprintf("type-%d", i)
 				}
 				var wg sync.WaitGroup
-				wg.Add(N)
+				wg.Add(n)
 				for _, t := range types {
 					go func(t string) {
 						defer wg.Done()
@@ -1050,7 +1048,7 @@ var _ = Describe("Service", func() {
 					}(t)
 				}
 				wg.Wait()
-				wg.Add(N)
+				wg.Add(n)
 				for _, t := range types {
 					go func(t string) {
 						defer wg.Done()

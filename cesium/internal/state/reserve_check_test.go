@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"sync/atomic"
 	"time"
 
@@ -24,7 +23,7 @@ import (
 
 var _ = Describe("Check: a Reserve on a full log", func() {
 	It("Should keep the state when a Reserve fails on a full log and the Create that "+
-		"uses its value lands in the next log", func() {
+		"uses its value lands in the next log", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		Expect(log.Prepare(fs, 1, logSize)).To(Succeed())
 		var (
@@ -55,7 +54,7 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 			}
 		}
 		w := MustSucceed(
-			st.OpenWriter(context.Background(), clockWriter(100, false, 5)),
+			st.OpenWriter(ctx, clockWriter(100, false, 5)),
 		)
 		// The Reserve of this identity reaches a full log, so no value is given out.
 		Expect(w.NewSegment(5)).Error().

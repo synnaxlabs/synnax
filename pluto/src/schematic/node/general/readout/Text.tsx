@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,11 +14,10 @@ import type { ReactElement } from "react";
 import { Color } from "@/color";
 import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
 import { Readout } from "@/vis/readout";
-import { StringValue } from "@/vis/stringValue";
 
 /**
  * Text draws the latest sample of a string, JSON, or bytes channel in the middle of the
@@ -34,7 +33,7 @@ export const Text = ({ position, ...rest }: KindProps): ReactElement => {
   const t = Theming.use();
   const faded = Lens.useFaded(nodeKey);
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
-  const { stale, received } = StringValue.use({
+  const { stale, received } = Readout.useText({
     aetherKey: nodeKey,
     faded,
     box,

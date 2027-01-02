@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,10 +40,10 @@ var _ = Describe("Open pointer bound check", func() {
 	}
 	// segment makes an open segment of key on a clock of its own, with n durable
 	// pointers, and returns its identity and the writer that holds it.
-	segment := func(key uint32, n int) (uint64, *state.Writer) {
+	segment := func(ctx context.Context, key uint32, n int) (uint64, *state.Writer) {
 		GinkgoHelper()
 		w := MustSucceed(
-			s.OpenWriter(context.Background(), clockWriter(100, false, key)),
+			s.OpenWriter(ctx, clockWriter(100, false, key)),
 		)
 		id := MustSucceed(w.NewSegment(key))
 		records := make([]log.Record, 0, n+1)
@@ -79,12 +79,12 @@ var _ = Describe("Open pointer bound check", func() {
 
 	DescribeTable("Should seal at a switch the unheld open segments with the most "+
 		"pointers, largest first, while their pointers pass the bound",
-		func(bound int, counts, sealed []int) {
+		func(ctx SpecContext, bound int, counts, sealed []int) {
 			start(bound)
 			ids := make([]uint64, len(counts))
 			for i, n := range counts {
 				var w *state.Writer
-				ids[i], w = segment(uint32(10+i), n)
+				ids[i], w = segment(ctx, uint32(10+i), n)
 				Expect(w.Close()).To(Succeed())
 			}
 			want := make([]uint64, len(sealed))
@@ -100,26 +100,26 @@ var _ = Describe("Open pointer bound check", func() {
 		Entry("equal counts in order of identity", 10, []int{5, 5, 3}, []int{0}),
 	)
 
-	It("Should count no pointer of a held segment", func() {
+	It("Should count no pointer of a held segment", func(ctx SpecContext) {
 		start(10)
-		_, held := segment(10, 8)
-		_, w := segment(11, 6)
+		_, held := segment(ctx, 10, 8)
+		_, w := segment(ctx, 11, 6)
 		Expect(w.Close()).To(Succeed())
 		Expect(switched()).To(BeEmpty())
 		Expect(held.Close()).To(Succeed())
 	})
 
 	It("Should never seal the segment that a takeover gives a writer in the step of "+
-		"a switch", func() {
+		"a switch", func(ctx SpecContext) {
 		for range 50 {
 			start(1)
-			id, w := segment(10, 4)
+			id, w := segment(ctx, 10, 4)
 			Expect(w.Close()).To(Succeed())
 			opened := make(chan *state.Writer, 1)
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(
-					s.OpenWriter(context.Background(), clockWriter(200, false, 10)),
+					s.OpenWriter(ctx, clockWriter(200, false, 10)),
 				)
 			}()
 			ids := switched()

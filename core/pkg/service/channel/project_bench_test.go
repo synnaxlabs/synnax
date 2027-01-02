@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,6 +65,6 @@ func BenchmarkMoveGroupIntoProject(b *testing.B) {
 		b.Fatalf("failed to retrieve a moved channel: %v", err)
 	}
 	if (moved.Project != nil) != (n%2 == 1) {
-		b.Fatalf("the channels did not move with their group")
+		b.Fatal("the channels did not move with their group")
 	}
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,8 +46,7 @@ const isStopped = ({ changes }: Programs[number]): boolean =>
 
 const BLOCKED = {
   message: "Cannot deploy with these units",
-  description:
-    "Synnax refuses this deploy, because an output does not take the new unit of its channel.",
+  description: "Synnax refuses this deploy because of what is in red.",
 };
 
 /** @returns a note on the programs that will not start again, or null when all will. */
@@ -131,15 +130,10 @@ const describeChoices = (
     moves.map((move) => move.new),
     "the new units",
   );
-  const refused = moves.find((move) => Channel.isUnitRefused(move.old, move.new));
-  const kept =
-    refused == null
-      ? "Automations, calculations, and screens keep their numbers."
-      : `Synnax cannot convert ${refused.new} to ${refused.old}.`;
   return {
     new: {
       label: `New samples are in ${next}`,
-      note: `Stored samples stay in ${old}. ${kept}`,
+      note: `Stored samples stay in ${old}. ${Channel.describeNumbers(moves)}`,
     },
     all: {
       label:

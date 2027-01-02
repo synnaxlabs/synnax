@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	servicetext "github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/curve"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -82,6 +83,7 @@ func copierOf(c core) *session.Copier {
 	GinkgoHelper()
 	return MustSucceed(session.NewCopier(session.CopierConfig{
 		ImEx:        c.ImEx,
+		Retention:   c.Retention,
 		Channel:     c.Channel,
 		Calculation: c.Calculation,
 		Resource:    c.Resource,
@@ -322,6 +324,8 @@ var _ = Describe("Copier", func() {
 				"projects/stand 3/panels/operations.json",
 				"projects/stand 3/project.json",
 				"synnax.json",
+				"text-styles/heading.json",
+				"text-styles/note.json",
 			}))
 			Expect(contents(files)["colors/alarms/colors.json"]).To(SatisfyAll(
 				ContainSubstring("Alarm red"), Not(ContainSubstring("Unused")),
@@ -428,6 +432,7 @@ var _ = Describe("Copier", func() {
 						"schematics/detail.json",
 						"schematics/overview.json",
 						"synnax.json",
+						"text-styles/label.json",
 					},
 				))
 			},
@@ -469,6 +474,136 @@ var _ = Describe("Copier", func() {
 			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
 		})
 
+		It("Should copy each text style of the project and no global one", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			own := []servicetext.Style{
+				{Name: "Banner", Size: 24, Weight: 700, Project: &p.Key},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				w := c.Text.NewWriter(tx)
+				if err := w.CreateMany(ctx, []servicetext.Style{
+					{Name: "Caption", Size: 10, Weight: 400},
+				}); err != nil {
+					return err
+				}
+				if err := w.CreateMany(ctx, own); err != nil {
+					return err
+				}
+				return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
+					Name:    "Events",
+					Project: &p.Key,
+					TextStyle: servicetext.Ref{
+						Variant: servicetext.NamedRef{Key: own[0].Key},
+					},
+				})))
+			})
+			files := export(ctx, c, p.Key)
+			Expect(slices.Sorted(maps.Keys(files))).To(Equal([]string{
+				"projects/stand 3/logs/events.json",
+				"projects/stand 3/project.json",
+				"projects/stand 3/text-styles/banner.json",
+				"synnax.json",
+			}))
+			next := openCore(ctx)
+			made := MustSucceed(create(ctx, next, files, session.CopyOptions{}))
+			Expect(export(ctx, next, made.Project.Key)).To(Equal(files))
+		})
+
+		It("Should copy a global text style that the project uses, and keep a built-in",
+			func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				caption := []servicetext.Style{{Name: "Caption", Size: 10, Weight: 400}}
+				label := MustBeOK(lo.Find(
+					servicetext.Builtins(),
+					func(s servicetext.Style) bool { return s.Name == "Label" },
+				))
+				c.write(ctx, func(tx gorp.Tx) error {
+					w := c.Text.NewWriter(tx)
+					if err := w.CreateMany(ctx, caption); err != nil {
+						return err
+					}
+					if err := w.Apply(ctx, label.Key, servicetext.NewSetAction(
+						servicetext.SetPayload{Path: []string{"size"}, Value: 20},
+					)); err != nil {
+						return err
+					}
+					logs := c.Log.NewWriter(tx)
+					for name, key := range map[string]servicetext.Key{
+						"Events": caption[0].Key, "Alarms": label.Key,
+					} {
+						if err := logs.Create(ctx, new(defaults.Fill(log.Log{
+							Name:    name,
+							Project: &p.Key,
+							TextStyle: servicetext.Ref{
+								Variant: servicetext.NamedRef{Key: key},
+							},
+						}))); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+				next := openCore(ctx)
+				made := MustSucceed(create(
+					ctx, next, export(ctx, c, p.Key), session.CopyOptions{},
+				))
+				Expect(made.Kept).To(Equal([]session.Kept{{
+					File: "text-styles/label.json",
+					Type: resource.TypeTextStyle,
+					Name: "Label",
+				}}))
+				var styles []servicetext.Style
+				Expect(next.Text.NewRetrieve().
+					Entries(&styles).
+					Exec(ctx, next.db)).To(Succeed())
+				Expect(styles).To(HaveLen(len(servicetext.Builtins()) + 1))
+				Expect(styles).To(ContainElements(
+					SatisfyAll(
+						HaveField("Name", "Caption"),
+						HaveField("Project", HaveValue(Equal(made.Project.Key))),
+					),
+					SatisfyAll(
+						HaveField("Key", label.Key),
+						HaveField("Size", label.Size),
+					),
+				))
+			},
+		)
+
+		It("Should refuse a link to a text style that no file holds", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			banner := []servicetext.Style{
+				{Name: "Banner", Size: 24, Weight: 700, Project: &p.Key},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Text.NewWriter(tx).CreateMany(ctx, banner); err != nil {
+					return err
+				}
+				return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
+					Name:    "Events",
+					Project: &p.Key,
+					TextStyle: servicetext.Ref{
+						Variant: servicetext.NamedRef{Key: banner[0].Key},
+					},
+				})))
+			})
+			files := export(ctx, c, p.Key)
+			const file = "projects/stand 3/text-styles/banner.json"
+			Expect(files).To(HaveKey(file))
+			delete(files, file)
+			Expect(create(
+				ctx, openCore(ctx), files, session.CopyOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("projects/stand 3/logs/events.json")),
+				MatchError(ContainSubstring(`no text_style is at "Banner"`)),
+			))
+		})
+
 		It("Should make each record on an empty Core, with every link", func(
 			ctx SpecContext,
 		) {
@@ -496,6 +631,18 @@ var _ = Describe("Copier", func() {
 				want[at] = content
 			}
 			Expect(export(ctx, next, made.Project.Key)).To(Equal(want))
+		})
+
+		It("Should send a client the file of a project whose name is taken", func(
+			ctx SpecContext,
+		) {
+			p, _ := createStand(ctx)
+			files := export(ctx, c, p.Key)
+			Expect(create(ctx, c, files, session.CopyOptions{})).Error().To(
+				WithTransform(overWire, MatchError(ContainSubstring(
+					"projects/stand 3/project.json: name: ",
+				))),
+			)
 		})
 
 		It("Should use a global record that the Core has, and tell when it differs",
@@ -1158,10 +1305,12 @@ var _ = Describe("Copier", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`projects/stand 3/arc/interlock.json: no channel is at "valve_1"`,
+					`projects/stand 3/arc/interlock.json: units.0.channel: `+
+						`no channel is at "valve_1"`,
 				)),
 				MatchError(ContainSubstring(
-					`projects/stand 3/arc/purge.json: no channel is at "valve_1"`,
+					`projects/stand 3/arc/purge.json: units.0.channel: `+
+						`no channel is at "valve_1"`,
 				)),
 			))
 		})
@@ -1296,6 +1445,9 @@ var _ = Describe("Copier", func() {
 			Entry("a folder that no tree has", func() {
 				files[root+"plots/pressure.json"] = files[plot]
 			}, "plots/pressure.json: a tree has no such file or folder"),
+			Entry("the file of a device, which no copy reads", func() {
+				files[root+"devices/mod1.json"] = `{"type":"ni_device","name":"Mod 1"}`
+			}, "devices/mod1.json: a copy holds no device, and this file is a ni_device"),
 			Entry("a name for the folder of a type", func() {
 				files[root+"lineplots/folder.json"] = `{"name":"Plots"}`
 			}, "only a folder of records can have a name"),
@@ -1317,12 +1469,14 @@ var _ = Describe("Copier", func() {
 		)
 
 		It("Should name each wrong file", func(ctx SpecContext) {
-			files[plot] = "{"
+			files[plot] = files[root+"project.json"]
 			files[root+"panels/operations.json"] = "{"
-			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
-				MatchError(ContainSubstring(plot)),
-				MatchError(ContainSubstring("panels/operations.json")),
-			))
+			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(ContainSubstring(plot+": type: no importer registered")),
+					MatchError(ContainSubstring(root+"panels/operations.json: ")),
+				)),
+			)
 		})
 	})
 })

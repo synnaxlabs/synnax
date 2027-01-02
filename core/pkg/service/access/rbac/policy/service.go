@@ -100,16 +100,14 @@ func OpenService(
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, *Policy]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_policy_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
@@ -143,9 +141,6 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	return s.indexes.handled(s.table).
 		Fill(ctx, tx, func(p *Policy) bool { return p.Internal })
 }
-
-// Actions returns the action batches that Writer attaches to its transactions.
-func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
 func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{

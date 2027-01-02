@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -113,7 +113,7 @@ var _ = Describe("Switch", func() {
 					DeleteReserve: reserve,
 				}))
 				ran = make(chan error, 1)
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(GinkgoT().Context())
 				stop = cancel
 				go func() { ran <- l.Run(ctx) }()
 				DeferCleanup(func() {

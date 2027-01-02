@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -182,42 +182,18 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	to *types.Unit,
 ) error {
 	elem := t.Unwrap()
-	if t.Kind != types.KindSeries && isNarrowInteger(elem) {
+	if t.Kind == types.KindSeries {
+		return emitSeriesScale(ctx, elem, to)
+	}
+	if isNarrowInteger(elem) {
 		emitIntegerScale(ctx, elem, to)
 		ctx.Writer.WriteOpcode(wasm.OpI32WrapI64)
 		return nil
 	}
 	factor, divide, exact := types.UnitScale(elem, to)
-	op := "*"
-	if divide {
-		op = "/"
-	}
-	if t.Kind == types.KindSeries {
-		if !exact {
-			up, down := types.UnitFactor(elem.Unit, to), types.UnitFactor(to, elem.Unit)
-			if up == math.Trunc(up) {
-				// The low 32 bits of a factor give the low 32 bits of each product.
-				factor, exact = math.Mod(up, 1<<32), true
-			} else if down == math.Trunc(down) {
-				factor, op, divide, exact = down, "/", true, true
-			}
-		}
-		// The divisor of a series has the type of its elements. A narrow type cannot
-		// hold each divisor.
-		if !exact ||
-			divide && !elem.IsFloat() && factor > float64(elem.IntegerMaxValue()) {
-			ctx.Writer.WriteF64Const(types.UnitFactor(elem.Unit, to))
-			ctx.Resolver.EmitSeriesScale(ctx.Writer, ctx.WriterID, elem)
-			return nil
-		}
-		writeFactor(ctx.Writer, elem, factor, divide)
-		return ctx.Resolver.EmitSeriesArithmetic(
-			ctx.Writer, ctx.WriterID, op, elem, true,
-		)
-	}
 	if exact {
 		writeFactor(ctx.Writer, elem, factor, divide)
-		return ctx.Writer.WriteBinaryOpInferred(op, elem)
+		return ctx.Writer.WriteBinaryOpInferred(scaleOp(divide), elem)
 	}
 	if err := emitKindCast(ctx, elem, types.F64()); err != nil {
 		return err
@@ -225,6 +201,43 @@ func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	ctx.Writer.WriteF64Const(factor)
 	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
 	return emitKindCast(ctx, types.F64(), elem)
+}
+
+// emitSeriesScale converts the series on the stack, whose elements have type elem, to
+// the unit to.
+func emitSeriesScale[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	elem types.Type,
+	to *types.Unit,
+) error {
+	factor, divide, exact := types.UnitScale(elem, to)
+	if !exact {
+		up, down := types.UnitFactor(elem.Unit, to), types.UnitFactor(to, elem.Unit)
+		if up == math.Trunc(up) {
+			// The low 32 bits of a factor give the low 32 bits of each product.
+			factor, divide, exact = math.Mod(up, 1<<32), false, true
+		} else if down == math.Trunc(down) {
+			factor, divide, exact = down, true, true
+		}
+	}
+	// The divisor of a series has the type of its elements. A narrow type cannot hold
+	// each divisor.
+	if !exact || divide && !elem.IsFloat() && factor > float64(elem.IntegerMaxValue()) {
+		ctx.Writer.WriteF64Const(types.UnitFactor(elem.Unit, to))
+		ctx.Resolver.EmitSeriesScale(ctx.Writer, ctx.WriterID, elem)
+		return nil
+	}
+	writeFactor(ctx.Writer, elem, factor, divide)
+	return ctx.Resolver.EmitSeriesArithmetic(
+		ctx.Writer, ctx.WriterID, scaleOp(divide), elem, true,
+	)
+}
+
+func scaleOp(divide bool) string {
+	if divide {
+		return "/"
+	}
+	return "*"
 }
 
 // writeFactor pushes the factor or the divisor of a unit conversion of type t. A

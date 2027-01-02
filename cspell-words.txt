@@ -44,11 +44,14 @@ authenticode
 authorised
 autocapture
 autoclean
+autoenables
 automations
+autoresizing
 autosequence
 aveva
 awst
 azerty
+backchannel
 backplane
 backslashreplace
 backticked
@@ -219,6 +222,7 @@ ethcat
 ethercat
 etimes
 excit
+execroot
 exhaustruct
 extfile
 failf
@@ -231,6 +235,8 @@ fctx
 feedthrough
 feff
 femtokelvins
+fernandes
+ffdhe
 ffdxq
 fflate
 fgrpc
@@ -277,6 +283,7 @@ gitdir
 githubcli
 gitlinks
 gitremoteversions
+gittestutil
 gleak
 globex
 glog
@@ -301,6 +308,7 @@ gomega
 gomod
 gomoddirectives
 gomodguard
+gooidc
 gopls
 goproxy
 gopsutil
@@ -436,6 +444,7 @@ luks
 lumpur
 lvclass
 lvdt
+machado
 macroend
 maintidx
 makeflags
@@ -460,6 +469,7 @@ minh
 minisign
 missingperspec
 mjson
+mklink
 mldsa
 mlkem
 mmcss
@@ -553,10 +563,12 @@ okdot
 oldlayout
 oldnew
 olet
+oliveira
 omittable
 omitzero
 omron
 ondequeue
+onexc
 onln
 opcua
 opcuatls
@@ -738,6 +750,7 @@ spctl
 splitn
 spsc
 srcs
+ssim
 stageless
 startf
 startupinfoexw
@@ -759,6 +772,7 @@ structpb
 styletest
 subpackages
 subtabs
+subview
 suiteconfig
 superproject
 surrogateescape
@@ -811,9 +825,11 @@ thermowell
 thingpb
 thrmcpl
 thrmstr
+thttp
 timegroup
 timerslack
 timespan
+tlsext
 tlsoverlay
 tobytes
 tokenless
@@ -910,6 +926,7 @@ vcan
 vcruntime
 vdisk
 versionless
+veryfast
 vhdx
 vlat
 vmsgpack
@@ -919,6 +936,7 @@ vulns
 vxcan
 wago
 warningf
+warnw
 wazero
 wcsnicmp
 wdac

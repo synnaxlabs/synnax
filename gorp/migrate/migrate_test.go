@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,7 +68,7 @@ var _ = Describe("Migrate", func() {
 			Expect(w.Set(ctx, &entryV1{ID: 1, Data: "raw"})).To(Succeed())
 			migration := migrate.New(
 				"raw_transform",
-				func(_ context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+				func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 					r := gorp.WrapReader[int32, *entryV1](tx)
 					e := MustSucceed(r.Get(ctx, 1))
 					e.Data = "raw_migrated"

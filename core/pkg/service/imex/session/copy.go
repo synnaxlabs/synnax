@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
@@ -41,12 +42,13 @@ import (
 // treeTypes are the types of the records that a tree holds, in the order that they are
 // written. A file of a type names no record of a type after it. A schematic can name
 // another one.
-var treeTypes = []resource.Type{
+var treeTypes = slices.Concat([]resource.Type{
 	resource.TypeChannel,
 	resource.TypeColor,
 	resource.TypeLabel,
 	resource.TypeEnumeration,
 	resource.TypeScale,
+	resource.TypeTextStyle,
 	resource.TypeSecret,
 	resource.TypeCertificate,
 	resource.TypeSchematicSymbol,
@@ -56,15 +58,16 @@ var treeTypes = []resource.Type{
 	resource.TypeTable,
 	resource.TypeVideo,
 	resource.TypeSchematic,
+}, resource.DeviceTypes(), []resource.Type{
 	resource.TypeTask,
 	resource.TypeArc,
 	resource.TypePanel,
 	resource.TypeRole,
 	resource.TypePolicy,
-}
+})
 
-// copyTypes are those of treeTypes that can be in a project.
-var copyTypes = lo.Without(
+// projectTypes are those of treeTypes that can be in a project.
+var projectTypes = lo.Without(
 	treeTypes,
 	resource.TypeLabel,
 	resource.TypeSecret,
@@ -72,6 +75,10 @@ var copyTypes = lo.Without(
 	resource.TypeRole,
 	resource.TypePolicy,
 )
+
+// copyTypes are those of projectTypes that a copy of a project holds. A copy holds no
+// device, since it names no rack for a new one.
+var copyTypes = lo.Without(projectTypes, resource.DeviceTypes()...)
 
 // carriedTypes are the types of the global records that a copy of a project holds when
 // a file of the copy names them, in the order of copyTypes. No file names a panel. A
@@ -85,6 +92,10 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Retention stores the retention rules of the files.
+	//
+	// [REQUIRED]
+	Retention *retention.Service
 	// Channel resolves the channel paths of the files.
 	//
 	// [REQUIRED]
@@ -120,6 +131,7 @@ var _ config.Config[CopierConfig] = CopierConfig{}
 // Override implements config.Config.
 func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Retention = override.Nil(c.Retention, other.Retention)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.Resource = override.Nil(c.Resource, other.Resource)
@@ -134,6 +146,7 @@ func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 func (c CopierConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("retention", c.Retention)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("calculation", c.Calculation)
 	v.NotNil("resource", c.Resource)
@@ -286,6 +299,12 @@ type ProjectFiles struct {
 	// carried are the global records.
 	carried []fileRecord
 	records []fileRecord
+	// rule is the retention rule of the project, or nil, and folderRules are those of
+	// its folders.
+	rule        *fileRecord
+	folderRules []fileRecord
+	// coreRule is the retention rule of the whole Core, or nil. No copy makes it.
+	coreRule *fileRecord
 }
 
 // ReadProject reads files, the files of a tree with one project, by their paths from
@@ -323,18 +342,24 @@ func (c *Copier) ReadProject(
 		name:    proj.name,
 		carried: global.records,
 		records: proj.records,
+
+		rule:        proj.rule,
+		folderRules: proj.folderRules,
+		coreRule:    global.rule,
 	}, nil
 }
 
 // checkTypes returns an error for each record of u whose type is not one of types.
 func checkTypes(u unitFiles, types []resource.Type) error {
-	message := "a copy holds no %s outside the project"
-	if u.folder != "" {
-		message = "a project holds no %s"
-	}
 	var wrong []error
 	for _, rec := range u.records {
 		if !slices.Contains(types, rec.typ) {
+			message := "a copy holds no %s outside the project"
+			if resource.IsDevice(rec.typ) {
+				message = "a copy holds no device, and this file is a %s"
+			} else if u.folder != "" {
+				message = "a project holds no %s"
+			}
 			wrong = append(wrong, rec.at(errors.Wrapf(
 				validate.ErrValidation, message, rec.typ,
 			)))
@@ -351,7 +376,8 @@ type CopyOptions struct {
 	// Retrievable reports whether the subject can retrieve a stored record. A file can
 	// name only such records and those of the copy. Nil means every record.
 	Retrievable func(resource.ID) bool
-	// Allows reports whether the subject can do action to the record with id.
+	// Allows reports whether the subject can do action to the record with id. Nil
+	// accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
 }
 
@@ -368,6 +394,19 @@ type Copy struct {
 	Unmatched []Unmatched
 	// Starting are the new tasks whose files have auto start on.
 	Starting []Starting
+	// LeftOut are the retention rules of the files that the copy did not make.
+	LeftOut []LeftOut
+}
+
+// LeftOut is a retention rule of a file that a copy did not make.
+type LeftOut struct {
+	// File is the path of the file.
+	File string
+	// Path is the path of the rule in the file. It is empty for a file that holds only
+	// the rule.
+	Path []string
+	// Reason says why the copy did not make the rule.
+	Reason string
 }
 
 // Starting is a new task whose file has auto start on.
@@ -416,7 +455,10 @@ type Unmatched struct {
 // link is left out. No new Arc has a task, so none can start before a person deploys
 // it, and the Copy lists each Arc whose file has one as a link to a rack. A new task
 // keeps auto start, unless a task that this Core had before starts on one of its
-// devices.
+// devices. CreateProject makes the retention rules of the project and of its folders
+// and channels, and lists each one that it leaves out: one that names a label that this
+// Core does not have, one whose samples the subject cannot delete, and that of the
+// whole Core.
 func (c *Copier) CreateProject(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -427,7 +469,7 @@ func (c *Copier) CreateProject(
 	if err := c.cfg.Project.NewWriter(tx).
 		WithRenameIfTaken(opts.RenameIfTaken).
 		Create(ctx, &proj); err != nil {
-		return Copy{}, errors.Wrap(err, files.file)
+		return Copy{}, inFile(err, files.file)
 	}
 	w := &copyWriter{out: Copy{Project: proj}}
 	w.writer = newWriter(ctx, tx, c.cfg, writerOptions{
@@ -468,6 +510,9 @@ func (c *Copier) CreateProject(
 			return Copy{}, err
 		}
 	}
+	if err = w.createRules(files); err != nil {
+		return Copy{}, err
+	}
 	return w.out, nil
 }
 
@@ -487,16 +532,16 @@ func (w *copyWriter) leave(
 	t resource.Type,
 	at []string,
 	name imex.Name,
-) bool {
+) (bool, error) {
 	// A new record of the project names no project, so it cannot keep a link that a
 	// global record has to a record of a project.
 	if name.Project == "" && slices.Contains(carriedTypes, t) {
-		return false
+		return false, nil
 	}
 	w.out.Unmatched = append(w.out.Unmatched, Unmatched{
 		File: rec.file, Path: slices.Concat(rec.entry, at), Type: t, Name: name.Text,
 	})
-	return true
+	return true, nil
 }
 
 // missing returns the records of carried that this Core does not have. A link of a file

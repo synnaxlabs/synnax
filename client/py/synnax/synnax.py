@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -276,7 +276,9 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-            An export, a plan, and an apply of a tree have no limit.
+            An export, a plan, and an apply of a tree have no limit. Neither do an
+            export and an import of a project, nor a request that can wait for the Git
+            host.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
@@ -444,7 +446,9 @@ class Synnax(framer.Client):
             frame_client=self._frames,
             channel_retriever=self._channel_retriever,
             writer=ranger.Writer(
-                client=self._transport.unary, instrumentation=self._instrumentation
+                client=self._transport.unary,
+                no_read_timeout=self._transport.no_read_timeout,
+                instrumentation=self._instrumentation,
             ),
             retriever=ranger.Retriever(
                 client=self._transport.unary, instrumentation=self._instrumentation
@@ -479,7 +483,10 @@ class Synnax(framer.Client):
     @_Lazy
     def git(self) -> git_.Client:
         """The clients of the Git resources in the Core."""
-        return git_.Client(client=self._transport.unary)
+        return git_.Client(
+            client=self._transport.unary,
+            no_read_timeout=self._transport.no_read_timeout,
+        )
 
     @_Lazy
     def http(self) -> http_.Client:
@@ -645,7 +652,7 @@ class Synnax(framer.Client):
     def projects(self) -> project.Client:
         return project.Client(
             client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            files=self._transport.no_read_timeout,
         )
 
     @_Lazy

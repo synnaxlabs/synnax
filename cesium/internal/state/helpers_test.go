@@ -292,7 +292,7 @@ func head(segments, alignments uint64) *state.Snapshot {
 // returns the error that failed s, or nil.
 func run(s *state.State) (stop func()) {
 	GinkgoHelper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
 	stop = sync.OnceFunc(func() {
@@ -459,7 +459,7 @@ func runLogged(
 		Generation: 1,
 		Sequence:   1,
 	}))
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	wg.Go(func() { add(s.Run(ctx)) })
 	wg.Go(func() {
 		add(l.Run(ctx))

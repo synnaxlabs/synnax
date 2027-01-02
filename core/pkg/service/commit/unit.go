@@ -13,6 +13,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // global is the key of the commit of the Global tier.
@@ -25,6 +26,10 @@ func keyOf(p *project.Key) Key {
 	}
 	return *p
 }
+
+// UnitResourceID returns the resource ID of the commit of a unit: the project p, or the
+// Global tier when p is nil. The unit may have no commit yet.
+func UnitResourceID(p *project.Key) resource.ID { return resourceID(keyOf(p)) }
 
 // MatchUnit returns a filter for the commit of a unit: the project p, or the Global
 // tier when p is nil. A unit that has applied nothing has none.

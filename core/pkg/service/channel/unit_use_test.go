@@ -79,12 +79,31 @@ var _ = Describe("Units of a program", func() {
 			Expect(channel.IsFirstUnit(channel.Channel{Units: units}, key)).
 				To(Equal(want))
 		},
-		Entry("the entry of the samples from before a label",
-			map[channel.UnitKey]string{0: "psi", 1: "bar"}, channel.UnitKey(0), true),
-		Entry("the first entry with text",
-			map[channel.UnitKey]string{0: "", 1: "psi"}, channel.UnitKey(1), true),
-		Entry("a later unit",
-			map[channel.UnitKey]string{0: "psi", 1: "bar"}, channel.UnitKey(1), false),
+		Entry("the unit of a channel created with one",
+			map[channel.UnitKey]string{0: "psi", 40_000: "bar"}, channel.UnitKey(0),
+			true),
+		Entry("a unit without its text",
+			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(1), true),
+		Entry("the next unit of a channel whose units all lost their text",
+			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(40_000),
+			true),
+		Entry(
+			"a later unit with the text of the first one",
+			map[channel.UnitKey]string{
+				1:      "bar",
+				40_000: "bar",
+			},
+			channel.UnitKey(40_000),
+			false,
+		),
+		Entry("older samples in the first unit",
+			map[channel.UnitKey]string{0: "psi", 1: "psi"}, channel.UnitKey(0), true),
+		Entry("older samples in another unit",
+			map[channel.UnitKey]string{0: "kPa", 1: "psi"}, channel.UnitKey(0), false),
+		Entry("older samples before a unit without its text",
+			map[channel.UnitKey]string{0: "kPa", 1: ""}, channel.UnitKey(0), true),
+		Entry("samples with no unit",
+			map[channel.UnitKey]string{1: "psi"}, channel.UnitKey(0), true),
 		Entry("a channel with no unit", nil, channel.UnitKey(0), true),
 	)
 

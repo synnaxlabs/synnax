@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -78,7 +78,8 @@ public:
     /// reader from before the channel had a unit reads in the first unit of the
     /// channel. Samples that do not convert stay as they are, with the key of their own
     /// unit. So do samples of a channel that lost its unit, but with UNKNOWN_KEY, since
-    /// the reader can have loaded the channel before that.
+    /// the reader can have loaded the channel before that. Text and booleans measure
+    /// nothing, so they get the key of the reader.
     /// @param written the units that the writer of frame names.
     void convert(x::telem::Frame &frame, const synnax::framer::Units &written) {
         if (this->units.empty()) return;
@@ -86,14 +87,17 @@ public:
             const auto channel = frame.channels->at(i);
             const auto to = this->units.find(channel);
             if (to == this->units.end()) continue;
+            auto &series = frame.series->at(i);
+            if (!x::unit::measures(series.data_type())) {
+                series.unit_key = to->second.key;
+                continue;
+            }
             const auto from = written.find(channel);
             if (from == written.end()) continue;
             settle(to->second, from->second);
             if (from->second.key == to->second.key &&
                 (!to->second.named() || from->second.text == to->second.text))
                 continue;
-            auto &series = frame.series->at(i);
-            if (!x::unit::measures(series.data_type())) continue;
             auto known = this->steps.find(channel);
             if (known == this->steps.end() || known->second.from != from->second)
                 known = this->steps

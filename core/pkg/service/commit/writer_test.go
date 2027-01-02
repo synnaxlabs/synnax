@@ -173,6 +173,16 @@ var _ = Describe("Writer", func() {
 	})
 })
 
+var _ = Describe("UnitResourceID", func() {
+	It("Should name the commit that a unit has", func(ctx SpecContext) {
+		stand3 := createProject(ctx)
+		ofProject := set(ctx, commit.Commit{Project: stand3, Hash: hashA})
+		Expect(commit.UnitResourceID(stand3)).To(Equal(ofProject.ResourceID()))
+		ofGlobal := set(ctx, commit.Commit{Hash: hashA})
+		Expect(commit.UnitResourceID(nil)).To(Equal(ofGlobal.ResourceID()))
+	})
+})
+
 var _ = Describe("MatchUnit", func() {
 	It("Should match no commit of a project that applied none", func(ctx SpecContext) {
 		stand3 := createProject(ctx)

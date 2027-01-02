@@ -24,7 +24,7 @@ import { control } from "@/telem/control/aether";
 import { Command } from "@/vis/command";
 import type { command } from "@/vis/command/aether";
 import { Input } from "@/vis/input";
-import { StringValue } from "@/vis/stringValue";
+import { Readout } from "@/vis/readout";
 
 interface UseReadbackProps extends BasePrimitive.UseReadoutProps {
   draft: Command.Draft<string>;
@@ -45,7 +45,7 @@ const useReadback = ({
   const t = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const faded = Lens.useFaded(nodeKey);
-  const { stale, received, wait } = StringValue.use({
+  const { stale, received, wait } = Readout.useText({
     aetherKey: `${nodeKey}-readback`,
     faded,
     box: cell.box,
@@ -79,10 +79,9 @@ export const Symbol = (props: NodeProps<schematic.InputNodeConfig>): ReactElemen
   const sink = control.setChannelStringValue({ channel: commandChannel });
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = Input.use({ aetherKey: nodeKey, sink, source });
-  // The field shows a missing value as empty, so the two compare equal.
   const part = Control.useCommand(props);
   const { guard, disabled, lost } = part;
-  const draft = Command.useDraft(value ?? "", {
+  const draft = Command.useDraft(value, {
     lost,
     channels: [commandChannel, stateChannel],
   });

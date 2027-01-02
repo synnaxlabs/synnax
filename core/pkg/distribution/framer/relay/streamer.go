@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -19,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/units"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -206,11 +206,7 @@ func (s *streamer) Run(ctx context.Context) error {
 // serve connects to the relay, sends the open ack, and forwards frames until the inlet
 // closes or ctx ends.
 func (s *streamer) serve(ctx context.Context) error {
-	rp := s.relay.resolver.Load()
-	if rp == nil || *rp == nil {
-		return errors.New("cannot open a streamer: no channel resolver configured")
-	}
-	s.units = units.NewReader(*rp)
+	s.units = units.NewReader(s.relay.cfg.Resolver)
 	if err := s.units.Update(ctx, s.open.Units, s.open.Keys); err != nil {
 		return err
 	}
@@ -267,8 +263,9 @@ func (s *streamer) forward(ctx context.Context) error {
 	var received uint64
 	// applied counts the requests since the open, which each response carries.
 	applied := 0
+	var update *KeyUpdate
 	send := func(res Response) error {
-		res.Applied = applied
+		res.Applied, res.KeyUpdate = applied, update
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), res)
 	}
 	for {
@@ -292,18 +289,17 @@ func (s *streamer) forward(ctx context.Context) error {
 			if err = s.units.Update(ctx, req.Units, req.Keys); err != nil {
 				return err
 			}
-			s.relay.setKeys(s, newKeySets(req.Keys, req.UntimedKeys))
 			applied++
+			update = update.next(req, s.keys.keys, applied)
+			s.relay.setKeys(s, newKeySets(req.Keys, req.UntimedKeys))
 			if req.AckRequested {
 				err = send(Response{Ack: true, Units: s.units.Selection()})
 			}
 		case r, ok := <-s.responses:
 			if !ok {
 				// The select can take the closed responses before a pending signal.
-				if _, err = s.sendMissed(received, send); err != nil {
-					return err
-				}
-				return s.err
+				_, err = s.sendMissed(received, send)
+				return cmp.Or(err, s.err)
 			}
 			received++
 			fr := s.filter(r)

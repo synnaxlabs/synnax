@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -40,7 +41,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/notation"
@@ -121,19 +121,9 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 						return err
 					}
 					prefix := fmt.Sprintf("ch_%d_%d_%d", a, s, l)
-					created, err := w.createLeafChannels(ctx, tx, leaf, prefix)
+					path := fmt.Sprintf("%s.%s.%s", top.Name, mid.Name, leaf.Name)
+					created, err := w.createLeaf(ctx, tx, leaf, path, prefix)
 					if err != nil {
-						return err
-					}
-					first := fmt.Sprintf(
-						"%s.%s.%s.%s_0", top.Name, mid.Name, leaf.Name, prefix,
-					)
-					if err = w.layer.Calculation.NewWriter(tx).Create(
-						ctx, &calculation.Calculation{
-							Output:     created[len(created)-1],
-							Expression: "return " + first + " * 2",
-						},
-					); err != nil {
 						return err
 					}
 					keys = append(keys, created...)
@@ -143,6 +133,29 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 		return nil
 	})).To(gomega.Succeed())
 	return keys
+}
+
+// createLeaf creates the channels of createLeafChannels in leaf, the group at path, and
+// a calculation of the last one from the first.
+func (w benchWorkspace) createLeaf(
+	ctx context.Context,
+	tx gorp.Tx,
+	leaf group.Group,
+	path, prefix string,
+) ([]channel.Key, error) {
+	created, err := w.createLeafChannels(ctx, tx, leaf, prefix)
+	if err != nil {
+		return nil, err
+	}
+	if err = w.layer.Calculation.NewWriter(tx).Create(
+		ctx, &calculation.Calculation{
+			Output:     created[len(created)-1],
+			Expression: fmt.Sprintf("return %s.%s_0 * 2", path, prefix),
+		},
+	); err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 // createLeafChannels creates 10 channels named prefix_<i> in the group leaf.
@@ -386,8 +399,8 @@ func benchTab(id resource.ID) panel.Tab {
 
 // exportBundle exports the project of w as a bundle.
 func (w benchWorkspace) exportBundle(ctx context.Context) zip.Files {
-	return MustSucceed(
-		w.layer.Bundle.Export(ctx, w.db, w.project, xjson.Codec, readAll),
+	return Contents(
+		MustSucceed(w.layer.Bundle.Export(ctx, w.db, w.project, readAll)),
 	)
 }
 

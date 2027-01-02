@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel, resource } from "@synnaxlabs/client";
+import { unique } from "@synnaxlabs/x";
 
 import type { UsedBy } from "@/platform/used-by";
 
@@ -70,7 +71,45 @@ export const placesOf = (uses: readonly channel.Use[]): Place[] => {
   const { sources, outputs } = split(uses);
   return [...sources, ...outputs].map(({ id, points }) => {
     const point = points.find(({ device }) => device != null) ?? points.at(0);
-    const { address = "", disabled = false } = point ?? {};
-    return { source: id, device: point?.device, address, disabled };
+    const { address = "", names = [], disabled = false } = point ?? {};
+    return { source: id, device: point?.device, address, names, disabled };
   });
+};
+
+interface Located {
+  device?: { key: string };
+  address: string;
+  disabled: boolean;
+}
+
+/** The places of a channel, as one line of text can show them. */
+export interface Summary<P extends Located> {
+  /** The device of every place. Absent when the places are on several devices. */
+  device?: P["device"];
+  /** The address, or how many addresses or devices there are. Empty when unknown. */
+  address: string;
+  /** Whether the places are on several devices. */
+  spread: boolean;
+  /** Whether every record that names a place skips it. */
+  disabled: boolean;
+  /** Each place once, for a tooltip that lists them. */
+  places: P[];
+}
+
+/** @returns undefined when no place names a device or an address. */
+export const summarize = <P extends Located>(
+  places: readonly P[],
+): Summary<P> | undefined => {
+  const known = unique.by(
+    places.filter(({ device, address }) => device != null || address !== ""),
+    ({ device, address }) => `${device?.key ?? ""} ${address}`,
+  );
+  const [first] = known;
+  if (first == null) return undefined;
+  const disabled = places.every(({ disabled }) => disabled);
+  const devices = unique.unique(known.map(({ device }) => device?.key)).length;
+  if (devices > 1)
+    return { address: `${devices} devices`, spread: true, disabled, places: known };
+  const address = known.length > 1 ? `${known.length} addresses` : first.address;
+  return { device: first.device, address, spread: false, disabled, places: known };
 };

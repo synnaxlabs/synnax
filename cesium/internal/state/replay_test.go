@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -229,10 +228,10 @@ var _ = Describe("Load", func() {
 
 var _ = Describe("Run", func() {
 	It("Should return the error that fails the state, and refuse later calls with it",
-		func() {
+		func(ctx SpecContext) {
 			s := MustSucceed(state.Open(config(&appended{}), head(1, 1)))
 			ran := make(chan error, 1)
-			go func() { ran <- s.Run(context.Background()) }()
+			go func() { ran <- s.Run(ctx) }()
 			Expect(s.Durable(5, nil)).To(Succeed())
 			Eventually(ran).Should(Receive(MatchError(ContainSubstring(
 				"entry 5 follows entry 0",
@@ -329,7 +328,7 @@ var _ = Describe("Replay", func() {
 	})
 
 	It("Should keep the pointers that replay added to an open segment in the views "+
-		"of readers when a writer that takes it over adds one", func() {
+		"of readers when a writer that takes it over adds one", func(ctx SpecContext) {
 		records := make([]log.Record, 0, 7)
 		records = append(records, create(7, 9, 9))
 		for i := range uint32(6) {
@@ -343,7 +342,7 @@ var _ = Describe("Replay", func() {
 		old := s.Channel(9)
 		want := pointerList(segments(old)[0].Pointers)
 		Expect(want).To(HaveLen(6))
-		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(120, false, 9)))
+		w := MustSucceed(s.OpenWriter(ctx, clockWriter(120, false, 9)))
 		held := MustBeOK(MustSucceed2(w.Held(9)))
 		Expect(held.ID).To(Equal(uint64(7)))
 		n := MustSucceed(w.NewAlignment())
@@ -465,10 +464,12 @@ var _ = Describe("Replay", func() {
 		))
 	})
 
-	It("Should refuse a writer that starts inside data that replay committed", func() {
+	It("Should refuse a writer that starts inside data that replay committed", func(
+		ctx SpecContext,
+	) {
 		Expect(replay(commit(2, 3, 0, 60, 70, slot(4, 32)))).To(Succeed())
 		run(s)
-		Expect(s.OpenWriter(context.Background(), clockWriter(65, true, 5))).Error().
+		Expect(s.OpenWriter(ctx, clockWriter(65, true, 5))).Error().
 			To(SatisfyAll(
 				conflict(),
 				MatchError(ContainSubstring("inside its stored data "+between(60, 70))),

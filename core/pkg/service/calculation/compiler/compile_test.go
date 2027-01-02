@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,6 +67,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		})),
 	}
 })
+
+// inputValue returns the configured value of the input of n with the given name.
+func inputValue(n ir.Node, name string) any {
+	GinkgoHelper()
+	return MustBeOK(n.Inputs.Get(name)).Value
+}
 
 var _ = Describe("Compile", func() {
 	It("Should compile simple expression", func(ctx SpecContext) {
@@ -465,9 +471,9 @@ var _ = Describe("Join", func() {
 		)
 		Expect(keys(mod.JoinInputs)).To(Equal([]channel.Key{b.Key(), a.Key()}))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(arcjoin.Automatic))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "primary")).To(BeEquivalentTo(arcjoin.Automatic))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 	})
 
 	It("Should time the join by the primary input", func(ctx SpecContext) {
@@ -480,7 +486,7 @@ var _ = Describe("Join", func() {
 			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
 		))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(1))
+		Expect(inputValue(n, "primary")).To(BeEquivalentTo(1))
 	})
 
 	It("Should pair an input with no index by arrival", func(ctx SpecContext) {
@@ -493,8 +499,8 @@ var _ = Describe("Join", func() {
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(v.Key()))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(1))
 	})
 
 	It("Should pair a stored input with no index by its stamps", func(ctx SpecContext) {
@@ -506,8 +512,8 @@ var _ = Describe("Join", func() {
 			"return join_no_index_a + join_no_index_s",
 		))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 	})
 
 	It("Should pair a calculation of a stored input with no index by its stamps", func(
@@ -526,8 +532,8 @@ var _ = Describe("Join", func() {
 			func(c *calculation.Calculation) { c.Primary = new(scaled.Key()) },
 		))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 		Expect(mod.Primary).To(Equal(scaled.Key()))
 		Expect(mod.Clock).To(BeZero())
 	})
@@ -542,8 +548,8 @@ var _ = Describe("Join", func() {
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(u.Key()))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(1))
 	})
 
 	It("Should pair a calculation by the clock of its primary chain", func(
@@ -562,8 +568,8 @@ var _ = Describe("Join", func() {
 		))
 		Expect(keys(mod.JoinInputs)).To(ContainElement(chained.Key()))
 		n := MustBeOK(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
-		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_0")).To(BeEquivalentTo(0))
+		Expect(inputValue(n, "arrival_1")).To(BeEquivalentTo(0))
 	})
 
 	DescribeTable("Should compile with no join node", func(

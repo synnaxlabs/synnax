@@ -153,13 +153,16 @@ export interface CreateRegistryOptions {
 export const createRegistry = ({
   plotChannels = {},
   integrations = [],
-}: CreateRegistryOptions = {}): Registry => ({
-  getIcon: () => TASK_ICON,
-  parseType: (type) => type,
-  getPlotChannels: (type) => plotChannels[type],
-  getIntegration: (type) =>
-    integrations.find(({ prefix }) => prefix === type.split("_")[0]),
-});
+}: CreateRegistryOptions = {}): Registry => {
+  const getIntegration = (type: string): Integration | undefined =>
+    integrations.find(({ prefix }) => prefix === type.split("_")[0]);
+  return {
+    getIcon: (type) => getIntegration(type)?.icon ?? TASK_ICON,
+    parseType: (type) => type,
+    getPlotChannels: (type) => plotChannels[type],
+    getIntegration,
+  };
+};
 
 const DEFAULT_REGISTRY = createRegistry();
 

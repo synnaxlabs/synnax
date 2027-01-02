@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,15 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/channel/Toolbar.css";
+
 import { channel, project } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { DeviceFaults } from "@/feature/channel/DeviceFaults";
+import { DisplayAction } from "@/feature/channel/DisplayAction";
 import { Explorer } from "@/feature/channel/explorer";
 import { NoChannels } from "@/feature/channel/NoChannels";
 import { createListTier } from "@/feature/channel/tree";
 import { Channel as PlatformChannel } from "@/platform/channel";
+import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Group } from "@/platform/group";
 import { Impact } from "@/platform/impact";
@@ -36,6 +41,7 @@ const useChannelMatches: Tree.UseMatches = (query) => {
       ? null
       : {
           searchTerm: query.term,
+          byPoint: true,
           limit: query.limit,
           where: { or: [{ projects: [open] }, { global: true }] },
         },
@@ -66,6 +72,7 @@ const Actions = ({ search }: ActionsProps): ReactElement => {
   return (
     <Toolbar.Actions>
       <Tree.SearchAction search={search} />
+      <DisplayAction />
       <Toolbar.Action tooltip="Open channel explorer" onClick={openExplorer}>
         <Icon.Explore />
       </Toolbar.Action>
@@ -78,8 +85,9 @@ const Actions = ({ search }: ActionsProps): ReactElement => {
 
 const Content = (): ReactElement => {
   const search = useSearch(channel.TYPE_RESOURCE_ID);
+  const hidden = Session.Channel.useSelectHiddenFacts();
   return (
-    <Toolbar.Content>
+    <Toolbar.Content className={CSS.B("channel-toolbar")}>
       <Toolbar.Header>
         {search.open ? (
           <Tree.SearchField search={search} />
@@ -94,7 +102,12 @@ const Content = (): ReactElement => {
         )}
       </Toolbar.Header>
       <Toolbar.Body>
-        <Body search={search} />
+        {/* A toolbar that closes unmounts its content. */}
+        <PlatformChannel.Readouts visible={!hidden.includes("value")}>
+          <DeviceFaults>
+            <Body search={search} />
+          </DeviceFaults>
+        </PlatformChannel.Readouts>
       </Toolbar.Body>
     </Toolbar.Content>
   );
@@ -151,7 +164,7 @@ export const TOOLBAR: Nav.Toolbar = {
   tooltip: "Channels",
   name: "channels",
   keys: ["Alt+C"],
-  initialSize: 300,
-  sizeBounds: { lower: 175, upper: 400 },
+  initialSize: 360,
+  sizeBounds: { lower: 175, upper: 600 },
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),
 };

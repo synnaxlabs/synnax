@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,11 +46,11 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 		a.s, a.seq = s, h.Sequence
 		run(s)
 	})
-	open := func() *state.Writer {
+	open := func(ctx context.Context) *state.Writer {
 		GinkgoHelper()
 		cfg := clockWriter(20, false, 5, 6, 7)
 		cfg.OnReclaimable = func() { asked++ }
-		return MustSucceed(s.OpenWriter(context.Background(), cfg))
+		return MustSucceed(s.OpenWriter(ctx, cfg))
 	}
 	// cut deletes the samples of key 6 from start on, up to before 19, or all of them
 	// from 10 on.
@@ -69,8 +69,8 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 	seal := log.Seal{Segment: 3, Length: 40, TailCRC: 9}
 
 	DescribeTable("Should ask its writer for a Seal, and log none",
-		func(start int64) {
-			w := open()
+		func(ctx SpecContext, start int64) {
+			w := open(ctx)
 			cut(start)
 			Expect(asked).To(Equal(1))
 			Expect(a.seals()).To(BeEmpty())
@@ -87,8 +87,8 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 		Entry("when it has no sample left", int64(10)),
 	)
 
-	It("Should stay open for a key that its writer keeps", func() {
-		w := open()
+	It("Should stay open for a key that its writer keeps", func(ctx SpecContext) {
+		w := open(ctx)
 		cut(12)
 		seals, kept := MustSucceed2(w.SealReclaimable(set.New[uint32](7, 6)))
 		Expect(seals).To(BeEmpty())
@@ -97,8 +97,10 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 		Expect(held).To(BeTrue())
 	})
 
-	It("Should stay open with its writer when a rewrite would free too little", func() {
-		w := open()
+	It("Should stay open with its writer when a rewrite would free too little", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx)
 		cut(17)
 		Expect(asked).To(BeZero())
 		Expect(w.SealReclaimable(nil)).To(BeEmpty())
@@ -109,8 +111,10 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 		Expect(a.seals()).To(BeEmpty())
 	})
 
-	It("Should stay open when later samples make its dead share too small", func() {
-		w := open()
+	It("Should stay open when later samples make its dead share too small", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx)
 		cut(12)
 		n := MustSucceed(w.NewAlignment())
 		Expect(w.Commit(nil, commit(30, n, 0, 20, 49, slot(3, 160)))).Error().
@@ -133,7 +137,9 @@ var _ = Describe("An open segment that a delete leaves with dead bytes", func() 
 })
 
 var _ = Describe("The Seals of SealReclaimable", func() {
-	It("Should come in rising order of segment, one for each emptied segment", func() {
+	It("Should come in rising order of segment, one for each emptied segment", func(
+		ctx SpecContext,
+	) {
 		const count = 32
 		a := &appended{}
 		h := head(100, 10)
@@ -155,7 +161,7 @@ var _ = Describe("The Seals of SealReclaimable", func() {
 		a.s, a.seq = s, h.Sequence
 		run(s)
 		w := MustSucceed(
-			s.OpenWriter(context.Background(), clockWriter(20, false, keys...)),
+			s.OpenWriter(ctx, clockWriter(20, false, keys...)),
 		)
 		Expect(a.durable(cuts)).To(Succeed())
 		Expect(s.Settle()).To(Succeed())

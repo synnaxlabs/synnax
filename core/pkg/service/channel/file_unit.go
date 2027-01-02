@@ -18,16 +18,15 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
-	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // FileUnits returns the unit that a program with uses takes each channel of keys in, as
 // the file of the program names it, also for a channel that uses do not name. So the
-// numbers in the file mean the same after a channel moves to another unit. The units
-// are in the order of the paths of the channels. A channel that has no unit is not in
-// them.
+// numbers in the file mean the same after a channel gets its first unit or moves to
+// another one. The units are in the order of the paths of the channels. A channel that
+// has no unit has empty text, and a channel of no numbers is not in them.
 func (s *Service) FileUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -42,10 +41,7 @@ func (s *Service) FileUnits(
 		return nil, err
 	}
 	channels = lo.Filter(channels, func(c Channel, _ int) bool {
-		_, text := UnitOf(c, uses)
-		return text != "" || slices.ContainsFunc(uses, func(u UnitUse) bool {
-			return u.Channel == c.Key()
-		})
+		return unit.Measures(c.DataType)
 	})
 	if len(channels) == 0 {
 		return nil, nil
@@ -64,43 +60,39 @@ func (s *Service) FileUnits(
 	}), nil
 }
 
-// UsesOfFile returns the units of a program from a file that names file, and the
-// channels whose unit they settle. stored are the units of the stored program that the
-// file changes, and keys its channels, both nil for a new program. A channel of keys
-// keeps its unit when file names the same one, or none. A channel that never had its
-// unit in file gets it.
+// UsesOfFile returns the units of a program from a file that names file. stored are the
+// units of the stored program that the file changes, and keys its channels, both nil
+// for a new program. A channel of keys keeps its unit when file names the same one, or
+// none. Another channel that file does not name gets no entry, so the program takes it
+// in the unit that it has now. A channel that never had its unit in file gets it.
 func (w Writer) UsesOfFile(
 	ctx context.Context,
 	file []v3.FileUnit,
 	stored []UnitUse,
 	keys []Key,
-) (uses []UnitUse, settled []Key, err error) {
+) ([]UnitUse, error) {
 	now, err := w.svc.FileUnits(ctx, w.tx, keys, stored)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var (
-		settles = set.New(keys...)
-		changed = make(map[Key]string, len(file))
-	)
+	changed := make(map[Key]string, len(file))
 	for _, u := range file {
-		settles.Add(u.Channel)
 		if !slices.Contains(now, u) {
 			changed[u.Channel] = u.Unit
 		}
 	}
 	if len(changed) == 0 {
-		return stored, settles.Slice(), nil
+		return stored, nil
 	}
 	next, err := w.fileUses(ctx, changed)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	kept := lo.Reject(stored, func(u UnitUse, _ int) bool {
 		_, ok := changed[u.Channel]
 		return ok
 	})
-	return append(kept, next...), settles.Slice(), nil
+	return append(kept, next...), nil
 }
 
 // fileUses returns the entries for texts, the units of a file. A channel that has the
@@ -109,17 +101,15 @@ func (w Writer) fileUses(
 	ctx context.Context,
 	texts map[Key]string,
 ) ([]UnitUse, error) {
-	keys := slices.Collect(maps.Keys(texts))
-	has, err := w.svc.UnitTexts(ctx, w.tx, keys...)
+	has, err := w.svc.UnitTexts(ctx, w.tx, slices.Collect(maps.Keys(texts))...)
 	if err != nil {
 		return nil, err
 	}
-	if err = w.AddUnits(ctx, lo.PickBy(texts, func(key Key, _ string) bool {
-		return has[key] != ""
-	})); err != nil {
+	texts = lo.PickBy(texts, func(key Key, _ string) bool { return has[key] != "" })
+	if err = w.AddUnits(ctx, texts); err != nil {
 		return nil, validate.PathedError(err, v3.UnitsField)
 	}
-	channels, err := w.svc.retrieveHeld(ctx, w.tx, keys)
+	channels, err := w.svc.retrieveHeld(ctx, w.tx, slices.Collect(maps.Keys(texts)))
 	if err != nil {
 		return nil, err
 	}
@@ -127,32 +117,13 @@ func (w Writer) fileUses(
 	for _, c := range channels {
 		text := texts[c.Key()]
 		if text == "" {
-			uses = pinUnit(uses, c.Key(), UnitKey(telem.UnknownUnit))
+			uses = pinUnit(uses, c.Key(), ignoredUnit)
 			continue
 		}
 		found, ok := c.Distribution().FindUnit(text)
 		if key := UnitKey(found); ok && key != c.Unit {
 			uses = pinUnit(uses, c.Key(), key)
 		}
-	}
-	return uses, nil
-}
-
-// PinFirstUnits returns uses with an entry for the first unit of each channel of keys
-// that moved to another one. The numbers of a file that names no unit for a channel are
-// in that unit.
-func (s *Service) PinFirstUnits(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	uses []UnitUse,
-	keys []Key,
-) ([]UnitUse, error) {
-	moves, err := s.UnitMoves(ctx, snap, keys...)
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range slices.Sorted(maps.Keys(moves)) {
-		uses = pinUnit(uses, key, moves[key].Key)
 	}
 	return uses, nil
 }

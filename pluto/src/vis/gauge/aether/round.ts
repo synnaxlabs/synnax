@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,19 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { bounds, color, type dimensions, xy } from "@synnaxlabs/x";
+import { bounds, box, type dimensions, xy } from "@synnaxlabs/x";
 
-import type { draw2d } from "@/vis/draw2d";
-import { ROUND, type RoundLook } from "@/vis/gauge/aether/look";
+import { Arc } from "@/vis/gauge/aether/arc";
+import { ROUND, type RoundLook, targetOf, ticksOf } from "@/vis/gauge/aether/look";
 import {
   type Lane,
   type Lanes,
   lanesOf,
   type LanesOptions,
   type Place,
+  type Reading,
   type ReadingPlace,
+  type Target,
   type TextSizes,
   type Tick,
+  type Ticks,
   type Track,
 } from "@/vis/gauge/aether/track";
 
@@ -57,15 +60,17 @@ export interface RoundProps extends Omit<LanesOptions, "look"> {
 
 /** Round is a track bent into a ring that is open at the bottom. */
 export class Round implements Track {
+  readonly path: Arc;
   readonly lanes: Lanes;
-  readonly dimensions: dimensions.Dimensions;
+  readonly box: box.Box;
   readonly tick = { gap: 2, length: 6 };
+  readonly ticks: Ticks;
+  readonly numberSize: number;
+  readonly pointer: number;
+  readonly target: Target;
   readonly ends: [Place, Place] | null;
+  readonly reading: Reading;
   private readonly look: RoundLook;
-  private readonly center: xy.XY;
-  private readonly radius: number;
-  private readonly start: number;
-  private readonly sweep: number;
   private readonly isHalf: boolean;
   private readonly isNumbered: boolean;
 
@@ -73,96 +78,40 @@ export class Round implements Track {
     this.look = ROUND[size];
     const { width, target, unit } = this.look;
     this.isHalf = shape === "half";
-    this.isNumbered = numbered && this.look.numbered;
-    this.sweep = SWEEPS[shape];
-    this.start = Math.PI / 2 + (FULL_TURN - this.sweep) / 2;
-    this.radius = width / 2 - target - MARGIN;
-    this.center = xy.translate(position, { x: width / 2, y: width / 2 });
-    this.lanes = fit(lanesOf({ look: this.look, ...lanes }), this.radius * MAX_WIDTH);
+    this.ticks = ticksOf(this.look, numbered);
+    this.isNumbered = this.ticks.by === "round";
+    this.numberSize = this.look.ends;
+    this.pointer = this.look.pointer;
+    this.target = targetOf(this.look);
+    const sweep = SWEEPS[shape];
+    const radius = width / 2 - target - MARGIN;
+    const center = xy.translate(position, { x: width / 2, y: width / 2 });
+    this.path = new Arc({ center, radius, sweep });
+    this.lanes = fit(lanesOf({ look: this.look, ...lanes }), radius * MAX_WIDTH);
     const hasEnds = this.look.numbered && !this.isNumbered;
     const place = (at: number): Place => ({
-      position: xy.translateY(this.point(at, -this.lanes.width / 2), ENDS_DROP),
+      position: xy.translateY(this.path.point(at, -this.lanes.width / 2), ENDS_DROP),
       justify: "center",
     });
     this.ends = hasEnds ? [place(0), place(1)] : null;
     // How far the ends of the ring are under its center.
-    const drop = this.radius * Math.max(0, -Math.cos(this.sweep / 2));
+    const drop = radius * Math.max(0, -Math.cos(sweep / 2));
     // With no numbers there, the room under the ends holds a target at one of them.
     let foot = hasEnds ? 20 : Math.ceil(target * 1.3 + 1);
     if (this.isHalf) foot = unit + 10;
-    this.dimensions = { width, height: width / 2 + drop + foot };
-  }
-
-  private angle(at: number): number {
-    return this.start + at * this.sweep;
-  }
-
-  point(at: number, out: number): xy.XY {
-    return polar(this.center, this.angle(at), this.radius + out);
-  }
-
-  partOf(px: number, out: number): number {
-    return px / (this.radius + out) / this.sweep;
-  }
-
-  outline(
-    canvas: draw2d.Canvas,
-    part: bounds.Bounds,
-    lane: Lane,
-    radius: bounds.Bounds,
-  ): void {
-    const inner = this.radius + lane.from;
-    const outer = this.radius + lane.to;
-    const { x, y } = this.center;
-    const [lower, upper] = [this.angle(part.lower), this.angle(part.upper)];
-    const most = ((upper - lower) * inner) / 2;
-    const first = Math.min(radius.lower, most);
-    const last = Math.min(radius.upper, most);
-    const corner = (
-      to: number,
-      toR: number,
-      next: number,
-      nextR: number,
-      r: number,
-    ) => {
-      const a = polar(this.center, to, toR);
-      const b = polar(this.center, next, nextR);
-      canvas.arcTo(a.x, a.y, b.x, b.y, r);
+    this.box = box.construct(position, { width, height: width / 2 + drop + foot });
+    this.reading = {
+      unit,
+      size: (texts) => this.valueSize(texts),
+      place: (valueSize) => this.placeValue(valueSize),
     };
-    canvas.arc(x, y, outer, lower + first / outer, upper - last / outer);
-    corner(upper, outer, upper, inner, last);
-    corner(upper, inner, upper - last / inner, inner, last);
-    canvas.arc(x, y, inner, upper - last / inner, lower + first / inner, true);
-    corner(lower, inner, lower, outer, first);
-    corner(lower, outer, lower + first / outer, outer, first);
-    canvas.closePath();
-  }
-
-  line(canvas: draw2d.Canvas, { lower, upper }: bounds.Bounds, out: number): void {
-    const { x, y } = this.center;
-    canvas.arc(x, y, this.radius + out, this.angle(lower), this.angle(upper));
-  }
-
-  gradient(
-    canvas: draw2d.Canvas,
-    { lower, upper }: bounds.Bounds,
-    from: color.Color,
-    to: color.Color,
-  ): CanvasGradient {
-    const span = (upper - lower) * this.sweep;
-    // The two colors meet across from the part, so neither shows at its other end.
-    const rest = (FULL_TURN - span) / 2;
-    const { x, y } = this.center;
-    const gradient = canvas.createConicGradient(this.angle(lower) - rest, x, y);
-    gradient.addColorStop(rest / FULL_TURN, color.hex(from));
-    gradient.addColorStop((rest + span) / FULL_TURN, color.hex(to));
-    return gradient;
   }
 
   beside({ at, length }: Tick, { width, height }: dimensions.Dimensions): Place {
-    const end = this.point(at, -this.lanes.width - this.tick.gap - length - NUMBER_GAP);
+    const out = -this.lanes.width - this.tick.gap - length - NUMBER_GAP;
+    const end = this.path.point(at, out);
     const unit = { lower: -1, upper: 1 };
-    const angle = this.angle(at);
+    const angle = this.path.angle(at);
     const [x, y] = [Math.cos(angle), Math.sin(angle)];
     // The number is level with its tick until the tick is steep, then under it.
     const steep = Math.sign(y) * Math.max(0, Math.abs(y) - 0.5) * 2;
@@ -175,14 +124,14 @@ export class Round implements Track {
     };
   }
 
-  valueSize({ widest, number }: TextSizes): number {
+  private valueSize({ widest, number }: TextSizes): number {
     const { value, valueInTwo, valueInNumbers } = this.look;
     let size = value;
     if (this.isNumbered) size = valueInNumbers;
     else if (this.lanes.limits != null && this.lanes.color != null) size = valueInTwo;
     const { gap, length } = this.tick;
     const numbers = this.isNumbered ? gap + length + NUMBER_GAP + number : 0;
-    const room = this.radius - this.lanes.width - numbers - VALUE_GAP;
+    const room = this.path.radius - this.lanes.width - numbers - VALUE_GAP;
     // The corners of the value that are the farthest from the center touch the ring
     // first.
     const top = DIGIT / 2 + (this.isHalf ? HALF_LIFT : 0);
@@ -190,9 +139,9 @@ export class Round implements Track {
     return Math.max(MIN_VALUE_SIZE, Math.min(size, most));
   }
 
-  reading(valueSize: number): ReadingPlace {
+  private placeValue(valueSize: number): ReadingPlace {
     const lift = this.isHalf ? valueSize * HALF_LIFT : this.look.lift;
-    const value = xy.translateY(this.center, -lift);
+    const value = xy.translateY(this.path.center, -lift);
     const drop = valueSize / 2 + this.look.unit * 0.75;
     return {
       value: { position: value, justify: "center" },
@@ -200,11 +149,6 @@ export class Round implements Track {
     };
   }
 }
-
-const polar = ({ x, y }: xy.XY, angle: number, radius: number): xy.XY => ({
-  x: x + radius * Math.cos(angle),
-  y: y + radius * Math.sin(angle),
-});
 
 // fit returns the lanes no wider than width, each one narrower by the same ratio.
 const fit = (lanes: Lanes, width: number): Lanes => {
