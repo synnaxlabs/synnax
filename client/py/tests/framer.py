@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -27,6 +27,14 @@ from tests.loop import LoopResponse
 from x.exceptions import Registry
 from x.fs import FilePath
 from x.telem import DataType
+
+
+def float_channels(*names: str) -> list[Payload]:
+    """Returns float64 channels with names, keyed from 1 in order."""
+    return [
+        Payload(key=i, name=name, data_type=DataType.FLOAT64)
+        for i, name in enumerate(names, 1)
+    ]
 
 
 class ChannelUnaryClient:
@@ -81,12 +89,7 @@ class SlowUnaryClient(ChannelUnaryClient):
     """
 
     def __init__(self, *names: str) -> None:
-        super().__init__(
-            [
-                Payload(key=i, name=name, data_type=DataType.FLOAT64)
-                for i, name in enumerate(names or ("slow",), 1)
-            ]
-        )
+        super().__init__(float_channels(*(names or ("slow",))))
         self._response = LoopResponse()
         self.answers: list[bool] = []
 
@@ -110,12 +113,7 @@ class HeldUnaryClient(ChannelUnaryClient):
     """
 
     def __init__(self, held: int | str) -> None:
-        super().__init__(
-            [
-                Payload(key=i, name=name, data_type=DataType.FLOAT64)
-                for i, name in enumerate(("a", "b"), 1)
-            ]
-        )
+        super().__init__(float_channels("a", "b"))
         self._held = held
         self.started = threading.Event()
         self.release = threading.Event()
