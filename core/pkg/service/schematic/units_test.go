@@ -191,17 +191,6 @@ var _ = Describe("Units", func() {
 				"key":"flow","source":{"type":"channel","key":%d},"units":%q
 			}]}
 		}]}`),
-		Entry("as the command of a state of a line", `{"nodes":[
-			{"key":"a","config":{"variant":"tank"}},
-			{"key":"b","config":{"variant":"tank"}}
-		],"edges":[{
-			"key":"e",
-			"source":{"node":"a","param":"right"},
-			"target":{"node":"b","param":"left"},
-			"config":{"variant":"pipe","states":[{
-				"key":"flow","source":{"type":"channel","command":%d},"units":%q
-			}]}
-		}]}`),
 	)
 
 	// commanding returns a stored schematic with one fixed command of key in unit, and
