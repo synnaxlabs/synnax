@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,11 +10,13 @@
 package imports_test
 
 import (
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/ts/internal/imports"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -167,6 +169,77 @@ var _ = Describe("Aliases", func() {
 		})).To(Equal(map[imports.Key]string{
 			{Path: "@synnaxlabs/x", Name: "color"}: "xcolor",
 		}))
+	})
+
+	It("Should rename each other path when one import is fixed", func() {
+		fixed := imports.Key{Path: "@synnaxlabs/x", Name: "filter"}
+		Expect(imports.Aliases(map[string][]string{
+			"filter": {"@/filter", "@/log/filter", "@synnaxlabs/x"},
+		}, fixed)).To(Equal(map[imports.Key]string{
+			{Path: "@/filter", Name: "filter"}:     "filterModule",
+			{Path: "@/log/filter", Name: "filter"}: "filterModule",
+		}))
+	})
+})
+
+var _ = Describe("Render", func() {
+	// render imports color from each path and returns the name of each.
+	render := func(
+		paths ...string,
+	) func(map[imports.Key]string) ([]byte, *imports.Manager, error) {
+		return func(
+			aliases map[imports.Key]string,
+		) ([]byte, *imports.Manager, error) {
+			m := imports.NewManager()
+			names := make([]string, 0, len(paths))
+			for _, p := range paths {
+				name := "color"
+				if alias, ok := aliases[imports.Key{Path: p, Name: name}]; ok {
+					m.AddAliasedImport(p, name, alias)
+					name = alias
+				} else {
+					m.AddImport(p, name)
+				}
+				names = append(names, name)
+			}
+			return []byte(strings.Join(names, " ")), m, nil
+		}
+	}
+
+	It("Should render once when no names conflict", func() {
+		Expect(imports.Render(render("@/color"))).To(Equal([]byte("color")))
+	})
+
+	It("Should render again with the aliases of a conflict", func() {
+		Expect(imports.Render(render("@synnaxlabs/x", "@/color"))).
+			To(Equal([]byte("xcolor color")))
+	})
+
+	It("Should return an error when the aliases conflict", func() {
+		Expect(imports.Render(render("@/a/color", "@/b/color"))).Error().
+			To(MatchError(ContainSubstring("unresolvable import name conflicts")))
+	})
+
+	It("Should return the error of the render with aliases", func() {
+		failed := errors.New("no output")
+		first := render("@synnaxlabs/x", "@/color")
+		Expect(imports.Render(
+			func(aliases map[imports.Key]string) ([]byte, *imports.Manager, error) {
+				if len(aliases) > 0 {
+					return nil, nil, failed
+				}
+				return first(aliases)
+			},
+		)).Error().To(MatchError(failed))
+	})
+
+	It("Should return the error of a render", func() {
+		failed := errors.New("no output")
+		Expect(imports.Render(
+			func(map[imports.Key]string) ([]byte, *imports.Manager, error) {
+				return nil, nil, failed
+			},
+		)).Error().To(MatchError(failed))
 	})
 })
 

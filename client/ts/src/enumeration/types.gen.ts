@@ -60,7 +60,7 @@ const enumerationZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is the name of the enumeration. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** project is the project that holds the enumeration. Absent when global. */
   project: zod.nullToUndefined(project.keyZ),
   /** entries are the states of the enumeration. */
@@ -109,7 +109,7 @@ const cursorZSchema = z.object({
   /**
    * name is the name of the enumeration at the position, when the order sorts by it.
    */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

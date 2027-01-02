@@ -29,6 +29,8 @@ import (
 )
 
 const (
+	// testConnectionCommand tests the connection to a broker, which need not be stored.
+	testConnectionCommand = "test_connection"
 	// browseCommand lists the topics that a broker delivers for a time.
 	browseCommand = "browse"
 	// sampleCommand reads messages from topics of a broker and infers their shapes.
@@ -134,7 +136,8 @@ func (s *scanner) Check(ctx context.Context, b broker.Broker) error {
 	}
 	var cfg clientConfig
 	if err := s.brokers.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		cfg, err = s.brokers.clientConfig(ctx, snap, b)
+		lookup := s.brokers.secrets.Lookup(ctx, snap)
+		cfg, err = s.brokers.clientConfig(ctx, snap, b, lookup)
 		return err
 	}); err != nil {
 		return err
@@ -151,6 +154,8 @@ func (s *scanner) Exec(
 	cmd task.Command,
 ) (msgpack.EncodedJSON, error) {
 	switch cmd.Type {
+	case testConnectionCommand:
+		return nil, s.testConnection(ctx, cmd)
 	case browseCommand:
 		var args browseArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {

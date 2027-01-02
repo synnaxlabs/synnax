@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,7 @@ package device
 
 import (
 	"context"
-	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/labjack/device"
@@ -94,11 +92,9 @@ func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
 ) (device.DeleteRequest, error) {
-	keys, err := lo.MapErr(req.Keys, func(k string, _ int) (svcdevice.Key, error) {
-		return uuid.Parse(k)
-	})
+	keys, err := common.ParseKeys(req.Keys)
 	if err != nil {
-		return device.DeleteRequest{}, common.Invalid(err, "keys")
+		return device.DeleteRequest{}, err
 	}
 	return device.DeleteRequest{Keys: keys}, nil
 }
@@ -107,19 +103,11 @@ func (dispatchRequestTranslator) Backward(
 	_ context.Context,
 	req *DispatchRequest,
 ) (device.DispatchRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return device.DispatchRequest{}, common.Invalid(err, "key")
-	}
-	acts, err := common.DecodeActions[svcdevice.Action](req.Actions)
-	if err != nil {
-		return device.DispatchRequest{}, err
-	}
-	return device.DispatchRequest{
-		Key:         key,
-		DispatchKey: req.DispatchKey,
-		Actions:     acts,
-	}, nil
+	return common.DecodeDispatch[svcdevice.Action](
+		req.Key,
+		req.DispatchKey,
+		req.Actions,
+	)
 }
 
 // New binds the LabJack device routes to t and returns their gRPC transport.

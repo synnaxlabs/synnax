@@ -19,5 +19,5 @@ import (
 // NewMigrations returns the ordered migration chain for stored certificates. Each file
 // certificate stored before v1 moves to rk.
 func NewMigrations(rk rack.Key) []gorp.Migration {
-	return []gorp.Migration{v1.NewMigration(rk)}
+	return []gorp.Migration{v1.NewMigration(rk), v1.NameMigration}
 }

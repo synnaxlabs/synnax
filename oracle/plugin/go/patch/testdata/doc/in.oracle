@@ -1,0 +1,158 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/shade"
+import "schemas/x/patch"
+
+@go output "core/pkg/service/doc"
+
+Key = uuid
+
+Mode enum {
+    fast = "fast"
+    slow = "slow"
+}
+
+Level enum {
+    low  = 0
+    high = 1
+}
+
+Size enum {
+    one  = 1
+    four = 4
+}
+
+Window struct {
+    start int64
+    end   int64
+}
+
+Plain struct {
+    rate float64
+}
+
+Pair struct {
+    a Plain
+    b Plain
+}
+
+Linear struct {
+    slope  float64 = 1
+    offset float64 = 0
+}
+
+Span struct<T extends numeric = float64> {
+    lower T
+    upper T
+}
+
+Tint struct {
+    r uint8
+    a float64
+
+    @go json hand
+}
+
+Item struct {
+    key  string
+    size float64
+    name string  {
+        @patch
+    }
+}
+
+Source union on type {
+    internal {}
+    external {
+        port int32
+    }
+}
+
+Doc struct {
+    key         Key                 {
+        @key
+    }
+    name        string              {
+        @patch
+    }
+    window      Window              {
+        @patch
+    }
+    shade       shade.Shade?        {
+        @patch
+    }
+    parent      Key?                {
+        @patch
+    }
+    labels      string[]
+    source      Source = internal {
+        @patch
+    }
+    origin      Plain = { rate = 2 } {
+        @patch
+    }
+    pair        Pair                {
+        @patch
+    }
+    enabled     bool = false {
+        @patch
+    }
+    tags        string[] = [] {
+        @patch
+    }
+    offset      float64 = 0.0 {
+        @patch
+    }
+    code        string = create {
+        @patch
+    }
+    level       Level = low {
+        @patch
+    }
+    size        Size = one {
+        @patch
+    }
+    mode        Mode = slow {
+        @patch
+    }
+    sample_rate float64 = 10 {
+        @patch
+    }
+    stream_rate float64 = 5 {
+        @patch
+        @validate lte sample_rate
+    }
+    scale       Linear              {
+        @patch
+    }
+    span        Span                {
+        @patch
+    }
+    tint        Tint                {
+        @patch
+    }
+    glow        Tint?               {
+        @patch
+    }
+    items       Item[]              {
+        @patch
+    }
+    reads       map<string, Plain> = {} {
+        @patch
+    }
+    names       map<string, string> {
+        @patch
+    }
+    counts      map<uint16, Plain>  {
+        @patch
+    }
+
+    action Set extends patch.Set {}
+}

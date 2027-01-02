@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -20,7 +20,7 @@ from examples.mqtt_sim import MQTTSim
 from console.task.mqtt import BROKER_FIELD_LABEL, MQTTRead
 from synnax import mqtt
 from tests.console.task.mqtt_case import MQTTCase
-from tests.driver.task import assert_start_rejected
+from tests.driver.task import assert_deploy_fails
 from x import net
 
 TOPIC = "plant/sensors"
@@ -123,9 +123,7 @@ class MQTTInvalidConfig(MQTTCase):
             device=first.config.device,
             entries=first.config.entries,
         )
-        message = assert_start_rejected(self.client, second, "duplicate channel")
-        assert f"currently held by [{page.page_name}]" in message, (
-            f"The rejection should name the first task, got {message!r}"
+        assert_deploy_fails(
+            self, second, "duplicate channel", f"currently held by [{page.page_name}]"
         )
-        self.log(f"  Correctly rejected (duplicate channel): {message}")
         self.console.tasks.stop(page.page_name)

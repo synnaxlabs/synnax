@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -110,7 +110,15 @@ func test_chan_fwd_ref() {
 func chan_fwd_callee() {ch chan f32} {
     ch = 66.0
 }
-// Edge case 11: A parameter named `input` keeps its value in any position.
+// Edge case 11: A chan argument in parentheses.
+func chan_paren_write(x f32, ch chan f32) {
+    ch = x
+}
+func test_chan_paren() {
+    chan_write((edge_chan_paren))
+    chan_paren_write(44.0, ((edge_chan_paren_pos)))
+}
+// Edge case 12: A parameter named `input` keeps its value in any position.
 // Each parameter sets one digit of the output, and edge_input_src sets the last.
 func input_first(input f32, b f32) f32 {
     return 100.0 * input + 10.0 * b + edge_input_src
@@ -150,6 +158,7 @@ start_edge_case_cmd -> test_chan_chain()
 start_edge_case_cmd -> test_chan_diff_args()
 start_edge_case_cmd -> test_chan_multi_param()
 start_edge_case_cmd -> test_chan_fwd_ref()
+start_edge_case_cmd -> test_chan_paren()
 input_first(2.0, 3.0) -> edge_input_first
 input_first(b=3.0, input=2.0) -> edge_input_named
 input_middle(2.0, 3.0, 4.0) -> edge_input_middle
@@ -683,6 +692,8 @@ CHANNEL_VIRTUAL = [
     "edge_chan_mp_a",
     "edge_chan_mp_b",
     "edge_chan_fwd",
+    "edge_chan_paren",
+    "edge_chan_paren_pos",
     "edge_input_src",
     *INPUT_PARAM_OUTPUTS,
     "ch1",
@@ -799,6 +810,10 @@ class EdgeCases(ArcCase):
 
         self.log("[ChanFwdRef] chan_fwd_callee -> 66.0")
         self.wait_for_near("edge_chan_fwd", 66.0, tolerance=0.01)
+
+        self.log("[ChanParen] a chan argument in parentheses -> 77.0, 44.0")
+        self.wait_for_near("edge_chan_paren", 77.0, tolerance=0.01)
+        self.wait_for_near("edge_chan_paren_pos", 44.0, tolerance=0.01)
 
         self.log("[InputParam] a parameter named input keeps its value")
         self.writer.write("edge_input_src", 1.0)

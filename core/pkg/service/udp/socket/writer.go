@@ -126,13 +126,29 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
+	if err := w.update(ctx, key, func(s Socket) (Socket, error) {
+		return Reduce(s, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// update applies change to the socket stored under key. A rename or rack move updates
+// the status.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Socket) (Socket, error),
+) error {
 	var prev, next Socket
 	var left bool
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Socket](key)).
 		ChangeErr(func(_ gorp.Context, s *Socket) (*Socket, error) {
 			prev = *s
-			updated, err := Reduce(*s, acts...)
+			updated, err := change(*s)
 			if err != nil {
 				return nil, err
 			}
@@ -168,7 +184,29 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// replace stores s, read from a file, over the socket that id names, and fills s with
+// the stored socket. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Socket) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Socket) (Socket, error) {
+		s.Handle = stored.Handle
+		return *s, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Socket](key)), s).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Socket: *s}))
 	return nil
 }
 
