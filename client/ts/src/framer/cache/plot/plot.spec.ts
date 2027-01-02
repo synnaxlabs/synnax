@@ -1474,6 +1474,164 @@ describe("Plot", () => {
       await expect.poll(last, POLL).toBe(newest.valueOf());
     });
 
+    describe("after a static window ends", () => {
+      const lag = TimeSpan.seconds(4);
+      const range = new TimeRange(EDGE.sub(TimeSpan.minutes(2)), EDGE);
+      const inRange = Number(range.span.valueOf() / PERIOD);
+      const drawn = (points: plot.Plot): number =>
+        points.value().series.series.reduce((n, s) => n + s.length, 0);
+
+      it("should draw the samples that come after a window that streamed ends", async () => {
+        const core = createCore({ now: EDGE.sub(TimeSpan.seconds(1)), lag });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await h.joined(core.index.key);
+        await loads(points);
+        // The last sample of the window comes 5 s in.
+        await streamOn(core, 60, DEBOUNCE, () => points.value());
+        await expect.poll(() => drawn(points), POLL).toBe(inRange);
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
+      });
+
+      it("should draw the samples that come after the plot opens", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(2)), lag });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await loads(points);
+        expect(drawn(points)).toBeLessThan(inRange);
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+        await streamOn(core, 30, DEBOUNCE, () => points.value());
+        await expect.poll(() => drawn(points), POLL).toBe(inRange);
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
+      });
+
+      const drawsStored = async (
+        core: SyntheticCore,
+        points: plot.Plot,
+        { start }: TimeRange,
+      ): Promise<void> => {
+        const newest = core.readLatest([core.index.key], 1).series[0].at(-1, true);
+        const stored = ((newest as bigint) - start.valueOf()) / PERIOD + 1n;
+        await expect.poll(() => drawn(points), POLL).toBe(Number(stored));
+      };
+
+      it("should draw the late samples that wait for a read as the window ends", async () => {
+        // The writer goes from the second to last tile into the last one, then pauses
+        // before the window ends.
+        const span = TimeSpan.minutes(4);
+        const level = grid.level(new TimeRange(EDGE, EDGE.add(span)));
+        const { end } = grid.tileRange({ level, tile: grid.tileAt(EDGE, level) });
+        const window = new TimeRange(end.sub(span), end);
+        const core = createCore({
+          now: end.sub(TimeSpan.seconds(61)),
+          lag: TimeSpan.seconds(99),
+        });
+        // Only the first late sample reads the tiles again in time.
+        await using h = createPlot(core, { lateInterval: TimeSpan.HOUR });
+        const { key } = core.index;
+        const points = h.subscribe(key, staticWindow(window), RAW);
+        await h.joined(key);
+        await loads(points);
+        for (let i = 0; i < 55; i++) {
+          core.advance(TimeSpan.seconds(1));
+          points.value();
+          await sleep.sleep(DEBOUNCE);
+        }
+        core.pause([key], TimeSpan.seconds(10));
+        await drawsStored(core, points, window);
+      });
+
+      it("should draw the samples stored between the read of its tiles and its stream", async () => {
+        // The writer goes from the second to last tile into the last one.
+        const core = createCore({
+          now: EDGE.add(TimeSpan.seconds(2)),
+          lag: TimeSpan.seconds(80),
+        });
+        let written = false;
+        await using h = createPlot(core, {
+          onAnswer: () => {
+            if (written || !h.tileReads().every(({ frame }) => frame != null)) return;
+            written = true;
+            core.advance(TimeSpan.seconds(30));
+          },
+        });
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await loads(points);
+        await drawsStored(core, points, range);
+      });
+
+      it("should not stream a window that has samples after it", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(10)), lag });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await loads(points);
+        await sleep.sleep(QUIET);
+        points.value();
+        expect(drawn(points)).toBe(inRange);
+        expect(core.streams(core.index.key)).toBe(false);
+      });
+
+      it("should stream again once a delete removes the samples after the end", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(10)), lag });
+        await using h = createPlot(core);
+        const { key } = core.index;
+        const points = h.subscribe(key, staticWindow(range), RAW);
+        await loads(points);
+        await sleep.sleep(QUIET);
+        expect(core.streams(key)).toBe(false);
+        const from = EDGE.sub(TimeSpan.seconds(1));
+        core.truncate(from);
+        h.store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+      });
+
+      it("should stop streaming when the window moves to one that is complete", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(2)), lag });
+        await using h = createPlot(core);
+        const { key } = core.index;
+        const points = h.subscribe(key, staticWindow(range), RAW);
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        const end = EDGE.sub(TimeSpan.minutes(1));
+        points.update(staticWindow(new TimeRange(range.start, end)), RAW);
+        await loads(points);
+        await expect.poll(() => core.streams(key), POLL).toBe(false);
+      });
+
+      it("should wait again after its reads failed more than the breaker allows", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(2)), lag });
+        let down = true;
+        await using h = createPlot(core, {
+          maxRetries: 1,
+          onLatest: () => {
+            if (down) throw new Error("connection reset");
+          },
+        });
+        const { key } = core.index;
+        const points = h.subscribe(key, staticWindow(range), RAW);
+        await expect.poll(() => h.latest.length, POLL).toBeGreaterThan(3);
+        expect(points.value().series.length).toBeGreaterThan(0);
+        down = false;
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        await loads(points);
+        await streamOn(core, 30, DEBOUNCE, () => points.value());
+        await expect.poll(() => drawn(points), POLL).toBe(inRange);
+      });
+
+      it("should stop streaming when the plot closes", async () => {
+        const core = createCore({ now: EDGE.add(TimeSpan.seconds(2)), lag });
+        await using h = createPlot(core);
+        const points = h.subscribe(core.index.key, staticWindow(range), RAW);
+        await expect
+          .poll(() => {
+            points.value();
+            return core.streams(core.index.key);
+          }, POLL)
+          .toBe(true);
+        points.close();
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(false);
+      });
+    });
+
     it("should give no end to a static window for samples before it", async () => {
       const core = createLate();
       await using h = createPlot(core);
@@ -1846,6 +2004,10 @@ describe("Plot", () => {
   });
 
   describe("neighbors", () => {
+    // Counts the reads of the sample before a view. A window that ended can also read
+    // the newest sample of all time.
+    const nearestReads = (h: ReturnType<typeof createPlot>): number =>
+      h.latest.filter((tr) => !tr.equals(TimeRange.MAX)).length;
     const at = (i: number): TimeStamp => START.add(TimeSpan.seconds(2 * i));
     // A view between samples 100 and 101 that no tile of its level holds a sample of.
     const between = new TimeRange(
@@ -1934,10 +2096,10 @@ describe("Plot", () => {
         expect(points.value()).toBe(value);
       }
       await sleep.sleep(QUIET);
-      expect([h.latest.length, h.earliest.length]).toEqual([1, 1]);
+      expect([nearestReads(h), h.earliest.length]).toEqual([1, 1]);
       points.update(HOME, limitAt(TimeSpan.seconds(10)));
       await draws(points, 105, 106);
-      expect([h.latest.length, h.earliest.length]).toEqual([2, 2]);
+      expect([nearestReads(h), h.earliest.length]).toEqual([2, 2]);
     });
 
     it("should read no nearest samples for a static window with no view", async () => {
@@ -1984,7 +2146,7 @@ describe("Plot", () => {
       points.update(HOME, boundFrom(at(100).add(TimeSpan.milliseconds(1))));
       expect(stamps(points)).toEqual([]);
       await sleep.sleep(QUIET);
-      expect([h.latest.length, h.earliest.length]).toEqual([1, 1]);
+      expect([nearestReads(h), h.earliest.length]).toEqual([1, 1]);
     });
 
     it("should read a nearest sample again after a history change", async () => {
@@ -2014,7 +2176,8 @@ describe("Plot", () => {
       h.store.invalidate(points.key, new TimeRange(at(101), TimeStamp.MAX));
       release();
       await draws(points, 100);
-      expect(h.earliest).toHaveLength(2);
+      // No sample is left after the view, so the wait for late samples reads once more.
+      await expect.poll(() => h.earliest.length, POLL).toBe(3);
     });
 
     it("should read no nearest sample while the view settles", async () => {
@@ -2058,7 +2221,7 @@ describe("Plot", () => {
       await loads(points);
       expect(stamps(points)).toEqual([]);
       await sleep.sleep(QUIET);
-      expect([h.latest.length, h.earliest.length]).toEqual([1, 1]);
+      expect([nearestReads(h), h.earliest.length]).toEqual([1, 1]);
     });
 
     it("should stop reading a nearest sample once a read is denied", async () => {
