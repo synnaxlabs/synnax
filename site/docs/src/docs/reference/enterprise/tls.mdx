@@ -257,14 +257,15 @@ exchange and ciphers. With `cnsa2`, each TLS 1.3 connection that the Core accept
 makes uses only the TLS_AES_256_GCM_SHA384 cipher suite. A client that does not offer
 this suite fails the TLS handshake. The limit also applies to the TLS 1.3 connections
 from the Core to OpenID Connect providers, PagerDuty, Kafka, MQTT brokers, RTSP cameras,
-and Sift, so each of these must accept TLS_AES_256_GCM_SHA384. `cnsa2` does not change
-the TLS 1.2 connections that the Core makes, which keep the Go TLS 1.2 cipher suites.
-Only a release build of the Core can run `cnsa2`. A Core that you build with `go build`
-does not start with `cnsa2`.
+Sift, and Git hosts, so each of these must accept TLS_AES_256_GCM_SHA384. It does not
+apply to `synnax update`, which runs in its own process. `cnsa2` does not change the TLS
+1.2 connections that the Core makes, which keep the Go TLS 1.2 cipher suites. Only a
+release build of the Core can run `cnsa2`. A Core that you build with `go build` does
+not start with `cnsa2`.
 
-With `hybrid` or `cnsa2`, a client that offers none of the groups fails the TLS
+With `hybrid` or `cnsa2`, a client that offers no group of the mode fails the TLS
 handshake before it logs in. The Core logs one warning for each remote host that it
-refuses. The warning names the mode and the groups or the cipher suite it needs. You
+refuses. The warning names the mode and the group or the cipher suite it needs. You
 cannot use `hybrid` or `cnsa2` with `--insecure`.
 
 `cnsa2` accepts only MLKEM1024, so it also refuses a client that offers ML-KEM-1024 only
@@ -275,7 +276,7 @@ The Driver offers X25519MLKEM768 first, then MLKEM1024, so it connects in each m
 With `cnsa2`, the Core asks the Driver for MLKEM1024, which adds one round trip to each
 new connection. A Driver or C++ client before version 0.63 does not offer MLKEM1024 and
 cannot connect with `cnsa2`. Before you set a mode, make sure that each client runtime
-offers one of its groups. See
+offers a group that the mode accepts. See
 [Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
 ### Find classical clients
@@ -334,8 +335,10 @@ The proxy serves only the pages of the Console, with a secret path that changes 
 start. It offers only MLKEM1024, the one group that a `cnsa2` Core accepts.
 
 The Console that the Core serves in a browser uses the TLS of the browser. Edge 146 or
-later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Safari offers no
-ML-KEM-1024 group.
+later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Firefox 154 or
+later, but not Firefox ESR, offers MLKEM1024 with the
+[`CNSA2KeyAgreementEnabled`](https://firefox-admin-docs.mozilla.org/reference/policies/cnsa2keyagreementenabled/)
+policy. Safari offers no ML-KEM-1024 group.
 
 <Divider.Divider x />
 
