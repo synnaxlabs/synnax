@@ -100,7 +100,7 @@ var _ = Describe("Units", Ordered, func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := table.NewCreate().Entry(&s).Exec(ctx, tx); err != nil {
+			if err := table.NewCreate().Entry(s).Exec(ctx, tx); err != nil {
 				return err
 			}
 			return edit(tx, cfg, s, keys)

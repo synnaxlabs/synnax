@@ -104,7 +104,7 @@ func (c UnitsConfig[K, E, A]) Change(
 		if len(acts) == 0 {
 			continue
 		}
-		if err = c.Table.NewCreate().Entry(&e).Exec(ctx, tx); err != nil {
+		if err = c.Table.NewCreate().Entry(e).Exec(ctx, tx); err != nil {
 			return err
 		}
 		c.Actions.Dispatcher().Attach(tx, e.GorpKey(), acts...)
