@@ -119,6 +119,7 @@ var _ = Describe("Compile", func() {
 		Entry("a return in a loop", "partial_loop", "for %s > 0 { return %[1]s }"),
 	)
 
+	derivative := calculation.Operation{Variant: calculation.DerivativeOperation{}}
 	DescribeTable("Should give the result in the unit of the output channel",
 		func(
 			ctx SpecContext,
@@ -169,9 +170,22 @@ var _ = Describe("Compile", func() {
 			"return %s", "", false, "psi", telem.Float32T),
 		Entry("an expression with no unit",
 			"return %s / %s", "bar", false, "", telem.Float32T),
-		Entry("a derivative, whose unit is not the one of the expression",
-			"return %s", "psi/s", false, "psi", telem.Float64T,
-			calculation.Operation{Variant: calculation.DerivativeOperation{}}),
+		Entry("a derivative, which divides by a second",
+			"return %s", "bar/s", false, "bar", telem.Float64T, derivative),
+		Entry(
+			"a derivative of a derivative",
+			"return %s",
+			"bar/s²",
+			false,
+			"bar",
+			telem.Float64T,
+			derivative,
+			derivative,
+		),
+		Entry("a derivative with a listed unit",
+			"return %s * 1L", "kW", false, "kW·s", telem.Float64T, derivative),
+		Entry("a derivative into an output with no unit",
+			"return %s", "", false, "psi", telem.Float64T, derivative),
 	)
 
 	It("Should read a relabeled channel in its new unit", func(ctx SpecContext) {

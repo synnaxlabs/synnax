@@ -3033,6 +3033,46 @@ var _ = Describe("Calculator", Ordered, func() {
 		},
 	)
 
+	It("Should convert a derivative to the unit of its channel", func(ctx SpecContext) {
+		clocks := newClocks(1)
+		bases := []channel.Channel{{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Units:    map[channel.UnitKey]string{0: "psi"},
+		}}
+		createInputs(ctx, clocks, &bases)
+		out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Expression: "return " + bases[0].Name,
+			Operations: []calculation.Operation{
+				{Variant: calculation.DerivativeOperation{}},
+			},
+		}))
+		out.Units = map[channel.UnitKey]string{0: "psi/min"}
+		record := MustSucceed(creator.CalculationOf(ctx, out.Key()))
+		c := MustOpenContext(calculator.Open(ctx, calculator.Config{
+			Module: MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        out,
+				Calculation:    record,
+				Clocks: MustSucceed(
+					creator.Calculation.Clocks(ctx, db, record.Reads),
+				),
+			})),
+		}))
+		fr := frame.NewMulti(
+			[]channel.Key{clocks[0], bases[0].Key()},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 4),
+				telem.NewSeriesV[float64](10, 11, 15),
+			},
+		)
+		of, _ := MustSucceed2(c.Next(ctx, clocked(fr), frame.Frame{}))
+		Expect(of.Get(out.Key()).Series).
+			To(ConsistOf(MatchSeriesDataV[float64](0, 60, 120)))
+	})
+
 	It("Should correctly chain multiple operations", func(ctx SpecContext) {
 		clocks := newClocks(1)
 		base := []channel.Channel{{
