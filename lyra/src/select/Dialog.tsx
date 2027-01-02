@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@ import {
   type MouseEvent,
   type PropsWithChildren,
   type ReactNode,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,7 +28,6 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { usePath } from "@/menu/filter";
-import { menuKeyDown, menuKeyUp, openContextMenu } from "@/menu/keyboard";
 import { CONTEXT_TARGET } from "@/menu/types";
 import { useContext } from "@/select/Context";
 import { onFirstInput } from "@/select/firstInput";
@@ -142,8 +140,6 @@ interface MenuViewsProps extends Omit<ViewsProps, "open"> {
 
 const optionKey = (option: HTMLElement): string => option.dataset.menuKey ?? option.id;
 
-// Like the hover's Enter, the menu keys act anywhere in the window while the dialog is
-// open.
 const MenuViews = ({
   menu,
   hasMenu,
@@ -160,35 +156,15 @@ const MenuViews = ({
   useHoldKeys(viewing || contextMenu.visible || edit != null);
   // The save of a name can ask the user to confirm it.
   BaseDialog.useStayUnderModal(edit != null);
-  const { getState } = useContext();
-  const getElement = useGetElement();
   const registry = useRegistryContext("Select.Dialog");
   const opens = (option: HTMLElement): boolean =>
     !registry.isPinned(option) && (hasMenu?.(optionKey(option)) ?? true);
-  // The hovered option, when it opens a menu.
-  const targetRef = useSyncedRef((): HTMLElement | undefined => {
-    if (contextMenu.visible) return undefined;
-    const { hover } = getState();
-    const hovered = hover == null ? undefined : getElement(hover);
-    return hovered != null && opens(hovered) ? hovered : undefined;
-  });
-  useEffect(() => {
-    if (viewing) return;
-    const handleKeyDown = (e: KeyboardEvent): void => {
-      const target = targetRef.current();
-      if (target != null) menuKeyDown(e, () => openContextMenu(target));
-    };
-    const handleKeyUp = (e: KeyboardEvent): void => {
-      const target = targetRef.current();
-      if (target != null) menuKeyUp(e, () => openContextMenu(target));
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("keyup", handleKeyUp);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("keyup", handleKeyUp);
-    };
-  }, [viewing]);
+  const opensRef = useSyncedRef(opens);
+  // The cursor lives above the dialog, and asks here which options the menu keys open.
+  useLayoutEffect(() => {
+    registry.setHasMenu((option) => opensRef.current(option));
+    return () => registry.setHasMenu(null);
+  }, [registry, opensRef]);
   const onMenuOption = (e: MouseEvent<HTMLDivElement>): boolean => {
     if (viewing || !(e.target instanceof Element)) return false;
     const option = e.target.closest<HTMLElement>(`.${CONTEXT_TARGET}`);

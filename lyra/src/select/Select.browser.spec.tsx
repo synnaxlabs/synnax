@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -734,13 +734,15 @@ const MenuSingle = ({
 
 interface ChosenSingleProps extends Pick<
   Select.SingleProps<string, MenuEntry>,
-  "value" | "preview" | "triggerProps"
+  "value" | "preview" | "triggerProps" | "menu" | "initialHover"
 > {}
 
 const ChosenSingle = ({
   value,
   preview,
   triggerProps,
+  menu,
+  initialHover,
 }: ChosenSingleProps): ReactElement => {
   const { data, getItem } = List.useStaticData<string, MenuEntry>({
     data: MENU_ENTRIES,
@@ -754,6 +756,8 @@ const ChosenSingle = ({
         onChange={() => {}}
         resourceName="Entry"
         preview={preview}
+        menu={menu}
+        initialHover={initialHover}
         triggerProps={{ menu: entryMenu, ...triggerProps }}
       >
         {renderMenuEntry}
@@ -2167,6 +2171,28 @@ describe("Select", () => {
         button: "right",
       });
       await expect.element(page.getByRole("menuitem")).not.toBeInTheDocument();
+    });
+
+    it("should keep the menu keys from the open options behind its menu", async () => {
+      await renderThemed(<ChosenSingle value="1" menu={entryMenu} initialHover={1} />);
+      const trigger = page.getByRole("button", { name: /First/ });
+      await userEvent.click(trigger);
+      const option = page.getByRole("option", { name: "Second" });
+      await expect.element(option).toBeVisible();
+      await userEvent.click(trigger, { button: "right" });
+      const item = page.getByRole("menuitem", { name: "menu for 1" });
+      await expect.element(item).toBeVisible();
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      await userEvent.keyboard("{ContextMenu}");
+      expect(page.getByRole("menuitem").elements()).toEqual([item.element()]);
+      // The same key opens the menu of the option once the menu of the trigger closes.
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(option).toBeVisible();
+      await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+      await expect
+        .element(page.getByRole("menuitem", { name: "menu for 2" }))
+        .toBeVisible();
     });
 
     it("should close its open options after an item of the menu acts", async () => {

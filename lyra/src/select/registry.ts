@@ -62,6 +62,10 @@ export interface Registry {
   hasItem: (key: record.Key) => boolean;
   /** @returns whether the element is a pinned fixed item. */
   isPinned: (element: Element) => boolean;
+  /** Sets which option elements open a context menu. Null means that none does. */
+  setHasMenu: (hasMenu: ((option: HTMLElement) => boolean) | null) => void;
+  /** @returns whether the option opens a context menu. */
+  hasMenu: (option: HTMLElement) => boolean;
   /** @returns the plain text a fixed item registered, if any. */
   getText: (key: record.Key) => string | undefined;
   /** @returns whether the search term hides the fixed item with the given key. */
@@ -91,6 +95,7 @@ const useRegistry = (): Registry => {
   const labelsRef = useInitializerRef(() => new Map<record.Key, HTMLElement>());
   const blockRef = useRef<HTMLElement | null>(null);
   const termRef = useRef("");
+  const hasMenuRef = useRef<((option: HTMLElement) => boolean) | null>(null);
   return {
     setItem: (key, element, options = {}) => {
       const { text, pinned = false } = options;
@@ -139,6 +144,10 @@ const useRegistry = (): Registry => {
       Array.from(itemsRef.current.values()).some(
         (item) => item.pinned && item.element === element,
       ),
+    setHasMenu: (hasMenu) => {
+      hasMenuRef.current = hasMenu;
+    },
+    hasMenu: (option) => hasMenuRef.current?.(option) ?? false,
     getText: (key) => itemsRef.current.get(key)?.text,
     isHidden: (key) => itemsRef.current.get(key)?.hidden ?? false,
     getTerm: () => termRef.current,

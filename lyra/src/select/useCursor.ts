@@ -31,9 +31,9 @@ import { isComposing, isInputOrContentEditable, moveIndex } from "@/util";
 /**
  * What the arrow keys of a selection move. A hover is a highlight that the pointer
  * shares and Enter clicks, and it answers keys anywhere in the window. The selection
- * moves itself, Enter double-clicks it, Shift+F10 and the Menu key open its context
- * menu, and it answers keys only on the focused element that spreads the handlers of
- * `Select.useKeyboard`.
+ * moves itself, Enter double-clicks it, and it answers keys only on the focused element
+ * that spreads the handlers of `Select.useKeyboard`. Shift+F10 and the Menu key open
+ * the context menu of either one.
  */
 export type Cursor = "hover" | "selection";
 
@@ -47,6 +47,13 @@ export interface Order<K extends record.Key> {
   scrollTo: (key: K, direction: location.Y) => void;
   /** Clicks the option with the given key, as a mouse click would. */
   click: (key: K) => void;
+  /** Opens the context menu of the option with the given key, under the option. */
+  contextMenu?: (key: K) => void;
+  /**
+   * Whether the option with the given key has a context menu. A hover leaves the menu
+   * keys to the platform on an option without one. Defaults to no option.
+   */
+  hasMenu?: (key: K) => boolean;
   /** Calls the listener whenever the options change but getOrder keeps its identity. */
   subscribe: (listener: () => void) => destructor.Destructor;
 }
@@ -55,7 +62,6 @@ export interface Order<K extends record.Key> {
 export interface SelectionOrder<K extends record.Key> extends Order<K> {
   /** Double-clicks the option with the given key, as a mouse would. */
   doubleClick: (key: K) => void;
-  /** Opens the context menu of the option with the given key, under the option. */
   contextMenu: (key: K) => void;
 }
 
@@ -208,7 +214,7 @@ export const useCursor = <K extends record.Key>(
     searchVariant = "success",
     keysActive,
     moveX,
-    order: { getOrder, subscribe, scrollTo, click },
+    order: { getOrder, subscribe, scrollTo, click, contextMenu, hasMenu },
   } = props;
   const selection = props.cursor === "selection" ? props : null;
   const hovering = selection == null;
@@ -301,8 +307,13 @@ export const useCursor = <K extends record.Key>(
   };
   const openMenu = (): void => {
     const key = targetOf(getOrder());
-    if (key != null) selection?.order.contextMenu(key);
+    if (key != null) contextMenu?.(key);
   };
+  const hoversMenu = (): boolean =>
+    areaKeysActive() &&
+    holds(keysActiveRef.current) &&
+    target != null &&
+    (hasMenu?.(target) ?? false);
   const hasTarget = (): boolean => targetOf(getOrder()) != null;
   // The repeat outlives the render that started it, so it reads the latest step.
   const stepRef = useSyncedRef(step);
@@ -333,6 +344,8 @@ export const useCursor = <K extends record.Key>(
   // The listener outlives the render that added it, so it reads the latest press.
   const pressRef = useSyncedRef(press);
   const hasTargetRef = useSyncedRef(hasTarget);
+  const openMenuRef = useSyncedRef(openMenu);
+  const hoversMenuRef = useSyncedRef(hoversMenu);
   const loading = searchVariant === "loading";
   const loadingRef = useSyncedRef(loading);
   // A hover answers keys anywhere in the window while its options show, unless an area
@@ -344,6 +357,7 @@ export const useCursor = <K extends record.Key>(
     if (!listening) return;
     const handleKeyDown = (e: globalThis.KeyboardEvent): void => {
       if (e.key !== "Enter") enteredRef.current = false;
+      if (hoversMenuRef.current() && menuKeyDown(e, openMenuRef.current)) return;
       if (isComposing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
       const { key } = e;
       if (!isCursorKey(key) || (isX(key) && !movesX)) return;
@@ -364,7 +378,8 @@ export const useCursor = <K extends record.Key>(
       else pressRef.current(key);
     };
     const handleKeyUp = (e: globalThis.KeyboardEvent): void => {
-      if (isCursorKey(e.key)) release();
+      if (isCursorKey(e.key)) return release();
+      if (hoversMenuRef.current()) menuKeyUp(e, openMenuRef.current);
     };
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);

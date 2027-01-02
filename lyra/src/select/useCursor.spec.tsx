@@ -345,6 +345,57 @@ describe("Select keyboard hover", () => {
     });
   });
 
+  describe("menu keys", () => {
+    const SHIFT_F10 = { key: "F10", code: "F10", shiftKey: true };
+    const MENU_KEY = { key: "ContextMenu", code: "ContextMenu" };
+
+    const renderMenuCursor = (initialHover: number, areaActive = true) => {
+      const contextMenu = vi.fn();
+      const order: Select.Order<string> = {
+        getOrder: () => DATA,
+        subscribe: () => () => {},
+        scrollTo: vi.fn(),
+        click: vi.fn(),
+        contextMenu,
+        hasMenu: (key) => key === "bravo",
+      };
+      renderHook(() => Select.useCursor({ order, initialHover, keysActive: true }), {
+        wrapper: ({ children }: PropsWithChildren): ReactElement => (
+          <Shortcut.Provider>
+            <Shortcut.Area active={areaActive}>{children}</Shortcut.Area>
+          </Shortcut.Provider>
+        ),
+      });
+      return contextMenu;
+    };
+
+    it("should open the menu of the hovered option on a press of Shift+F10", () => {
+      const contextMenu = renderMenuCursor(1);
+      expect(fireEvent.keyDown(window, SHIFT_F10)).toBe(false);
+      expect(contextMenu).toHaveBeenCalledExactlyOnceWith("bravo");
+    });
+
+    it("should open the menu of the hovered option on a release of the Menu key", () => {
+      const contextMenu = renderMenuCursor(1);
+      expect(fireEvent.keyDown(window, MENU_KEY)).toBe(false);
+      expect(contextMenu).not.toHaveBeenCalled();
+      expect(fireEvent.keyUp(window, MENU_KEY)).toBe(false);
+      expect(contextMenu).toHaveBeenCalledExactlyOnceWith("bravo");
+    });
+
+    it.each([
+      { name: "the hovered option has no menu", hover: 0, areaActive: true },
+      { name: "no option holds the hover", hover: -1, areaActive: true },
+      { name: "an area around it is inactive", hover: 1, areaActive: false },
+    ])("should ignore the menu keys while $name", ({ hover, areaActive }) => {
+      const contextMenu = renderMenuCursor(hover, areaActive);
+      expect(fireEvent.keyDown(window, SHIFT_F10)).toBe(true);
+      expect(fireEvent.keyDown(window, MENU_KEY)).toBe(true);
+      expect(fireEvent.keyUp(window, MENU_KEY)).toBe(true);
+      expect(contextMenu).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Enter", () => {
     beforeAll(() => mockGeometry(100, 100));
 
