@@ -123,10 +123,7 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	s.parts.RLock()
 	defer s.parts.RUnlock()
 	start := time.Now()
-	if unknown := lo.Filter(s.spans, func(sp *span, i int) bool {
-		return !sp.asked && s.replaces(sp.Channel) &&
-			len(within(free[i], part)) > 0
-	}); len(unknown) > 0 {
+	if unknown := s.unknown(free, part); len(unknown) > 0 {
 		return s.ask(ctx, unknown)
 	}
 	read := func(write func(framer.Frame) error) error {
@@ -174,6 +171,14 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	s.confirm()
 	s.window.Took(time.Since(start))
 	return true, nil
+}
+
+// unknown returns the spans with free times in part for which the other Core must first
+// say what it holds.
+func (s *lateSender) unknown(free [][]telem.TimeRange, part telem.TimeRange) []*span {
+	return lo.Filter(s.spans, func(sp *span, i int) bool {
+		return !sp.asked && s.replaces(sp.Channel) && len(within(free[i], part)) > 0
+	})
 }
 
 // writePart writes the frames that read gives to the copies of keys, and lets live
