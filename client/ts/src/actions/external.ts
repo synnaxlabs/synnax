@@ -16,6 +16,7 @@ export {
   type Domain,
   type Frame,
   type Options,
+  type PrepareHandler,
   type Preprocess,
   type Reducer,
   type SendDispatch,

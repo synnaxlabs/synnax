@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -575,6 +575,14 @@ interface Prepared<Action> {
   tooLarge?: (refusal: Error) => Error;
 }
 
+/**
+ * Does work on a doc that the store does not hold yet. It pauses the slicer between its
+ * steps.
+ */
+export interface PrepareHandler<State> {
+  (next: State, slicer: scheduler.Slicer): Promise<void>;
+}
+
 /** The channel listener of a controller. */
 export interface Listener<Key extends record.Key, Action> extends query.Listener<
   z.ZodType<Frame<Key, Action>>
@@ -602,6 +610,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly edits = new observe.Observer<{ key: Key; actions: Action[] }>();
   /** What the frames that apply next reduce to. */
   private slices: Array<Slices<State, Action>> = [];
+  private readonly preparers = new Map<Key, Set<PrepareHandler<State>>>();
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
@@ -1857,6 +1866,39 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     }
   }
 
+  /**
+   * Calls handler with the doc that a large frame of another client makes, before the
+   * store holds it. The frame waits for the handler once. When the doc changes in the
+   * meantime, the store holds a later one that the handler did not get. A doc with a
+   * pending entry gets no call, since the store then makes the doc again with the
+   * entry.
+   */
+  onPrepare(handler: PrepareHandler<State>, key: Key): destructor.Destructor {
+    const handlers = map.getOrInsert(this.preparers, key, () => new Set());
+    handlers.add(handler);
+    return () => {
+      handlers.delete(handler);
+      if (handlers.size === 0 && this.preparers.get(key) === handlers)
+        this.preparers.delete(key);
+    };
+  }
+
+  private async prepare(
+    docs: ReadonlyMap<Key, State>,
+    slicer: scheduler.Slicer,
+  ): Promise<void> {
+    for (const [key, next] of docs)
+      for (const handler of [...(this.preparers.get(key) ?? [])]) {
+        if (this.rebases.has(key)) break;
+        try {
+          await handler(next, slicer);
+        } catch (exc) {
+          // The doc is right without the handler, so the frame still applies.
+          this.params.onError(errors.fromUnknown(exc));
+        }
+      }
+  }
+
   private confirm(key: Key, dispatchKey: string): void {
     const sending = this.queues.get(key)?.sending;
     if (sending?.entry.dispatchKey === dispatchKey) sending.confirmed = true;
@@ -1939,8 +1981,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       for (let done = false; !done;) {
         done = true;
         const bases = new Map<Key, State>();
+        // The docs that a large frame of another client changes.
+        const large = new Map<Key, State>();
         for (const [i, frame] of frames.entries()) {
-          const { key, seq } = frame;
+          const { key, seq, dispatchKey } = frame;
           if (!this.docs.has(key)) continue;
           if ("sample" in frame) {
             done = false;
@@ -1953,6 +1997,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             break;
           }
           if (seq !== 0 && seq <= this.docs.seqOf(key)) continue;
+          // An echo that comes after its edit settled does not apply.
+          if (this.unechoed.get(key)?.has(dispatchKey)) continue;
           const base =
             bases.get(key) ?? this.rebases.get(key)?.base ?? this.docs.get(key);
           if (base == null) continue;
@@ -1963,15 +2009,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
             this.slices.push(slices);
           }
           try {
-            bases.set(key, slices.result().next);
+            const { next } = slices.result();
+            bases.set(key, next);
+            if (large.has(key) || frame.actions.length > SLICE_ACTIONS)
+              large.set(key, next);
           } catch {
             // The frame reports the error when it applies.
           }
         }
-        // Once only, so changes of the base cannot hold the frames back.
+        // Once only, so changes of the doc cannot hold the frames back.
         if (done && !paused) {
           paused = true;
           done = false;
+          await this.prepare(large, slicer);
           await new scheduler.Slicer(0).pause();
         }
       }

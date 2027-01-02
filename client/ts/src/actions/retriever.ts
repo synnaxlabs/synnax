@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,13 @@
 import { array, type destructor, type record } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { Controller, Domain, Options, Transaction } from "@/actions/controller";
+import type {
+  Controller,
+  Domain,
+  Options,
+  PrepareHandler,
+  Transaction,
+} from "@/actions/controller";
 import { query } from "@/query";
 
 /**
@@ -63,6 +69,20 @@ export abstract class Retriever<
    */
   async redo(key: K): Promise<boolean> {
     return await this.dispatcher.redo(key);
+  }
+
+  /**
+   * Calls handler with the record that a large edit from another client makes, before
+   * the cache holds it. A view can then do its slow reads of the record ahead of the
+   * change. Until the handler resolves, the cache applies no streamed change to any
+   * record, so the handler must finish soon. If it fails, the cache reports the error,
+   * and the edit still applies. Small edits do not call it, and neither does an edit
+   * that arrives while this client has an unconfirmed edit of the record. Returns a
+   * destructor that unsubscribes.
+   * @internal
+   */
+  onPrepare(handler: PrepareHandler<V>, key: K): destructor.Destructor {
+    return this.dispatcher.onPrepare(handler, key);
   }
 
   /** Whether the record has a live undo entry. */

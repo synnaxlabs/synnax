@@ -1079,6 +1079,33 @@ describe("store", () => {
   });
 
   describe("cache", () => {
+    it("should give a large edit of another client to a view before it applies", async () => {
+      const viewer = createTestClient();
+      await waitForStreamLive(viewer.connection);
+      const { key: project } = await client.projects.create({ name: id.create() });
+      const { key } = await client.tables.create({
+        project,
+        name: "prepare",
+        rows: [row("r0", 30, { a: mkText("before") })],
+        columns: [{ size: 80 }],
+      });
+      await viewer.tables.retrieve(key);
+      const cached = () => viewer.tables.watch(key).getCached();
+      const seen: unknown[] = [];
+      viewer.tables.onPrepare(async (next) => {
+        seen.push(next, cached());
+        await Promise.resolve();
+      }, key);
+      const sizes = Array.from({ length: 20 }, (_, i) =>
+        table.resizeRow({ key: "r0", size: 40 + i }),
+      );
+      await client.tables.dispatch(key, sizes);
+      await expect
+        .poll(() => seen)
+        .toMatchObject([{ rows: [{ size: 59 }] }, { rows: [{ size: 30 }] }]);
+      await expect.poll(cached).toBe(seen[0]);
+    });
+
     it("should report a table that another client deletes", async () => {
       const created = await client.tables.create({
         project: (await client.projects.create({ name: `Table ${id.create()}` })).key,
