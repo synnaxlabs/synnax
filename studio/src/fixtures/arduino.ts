@@ -80,9 +80,9 @@ export const arduino = async ({
   })();
 
   return {
-    command: command.name,
-    state: state.name,
-    value: value.name,
+    command: command.handle,
+    state: state.handle,
+    value: value.handle,
     stop: async () => {
       running = false;
       streamer.close();
