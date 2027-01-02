@@ -58,7 +58,9 @@ var firstVersions = map[string]imex.Version{
 	"mqtt_write":          3,
 	"ni_analog_read":      4,
 	"ni_analog_write":     4,
+	"ni_chassis":          1,
 	"ni_counter_read":     4,
+	"ni_device":           2,
 	"ni_digital_read":     4,
 	"ni_digital_write":    4,
 	"opc_read":            3,
@@ -146,9 +148,6 @@ func (l *lifter) lift(
 	text string,
 	beside *string,
 ) (liftedFile, error) {
-	if env.Name == "" {
-		return liftedFile{}, validate.PathedError(validate.ErrRequired, "name")
-	}
 	// The name of such a file can come from its path, so its texts do not identify it.
 	if beforeTrees(env) {
 		return liftedFile{env: env, text: text, beside: beside}, nil

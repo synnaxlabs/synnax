@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -249,12 +249,38 @@ func newLoneValueMigration(service *arc.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			return rewriteArcs(ctx, tx, channelv1.LoneValues{
-				Renames: renames,
-				Ambient: storedArcSymbols(),
-				// A v0.62 Core held no Arc in a project.
-				Modules: service.StoredModules(tx, nil),
-			}, arcs)
+			w := channelv1.NewStoredLoneValues(
+				renames, storedArcSymbols(), service.StoredModules(tx),
+			)
+			return rewriteArcs(ctx, tx, w, arcs)
+		},
+	)
+}
+
+// newCastMigration returns the migration that rewrites each cast in an Arc that Arc now
+// reads in another way, so that it keeps its v0.62 value (channelv1.Casts). It runs
+// after newLoneValueMigration, so each line parses, and before every pass that needs
+// the text of an Arc to compile.
+func newCastMigration(service *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_casts",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			channels, err := storedChannels(ctx, tx)
+			if err != nil {
+				return err
+			}
+			renames, err := channelv1.DashRename(tx, channels)
+			if err != nil {
+				return err
+			}
+			arcs, err := storedArcs(ctx, tx)
+			if err != nil {
+				return err
+			}
+			w := channelv1.NewStoredCasts(
+				renames, storedArcSymbols(), service.StoredModules(tx),
+			)
+			return rewriteArcs(ctx, tx, w, arcs)
 		},
 	)
 }
@@ -566,8 +592,10 @@ func reportRenames(
 
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
-// name needs, for each name with a '-' that has a second reading, and for each line
-// that was only a value and can have an effect (channelv1.StagedTextSites).
+// name needs, for each name with a '-' that has a second reading, for each line that
+// was
+// only a value and can have an effect, and for each cast that channelv1.Casts warns
+// about (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,

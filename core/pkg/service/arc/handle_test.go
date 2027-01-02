@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -300,29 +300,6 @@ var _ = Describe("Handles", func() {
 			Expect(storedFolder(ctx, lib).Handle).To(Equal("fh_Lib"))
 			Expect(storedArc(ctx, odd).Handle).To(Equal("fh_limits_2"))
 			Expect(storedArc(ctx, automation).Handle).To(Equal("fh_limits_3"))
-		})
-
-		It("Should keep the module that StoredModules finds at a path", func(
-			ctx SpecContext,
-		) {
-			base := func(i byte, in *folder.Key, raw string) arc.Base {
-				b := textArc(raw)
-				b.Key, b.Name, b.Folder = key(i), "fh_limits", in
-				return b
-			}
-			lib := storeFolder(ctx, folder.Folder{Key: key(1), Name: "fh_lib"})
-			store(ctx, arc.TypeAutomation, base(2, nil, "// automation"))
-			store(ctx, arc.TypeModule, base(3, nil, "// module"))
-			store(ctx, arc.TypeModule, base(4, &lib, "// in a folder"))
-			check := func() {
-				GinkgoHelper()
-				read := svc.StoredModules(tx, nil)
-				Expect(read(ctx, "fh_limits")).To(Equal("// module"))
-				Expect(read(ctx, "fh_lib.fh_limits")).To(Equal("// in a folder"))
-			}
-			check()
-			fill(ctx)
-			check()
 		})
 
 		It("Should keep two module names that differ in case", func(ctx SpecContext) {

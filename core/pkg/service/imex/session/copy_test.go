@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -82,6 +82,7 @@ func copierOf(c core) *session.Copier {
 	GinkgoHelper()
 	return MustSucceed(session.NewCopier(session.CopierConfig{
 		ImEx:        c.ImEx,
+		Retention:   c.Retention,
 		Channel:     c.Channel,
 		Calculation: c.Calculation,
 		Resource:    c.Resource,
@@ -496,6 +497,18 @@ var _ = Describe("Copier", func() {
 				want[at] = content
 			}
 			Expect(export(ctx, next, made.Project.Key)).To(Equal(want))
+		})
+
+		It("Should send a client the file of a project whose name is taken", func(
+			ctx SpecContext,
+		) {
+			p, _ := createStand(ctx)
+			files := export(ctx, c, p.Key)
+			Expect(create(ctx, c, files, session.CopyOptions{})).Error().To(
+				WithTransform(overWire, MatchError(ContainSubstring(
+					"projects/stand 3/project.json: name: ",
+				))),
+			)
 		})
 
 		It("Should use a global record that the Core has, and tell when it differs",
@@ -1158,10 +1171,12 @@ var _ = Describe("Copier", func() {
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`projects/stand 3/arc/interlock.json: no channel is at "valve_1"`,
+					`projects/stand 3/arc/interlock.json: units.0.channel: `+
+						`no channel is at "valve_1"`,
 				)),
 				MatchError(ContainSubstring(
-					`projects/stand 3/arc/purge.json: no channel is at "valve_1"`,
+					`projects/stand 3/arc/purge.json: units.0.channel: `+
+						`no channel is at "valve_1"`,
 				)),
 			))
 		})
@@ -1296,6 +1311,9 @@ var _ = Describe("Copier", func() {
 			Entry("a folder that no tree has", func() {
 				files[root+"plots/pressure.json"] = files[plot]
 			}, "plots/pressure.json: a tree has no such file or folder"),
+			Entry("the file of a device, which no copy reads", func() {
+				files[root+"devices/mod1.json"] = `{"type":"ni_device","name":"Mod 1"}`
+			}, "devices/mod1.json: a copy or an apply does not read device files yet"),
 			Entry("a name for the folder of a type", func() {
 				files[root+"lineplots/folder.json"] = `{"name":"Plots"}`
 			}, "only a folder of records can have a name"),
@@ -1317,12 +1335,14 @@ var _ = Describe("Copier", func() {
 		)
 
 		It("Should name each wrong file", func(ctx SpecContext) {
-			files[plot] = "{"
+			files[plot] = files[root+"project.json"]
 			files[root+"panels/operations.json"] = "{"
-			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
-				MatchError(ContainSubstring(plot)),
-				MatchError(ContainSubstring("panels/operations.json")),
-			))
+			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(
+				WithTransform(overWire, SatisfyAll(
+					MatchError(ContainSubstring(plot+": type: no importer registered")),
+					MatchError(ContainSubstring(root+"panels/operations.json: ")),
+				)),
+			)
 		})
 	})
 })

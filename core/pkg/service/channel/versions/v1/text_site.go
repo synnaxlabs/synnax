@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,9 @@ import (
 // renamePrefix, so StagedRenames reads no site.
 const textSitePrefix = "sy_v63_staged_text_site/"
 
-// TextSite is a place in stored text that the upgrade warns about, such as a reference
-// that it left on the old name of a renamed channel.
+// TextSite is a place in stored text that the upgrade warns about: a reference that it
+// left on the old name of a renamed channel, a name with a '-', a line that was only a
+// value or that Arc now rejects, or a cast.
 type TextSite struct {
 	// Holder is the resource whose text holds the reference: a calculated channel or an
 	// Arc.
@@ -56,6 +57,8 @@ type TextSite struct {
 	// Rejected is the error of a line that Arc now rejects and the upgrade kept. The
 	// site then has no Name.
 	Rejected string `json:"rejected,omitempty"`
+	// Cast is set on a cast. The site then has no names.
+	Cast *Cast `json:"cast,omitempty"`
 }
 
 // Report returns the message and the description of the warning about s, in the text of
@@ -93,6 +96,9 @@ func (s TextSite) Report(holder string) (message, description string) {
 				"value, delete the line.",
 			where, at,
 		)
+	}
+	if s.Cast != nil {
+		return s.Cast.report(where, at)
 	}
 	spaced := strings.ReplaceAll(s.Name, "-", " - ")
 	switch s.Dash {

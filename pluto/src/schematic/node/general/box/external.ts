@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,5 +20,5 @@ export const spec: Spec<"box", schematic.BoxNodeConfig> = {
   Node: Symbol,
   Preview,
   zIndex: 2,
-  labelInside: true,
+  inside: ["label"],
 };

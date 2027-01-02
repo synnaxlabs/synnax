@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,6 +39,8 @@ func telemNode(
 		node, err = migrateGauge(ctx, v)
 	case v13.ScaleNodeConfig:
 		node, err = migrateScale(ctx, v)
+	case v13.TankNodeConfig:
+		node, err = migrateTank(ctx, v)
 	default:
 		return nil, false, nil
 	}

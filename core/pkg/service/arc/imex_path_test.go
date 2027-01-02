@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -122,7 +122,11 @@ var _ = Describe("ImEx paths", func() {
 	It("Should rewrite a value of a stage that calls a stored module when it imports "+
 		"an older file", func(ctx SpecContext) {
 		module := "mod_" + rand.Text()
-		importText(ctx, 4, "arc-module", module, "export func f() f64 { return 1.0 }")
+		place, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
+		createIn(ctx, place, name)
+		m := importText(ctx, 4, "arc-module", module,
+			"export func f() f64 { return f64("+name+") }")
+		Expect(rawOf(m)).To(ContainSubstring(place + "." + name))
 		b := importText(ctx, 4, "arc", "lone_"+rand.Text(),
 			"import "+module+"\ns := stage {\n    "+module+".f() + 1.0\n}\n")
 		Expect(rawOf(b)).To(Equal(

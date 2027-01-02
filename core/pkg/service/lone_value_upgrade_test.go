@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -108,4 +108,28 @@ var _ = Describe("Lone value upgrade", func() {
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 		},
 	)
+
+	It("Should rewrite the lone values and the casts of a program and its module, and "+
+		"compile", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"raw"}, func([]channelv1.Channel) {})
+		module := storeModule(ctx, n,
+			"export func wait() i64 ms {\n    1 + 2\n    return i64 ms(10hz)\n}")
+		arcs := storeArcs(ctx, n, []string{
+			"import m\nfunc f() {\n    raw * 2\n    x := i64 ms(5hz)\n}\n" +
+				"s := stage {\n    m.wait() + 1ms\n}\n",
+		}, nil)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, module)).To(Equal(
+			"export func wait() i64 ms {\n    /* 1 + 2 */\n" +
+				"    return i64 ms(i64(10hz))\n}",
+		))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(
+			"import m\nfunc f() {\n    unused := raw * 2\n" +
+				"    x := i64 ms(i64(5hz))\n}\n" +
+				"s := stage {\n    m.wait() + 1ms -> unused_value()\n}\n" +
+				"\nfunc unused_value() {v i64 ms} {}\n",
+		))
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+	})
 })

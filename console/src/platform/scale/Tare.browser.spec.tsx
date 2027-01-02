@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,12 +38,18 @@ const client = createTestClient();
 const rack = await client.racks.create({ name: uniqueName("rack") });
 
 const createChannel = async (dataType = "float64"): Promise<channel.Channel> =>
-  await client.channels.create({ name: uniqueName("load"), dataType, virtual: true });
+  await client.channels.create({
+    name: uniqueName("load"),
+    dataType,
+    virtual: true,
+    unit: "kN",
+  });
 
 const createTask = async (): Promise<task.Task> =>
   await rack.createTask({ name: uniqueName("task"), type: "opc_read", config: {} });
 
 interface RenderOptions extends Partial<Pick<opcua.ReadChannel, "raw">> {
+  unit?: string;
   taskKey?: task.Key;
   tare?: Partial<task.Tare>;
   running?: boolean;
@@ -59,6 +65,7 @@ interface RenderOptions extends Partial<Pick<opcua.ReadChannel, "raw">> {
 const renderSection = async (
   { key: channel }: channel.Channel,
   {
+    unit = "kN",
     taskKey,
     tare,
     running = true,
@@ -77,7 +84,7 @@ const renderSection = async (
         path={input0.scale}
         rawPath={input0.raw}
         channelPath={input0.channel}
-        unit="kN"
+        unit={unit}
         scales={[]}
         tareable={tareable}
         skipped={skipped}
@@ -179,6 +186,14 @@ describe("Scale.Section tare", () => {
   });
 
   it.each<[string, RenderOptions]>([
+    ["while the task has an edit", { drifted: true }],
+    ["when only the channel has one", { unit: "" }],
+  ])("should show the offset with no unit %s", async (_, options) => {
+    await renderSection(await createChannel(), { ...options, tare: { offset: 12 } });
+    expect(await screen.findByText(/^12\.00 reads as 0/)).toBeTruthy();
+  });
+
+  it.each<[string, RenderOptions]>([
     ["while the task is stopped", { running: false }],
     ["a channel that the task skips", { skipped: true }],
   ])("should clear but not tare %s", async (_, options) => {
@@ -208,12 +223,14 @@ describe("Scale.Section tare", () => {
     expect(screen.queryByText("Tare")).toBeNull();
   });
 
-  it.each<[string, number, string | undefined]>([
-    ["keep the tare of an input that a redeploy scales as before", 250, undefined],
-    ["drop the tare when a redeploy removes the scale", 5, "5.000 kN after redeploy"],
-  ])("should %s", async (_, reading, next) => {
+  it.each<[string, string, number, string | undefined]>([
+    ["keep the tare when a redeploy changes nothing", "kN", 250, undefined],
+    ["keep the tare when a redeploy changes the unit", "lbf", 250, "240.0 lbf"],
+    ["drop the tare when a redeploy removes the scale", "kN", 5, "5.000 kN"],
+  ])("should %s", async (_, unit, reading, next) => {
     const [ch, raw] = [await createChannel(), await createChannel()];
     await renderSection(ch, {
+      unit,
       raw: { channel: raw.key },
       drifted: true,
       tare: { offset: 10 },
@@ -224,7 +241,9 @@ describe("Scale.Section tare", () => {
       await waitFor(async () => {
         await writer.write({ [ch.key]: 240, [raw.key]: reading });
         expect(screen.getByLabelText("Raw reading now")).toBeTruthy();
-        expect(screen.queryByLabelText("Value after redeploy")?.textContent).toBe(next);
+        expect(screen.queryByLabelText("Value after redeploy")?.textContent).toBe(
+          next && `${next} after redeploy`,
+        );
       });
     } finally {
       await writer.close();

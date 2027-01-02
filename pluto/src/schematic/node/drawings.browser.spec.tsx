@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,9 @@ import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
 import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 // General widgets, tanks, and cylinders draw from their config, not a fixed drawing.
 const EXCLUDED_GROUP = "general";
@@ -158,7 +158,7 @@ const NODE_TYPES = { symbol: Symbol };
 // Its channels hold no data.
 const Wrapper = createSynnaxWrapper({
   client: null,
-  additionalRegistry: { ...symbolNode.REGISTRY, ...value.REGISTRY },
+  additionalRegistry: { ...symbolNode.REGISTRY, ...readout.REGISTRY },
   renderContext: canvasTest.record(),
   telemFactories: [TelemTest.createChannels().factory],
 });

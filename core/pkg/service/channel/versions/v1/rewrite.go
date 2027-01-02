@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -201,6 +202,8 @@ type Result struct {
 	// Rejected is the error of the first line of the text that Arc now rejects, or nil
 	// (LoneValues).
 	Rejected *diagnostics.Diagnostic
+	// Casts are the casts that the upgrade warns about (Casts), in order.
+	Casts []Cast
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -910,6 +913,8 @@ type parsed struct {
 	diag *diagnostics.Diagnostics
 	// types gets the types that the analysis finds.
 	types map[antlr.ParserRuleContext]types.Type
+	// casts returns each cast. Call it after analyze.
+	casts func() []expression.Cast
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -938,6 +943,8 @@ type Analysis struct {
 	Diagnostics *diagnostics.Diagnostics
 	// Types holds the type of each part of an expression that the analysis typed.
 	Types map[antlr.ParserRuleContext]types.Type
+	// Casts is each cast of the text.
+	Casts []expression.Cast
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -959,6 +966,7 @@ func (w Rewriter) Analyze(
 		Shift:       p.shift,
 		Diagnostics: p.diag,
 		Types:       p.types,
+		Casts:       p.casts(),
 	}, true, nil
 }
 
@@ -1030,6 +1038,9 @@ func (w Rewriter) parse(
 				ast:     block,
 				diag:    aCtx.Diagnostics,
 				types:   aCtx.TypeMap,
+				casts: func() []expression.Cast {
+					return expression.Casts(aCtx)
+				},
 			}, true, nil
 		}
 	case FormBody:
@@ -1050,6 +1061,9 @@ func (w Rewriter) parse(
 				ast:   t.AST,
 				diag:  aCtx.Diagnostics,
 				types: aCtx.TypeMap,
+				casts: func() []expression.Cast {
+					return expression.Casts(aCtx)
+				},
 			}, true, nil
 		}
 	default:
@@ -1115,6 +1129,9 @@ func (w Rewriter) parseBody(
 		ast:     block,
 		diag:    aCtx.Diagnostics,
 		types:   aCtx.TypeMap,
+		casts: func() []expression.Cast {
+			return expression.Casts(aCtx)
+		},
 	}, true, nil
 }
 
@@ -1161,8 +1178,8 @@ func position(text string, offset int) (int, int) {
 }
 
 // TextSites returns each kept reference of res, each with a Dash, each line of Unused,
-// and the line of Rejected as a text site of holder. function names the graph function
-// that holds the text, or is empty for none.
+// the line of Rejected, and each of its Casts as a text site of holder. function names
+// the graph function that holds the text, or is empty for none.
 func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 	var sites []TextSite
 	for _, r := range res.References {
@@ -1198,6 +1215,15 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 			Line:     int(r.Range.Start.Line) + 1,
 			Column:   int(r.Range.Start.Character),
 			Rejected: r.Message,
+		})
+	}
+	for _, c := range res.Casts {
+		sites = append(sites, TextSite{
+			Holder:   holder,
+			Function: function,
+			Line:     c.Line,
+			Column:   c.Column,
+			Cast:     &c,
 		})
 	}
 	return sites

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,8 +52,34 @@ type LoneValues struct {
 	Renames *Renames
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
-	// Modules returns the text of the module at an import path. May be nil.
-	Modules ModuleSource
+	// Modules returns a new resolver of the modules that one text imports. May be nil.
+	Modules func() symbol.ModuleResolver
+}
+
+// NewStoredLoneValues returns LoneValues for the texts that a v0.62 Core stored, whose
+// modules source reads. It rewrites the lone values and the casts of each module before
+// it reads its members, since the analysis refuses a module with one of them.
+func NewStoredLoneValues(
+	renames *Renames,
+	ambient []*symbol.Symbol,
+	source ModuleSource,
+) LoneValues {
+	l := LoneValues{Renames: renames, Ambient: ambient}
+	c := Casts{Renames: renames, Ambient: ambient}
+	l.Modules = newStoredModules(
+		renames, ambient, source,
+		func(ctx context.Context, src Source) (string, error) {
+			res, err := l.rewrite(ctx, src)
+			if err != nil {
+				return "", err
+			}
+			src.Text = res.Text
+			res, err = c.rewrite(ctx, src)
+			return res.Text, err
+		},
+	)
+	c.Modules = l.Modules
+	return l
 }
 
 var _ TextRewriter = LoneValues{}
@@ -61,24 +87,20 @@ var _ TextRewriter = LoneValues{}
 // RewriteAll implements TextRewriter. The result of a text with a line that Arc still
 // rejects has it in Rejected. A text that a v0.62 Core could not parse stays as it is.
 func (l LoneValues) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
-	results, modules := make([]Result, len(srcs)), make(map[string]string)
+	results := make([]Result, len(srcs))
 	for i, src := range srcs {
 		var err error
-		if results[i], err = l.rewrite(ctx, src, modules); err != nil {
+		if results[i], err = l.rewrite(ctx, src); err != nil {
 			return nil, err
 		}
 	}
 	return results, nil
 }
 
-func (l LoneValues) rewrite(
-	ctx context.Context,
-	src Source,
-	modules map[string]string,
-) (Result, error) {
+func (l LoneValues) rewrite(ctx context.Context, src Source) (Result, error) {
 	r := Rewriter{Ambient: l.Ambient}
 	if l.Modules != nil {
-		r.Modules = newModuleLoader(l.Modules, modules, l.Renames, l.Ambient, l.rewrite)
+		r.Modules = l.Modules()
 	}
 	a, ok, err := r.Analyze(ctx, src, names{renames: l.Renames})
 	if err != nil {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1342,6 +1342,17 @@ var _ = Describe("Service", func() {
 			Expect(unitAt(ctx, t, "raw", "channel")).To(Equal("V"))
 			Expect(retrieveChannel(ctx, keyAt(t, "b", "channel")).UnitText()).
 				To(Equal("V"))
+		})
+
+		It("Should make a channel whose first samples are in its unit", func(
+			ctx SpecContext,
+		) {
+			t := readTask(dev, analog("a", "AIN0"))
+			Expect(create(ctx, &t)).To(Succeed())
+			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(made.Unit).To(Equal(channel.UnlabeledUnit))
+			Expect(made.Units).
+				To(Equal(map[channel.UnitKey]string{channel.UnlabeledUnit: "V"}))
 		})
 
 		It("Should state the unit of the port for raw readings", func(ctx SpecContext) {

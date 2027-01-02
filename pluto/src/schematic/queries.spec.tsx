@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -330,6 +330,61 @@ describe("schematic queries", () => {
       });
       expect(result.current.configs).toBe(initial);
     });
+  });
+
+  describe("accessory hosts", () => {
+    const { Accessories } = Schematic.Node;
+
+    it.each([
+      { assembly: true, jacketed: true, coiled: true, fitted: ["coil"] },
+      { assembly: false, jacketed: false, coiled: false, fitted: [] },
+    ])(
+      "should tell a tank of its jacket and its coil when assembly is $assembly",
+      async ({ assembly, ...expected }) => {
+        const inGroup = { parent: "group", position: xy.ZERO };
+        const { key } = await client.schematics.create({
+          project: proj.key,
+          name: `hosts_${uuid.create()}`,
+          nodes: [
+            {
+              key: "group",
+              position: xy.ZERO,
+              config: { variant: "group_box", assembly },
+            },
+            {
+              ...inGroup,
+              key: "jacket",
+              config: { variant: "tank", jacketCoverage: 60 },
+            },
+            { ...inGroup, key: "tank", config: { variant: "tank" } },
+            {
+              ...inGroup,
+              key: "coil",
+              config: {
+                variant: "symbol",
+                spec: { type: "builtin", name: "immersion_coil" },
+              },
+            },
+          ],
+        });
+        const seen = vi.fn();
+        const Probe = (): null => {
+          seen({
+            jacketed: Accessories.useHasJacket("tank"),
+            coiled: Accessories.useHasCoil("tank"),
+            fitted: [...Accessories.useFitted()],
+          });
+          return null;
+        };
+        await renderSuspendable(
+          <Schematic.Suspended schematicKey={key}>
+            <Probe />
+          </Schematic.Suspended>,
+          Wrapper,
+        );
+        await waitFor(() => expect(seen).toHaveBeenLastCalledWith(expected));
+      },
+    );
   });
 
   describe("useElementName", () => {

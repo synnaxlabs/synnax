@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -200,16 +200,16 @@ var _ = Describe("LoneValues", func() {
 			ctx SpecContext, modules map[string]string, text string,
 		) v1.Result {
 			GinkgoHelper()
-			l := v1.LoneValues{
-				Renames: v1.PathRename(nil, nil),
-				Ambient: stl.NewSymbols(),
-				Modules: func(_ context.Context, path string) (string, error) {
+			l := v1.NewStoredLoneValues(
+				v1.PathRename(nil, nil),
+				stl.NewSymbols(),
+				func(_ context.Context, path string) (string, error) {
 					if raw, ok := modules[path]; ok {
 						return raw, nil
 					}
 					return "", errors.Newf("no module %s", path)
 				},
-			}
+			)
 			return MustSucceed(l.RewriteAll(ctx, []v1.Source{{
 				Text: text, Form: v1.FormProgram,
 			}}))[0]
@@ -235,6 +235,11 @@ var _ = Describe("LoneValues", func() {
 			Entry("of a module with a lone value of its own", map[string]string{
 				"lib": "export func count() f64 {\n    1 + 2\n    return 1.0\n}",
 			}),
+			Entry("of a module with a lone value and a cast that Arc now refuses",
+				map[string]string{
+					"lib": "export func count() f64 {\n    1 + 2\n" +
+						"    return f64((series i64 ms([1s]))[0])\n}",
+				}),
 			Entry("of a module that imports another with a lone value",
 				map[string]string{
 					"lib": "import base\nexport func count() f64 {\n" +
@@ -297,6 +302,8 @@ var _ = Describe("LoneValues", func() {
 		Entry("with a call and a channel", "bump() * f64(pt)", "f64", v1.UnusedSampled),
 		Entry("with a division", "10 / i64(pt)", "i64", v1.UnusedSampled),
 		Entry("with a division of numbers", "10 / 5", "i64", v1.UnusedKept),
+		Entry("with a cast that Arc now refuses", "i64 ms(10hz)", "i64 ms",
+			v1.UnusedKept),
 	)
 
 	It("Should report the same effect for a value that reads a channel only through "+

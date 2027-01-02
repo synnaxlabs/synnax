@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,9 +21,6 @@ describe("colorFallback", () => {
   it("should return the fallback the variant's spec declares", () => {
     expect(Schematic.colorFallback("barColor", "gauge", THEME, SERIES)).toEqual(
       THEME.colors.gray.l9,
-    );
-    expect(Schematic.colorFallback("textColor", "tank", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l10,
     );
     expect(Schematic.colorFallback("fillColor", "button", THEME, SERIES)).toEqual(
       THEME.colors.primary.z,
