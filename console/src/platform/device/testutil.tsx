@@ -455,7 +455,7 @@ export const renderWithDeviceForm = async (
     channels,
     mode,
     client = null,
-    project = null,
+    project,
     onCaughtError,
   }: RenderWithDeviceFormOptions,
 ): Promise<RenderResult & { store: TestStore }> => {
@@ -467,7 +467,7 @@ export const renderWithDeviceForm = async (
       channels={channels}
       mode={mode}
     >
-      <Project.DocumentProvider value={project}>{ui}</Project.DocumentProvider>
+      <Project.DocumentProvider value={project ?? null}>{ui}</Project.DocumentProvider>
     </DeviceFormFixture>,
     { wrapper, onCaughtError },
   );

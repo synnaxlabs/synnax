@@ -40,6 +40,7 @@ import {
   GroupItem,
   useCreateGroup,
 } from "@/feature/schematic/toolbar/SymbolGroups";
+import { useCustomGroups } from "@/feature/schematic/toolbar/useCustomGroups";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Toolbar } from "@/platform/toolbar";
