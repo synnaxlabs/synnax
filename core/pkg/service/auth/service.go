@@ -262,10 +262,15 @@ func (s *Service) Hold(
 	var once sync.Once
 	release = func() {
 		once.Do(func() {
+			now := s.now()
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			if h.count--; h.count == 0 {
-				delete(s.mu.holds, key)
+			if h.count--; h.count > 0 {
+				return
+			}
+			delete(s.mu.holds, key)
+			if !h.over {
+				s.mu.seen[key] = max(s.mu.seen[key], now)
 			}
 		})
 	}
@@ -629,6 +634,21 @@ func (s *Service) LoadOrigins(
 		e.Origin = origins[e.Key]
 	}
 	return nil
+}
+
+// LoadLastActive raises the last use of each session to the newest one that this Core
+// knows, because storage can trail it. A held session is in use now.
+func (s *Service) LoadLastActive(sessions ...*Session) {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range sessions {
+		used := s.mu.seen[e.Key]
+		if h, ok := s.mu.holds[e.Key]; ok && !h.over {
+			used = now
+		}
+		e.LastActive = max(e.LastActive, used)
+	}
 }
 
 // refuse returns cause, the error of assertCurrent for the session with the given key.

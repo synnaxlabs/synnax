@@ -481,6 +481,11 @@ user agent. The Core does not check it. `address` is the IP address of the conne
 Behind a proxy, each session has the address of the proxy, because the Core does not
 read headers such as `X-Forwarded-For`, which any caller can set.
 
+The last use is the time of the last request, or the present time while a stream is
+open. The Core keeps it in memory and stores it about once per quarter of the
+`--session-idle-timeout`, which is every 42 hours by default. The time can be that far
+behind after the Core restarts, until the next request.
+
 To find old API keys, call `client.auth.api_keys.retrieve()` in Python or
 `client.auth.apiKeys.retrieve()` in TypeScript. Each key says who created it, when it
 was created, when it last rotated, and when it was last used. The Core stores the last

@@ -209,6 +209,7 @@ func (s *Service) Renew(
 	}); err != nil {
 		return RenewResponse{}, err
 	}
+	s.auth.LoadLastActive(&session)
 	u, err := s.userOf(ctx, session.Subject)
 	if err != nil {
 		return RenewResponse{}, err
@@ -280,9 +281,11 @@ func (s *Service) Retrieve(
 		Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
-	if err := s.auth.LoadOrigins(ctx, snap, lo.ToSlicePtr(sessions)...); err != nil {
+	listed := lo.ToSlicePtr(sessions)
+	if err := s.auth.LoadOrigins(ctx, snap, listed...); err != nil {
 		return RetrieveResponse{}, err
 	}
+	s.auth.LoadLastActive(listed...)
 	return RetrieveResponse{Sessions: sessions}, nil
 }
 

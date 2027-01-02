@@ -45,7 +45,9 @@ func TestSession(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db          *gorp.DB
+	db *gorp.DB
+	// clock is the clock of authSvc.
+	clock       *timetestutil.Clock
 	authSvc     *auth.Service
 	passwordSvc *password.Service
 	apiKeySvc   *apikey.Service
@@ -74,7 +76,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db, root = services.DB, services.Root
 	passwordSvc, userSvc = services.Password, services.User
 	apiKeySvc, rbacSvc = services.APIKey, services.RBAC
-	authSvc = services.OpenAuth(ctx, nil)
+	clock = timetestutil.NewClock(time.Now())
+	authSvc = services.OpenAuth(ctx, nil, auth.ServiceConfig{Clock: clock})
 	createUser, createKey, grant = services.CreateUser, services.CreateKey, services.Grant
 	apiSvc = newService(authSvc, newClock())
 	binder := services.NewBinder()

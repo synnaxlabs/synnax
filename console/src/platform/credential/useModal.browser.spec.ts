@@ -1369,6 +1369,46 @@ describe("useModal", () => {
       expect(left.map((s) => s.origin?.client)).toEqual(["Bench script"]);
     });
 
+    it("should show when each session was last used", async () => {
+      const client = createTestClient();
+      const retrieve = vi.spyOn(client.auth.sessions, "retrieve");
+      await openWithSessions(async () => client);
+      // An open stream moves the last use, so compare with the answer the dialog got.
+      const listed: auth.Session[] = await retrieve.mock.results[0].value;
+      expect(listed).toHaveLength(2);
+      for (const { origin, lastActive } of listed) {
+        if (origin == null) throw new Error("the session has no origin");
+        const opened = origin.created.toString("dateTime", "local");
+        const used = lastActive.toString("dateTime", "local");
+        const text = `${origin.address}, opened ${opened}, last used ${used}`;
+        expect(screen.getAllByText(text)).not.toHaveLength(0);
+      }
+      expect(screen.getAllByText(/, last used /)).toHaveLength(2);
+    });
+
+    it("should show only the last use of a session with no origin", async () => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const {
+        user: subject,
+        username,
+        password,
+      } = await createTestUser(client, {
+        role,
+      });
+      await createTestClient({ username, password }).auth.sessions.retrieve();
+      const id = user.resourceID(subject.key);
+      const [session] = await client.auth.sessions.retrieve([id]);
+      // Only an earlier release opens a session with no origin.
+      vi.spyOn(client.auth.sessions, "retrieve").mockResolvedValue([
+        { ...session, origin: undefined },
+      ]);
+      await openModal(Credential.useModal, { client, params: { subject: id } });
+      const used = session.lastActive.toString("dateTime", "local");
+      await screen.findByText(`Last used ${used}`);
+      expect(screen.queryByText(/opened/)).toBeNull();
+    });
+
     it("should offer no log out to a caller who may not delete the user", async () => {
       await openWithSessions(
         async (id) =>

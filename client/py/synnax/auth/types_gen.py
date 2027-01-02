@@ -97,8 +97,9 @@ class Session(BaseModel):
         credential: Is the key of the credential record the login matched.
         origin: Is when and from where the session opened. It is absent for a session
             that an earlier release opened.
-        last_active: Is the last time a request used the session, to the nearest quarter
-            of the idle timeout.
+        last_active: Is the last time a request used the session. It can be a quarter of
+            the idle timeout behind after the Core restarts, or when another Core served
+            the request.
     """
 
     key: SessionKey = Field(default_factory=uuid4)

@@ -112,6 +112,8 @@ describe("User.ProfileSettings", () => {
     expect(await screen.findByText("Night shift")).toBeTruthy();
     expect(screen.getAllByText("This session")).toHaveLength(1);
     expect(screen.getAllByText(/^\S+, opened \S+/)).toHaveLength(3);
+    // the own session shows no last use
+    expect(screen.getAllByText(/, last used /)).toHaveLength(2);
     await clickAndSettle("Log out other sessions");
     expect((await as.auth.sessions.retrieve()).length).toBe(3);
     const dialog = await screen.findByRole("dialog");

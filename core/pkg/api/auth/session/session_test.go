@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -302,12 +303,15 @@ var _ = Describe("Renew", func() {
 				Proof: passwordProof(creds.Username, creds.Password),
 			},
 		))
+		clock.Advance(time.Minute)
 		res := MustSucceed(apiSvc.Renew(authed(ctx, created.Token), struct{}{}))
 		Expect(res.Session.Key).To(Equal(created.Session.Key))
 		Expect(res.Session.Subject).To(Equal(root.ResourceID()))
 		Expect(res.User).ToNot(BeNil())
 		Expect(res.User.Key).To(Equal(root.Key))
 		expectLegacyUser(*res.User, creds.Username)
+		Expect(res.Session.LastActive).To(Equal(telem.NewTimeStamp(clock.Now())))
+		Expect(res.Session.LastActive).ToNot(Equal(created.Session.LastActive))
 	})
 })
 
@@ -458,6 +462,16 @@ var _ = Describe("Sessions", func() {
 			))
 			Expect(res.Sessions).To(HaveLen(1))
 			Expect(res.Sessions[0].Subject).To(Equal(bob.ResourceID()))
+		})
+		It("Should give a use that is not in storage yet", func(ctx SpecContext) {
+			clock.Advance(time.Minute)
+			res := MustSucceed(retrieveSessions(
+				authed(ctx, bobToken),
+				session.RetrieveRequest{},
+			))
+			Expect(res.Sessions).To(HaveLen(1))
+			Expect(res.Sessions[0].LastActive).
+				To(Equal(telem.NewTimeStamp(clock.Now())))
 		})
 		It(
 			"Should let the owner list another subject's sessions",

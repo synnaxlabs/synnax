@@ -1267,6 +1267,63 @@ var _ = Describe("Service", func() {
 				To(MatchError(ContainSubstring("run called after close")))
 		})
 	})
+	Describe("LoadLastActive", func() {
+		retrieve := func(ctx context.Context, key auth.SessionKey) auth.Session {
+			GinkgoHelper()
+			var stored auth.Session
+			Expect(svc.NewRetrieve().Where(auth.MatchKeys(key)).Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			return stored
+		}
+		It("Should give a use that is not in storage yet", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			clock.Advance(idle / 8)
+			MustSucceed(svc.Authenticate(ctx, token))
+			used := telem.NewTimeStamp(clock.Now())
+			clock.Advance(time.Minute)
+			listed := retrieve(ctx, session.Key)
+			Expect(listed.LastActive).To(Equal(session.LastActive))
+			svc.LoadLastActive(&listed)
+			Expect(listed.LastActive).To(Equal(used))
+			Expect(retrieve(ctx, session.Key).LastActive).To(Equal(session.LastActive))
+		})
+		It("Should keep a stored use that is later", func(ctx SpecContext) {
+			session, token := logIn(ctx)
+			MustSucceed(svc.Authenticate(ctx, token))
+			listed := retrieve(ctx, session.Key)
+			listed.LastActive += telem.TimeStamp(telem.Hour)
+			later := listed.LastActive
+			svc.LoadLastActive(&listed)
+			Expect(listed.LastActive).To(Equal(later))
+		})
+		It(
+			"Should keep the stored use of a session it never saw",
+			func(ctx SpecContext) {
+				session, _ := logIn(ctx)
+				clock.Advance(idle / 8)
+				listed := retrieve(ctx, session.Key)
+				svc.LoadLastActive(&listed)
+				Expect(listed.LastActive).To(Equal(session.LastActive))
+			},
+		)
+		It(
+			"Should count a stream as a use until the stream closes",
+			func(ctx SpecContext) {
+				session, _ := logIn(ctx)
+				_, release := MustSucceed2(svc.Hold(ctx, session.Key))
+				clock.Advance(idle / 8)
+				listed := retrieve(ctx, session.Key)
+				svc.LoadLastActive(&listed)
+				closed := telem.NewTimeStamp(clock.Now())
+				Expect(listed.LastActive).To(Equal(closed))
+				release()
+				clock.Advance(time.Minute)
+				listed = retrieve(ctx, session.Key)
+				svc.LoadLastActive(&listed)
+				Expect(listed.LastActive).To(Equal(closed))
+			},
+		)
+	})
 	Describe("Sweep", func() {
 		It("Should store the activity this node saw instead of ending the session",
 			func(ctx SpecContext) {

@@ -142,8 +142,9 @@ const sessionZSchema = z.object({
    */
   origin: originZ.optional(),
   /**
-   * lastActive is the last time a request used the session, to the nearest quarter of
-   * the idle timeout.
+   * lastActive is the last time a request used the session. It can be a quarter of the
+   * idle timeout behind after the Core restarts, or when another Core served the
+   * request.
    */
   lastActive: telem.timeStampZ,
 });

@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential, Synnax } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect } from "react";
 
 import { Modals } from "@/platform/modals";
@@ -24,9 +25,15 @@ const nameOf = ({ origin }: auth.Session): string =>
 // A session with no origin is from an earlier release, so it is older than the others.
 const createdOf = ({ origin }: auth.Session): bigint => origin?.created.valueOf() ?? 0n;
 
-const describe = ({ created, address }: auth.Origin): string => {
-  const time = created.toString("dateTime", "local");
-  return address === "" ? `Opened ${time}` : `${address}, opened ${time}`;
+const describe = ({ origin, lastActive }: auth.Session, current: boolean): string => {
+  const times: string[] = [];
+  if (origin != null)
+    times.push(`opened ${origin.created.toString("dateTime", "local")}`);
+  if (!current && (origin == null || lastActive.after(origin.created)))
+    times.push(`last used ${lastActive.toString("dateTime", "local")}`);
+  const text = times.join(", ");
+  if (origin == null || origin.address === "") return strings.capitalize(text);
+  return `${origin.address}, ${text}`;
 };
 
 interface RowProps {
@@ -35,28 +42,31 @@ interface RowProps {
   onLogOut?: () => void;
 }
 
-const Row = ({ session, current, onLogOut }: RowProps): ReactElement => (
-  <Flex.Box x align="center" justify="between" gap="medium">
-    <Flex.Box y gap="tiny" grow>
-      <Flex.Box x align="center" gap="small">
-        <Text.Text weight={500} overflow="fade" title={nameOf(session)}>
-          {nameOf(session)}
-        </Text.Text>
-        {current && <Badge.Badge>This session</Badge.Badge>}
+const Row = ({ session, current, onLogOut }: RowProps): ReactElement => {
+  const description = describe(session, current);
+  return (
+    <Flex.Box x align="center" justify="between" gap="medium">
+      <Flex.Box y gap="tiny" grow>
+        <Flex.Box x align="center" gap="small">
+          <Text.Text weight={500} overflow="fade" title={nameOf(session)}>
+            {nameOf(session)}
+          </Text.Text>
+          {current && <Badge.Badge>This session</Badge.Badge>}
+        </Flex.Box>
+        {description !== "" && (
+          <Text.Text level="small" color={9}>
+            {description}
+          </Text.Text>
+        )}
       </Flex.Box>
-      {session.origin != null && (
-        <Text.Text level="small" color={9}>
-          {describe(session.origin)}
-        </Text.Text>
+      {onLogOut != null && (
+        <Button.Button variant="text" tooltip="Log out session" onClick={onLogOut}>
+          <Icon.Logout />
+        </Button.Button>
       )}
     </Flex.Box>
-    {onLogOut != null && (
-      <Button.Button variant="text" tooltip="Log out session" onClick={onLogOut}>
-        <Icon.Logout />
-      </Button.Button>
-    )}
-  </Flex.Box>
-);
+  );
+};
 
 const API_KEY_NOTE =
   "A client that uses an API key logs in again by itself. To stop it, delete its key.";

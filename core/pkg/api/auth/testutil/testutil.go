@@ -119,18 +119,26 @@ func Open(
 }
 
 // OpenAuth opens an auth service that accepts passwords and API keys, and OIDC tokens
-// when oidc is not nil. The service closes at the end of the current Ginkgo scope.
-func (s Services) OpenAuth(ctx context.Context, oidc auth.Authenticator) *auth.Service {
+// when oidc is not nil. cfgs override the defaults of the service. The service closes
+// at the end of the current Ginkgo scope.
+func (s Services) OpenAuth(
+	ctx context.Context,
+	oidc auth.Authenticator,
+	cfgs ...auth.ServiceConfig,
+) *auth.Service {
 	ginkgo.GinkgoHelper()
-	return testutil.MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: s.DB,
-		Authenticators: auth.Authenticators{
-			Password: s.Password,
-			APIKey:   s.APIKey,
-			OIDC:     oidc,
-		},
-		Disabled: s.User.Disabled,
-	}))
+	return testutil.MustOpen(auth.OpenService(
+		ctx,
+		append([]auth.ServiceConfig{{
+			DB: s.DB,
+			Authenticators: auth.Authenticators{
+				Password: s.Password,
+				APIKey:   s.APIKey,
+				OIDC:     oidc,
+			},
+			Disabled: s.User.Disabled,
+		}}, cfgs...)...,
+	))
 }
 
 // NewBinder returns a binder that runs routes as the API layer binds the auth routes.

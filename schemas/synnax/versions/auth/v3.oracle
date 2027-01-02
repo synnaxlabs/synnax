@@ -67,6 +67,13 @@ Session struct extends v2.Session {
         """
         @go marshal omit
     }
+    last_active        {
+        @doc value """
+            is the last time a request used the session. It can be a quarter of the idle
+            timeout behind after the Core restarts, or when another Core served the
+            request.
+        """
+    }
 }
 
 EndReason enum {
