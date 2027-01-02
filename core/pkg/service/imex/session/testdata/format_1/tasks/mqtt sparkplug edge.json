@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "type": "mqtt_sparkplug_edge",
+  "name": "mqtt sparkplug edge",
+  "auto_start": false,
+  "group": "plant",
+  "edge_node": "fridge",
+  "authority": 0,
+  "tags": [
+    {
+      "key": "flow",
+      "disabled": false,
+      "name": "Flow",
+      "channel": "plant_1",
+      "tag_type": "double",
+      "command": {
+        "type": "channel",
+        "channel": "plant_2"
+      }
+    }
+  ]
+}

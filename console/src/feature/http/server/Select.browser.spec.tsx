@@ -9,6 +9,7 @@
 
 import { http, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -16,8 +17,12 @@ import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
 import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
 import {
   awaitGranted,
+  awaitTextEditingElement,
+  awaitTextEditingExit,
+  commitTextEdit,
   createTestClientWithGrants,
   findDialogTrigger,
 } from "@/testutil";
@@ -26,11 +31,11 @@ const client = createTestClient();
 
 const renderSelect = async (c: Synnax = client) =>
   await renderWithDeviceForm(
-    <>
+    <Tree.Provider items={HTTP.TREE_ITEMS}>
       <HTTP.Server.Select />
       <RackProbe />
       <Modals.Stack />
-    </>,
+    </Tree.Provider>,
     { deviceKey: "", client: c },
   );
 
@@ -78,6 +83,22 @@ describe("HTTP.Server.Select", () => {
     fireEvent.click(option);
     await waitFor(() => expect(screen.getByText(`rack:${server.rack}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(server.name);
+  });
+
+  it("should rename a server in the open list", async () => {
+    const server = await createHTTPServer(client);
+    await renderSelect();
+    const option = await search(server.name);
+    fireEvent.contextMenu(option);
+    fireEvent.click(await screen.findByText("Rename"));
+    const field = await awaitTextEditingElement();
+    expect(option.contains(field)).toBe(true);
+    const name = uniqueName("renamed");
+    commitTextEdit(field, name);
+    await waitFor(async () =>
+      expect((await client.http.servers.retrieve({ key: server.key })).name).toBe(name),
+    );
+    await awaitTextEditingExit();
   });
 
   it("should bracket an IPv6 host before the port", async () => {

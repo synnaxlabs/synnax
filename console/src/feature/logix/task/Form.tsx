@@ -197,7 +197,7 @@ export const createForm = <C extends Channel>({
   }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
     const ctx = Form.useContext();
     const client = Synnax.use();
-    const { push } = Form.useFieldList(path);
+    const addChannels = Task.useAddChannels(path);
     // Another task's browser can still drag here in preview, so the list takes no drop.
     const isPreview = Task.useIsPreview();
     const newChannels = (tags: Controller.TagNode[]): C[] => {
@@ -231,7 +231,7 @@ export const createForm = <C extends Channel>({
     const handleDrop = ({ items }: Haul.OnDropProps): Haul.Item[] => {
       const dropped = items.filter(isOwnTag);
       const nodes = dropped.map(({ data }) => data);
-      push(newChannels(nodes.filter(Controller.isReadable)));
+      addChannels(newChannels(nodes.filter(Controller.isReadable)));
       const containers = nodes.filter(Controller.isContainer);
       if (containers.length > 0)
         addFound({

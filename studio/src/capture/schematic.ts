@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -119,6 +119,9 @@ export const place = async (
     if (id == null) await session.settle(50);
   }
   const symbol = page.locator(`.react-flow__node[data-id="${id}"]`);
+  // An add moves the focus to the canvas. Playwright clears the search with the Delete
+  // key, which deletes the new symbol if the focus moves first.
+  await session.waitFor(page.locator(".pluto-diagram__container:focus"));
   await search.fill("");
   // Only the symbol's body starts a node drag; the node box also spans its label slots.
   const body = symbol.locator(".pluto-drag-handle").first();

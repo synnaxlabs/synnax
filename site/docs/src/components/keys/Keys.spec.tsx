@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { fromPage } from "@synnaxlabs/site-common/util/markdown";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -29,5 +30,19 @@ describe("Keys", () => {
     const root = container.firstElementChild;
     expect(root?.className).toBe("docs-keys nav-keys");
     expect(root?.hasAttribute("data-tooltip-keys")).toBe(true);
+  });
+
+  it("should keep its key names in the Markdown export", () => {
+    const { container } = render(
+      <article>
+        <p>
+          Press <Keys keys="Mod+Enter" /> to save.
+        </p>
+      </article>,
+    );
+    const url = new URL("https://docs.synnaxlabs.com/reference");
+    expect(fromPage(container.innerHTML, url)).toBe(
+      "Press Ctrl+Enter (Cmd+Enter on macOS) to save.\n",
+    );
   });
 });

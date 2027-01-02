@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -36,12 +37,16 @@ type File struct {
 	// Tree reports whether the file is a file of a tree, which holds no key of its
 	// record and names each other record by its path. Its import updates the record of
 	// its type that has its name, in Options.Group and in the project Options.Parent,
-	// and makes a new record there when none has it. Two such records are a validation
-	// error. An update keeps the fields that an export leaves out. The file must be at
-	// the version that an export writes. Options.Parent is zero for a global record.
-	// The caller refuses a plan with a record that the subject cannot read. A nil
-	// Options.Retrievable lets a path name every record.
+	// and makes a new record there when none has it. An update keeps the fields that an
+	// export leaves out. The file can be of any version. One from before trees names
+	// each other record by its key, as a file that is not of a tree does.
+	// Options.Parent is zero for a global record. The caller refuses a plan with a
+	// record that the subject cannot read. A nil Options.Retrievable lets a path name
+	// every record.
 	Tree bool
+	// Beside is the text of the file of the tree beside this one with the same name,
+	// such as the source of an Arc program (imex.Format.Text). Nil means none.
+	Beside *string
 }
 
 // PlanImport plans the import of f as snap holds it, with the picks of opts. The plan
@@ -153,7 +158,7 @@ func planFile(
 	options.Tree = f.Tree
 	if f.Tree {
 		if env, options.Record, err = readTree(
-			ctx, registry, channels, resources, snap, f.Options, env,
+			ctx, registry, channels, resources, snap, f, env,
 		); err != nil {
 			return filePlan{}, err
 		}
@@ -181,19 +186,39 @@ func planFile(
 	if chosen == nil {
 		return p, nil
 	}
-	keys := imp.links.RawKeys()
-	paths, err := channels.LinkPaths(ctx, snap, f.Options.Retrievable, keys...)
-	if err != nil {
+	if err = p.planKeys(
+		ctx, registry, channels, snap, f.Options, required, *chosen,
+	); err != nil {
 		return filePlan{}, err
+	}
+	p.plan.Token = tokenOf(f, p.plan)
+	return p, nil
+}
+
+// planKeys adds an entry to the plan for each raw key of the file, with the pick that
+// chosen holds for it. It fails on a pick that chosen.Check refuses.
+func (p *filePlan) planKeys(
+	ctx context.Context,
+	registry *imex.Service,
+	channels *channel.Service,
+	snap gorp.Snapshot,
+	opts imex.ImportOptions,
+	required bool,
+	chosen impact.Picks,
+) error {
+	keys := p.imp.links.RawKeys()
+	paths, err := channels.LinkPaths(ctx, snap, opts.Retrievable, keys...)
+	if err != nil {
+		return err
 	}
 	p.plan.Entries = make([]impact.Entry, 0, len(keys))
 	for _, k := range keys {
-		e := entryOf(k, paths, required, *chosen)
+		e := entryOf(k, paths, required, chosen)
 		if len(e.Choices) == 0 {
 			target := gorp.NewTarget(string(resource.TypeChannel), k)
-			path, moves, err := registry.PlanMove(ctx, snap, env, f.Options, target)
+			path, moves, err := registry.PlanMove(ctx, snap, p.env, opts, target)
 			if err != nil {
-				return filePlan{}, err
+				return err
 			}
 			if moves {
 				e.Effect = impact.EffectRetarget
@@ -208,11 +233,10 @@ func planFile(
 		p.plan.Entries = append(p.plan.Entries, e)
 	}
 	if err = chosen.Check(offered(p.plan.Entries)); err != nil {
-		return filePlan{}, err
+		return err
 	}
 	slices.SortFunc(p.plan.Entries, impact.CompareEntries)
-	p.plan.Token = tokenOf(f, p.plan)
-	return p, nil
+	return nil
 }
 
 // decodeText returns the envelope of the text of f.
@@ -238,6 +262,10 @@ func tokenOf(f File, plan impact.Plan) string {
 		f.Options.Parent.String(),
 		groupText(f),
 		strconv.FormatBool(f.Tree),
+		f.Options.Folder.String(),
+		f.Options.Rack.String(),
+		strconv.FormatBool(f.Beside != nil),
+		lo.FromPtr(f.Beside),
 	)
 }
 

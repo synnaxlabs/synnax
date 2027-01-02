@@ -1394,7 +1394,7 @@ describe("Persist.middleware", () => {
       expect(entries.map(({ key }) => key)).toEqual(
         expect.arrayContaining([expect.stringMatching(/^global\./)]),
       );
-      entries.forEach(({ key }) => expect(key).toMatch(/^global\./));
+      for (const { key } of entries) expect(key).toMatch(/^global\./);
       store.failOn = null;
       const { initialState } = await openPersist(store, { scopes });
       expect(initialState?.work.value).toBe("global-edit");

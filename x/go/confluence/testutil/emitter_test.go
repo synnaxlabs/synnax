@@ -11,7 +11,6 @@ package testutil_test
 
 import (
 	"context"
-	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,17 +27,16 @@ var _ = Describe("Emitter", func() {
 			Interval: 1 * time.Millisecond,
 			Emit:     func(context.Context) (int, error) { return 1, nil },
 		}
-		ctx, cancel := signal.WithTimeout(specCtx, 100*time.Millisecond)
+		ctx, cancel := signal.WithCancel(specCtx)
 		defer cancel()
 		stream := NewStream[int](0)
 		e.OutTo(stream)
 		e.Flow(ctx, CloseOutputInletsOnExit())
-		var received []int
-		for v := range stream.Outlet() {
-			received = append(received, v)
-			runtime.Gosched()
+		for range 3 {
+			Eventually(stream.Outlet()).Should(Receive(Equal(1)))
 		}
-		Expect(received).To(HaveEach(1))
+		cancel()
+		Eventually(stream.Outlet()).Should(BeClosed())
 	})
 	It("Should exit if the emitter returns an error", func(specCtx SpecContext) {
 		exitedErr := errors.New("exited")
@@ -48,7 +46,7 @@ var _ = Describe("Emitter", func() {
 				return 1, exitedErr
 			},
 		}
-		ctx, cancel := signal.WithTimeout(specCtx, 100*time.Millisecond)
+		ctx, cancel := signal.WithCancel(specCtx)
 		defer cancel()
 		stream := NewStream[int](0)
 		e.OutTo(stream)

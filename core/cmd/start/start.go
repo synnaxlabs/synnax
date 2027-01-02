@@ -89,13 +89,8 @@ type CoreConfig struct {
 	weakPasswordHashes *bool
 	debug              *bool
 	// profilerPort is the port of the profiler, or zero for no profiler.
-	profilerPort         uint16
-	autoCert             *bool
-	memBacked            *bool
-	noDriver             *bool
-	updateBackupDisabled *bool
-	readsChecked         *bool
-	compressionDisabled  *bool
+	profilerPort uint16
+	autoCert     *bool
 	// secretsKeyResetAllowed lets the start clear the secrets that a lost key
 	// encrypted.
 	secretsKeyResetAllowed bool
@@ -103,33 +98,26 @@ type CoreConfig struct {
 	//
 	// [OPTIONAL]
 	alamos.Instrumentation
-	dataPath string
+	storageConfig
+	driverConfig
 	// serviceConfigPath is the config file of the Core service, or is empty for none.
-	serviceConfigPath    string
-	secretsKeyFile       string
-	secretsDir           string
-	licenseKey           string
-	keyExchange          security.KeyExchange
-	rootCredentials      auth.Credentials
-	listeners            listener.Configs
-	disabledIntegrations []string
-	authMethods          []auth.Method
-	oidcProviders        []oidc.Provider
-	enabledIntegrations  []string
-	certFactoryConfig    cert.FactoryConfig
-	taskShutdownTimeout  time.Duration
-	taskPollInterval     time.Duration
-	taskOpTimeout        time.Duration
-	slowConsumerTimeout  time.Duration
-	streamPartSize       int
-	diskReserve          *telem.Size
-	backgroundDiskRate   *telem.Size
-	sessionIdleTimeout   time.Duration
-	idempotencyTTL       time.Duration
-	apiKeyMaxLifetime    time.Duration
-	hstsMaxAge           time.Duration
-	taskWorkerCount      uint8
-	secretsKey           secret.EncryptionKey
+	serviceConfigPath   string
+	secretsKeyFile      string
+	secretsDir          string
+	licenseKey          string
+	keyExchange         security.KeyExchange
+	rootCredentials     auth.Credentials
+	listeners           listener.Configs
+	authMethods         []auth.Method
+	oidcProviders       []oidc.Provider
+	certFactoryConfig   cert.FactoryConfig
+	slowConsumerTimeout time.Duration
+	streamPartSize      int
+	sessionIdleTimeout  time.Duration
+	idempotencyTTL      time.Duration
+	apiKeyMaxLifetime   time.Duration
+	hstsMaxAge          time.Duration
+	secretsKey          secret.EncryptionKey
 }
 
 var _ config.Config[CoreConfig] = CoreConfig{}
@@ -175,12 +163,11 @@ func (c CoreConfig) Validate() error {
 	)
 	v.NotNil("debug", c.debug)
 	v.NotNil("auto_cert", c.autoCert)
-	v.NotNil("mem_backed", c.memBacked)
 	v.Exec(c.listeners.Validate)
 	if c.insecure != nil && !*c.insecure && c.driverEnabled() {
 		v.Exec(c.listeners.ValidateAdvertiseSource)
 	}
-	v.NotEmptyString("data_path", c.dataPath)
+	v.Exec(c.storageConfig.Validate)
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
 	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
@@ -196,20 +183,6 @@ func (c CoreConfig) Validate() error {
 		c.insecure != nil && *c.insecure && c.hstsMaxAge >= time.Second,
 		"must be zero with insecure, which turns off TLS",
 	)
-	v.NotNil("no_driver", c.noDriver)
-	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
-	v.NotNil("reads_checked", c.readsChecked)
-	v.NotNil("compression_disabled", c.compressionDisabled)
-	v.Ternary(
-		"disk_reserve",
-		c.diskReserve != nil && *c.diskReserve < 0,
-		"must not be negative",
-	)
-	v.Ternary(
-		"background_disk_rate",
-		c.backgroundDiskRate != nil && *c.backgroundDiskRate <= 0,
-		"must be positive",
-	)
 	v.NotEmptySlice("auth_methods", c.authMethods)
 	for _, m := range c.authMethods {
 		v.Ternaryf("auth_methods", !m.IsValid(), "unknown method %q", m)
@@ -220,17 +193,7 @@ func (c CoreConfig) Validate() error {
 		"must include api_key while the embedded Driver is on",
 	)
 	v.NotEmptyString("username", c.rootCredentials.Username)
-	v.NonZero("task_op_timeout", c.taskOpTimeout)
-	v.NonZero("task_poll_interval", c.taskPollInterval)
-	v.NonZero("task_shutdown_timeout", c.taskShutdownTimeout)
-	v.NonZero("task_worker_count", c.taskWorkerCount)
-	v.Ternary(
-		"enable_integrations",
-		len(c.enabledIntegrations) > 0 && len(c.disabledIntegrations) > 0,
-		"cannot be used with disable_integrations",
-	)
-	checkIntegrations(v, "enable_integrations", c.enabledIntegrations)
-	checkIntegrations(v, "disable_integrations", c.disabledIntegrations)
+	v.Exec(c.driverConfig.Validate)
 	v.Exec(c.certFactoryConfig.Validate)
 	return v.Error()
 }
@@ -264,15 +227,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		Reporter:        override.Nil(c.Reporter, other.Reporter),
 		Installation:    override.Nil(c.Installation, other.Installation),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
+		storageConfig:   c.storageConfig.Override(other.storageConfig),
+		driverConfig:    c.driverConfig.Override(other.driverConfig),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
 		debug:           override.Nil(c.debug, other.debug),
 		profilerPort:    override.Numeric(c.profilerPort, other.profilerPort),
 		autoCert:        override.Nil(c.autoCert, other.autoCert),
 		licenseKey:      override.String(c.licenseKey, other.licenseKey),
-		memBacked:       override.Nil(c.memBacked, other.memBacked),
 		listeners:       override.Slice(c.listeners, other.listeners),
-		dataPath:        override.String(c.dataPath, other.dataPath),
 		serviceConfigPath: override.String(
 			c.serviceConfigPath,
 			other.serviceConfigPath,
@@ -302,51 +265,15 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			other.apiKeyMaxLifetime,
 		),
 		hstsMaxAge: override.Numeric(c.hstsMaxAge, other.hstsMaxAge),
-		noDriver:   override.Nil(c.noDriver, other.noDriver),
-		updateBackupDisabled: override.Nil(
-			c.updateBackupDisabled,
-			other.updateBackupDisabled,
-		),
-		readsChecked: override.Nil(c.readsChecked, other.readsChecked),
-		compressionDisabled: override.Nil(
-			c.compressionDisabled,
-			other.compressionDisabled,
-		),
-		diskReserve: override.Nil(c.diskReserve, other.diskReserve),
-		backgroundDiskRate: override.Nil(
-			c.backgroundDiskRate,
-			other.backgroundDiskRate,
-		),
 		// An explicit empty list is kept so that Validate rejects it.
 		authMethods: override.If(
 			c.authMethods,
 			other.authMethods,
 			other.authMethods != nil,
 		),
-		oidcProviders: override.Slice(c.oidcProviders, other.oidcProviders),
-		taskOpTimeout: override.Numeric(c.taskOpTimeout, other.taskOpTimeout),
-		taskPollInterval: override.Numeric(
-			c.taskPollInterval,
-			other.taskPollInterval,
-		),
-		taskShutdownTimeout: override.Numeric(
-			c.taskShutdownTimeout,
-			other.taskShutdownTimeout,
-		),
-		taskWorkerCount: override.Numeric(
-			c.taskWorkerCount,
-			other.taskWorkerCount,
-		),
+		oidcProviders:     override.Slice(c.oidcProviders, other.oidcProviders),
 		certFactoryConfig: c.certFactoryConfig.Override(other.certFactoryConfig),
-		enabledIntegrations: override.Slice(
-			c.enabledIntegrations,
-			other.enabledIntegrations,
-		),
-		disabledIntegrations: override.Slice(
-			c.disabledIntegrations,
-			other.disabledIntegrations,
-		),
-		keyExchange: override.String(c.keyExchange, other.keyExchange),
+		keyExchange:       override.String(c.keyExchange, other.keyExchange),
 		weakPasswordHashes: override.Nil(
 			c.weakPasswordHashes,
 			other.weakPasswordHashes,

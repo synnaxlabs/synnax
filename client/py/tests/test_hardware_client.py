@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -6,7 +6,6 @@
 #  As of the Change Date specified in that file, in accordance with the Business Source
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
-
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -17,7 +16,20 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import can, http, labjack, logix, modbus, serial, sift, tcp, udp, websocket
+from synnax import (
+    can,
+    http,
+    labjack,
+    logix,
+    modbus,
+    opcua,
+    rtsp,
+    serial,
+    sift,
+    tcp,
+    udp,
+    websocket,
+)
 from tests.bus import (
     new_bus,
     new_port,
@@ -29,6 +41,8 @@ from tests.test_http_server_client import new_server as new_http_server
 from tests.test_labjack_device import new_device as new_labjack_device
 from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
+from tests.test_opcua_server import new_server as new_opcua_server
+from tests.test_rtsp import new_camera
 from tests.test_sift_environment_client import new_environment
 from x.strings import random_name
 
@@ -150,6 +164,27 @@ RESOURCES = [
         ),
         id="sift",
         marks=pytest.mark.sift,
+    ),
+    pytest.param(
+        Resource(
+            "server",
+            opcua.server,
+            on_rack(new_opcua_server),
+            lambda c: c.opcua.servers,
+        ),
+        id="opcua",
+        marks=pytest.mark.opcua,
+    ),
+    pytest.param(
+        Resource(
+            "camera",
+            rtsp.camera,
+            on_rack(new_camera),
+            lambda c: c.rtsp.cameras,
+            integrations=["rtsp"],
+        ),
+        id="rtsp",
+        marks=pytest.mark.rtsp,
     ),
 ]
 
@@ -331,3 +366,31 @@ class TestKeyedClient:
         a, b = c.create([new(random_name()), new(random_name())])
         found = c.retrieve(keys=[a.key, b.key])
         assert {x.key for x in found} == {a.key, b.key}
+
+
+# The resources whose module exports the Order that their retrieve takes.
+ORDERED = [
+    p for p in RESOURCES if p.id in {"labjack", "logix", "http", "sift", "opcua"}
+]
+
+
+@pytest.mark.parametrize("res", ORDERED)
+class TestOrderedClient:
+    """Tests for the retrieve order, on the clients that take one."""
+
+    def test_retrieve_order(
+        self, res: Resource, client: sy.Synnax, rack: sy.Rack, new: Callable[[str], Any]
+    ) -> None:
+        """Should page through the resources by name without regard to case."""
+        c = res.client(client)
+        token = uuid4().hex
+        names = [f"{token}b", f"{token}A", f"{token}c"]
+        c.create([new(name) for name in names])
+        order = res.module.Order(field="name")
+        pages: list[list[Any]] = []
+        after = None
+        while page := c.retrieve(rack=rack.key, order=order, after=after, limit=2):
+            pages.append(page)
+            after = res.module.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [r.name for p in pages for r in p] == sorted(names, key=str.lower)

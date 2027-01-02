@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/testutil"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
@@ -324,7 +325,7 @@ var _ = Describe("Text", func() {
 				applied := applyFix(source, fix)
 				Expect(applied).To(Equal(fixed[i]))
 				_, after := analyzeText(ctx, applied)
-				Expect(*after).To(BeEmpty())
+				Expect(after).To(HaveNoDiagnostics())
 			}
 			return found[0]
 		}
@@ -722,9 +723,20 @@ var _ = Describe("Text", func() {
 					"func f(r i64 hz) i64 ns {\nreturn hold(i64 ns(r))\n}"),
 		)
 
+		var (
+			minutes = units.In(types.I64(), "min")
+			seconds = units.In(types.I64(), "s")
+			bar     = units.In(types.F64(), "bar")
+		)
+
 		DescribeTable(
 			"Should convert a literal to the unit of the variable it is written to",
-			func(ctx SpecContext, declaration, write string, expected any) {
+			func(
+				ctx SpecContext,
+				declaration, write string,
+				expected any,
+				literal, variable types.Type,
+			) {
 				source := "sequence main() {\n" + declaration + "\nstage s1 {\n" + write +
 					" -> d\n}\n}" + runMain
 				inter, diagnostics := analyzeText(ctx, source)
@@ -733,6 +745,7 @@ var _ = Describe("Text", func() {
 					findNodeByKey(inter.Nodes, "const_0").Inputs.Get("value"),
 				)
 				Expect(value.Value).To(Equal(expected))
+				Expect(value.Type).To(Equal(literal))
 				register := MustBeOK(
 					findNodeByKey(
 						inter.Nodes,
@@ -741,14 +754,19 @@ var _ = Describe("Text", func() {
 						ir.DefaultOutputParam,
 					),
 				)
-				Expect(register.Type.Unit.Name).To(Equal(value.Type.Unit.Name))
+				Expect(register.Type).To(Equal(variable))
 			},
-			Entry("seconds into minutes", `d := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("minutes into seconds", `d := 30s`, `2min`, telem.TimeSpan(120)),
-			Entry("the same unit", `d := 1min`, `2min`, telem.TimeSpan(2)),
-			Entry("a typed variable", `d i64 min := 1min`, `120s`, telem.TimeSpan(2)),
-			Entry("no unit on the literal", `d := 1min`, `5`, telem.TimeSpan(5)),
-			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0),
+			Entry("seconds into minutes",
+				`d := 1min`, `120s`, telem.TimeSpan(2), minutes, minutes),
+			Entry("minutes into seconds",
+				`d := 30s`, `2min`, telem.TimeSpan(120), seconds, seconds),
+			Entry("the same unit",
+				`d := 1min`, `2min`, telem.TimeSpan(2), minutes, minutes),
+			Entry("a typed variable",
+				`d i64 min := 1min`, `120s`, telem.TimeSpan(2), minutes, minutes),
+			Entry("no unit on the literal",
+				`d := 1min`, `5`, int64(5), types.I64(), minutes),
+			Entry("a pressure", `d := 1.0bar`, `200.0kPa`, 2.0, bar, bar),
 		)
 
 		DescribeTable(
@@ -1087,7 +1105,7 @@ var _ = Describe("Text", func() {
 					ctx,
 					"func f(t i64 s) i64 {\nreturn 10 / t\n}",
 				)
-				Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+				Expect(diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
@@ -1097,7 +1115,7 @@ var _ = Describe("Text", func() {
 					_, diagnostics := analyzeText(ctx, "func f(t i64 s) {\nx "+
 						declaration+"\n"+write+"\n}")
 					if message == "" {
-						Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+						Expect(diagnostics).To(HaveNoDiagnostics())
 						continue
 					}
 					Expect(diagnostics.String()).To(ContainSubstring(message))
@@ -1110,35 +1128,32 @@ var _ = Describe("Text", func() {
 			Entry("two units of two dimensions", `i64 psi := 4psi`, "/", ""),
 		)
 
-		notWhole := "a series of i64 in psi does not convert to Pa, " +
-			"use a float series or the same unit"
 		DescribeTable(
-			"Should check an integer series that meets a value in a smaller unit",
-			func(ctx SpecContext, body, message string) {
+			"Should warn when the conversion of an integer series truncates it",
+			func(ctx SpecContext, body string, warnings int) {
 				_, diagnostics := analyzeText(ctx, "func f() {\n"+body+"\n}")
-				if message == "" {
-					Expect(diagnostics).To(HaveNoDiagnostics())
-					return
+				Expect(diagnostics.Errors()).To(BeEmpty(), diagnostics.String())
+				Expect(*diagnostics).To(HaveLen(warnings), diagnostics.String())
+				for _, d := range *diagnostics {
+					Expect(d.Code).To(Equal(codes.UnitPrecisionLoss.Code))
 				}
-				Expect(diagnostics.String()).To(ContainSubstring(message))
 			},
 			Entry("a sum by a factor that is not whole",
-				"xs := [5psi]\nys := xs + 1Pa", notWhole),
+				"xs := [5psi]\nys := xs + 1Pa", 1),
 			Entry("a product by a factor that is not whole",
-				"xs := [5psi]\nys := xs * 1Pa", notWhole),
+				"xs := [5psi]\nys := xs * 1Pa", 1),
 			Entry("a comparison by a factor that is not whole",
-				"xs := [5psi]\nbs := xs > 1Pa", notWhole),
+				"xs := [5psi]\nbs := xs > 1Pa", 1),
 			Entry("a compound product by a factor that is not whole",
-				"xs := [5psi]\nxs *= 1Pa", notWhole),
+				"xs := [5psi]\nxs *= 1Pa", 1),
 			Entry("a series by a factor that is not whole",
-				"xs := [5psi]\nps := [5Pa]\nys := xs + ps", notWhole),
+				"xs := [5psi]\nps := [5Pa]\nys := xs + ps", 1),
+			Entry("a write to a larger unit",
+				"xs := [1500ms]\nys series i64 s := xs", 1),
 			Entry("a 32-bit series by a factor that does not fit",
-				"xs series i32 min := [5min]\nys := xs + 1ns",
-				"a series of i32 in min does not convert to ns"),
-			Entry("a compound sum, which converts the value",
-				"xs := [5psi]\nxs += 1Pa", ""),
-			Entry("a float series", "xs := [5.0psi]\nys := xs + 1.0Pa", ""),
-			Entry("a whole factor", "xs := [5min]\nys := xs + 1s", ""),
+				"xs series i32 min := [5min]\nys := xs + 1ns", 0),
+			Entry("a float series", "xs := [5.0psi]\nys := xs + 1.0Pa", 0),
+			Entry("a whole factor", "xs := [5min]\nys := xs + 1s", 0),
 		)
 
 		It("Should warn when a series in the smaller unit meets a value by a factor "+
@@ -1196,6 +1211,13 @@ var _ = Describe("Text", func() {
 				"'last' has no unit and cannot take a value in s",
 				"sequence main() {\nlast i64 s := 0\nstage s1 {\n5s -> last\n}\n}",
 				"sequence main() {\nlast i64 := 0\nstage s1 {\ni64(5s) -> last\n}\n}"),
+			Entry(
+				"a flow to a variable with no type",
+				"sequence main() {\nlast := 0.0\nstage s1 {\n5.0psi -> last\n}\n}",
+				"'last' has no unit and cannot take a value in psi",
+				"sequence main() {\nlast f64 psi := 0.0\nstage s1 {\n5.0psi -> last\n}\n}",
+				"sequence main() {\nlast := 0.0\nstage s1 {\nf64(5.0psi) -> last\n}\n}",
+			),
 			Entry("a flow of a variable",
 				"sequence main() {\nlast i64 := 0\nspan := 5s\n"+
 					"stage s1 {\nspan -> last\n}\n}",
@@ -1266,31 +1288,36 @@ var _ = Describe("Text", func() {
 				"sequence main() {\nstage s1 {\n5s -> count_ch\n}\n}"),
 		)
 
-		DescribeTable("Should reject a series written to a series in another unit",
-			func(ctx SpecContext, source, message string) {
-				_, diagnostics := analyzeText(ctx, source)
+		DescribeTable(
+			"Should reject a rate for a series of time spans",
+			func(ctx SpecContext, body, target string) {
+				_, diagnostics := analyzeText(ctx,
+					"func f() series i64 ms {\nr := 10hz\nxs := [10hz]\n"+
+						"ys series i64 ms $= [1ms]\n"+body+"\n}")
 				Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
-				Expect(diagnostics.Errors()[0].Message).
-					To(Equal("type mismatch: " + message))
+				Expect(diagnostics.Errors()[0].Message).To(Equal(
+					"incompatible dimensions: cannot write hz to " + target + " (ms)",
+				))
 			},
-			Entry("an assignment",
-				"func f() i64 ms {\nxs := [1s, 2s]\nys := [1ms, 2ms]\nys = xs\n"+
-					"return ys[0]\n}",
-				"'ys' is a series in ms and cannot take a series in s"),
-			Entry("a declaration",
-				"func f() i64 ms {\nxs := [1s, 2s]\nys series i64 ms := xs\n"+
-					"return ys[0]\n}",
-				"'ys' is a series in ms and cannot take a series in s"),
-			Entry("a result",
-				"func f() series i64 ms {\nxs := [1s, 2s]\nreturn xs\n}",
-				"the result of 'f' is a series in ms and cannot take a series in s"),
-			Entry("an argument",
-				"func g(v series i64 ms) i64 ms {\nreturn v[0]\n}\n"+
-					"func f() i64 ms {\nxs := [1s, 2s]\nreturn g(xs)\n}",
-				"parameter 'v' of 'g' is a series in ms and cannot take a series in s"),
-			Entry("a compound assignment",
-				"func f() i64 ms {\nxs := [1s]\nys := [1ms]\nys += xs\nreturn ys[0]\n}",
-				"'ys' is a series in ms and cannot take a series in s"),
+			Entry(
+				"a declared literal",
+				"zs series i64 ms := [10hz]\nreturn zs",
+				"'zs'",
+			),
+			Entry("a declared variable", "zs series i64 ms := xs\nreturn zs", "'zs'"),
+			Entry(
+				"a stateful literal",
+				"zs series i64 ms $= [10hz]\nreturn zs",
+				"'zs'",
+			),
+			Entry("an assigned literal", "ys = [10hz]\nreturn ys", "'ys'"),
+			Entry("an assigned variable", "ys = xs\nreturn ys", "'ys'"),
+			Entry("an added literal", "ys += [10hz]\nreturn ys", "'ys'"),
+			Entry("a subtracted variable", "ys -= xs\nreturn ys", "'ys'"),
+			Entry("a number that each element adds", "ys += r\nreturn ys", "'ys'"),
+			Entry("a returned literal", "return [10hz]", "the result of 'f'"),
+			Entry("a negated returned literal", "return -[10hz]", "the result of 'f'"),
+			Entry("a returned variable", "return xs", "the result of 'f'"),
 		)
 
 		DescribeTable("Should give one error",

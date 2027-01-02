@@ -68,11 +68,11 @@ const deployTopicZ = z
 
 // The Core skips disabled items, so only the enabled ones must be complete.
 const validateEnabled =
-  (strict: z.ZodType) => (ctx: z.core.ParsePayload<{ disabled: boolean }[]>) =>
-    ctx.value.forEach((item, i) => {
-      if (item.disabled) return;
+  (strict: z.ZodType) => (ctx: z.core.ParsePayload<{ disabled: boolean }[]>) => {
+    for (const [i, item] of ctx.value.entries()) {
+      if (item.disabled) continue;
       const result = strict.safeParse(item);
-      if (result.success) return;
+      if (result.success) continue;
       for (const { message, path } of result.error.issues)
         ctx.issues.push({
           continue: true,
@@ -81,7 +81,8 @@ const validateEnabled =
           message,
           path: [i, ...path],
         });
-    });
+    }
+  };
 
 export const READ_TYPE = `${PREFIX}_read`;
 
@@ -119,13 +120,13 @@ const validateItems = (label: string) => (ctx: z.core.ParsePayload<Item[]>) => {
       path: [],
     });
   const seen = { plain: new Set<string>(), sparkplug: new Set<string>() };
-  ctx.value.forEach((item, i) => {
-    if (item.disabled) return;
+  for (const [i, item] of ctx.value.entries()) {
+    if (item.disabled) continue;
     const [field, name, key] =
       item.type === "plain"
         ? ["topic", item.topic, item.topic]
         : ["tag", item.tag, tagKey(item)];
-    if (name === "") return;
+    if (name === "") continue;
     if (seen[item.type].has(key))
       ctx.issues.push({
         continue: true,
@@ -135,7 +136,7 @@ const validateItems = (label: string) => (ctx: z.core.ParsePayload<Item[]>) => {
         path: [i, field],
       });
     else seen[item.type].add(key);
-  });
+  }
 };
 
 export const deployReadConfigZ = mqtt.readConfigZ.extend({

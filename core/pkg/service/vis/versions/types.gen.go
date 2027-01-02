@@ -47,8 +47,16 @@ const (
 // StalenessConfig is when a value that a visualization reads counts as stale.
 type StalenessConfig = v0.StalenessConfig
 
-// ButtonConfig is a button that writes to a channel.
+// ButtonConfig is a button that writes to a channel, and can show the state that the
+// device reports.
 type ButtonConfig = v0.ButtonConfig
 
 // SetpointConfig is a number that a person sets.
 type SetpointConfig = v0.SetpointConfig
+
+// GaugeConfig is a channel shown along a range, on a ring or on a straight scale.
+type GaugeConfig = v0.GaugeConfig
+
+// BoundedTelemConfig is how a visualization reads a channel and shows its value within
+// a range.
+type BoundedTelemConfig = v0.BoundedTelemConfig

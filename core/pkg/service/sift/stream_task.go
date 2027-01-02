@@ -26,10 +26,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
@@ -201,28 +201,26 @@ func (t *streamTask) stream(
 	runs *runSync,
 	from ingest.Positions,
 ) error {
-	runsCtx, cancel := signal.WithCancel(
-		ctx,
-		signal.WithInstrumentation(t.factoryCfg.Instrumentation),
-	)
+	runsCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var syncs errgroup.Group
 	if len(t.cfg.Labels) > 0 {
 		disconnectRanges := t.factoryCfg.Ranger.OnAction(runs.observe)
 		defer disconnectRanges()
 		disconnectLabels := t.factoryCfg.Label.Actions().OnChange(runs.observeLabel)
 		defer disconnectLabels()
 		runs.signal()
-		runsCtx.Go(func(ctx context.Context) error {
+		syncs.Go(func() error {
 			// The stream cannot go on without its runs, and still confirms what it
 			// sent.
 			defer runs.engine.Stop()
-			return runs.run(ctx)
-		}, signal.RecoverWithErrOnPanic())
+			return t.RunRecovered(runsCtx, runs.run)
+		})
 	}
 	err := runs.engine.Stream(ctx, from)
 	cancel()
 	return errors.Combine(
-		errors.Skip(runsCtx.Wait(), context.Canceled),
+		errors.Skip(syncs.Wait(), context.Canceled),
 		errors.Skip(err, context.Canceled),
 	)
 }

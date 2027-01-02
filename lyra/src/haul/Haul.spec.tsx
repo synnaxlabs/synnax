@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import {
   act,
   fireEvent,
@@ -212,9 +213,7 @@ const createWindows = () => {
     act(() => {
       for (let next = queue.shift(); next != null; next = queue.shift()) {
         const { from, state } = next;
-        setters.forEach((set, index) => {
-          if (index !== from) set(state);
-        });
+        for (const [index, set] of setters.entries()) if (index !== from) set(state);
       }
     });
   return { Window, flush };
@@ -355,8 +354,8 @@ describe("Haul", () => {
       beginDrag();
       fireEvent.drop(screen.getByTestId("target"));
       expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop.mock.calls[0][0].items).toEqual(ITEMS);
-      expect(onDrop.mock.calls[0][0].source).toEqual({
+      expect(mustAt(onDrop.mock.calls, 0)[0].items).toEqual(ITEMS);
+      expect(mustAt(onDrop.mock.calls, 0)[0].source).toEqual({
         type: "test-source",
         key: "source",
       });
@@ -396,7 +395,7 @@ describe("Haul", () => {
       );
       fireEvent.drop(screen.getByTestId("target"));
       expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop.mock.calls[0][0].items).toEqual(ITEMS);
+      expect(mustAt(onDrop.mock.calls, 0)[0].items).toEqual(ITEMS);
     });
 
     it("should clear the dragging state after a successful drop", () => {
@@ -429,7 +428,10 @@ describe("Haul", () => {
       beginDrag();
       fireEvent.drop(screen.getByTestId("target"));
       expect(onSuccessfulDrop).toHaveBeenCalledTimes(1);
-      const props = onSuccessfulDrop.mock.calls[0][0] as Haul.OnSuccessfulDropProps;
+      const props = mustAt(
+        onSuccessfulDrop.mock.calls,
+        0,
+      )[0] as Haul.OnSuccessfulDropProps;
       expect(props.hauled).toEqual(ITEMS);
       expect(props.dropped).toEqual(ITEMS);
       expect(props.target).toEqual({ type: "test-target", key: "target" });
@@ -447,12 +449,12 @@ describe("Haul", () => {
       );
       fireEvent.dragStart(screen.getByTestId("keyless-source"));
       fireEvent.drop(screen.getByTestId("target"));
-      const firstKey = onDrop.mock.calls[0][0].source.key;
+      const firstKey = mustAt(onDrop.mock.calls, 0)[0].source.key;
       expect(firstKey).toBeTruthy();
 
       fireEvent.dragStart(screen.getByTestId("keyless-source"));
       fireEvent.drop(screen.getByTestId("target"));
-      const secondKey = onDrop.mock.calls[1][0].source.key;
+      const secondKey = mustAt(onDrop.mock.calls, 1)[0].source.key;
       expect(secondKey).toEqual(firstKey);
     });
 
@@ -483,7 +485,7 @@ describe("Haul", () => {
       fireEvent.dragStart(screen.getByTestId("toggle-source"));
       fireEvent.drop(screen.getByTestId("target"));
       expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop.mock.calls[0][0].items).toEqual(ITEMS);
+      expect(mustAt(onDrop.mock.calls, 0)[0].items).toEqual(ITEMS);
     });
   });
 
@@ -645,10 +647,13 @@ describe("Haul", () => {
       fireDragEnd(screen.getByTestId("source"), 42, 84);
 
       expect(intercept).toHaveBeenCalledTimes(1);
-      expect(intercept.mock.calls[0][1]).toEqual({ x: 42, y: 84 });
+      expect(mustAt(intercept.mock.calls, 0)[1]).toEqual({ x: 42, y: 84 });
 
       expect(onSuccessfulDrop).toHaveBeenCalledTimes(1);
-      const props = onSuccessfulDrop.mock.calls[0][0] as Haul.OnSuccessfulDropProps;
+      const props = mustAt(
+        onSuccessfulDrop.mock.calls,
+        0,
+      )[0] as Haul.OnSuccessfulDropProps;
       expect(props.dropped).toEqual(ITEMS);
       expect(props.target).toEqual({ type: "outside", key: "void" });
     });
@@ -729,7 +734,7 @@ describe("Haul", () => {
       );
       fireEvent.mouseMove(document, { screenX: 42, screenY: 84 });
       expect(intercept).toHaveBeenCalledTimes(1);
-      expect(intercept.mock.calls[0][1]).toEqual({ x: 42, y: 84 });
+      expect(mustAt(intercept.mock.calls, 0)[1]).toEqual({ x: 42, y: 84 });
     });
 
     it("should report a drag whose source stayed mounted exactly once", () => {
@@ -857,19 +862,19 @@ describe("Haul", () => {
         <>
           <Window index={0}>
             <Source />
-            <Watcher onResolve={resolves[0]} />
+            <Watcher onResolve={mustAt(resolves, 0)} />
           </Window>
           <Window index={1}>
             <Target testId="target" onDrop={passthroughDrop()} />
-            <Watcher onResolve={resolves[1]} />
+            <Watcher onResolve={mustAt(resolves, 1)} />
           </Window>
           <Window index={2}>
-            <Watcher onResolve={resolves[2]} />
+            <Watcher onResolve={mustAt(resolves, 2)} />
           </Window>
         </>,
       );
       dropInOtherWindow(flush);
-      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[true]]));
+      for (const onResolve of resolves) expect(onResolve.mock.calls).toEqual([[true]]);
     });
 
     it("should report a cancelled drag as not landed in every window", () => {
@@ -879,10 +884,10 @@ describe("Haul", () => {
         <>
           <Window index={0}>
             <Source />
-            <Watcher onResolve={resolves[0]} />
+            <Watcher onResolve={mustAt(resolves, 0)} />
           </Window>
           <Window index={1}>
-            <Watcher onResolve={resolves[1]} />
+            <Watcher onResolve={mustAt(resolves, 1)} />
           </Window>
         </>,
       );
@@ -890,7 +895,7 @@ describe("Haul", () => {
       flush();
       fireDragEnd(screen.getByTestId("source"), 1, 1);
       flush();
-      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[false]]));
+      for (const onResolve of resolves) expect(onResolve.mock.calls).toEqual([[false]]);
     });
 
     it("should end a drag that another window dropped where no target took it", () => {
@@ -901,17 +906,17 @@ describe("Haul", () => {
         <>
           <Window index={0}>
             <Source onSuccessfulDrop={onSuccessfulDrop} />
-            <Watcher onResolve={resolves[0]} />
+            <Watcher onResolve={mustAt(resolves, 0)} />
           </Window>
           <Window index={1}>
             <Target testId="refuser" canDrop={() => false} onDrop={passthroughDrop()} />
-            <Watcher onResolve={resolves[1]} />
+            <Watcher onResolve={mustAt(resolves, 1)} />
           </Window>
         </>,
       );
       dropInOtherWindow(flush, "refuser");
       expect(onSuccessfulDrop).not.toHaveBeenCalled();
-      resolves.forEach((onResolve) => expect(onResolve.mock.calls).toEqual([[false]]));
+      for (const onResolve of resolves) expect(onResolve.mock.calls).toEqual([[false]]);
     });
 
     it("should end a drag that no window reported on the next mouse move", () => {
@@ -991,10 +996,10 @@ describe("Haul", () => {
       fireEvent.dragStart(screen.getByTestId("item-a"));
       fireEvent.drop(screen.getByTestId("item-b"));
       expect(onDrop).toHaveBeenCalledTimes(1);
-      expect(onDrop.mock.calls[0][0].items).toEqual([
+      expect(mustAt(onDrop.mock.calls, 0)[0].items).toEqual([
         { type: "reorder-item", key: "a" },
       ]);
-      expect(onDrop.mock.calls[0][0].source).toEqual({
+      expect(mustAt(onDrop.mock.calls, 0)[0].source).toEqual({
         type: "reorder-item",
         key: "a",
       });

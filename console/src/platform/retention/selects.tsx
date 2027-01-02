@@ -172,9 +172,9 @@ interface RangesIconProps {
 }
 
 const RangesIcon = ({ entry }: RangesIconProps): ReactElement => {
-  const resolve = Color.useResolve();
+  const [value] = Color.useValues([entry?.color]);
   if (entry?.color == null) return <Icon.Range />;
-  return <Icon.Circle color={resolve(entry.color)} size="2.5em" />;
+  return <Icon.Circle color={value} size="2.5em" />;
 };
 
 const RangesItem = ({

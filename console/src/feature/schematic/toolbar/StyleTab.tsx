@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -135,9 +135,8 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
   // One pick writes the main color of each element, as one edit.
   const handleMainColor = (value?: color.Ref): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    mainColors.forEach(({ field, of }) =>
-      of((u) => updates.push(...u)).setColor(field, value),
-    );
+    for (const { field, of } of mainColors)
+      of((u) => updates.push(...u)).setColor(field, value);
     handleChange(updates);
   };
   // Kinds differ in their Auto color, so elements all on Auto share one fallback and
@@ -160,7 +159,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
-  const fitted = Schematic.Node.Coil.useFitted();
+  const fitted = Schematic.Node.Accessories.useFitted();
   const scalable = [...configs].flatMap(([key, base]) =>
     "scale" in base && Schematic.takesStyle(base, "scale", fitted.has(key))
       ? [{ key, base }]
