@@ -127,11 +127,11 @@ var _ = Describe("Heal", func() {
 		onLabels func(
 			context.Context,
 			gorp.Tx,
-			map[channel.Key]channel.UnitLabel,
+			map[channel.Key]channel.UnitChange,
 			func(gorp.Target) bool,
 		) error
 		// moved is what the UnitMoved hook of svc got.
-		moved []channel.UnitMove
+		moved []channel.UnitChange
 	)
 	BeforeEach(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -145,7 +145,7 @@ var _ = Describe("Heal", func() {
 		cfg.UnitsLabeled = func(
 			ctx context.Context,
 			tx gorp.Tx,
-			labels map[channel.Key]channel.UnitLabel,
+			labels map[channel.Key]channel.UnitChange,
 			keep func(gorp.Target) bool,
 		) error {
 			if onLabels == nil {
@@ -158,7 +158,7 @@ var _ = Describe("Heal", func() {
 			_ context.Context,
 			_ gorp.Tx,
 			_ channel.Key,
-			move channel.UnitMove,
+			move channel.UnitChange,
 			_ func(gorp.Target) bool,
 		) error {
 			moved = append(moved, move)
@@ -334,7 +334,7 @@ var _ = Describe("Heal", func() {
 		Describe("The first unit of a deleted channel", func() {
 			type (
 				units  = map[channel.UnitKey]string
-				labels = map[channel.Key]channel.UnitLabel
+				labels = map[channel.Key]channel.UnitChange
 				healed = map[channel.UnitKey]channel.UnitKey
 			)
 			const (
@@ -433,11 +433,11 @@ var _ = Describe("Heal", func() {
 			DescribeTable("Should name the units of the new channel at its path", func(
 				ctx SpecContext,
 				before, after, stored units,
-				move channel.UnitMove,
+				move channel.UnitChange,
 			) {
 				dead, _ := deleteHeld(ctx, before)
 				live := MustSucceed(createWith(ctx, dead.Name, g, after))
-				Expect(moved).To(Equal([]channel.UnitMove{move}))
+				Expect(moved).To(Equal([]channel.UnitChange{move}))
 				Expect(live.Units).To(Equal(stored))
 				Expect(svc.NewRetrieve().
 					Where(channel.MatchKeys(live.Key())).
@@ -446,25 +446,34 @@ var _ = Describe("Heal", func() {
 				Expect(live.Unit).To(BeZero())
 				Expect(live.Units).To(Equal(stored))
 			},
-				Entry("when it is in the same unit",
-					units{0: "psi"}, units{0: "psi"}, units{0: "psi"},
-					channel.UnitMove{Old: "psi", New: "psi", Healed: healed{0: 0}}),
+				Entry(
+					"when it is in the same unit",
+					units{0: "psi"},
+					units{0: "psi"},
+					units{0: "psi"},
+					channel.UnitChange{
+						Moved:  true,
+						Old:    "psi",
+						New:    "psi",
+						Healed: healed{0: 0},
+					},
+				),
 				Entry("when it is in another unit",
 					units{0: "psi"}, units{0: "bar"}, units{0: "bar", laterPSI: "psi"},
-					channel.UnitMove{
-						Key:    laterPSI,
+					channel.UnitChange{
+						Moved: true, Key: laterPSI,
 						Old:    "psi",
 						New:    "bar",
 						Healed: healed{0: laterPSI},
 					}),
 				Entry("when nobody knows its unit", units{0: "psi"}, nil, nil,
-					channel.UnitMove{Healed: healed{0: ignored}}),
+					channel.UnitChange{Moved: true, Healed: healed{0: ignored}}),
 				Entry("when samples of the deleted one had a unit that nobody knows",
 					units{0: "bar", 7: "", 8: "psi"},
 					units{0: "bar"},
 					units{0: "bar", laterPSI: "psi"},
-					channel.UnitMove{
-						Old: "bar", New: "bar",
+					channel.UnitChange{
+						Moved: true, Old: "bar", New: "bar",
 						Healed: healed{0: 0, 7: ignored, 8: laterPSI},
 					}),
 			)

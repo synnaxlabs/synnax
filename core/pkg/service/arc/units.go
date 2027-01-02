@@ -53,7 +53,7 @@ const (
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	labels map[channel.Key]channel.UnitLabel,
+	labels map[channel.Key]channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 ) error {
 	first := channel.FirstUnits(labels)
@@ -85,7 +85,7 @@ func (s *Service) KeepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	key channel.Key,
-	move channel.UnitMove,
+	move channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 ) error {
 	users, err := s.unitUsers(ctx, tx, key)

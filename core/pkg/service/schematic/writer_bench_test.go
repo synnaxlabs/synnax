@@ -17,6 +17,7 @@ import (
 
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -75,6 +76,7 @@ func openBench(b *testing.B) (*gorp.DB, *schematic.Service, project.Key) {
 		DB:          db,
 		Group:       groups,
 		ImEx:        imex.NewService(),
+		Channel:     new(channel.Service),
 		Enumeration: enums,
 	}))
 	b.Cleanup(func() {

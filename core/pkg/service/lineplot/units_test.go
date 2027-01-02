@@ -29,7 +29,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	type labels = map[channel.Key]channel.UnitLabel
+	type labels = map[channel.Key]channel.UnitChange
 
 	// createIn returns a channel of data type dt in unit, or with none for empty text.
 	createIn := func(ctx context.Context, unit string, dt telem.DataType) channel.Key {
@@ -94,7 +94,7 @@ var _ = Describe("Units", func() {
 	}
 	adopt := func(ctx context.Context, given labels) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, given, nil)
+			return svc.ChangeUnits(ctx, tx, given, nil)
 		})
 	}
 
@@ -118,20 +118,20 @@ var _ = Describe("Units", func() {
 	})
 
 	DescribeTable("Should follow the label of the channel that gives an axis its unit",
-		func(ctx SpecContext, units string, label channel.UnitLabel, expected string) {
+		func(ctx SpecContext, units string, label channel.UnitChange, expected string) {
 			key := createChannel(ctx, label.New)
 			plot := create(ctx, units, key)
 			Expect(adopt(ctx, labels{key: label})).To(Succeed())
 			Expect(stored(ctx, plot.Key).Axes.Y1.Units).To(Equal(expected))
 		},
 		Entry("to no unit when nobody knows it",
-			"psi", channel.UnitLabel{Old: "psi"}, ""),
+			"psi", channel.UnitChange{Old: "psi"}, ""),
 		Entry("but keep a unit that a person picked",
-			"kPa", channel.UnitLabel{Old: "psi", New: "bar"}, "kPa"),
+			"kPa", channel.UnitChange{Old: "psi", New: "bar"}, "kPa"),
 		Entry("but stay on Auto",
-			"", channel.UnitLabel{Old: "psi", New: "bar"}, ""),
+			"", channel.UnitChange{Old: "psi", New: "bar"}, ""),
 		Entry("but not for a first unit",
-			"psi", channel.UnitLabel{New: "bar"}, "psi"),
+			"psi", channel.UnitChange{New: "bar"}, "psi"),
 	)
 
 	DescribeTable("Should give a first unit only to an axis with a number",
@@ -165,9 +165,12 @@ var _ = Describe("Units", func() {
 		keep := func(ctx context.Context, key channel.Key) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-					Old: "psi", New: "bar",
-				}, nil)
+				return svc.ChangeUnits(
+					ctx,
+					tx,
+					labels{key: {Moved: true, Old: "psi", New: "bar"}},
+					nil,
+				)
 			})).To(Succeed())
 		}
 
@@ -319,7 +322,7 @@ var _ = Describe("Units", func() {
 		key := createChannel(ctx, "bar")
 		kept, other := create(ctx, "psi", key), create(ctx, "psi", key)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(
+			return svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {Old: "psi", New: "bar"}},
@@ -338,7 +341,7 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[lineplot.Key, lineplot.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(
+			if err := svc.ChangeUnits(
 				ctx, tx, labels{key: {Old: "psi", New: "bar"}}, nil,
 			); err != nil {
 				return err

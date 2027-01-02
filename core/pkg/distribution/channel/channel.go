@@ -151,18 +151,24 @@ func FirstUnit[K ~uint16](units map[K]string) K {
 // that has the text, and otherwise the highest key that does. It returns false when the
 // channel never had the unit.
 func (c Channel) FindUnit(text string) (uint16, bool) {
+	return FindUnit(c.Units, c.Unit, text)
+}
+
+// FindUnit does what Channel.FindUnit does for a channel with units, the text of each
+// of its units by its key, whose new samples are in the unit with key now.
+func FindUnit[K ~uint16](units map[K]string, now K, text string) (K, bool) {
 	text = unit.Normalize(text)
 	if text == "" {
 		return 0, false
 	}
-	if c.Units[c.Unit] == text {
-		return c.Unit, true
+	if units[now] == text {
+		return now, true
 	}
 	var (
-		found uint16
+		found K
 		ok    bool
 	)
-	for key, other := range c.Units {
+	for key, other := range units {
 		if other == text && key >= found {
 			found, ok = key, true
 		}

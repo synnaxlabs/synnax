@@ -387,8 +387,8 @@ var _ = Describe("Change propagation", Ordered, func() {
 			}).Should(ConsistOf(in.Key()))
 			first := settledHash(ctx, key)
 			setUnit("bar", func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
-					Key: psi, Old: "psi", New: "bar",
+				return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitChange{
+					Moved: true, Key: psi, Old: "psi", New: "bar",
 				}, nil)
 			})
 			resynced(taskConfigHash(ctx, key)).ShouldNot(Equal(first))

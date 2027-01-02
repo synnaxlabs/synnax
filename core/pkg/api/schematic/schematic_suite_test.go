@@ -131,6 +131,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:       groupSvc,
 		ImEx:        imexSvc,
 		Enumeration: enumSvc,
+		Channel:     channelSvc,
 	}))
 	apiSvc = MustSucceed(apischematic.NewService(apischematic.ServiceConfig{
 		Schematic: schematicSvc,

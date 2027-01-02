@@ -279,17 +279,17 @@ var _ = Describe("Units of a program", func() {
 
 	Describe("FirstUnits", func() {
 		It("Should return the labels with a new unit and no old one", func() {
-			labels := map[channel.Key]channel.UnitLabel{
+			labels := map[channel.Key]channel.UnitChange{
 				1: {New: "psi"}, 2: {Old: "psi", New: "bar"}, 3: {Old: "psi"},
 			}
 			Expect(channel.FirstUnits(labels)).
-				To(Equal(map[channel.Key]channel.UnitLabel{1: {New: "psi"}}))
+				To(Equal(map[channel.Key]channel.UnitChange{1: {New: "psi"}}))
 			Expect(labels).To(HaveLen(3))
 		})
 	})
 
 	Describe("IgnoreUnits", func() {
-		first := map[channel.Key]channel.UnitLabel{a: {New: "psi"}}
+		first := map[channel.Key]channel.UnitChange{a: {New: "psi"}}
 
 		It("Should ignore the first unit of each channel in use once", func() {
 			Expect(channel.IgnoreUnits(nil, []channel.Key{a, b, a}, first)).

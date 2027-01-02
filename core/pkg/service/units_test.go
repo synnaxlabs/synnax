@@ -217,7 +217,15 @@ var _ = Describe("Units on screens", func() {
 	}
 	units := func(ctx context.Context) map[channel.Key]string {
 		GinkgoHelper()
-		return MustSucceed(l.Channel.UnitTexts(ctx, node.DB, key))
+		var ch channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchKeys(key)).
+			Entry(&ch).
+			Exec(ctx, node.DB)).To(Succeed())
+		if _, text := channel.UnitOf(ch, nil); text != "" {
+			return map[channel.Key]string{key: text}
+		}
+		return nil
 	}
 	dispatchIn := func(
 		ctx context.Context,

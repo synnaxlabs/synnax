@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
@@ -187,7 +188,7 @@ func BenchmarkApplySetCell(b *testing.B) {
 	projects := MustSucceed(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 	styles := MustSucceed(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	tables := MustSucceed(table.OpenService(ctx, table.ServiceConfig{
-		DB: db, ImEx: imex.NewService(),
+		DB: db, ImEx: imex.NewService(), Channel: new(channel.Service),
 	}))
 	defer func() {
 		Expect(stop()).To(Succeed())

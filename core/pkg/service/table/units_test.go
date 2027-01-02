@@ -33,7 +33,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	type labels = map[channel.Key]channel.UnitLabel
+	type labels = map[channel.Key]channel.UnitChange
 
 	createChannel := func(ctx context.Context, unit string) channel.Key {
 		GinkgoHelper()
@@ -88,16 +88,19 @@ var _ = Describe("Units", func() {
 	}
 	adopt := func(ctx context.Context, given labels) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, given, nil)
+			return svc.ChangeUnits(ctx, tx, given, nil)
 		})
 	}
 	// move moves the channel with key from psi to bar.
 	move := func(ctx context.Context, key channel.Key) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-				Old: "psi", New: "bar",
-			}, nil)
+			return svc.ChangeUnits(
+				ctx,
+				tx,
+				labels{key: {Moved: true, Old: "psi", New: "bar"}},
+				nil,
+			)
 		})).To(Succeed())
 	}
 
@@ -236,7 +239,7 @@ var _ = Describe("Units", func() {
 		kept := create(ctx, showing(key, 0, "bar"))
 		other := create(ctx, showing(key, 0, "bar"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(
+			return svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {New: "psi"}},
@@ -255,7 +258,7 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(
+			if err := svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {New: "psi"}},

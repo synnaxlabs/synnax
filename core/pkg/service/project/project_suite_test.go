@@ -65,13 +65,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groupSvc = channeltestutil.OpenGroups(ctx, db)
 	MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: db}))
 	enumSvc := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	channelSvc := channeltestutil.OpenService(ctx, node, statusSvc, groupSvc)
 	schematicSvc = MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
 		DB:          db,
 		Group:       groupSvc,
 		ImEx:        imex.NewService(),
 		Enumeration: enumSvc,
+		Channel:     channelSvc,
 	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -79,7 +81,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	lineplotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 		DB:      db,
 		ImEx:    imex.NewService(),
-		Channel: channeltestutil.OpenService(ctx, node, statusSvc, groupSvc),
+		Channel: channelSvc,
 		Color: MustOpen(color.OpenService(ctx, color.ServiceConfig{
 			DB:    db,
 			Group: groupSvc,
@@ -91,8 +93,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ImEx: imex.NewService(),
 	}))
 	tableSvc = MustOpen(table.OpenService(ctx, table.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
+		DB:      db,
+		ImEx:    imex.NewService(),
+		Channel: channelSvc,
 	}))
 	panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
 		DB: db,

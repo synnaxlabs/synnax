@@ -736,7 +736,7 @@ var _ = Describe("Writer", func() {
 				); err != nil {
 					return err
 				}
-				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitChange{
 					ch.Key(): {Old: old, New: text},
 				}, keep)
 			})).To(Succeed())
@@ -783,8 +783,8 @@ var _ = Describe("Writer", func() {
 				); err != nil {
 					return err
 				}
-				return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
-					Old: old, New: text,
+				return svc.KeepUnits(ctx, tx, ch, channel.UnitChange{
+					Moved: true, Old: old, New: text,
 				}, nil)
 			})
 		}
@@ -840,8 +840,8 @@ var _ = Describe("Writer", func() {
 				label(ctx, in, "", "psi", nil)
 				c := MustSucceed(output(ctx, "left", "return in"))
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
-						Old: "psi", New: "bar",
+					return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitChange{
+						Moved: true, Old: "psi", New: "bar",
 					}, func(holder gorp.Target) bool {
 						return holder ==
 							gorp.NewTarget(string(resource.TypeCalculation), c.Key)
@@ -1150,8 +1150,8 @@ var _ = Describe("Writer", func() {
 					})
 					MustSucceed(output(ctx, "kept", "return back"))
 					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.KeepUnits(ctx, tx, back.Key(), channel.UnitMove{
-							Key: 1, Old: "V",
+						return svc.KeepUnits(ctx, tx, back.Key(), channel.UnitChange{
+							Moved: true, Key: 1, Old: "V",
 						}, nil)
 					})).To(Succeed())
 					effects, _ := affected(ctx, true, to(back, "psi"))

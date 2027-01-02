@@ -351,7 +351,7 @@ var _ = Describe("Output", func() {
 				return svcs.Calculation.AdoptUnits(
 					ctx,
 					tx,
-					map[channel.Key]channel.UnitLabel{
+					map[channel.Key]channel.UnitChange{
 						ch.Key(): {Old: stored.Units[0], New: unit},
 					},
 					nil,
@@ -369,7 +369,7 @@ var _ = Describe("Output", func() {
 					return err
 				}
 				return svcs.Calculation.KeepUnits(ctx, tx, ch.Key(),
-					channel.UnitMove{Old: old, New: unit}, nil)
+					channel.UnitChange{Moved: true, Old: old, New: unit}, nil)
 			})
 		}
 

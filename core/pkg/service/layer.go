@@ -822,28 +822,33 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		UnitsLabeled: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			labels map[channel.Key]channel.UnitLabel,
+			labels map[channel.Key]channel.UnitChange,
 			keep func(holder gorp.Target) bool,
 		) error {
 			return gorp.Derive(tx, func() error {
-				return adoptUnits(
-					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
-					l.Calculation,
-				)
+				if err := changeUnits(
+					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot,
+				); err != nil {
+					return err
+				}
+				return adoptUnits(ctx, tx, labels, keep, l.Arc, l.Calculation)
 			})
 		},
 		UnitMoved: func(
 			ctx context.Context,
 			tx gorp.Tx,
 			key channel.Key,
-			move channel.UnitMove,
+			move channel.UnitChange,
 			keep func(holder gorp.Target) bool,
 		) error {
 			return gorp.Derive(tx, func() error {
-				return keepUnits(
-					ctx, tx, key, move, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
-					l.Calculation,
-				)
+				changes := map[channel.Key]channel.UnitChange{key: move}
+				if err := changeUnits(
+					ctx, tx, changes, keep, l.Schematic, l.Table, l.LinePlot,
+				); err != nil {
+					return err
+				}
+				return keepUnits(ctx, tx, key, move, keep, l.Arc, l.Calculation)
 			})
 		},
 		CheckUnit: func(
@@ -1446,7 +1451,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
-		Units:           l.Channel,
+		Channel:         l.Channel,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1528,7 +1533,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
-		Units:           l.Channel,
+		Channel:         l.Channel,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}

@@ -247,7 +247,7 @@ func (s *Service) addUnits(
 		if text == "" {
 			continue
 		}
-		if _, ok := ch.Distribution().FindUnit(text); !ok {
+		if _, ok := ch.FindUnit(text); !ok {
 			added[ch.Key()] = text
 		}
 	}

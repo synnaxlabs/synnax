@@ -134,6 +134,7 @@ func openService(ctx SpecContext, db *gorp.DB) *schematic.Service {
 		DB:          db,
 		Group:       groups,
 		ImEx:        imex.NewService(),
+		Channel:     channelSvc,
 		Enumeration: enums,
 	}))
 }
@@ -1525,6 +1526,7 @@ var _ = Describe("Stored v13 selects", func() {
 			DB:          db,
 			Group:       groups,
 			ImEx:        imex.NewService(),
+			Channel:     channelSvc,
 			Enumeration: enums,
 		}))
 		var got schematic.Schematic

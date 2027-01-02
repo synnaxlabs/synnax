@@ -48,8 +48,9 @@ var _ = Describe("DanglingMigration", func() {
 		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: fresh}))
 		MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: fresh}))
 		tables := MustOpen(table.OpenService(ctx, table.ServiceConfig{
-			DB:   fresh,
-			ImEx: imex.NewService(),
+			DB:      fresh,
+			ImEx:    imex.NewService(),
+			Channel: channelSvc,
 		}))
 		const kept, cleared channel.Key = 1<<20 | 3, 1<<20 | 4
 		row := table.Row{Key: "r0", Size: 30}

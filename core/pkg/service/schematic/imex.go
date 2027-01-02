@@ -120,7 +120,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
-		if err = s.prepareImport(ctx, tx, &sch, !isOld); err != nil {
+		if err = s.units().Import(ctx, tx, &sch, !isOld); err != nil {
 			return resource.ID{}, err
 		}
 		sch.Group, sch.Project = opts.Group, proj

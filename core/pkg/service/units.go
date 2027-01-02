@@ -28,7 +28,7 @@ type unitAdopter interface {
 	AdoptUnits(
 		ctx context.Context,
 		tx gorp.Tx,
-		labels map[channel.Key]channel.UnitLabel,
+		labels map[channel.Key]channel.UnitChange,
 		keep func(holder gorp.Target) bool,
 	) error
 	// KeepUnits gives each record that uses the channel with key, and that names no
@@ -38,7 +38,7 @@ type unitAdopter interface {
 		ctx context.Context,
 		tx gorp.Tx,
 		key channel.Key,
-		move channel.UnitMove,
+		move channel.UnitChange,
 		keep func(holder gorp.Target) bool,
 	) error
 }
@@ -48,7 +48,7 @@ func keepUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	key channel.Key,
-	move channel.UnitMove,
+	move channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 	adopters ...unitAdopter,
 ) error {
@@ -64,7 +64,7 @@ func keepUnits(
 func adoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	labels map[channel.Key]channel.UnitLabel,
+	labels map[channel.Key]channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 	adopters ...unitAdopter,
 ) error {
@@ -73,6 +73,36 @@ func adoptUnits(
 	}
 	for _, a := range adopters {
 		if err := a.AdoptUnits(ctx, tx, labels, keep); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unitChanger is the service of records whose numbers a change of the unit of a channel
+// would change.
+type unitChanger interface {
+	// ChangeUnits changes each record that uses a channel of changes so that its
+	// numbers stay as they are. It leaves the holders that keep accepts, and nil keep
+	// accepts none.
+	ChangeUnits(
+		ctx context.Context,
+		tx gorp.Tx,
+		changes map[channel.Key]channel.UnitChange,
+		keep func(holder gorp.Target) bool,
+	) error
+}
+
+// changeUnits runs ChangeUnits of each of changers.
+func changeUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	changes map[channel.Key]channel.UnitChange,
+	keep func(holder gorp.Target) bool,
+	changers ...unitChanger,
+) error {
+	for _, c := range changers {
+		if err := c.ChangeUnits(ctx, tx, changes, keep); err != nil {
 			return err
 		}
 	}

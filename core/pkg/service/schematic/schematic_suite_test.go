@@ -82,7 +82,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Group:       groupSvc,
 		ImEx:        imexSvc,
 		Enumeration: enumSvc,
-		Units:       channelSvc,
+		Channel:     channelSvc,
 	}))
 })
 

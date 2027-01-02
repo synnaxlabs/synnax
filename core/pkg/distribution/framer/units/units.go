@@ -470,15 +470,7 @@ func (s *source) newStep(from uint16) step {
 	if text == s.text {
 		return step{same: true}
 	}
-	u, ok := unit.Find(text)
-	if !ok {
-		return step{}
-	}
-	to, ok := unit.Find(s.text)
-	if !ok {
-		return step{}
-	}
-	c, ok := unit.NewConversion(u, to)
+	c, ok := unit.Between(text, s.text)
 	return step{conversion: c, converts: ok, same: ok}
 }
 

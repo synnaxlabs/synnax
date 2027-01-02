@@ -111,7 +111,7 @@ type ServiceConfig struct {
 	UnitsLabeled func(
 		ctx context.Context,
 		tx gorp.Tx,
-		labels map[Key]UnitLabel,
+		labels map[Key]UnitChange,
 		keep func(holder gorp.Target) bool,
 	) error
 	// UnitMoved runs in tx after Apply moves the numbers beside the channel with the
@@ -125,7 +125,7 @@ type ServiceConfig struct {
 		ctx context.Context,
 		tx gorp.Tx,
 		key Key,
-		move UnitMove,
+		move UnitChange,
 		keep func(holder gorp.Target) bool,
 	) error
 	// CheckUnit runs in tx after Apply makes c, a change of units. An error refuses c.
