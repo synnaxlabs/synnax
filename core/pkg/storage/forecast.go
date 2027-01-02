@@ -31,8 +31,9 @@ type diskReading struct {
 	free uint64
 }
 
-// diskForecast tells when a disk is full by how its free space fell. One sudden drop,
-// or files that a cleanup deletes each hour, give no forecast.
+// diskForecast tells when a disk is full by how its free space fell. One sudden drop
+// gives no forecast, and neither do files that a cleanup deletes each hour while they
+// are small against the free space.
 type diskForecast struct {
 	// readings holds one reading a minute, the oldest first.
 	readings []diskReading
