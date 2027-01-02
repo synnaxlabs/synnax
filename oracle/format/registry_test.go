@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -123,8 +123,8 @@ var _ = Describe("Registry", func() {
 			},
 		)
 
-		It("Should fail every file on a canceled context", func() {
-			ctx, cancel := context.WithCancel(context.Background())
+		It("Should fail every file on a canceled context", func(ctx SpecContext) {
+			ctx, cancel := context.WithCancel(ctx)
 			cancel()
 			r := format.NewRegistry()
 			r.Register(".go", &fakeFormatter{tag: "f"})

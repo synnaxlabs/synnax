@@ -230,10 +230,10 @@ var _ = Describe("Completion", func() {
 })
 
 var _ = Describe("Initialize", func() {
-	It("should return server capabilities", func() {
+	It("should return server capabilities", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
 		result := MustSucceed(server.Initialize(
-			context.Background(),
+			ctx,
 			&protocol.InitializeParams{},
 		))
 		Expect(result.ServerInfo.Name).To(Equal("oracle-lsp"))
@@ -248,19 +248,19 @@ var _ = Describe("Initialize", func() {
 })
 
 var _ = Describe("Initialized", func() {
-	It("should return nil", func() {
+	It("should return nil", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
 		Expect(server.Initialized(
-			context.Background(),
+			ctx,
 			&protocol.InitializedParams{},
 		)).To(Succeed())
 	})
 })
 
 var _ = Describe("Shutdown", func() {
-	It("should return nil", func() {
+	It("should return nil", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
-		Expect(server.Shutdown(context.Background())).To(Succeed())
+		Expect(server.Shutdown(ctx)).To(Succeed())
 	})
 })
 

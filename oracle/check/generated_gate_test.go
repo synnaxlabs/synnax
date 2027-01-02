@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -115,8 +115,8 @@ var _ = Describe("GeneratedGate", func() {
 		Expect(report.Status).To(Equal(check.StatusPass))
 	})
 
-	It("aborts on a canceled context", func() {
-		ctx, cancel := context.WithCancel(context.Background())
+	It("aborts on a canceled context", func(ctx SpecContext) {
+		ctx, cancel := context.WithCancel(ctx)
 		cancel()
 		gate := check.NewGeneratedGate(formatters, 1)
 		report := gate.Run(ctx, resultWith([]plugin.File{

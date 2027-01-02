@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,22 +49,22 @@ var _ = Describe("Default Registry", func() {
 
 	// A routed file fails on the canceled context. A file no chain routes passes
 	// through unchanged.
-	canceled := func() context.Context {
-		ctx, cancel := context.WithCancel(context.Background())
+	canceled := func(ctx context.Context) context.Context {
+		ctx, cancel := context.WithCancel(ctx)
 		cancel()
 		return ctx
 	}
-	formatOne := func(r *format.Registry, ext string) format.Result {
+	formatOne := func(ctx context.Context, r *format.Registry, ext string) format.Result {
 		files := []format.File{
 			{Path: filepath.Join(repoRoot, "file"+ext), Content: []byte("x")},
 		}
-		return r.FormatBatch(canceled(), files, 1)[0]
+		return r.FormatBatch(canceled(ctx), files, 1)[0]
 	}
 
 	DescribeTable("Should register every supported extension",
-		func(ext string) {
+		func(ctx SpecContext, ext string) {
 			r := MustSucceed(format.Default(repoRoot, 2026, nil))
-			Expect(formatOne(r, ext).Err).To(MatchError(context.Canceled))
+			Expect(formatOne(ctx, r, ext).Err).To(MatchError(context.Canceled))
 		},
 		Entry("Go", ".go"),
 		Entry("C++ source", ".cpp"),
@@ -80,9 +80,11 @@ var _ = Describe("Default Registry", func() {
 
 	DescribeTable(
 		"Should not route unknown extensions through any formatter",
-		func(ext string) {
+		func(ctx SpecContext, ext string) {
 			r := MustSucceed(format.Default(repoRoot, 2026, nil))
-			Expect(formatOne(r, ext)).To(Equal(format.Result{Content: []byte("x")}))
+			Expect(
+				formatOne(ctx, r, ext),
+			).To(Equal(format.Result{Content: []byte("x")}))
 		},
 		Entry("Rust", ".rs"),
 		Entry("Markdown", ".md"),
