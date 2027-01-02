@@ -22,6 +22,7 @@ import {
   convertPortTypeToWriteChannelType,
   convertWriteChannelTypeToPortType,
 } from "@/feature/labjack/task/convertChannelTypeToPortType";
+import { createWriteChannelOn } from "@/feature/labjack/task/createChannelOn";
 import { Port } from "@/feature/labjack/task/port";
 import { PortPicker } from "@/feature/labjack/task/PortPicker";
 import { PortsView } from "@/feature/labjack/task/PortsView";
@@ -47,7 +48,6 @@ const Properties = () => (
     <Device.Select />
     <Flex.Box x>
       <Task.Fields.StateUpdateRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -172,13 +172,6 @@ const moveTo = (
   port,
 });
 
-/** Creates a channel on the port, of the type the port takes. */
-const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({
-  ...createWriteChannel(convertPortTypeToWriteChannelType(port.type)),
-  key: id.create(),
-  port: port.key,
-});
-
 /**
  * Creates a copy of the channel with the key, else of the last channel, on the lowest
  * free port of its type, then of the other type. Null when every port is taken.
@@ -197,7 +190,7 @@ const createNextChannel = (
     preferred === Device.DO_PORT_TYPE ? Device.AO_PORT_TYPE : Device.DO_PORT_TYPE;
   const port = Port.getOpen(channels, model, [preferred, backup]);
   if (port == null) return null;
-  if (template == null) return createChannelOn(port);
+  if (template == null) return createWriteChannelOn(port);
   return {
     ...moveTo(template, convertPortTypeToWriteChannelType(port.type), port.key),
     ...Task.WRITE_CHANNEL_OVERRIDE,
@@ -226,7 +219,7 @@ const ChannelList = ({ device }: ChannelListProps) => {
         ...Device.PORTS[model][Device.AO_PORT_TYPE],
         ...Device.PORTS[model][Device.DO_PORT_TYPE],
       ]}
-      create={(_, port) => createChannelOn(port)}
+      create={(_, port) => createWriteChannelOn(port)}
       name={(c) => commandName(c, identifier)}
       compact
     />

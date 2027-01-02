@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -221,7 +221,7 @@ func NewPicks(opts PlanOptions) (Picks, error) {
 		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
 			"%q is not a choice",
-			opts.Picks[slices.MinFunc(invalid, compareRecords)],
+			opts.Picks[slices.MinFunc(invalid, resource.ID.Compare)],
 		)
 	}
 	return Picks{named: opts.Picks}, nil
@@ -279,7 +279,7 @@ func (p Picks) Check(entries []Entry) error {
 	if len(refused) == 0 {
 		return nil
 	}
-	r := slices.MinFunc(refused, compareRecords)
+	r := slices.MinFunc(refused, resource.ID.Compare)
 	return errors.Wrapf(
 		validate.ErrValidation,
 		"entry %s cannot take %s",
@@ -504,14 +504,14 @@ func choose(
 	if err = chosen.Check(p.Entries); err != nil {
 		return nil, nil, nil, err
 	}
-	var cancelled set.Set[resource.ID]
+	var canceled set.Set[resource.ID]
 	for _, e := range p.Entries {
 		switch pick := chosen.Of(e); pick {
 		case EffectCancel:
-			if cancelled == nil {
-				cancelled = set.New[resource.ID]()
+			if canceled == nil {
+				canceled = set.New[resource.ID]()
 			}
-			cancelled.Add(e.Record)
+			canceled.Add(e.Record)
 		case EffectDelete:
 			records = append(records, e.Record)
 		case EffectDrop:
@@ -526,7 +526,7 @@ func choose(
 		}
 	}
 	for _, r := range p.restricts {
-		if cancelled.Contains(r) {
+		if canceled.Contains(r) {
 			restrict := p.cancels[r]
 			return records, drops, &restrict, nil
 		}

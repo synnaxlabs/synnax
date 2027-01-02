@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,12 +28,14 @@ import (
 // handle to it.
 func serve() protocol.Server {
 	GinkgoHelper()
+	// The server outlives the setup node that starts it.
+	ctx := GinkgoT().Context()
 	serverSide, clientSide := net.Pipe()
 	served := make(chan error, 1)
 	logger := log.New(GinkgoWriter, "", 0)
-	go func() { served <- lsp.New(logger).Serve(context.Background(), serverSide) }()
+	go func() { served <- lsp.New(logger).Serve(ctx, serverSide) }()
 	_, conn, server := protocol.NewClient(
-		context.Background(),
+		ctx,
 		&MockClient{},
 		jsonrpc2.NewStream(clientSide),
 	)
@@ -230,10 +232,10 @@ var _ = Describe("Completion", func() {
 })
 
 var _ = Describe("Initialize", func() {
-	It("should return server capabilities", func() {
+	It("should return server capabilities", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
 		result := MustSucceed(server.Initialize(
-			context.Background(),
+			ctx,
 			&protocol.InitializeParams{},
 		))
 		Expect(result.ServerInfo.Name).To(Equal("oracle-lsp"))
@@ -248,19 +250,19 @@ var _ = Describe("Initialize", func() {
 })
 
 var _ = Describe("Initialized", func() {
-	It("should return nil", func() {
+	It("should return nil", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
 		Expect(server.Initialized(
-			context.Background(),
+			ctx,
 			&protocol.InitializedParams{},
 		)).To(Succeed())
 	})
 })
 
 var _ = Describe("Shutdown", func() {
-	It("should return nil", func() {
+	It("should return nil", func(ctx SpecContext) {
 		server := lsp.New(log.New(GinkgoWriter, "", 0))
-		Expect(server.Shutdown(context.Background())).To(Succeed())
+		Expect(server.Shutdown(ctx)).To(Succeed())
 	})
 })
 
@@ -539,6 +541,17 @@ var _ = Describe("SemanticTokensFull", func() {
 		data := tokensFor(ctx, "file:///comments.oracle").Data
 		Expect(tokenTypeAt(ctx, data, 0, 0)).To(Equal("comment"))
 	})
+
+	DescribeTable(
+		"should split a block comment into one token per line",
+		func(ctx SpecContext, text string) {
+			openDoc(ctx, "file:///block.oracle", text)
+			data := tokensFor(ctx, "file:///block.oracle").Data
+			Expect(data[:10]).To(Equal([]uint32{0, 0, 5, 7, 0, 1, 0, 4, 7, 0}))
+		},
+		Entry("LF line endings", "/* ab\nc */\nUser struct {}\n"),
+		Entry("CRLF line endings", "/* ab\r\nc */\r\nUser struct {}\r\n"),
+	)
 
 	It("should tokenize string literals", func(ctx SpecContext) {
 		openDoc(ctx, "file:///strings.oracle", "import \"common.oracle\"\n")

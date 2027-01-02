@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,20 +11,35 @@ package channel
 
 import (
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // Resources returns the resource.Provider of channels. Searches and lists leave out
 // built-in channels.
 func (s *Service) Resources() *resource.TableProvider[Key, *Channel] {
+	return s.provider(s.indexes.search)
+}
+
+// provider returns the Provider of channels that searches index.
+func (s *Service) provider(
+	index *gorp.SearchIndex[Key, *Channel],
+) *resource.TableProvider[Key, *Channel] {
 	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Channel]{
 		Table:     s.table,
-		Search:    s.indexes.search,
+		Search:    index,
 		ID:        ResourceID,
 		Key:       func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
 		Name:      func(c *Channel) string { return c.Name },
 		HiddenKey: s.IsBuiltin,
+		Internal:  func(c *Channel) bool { return s.IsInternal(*c) },
 	})
+}
+
+// IsInternal reports whether the Core keeps ch, though people can see it
+// (ServiceConfig.Internal).
+func (s *Service) IsInternal(ch Channel) bool {
+	return s.cfg.Internal != nil && s.cfg.Internal(ch)
 }
 
 // ResourceID returns the resource ID of the channel with key k.

@@ -332,14 +332,14 @@ describe("Sketch", () => {
     it("should place count points on the ellipse from a0 to a1", () => {
       const pts = Sketch.arcPoints([10, 0], 4, 2, 0, Math.PI, 3);
       expect(pts).toHaveLength(3);
-      [
+      for (const [i, [x, y]] of [
         [14, 0],
         [10, 2],
         [6, 0],
-      ].forEach(([x, y], i) => {
+      ].entries()) {
         expect(pts[i][0]).toBeCloseTo(x, 9);
         expect(pts[i][1]).toBeCloseTo(y, 9);
-      });
+      }
     });
   });
 

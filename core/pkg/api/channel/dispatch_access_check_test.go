@@ -32,8 +32,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -143,6 +145,45 @@ var _ = Describe("Dispatch access check", func() {
 		})).Error().To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			Not(MatchError(ContainSubstring(plot.Key.String()))),
+		))
+	})
+
+	It("Should not name a task that the subject cannot retrieve when a new data type "+
+		"changes the config hash of the task", func(ctx SpecContext) {
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			user.User{Name: "rehash-" + uuid.New().String()},
+		))
+		ch := createChannel(ctx, telem.Float32T)
+		t := task.Task{
+			Name: "hidden " + uuid.New().String(),
+			Rack: new(layer.Rack.EmbeddedKey),
+			Type: "labjack_read",
+			Config: msgpack.EncodedJSON{"channels": []map[string]any{
+				{"key": "a", "type": "analog", "port": "AIN0", "channel": ch.Key()},
+			}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Task.NewWriter(tx).Create(ctx, &t)
+		})).To(Succeed())
+		grantOn(
+			ctx,
+			u.ResourceID(),
+			[]access.Action{access.ActionRetrieve, access.ActionUpdate},
+			channel.ResourceID(ch.Key()),
+		)
+		Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
+			Key: ch.Key(),
+			Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"data_type"},
+				Value: telem.Float64T,
+			})},
+		})).Error().To(SatisfyAll(
+			MatchError(access.ErrDenied),
+			Not(MatchError(ContainSubstring(t.Key.String()))),
 		))
 	})
 

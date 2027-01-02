@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,10 +48,11 @@ var _ = Describe("Service", func() {
 		})).To(Succeed())
 	})
 
-	It("Should store the configs of UDP read and write tasks", func() {
+	It("Should store the configs of UDP read, write, and scan tasks", func() {
 		Expect(svc.Read.Type()).To(Equal("udp_read"))
 		Expect(svc.Write.Type()).To(Equal("udp_write"))
-		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
+		Expect(svc.Scan.Type()).To(Equal("udp_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
 	})
 
 	It("Should reference the ICD of each read entry and write target", func() {
@@ -161,3 +162,5 @@ var _ = bustestutil.DescribeDeviceEdits(
 )
 
 var _ = bustestutil.DescribePoints(openDevices, socket.ResourceID)
+
+var _ = bustestutil.DescribeSlots(openDevices)

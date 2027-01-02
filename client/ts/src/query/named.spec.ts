@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { TimeSpan, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { mustAt, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
 
 import { query } from "@/query";
@@ -73,11 +73,12 @@ describe("references", () => {
   it("should ask the Core once for each kind of record that it does not hold", async () => {
     const { project, known, value, inlines } = await setup();
     const middleware = vi.fn<Middleware>(async (ctx, next) => await next(ctx));
-    const client = createTestClient({ middleware: [middleware] });
+    // With a change stream, a go-live, a drop, or a miss reads the records again.
+    const client = createTestClient({ cache: false, middleware: [middleware] });
     const once = ["color/retrieve", "text/style/retrieve"];
     const requests = () =>
       middleware.mock.calls
-        .map(([ctx]) => ctx.target.split("/api/v1/")[1])
+        .map(([ctx]) => mustAt(ctx.target.split("/api/v1/"), -1))
         .filter((target) => once.includes(target))
         .sort();
     const fitted = await client.references.fit(value, project, inlines);

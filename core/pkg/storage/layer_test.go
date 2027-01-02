@@ -149,7 +149,9 @@ var _ = Describe("storage", func() {
 
 	It("Should give the clear handler the marker of a failed checkpoint at the first "+
 		"checkpoint", func(ctx SpecContext) {
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		cleared := make(chan error, 10)
 		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname:      "data",

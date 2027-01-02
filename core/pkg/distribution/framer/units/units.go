@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@
 package units
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -121,21 +122,19 @@ func (s Selection) source(ch channel.Channel) (source, error) {
 		}
 		src.key, src.text = named, ch.Units[named]
 	}
+	src.settle(ch.Units)
 	return src, nil
 }
 
 // Reader converts the samples of each channel into one unit. The unit of a channel is
-// fixed when the reader gets the channel, until a Selection names another one. It is
-// not safe for concurrent use.
+// fixed when the reader gets the channel, until a Selection names another one. A
+// channel that had none then gets the first unit that it has later. A Reader is not
+// safe for concurrent use.
 type Reader struct {
 	resolver channel.Resolver
-	// channels holds each channel of the reader that had a unit, and each other one
-	// that brought a series in a unit.
+	// channels holds each channel of the reader. One that had no unit is nil until it
+	// brings a series in a unit.
 	channels map[channel.Key]*source
-	// unitless holds the channels of the reader that had no unit. An open must stay
-	// cheap, so the first lookup sorts them.
-	unitless channel.Keys
-	sorted   bool
 	// keys holds the unit of each channel in a unit other than key 0.
 	keys   map[channel.Key]uint16
 	stored bool
@@ -144,11 +143,7 @@ type Reader struct {
 // NewReader returns a Reader with no channels. It asks resolver for the units that a
 // channel gets later.
 func NewReader(resolver channel.Resolver) *Reader {
-	return &Reader{
-		resolver: resolver,
-		channels: make(map[channel.Key]*source),
-		keys:     make(map[channel.Key]uint16),
-	}
+	return &Reader{resolver: resolver, keys: make(map[channel.Key]uint16)}
 }
 
 // Set gives the reader channels, each in the unit that s names. It returns an error
@@ -162,15 +157,11 @@ func (r *Reader) Set(s Selection, channels map[channel.Key]channel.Channel) erro
 	if s.Stored {
 		clear(r.channels)
 		clear(r.keys)
-		r.unitless = r.unitless[:0]
 		return nil
 	}
-	r.unitless = slices.DeleteFunc(r.unitless, func(key channel.Key) bool {
-		_, ok := channels[key]
-		return ok
-	})
-	r.unitless = slices.Grow(r.unitless, len(channels))
-	r.sorted = false
+	if len(r.channels) == 0 {
+		r.channels = make(map[channel.Key]*source, len(channels))
+	}
 	for key, ch := range channels {
 		if err := r.set(s, key, ch); err != nil {
 			return err
@@ -188,9 +179,8 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 	if src.key != 0 {
 		r.keys[key] = src.key
 	}
-	delete(r.channels, key)
 	if src.key == 0 && len(src.units) == 0 {
-		r.unitless = append(r.unitless, key)
+		r.channels[key] = nil
 		return nil
 	}
 	// The copy allocates only for a channel that has a unit.
@@ -203,10 +193,10 @@ func (r *Reader) set(s Selection, key channel.Key, ch channel.Channel) error {
 // unit when s does not name one. It returns the errors of Set and of the resolver.
 func (r *Reader) Update(ctx context.Context, s Selection, keys channel.Keys) error {
 	changed := make(channel.Keys, 0, len(keys))
-	kept := make(set.Set[channel.Key], len(keys))
+	kept := make(set.Set[channel.Key], min(len(keys), len(r.channels)))
 	if !s.Stored {
 		for _, key := range keys {
-			had := r.has(key)
+			_, had := r.channels[key]
 			if had {
 				kept.Add(key)
 			}
@@ -219,9 +209,6 @@ func (r *Reader) Update(ctx context.Context, s Selection, keys channel.Keys) err
 		return !kept.Contains(key)
 	})
 	maps.DeleteFunc(r.keys, func(key channel.Key, _ uint16) bool {
-		return !kept.Contains(key)
-	})
-	r.unitless = slices.DeleteFunc(r.unitless, func(key channel.Key) bool {
 		return !kept.Contains(key)
 	})
 	var channels map[channel.Key]channel.Channel
@@ -239,16 +226,13 @@ func (r *Reader) Selection() Selection {
 	s := Selection{
 		Stored: r.stored,
 		Texts:  make(map[channel.Key]string),
-		Keys:   make(map[channel.Key]uint16, len(r.channels)+len(r.unitless)),
-	}
-	for _, key := range r.unitless {
-		s.Keys[key] = 0
+		Keys:   make(map[channel.Key]uint16, len(r.channels)),
 	}
 	for key, src := range r.channels {
-		if src.key == telem.NamedUnit {
+		if src != nil && src.key == telem.NamedUnit {
 			s.Texts[key] = src.text
 		} else {
-			s.Keys[key] = src.key
+			s.Keys[key] = r.keys[key]
 		}
 	}
 	return s
@@ -256,9 +240,11 @@ func (r *Reader) Selection() Selection {
 
 // Convert returns fr with each series in the unit of the reader, and that unit in its
 // Unit. A series that does not convert, such as one in volts for a reader in psi, comes
-// back as it is, with its own unit. So does one with no unit, one for a reader with
-// none, and one of a channel that the reader does not have. Convert does not change fr,
-// whose series other readers can hold.
+// back as it is, with its own unit. So does one for a reader with no unit, and one of a
+// channel that the reader does not have. One with no unit comes back as it is too, and
+// with telem.UnknownUnit when its key is not zero: a reader that got the channel before
+// the unit went does not know the key, and must tell it from one that does not convert.
+// Convert does not change fr, whose series other readers can hold.
 func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
 	if !r.differs(fr) {
 		return fr, nil
@@ -281,7 +267,7 @@ func (r *Reader) Convert(ctx context.Context, fr frame.Frame) (frame.Frame, erro
 // MixedError reports samples of a channel in a unit that does not convert to the unit
 // of their reader, such as samples in volts for a reader in psi.
 type MixedError struct {
-	// Name is the name of the channel when the reader got it.
+	// Name is the name of the channel when the reader got its unit.
 	Name string
 	// From is the unit of the samples.
 	From string
@@ -361,20 +347,39 @@ func (r *Reader) differs(fr frame.Frame) bool {
 
 // differsFrom reports whether the reader has the channel with key in another unit.
 func (r *Reader) differsFrom(key channel.Key, unit uint16) bool {
-	return unit != r.keys[key] && r.has(key)
+	if unit == r.keys[key] {
+		return false
+	}
+	_, ok := r.channels[key]
+	return ok
 }
 
-// has reports whether the reader has the channel with key.
-func (r *Reader) has(key channel.Key) bool {
-	if _, ok := r.channels[key]; ok {
-		return true
+// addStep adds and returns the step of src, the channel with key, for a series in the
+// unit from.
+func (r *Reader) addStep(
+	ctx context.Context,
+	key channel.Key,
+	src *source,
+	from uint16,
+) (step, error) {
+	if !src.has(from) {
+		channels, err := r.resolver.Resolve(ctx, channel.Keys{key})
+		if err != nil {
+			return step{}, err
+		}
+		src.name = cmp.Or(src.name, channels[key].Name)
+		src.settle(channels[key].Units)
+		src.add(channels[key].Units)
+		if src.key != 0 {
+			r.keys[key] = src.key
+		}
 	}
-	if !r.sorted {
-		slices.Sort(r.unitless)
-		r.sorted = true
+	st := src.newStep(from)
+	if src.steps == nil {
+		src.steps = make(map[uint16]step)
 	}
-	_, ok := slices.BinarySearch(r.unitless, key)
-	return ok
+	src.steps[from] = st
+	return st, nil
 }
 
 func (r *Reader) convert(
@@ -393,24 +398,19 @@ func (r *Reader) convert(
 	}
 	st, ok := src.steps[s.Unit]
 	if !ok {
-		if !src.has(s.Unit) {
-			channels, err := r.resolver.Resolve(ctx, channel.Keys{key})
-			if err != nil {
-				return telem.Series{}, err
-			}
-			src.add(channels[key].Units)
+		var err error
+		if st, err = r.addStep(ctx, key, src, s.Unit); err != nil {
+			return telem.Series{}, err
 		}
-		st = src.newStep(s.Unit)
-		if src.steps == nil {
-			src.steps = make(map[uint16]step)
-		}
-		src.steps[s.Unit] = st
 	}
 	if st.converts {
 		s = st.conversion.Series(s)
 	}
-	if st.same {
+	switch {
+	case st.same:
 		s.Unit = src.key
+	case st.none:
+		s.Unit = telem.UnknownUnit
 	}
 	return s, nil
 }
@@ -434,6 +434,18 @@ type step struct {
 	converts   bool
 	// same is true when the series ends in the unit of the reader.
 	same bool
+	// none is true when the series is from a stretch after the channel lost its unit,
+	// for a reader in a unit.
+	none bool
+}
+
+// settle gives a source from before its channel had a unit the first of units, the ones
+// that the channel has now. That unit says what the numbers of the reader already were.
+func (s *source) settle(units map[uint16]string) {
+	if s.key == 0 && s.text == "" {
+		s.key = channel.FirstUnit(units)
+		s.text = units[s.key]
+	}
 }
 
 // has reports whether the source knows all that it can know of the unit with key.
@@ -467,7 +479,8 @@ func (s *source) textOf(key uint16) string {
 func (s *source) newStep(from uint16) step {
 	text := s.textOf(from)
 	if text == "" || s.text == "" {
-		return step{}
+		_, known := s.units[from]
+		return step{none: known && from != 0 && text == "" && s.text != ""}
 	}
 	if text == s.text {
 		return step{same: true}

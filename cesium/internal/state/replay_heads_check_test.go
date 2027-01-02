@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -315,10 +315,10 @@ func (r *headsRig) point(event string) {
 
 // write opens a writer on both keys at start, seals what a closed writer left, and
 // commits one to three pointers with a sample at each stamp, then may seal.
-func (r *headsRig) write(start telem.TimeStamp) {
+func (r *headsRig) write(ctx context.Context, start telem.TimeStamp) {
 	GinkgoHelper()
 	keys := []uint32{headsClock, headsData}
-	w := MustSucceed(r.s.OpenWriter(context.Background(), state.WriterConfig{
+	w := MustSucceed(r.s.OpenWriter(ctx, state.WriterConfig{
 		Keys: []state.WriterKey{
 			{Key: keys[0], DataType: 4}, {Key: keys[1], DataType: 4},
 		},
@@ -436,7 +436,7 @@ func (r *headsRig) part() {
 	r.point("a Parted")
 }
 
-func (r *headsRig) event(i int) {
+func (r *headsRig) event(ctx context.Context, i int) {
 	GinkgoHelper()
 	if r.parting {
 		r.reached.inWindow++
@@ -453,24 +453,24 @@ func (r *headsRig) event(i int) {
 	case k < 11 && len(r.written) > 0:
 		r.remove()
 	default:
-		r.write(telem.TimeStamp(1000 * (i + 1)))
+		r.write(ctx, telem.TimeStamp(1000*(i+1)))
 	}
 }
 
 // run runs n events, and then stops the live state and its checkpoint owner.
-func (r *headsRig) run(n int) {
+func (r *headsRig) run(ctx context.Context, n int) {
 	GinkgoHelper()
 	stateErr, ckptDone := make(chan error, 1), make(chan struct{})
-	stateCtx, stopState := context.WithCancel(context.Background())
+	stateCtx, stopState := context.WithCancel(ctx)
 	go func() { stateErr <- r.s.Run(stateCtx) }()
-	ckptCtx, stopCkpt := context.WithCancel(context.Background())
+	ckptCtx, stopCkpt := context.WithCancel(ctx)
 	go func() {
 		r.ckpt.Run(ckptCtx)
 		close(ckptDone)
 	}()
 	r.point("the open")
 	for i := range n {
-		r.event(i)
+		r.event(ctx, i)
 	}
 	if r.parting {
 		r.part()
@@ -483,7 +483,7 @@ func (r *headsRig) run(n int) {
 }
 
 // replay returns the state that the newest head of p and the entries after it give.
-func (r *headsRig) replay(p headsPoint) stateView {
+func (r *headsRig) replay(ctx context.Context, p headsPoint) stateView {
 	GinkgoHelper()
 	var (
 		start = head(1, 1)
@@ -518,7 +518,7 @@ func (r *headsRig) replay(p headsPoint) stateView {
 	}
 	s.EndReplay()
 	ran := make(chan error, 1)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	go func() { ran <- s.Run(ctx) }()
 	v := stateViewOf(s, cache)
 	cancel()
@@ -529,13 +529,13 @@ func (r *headsRig) replay(p headsPoint) stateView {
 var _ = Describe("Check: the state replayed from its newest head and the live state",
 	func() {
 		It("Should agree in every field after each event, across switches and parts",
-			func() {
+			func(ctx SpecContext) {
 				var reached headsReached
 				for key := range uint64(64) {
 					r := newHeadsRig(rand.New(rand.NewPCG(key, 11)), &reached)
-					r.run(32)
+					r.run(ctx, 32)
 					for _, p := range r.points {
-						Expect(r.replay(p)).To(Equal(p.live), func() string {
+						Expect(r.replay(ctx, p)).To(Equal(p.live), func() string {
 							return fmt.Sprintf(
 								"workload %d: after %s, at entry %d, from head %d",
 								key, p.event, p.live.Sequence, p.head,

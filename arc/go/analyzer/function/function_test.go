@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ func analyzeExpectSuccess(
 	resolver []symbol.Symbol,
 ) context.Context[parser.IProgramContext] {
 	ctx := analyzeProgram(bCtx, src, resolver)
-	ExpectWithOffset(1, *ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+	ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 
@@ -322,7 +322,7 @@ var _ = Describe("Function Analyzer", func() {
 			It("should collect multiple outputs in order", func(bCtx SpecContext) {
 				ctx := analyzeExpectSuccess(
 					bCtx,
-					`func foo() (a i32, b f64) { a = 0 b = 0.0 }`,
+					"func foo() (a i32, b f64) {\na = 0\nb = 0.0\n}",
 					nil,
 				)
 				fn := ctx.Scope.Children()[0]
@@ -356,7 +356,7 @@ var _ = Describe("Function Analyzer", func() {
 		)
 		Describe("error conditions", func() {
 			It("should fail on duplicate function names", func(bCtx SpecContext) {
-				ctx := analyzeProgram(bCtx, `func foo() {} func foo() {}`, nil)
+				ctx := analyzeProgram(bCtx, "func foo() {}\nfunc foo() {}", nil)
 				Expect(*ctx.Diagnostics).To(HaveLen(1))
 				Expect(
 					(*ctx.Diagnostics)[0].Message,
@@ -365,7 +365,7 @@ var _ = Describe("Function Analyzer", func() {
 			It("should add functions to root scope", func(bCtx SpecContext) {
 				ctx := analyzeExpectSuccess(
 					bCtx,
-					`func outer() { } func inner() { }`,
+					"func outer() { }\nfunc inner() { }",
 					nil,
 				)
 				Expect(ctx.Scope.Children()).To(HaveLen(2))
@@ -576,8 +576,7 @@ var _ = Describe("Function Analyzer", func() {
 			Entry(
 				"missing return in deeply nested branch",
 				`func dog() f64 {
-					if (5 > 3) { return 2.3 }
-					else {
+					if (5 > 3) { return 2.3 } else {
 						if (12 > 14) {
 							if (5 < 7) { return 7 }
 						} else { return 5 }
@@ -719,8 +718,7 @@ var _ = Describe("Function Analyzer", func() {
 				func(bCtx SpecContext) {
 					analyzeExpectSuccess(bCtx, `
 					func dog() f64 {
-						if (5 > 3) { return 2.3 }
-						else { return 1.0 }
+						if (5 > 3) { return 2.3 } else { return 1.0 }
 					}
 				`, nil)
 				},
@@ -731,9 +729,7 @@ var _ = Describe("Function Analyzer", func() {
 				func(bCtx SpecContext) {
 					analyzeExpectSuccess(bCtx, `
 					func dog() f64 {
-						if (5 > 3) { return 2.3 }
-						else if (12 > 14) { return 7.0 }
-						else { return 5.0 }
+						if (5 > 3) { return 2.3 } else if (12 > 14) { return 7.0 } else { return 5.0 }
 					}
 				`, nil)
 				},
@@ -1015,8 +1011,7 @@ var _ = Describe("Function Analyzer", func() {
 				`, resolver)
 
 					abc := MustSucceed(ctx.Scope.Resolve(ctx, "abc"))
-					Expect(abc.Channels.Read).To(HaveLen(1))
-					Expect(abc.Channels.Read[50]).To(Equal("ox_pt_1"))
+					Expect(abc.Channels.Read).To(BeEmpty())
 					Expect(abc.Channels.Write).To(HaveLen(1))
 					Expect(abc.Channels.Write[50]).To(Equal("ox_pt_1"))
 				},
@@ -1104,9 +1099,8 @@ var _ = Describe("Function Analyzer", func() {
 				`, resolver)
 
 					abc := MustSucceed(ctx.Scope.Resolve(ctx, "abc"))
-					Expect(abc.Channels.Read).To(HaveLen(2))
+					Expect(abc.Channels.Read).To(HaveLen(1))
 					Expect(abc.Channels.Read[10]).To(Equal("sensor"))
-					Expect(abc.Channels.Read[20]).To(Equal("actuator"))
 					Expect(abc.Channels.Write).To(HaveLen(1))
 					Expect(abc.Channels.Write[20]).To(Equal("actuator"))
 				},
@@ -1140,9 +1134,7 @@ var _ = Describe("Function Analyzer", func() {
 				`, resolver)
 
 					abc := MustSucceed(ctx.Scope.Resolve(ctx, "abc"))
-					Expect(abc.Channels.Read).To(HaveLen(2))
-					Expect(abc.Channels.Read[100]).To(Equal("valve_a"))
-					Expect(abc.Channels.Read[200]).To(Equal("valve_b"))
+					Expect(abc.Channels.Read).To(BeEmpty())
 					Expect(abc.Channels.Write).To(HaveLen(2))
 					Expect(abc.Channels.Write[100]).To(Equal("valve_a"))
 					Expect(abc.Channels.Write[200]).To(Equal("valve_b"))
@@ -1172,8 +1164,7 @@ var _ = Describe("Function Analyzer", func() {
 					top := MustSucceed(ctx.Scope.Resolve(ctx, "top"))
 					Expect(top.Channels.Write).To(HaveLen(1))
 					Expect(top.Channels.Write[50]).To(Equal("ox_pt_1"))
-					Expect(top.Channels.Read).To(HaveLen(1))
-					Expect(top.Channels.Read[50]).To(Equal("ox_pt_1"))
+					Expect(top.Channels.Read).To(BeEmpty())
 				},
 			)
 		})
@@ -1351,7 +1342,7 @@ var _ = Describe("Function Analyzer", func() {
 				`func f() i64 { if 1 > 0 { if 2 > 0 { return 1 } else { return 2 } } else { return 3 } }`,
 			),
 			Entry("return after non-returning statement",
-				`func f() i64 { x := 1 return x }`),
+				"func f() i64 {\nx := 1\nreturn x\n}"),
 		)
 		DescribeTable("should reject a function when some paths do not return",
 			func(bCtx SpecContext, src string) {
@@ -1780,6 +1771,12 @@ struct tank {
 			"func g(t tank) f32 {\n    return t.pt + t.limit\n}\n"+
 				"func f(t tank) f32 {\n    return g(t)\n}",
 			[]string{"pt", "limit"},
+		),
+		Entry(
+			"the fields of the function that a format string passes the struct to",
+			"func g(t tank) f32 {\n    return t.limit\n}\n"+
+				"func f(t tank) str {\n    return f\"{g(t)}\"\n}",
+			[]string{"limit"},
 		),
 		Entry(
 			"the fields of a function two calls away",

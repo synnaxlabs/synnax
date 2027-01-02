@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -156,7 +156,7 @@ func runGroup(
 	cp *checkpoint.Owner,
 	logDone chan struct{},
 ) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		defer GinkgoRecover()
@@ -177,7 +177,7 @@ func runGroup(
 // start runs c until the spec ends, and returns a function that stops it first.
 func start(c *checkpoint.Owner) (stop func()) {
 	GinkgoHelper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	ran := make(chan struct{})
 	go func() {
 		c.Run(ctx)
@@ -241,7 +241,7 @@ var _ = Describe("Owner", func() {
 		}))
 		c.Prepare(4)
 		c.Head(3, sample(2))
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(GinkgoT().Context())
 		cancel()
 		c.Run(ctx)
 		Expect(prepared.generations).To(Equal([]uint64{4}))
@@ -266,7 +266,7 @@ var _ = Describe("Owner", func() {
 			Executor:   goExec,
 			After:      after,
 		}))
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(GinkgoT().Context())
 		cancel()
 		ran := make(chan struct{})
 		go func() {
@@ -500,13 +500,13 @@ var _ = Describe("Owner", func() {
 		It(
 			"Should switch a log of a running state and write a head of its durable "+
 				"state, on "+fsName,
-			func() {
+			func(ctx SpecContext) {
 				fs := makeFS()
 				st, l, ready := startGroup(fs, logSize, state.Bounds{}, state.Snapshot{
 					Limits: state.Limits{Segments: 1, Alignments: 1},
 				})
 
-				w := MustSucceed(st.OpenWriter(context.Background(), state.WriterConfig{
+				w := MustSucceed(st.OpenWriter(ctx, state.WriterConfig{
 					Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 					Clock: 5,
 					Start: 10,

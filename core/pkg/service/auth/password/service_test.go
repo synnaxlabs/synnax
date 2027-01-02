@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -859,9 +861,9 @@ var _ = Describe("Hash slots", func() {
 		Entry(
 			"with the context error for a queued hash when the context ends",
 			func(ctx context.Context) error {
-				cancelled, cancel := context.WithCancel(ctx)
+				canceled, cancel := context.WithCancel(ctx)
 				cancel()
-				_, err := svc.HashQueued(cancelled, "the-new-password")
+				_, err := svc.HashQueued(canceled, "the-new-password")
 				return err
 			},
 			context.Canceled,
@@ -897,9 +899,9 @@ var _ = Describe("Hash slots", func() {
 		Entry(
 			"with the context error when the context ends first",
 			func(ctx context.Context) error {
-				cancelled, cancel := context.WithCancel(ctx)
+				canceled, cancel := context.WithCancel(ctx)
 				cancel()
-				_, err := svc.Authenticate(cancelled, proof(known, "synnax-password"))
+				_, err := svc.Authenticate(canceled, proof(known, "synnax-password"))
 				return err
 			},
 			context.Canceled,
@@ -966,15 +968,14 @@ var _ = Describe("Default hash slots", func() {
 	})
 })
 
-// waitingContext reports to waits each time a call starts to wait on it.
-type waitingContext struct {
-	context.Context
-	waits chan struct{}
-}
-
-func (c waitingContext) Done() <-chan struct{} {
-	c.waits <- struct{}{}
-	return c.Context.Done()
+// waitingIn returns the goroutines that wait in a select of fn, a function of the
+// password package. A goroutine is in the line of each channel of a select before its
+// state says that it waits.
+func waitingIn(fn string) []gleak.Goroutine {
+	const pkg = "github.com/synnaxlabs/synnax/pkg/service/auth/password."
+	return lo.Filter(gleak.Goroutines(), func(g gleak.Goroutine, _ int) bool {
+		return g.TopFunction == pkg+fn && strings.HasPrefix(g.State, "select")
+	})
 }
 
 var _ = Describe("Queued hashes", func() {
@@ -1041,14 +1042,11 @@ var _ = Describe("Queued hashes", func() {
 		open(ctx, time.Hour)
 		login(ctx)
 		Eventually(blocking.entered).Should(Receive())
-		waiting := waitingContext{Context: ctx, waits: make(chan struct{}, 100)}
-		hashAll(waiting)
-		// The first hash waits for its turn and then for the slot.
-		for range cap(hashes) + 1 {
-			Eventually(waiting.waits).Should(Receive())
-		}
-		login(waiting)
-		Eventually(waiting.waits).Should(Receive())
+		hashAll(ctx)
+		// One hash waits for the slot, and the others wait for their turn.
+		Eventually(waitingIn).WithArguments("enter").Should(HaveLen(cap(hashes)))
+		login(ctx)
+		Eventually(waitingIn).WithArguments("(*Service).acquire").Should(HaveLen(1))
 		blocking.release <- struct{}{}
 		Eventually(logins).Should(Receive(BeNil()))
 		Eventually(blocking.entered).Should(Receive())
@@ -1075,13 +1073,13 @@ var _ = Describe("Hash wait", func() {
 			}))
 			holder := uuid.New().String()
 			createHash(ctx, db, subject(), holder, argon2idHash(8, 1))
-			cancelled, cancel := context.WithCancel(ctx)
+			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			changing.change = func() {
 				// The ended context and the expired wait are both ready, and the
 				// wait picks one at random, so the attempt repeats.
 				for range 100 {
-					Expect(svc.Authenticate(cancelled, proof("nobody", "p"))).Error().
+					Expect(svc.Authenticate(canceled, proof("nobody", "p"))).Error().
 						To(MatchError(context.Canceled))
 				}
 			}

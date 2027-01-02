@@ -14,6 +14,8 @@ package impact
 import (
 	"strconv"
 
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -131,5 +133,231 @@ func (p Plan) Validate() error {
 	for i := range p.Records {
 		v.Exec(func() error { return validate.PathedError(p.Records[i].Validate(), "records", strconv.Itoa(i)) })
 	}
+	return v.Error()
+}
+
+// UnitChange is what the files of a unit ask for: a new record, new contents, a new
+// name or folder, or no record. A rename can also hold new contents.
+type UnitChange string
+
+const (
+	UnitChangeCreate UnitChange = "create"
+	UnitChangeUpdate UnitChange = "update"
+	UnitChangeRename UnitChange = "rename"
+	UnitChangeDelete UnitChange = "delete"
+)
+
+// IsValid reports whether u is one of the defined UnitChange
+// values.
+func (u UnitChange) IsValid() bool {
+	switch u {
+	case UnitChangeCreate, UnitChangeUpdate, UnitChangeRename, UnitChangeDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// UnitSide is where a record changed since the files of its unit were last applied.
+type UnitSide string
+
+const (
+	// UnitSideFiles is a change in the files.
+	UnitSideFiles UnitSide = "files"
+	// UnitSideCore is a change in the Core, such as an edit in the Console.
+	UnitSideCore UnitSide = "core"
+	// UnitSideBoth is a conflict: a change in both, or a difference with no last apply
+	// to tell which side changed.
+	UnitSideBoth UnitSide = "both"
+)
+
+// IsValid reports whether u is one of the defined UnitSide
+// values.
+func (u UnitSide) IsValid() bool {
+	switch u {
+	case UnitSideFiles, UnitSideCore, UnitSideBoth:
+		return true
+	default:
+		return false
+	}
+}
+
+// UnitChoice is what an apply does with one line of a unit plan.
+type UnitChoice string
+
+const (
+	// UnitChoiceApply does what the files ask for.
+	UnitChoiceApply UnitChoice = "apply"
+	// UnitChoiceKeep leaves the Core as it is.
+	UnitChoiceKeep UnitChoice = "keep"
+)
+
+// IsValid reports whether u is one of the defined UnitChoice
+// values.
+func (u UnitChoice) IsValid() bool {
+	switch u {
+	case UnitChoiceApply, UnitChoiceKeep:
+		return true
+	default:
+		return false
+	}
+}
+
+// UnitLine is one difference between the files of a unit and the Core.
+type UnitLine struct {
+	// Path is the path of the record from the folder of the unit. That of a record in a
+	// file with a list ends with "#" and the name of the record. That of a folder of
+	// records is the path of the folder.
+	Path string `json:"path" msgpack:"path"`
+	// Type is the type of the record, or of the folder.
+	Type resource.Type `json:"type" msgpack:"type"`
+	// Change is what the files ask for.
+	Change UnitChange `json:"change" msgpack:"change"`
+	// Side is where the record changed.
+	Side UnitSide `json:"side" msgpack:"side"`
+	// Record is the record that changes. Absent for a new one.
+	Record *resource.ID `json:"record,omitzero" msgpack:"record,omitempty"`
+	// From is the path that the record has now, for a rename. That of a global device
+	// that the apply moves into the unit is its path among the global records.
+	From *string `json:"from,omitzero" msgpack:"from,omitempty"`
+	// Before is the file of the record now. Absent for a new one.
+	Before *string `json:"before,omitzero" msgpack:"before,omitempty"`
+	// BeforeText is the text beside the file of the record now, such as the source of
+	// an Arc.
+	BeforeText *string `json:"before_text,omitzero" msgpack:"before_text,omitempty"`
+	// After is the file of the record after the apply. Absent for a delete.
+	After *string `json:"after,omitzero" msgpack:"after,omitempty"`
+	// AfterText is the text beside the file of the record after the apply.
+	AfterText *string `json:"after_text,omitzero" msgpack:"after_text,omitempty"`
+	// Fits are the paths of the records with no file that the file is most likely a
+	// rename of, when the plan cannot tell. A pick can name one of them.
+	Fits []string `json:"fits" msgpack:"fits"`
+	// Racks are the racks that a person can pick for a new record that needs one, when
+	// more than one fits.
+	Racks []rack.Key `json:"racks" msgpack:"racks"`
+	// Devices are the devices that the file of a found device can be, when it has none
+	// yet: each device of its type that the unit holds with no file, and each global
+	// one.
+	Devices []resource.ID `json:"devices" msgpack:"devices"`
+	// WaitsFor are the paths of the devices that the record uses and that the apply
+	// leaves out. The apply then leaves out the record too.
+	WaitsFor []string `json:"waits_for" msgpack:"waits_for"`
+	// Unmatched are the links of the file to records that the Core does not have: the
+	// secrets and the certificates of a device, and the records that an apply leaves
+	// out of the tabs of a panel. An apply does not set such a link. A new device has
+	// none, a stored device keeps the one that it has, if any, and a panel has no such
+	// tab.
+	Unmatched []UnmatchedLink `json:"unmatched" msgpack:"unmatched"`
+	// Choice is what the apply does: the pick, or else the default. Absent when a
+	// person must pick, and then the apply fails: one of racks, the device of a file
+	// that has none yet, the delete of a channel with recorded data, or a line with
+	// shortened above zero.
+	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
+	// Shortened is how many channels with recorded data the Core keeps for less time
+	// because of the line, such as a shorter retention rule. Above zero, a person must
+	// pick.
+	Shortened uint32 `json:"shortened" msgpack:"shortened"`
+	// Running reports whether the record is a task that runs now, or an Arc whose task
+	// does. The apply does not deploy a changed task, so it goes on with its old
+	// config. The apply stops a task before it deletes it.
+	Running bool `json:"running" msgpack:"running"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitLine) Validate() error {
+	v := validate.New()
+	v.Ternaryf("type", !u.Type.IsValid(), "invalid type: %v", u.Type)
+	v.Ternaryf("change", !u.Change.IsValid(), "invalid change: %v", u.Change)
+	v.Ternaryf("side", !u.Side.IsValid(), "invalid side: %v", u.Side)
+	if u.Choice != nil {
+		v.Ternaryf("choice", !u.Choice.IsValid(), "invalid choice: %v", *u.Choice)
+	}
+	if u.Record != nil {
+		v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
+	}
+	for i := range u.Devices {
+		v.Exec(func() error { return validate.PathedError(u.Devices[i].Validate(), "devices", strconv.Itoa(i)) })
+	}
+	for i := range u.Unmatched {
+		v.Exec(func() error { return validate.PathedError(u.Unmatched[i].Validate(), "unmatched", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// UnmatchedLink is a link of a file to a record that the Core does not have.
+type UnmatchedLink struct {
+	// Field is the path of the link in the record, with its segments joined by a dot.
+	Field string `json:"field" msgpack:"field"`
+	// Type is the type of the record that the link names.
+	Type resource.Type `json:"type" msgpack:"type"`
+	// Name is the name of that record in the file.
+	Name string `json:"name" msgpack:"name"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnmatchedLink) Validate() error {
+	v := validate.New()
+	v.Ternaryf("type", !u.Type.IsValid(), "invalid type: %v", u.Type)
+	return v.Error()
+}
+
+// UnitPick is what a person picks for the lines of a unit plan at one path.
+type UnitPick struct {
+	// Path is the path of the lines that the pick is for. A plan refuses a path that no
+	// file and no record has, and a second pick for one path.
+	Path string `json:"path" msgpack:"path"`
+	// Choice is what the apply does with the lines. Absent takes the default.
+	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
+	// From is the path of the record with no file that the file is a rename of: where
+	// the Core has it, or where the last apply had it. Absent leaves the file a new
+	// record.
+	From *string `json:"from,omitzero" msgpack:"from,omitempty"`
+	// Rack is the rack of a new record that needs one.
+	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Device is the device that the file is, one of the devices of its line. The apply
+	// writes the file to that device and moves a global one into the unit.
+	Device *resource.ID `json:"device,omitzero" msgpack:"device,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitPick) Validate() error {
+	v := validate.New()
+	if u.Choice != nil {
+		v.Ternaryf("choice", !u.Choice.IsValid(), "invalid choice: %v", *u.Choice)
+	}
+	if u.Device != nil {
+		v.Exec(func() error { return validate.PathedError(u.Device.Validate(), "device") })
+	}
+	return v.Error()
+}
+
+// UnitPlan is what the apply of the files of one unit does. A unit is one project, or
+// the Global tier.
+type UnitPlan struct {
+	// Project is the project that the unit is. Absent for the Global tier, and for a
+	// project that the apply makes.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Lines are the differences between the files and the Core, sorted by path. A file
+	// that the Core holds with the same contents has no line, and neither does a record
+	// with no file.
+	Lines []UnitLine `json:"lines" msgpack:"lines"`
+	// Holders is the plan of the deletes, with the records that hold them.
+	Holders Plan `json:"holders" msgpack:"holders"`
+	// Token is the hex form of a hash of the plan, the files, and the picks. Apply
+	// refuses a token that no longer matches.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitPlan) Validate() error {
+	v := validate.New()
+	for i := range u.Lines {
+		v.Exec(func() error { return validate.PathedError(u.Lines[i].Validate(), "lines", strconv.Itoa(i)) })
+	}
+	v.Exec(func() error { return validate.PathedError(u.Holders.Validate(), "holders") })
 	return v.Error()
 }

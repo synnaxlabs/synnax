@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package series_test
 
 import (
-	"context"
 	"math"
 	"strconv"
 	"testing"
@@ -44,7 +43,7 @@ func benchLogical(
 	b.Helper()
 	for _, size := range benchSizes {
 		b.Run(strconv.Itoa(size), func(b *testing.B) {
-			ctx := context.Background()
+			ctx := b.Context()
 			rt := testutil.NewRuntime(ctx)
 			defer func() {
 				if err := rt.Close(ctx); err != nil {
@@ -82,6 +81,48 @@ func scalarArgs(ss *series.ProgramState, lhs, _ telem.Series) []uint64 {
 // unaryArgs stores the single series input.
 func unaryArgs(ss *series.ProgramState, lhs, _ telem.Series) []uint64 {
 	return []uint64{testutil.U32(ss.Store(lhs))}
+}
+
+// benchConversion measures a unit conversion of an i64 series by the host func fn.
+func benchConversion(b *testing.B, fn string, factor uint64) {
+	b.Helper()
+	for _, size := range []int{1, 1024, 1_000_000} {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
+			ctx := b.Context()
+			rt := testutil.NewRuntime(ctx)
+			defer func() {
+				if err := rt.Close(ctx); err != nil {
+					b.Errorf("close runtime: %v", err)
+				}
+			}()
+			ss := series.NewProgramState()
+			if _, err := series.NewHost(
+				ctx, rt.Underlying(), ss, strings.NewProgramState(),
+			); err != nil {
+				b.Fatalf("instantiate host: %v", err)
+			}
+			rt.Passthrough(ctx, "series")
+			samples := make([]int64, size)
+			for i := range samples {
+				samples[i] = 1500
+			}
+			ser := telem.NewSeries(samples)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for range b.N {
+				ss.Clear()
+				rt.Call(ctx, "series", fn, testutil.U32(ss.Store(ser)), factor)
+			}
+		})
+	}
+}
+
+func BenchmarkConvertWhole(b *testing.B) {
+	benchConversion(b, "element_mul_i64", 1000)
+}
+
+func BenchmarkConvertNotWhole(b *testing.B) {
+	benchConversion(b, "scale_i64", testutil.F64(6894.757293168))
 }
 
 func BenchmarkAnd(b *testing.B)       { benchLogical(b, "and", binaryArgs) }

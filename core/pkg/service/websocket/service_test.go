@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,6 +83,18 @@ var _ = bustestutil.DescribeService(
 	},
 )
 
+var _ = Describe("Service", func() {
+	It("Should store the configs of WebSocket read, write, and scan tasks", func(
+		ctx SpecContext,
+	) {
+		svc := openWebSocket(ctx, services)
+		Expect(svc.Read.Type()).To(Equal("websocket_read"))
+		Expect(svc.Write.Type()).To(Equal("websocket_write"))
+		Expect(svc.Scan.Type()).To(Equal("websocket_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
+	})
+})
+
 // openDevices opens a service on the services of the suite. Its read store comes first,
 // then its write store.
 func openDevices(ctx context.Context) bustestutil.Devices {
@@ -121,6 +133,8 @@ var _ = bustestutil.DescribeDeviceEdits(
 )
 
 var _ = bustestutil.DescribePoints(openDevices, server.ResourceID)
+
+var _ = bustestutil.DescribeSlots(openDevices)
 
 var _ = It(
 	"Should change the config hash of a task with a new value of the private key "+

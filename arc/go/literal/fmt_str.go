@@ -60,7 +60,7 @@ type StringFlags struct {
 // malformed; well-formed tokens from the lexer should always succeed.
 func StripQuotes(text string) (body string, flags StringFlags, ok bool) {
 	rest := text
-	for i := 0; i < 2 && len(rest) > 0 && (rest[0] == 'r' || rest[0] == 'f'); i++ {
+	for i := 0; i < 2 && rest != "" && (rest[0] == 'r' || rest[0] == 'f'); i++ {
 		switch rest[0] {
 		case 'r':
 			if flags.Raw {

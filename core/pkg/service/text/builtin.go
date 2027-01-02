@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,7 +34,8 @@ func isBuiltin(key Key) bool {
 }
 
 // Builtins returns the text styles that the Core ships, with their shipped values. A
-// stored built-in can differ from its shipped values, because users can edit it.
+// stored built-in can differ from its shipped values, because users can edit it. The
+// handles are empty: a Core gives each built-in a free one when it stores it.
 func Builtins() []Style {
 	return []Style{
 		{Key: titleKey, Name: "Title", Size: 27, Weight: 600},
@@ -43,6 +44,13 @@ func Builtins() []Style {
 		{Key: readoutKey, Name: "Readout", Size: 16, Weight: 500},
 		{Key: noteKey, Name: "Note", Size: 12, Weight: 400},
 	}
+}
+
+// builtinsByName returns the key of each built-in text style by its shipped name.
+func builtinsByName() map[string]string {
+	return lo.SliceToMap(Builtins(), func(s Style) (string, string) {
+		return s.Name, s.Key.String()
+	})
 }
 
 // BuiltinIDs returns the resource ID of each built-in text style.

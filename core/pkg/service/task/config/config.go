@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -34,7 +35,6 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -166,10 +166,10 @@ type Hooks struct {
 	// OnRewrite runs in the transaction of each delete or retarget that rewrites a
 	// record. An error from it fails the delete or retarget.
 	OnRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
-	// OnTargetSet runs in the transaction of each write that sets a record of one of
-	// HashedTables that a record depends on, as the OnTargetSet of gorp.TableConfig
-	// defines it. It runs once for each record that the write sets, so it can run more
-	// than once in one write. An error from it fails the write.
+	// OnTargetSet runs in the transaction of each write that sets a channel, or a
+	// record of one of HashedTables, that a record depends on, as the OnTargetSet of
+	// gorp.TableConfig defines it. It runs once for each record that the write sets, so
+	// it can run more than once in one write. An error from it fails the write.
 	OnTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
 }
 
@@ -183,7 +183,13 @@ type Decoded struct {
 		name string,
 		opts imex.ImportOptions,
 	) (msgpack.EncodedJSON, error)
+	encode func(env *imex.Envelope) error
 }
+
+// Encode encodes the config into env as Store.Export encodes its record. It returns a
+// validation error scoped to the "version" field for a config of a version that
+// ServiceConfig.MigrateEntry finishes. An error leaves env untouched.
+func (d Decoded) Encode(env *imex.Envelope) error { return d.encode(env) }
 
 // Normalize drops each target of the config's references that does not exist in tx and
 // that its reference can drop, then reconciles the config with the resources in tx.
@@ -265,14 +271,15 @@ type ServiceConfig[T any, E entry[T]] struct {
 		e E,
 		h *content.Hash,
 	) error
-	// HashedTables names the tables of the records that HashReferences reads.
+	// HashedTables names the tables of the records that HashReferences reads. Leave out
+	// channels: the hash of every task covers the data types of its channels.
 	//
 	// [REQUIRED] - when HashReferences is set, and empty otherwise.
 	HashedTables []string
 	// CheckReferences returns an error wrapping validate.ErrValidation when e no longer
-	// fits the records of HashedTables that it references, read through snap. It
-	// writes nothing. The task status shows the error without its path, so the error
-	// names what it is about.
+	// fits its channels or the records of HashedTables that it references, read through
+	// snap. It writes nothing. The task status shows the error without its path, so the
+	// error names what it is about.
 	//
 	// [OPTIONAL] - nil when e fits any record that it references.
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e E) error
@@ -359,7 +366,7 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
 	// ImportEntry changes an entry that Decode decoded from a file, after
-	// ReconcileEntry. name is the name of the imported task, and opts.Report tells a
+	// ReconcileEntry. name is the name of the imported task. report.Write tells a
 	// person of a change that they must know. older is true for a file of a version
 	// older than Ladder.Latest. Import runs it. Normalize does not, since a stored
 	// config takes the same change from a migration.
@@ -487,7 +494,9 @@ func (c ServiceConfig[T, E]) Validate() error {
 type Service[T any, E entry[T]] struct {
 	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
-	hooks Hooks
+	// hooks is nil until SetHooks. The calculation graph can write a channel while it
+	// opens, which reads hooks before then.
+	hooks atomic.Pointer[Hooks]
 }
 
 // OpenService opens a Service for one task type. The service must be closed by
@@ -508,11 +517,13 @@ func OpenService[T any, E entry[T]](
 	}
 	onTargetSet := make(
 		map[string]func(context.Context, gorp.Tx, E) error,
-		len(cfg.HashedTables),
+		len(cfg.HashedTables)+1,
 	)
 	for _, table := range cfg.HashedTables {
 		onTargetSet[table] = s.targetSet
 	}
+	// The hash of a task covers the data type of each channel that its config uses.
+	onTargetSet[string(resource.TypeChannel)] = s.targetSet
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, E]{
 		DB:   cfg.DB,
 		Name: TableName(cfg.Type),
@@ -525,10 +536,11 @@ func OpenService[T any, E entry[T]](
 			cfg.References...,
 		),
 		OnRewrite: func(ctx context.Context, tx gorp.Tx, e E) error {
-			if s.hooks.OnRewrite == nil {
+			h := s.hooks.Load()
+			if h == nil || h.OnRewrite == nil {
 				return nil
 			}
-			return s.hooks.OnRewrite(ctx, tx, e.GorpKey())
+			return h.OnRewrite(ctx, tx, e.GorpKey())
 		},
 		OnTargetSet:     onTargetSet,
 		Instrumentation: cfg.Instrumentation,
@@ -960,7 +972,7 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(d.entry)
 		}
 	}
-	return Decoded{normalize: d.normalize, importAs: d.importAs}, nil
+	return Decoded{normalize: d.normalize, importAs: d.importAs, encode: d.encode}, nil
 }
 
 // decoding is a config that Decode decoded, before the changes that need the store.
@@ -971,6 +983,23 @@ type decoding[T any, E entry[T]] struct {
 	entry E
 	// older is true when the version of data is before the latest one.
 	older bool
+}
+
+// migrates reports whether the config needs ServiceConfig.MigrateEntry.
+func (d decoding[T, E]) migrates() bool {
+	return d.older && d.svc.cfg.MigrateEntry != nil
+}
+
+func (d decoding[T, E]) encode(env *imex.Envelope) error {
+	cfg := d.svc.cfg
+	if d.migrates() {
+		return validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"a %s file of this version needs a step that only an import takes",
+			cfg.Type,
+		), "version")
+	}
+	return env.Encode(*d.entry, cfg.Ladder.Omit...)
 }
 
 func (d decoding[T, E]) normalize(
@@ -1004,7 +1033,7 @@ func (d decoding[T, E]) convert(
 	change func() error,
 ) (msgpack.EncodedJSON, error) {
 	cfg := d.svc.cfg
-	migrate := d.older && cfg.MigrateEntry != nil
+	migrate := d.migrates()
 	if migrate {
 		if err := cfg.MigrateEntry(ctx, tx, d.data, d.entry); err != nil {
 			return nil, err
@@ -1089,21 +1118,22 @@ func (s *Service[T, E]) moveTargets(
 // Format implements Store.
 func (s *Service[T, E]) Format() imex.Format {
 	return imex.Format{
-		Type:    resource.TypeTask,
-		Version: s.cfg.Ladder.Latest,
-		Links:   s.cfg.Ladder.Links,
-		Updates: true,
+		Type:       resource.TypeTask,
+		Version:    s.cfg.Ladder.Latest,
+		Definition: s.cfg.Ladder.Definition,
+		Links:      s.cfg.Ladder.Links,
 	}
 }
 
 // SetHooks implements Store.
-func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks = hooks }
+func (s *Service[T, E]) SetHooks(hooks Hooks) { s.hooks.Store(&hooks) }
 
 func (s *Service[T, E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
-	if s.hooks.OnTargetSet == nil {
+	h := s.hooks.Load()
+	if h == nil || h.OnTargetSet == nil {
 		return nil
 	}
-	return s.hooks.OnTargetSet(ctx, tx, e.GorpKey())
+	return h.OnTargetSet(ctx, tx, e.GorpKey())
 }
 
 func (s *Service[T, E]) retrieve(
@@ -1159,6 +1189,20 @@ func (r Registry) Points(
 	snap gorp.Snapshot,
 	holder gorp.Target,
 ) (map[channel.Key][]Point, error) {
+	points, err := r.pointsOf(ctx, snap, holder)
+	if points == nil || err != nil {
+		return nil, err
+	}
+	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+}
+
+// pointsOf returns the points of the task whose config record holder is, in the order
+// of the config, or nil when holder is not a config record.
+func (r Registry) pointsOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	holder gorp.Target,
+) ([]Point, error) {
 	t, ok := strings.CutSuffix(holder.Table, tableSuffix)
 	if !ok {
 		return nil, nil
@@ -1171,23 +1215,20 @@ func (r Registry) Points(
 	if err != nil {
 		return nil, err
 	}
-	points, err := s.Points(ctx, snap, key)
-	if err != nil {
-		return nil, err
-	}
-	return lo.GroupBy(points, func(p Point) channel.Key { return p.Channel }), nil
+	return s.Points(ctx, snap, key)
 }
 
-// DeviceChannels returns the keys of the channels that tasks read or write on any of
-// devices, as snap sees the configs that db holds, once each. It counts the points that
-// a task skips.
-func (r Registry) DeviceChannels(
+// DevicePoints returns the points that have a channel on any of devices, as snap sees
+// the configs that db holds: by device, then in the order of each config. It counts the
+// points that a task skips. It reads only the config records that keep accepts.
+func (r Registry) DevicePoints(
 	ctx context.Context,
 	db *gorp.DB,
 	snap gorp.Snapshot,
 	devices []resource.ID,
-) (channel.Keys, error) {
-	keys := make(set.Set[channel.Key])
+	keep func(holder gorp.Target) bool,
+) ([]channel.Point, error) {
+	var found []channel.Point
 	for _, device := range devices {
 		holders, err := db.Uses(
 			ctx,
@@ -1198,20 +1239,26 @@ func (r Registry) DeviceChannels(
 			return nil, err
 		}
 		for _, holder := range holders {
-			points, err := r.Points(ctx, snap, holder)
+			if !keep(holder) {
+				continue
+			}
+			points, err := r.pointsOf(ctx, snap, holder)
 			if err != nil {
 				return nil, err
 			}
-			for key, at := range points {
-				if key != 0 && slices.ContainsFunc(at, func(p Point) bool {
-					return p.Device == device
-				}) {
-					keys.Add(key)
+			for _, p := range points {
+				if p.Channel != 0 && p.Device == device {
+					found = append(found, channel.Point{
+						Device:  device,
+						Address: p.Address,
+						Names:   p.Names,
+						Channel: p.Channel,
+					})
 				}
 			}
 		}
 	}
-	return keys.Slice(), nil
+	return found, nil
 }
 
 // Types returns the task types the registry routes, in no particular order.

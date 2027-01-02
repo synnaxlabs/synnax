@@ -42,7 +42,9 @@ class BaseReadChannel(BaseModel):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that samples are written to.
         address: Is the Modbus address the channel reads from.
@@ -64,7 +66,9 @@ class BaseWriteChannel(BaseModel):
 
     Attributes:
         key: Uniquely identifies the channel within the task.
-        name: Is the human-readable channel name.
+        name: Is the path of the channel that a deploy creates, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
         disabled: Is true when the channel is excluded from the task.
         channel: Is the Synnax channel commands are read from.
         address: Is the Modbus address the channel writes to.

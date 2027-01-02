@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -95,6 +95,26 @@ var _ = Describe("Dependencies", Ordered, func() {
 				}))
 		})
 
+		It("Should return float64 for whole numbers in another unit", func(
+			ctx SpecContext,
+		) {
+			read := create(ctx, channel.Channel{
+				Name:     "typed_moved",
+				Virtual:  true,
+				DataType: telem.Int16T,
+				Unit:     1,
+				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+			})
+			prog := program("node", "on", types.Channels{
+				Read: map[uint32]string{uint32(read.Key()): read.Name},
+			})
+			kept := channel.UnitUse{Channel: read.Key(), Unit: 0}
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).
+				To(HaveKeyWithValue(read.Key(), telem.Int16T))
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog, kept)).
+				To(HaveKeyWithValue(read.Key(), telem.Float64T))
+		})
+
 		It("Should return no types for a program with no channels", func(
 			ctx SpecContext,
 		) {
@@ -117,6 +137,86 @@ var _ = Describe("Dependencies", Ordered, func() {
 			Expect(deps.ChannelDigests).To(HaveLen(1))
 			Expect(deps.ChannelDigests[0].Key).To(Equal(uint32(ch.Key())))
 			Expect(deps.ChannelDigests[0].DataType).To(Equal(telem.Float32T))
+		})
+
+		It("Should hold the unit that the program takes each channel in", func(
+			ctx SpecContext,
+		) {
+			moved := func(name string) *channel.Channel {
+				GinkgoHelper()
+				return create(ctx, channel.Channel{
+					Name:     name,
+					Virtual:  true,
+					DataType: telem.Int16T,
+					Unit:     40_000,
+					Units:    map[channel.UnitKey]string{0: "psi", 40_000: "bar"},
+				})
+			}
+			kept, follows := moved("deps_kept"), moved("deps_follows")
+			ignores := moved("deps_ignores")
+			none := createVirtual(ctx, "deps_none", telem.Float64T)
+			prog := program("node", "on", types.Channels{Read: map[uint32]string{
+				uint32(kept.Key()):    kept.Name,
+				uint32(follows.Key()): follows.Name,
+				uint32(none.Key()):    none.Name,
+			}, Write: map[uint32]string{
+				uint32(kept.Key()):    kept.Name,
+				uint32(ignores.Key()): ignores.Name,
+				uint32(none.Key()):    none.Name,
+			}})
+			deps := MustSucceed(runtime.NewDependencies(
+				ctx, db, channelSvc, prog,
+				channel.UnitUse{Channel: kept.Key(), Unit: 0},
+				channel.UnitUse{
+					Channel: ignores.Key(), Unit: channel.UnitKey(telem.UnknownUnit),
+				},
+			))
+			Expect(deps.Units).To(Equal(map[channel.Key]uint16{
+				kept.Key(): 0, ignores.Key(): 0, follows.Key(): 40_000, none.Key(): 0,
+			}))
+			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{
+				kept.Key(): 0, ignores.Key(): 0,
+			}))
+			Expect(deps.LaterUnits).
+				To(Equal(map[channel.Key]uint16{follows.Key(): 40_000}))
+			dataTypes := make(map[uint32]telem.DataType)
+			for _, d := range deps.ChannelDigests {
+				dataTypes[d.Key] = d.DataType
+			}
+			Expect(dataTypes).To(Equal(map[uint32]telem.DataType{
+				uint32(kept.Key()):    telem.Float64T,
+				uint32(ignores.Key()): telem.Float64T,
+				uint32(follows.Key()): telem.Int16T,
+				uint32(none.Key()):    telem.Float64T,
+			}))
+		})
+
+		It("Should name the unit of the program after it lost its text", func(
+			ctx SpecContext,
+		) {
+			erased := func(name string, units map[channel.UnitKey]string) channel.Key {
+				GinkgoHelper()
+				return create(ctx, channel.Channel{
+					Name:     name,
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Units:    units,
+				}).Key()
+			}
+			moved := erased(
+				"deps_erased", map[channel.UnitKey]string{0: "", 40_000: "bar"},
+			)
+			never := erased("deps_erased_only", map[channel.UnitKey]string{0: ""})
+			prog := program("node", "on", types.Channels{Write: map[uint32]string{
+				uint32(moved): "deps_erased", uint32(never): "deps_erased_only",
+			}})
+			deps := MustSucceed(runtime.NewDependencies(
+				ctx, db, channelSvc, prog,
+				channel.UnitUse{Channel: moved, Unit: 0},
+				channel.UnitUse{Channel: never, Unit: 0},
+			))
+			Expect(deps.WriteUnits).To(Equal(map[channel.Key]uint16{moved: 0}))
+			Expect(deps.LaterUnits).To(BeEmpty())
 		})
 
 		It("Should add channels from write nodes to writes set", func(ctx SpecContext) {

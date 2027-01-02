@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -184,6 +184,11 @@ var _ = Describe("HTTP", func() {
 				"unary channel count limited",
 				http.MethodPost,
 				"/api/v1/channel/count-limited",
+			),
+			Entry(
+				"unary channel count within",
+				http.MethodPost,
+				"/api/v1/channel/count-within",
 			),
 			Entry("unary frame delete", http.MethodPost, "/api/v1/frame/delete"),
 			Entry(
@@ -621,6 +626,18 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/retention/rule/applied",
 			),
+		)
+
+		DescribeTable("Should limit a request that needs no session to 64 KiB",
+			func(path string) {
+				res := postJSON(app, "/api/v1"+path, nil, strings.Repeat("a", 64<<10))
+				Expect(res.StatusCode).To(Equal(http.StatusRequestEntityTooLarge))
+			},
+			Entry("auth methods", "/auth/methods"),
+			Entry("session create", "/auth/session/create"),
+			Entry("invite redeem", "/auth/oidc/invite/redeem"),
+			Entry("invite redeem with password", "/auth/oidc/invite/redeem-password"),
+			Entry("connectivity check", "/connectivity/check"),
 		)
 
 		DescribeTable("Should not register a route for a deleted endpoint",

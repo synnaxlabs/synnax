@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -345,6 +345,7 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			stand = dev
 			stand.Key = uuid.Nil()
+			stand.Handle = ""
 			stand.Name = "T7 " + uuid.New().String()
 			stand.Serial = rand.Uint32()
 			stand.Identifier = "stand"
@@ -425,13 +426,14 @@ var _ = Describe("Service", func() {
 			found[0].Accepts, found[2].Accepts = nil, nil
 			Expect(found).To(Equal([]config.Slot{
 				{
-					Name:         "stand_AIN0",
+					Default:      "stand_AIN0",
 					Entry:        "AIN0",
 					DataType:     telem.Float32T,
 					Path:         []string{"channels", "a", "channel"},
 					Position:     []string{"channels", "0", "channel"},
 					NamePosition: []string{"channels", "0", "name"},
 					Exclusive:    true,
+					Unit:         "V",
 				},
 				{
 					Entry:     "the raw reading of AIN0",
@@ -439,9 +441,11 @@ var _ = Describe("Service", func() {
 					Position:  []string{"channels", "0", "raw", "channel"},
 					Exclusive: true,
 					RawOf:     true,
+					Unit:      "V",
 				},
 				{
 					Name:         "valve",
+					Default:      "stand_DIO4",
 					Entry:        "DIO4",
 					DataType:     telem.Uint8T,
 					Converts:     true,
@@ -485,12 +489,21 @@ var _ = Describe("Service", func() {
 					"cmd_channel_name": "heat", "state_channel_name": "heat_now",
 				},
 			))
-			names := make([]string, len(found))
-			for i, s := range found {
-				names[i] = s.Name
-			}
-			Expect(names).
-				To(Equal([]string{"stand_DIO4_cmd", "stand_DIO4_state", "heat", "heat_now"}))
+			Expect(found).To(HaveExactElements(
+				HaveField("Default", "stand_DIO4_cmd"),
+				HaveField("Default", "stand_DIO4_state"),
+				SatisfyAll(
+					HaveField("Name", "heat"),
+					HaveField("Default", "stand_DAC0_cmd"),
+				),
+				SatisfyAll(
+					HaveField(
+						"Name",
+						"heat_now",
+					),
+					HaveField("Default", "stand_DAC0_state"),
+				),
+			))
 			Expect(found[0].Path).To(Equal([]string{"channels", "a", "cmd_channel"}))
 			Expect(found[1].Path).To(Equal([]string{"channels", "a", "state_channel"}))
 			Expect(found[0].NamePosition).
@@ -499,12 +512,18 @@ var _ = Describe("Service", func() {
 				To(Equal([]string{"channels", "0", "state_channel_name"}))
 			Expect(found[1].Entry).To(Equal("DIO4"))
 			Expect(found).To(HaveEach(HaveField("Exclusive", BeTrue())))
+			Expect(found).To(HaveExactElements(
+				HaveField("Command", BeTrue()),
+				HaveField("Command", BeFalse()),
+				HaveField("Command", BeTrue()),
+				HaveField("Command", BeFalse()),
+			))
 			Expect(found[0].DataType).To(Equal(telem.Uint8T))
 			Expect(found[2].DataType).To(Equal(telem.Float32T))
 		})
 
 		It(
-			"Should give a name on a device with no identifier only when one is typed",
+			"Should give no default name on a device with no identifier",
 			func(
 				ctx SpecContext,
 			) {
@@ -525,10 +544,7 @@ var _ = Describe("Service", func() {
 				Expect(found).To(HaveLen(4))
 				for i, name := range []string{"", "tank", "heat", ""} {
 					Expect(found[i].Name).To(Equal(name))
-					if name != "" {
-						Expect(found[i].Unnamed).ToNot(HaveOccurred())
-						continue
-					}
+					Expect(found[i].Default).To(BeEmpty())
 					Expect(found[i].Unnamed).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("device: configure device")),
@@ -1309,6 +1325,28 @@ var _ = Describe("Service", func() {
 			Entry("the sensor of the device", "TEMPERATURE_DEVICE_K", nil),
 		)
 
+		DescribeTable("Should give the other name of a digital line",
+			func(ctx SpecContext, port string, names []string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": dev.Key,
+					"channels": []any{
+						map[string]any{"key": "a", "type": "digital", "port": port},
+					},
+				}))
+				points := MustSucceed(svc.Read.Points(ctx, db, key))
+				Expect(points).To(HaveLen(1))
+				Expect(points[0].Names).To(Equal(names))
+			},
+			Entry("the first line", "DIO0", []string{"FIO0"}),
+			Entry("the last line before a group", "DIO7", []string{"FIO7"}),
+			Entry("the first line of a group", "DIO8", []string{"EIO0"}),
+			Entry("a CIO line", "DIO19", []string{"CIO3"}),
+			Entry("a MIO line", "DIO22", []string{"MIO2"}),
+			Entry("a terminal", "EIO0", []string{"DIO8"}),
+			Entry("another port", "AIN2", nil),
+			Entry("no line number", "DIO", nil),
+		)
+
 		var channels channel.Keys
 		BeforeEach(func(ctx SpecContext) {
 			channels = MustSucceed(
@@ -1354,9 +1392,12 @@ var _ = Describe("Service", func() {
 				{Entry: "b", Channel: channels[4], Device: id, Address: "AIN2"},
 				{
 					Entry: "c", Channel: channels[2], Device: id, Address: "DIO4",
-					Disabled: true,
+					Names: []string{"FIO4"}, Disabled: true,
 				},
-				{Entry: "d", Device: id, Address: "DIO5"},
+				{
+					Entry: "d", Device: id, Address: "DIO5",
+					Names: []string{"FIO5"},
+				},
 			}))
 		})
 
@@ -1388,11 +1429,11 @@ var _ = Describe("Service", func() {
 				{Entry: "a", Channel: channels[1], Device: id, Address: "DAC0"},
 				{
 					Entry: "b", Channel: channels[2], Device: id, Address: "DIO4",
-					Disabled: true,
+					Names: []string{"FIO4"}, Disabled: true,
 				},
 				{
 					Entry: "b", Channel: channels[3], Device: id, Address: "DIO4",
-					Disabled: true,
+					Names: []string{"FIO4"}, Disabled: true,
 				},
 			}))
 		})

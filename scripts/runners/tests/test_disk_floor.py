@@ -56,6 +56,15 @@ def worker(home: Path) -> Iterator[None]:
     p.wait()
 
 
+def write_pgrep(home: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    """Puts a pgrep that runs body first in the PATH."""
+    pgrep = home / "bin/pgrep"
+    pgrep.parent.mkdir()
+    pgrep.write_text(f"#!/bin/sh\n{body}\n")
+    pgrep.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{pgrep.parent}:{os.environ['PATH']}")
+
+
 class TestDiskFloor:
     def test_should_do_nothing_while_the_floor_is_met(self, home: Path) -> None:
         result = run(0, home)
@@ -86,3 +95,29 @@ class TestDiskFloor:
         assert (home / "actions-runner/_work/_temp/gotmp/go-build1").is_dir()
         assert (home / ".cache/go-build/00").is_dir()
         assert (home / "tmp/go-build2").is_dir()
+
+    @pytest.mark.parametrize("code", [2, 3])
+    def test_should_keep_everything_when_it_cannot_look_for_a_job(
+        self, home: Path, monkeypatch: pytest.MonkeyPatch, code: int
+    ) -> None:
+        write_pgrep(home, monkeypatch, f"exit {code}")
+        result = run(UNREACHABLE_GB, home)
+        assert result.returncode == 0, result.stderr
+        assert f"pgrep failed with exit code {code}" in result.stdout
+        assert (home / "actions-runner/_work/_temp/gotmp/go-build1").is_dir()
+        assert (home / ".cache/go-build/00").is_dir()
+        assert (home / "tmp/go-build2").is_dir()
+
+    def test_should_keep_the_go_caches_when_the_second_look_fails(
+        self, home: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        looked = home / "looked"
+        write_pgrep(
+            home, monkeypatch, f"[ -e '{looked}' ] && exit 3\ntouch '{looked}'\nexit 1"
+        )
+        result = run(UNREACHABLE_GB, home)
+        assert result.returncode == 0, result.stderr
+        assert "pgrep failed with exit code 3" in result.stdout
+        assert not (home / "tmp/go-build2").exists()
+        assert (home / ".cache/go-build/00").is_dir()
+        assert (home / ".cache/golangci-lint").is_dir()

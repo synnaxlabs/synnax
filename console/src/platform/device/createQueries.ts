@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,7 +70,10 @@ export const createQueries = <
       table(client).watch(query).onChange(handler),
     getCached: ({ client, query }) => table(client).watch(query).getCached(),
   });
-  const { use: useMultiple } = Flux.createRetrieve<M, R[]>({
+  const { use: useMultiple, useResult: useRetrieveMultiple } = Flux.createRetrieve<
+    M,
+    R[]
+  >({
     name: pluralName,
     normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
     retrieve: async ({ client, query }) =>
@@ -98,5 +101,5 @@ export const createQueries = <
       return data;
     },
   });
-  return { use, useRetrieve, useMultiple, useRename, useDelete };
+  return { use, useRetrieve, useMultiple, useRetrieveMultiple, useRename, useDelete };
 };

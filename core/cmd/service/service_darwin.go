@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,14 +67,9 @@ func prepareConfig(_ io.Writer, path string) error {
 // tool returns the management tool of this computer.
 func tool() manager.Tool { return manager.System(core().Dir()) }
 
-// customize adds the commands that launchd runs.
-func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
-	installCmd.Flags().Bool(
-		flagCopyData,
-		false,
-		"Give the service a copy of the data folder. The old folder does not change",
-	)
-	group.AddCommand(&cobra.Command{
+// newRunCmd returns the command that runs the Core for launchd.
+func newRunCmd() *cobra.Command {
+	return &cobra.Command{
 		Use:    "run",
 		Short:  "Run the Core in this process, for launchd",
 		Args:   cobra.NoArgs,
@@ -82,13 +77,14 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
 			// launchd stops the Core with SIGTERM.
-			ctx, stop := signal.NotifyContext(
+			stopped, release := signal.NotifyContext(
 				c.Context(),
 				os.Interrupt,
 				syscall.SIGTERM,
 			)
-			defer stop()
-			return session.Run(ctx, session.Config{
+			defer release()
+			return session.Run(c.Context(), session.Config{
+				Stop:     stopped.Done(),
 				Path:     ConfigPath(),
 				StateDir: core().StateDir(),
 				// The Core reports that it stopped before launchd kills it.
@@ -106,7 +102,17 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 				),
 			})
 		},
-	}, &cobra.Command{
+	}
+}
+
+// customize adds the commands that launchd runs.
+func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
+	installCmd.Flags().Bool(
+		flagCopyData,
+		false,
+		"Give the service a copy of the data folder. The old folder does not change",
+	)
+	group.AddCommand(newRunCmd(), &cobra.Command{
 		Use:    "control",
 		Short:  "Answer one request of a user of this computer, for launchd",
 		Args:   cobra.NoArgs,
@@ -118,7 +124,7 @@ func customize(group, installCmd *cobra.Command, _ ...*cobra.Command) {
 			if err != nil {
 				return err
 			}
-			return errors.Combine(core().Answer(conn, macos.Actions{
+			return errors.Combine(core().Answer(c.Context(), conn, macos.Actions{
 				StartHeld: func() error { return startAndWait(c.Context(), io.Discard) },
 				Stop:      hold,
 				Restart:   func() error { return restart(c.Context(), io.Discard) },

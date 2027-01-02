@@ -225,7 +225,6 @@ folder, then start the Core. The Core makes a new CA, so
 | The Driver and the C++ client        | Yes, with version 0.63 or later. Earlier versions fail the TLS handshake.                                               |
 | Console and Safari on macOS          | No.                                                                                                                     |
 | Console on Windows, Chrome, and Edge | Not confirmed.                                                                                                          |
-| Console on Linux                     | Only when the system has GnuTLS 3.8.10 or later, built with ML-DSA support.                                             |
 
 To see the OpenSSL version of Python, run
 `python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. On macOS, the operating system
@@ -258,10 +257,11 @@ AES-256, and SHA-384. With `cnsa2`, each TLS 1.3 connection that the Core accept
 makes uses only the TLS_AES_256_GCM_SHA384 cipher suite. A client that does not offer
 this suite fails the TLS handshake. The limit also applies to the TLS 1.3 connections
 from the Core to OpenID Connect providers, PagerDuty, Kafka, MQTT brokers, RTSP cameras,
-and Sift, so each of these must accept TLS_AES_256_GCM_SHA384. `cnsa2` does not change
-the TLS 1.2 connections that the Core makes, which keep the Go TLS 1.2 cipher suites.
-Only a release build of the Core can run `cnsa2`. A Core that you build with `go build`
-does not start with `cnsa2`.
+Sift, and Git hosts, so each of these must accept TLS_AES_256_GCM_SHA384. It does not
+apply to `synnax update`, which runs in its own process. `cnsa2` does not change the TLS
+1.2 connections that the Core makes, which keep the Go TLS 1.2 cipher suites. Only a
+release build of the Core can run `cnsa2`. A Core that you build with `go build` does
+not start with `cnsa2`.
 
 With `hybrid` or `cnsa2`, a client that offers none of the groups fails the TLS
 handshake before it logs in. The Core logs one warning for each remote host that it
@@ -332,8 +332,10 @@ start. It offers MLKEM1024, not SecP384r1MLKEM1024, because rustls has no
 SecP384r1MLKEM1024. A `cnsa2` Core accepts both.
 
 The Console that the Core serves in a browser uses the TLS of the browser. Edge 146 or
-later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Safari offers no
-ML-KEM-1024 group.
+later offers MLKEM1024 with the `PreferSlowKexAlgorithms=cnsa2` policy. Firefox 154 or
+later, but not Firefox ESR, offers MLKEM1024 with the
+[`CNSA2KeyAgreementEnabled`](https://firefox-admin-docs.mozilla.org/reference/policies/cnsa2keyagreementenabled/)
+policy. Safari offers no ML-KEM-1024 group.
 
 <Divider.Divider x />
 
@@ -344,7 +346,11 @@ that each listener serves as a status. A CA status is named `CA certificate <hex
 the first 8 hex digits of the CA's SHA-256 fingerprint, and a listener status is named
 `Certificate of <address>`. Each status is "Certificate valid" until 30 days before the
 certificate expires, then "Certificate expires soon", and then "Certificate expired".
-The description gives the date.
+The description gives the date. When you replace the files of a listener and the new
+ones do not load, the status is "Failed to load new certificate", and the description
+gives the error too. If the status already shows another problem, such as "Certificate
+expires soon" or "CA uses a P-256 key", it keeps that message, and only the description
+tells about the files.
 
 A CA that the Core makes is valid for 20 years. A CA from a version before 0.63 is valid
 for one year, and the Core keeps it. The certificates that the Core signs are valid for

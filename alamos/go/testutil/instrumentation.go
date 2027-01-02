@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,7 +43,7 @@ type InstrumentationConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Log *bool
-	// Report enables reports for this instrumentation.
+	// Report gives this instrumentation a Reporter, which holds no reports.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Report *bool
@@ -74,9 +74,12 @@ const (
 // newTracer returns a Tracer that exports to the dev collector.
 func newTracer(serviceName string) *alamos.Tracer {
 	ginkgo.GinkgoHelper()
-	commit := testutil.MustSucceed(exec.Command("git", "rev-parse", "HEAD").Output())
+	ctx := ginkgo.GinkgoT().Context()
+	commit := testutil.MustSucceed(
+		exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output(),
+	)
 	exporter := testutil.MustSucceed(otlptracehttp.New(
-		context.Background(),
+		ctx,
 		otlptracehttp.WithEndpoint(devEndpoint),
 		otlptracehttp.WithInsecure(),
 		otlptracehttp.WithHeaders(map[string]string{"uptrace-dsn": devDSN}),
@@ -113,7 +116,9 @@ func newLogger() *alamos.Logger {
 
 func newReports() *alamos.Reporter {
 	ginkgo.GinkgoHelper()
-	return testutil.MustSucceed(alamos.NewReporter())
+	return testutil.MustSucceed(alamos.NewReporter(alamos.ReporterConfig{
+		Filter: func(alamos.Environment, string) bool { return true },
+	}))
 }
 
 // Instrumentation builds Instrumentation from the given config. When tracing is enabled

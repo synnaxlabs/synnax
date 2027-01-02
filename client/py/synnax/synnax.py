@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -74,6 +74,7 @@ from synnax import (
     task,
     tcp as tcp_,
     text,
+    tree as tree_,
     udp as udp_,
     user,
     video,
@@ -261,7 +262,7 @@ class Synnax(framer.Client):
         this computer, comes before the default. The credentials and the TLS options
         (insecure, ca_cert) each come whole from the first source that sets one of them.
 
-        :param host: Hostname of a Core in the Synnax cluster.
+        :param host: Hostname of the Core.
         :param port: Port of the Core.
         :param username: Username to authenticate with.
         :param password: Password to authenticate with.
@@ -275,6 +276,9 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
+            An export, a plan, and an apply of a tree have no limit. Neither do an
+            export and an import of a project, nor a request that can wait for the Git
+            host.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
             A bare number is seconds.
@@ -442,7 +446,9 @@ class Synnax(framer.Client):
             frame_client=self._frames,
             channel_retriever=self._channel_retriever,
             writer=ranger.Writer(
-                client=self._transport.unary, instrumentation=self._instrumentation
+                client=self._transport.unary,
+                no_read_timeout=self._transport.no_read_timeout,
+                instrumentation=self._instrumentation,
             ),
             retriever=ranger.Retriever(
                 client=self._transport.unary, instrumentation=self._instrumentation
@@ -477,7 +483,10 @@ class Synnax(framer.Client):
     @_Lazy
     def git(self) -> git_.Client:
         """The clients of the Git resources in the Core."""
-        return git_.Client(client=self._transport.unary)
+        return git_.Client(
+            client=self._transport.unary,
+            no_read_timeout=self._transport.no_read_timeout,
+        )
 
     @_Lazy
     def http(self) -> http_.Client:
@@ -599,7 +608,7 @@ class Synnax(framer.Client):
     @_Lazy
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
-        return opcua_.Client(client=self._transport.unary)
+        return opcua_.Client(client=self._transport.unary, tasks=self.tasks)
 
     @_Lazy
     def can(self) -> can_.Client:
@@ -643,7 +652,16 @@ class Synnax(framer.Client):
     def projects(self) -> project.Client:
         return project.Client(
             client=self._transport.unary,
-            file_transport=self._transport.file_transport,
+            files=self._transport.no_read_timeout,
+        )
+
+    @_Lazy
+    def tree(self) -> tree_.Client:
+        """The files of the records of the Core, as a person keeps them in Git."""
+        return tree_.Client(
+            client=self._transport.unary,
+            files=self._transport.no_read_timeout,
+            projects=self.projects,
         )
 
     @_Lazy

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,12 +16,12 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
 import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
 import { Folder } from "@/channel/Folder";
 import { HaulPreview } from "@/channel/HaulPreview";
+import { MatchedPoint } from "@/channel/MatchedPoint";
 import { useMenu } from "@/channel/menu";
 import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
@@ -29,24 +29,28 @@ import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
 import type { Flux } from "@/flux";
 
-const ListItem = ({
-  itemKey,
-  ...rest
-}: List.ItemRenderProps<channel.Key>): ReactElement | null => {
+interface ListItemProps extends List.ItemRenderProps<channel.Key> {
+  /** The search term that the list answers. */
+  term: string;
+}
+
+const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | null => {
   const item = List.useItem<channel.Key, channel.Channel>(itemKey);
   const Icon = resolveIcon(item?.payload);
   return (
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon />
-      <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
+      <Select.ItemName itemKey={itemKey} className={CSS.BE("channel", "name")}>
         {item?.name}
-      </Text.Text>
-      {item != null && <Folder channel={item} />}
+      </Select.ItemName>
+      {item != null && (
+        <MatchedPoint channel={item} term={term}>
+          <Folder channel={item} />
+        </MatchedPoint>
+      )}
     </Select.Item>
   );
 };
-
-const listItemRenderProp = Component.renderProp(ListItem);
 
 export interface SelectMultipleProps
   extends
@@ -69,8 +73,17 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
 const renderTriggerFolder = (entry: unknown): ReactNode =>
   isChannel(entry) ? <Folder channel={entry} /> : undefined;
 
-const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
-  query === null ? null : { ...query, includePath: true };
+/**
+ * @returns the status that a select shows. A null query asks for no channels, so the
+ * select shows its empty content and no failure.
+ */
+const shownStatus = <S,>(
+  query: ListQuery | null | undefined,
+  status: S,
+): S | undefined => (query === null ? undefined : status);
+
+const toListQuery = (query: ListQuery | null | undefined): ListQuery | null =>
+  query === null ? null : { ...query, includePath: true, byPoint: true };
 
 const renderHaulPreview = (entry: unknown): ReactNode =>
   isChannel(entry) ? <HaulPreview channel={entry.payload} /> : undefined;
@@ -94,7 +107,7 @@ const withDefaults = <P extends { className?: string }>(
 const useChannelMenu = (): Menu.ContextMenuProps["menu"] => {
   const menu = useMenu();
   if (menu == null) return undefined;
-  return ({ keys }) => menu({ keys: keys.map(Number) });
+  return ({ keys, editName }) => menu({ keys: keys.map(Number), editName });
 };
 
 const ChannelTag = (props: Select.MultipleTagProps<channel.Key>): ReactElement => {
@@ -111,16 +124,17 @@ export const SelectMultiple = ({
   ...rest
 }: SelectMultipleProps): ReactElement => {
   const menu = useChannelMenu();
-  const { data, getItem, subscribe, status, more, search, matches } = useList({
-    query: withPaths(query),
-    filter,
-  });
+  const { data, getItem, subscribe, status, more, search, searchTerm, matches } =
+    useList({
+      query: toListQuery(query),
+      filter,
+    });
   return (
     <Select.Multiple<channel.Key, channel.Channel | undefined>
       haulType={HAUL_TYPE}
       onFetchMore={more}
       onSearch={search}
-      status={status}
+      status={shownStatus(query, status)}
       icon={<Icon.Channel />}
       triggerProps={{ menu, ...withDefaults(matches, triggerProps) }}
       menu={menu}
@@ -132,7 +146,7 @@ export const SelectMultiple = ({
       getItem={getItem}
       subscribe={subscribe}
     >
-      {listItemRenderProp}
+      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
     </Select.Multiple>
   );
 };
@@ -153,15 +167,16 @@ export const SelectSingle = ({
 }: SelectSingleProps): ReactElement => {
   const deleted = useDeleted(rest.value ?? 0);
   const menu = useChannelMenu();
-  const { data, getItem, subscribe, status, more, search, matches } = useList({
-    query: withPaths(query),
-    filter,
-  });
+  const { data, getItem, subscribe, status, more, search, searchTerm, matches } =
+    useList({
+      query: toListQuery(query),
+      filter,
+    });
   return (
     <Select.Single<channel.Key, channel.Channel | undefined>
       onFetchMore={more}
       onSearch={search}
-      status={status}
+      status={shownStatus(query, status)}
       haulType={HAUL_TYPE}
       icon={<Icon.Channel />}
       triggerProps={{
@@ -178,7 +193,7 @@ export const SelectSingle = ({
       subscribe={subscribe}
       resourceName="channel"
     >
-      {listItemRenderProp}
+      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
     </Select.Single>
   );
 };

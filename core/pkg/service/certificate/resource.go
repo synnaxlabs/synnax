@@ -18,14 +18,58 @@ import (
 )
 
 // Resources returns the resource.Provider of certificates.
-func (s *Service) Resources() *resource.TableProvider[Key, *Certificate] {
-	return resource.NewTableProvider(resource.TableProviderConfig[Key, *Certificate]{
-		Table:  s.table,
-		Search: s.indexes.search,
-		ID:     ResourceID,
-		Key:    resource.ParseUUIDKey,
-		Name:   func(c *Certificate) string { return c.Base().Name },
+func (s *Service) Resources() resource.Provider {
+	return provider{
+		TableProvider: resource.NewTableProvider(
+			resource.TableProviderConfig[Key, *Certificate]{
+				Table:  s.table,
+				Search: s.indexes.search,
+				ID:     ResourceID,
+				Key:    resource.ParseUUIDKey,
+				Name:   func(c *Certificate) string { return c.Base().Name },
+			},
+		),
+		table: s.table,
+	}
+}
+
+type provider struct {
+	*resource.TableProvider[Key, *Certificate]
+	table *gorp.Table[Key, *Certificate]
+}
+
+// writeTag is the tag of a reference that the schema marks with @ref direction write.
+const writeTag uint8 = 2
+
+// Placed implements resource.Provider. A certificate that its users only write is
+// internal: it is the one that a server showed first, which the Driver pins. The expiry
+// status that a certificate owns does not use it.
+func (p provider) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]resource.Placed, error) {
+	placed, err := p.TableProvider.Placed(ctx, snap)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := lo.MapErr(placed, func(r resource.Placed, _ int) (Key, error) {
+		return resource.ParseUUIDKey(r.ID)
 	})
+	if err != nil {
+		return nil, err
+	}
+	deps, err := p.table.DependentsEach(ctx, snap, keys)
+	if err != nil {
+		return nil, err
+	}
+	for i := range placed {
+		uses := lo.Filter(deps[i], func(d gorp.Dependent, _ int) bool {
+			return d.Kind == gorp.Use
+		})
+		placed[i].Internal = len(uses) > 0 &&
+			lo.EveryBy(uses, func(d gorp.Dependent) bool { return d.Tag == writeTag })
+	}
+	return placed, nil
 }
 
 // Uses returns the ID of every record in snap that holds a use reference to the

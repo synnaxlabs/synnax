@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,8 +44,8 @@ export const renamePayloadZ = z.object({ name: nameZ });
 export type RenamePayload = z.infer<typeof renamePayloadZ>;
 
 /**
- * SetUnit gives a channel that has no unit one for its new samples. The samples that it
- * has keep theirs.
+ * SetUnit gives the new samples of a channel a unit, or none for empty text. The
+ * samples that it has keep theirs. To correct a wrong unit, use LabelUnit.
  */
 export const setUnitPayloadZ = z.object({ unit: z.string() });
 
@@ -88,8 +88,11 @@ export const rename: (payload: z.input<typeof renamePayloadZ>) => Action =
   /* @__PURE__ */ build("rename", "rename");
 
 /**
- * Gives a channel that has no unit one for its new samples, such as psi. To correct a
- * wrong unit, use {@link labelUnit}.
+ * Changes the unit of the new samples of a channel, such as to psi. The samples that it
+ * has keep theirs. To correct a wrong unit, use {@link labelUnit}.
+ *
+ * The Core picks the entry of the unit. Until it answers, the cached channel shows the
+ * new `unit` beside its old `unitKey` and `units`.
  */
 export const setUnit: (payload: z.input<typeof setUnitPayloadZ>) => Action =
   /* @__PURE__ */ build("set_unit", "setUnit");

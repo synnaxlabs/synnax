@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,12 +73,13 @@ func ckClocksOpen(more ...state.Segment) *state.State {
 // ckClocksWriter opens a writer of ckClocksKey on clock, whose claim starts at start,
 // and gives it a new segment.
 func ckClocksWriter(
+	ctx context.Context,
 	s *state.State,
 	clock uint32,
 	start telem.TimeStamp,
 ) *state.Writer {
 	GinkgoHelper()
-	w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+	w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 		Keys:    []state.WriterKey{{Key: ckClocksKey, DataType: ckClocksType}},
 		Clock:   clock,
 		Start:   start,
@@ -108,26 +109,26 @@ var _ = Describe("Clocks of a key", func() {
 
 	It(
 		"Should add the clock of a new segment and leave a held Channel as it was",
-		func() {
+		func(ctx SpecContext) {
 			s := ckClocksOpen()
 			held := s.Channel(ckClocksKey)
-			ckClocksWriter(s, 6, 1000)
+			ckClocksWriter(ctx, s, 6, 1000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 6, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{4, 9}))
 			held = s.Channel(ckClocksKey)
-			ckClocksWriter(s, 2, 2000)
+			ckClocksWriter(ctx, s, 2, 2000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 6, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{4, 6, 9}))
-			ckClocksWriter(s, 9, 3000)
+			ckClocksWriter(ctx, s, 9, 3000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 6, 9}))
 		},
 	)
 
 	It(
 		"Should drop the clock of a taken back segment that no other segment names",
-		func() {
+		func(ctx SpecContext) {
 			s := ckClocksOpen()
-			w := ckClocksWriter(s, 6, 1000)
+			w := ckClocksWriter(ctx, s, 6, 1000)
 			held := s.Channel(ckClocksKey)
 			Expect(held.Clocks()).To(Equal([]uint32{4, 6, 9}))
 			MustSucceed2(w.TakeBack())
@@ -138,9 +139,9 @@ var _ = Describe("Clocks of a key", func() {
 
 	It(
 		"Should keep the clock of a taken back segment that another segment names",
-		func() {
+		func(ctx SpecContext) {
 			s := ckClocksOpen()
-			w := ckClocksWriter(s, 4, 1000)
+			w := ckClocksWriter(ctx, s, 4, 1000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 9}))
 			MustSucceed2(w.TakeBack())
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{4, 9}))
@@ -149,17 +150,17 @@ var _ = Describe("Clocks of a key", func() {
 
 	It(
 		"Should leave a held Channel as it was when a clock joins after a removal",
-		func() {
+		func(ctx SpecContext) {
 			s := ckClocksOpen()
-			w := ckClocksWriter(s, 6, 1000)
+			w := ckClocksWriter(ctx, s, 6, 1000)
 			MustSucceed2(w.TakeBack())
 			held := s.Channel(ckClocksKey)
 			Expect(held.Clocks()).To(Equal([]uint32{4, 9}))
-			ckClocksWriter(s, 2, 2000)
+			ckClocksWriter(ctx, s, 2, 2000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{4, 9}))
 			held = s.Channel(ckClocksKey)
-			ckClocksWriter(s, 5, 3000)
+			ckClocksWriter(ctx, s, 5, 3000)
 			Expect(s.Channel(ckClocksKey).Clocks()).To(Equal([]uint32{2, 4, 5, 9}))
 			Expect(held.Clocks()).To(Equal([]uint32{2, 4, 9}))
 		},
@@ -193,11 +194,13 @@ var _ = Describe("Variable types of a key", func() {
 		Expect(s.Channel(ckClocksKey).Variable()).To(BeTrue())
 	})
 
-	It("Should follow the segments of a writer of a variable type", func() {
+	It("Should follow the segments of a writer of a variable type", func(
+		ctx SpecContext,
+	) {
 		s := ckClocksOpen()
 		held := s.Channel(ckClocksKey)
 		Expect(held.Variable()).To(BeFalse())
-		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 			Keys: []state.WriterKey{{
 				Key: ckClocksKey, DataType: uint8(telem.CodeOf(telem.StringT)),
 			}},

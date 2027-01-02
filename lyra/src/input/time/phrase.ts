@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import {
   readAmount,
   readOffset,
   shift,
-  signed,
 } from "@/input/time/amounts";
 import {
   DAY_MS,
@@ -117,7 +116,7 @@ const readZone = (cursor: Cursor, { text }: Context, afterTime: boolean): Zone |
   });
 
 const textOf = (text: string, tokens: Token[]): string =>
-  tokens.length === 0 ? "" : text.slice(tokens[0].from, tokens[tokens.length - 1].to);
+  text.slice(tokens[0]?.from ?? 0, tokens.at(-1)?.to ?? 0);
 
 const fixed = (start: TimeStamp, end: TimeStamp = start): FixedSide => ({
   kind: "fixed",
@@ -161,7 +160,7 @@ const readElapsed: Reader<FixedSide> = (cursor, { now, nowWall }) => {
   const { amount, sign } = offset;
   if (amount.elapsed.isZero && !isElapsed(amount)) return null;
   const base = isElapsed(amount) ? now : instantOf(shift(nowWall, amount, sign));
-  return fixed(base.add(signed(amount.elapsed, sign)));
+  return fixed(base.add(amount.elapsed.mult(sign)));
 };
 
 /** Reads `last hour`, `this minute`, `last 3 days`, or `in the next 2 hours`. */
@@ -231,10 +230,10 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
   const { elapsed } = amount;
   // The amount can end after now, so `2 hours after monday 1pm` starts before now.
   if (base.kind === "date" && !elapsed.isZero)
-    base = settle(base, ctx, ctx.now.sub(signed(elapsed, sign)));
+    base = settle(base, ctx, ctx.now.sub(elapsed.mult(sign)));
   if (base.kind === "fixed") {
     if (!isElapsed(amount) || !base.start.equals(base.end)) return null;
-    return fixed(base.start.add(signed(elapsed, sign)));
+    return fixed(base.start.add(elapsed.mult(sign)));
   }
   const { time, zone } = base;
   const span = base.kind === "date" ? base.span : spanAt(todayIn(zone, ctx), "day");
@@ -251,7 +250,7 @@ const readShifted: Reader<Side> = (cursor, ctx) => {
     };
   }
   const start = instantOf(shifted(span).start + (time ?? 0), zone);
-  return fixed(start.add(signed(elapsed, sign)));
+  return fixed(start.add(elapsed.mult(sign)));
 };
 
 /** Reads the exact forms of the grammar: `now - 1h`, an epoch, an ISO string. */
@@ -418,7 +417,7 @@ type PhraseReader = (tokens: Token[], ctx: Context) => Phrase | null;
 /** Reads `since 8am`, `since monday`: a start until now. */
 const readSince: PhraseReader = (tokens, ctx) => {
   const [first, ...rest] = tokens;
-  if (first.kind !== "word" || first.text !== "since") return null;
+  if (first?.kind !== "word" || first.text !== "since") return null;
   const side = readSide(rest, ctx);
   return side == null ? null : join(side, fixed(ctx.now), ctx);
 };
@@ -476,7 +475,7 @@ const readDays: PhraseReader = (tokens, ctx) => {
 /** Reads two ends: `3h ago to 1h ago`, `monday 3pm to tuesday 4pm`. */
 const readEnds: PhraseReader = (tokens, ctx) => {
   const [first] = tokens;
-  const opening = first.kind === "word" ? first.text : null;
+  const opening = first?.kind === "word" ? first.text : null;
   const separators = opening === "between" ? ["and"] : SEPARATORS;
   const body = opening === "between" || opening === "from" ? tokens.slice(1) : tokens;
   // An end can hold a separator, as `now - 1h to now` does, so each one is tried.

@@ -136,12 +136,13 @@ export const renderAether = <C extends ComponentClass>(
   const componentPath = [...stack.basePath, key];
   stack.driver.update(componentPath, Component.TYPE, initialState as record.Unknown);
 
-  const mountUnder = (path: string[], under: Record<string, MountChild>): void =>
-    Object.entries(under).forEach(([childKey, child]) => {
+  const mountUnder = (path: string[], under: Record<string, MountChild>): void => {
+    for (const [childKey, child] of Object.entries(under)) {
       const childPath = [...path, childKey];
       stack.driver.update(childPath, child.type, child.state);
       mountUnder(childPath, child.children ?? {});
-    });
+    }
+  };
   mountUnder(componentPath, children);
 
   const component = stack.driver.find<InstanceType<C>>(componentPath);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,6 +40,19 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 		ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 		return result
 	}
+
+	var (
+		condition = symbol.Symbol{
+			Name: "condition",
+			Kind: symbol.KindVariable,
+			Type: types.U8(),
+		}
+		f32Chan = symbol.Symbol{
+			Name: "f32_chan",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F32()),
+		}
+	)
 
 	Context("when inferring return type from single return statement", func() {
 		DescribeTable("explicit variable types",
@@ -116,129 +129,65 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 			}`, "i32_chan", types.Chan(types.I32()), types.I32()),
 		)
 
-		It(
-			"should infer f32 from integer constant and f32 series",
-			func(bCtx SpecContext) {
-				block := MustSucceed(parser.ParseBlock(`{
+		DescribeTable("should infer f32",
+			func(bCtx SpecContext, code string, resolver ...symbol.Symbol) {
+				block := MustSucceed(parser.ParseBlock(code))
+				ctx := createContextWithResolver(bCtx, block, resolver)
+				Expect(analyzeBodySuccess(ctx)).To(Equal(types.F32()))
+			},
+			Entry(
+				"integer constant and f32 series",
+				`{
 				if (condition == 1) { return 0 }
 				return f32_series
-			}`))
-				globalResolver := []symbol.Symbol{
-					{
-						Name: "condition",
-						Kind: symbol.KindVariable,
-						Type: types.U8(),
-					},
-					{
-						Name: "f32_series",
-						Kind: symbol.KindVariable,
-						Type: types.Series(types.F32()),
-					},
-				}
-				ctx := createContextWithResolver(bCtx, block, globalResolver)
-				inferredType := analyzeBodySuccess(ctx)
-				Expect(inferredType).To(Equal(types.F32()))
-			},
-		)
-
-		It(
-			"should infer f32 from integer constant and plain f32 variable",
-			func(bCtx SpecContext) {
-				block := MustSucceed(parser.ParseBlock(`{
+			}`,
+				condition,
+				symbol.Symbol{
+					Name: "f32_series",
+					Kind: symbol.KindVariable,
+					Type: types.Series(types.F32()),
+				},
+			),
+			Entry(
+				"integer constant and plain f32 variable",
+				`{
 				x f32 := 3.5
 				if (x > 0) { return 0 }
 				return x
-			}`))
-				ctx := createContext(bCtx, block)
-				inferredType := analyzeBodySuccess(ctx)
-				Expect(inferredType).To(Equal(types.F32()))
-			},
-		)
-
-		It(
-			"should infer f32 from multiple integer constants and one f32 channel",
-			func(bCtx SpecContext) {
-				block := MustSucceed(parser.ParseBlock(`{
-				if (a == 1) { return 0 }
-				else if (a == 2) { return 1 }
-				else if (a == 3) { return 2 }
+			}`,
+			),
+			Entry(
+				"multiple integer constants and one f32 channel",
+				`{
+				if (a == 1) { return 0 } else if (a == 2) { return 1 } else if (a == 3) { return 2 }
 				return f32_chan
-			}`))
-				globalResolver := []symbol.Symbol{
-					{Name: "a", Kind: symbol.KindVariable, Type: types.U8()},
-					{
-						Name: "f32_chan",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-					},
-				}
-				ctx := createContextWithResolver(bCtx, block, globalResolver)
-				inferredType := analyzeBodySuccess(ctx)
-				Expect(inferredType).To(Equal(types.F32()))
-			},
-		)
-
-		It(
-			"should infer the correct type for channel and literal operations in power expressions",
-			func(bCtx SpecContext) {
-				block := MustSucceed(parser.ParseBlock(`{ return f32_chan ^ 2 }`))
-				globalResolver := []symbol.Symbol{
-					{
-						Name: "f32_chan",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-					},
-				}
-				ctx := createContextWithResolver(bCtx, block, globalResolver)
-				inferredType := analyzeBodySuccess(ctx)
-				Expect(inferredType).To(Equal(types.F32()))
-			},
-		)
-
-		It(
-			"should infer f32 from float constant and f32 channel",
-			func(bCtx SpecContext) {
-				block := MustSucceed(parser.ParseBlock(`{
+			}`,
+				symbol.Symbol{Name: "a", Kind: symbol.KindVariable, Type: types.U8()},
+				f32Chan,
+			),
+			Entry(
+				"channel and literal in a power expression",
+				`{ return f32_chan ^ 2 }`,
+				f32Chan,
+			),
+			Entry(
+				"float constant and f32 channel",
+				`{
 				if (condition == 1) { return 3.14 }
 				return f32_chan
-			}`))
-				globalResolver := []symbol.Symbol{
-					{
-						Name: "condition",
-						Kind: symbol.KindVariable,
-						Type: types.U8(),
-					},
-					{
-						Name: "f32_chan",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-					},
-				}
-				ctx := createContextWithResolver(bCtx, block, globalResolver)
-				inferredType := analyzeBodySuccess(ctx)
-				Expect(inferredType).To(Equal(types.F32()))
-			},
-		)
-
-		It(
-			"should infer f32 from channel and plain variable of same type",
-			func(bCtx SpecContext) {
-				block := MustSucceed(parser.ParseBlock(`{
+			}`,
+				condition,
+				f32Chan,
+			),
+			Entry(
+				"channel and plain variable of same type",
+				`{
 				x f32 := 2.5
 				if (x > 0) { return f32_chan }
 				return x
-			}`))
-				globalResolver := []symbol.Symbol{
-					{
-						Name: "f32_chan",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F32()),
-					},
-				}
-				ctx := createContextWithResolver(bCtx, block, globalResolver)
-				inferredType := analyzeBodySuccess(ctx)
-				Expect(inferredType).To(Equal(types.F32()))
-			},
+			}`,
+				f32Chan,
+			),
 		)
 	})
 
@@ -319,8 +268,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				a i32 := 1
 				b i32 := 2
 				if a > 0 {
-					if b > 0 { return a }
-					else { return b }
+					if b > 0 { return a } else { return b }
 				} else { return 3 }
 			}`, types.I32()),
 			Entry("deeply nested if", `{
@@ -329,8 +277,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				c u32 := 3
 				if a > 0 {
 					if b > 0 {
-						if c > 0 { return a }
-						else { return b }
+						if c > 0 { return a } else { return b }
 					} else { return c }
 				}
 				return 4
@@ -377,9 +324,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 		It("should handle if-else-if chains", func(bCtx SpecContext) {
 			block := MustSucceed(parser.ParseBlock(`{
 				x i32 := 1
-				if x > 10 { return 1 }
-				else if x > 5 { return 2 }
-				else { return 3 }
+				if x > 10 { return 1 } else if x > 5 { return 2 } else { return 3 }
 			}`))
 			ctx := createContext(bCtx, block)
 			inferredType := analyzeBodySuccess(ctx)
@@ -428,8 +373,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 			}`, types.I16()),
 			Entry("mixed complete and partial paths", `{
 				x i32 := 1
-				if x > 10 { return 100 }
-				else if x > 5 { y i32 := x * 2 }
+				if x > 10 { return 100 } else if x > 5 { y i32 := x * 2 }
 				return x
 			}`, types.I32()),
 		)
@@ -470,10 +414,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				b i16 := 2
 				c i32 := 3
 				d i64 := 4
-				if a > 0 { return a }
-				else if b > 0 { return b }
-				else if c > 0 { return c }
-				else { return d }
+				if a > 0 { return a } else if b > 0 { return b } else if c > 0 { return c } else { return d }
 			}`, types.I64()),
 			Entry("large unsigned values", `{
 				a u32 := 1
@@ -531,8 +472,7 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				x u8 := 1
 				y u8 := 2
 				z u16 := 300
-				if x > 0 { return x }
-				else if y > 0 { return y }
+				if x > 0 { return x } else if y > 0 { return y }
 				return z
 			}`, types.U16()),
 		)

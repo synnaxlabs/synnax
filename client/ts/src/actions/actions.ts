@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -184,11 +184,9 @@ export const applyField = <S extends object>(
   const [field] = caseconv.snakeToCamelPath(path.slice(0, 1), {
     schema: document,
   }).path;
-  const fieldZ: z.ZodType | undefined =
-    field == null || !Object.hasOwn(document.shape, field)
-      ? undefined
-      : document.shape[field];
-  if (fieldZ == null) throw new Error(`no editable field at "${path.join(".")}"`);
+  if (field == null || !Object.hasOwn(document.shape, field))
+    throw new Error(`no editable field at "${path.join(".")}"`);
+  const fieldZ: z.ZodType = document.shape[field];
   const result = applyPath(state, action, document);
   if (result.inverse.length === 0) return result;
   const draft = state as record.Unknown;
@@ -298,9 +296,8 @@ export const createFieldHandlers = (document: z.ZodObject) =>
 // Returns a copy of the plain objects and arrays in value. Other objects, such as a
 // TimeStamp, are shared.
 const copyPlain = <T>(value: T): T => {
-  if (typeof value !== "object" || value === null) return value;
-  if (!Array.isArray(value) && !narrow.isPlainObject(value)) return value;
   if (Array.isArray(value)) return value.map((child) => copyPlain(child)) as T;
+  if (!narrow.isPlainObject(value)) return value;
   // The spread makes each field, "__proto__" too, so the writes below only replace.
   const out: Record<string, unknown> = { ...value };
   for (const key in out) {
@@ -415,6 +412,18 @@ export interface DispatchPayload<K, A> {
 export const dispatchResZ = <A extends z.ZodType>(actionZ: A) =>
   z.object({ actions: actionZ.array().default([]) });
 
+// Zod compiles a schema in its first parse. One option of the union compiles much
+// faster than the whole union.
+const optionOf = <A extends { type: string }>(
+  actionZ: z.ZodType<A>,
+  type: A["type"],
+): z.ZodType => {
+  if (!(actionZ instanceof z.ZodDiscriminatedUnion)) return actionZ;
+  const options: readonly z.core.$ZodType[] = actionZ.options;
+  const option = options.find((o) => o._zod.propValues?.type?.has(type));
+  return option instanceof z.ZodType ? option : actionZ;
+};
+
 /**
  * createBuilder returns a function that makes the builder of one type of action. The
  * builder parses an action that holds its payload in field with actionZ, so it throws
@@ -425,10 +434,14 @@ export const createBuilder =
   <T extends A["type"]>(
     type: T,
     field: Exclude<keyof Extract<A, { type: T }>, "type">,
-  ) =>
-  (payload: unknown): A =>
-    zod.parse(
-      actionZ,
-      { type, [field]: payload },
-      { label: `${label} ${type} action` },
-    );
+  ) => {
+    let schema: z.ZodType | undefined;
+    return (payload: unknown): A => {
+      schema ??= optionOf(actionZ, type);
+      return zod.parse(
+        schema,
+        { type, [field]: payload },
+        { label: `${label} ${type} action` },
+      ) as A;
+    };
+  };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -34,9 +34,9 @@
 
 namespace driver::can::contract {
 /// @brief TIMEOUT is the longest that a spec waits for a frame.
-const auto TIMEOUT = x::telem::SECOND;
+inline constexpr auto TIMEOUT = x::telem::SECOND;
 /// @brief QUIET is how long a spec waits to show that no frame arrives.
-const auto QUIET = 100 * x::telem::MILLISECOND;
+inline constexpr auto QUIET = 100 * x::telem::MILLISECOND;
 
 /// @returns the filter of the identifier id, extended when extended is true.
 inline Filter filter_of(const std::uint32_t id, const bool extended = false) {
@@ -59,6 +59,15 @@ inline std::vector<Frame> read(
         EXPECT_NIL(port.read(batch, 10 * x::telem::MILLISECOND));
         frames.insert(frames.end(), batch.frames.begin(), batch.frames.end());
     }
+    return frames;
+}
+
+/// @returns the first count frames that port reads within TIMEOUT, and any frame that
+/// comes within QUIET after them.
+inline std::vector<Frame> read_until_quiet(Port &port, const std::size_t count = 1) {
+    auto frames = read(port, count);
+    const auto extra = read(port, 1, QUIET);
+    frames.insert(frames.end(), extra.begin(), extra.end());
     return frames;
 }
 
@@ -138,6 +147,28 @@ TYPED_TEST_P(Contract, OpenRefusesAdapterOfAnotherBackend) {
     ) << err.data();
 }
 
+/// @brief it should verify a bus on an interface of the host, also while a port has it
+/// open, and leave the port open.
+TYPED_TEST_P(Contract, VerifiesBus) {
+    const auto bus = this->rig.bus();
+    ASSERT_NIL(this->rig.backend().verify(bus));
+    const auto reader = this->open({filter_of(0x123)});
+    ASSERT_NIL(this->rig.backend().verify(bus));
+    const auto writer = this->open_peer();
+    ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
+    EXPECT_EQ(read(*reader).size(), 1U);
+}
+
+/// @brief it should refuse to verify a bus that it cannot open, with the error of the
+/// open.
+TYPED_TEST_P(Contract, VerifyGivesErrorOfOpen) {
+    ASSERT_OCCURRED_AS(this->rig.backend().verify(this->rig.missing()), MISSING_ERROR);
+    const auto bus = this->rig.foreign();
+    const auto err = this->rig.backend().verify(bus);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), this->rig.backend().open(bus, {}).second.data());
+}
+
 /// @brief it should read the frames that another node sends, in order, each with the
 /// host time at which it arrived.
 TYPED_TEST_P(Contract, ReadsFramesOfAnotherNode) {
@@ -170,7 +201,7 @@ TYPED_TEST_P(Contract, ReadsFrameThatItSendsOnce) {
     ASSERT_NIL(port->write(testutil::data_frame(0x124, {1}), TIMEOUT));
     ASSERT_NIL(port->write(testutil::data_frame(0x123, {2}), TIMEOUT));
     EXPECT_EQ(
-        payloads(read(*port, 2, QUIET)),
+        payloads(read_until_quiet(*port)),
         (std::vector<std::vector<std::uint8_t>>{{2}})
     );
 }
@@ -192,7 +223,7 @@ TYPED_TEST_P(Contract, ReadsOnlyFramesOfItsFilters) {
     for (const std::uint32_t id: {0x120, 0x18FEF100, 0x18FEF101})
         send(id, true);
     std::vector<std::pair<std::uint32_t, bool>> got;
-    for (const auto &f: read(*reader, 4, QUIET))
+    for (const auto &f: read_until_quiet(*reader, 3))
         got.emplace_back(f.id, f.extended);
     EXPECT_EQ(
         got,
@@ -214,7 +245,7 @@ TYPED_TEST_P(Contract, LeavesOutRemoteFrames) {
     ASSERT_NIL(writer->write(remote, TIMEOUT));
     ASSERT_NIL(writer->write(testutil::data_frame(0x123, {3}), TIMEOUT));
     EXPECT_EQ(
-        payloads(read(*reader, 2, QUIET)),
+        payloads(read_until_quiet(*reader)),
         (std::vector<std::vector<std::uint8_t>>{{3}})
     );
 }
@@ -242,7 +273,7 @@ TYPED_TEST_P(Contract, ReadsFramesOfFiltersSetOnOpenPort) {
     ASSERT_NIL(writer->write(testutil::data_frame(0x123, {1}), TIMEOUT));
     ASSERT_NIL(writer->write(testutil::data_frame(0x124, {2}), TIMEOUT));
     EXPECT_EQ(
-        payloads(read(*reader, 2, QUIET)),
+        payloads(read_until_quiet(*reader)),
         (std::vector<std::vector<std::uint8_t>>{{2}})
     );
 }
@@ -303,6 +334,8 @@ REGISTER_TYPED_TEST_SUITE_P(
     ListsInterface,
     OpenReportsMissingAdapter,
     OpenRefusesAdapterOfAnotherBackend,
+    VerifiesBus,
+    VerifyGivesErrorOfOpen,
     ReadsFramesOfAnotherNode,
     ReadsFrameThatItSendsOnce,
     ReadsOnlyFramesOfItsFilters,

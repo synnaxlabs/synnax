@@ -1,0 +1,58 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@py output "client/py/synnax/counter"
+@go output "core/pkg/service/counter"
+
+Named struct {
+	name string
+}
+
+Box struct<T> {
+	value T
+}
+
+Boxed<T> = Box<T>
+
+Counter struct {
+	key   uuid
+	value int32
+
+	action SetValue {
+		value int32   {
+			@doc value "is the new value."
+		}
+		note  string?
+		secret bytes {
+			@py omit
+		}
+
+		@doc value "sets the value of the counter."
+	}
+
+	action Reset {}
+
+	action Rename extends Named {
+		force int32
+	}
+
+	action SetNodePosition {
+		key string
+	}
+
+	action Create {
+		counter Counter
+	}
+
+	action SetBox {
+		boxed Boxed<int32>
+	}
+
+	@py name "Payload"
+}

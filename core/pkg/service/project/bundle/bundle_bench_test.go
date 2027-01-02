@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/onsi/gomega"
@@ -21,9 +22,11 @@ import (
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -38,7 +41,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/notation"
@@ -65,12 +67,12 @@ func openBenchWorkspace(ctx context.Context, b *testing.B) benchWorkspace {
 	node := disttestutil.OpenNode(ctx)
 	layer := MustSucceed(svclayer.Open(ctx, node))
 	w := benchWorkspace{db: node.DB, node: node, layer: layer}
-	keys := w.createChannels(ctx)
 	proj := project.Project{Name: "bench"}
 	gomega.Expect(w.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return layer.Project.NewWriter(tx).Create(ctx, &proj)
 	})).To(gomega.Succeed())
 	w.project = proj.Key
+	keys := w.createChannels(ctx)
 	next := 0
 	take := func() channel.Key {
 		k := keys[next%len(keys)]
@@ -88,13 +90,15 @@ func (w benchWorkspace) close(ctx context.Context) {
 	gomega.Expect(w.node.Close()).To(gomega.Succeed())
 }
 
-// createChannels creates 10 channels in each of 500 groups, 10 x 10 x 5 deep.
+// createChannels creates 10 channels in each of 500 groups of the project, 10 x 10 x 5
+// deep. One channel of each group is the output of a calculation.
 func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 	keys := make([]channel.Key, 0, 5000)
 	gomega.Expect(w.db.WithTx(ctx, func(tx gorp.Tx) error {
 		groups := w.layer.Group.NewWriter(tx)
 		create := func(name string, parent *group.Group) (group.Group, error) {
 			g := group.Group{Name: name, Scope: resource.TypeChannel}
+			g.Parent = new(project.ResourceID(w.project))
 			if parent != nil {
 				g.Parent = new(parent.ResourceID())
 			}
@@ -117,7 +121,8 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 						return err
 					}
 					prefix := fmt.Sprintf("ch_%d_%d_%d", a, s, l)
-					created, err := w.createLeafChannels(ctx, tx, leaf, prefix)
+					path := fmt.Sprintf("%s.%s.%s", top.Name, mid.Name, leaf.Name)
+					created, err := w.createLeaf(ctx, tx, leaf, path, prefix)
 					if err != nil {
 						return err
 					}
@@ -128,6 +133,29 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 		return nil
 	})).To(gomega.Succeed())
 	return keys
+}
+
+// createLeaf creates the channels of createLeafChannels in leaf, the group at path, and
+// a calculation of the last one from the first.
+func (w benchWorkspace) createLeaf(
+	ctx context.Context,
+	tx gorp.Tx,
+	leaf group.Group,
+	path, prefix string,
+) ([]channel.Key, error) {
+	created, err := w.createLeafChannels(ctx, tx, leaf, prefix)
+	if err != nil {
+		return nil, err
+	}
+	if err = w.layer.Calculation.NewWriter(tx).Create(
+		ctx, &calculation.Calculation{
+			Output:     created[len(created)-1],
+			Expression: fmt.Sprintf("return %s.%s_0 * 2", path, prefix),
+		},
+	); err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 // createLeafChannels creates 10 channels named prefix_<i> in the group leaf.
@@ -144,6 +172,7 @@ func (w benchWorkspace) createLeafChannels(
 			DataType: telem.Float32T,
 			Virtual:  true,
 			Group:    &leaf.Key,
+			Project:  &w.project,
 		}
 	}
 	if err := w.layer.Channel.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
@@ -222,14 +251,14 @@ func (w benchWorkspace) createPanel(
 		}
 		var tabs []panel.Tab
 		for n := range 20 {
-			t := benchTask(r.Key, dev.Key, n, take)
+			t := benchTask(w.project, r.Key, dev.Key, n, take)
 			if err := w.layer.Task.NewWriter(tx).Create(ctx, &t); err != nil {
 				return err
 			}
 			tabs = append(tabs, benchTab(t.ResourceID()))
 		}
 		for n := range 10 {
-			a := benchArc(n, take)
+			a := benchArc(w.project, n, take)
 			if err := w.layer.Arc.NewWriter(tx).Create(ctx, &a); err != nil {
 				return err
 			}
@@ -321,6 +350,7 @@ func benchTable(proj project.Key, n int, take func() channel.Key) table.Table {
 }
 
 func benchTask(
+	proj project.Key,
 	r rack.Key,
 	dev ljdevice.Key,
 	n int,
@@ -336,9 +366,10 @@ func benchTask(
 		}
 	}
 	return task.Task{
-		Rack: new(r),
-		Name: fmt.Sprintf("read_%d", n),
-		Type: "labjack_read",
+		Rack:    new(r),
+		Name:    fmt.Sprintf("read_%d", n),
+		Project: &proj,
+		Type:    "labjack_read",
 		Config: msgpack.EncodedJSON{
 			"device":      dev.String(),
 			"sample_rate": 100,
@@ -348,7 +379,7 @@ func benchTask(
 	}
 }
 
-func benchArc(n int, take func() channel.Key) arc.Arc {
+func benchArc(proj project.Key, n int, take func() channel.Key) arc.Arc {
 	g := graph.Graph{Inputs: make(map[string]msgpack.EncodedJSON, 20)}
 	for i := range 20 {
 		key := fmt.Sprintf("on_%d", i)
@@ -356,8 +387,9 @@ func benchArc(n int, take func() channel.Key) arc.Arc {
 		g.Inputs[key] = msgpack.EncodedJSON{"type": "on", "channel": take()}
 	}
 	return arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-		Name:   fmt.Sprintf("arc_%d", n),
-		Source: arc.Source{Variant: arc.GraphSource{Graph: g}},
+		Name:    fmt.Sprintf("arc_%d", n),
+		Project: &proj,
+		Source:  arc.Source{Variant: arc.GraphSource{Graph: g}},
 	}}}
 }
 
@@ -367,10 +399,9 @@ func benchTab(id resource.ID) panel.Tab {
 
 // exportBundle exports the project of w as a bundle.
 func (w benchWorkspace) exportBundle(ctx context.Context) zip.Files {
-	files, _ := MustSucceed2(
-		w.layer.Bundle.Export(ctx, w.db, w.project, xjson.Codec, readAll),
+	return Contents(
+		MustSucceed(w.layer.Bundle.Export(ctx, w.db, w.project, readAll)),
 	)
-	return files
 }
 
 // decodeBundle decodes files as a bundle.
@@ -381,7 +412,8 @@ func (w benchWorkspace) decodeBundle(
 	return MustSucceed(w.layer.Bundle.Decode(ctx, files, "bench", readAll, nil))
 }
 
-// BenchmarkExport measures the export of a project bundle that links 5,000 channels.
+// BenchmarkExport measures the export of a project with 5,000 channels, 500 of which
+// have a calculation, and with visualizations, tasks, and Arcs that link them.
 func BenchmarkExport(b *testing.B) {
 	ctx := b.Context()
 	w := openBenchWorkspace(ctx, b)
@@ -406,8 +438,9 @@ func BenchmarkDecode(b *testing.B) {
 	}
 }
 
-// BenchmarkImport measures the decode and import of that bundle. Each import rolls
-// back, so the Core keeps one copy.
+// BenchmarkImport measures the decode and import of that bundle, and as locked-ms/op
+// the time that the import holds the write lock of the DB. Each import rolls back, so
+// the Core keeps one copy.
 func BenchmarkImport(b *testing.B) {
 	ctx := b.Context()
 	w := openBenchWorkspace(ctx, b)
@@ -415,11 +448,17 @@ func BenchmarkImport(b *testing.B) {
 	files := w.exportBundle(ctx)
 	w.renameArcs(ctx)
 	b.ReportAllocs()
+	var locked time.Duration
 	for b.Loop() {
 		decoded := w.decodeBundle(ctx, files)
 		decoded.RenameIfTaken = true
 		tx := w.db.OpenTx()
+		start := time.Now()
 		MustSucceed(w.layer.Bundle.Import(ctx, tx, decoded))
 		gomega.Expect(tx.Close()).To(gomega.Succeed())
+		locked += time.Since(start)
 	}
+	b.ReportMetric(
+		float64(locked.Milliseconds())/float64(b.N), "locked-ms/op",
+	)
 }

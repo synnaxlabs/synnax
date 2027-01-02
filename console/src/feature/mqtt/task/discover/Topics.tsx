@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,7 +81,7 @@ const buildFolders = (topics: ListedTopic[]): Folder[] => {
   for (const t of topics) {
     let node = root;
     const levels = t.topic.split("/");
-    levels.forEach((name, i) => {
+    for (const [i, name] of levels.entries()) {
       const path = levels.slice(0, i + 1).join("/");
       let child = node.children.find((c) => c.path === path);
       if (child == null) {
@@ -89,7 +89,7 @@ const buildFolders = (topics: ListedTopic[]): Folder[] => {
         node.children.push(child);
       }
       node = child;
-    });
+    }
     node.topic = t;
   }
   const finish = (nodes: Folder[]) => {
@@ -519,8 +519,7 @@ const TopicValues = ({
         if (note !== "") shown.note = note;
         const input = defaults?.inputs?.get(shape.key);
         if (input?.has(l.pointer) === true) {
-          shown.default =
-            (defaults?.texts ?? NO_TEXTS).get(shape.key)?.get(l.pointer) ?? "";
+          shown.default = defaults?.texts.get(shape.key)?.get(l.pointer) ?? "";
           const problem = input.get(l.pointer);
           if (problem != null) shown.problem = problem;
         }
@@ -536,7 +535,7 @@ const TopicValues = ({
   const handleChange = (keys: string[]) => {
     const keyed = new Set(keys);
     const next: TopicPick = new Map();
-    shapes.forEach((shape, i) => {
+    for (const [i, shape] of shapes.entries()) {
       const pointers = new Set(
         shape.leaves.map((l) => l.pointer).filter((p) => keyed.has(keyOf(i, p))),
       );
@@ -544,7 +543,7 @@ const TopicValues = ({
       const index = indexOf(shape, own, indexed);
       if (pointers.size > 0)
         next.set(shape.key, { shape, pointers, index, read: own?.read });
-    });
+    }
     onChange(next);
   };
   // The tree alone picks a whole topic.

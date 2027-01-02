@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,27 +35,7 @@ var _ = Describe("Structs", func() {
 		bPt  uint32 = 103
 		bOut uint32 = 104
 	)
-	resolver := channelSymbols(map[string]channelDef{
-		"trig":  {types.U8(), int(trig)},
-		"a_pt":  {types.F32(), int(aPt)},
-		"a_out": {types.I64(), int(aOut)},
-		"b_pt":  {types.F32(), int(bPt)},
-		"b_out": {types.I64(), int(bOut)},
-	})
-	digests := []channels.Digest{
-		{Key: trig, DataType: telem.Uint8T},
-		{Key: aPt, DataType: telem.Float32T},
-		{Key: aOut, DataType: telem.Int64T},
-		{Key: bPt, DataType: telem.Float32T},
-		{Key: bOut, DataType: telem.Int64T},
-	}
-	const tank = `
-struct tank {
-    pt    chan f32,
-    out   chan i64,
-    limit f32,
-}
-`
+	resolver, digests := tankChannels(trig, aPt, aOut, bPt, bOut)
 	// settle runs the program until it has nothing more to do and returns what it
 	// wrote.
 	settle := func(ctx SpecContext, h *runtimeHarness) telem.Frame[uint32] {
@@ -70,7 +51,7 @@ struct tank {
 	It("Should read and write the channels and the value of each struct variable", func(
 		ctx SpecContext,
 	) {
-		h := newRuntimeHarness(ctx, tank+`
+		h := newRuntimeHarness(ctx, tankStruct+`
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 tank_b := tank{pt = b_pt, out = b_out, limit = 50}
 
@@ -88,7 +69,7 @@ i64(tank_b.pt + tank_b.limit) -> tank_b.out
 	It("Should use a field of a top-level struct variable in a stage", func(
 		ctx SpecContext,
 	) {
-		h := newRuntimeHarness(ctx, tank+`
+		h := newRuntimeHarness(ctx, tankStruct+`
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 
 sequence main() {
@@ -107,23 +88,7 @@ trig => main()
 	It("Should give the nodes of the same program with no struct", func(
 		ctx SpecContext,
 	) {
-		// channelsOf returns the type and the channels of each node, in order.
-		channelsOf := func(prog arc.Program) []string {
-			nodes := make([]string, 0, len(prog.Nodes))
-			for _, n := range prog.Nodes {
-				// The name of an expression has a number that depends on the program.
-				nodeType, _, _ := strings.Cut(n.Type, "_")
-				nodes = append(nodes, fmt.Sprintf(
-					"%s read=%v write=%v",
-					nodeType,
-					slices.Sorted(maps.Keys(n.Channels.Read)),
-					slices.Sorted(maps.Keys(n.Channels.Write)),
-				))
-			}
-			slices.Sort(nodes)
-			return nodes
-		}
-		withStruct := compileWithModules(ctx, tank+`
+		withStruct := compileWithModules(ctx, tankStruct+`
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 
 i64(tank_a.pt + tank_a.limit) -> tank_a.out
@@ -147,7 +112,7 @@ import lib
 tank_a := lib.tank{pt = a_pt, out = a_out, limit = 300}
 
 i64(tank_a.pt + tank_a.limit) -> tank_a.out
-`, map[string]string{"lib": "export " + tank[1:]}, resolver, digests...)
+`, map[string]string{"lib": "export " + tankStruct[1:]}, resolver, digests...)
 			defer h.Close(ctx)
 			h.Ingest(aPt, telem.NewSeriesV[float32](5))
 			Expect(lastI64(settle(ctx, h), aOut)).To(Equal(int64(305)))
@@ -160,7 +125,7 @@ i64(tank_a.pt + tank_a.limit) -> tank_a.out
 import cfg
 
 i64(cfg.tank_a.pt + cfg.tank_a.limit) -> a_out
-`, map[string]string{"cfg": tank + `
+`, map[string]string{"cfg": tankStruct + `
 export tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 `}, resolver, digests...)
 			defer h.Close(ctx)
@@ -177,37 +142,37 @@ export tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 			Entry(
 				"a struct that the module does not export",
 				"import lib\n\ntank_a := lib.tank{pt = a_pt, out = a_out, limit = 1}",
-				tank,
+				tankStruct,
 				"not exported: 'tank'",
 			),
 			Entry(
 				"a field of a struct variable that the module does not export",
 				"import lib\n\nlib.tank_a.pt -> a_out",
-				tank+"tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				tankStruct+"tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
 				"not exported: 'tank_a.pt'",
 			),
 			Entry(
 				"a write to a field of the struct variable of a module",
 				"import lib\n\ni64(trig) -> lib.tank_a.out",
-				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				tankStruct+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
 				"cannot write to 'lib.tank_a.out'",
 			),
 			Entry(
 				"an assignment to a field of the struct variable of a module",
 				"import lib\n\nfunc f() {\n    lib.tank_a.out = 1\n}",
-				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				tankStruct+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
 				"cannot assign to module member 'lib.tank_a.out'",
 			),
 			Entry(
 				"an assignment to a value field of the struct variable of a module",
 				"import lib\n\nfunc f() {\n    lib.tank_a.limit = 1\n}",
-				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				tankStruct+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
 				"cannot assign to module member 'lib.tank_a.limit'",
 			),
 			Entry(
 				"a name that is no field of the struct variable of a module",
 				"import lib\n\nlib.tank_a.size -> a_out",
-				tank+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
+				tankStruct+"export tank_a := tank{pt = a_pt, out = a_out, limit = 1}",
 				"struct 'tank' has no field 'size'",
 			),
 		)
@@ -223,31 +188,11 @@ var _ = Describe("Struct parameters", func() {
 		bPt  uint32 = 1048580
 		bOut uint32 = 1048581
 	)
-	resolver := channelSymbols(map[string]channelDef{
-		"trig":  {types.U8(), int(trig)},
-		"a_pt":  {types.F32(), int(aPt)},
-		"a_out": {types.I64(), int(aOut)},
-		"b_pt":  {types.F32(), int(bPt)},
-		"b_out": {types.I64(), int(bOut)},
-	})
-	digests := []channels.Digest{
-		{Key: trig, DataType: telem.Uint8T},
-		{Key: aPt, DataType: telem.Float32T},
-		{Key: aOut, DataType: telem.Int64T},
-		{Key: bPt, DataType: telem.Float32T},
-		{Key: bOut, DataType: telem.Int64T},
-	}
-	const tank = `
-struct tank {
-    pt    chan f32,
-    out   chan i64,
-    limit f32,
-}
-`
+	resolver, digests := tankChannels(trig, aPt, aOut, bPt, bOut)
 	// run starts the program with a pressure for each tank and returns what it wrote.
 	run := func(ctx SpecContext, source string) telem.Frame[uint32] {
 		GinkgoHelper()
-		h := newRuntimeHarness(ctx, tank+source, resolver, digests...)
+		h := newRuntimeHarness(ctx, tankStruct+source, resolver, digests...)
 		defer h.Close(ctx)
 		h.Ingest(trig, telem.NewSeriesV[uint8](1))
 		// A copy reads the pressure when it starts and each time that it changes.
@@ -394,7 +339,7 @@ a_run := fill(tank{pt = a_pt, out = a_out, limit = 150})
 	DescribeTable(
 		"Should run a function of a stage again on a new sample of its channel",
 		func(ctx SpecContext, source string) {
-			h := newRuntimeHarness(ctx, tank+source, resolver, digests...)
+			h := newRuntimeHarness(ctx, tankStruct+source, resolver, digests...)
 			defer h.Close(ctx)
 			h.Ingest(trig, telem.NewSeriesV[uint8](1))
 			for i, pressure := range []float32{5, 5, 9, 9} {
@@ -408,6 +353,25 @@ a_run := fill(tank{pt = a_pt, out = a_out, limit = 150})
 		Entry("a chan parameter", `
 func report(pt chan f32, out chan i64, limit f32) {
     out = i64(pt + limit)
+}
+
+sequence fill(pt chan f32, out chan i64, limit f32) {
+    stage open {
+        report(pt, out, limit)
+    }
+}
+
+a_run := fill(a_pt, a_out, 300)
+
+trig => a_run
+`),
+		Entry("a chan parameter that a function passes on", `
+func write(out chan i64, value f32) {
+    out = i64(value)
+}
+
+func report(pt chan f32, out chan i64, limit f32) {
+    write(out, pt + limit)
 }
 
 sequence fill(pt chan f32, out chan i64, limit f32) {
@@ -539,23 +503,7 @@ trig => a_run
 
 	It("Should give the nodes of the same program with one parameter for each field",
 		func(ctx SpecContext) {
-			channelsOf := func(prog arc.Program) []string {
-				nodes := make([]string, 0, len(prog.Nodes))
-				for _, n := range prog.Nodes {
-					// The name of an expression has a number that depends on the
-					// program.
-					nodeType, _, _ := strings.Cut(n.Type, "_")
-					nodes = append(nodes, fmt.Sprintf(
-						"%s read=%v write=%v",
-						nodeType,
-						slices.Sorted(maps.Keys(n.Channels.Read)),
-						slices.Sorted(maps.Keys(n.Channels.Write)),
-					))
-				}
-				slices.Sort(nodes)
-				return nodes
-			}
-			withStruct := compileWithModules(ctx, tank+`
+			withStruct := compileWithModules(ctx, tankStruct+`
 sequence fill(t tank) {
     stage open {
         i64(t.pt + t.limit) -> t.out
@@ -597,14 +545,8 @@ trig => b_run
 	It("Should give a function only the fields of a large struct that it uses", func(
 		ctx SpecContext,
 	) {
-		var decl, value strings.Builder
-		decl.WriteString("struct rig {\n")
-		value.WriteString("rig{")
-		for i := range 120 {
-			fmt.Fprintf(&decl, "    v%d f32,\n", i)
-			fmt.Fprintf(&value, "v%d = %d, ", i, i)
-		}
-		prog := compileWithModules(ctx, decl.String()+`    out chan i64
+		decl, value := largeRig()
+		prog := compileWithModules(ctx, decl+`    out chan i64
 }
 
 func last(r rig) {
@@ -621,7 +563,7 @@ sequence main(r rig) {
     }
 }
 
-run := main(`+value.String()+`out = a_out})
+run := main(`+value+`out = a_out})
 
 trig => run
 `, nil, resolver)
@@ -641,14 +583,8 @@ trig => run
 	It("Should give an expression only the fields that its call uses", func(
 		ctx SpecContext,
 	) {
-		var decl, value strings.Builder
-		decl.WriteString("struct rig {\n")
-		value.WriteString("rig{")
-		for i := range 120 {
-			fmt.Fprintf(&decl, "    v%d f32,\n", i)
-			fmt.Fprintf(&value, "v%d = %d, ", i, i)
-		}
-		prog := compileWithModules(ctx, decl.String()+`    out chan i64
+		decl, value := largeRig()
+		prog := compileWithModules(ctx, decl+`    out chan i64
 }
 
 func last(r rig) f32 {
@@ -661,7 +597,7 @@ sequence main(r rig) {
     }
 }
 
-run := main(`+value.String()+`out = a_out})
+run := main(`+value+`out = a_out})
 
 trig => run
 `, nil, resolver)
@@ -738,7 +674,7 @@ a_run := lib.fill(tank_a)
 
 trig => a_run
 i64(level(tank_a)) -> b_out
-`, map[string]string{"lib": "export " + tank[1:] + `
+`, map[string]string{"lib": "export " + tankStruct[1:] + `
 export sequence fill(t tank) {
     stage open {
         i64(t.pt + t.limit) -> t.out
@@ -761,7 +697,7 @@ export sequence fill(t tank) {
 		ctx SpecContext,
 	) {
 		root := moduleRoot(nil, resolver)
-		Expect(arc.CompileText(ctx, arc.Text{Raw: tank + `
+		Expect(arc.CompileText(ctx, arc.Text{Raw: tankStruct + `
 tank_a := tank{pt = a_pt, out = a_out, limit = 300}
 
 func f(tank_a tank) f32 {
@@ -787,8 +723,11 @@ sequence fill(t tank) {
 }
 `
 			root := moduleRoot(nil, resolver)
-			Expect(arc.CompileText(ctx, arc.Text{Raw: tank + fill + source}, root)).
-				Error().To(MatchError(ContainSubstring(want)))
+			Expect(
+				arc.CompileText(ctx, arc.Text{Raw: tankStruct + fill + source}, root),
+			).
+				Error().
+				To(MatchError(ContainSubstring(want)))
 		},
 		Entry(
 			"a variable of a different struct",
@@ -847,6 +786,13 @@ sequence fill(t tank) {
 			"'t' holds a struct, use one of its fields",
 		),
 		Entry(
+			"a struct variable for a chan parameter",
+			"tank_a := tank{pt = a_pt, out = a_out, limit = 300}\n"+
+				"func g(c chan f32) f32 {\n    return c\n}\n"+
+				"func f() f32 {\n    return g(tank_a)\n}",
+			"'tank_a' holds a struct, use one of its fields",
+		),
+		Entry(
 			"a field that the struct does not have",
 			"func f(t tank) f32 {\n    return t.size\n}",
 			"struct 'tank' has no field 'size'",
@@ -869,3 +815,62 @@ sequence fill(t tank) {
 		),
 	)
 })
+
+// tankStruct declares a struct of a pressure channel, an output channel, and a limit.
+const tankStruct = `
+struct tank {
+    pt    chan f32,
+    out   chan i64,
+    limit f32,
+}
+`
+
+// tankChannels returns the symbols and the digests of a trigger channel and of the
+// pressure and output channels of two tanks.
+func tankChannels(
+	trig, aPt, aOut, bPt, bOut uint32,
+) ([]symbol.Symbol, []channels.Digest) {
+	return channelSymbols(map[string]channelDef{
+		"trig":  {types.U8(), int(trig)},
+		"a_pt":  {types.F32(), int(aPt)},
+		"a_out": {types.I64(), int(aOut)},
+		"b_pt":  {types.F32(), int(bPt)},
+		"b_out": {types.I64(), int(bOut)},
+	}), []channels.Digest{
+		{Key: trig, DataType: telem.Uint8T},
+		{Key: aPt, DataType: telem.Float32T},
+		{Key: aOut, DataType: telem.Int64T},
+		{Key: bPt, DataType: telem.Float32T},
+		{Key: bOut, DataType: telem.Int64T},
+	}
+}
+
+// channelsOf returns the type and the channels of each node of prog, in order.
+func channelsOf(prog arc.Program) []string {
+	nodes := make([]string, 0, len(prog.Nodes))
+	for _, n := range prog.Nodes {
+		// The name of an expression has a number that depends on the program.
+		nodeType, _, _ := strings.Cut(n.Type, "_")
+		nodes = append(nodes, fmt.Sprintf(
+			"%s read=%v write=%v",
+			nodeType,
+			slices.Sorted(maps.Keys(n.Channels.Read)),
+			slices.Sorted(maps.Keys(n.Channels.Write)),
+		))
+	}
+	slices.Sort(nodes)
+	return nodes
+}
+
+// largeRig returns the declaration of a struct rig of 120 f32 fields and an out
+// channel, and the start of a value of it that fills each f32 field.
+func largeRig() (decl, value string) {
+	var d, v strings.Builder
+	d.WriteString("struct rig {\n")
+	v.WriteString("rig{")
+	for i := range 120 {
+		fmt.Fprintf(&d, "    v%d f32,\n", i)
+		fmt.Fprintf(&v, "v%d = %d, ", i, i)
+	}
+	return d.String(), v.String()
+}

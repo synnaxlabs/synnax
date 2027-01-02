@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,68 +9,27 @@
 
 import { actions, mqtt, query as clientQuery } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "MQTT broker";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
 export type RetrieveQuery = mqtt.broker.RetrieveSingleParams;
 
-/** The MQTT broker with the key, with its status. */
-export const { use, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  mqtt.broker.Broker
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.mqtt.brokers.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.mqtt.brokers.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.mqtt.brokers.watch(query).getCached(),
-});
-
-/** The MQTT brokers that match the query, with their statuses. */
-export const { use: useMultiple } = Flux.createRetrieve<
-  mqtt.broker.RetrieveRequest,
-  mqtt.broker.Broker[]
->({
-  name: "MQTT brokers",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.mqtt.brokers.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.mqtt.brokers.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.mqtt.brokers.watch(query).getCached()?.records,
-});
-
-export interface RenameParams extends Pick<mqtt.broker.Broker, "key" | "name"> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.mqtt.brokers.dispatch(
-      key,
-      mqtt.broker.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
-});
-
-export type DeleteParams = mqtt.broker.Key | mqtt.broker.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.mqtt.brokers.delete(data);
-    return data;
-  },
-});
+/** The MQTT brokers, with their statuses. `use` suspends until one loads. */
+export const { use, useRetrieve, useMultiple, useRename, useDelete } =
+  Device.createQueries<
+    mqtt.broker.Broker,
+    mqtt.broker.RetrieveRequest,
+    mqtt.broker.Action
+  >({
+    name: RESOURCE_NAME,
+    pluralName: "MQTT brokers",
+    table: (client) => client.mqtt.brokers,
+    set: mqtt.broker.set,
+  });
 
 /** The form values of a broker. A new broker has an empty key. */
 export const formSchema = mqtt.broker.brokerZ.extend({
@@ -94,6 +53,7 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
 
 export const ZERO_FORM_VALUES: FormValues = {
   key: "",
+  handle: "",
   rack: 0,
   name: "",
   address: { host: "" },

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -485,7 +485,9 @@ func synthReadsChannel[T antlr.ParserRuleContext](
 	return false
 }
 
-// rhsReadsVariable reports whether expr references a variable or input symbol.
+// rhsReadsVariable reports whether expr references a variable, an input, or a channel.
+// A channel that expr passes to a function declared later gets its read only after
+// call channels propagate, so this check counts the channel name.
 func rhsReadsVariable[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
@@ -496,7 +498,8 @@ func rhsReadsVariable[T antlr.ParserRuleContext](
 		if err != nil {
 			continue
 		}
-		if sym.IsValueVariable() || sym.Kind == symbol.KindInput {
+		if sym.IsValueVariable() || sym.Kind == symbol.KindInput ||
+			sym.Kind == symbol.KindChannel || sym.Type.Kind == types.KindChan {
 			return true
 		}
 	}
@@ -590,10 +593,7 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
 	}
-	// Check magnitude safety for unit conversions (warnings only)
-	if varType.Unit != nil && exprType.Unit != nil {
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
 	)
@@ -1479,6 +1479,15 @@ func analyzeExprReadReassignment(
 	sym.Reassigned = true
 }
 
+// channelWriteID returns the ID of the channel that a write to sym reaches. A variable
+// that holds an input channel has the ID of that input.
+func channelWriteID(sym *symbol.Symbol) uint32 {
+	if sym.SourceID != nil {
+		return uint32(*sym.SourceID)
+	}
+	return uint32(sym.ID)
+}
+
 func analyzeChannelAssignment(
 	ctx context.Context[parser.IAssignmentContext],
 	channelSym *symbol.Symbol,
@@ -1494,16 +1503,8 @@ func analyzeChannelAssignment(
 		panic(fnErr)
 	}
 	if fn != nil {
-		// Use SourceID if available (for variables assigned from input params),
-		// otherwise use the symbol's own ID
-		writeID := uint32(channelSym.ID)
-		if channelSym.SourceID != nil {
-			writeID = uint32(*channelSym.SourceID)
-		}
-		fn.Channels.Write[writeID] = channelSym.Name
+		fn.Channels.Write[channelWriteID(channelSym)] = channelSym.Name
 	}
-
-	// Track this as a channel write in the function
 
 	// Analyze and type-check the expression
 	expr := ctx.AST.Expression()
@@ -1535,9 +1536,8 @@ func analyzeChannelAssignment(
 		if converts {
 			expected.Unit = exprType.Unit
 		}
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 
 	checkValueType(
 		ctx, expected, exprType, expr, "channel write type compatibility",
@@ -1899,9 +1899,7 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 	source, target types.Type,
 ) bool {
 	if op.STAR_ASSIGN() != nil || op.SLASH_ASSIGN() != nil {
-		if !expression.CheckOperandUnits(ctx, target, source) {
-			return false
-		}
+		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
 	}
 	_, ok := checkUnits(
@@ -2057,10 +2055,7 @@ func analyzeValueAssignment(
 	if !ok {
 		return
 	}
-	if varType.Unit != nil && exprType.Unit != nil {
-		// Check magnitude safety for unit conversions (warnings only)
-		units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
-	}
+	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(

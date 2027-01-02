@@ -151,10 +151,10 @@ export const carriedFields = (
   const carried = new Map<string, icd.JSONField>();
   if (shape.sources.every((key) => messages.has(key))) return carried;
   const routed = routeOf(shape, messages.get("") ?? []).message?.fields;
-  shape.fields.forEach(({ pointer }) => {
+  for (const { pointer } of shape.fields) {
     const field = routed?.get(pointer);
     if (pointer !== shape.index && field != null) carried.set(pointer, field);
-  });
+  }
   return carried;
 };
 
@@ -284,13 +284,12 @@ export const groupsOf = (free: json.Shape[], reads: Reads): number[] => {
   const parent = free.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : root(parent[i]));
   const first = new Map<string, number>();
-  free.forEach((shape, i) => {
+  for (const [i, shape] of free.entries())
     for (const key of freeKeys(shape, reads)) {
       const j = map.getOrInsert(first, key, () => i);
       const [a, b] = [root(i), root(j)].sort((x, y) => x - y);
       parent[b] = a;
     }
-  });
   return free.map((_, i) => root(i));
 };
 

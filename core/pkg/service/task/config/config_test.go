@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,15 +16,17 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"sync"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -776,6 +778,23 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Encode", func() {
+		It("Should encode a decoded config as the export of its record does", func(
+			ctx SpecContext,
+		) {
+			key := createTask(ctx)
+			env := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(svc.Export(ctx, db, key, &env)).To(Succeed())
+			file := WireRoundTrip(env)
+			body := MustSucceed(file.Decode[msgpack.EncodedJSON]())
+			decoded := MustSucceed(svc.Decode(ctx, arcversions.Latest, body))
+			encoded := imex.Envelope{Version: arcversions.Latest, Type: "t", Name: "n"}
+			Expect(decoded.Encode(&encoded)).To(Succeed())
+			Expect(string(MustSucceed(json.Marshal(encoded)))).
+				To(Equal(string(MustSucceed(json.Marshal(env)))))
+		})
+	})
+
 	Describe("Read", func() {
 		It("Should return not found for a missing record", func(ctx SpecContext) {
 			Expect(svc.Read(ctx, db, uuid.New())).Error().
@@ -1201,6 +1220,25 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should not encode an older entry that only an import can finish", func(
+			ctx SpecContext,
+		) {
+			env := imex.Envelope{Type: "decode_test", Name: "Tank farm"}
+			before := env
+			older := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
+			Expect(older.Encode(&env)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("version: a decode_test file of this "+
+					"version needs a step that only an import takes")),
+			))
+			Expect(env).To(Equal(before))
+			current := MustSucceed(decoding.Decode(
+				ctx, arcversions.Latest, msgpack.EncodedJSON{},
+			))
+			Expect(current.Encode(&env)).To(Succeed())
+			Expect(migrated).To(BeEmpty())
+		})
+
 		It("Should import an entry of the latest version as it normalizes it", func(
 			ctx SpecContext,
 		) {
@@ -1320,10 +1358,10 @@ var _ = Describe("Service", func() {
 	Describe("Format", func() {
 		It("Should report the latest version and the links of the ladder", func() {
 			Expect(svc.Format()).To(Equal(imex.Format{
-				Type:    resource.TypeTask,
-				Version: arcversions.Latest,
-				Links:   []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
-				Updates: true,
+				Type:       resource.TypeTask,
+				Version:    arcversions.Latest,
+				Definition: "arc_task.Config",
+				Links:      []imex.Link{{Path: "arc_key", Type: resource.TypeArc}},
 			}))
 		})
 	})
@@ -1555,7 +1593,7 @@ var _ = Describe("With a detach reference", func() {
 		})
 	})
 
-	Describe("Registry.DeviceChannels", func() {
+	Describe("Registry.DevicePoints", func() {
 		var (
 			svc   *config.Service[arctask.Config, *arctask.Config]
 			tasks *tasktestutil.Tasks
@@ -1564,6 +1602,11 @@ var _ = Describe("With a detach reference", func() {
 			points      map[uuid.UUID][]config.Point
 			left, right resource.ID
 		)
+		every := func(gorp.Target) bool { return true }
+		// point returns the point that reg gives for ch on device.
+		point := func(device resource.ID, ch channel.Key) channel.Point {
+			return channel.Point{Device: device, Channel: ch}
+		}
 		// at returns a point for ch on device.
 		at := func(device resource.ID, ch channel.Key) config.Point {
 			return config.Point{Device: device, Channel: ch}
@@ -1602,15 +1645,45 @@ var _ = Describe("With a detach reference", func() {
 			left, right = createDevice(ctx), createDevice(ctx)
 		})
 
-		It("Should return the channels of the points on the devices, once each", func(
+		It("Should return the points on the devices in the order of each config", func(
 			ctx SpecContext,
 		) {
 			create(ctx, left, at(left, 1), at(left, 2), at(left, 1), at(right, 3))
 			create(ctx, right, at(right, 1), at(right, 4))
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
-				To(ConsistOf(channel.Key(1), channel.Key(2)))
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left, right})).
-				To(ConsistOf(channel.Key(1), channel.Key(2), channel.Key(4)))
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{
+					point(left, 1), point(left, 2), point(left, 1),
+				}))
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left, right}, every)).
+				To(Equal([]channel.Point{
+					point(left, 1), point(left, 2), point(left, 1),
+					point(right, 1), point(right, 4),
+				}))
+		})
+
+		It("Should return the address of each point and its other names", func(
+			ctx SpecContext,
+		) {
+			create(ctx, left, config.Point{
+				Device: left, Channel: 1, Address: "DIO8", Names: []string{"EIO0"},
+			})
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{{
+					Device: left, Channel: 1, Address: "DIO8", Names: []string{"EIO0"},
+				}}))
+		})
+
+		It("Should read only the configs that keep accepts", func(ctx SpecContext) {
+			create(ctx, left, at(left, 1))
+			var asked []gorp.Target
+			Expect(reg.DevicePoints(
+				ctx, ldb, ldb, []resource.ID{left},
+				func(holder gorp.Target) bool {
+					asked = append(asked, holder)
+					return false
+				},
+			)).To(BeEmpty())
+			Expect(asked).To(HaveLen(1))
 		})
 
 		It("Should count a skipped point and leave out a point with no channel", func(
@@ -1622,8 +1695,8 @@ var _ = Describe("With a detach reference", func() {
 				config.Point{Device: left, Channel: 1, Disabled: true},
 				at(left, 0),
 			)
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
-				To(ConsistOf(channel.Key(1)))
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{point(left, 1)}))
 		})
 
 		It("Should read the configs that the snapshot holds", func(ctx SpecContext) {
@@ -1632,17 +1705,19 @@ var _ = Describe("With a detach reference", func() {
 			Expect(targets.NewDelete().
 				Where(gorp.MatchKeys[uuid.UUID, *target](uuid.MustParse(left.Key))).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(reg.DeviceChannels(ctx, ldb, tx, []resource.ID{left})).To(BeEmpty())
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
-				To(ConsistOf(channel.Key(1)))
+			Expect(
+				reg.DevicePoints(ctx, ldb, tx, []resource.ID{left}, every),
+			).To(BeEmpty())
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{point(left, 1)}))
 		})
 
 		It("Should return none for a device that no config names, or for no device",
 			func(ctx SpecContext) {
 				create(ctx, left, at(left, 1))
-				Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{right})).
+				Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{right}, every)).
 					To(BeEmpty())
-				Expect(reg.DeviceChannels(ctx, ldb, ldb, nil)).To(BeEmpty())
+				Expect(reg.DevicePoints(ctx, ldb, ldb, nil, every)).To(BeEmpty())
 			},
 		)
 	})
@@ -1866,6 +1941,22 @@ var _ = Describe("With a detach reference", func() {
 				Expect(hashes).To(HaveExactElements(Not(Equal(before))))
 			},
 		)
+
+		It("Should take its hooks while a record that it uses changes", func(
+			ctx SpecContext,
+		) {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				defer GinkgoRecover()
+				setTarget(ctx, "b")
+			})
+			svc.SetHooks(config.Hooks{
+				OnTargetSet: func(context.Context, gorp.Tx, uuid.UUID) error {
+					return nil
+				},
+			})
+			wg.Wait()
+		})
 
 		It("Should fail the write when the target hook fails", func(ctx SpecContext) {
 			svc.SetHooks(config.Hooks{

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -124,6 +124,48 @@ var _ = Describe("Loader", func() {
 		GinkgoHelper()
 		return text.AnalyzeModule(ctx, parse(source), newRoot())
 	}
+
+	Describe("AnalyzeLinkedModule", func() {
+		keys := func(i ir.IR) []string {
+			return lo.Map(i.Functions, func(f ir.Function, _ int) string {
+				return f.Key
+			})
+		}
+
+		It("Should add the functions of each loaded module", func(ctx SpecContext) {
+			sources["base"] = "export func one() i64 { return 1 }"
+			sources["middle"] = "import base\n" +
+				"export func two() i64 { return base.one() * 2 }"
+			const src = "import middle\nexport func f() i64 { return middle.two() }"
+			own, diag := analyzeModule(ctx, src)
+			Expect(diag).To(HaveNoDiagnostics())
+			Expect(keys(own)).To(HaveExactElements("f"))
+			linked, diag := text.AnalyzeLinkedModule(ctx, parse(src), newRoot())
+			Expect(diag).To(HaveNoDiagnostics())
+			Expect(keys(linked)).To(HaveExactElements("f", "base.one", "middle.two"))
+		})
+
+		It("Should analyze with a root that resolves no modules", func(
+			ctx SpecContext,
+		) {
+			i, diag := text.AnalyzeLinkedModule(
+				ctx,
+				parse("export func f() i64 { return 1 }"),
+				symbol.NewRoot(chans, stl.NewSymbols()),
+			)
+			Expect(diag).To(HaveNoDiagnostics())
+			Expect(keys(i)).To(HaveExactElements("f"))
+		})
+
+		It("Should return the errors of the module", func(ctx SpecContext) {
+			_, diag := text.AnalyzeLinkedModule(
+				ctx, parse("export func f() i64 { return missing }"), newRoot(),
+			)
+			Expect(diag.Errors()).To(HaveLen(1))
+			Expect(diag.Errors()[0].Message).
+				To(Equal("undefined symbol: missing"))
+		})
+	})
 
 	Describe("Module.Channels", func() {
 		channelIn := func(unit string) symbol.Resolver {
@@ -897,7 +939,6 @@ trig > 0 => m.set(out8)
 				"import (m time)\n\ntrig -> time.wait(m.t * 2) -> out8",
 			)
 			Expect(diag).To(HaveNoDiagnostics())
-			Expect(*diag).To(BeEmpty())
 		})
 	})
 

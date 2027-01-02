@@ -23,6 +23,7 @@ import {
 
 import { Account } from "@/session/account";
 import { Analytics } from "@/session/analytics";
+import { Channel } from "@/session/channel";
 import { Color } from "@/session/color";
 import { Core } from "@/session/core";
 import { FileBrowser } from "@/session/file-browser";
@@ -67,6 +68,7 @@ export const PERSIST_SCOPES: Persist.Scopes<State> = {
   global: {
     [Account.SLICE_NAME]: Account.sliceStateZ,
     [Core.SLICE_NAME]: Core.sliceStateZ,
+    [Channel.SLICE_NAME]: Channel.sliceStateZ,
     [Color.SLICE_NAME]: Color.sliceStateZ,
     [Theme.SLICE_NAME]: Theme.sliceStateZ,
     [Shortcut.SLICE_NAME]: Shortcut.sliceStateZ,
@@ -119,6 +121,7 @@ export const ZERO_STATE: State = {
   [Account.SLICE_NAME]: Account.ZERO_SLICE_STATE,
   [Analytics.SLICE_NAME]: Analytics.ZERO_SLICE_STATE,
   [Core.SLICE_NAME]: Core.ZERO_SLICE_STATE,
+  [Channel.SLICE_NAME]: Channel.ZERO_SLICE_STATE,
   [Color.SLICE_NAME]: Color.ZERO_SLICE_STATE,
   [Drift.SLICE_NAME]: Drift.ZERO_SLICE_STATE,
   [FileBrowser.SLICE_NAME]: FileBrowser.ZERO_SLICE_STATE,
@@ -143,6 +146,7 @@ const combinedReducer = combineReducers({
   [Account.SLICE_NAME]: Account.reducer,
   [Analytics.SLICE_NAME]: Analytics.reducer,
   [Core.SLICE_NAME]: Core.reducer,
+  [Channel.SLICE_NAME]: Channel.reducer,
   [Color.SLICE_NAME]: Color.reducer,
   [Drift.SLICE_NAME]: Drift.reducer,
   [FileBrowser.SLICE_NAME]: FileBrowser.reducer,
@@ -180,6 +184,7 @@ export interface State {
   [Account.SLICE_NAME]: Account.SliceState;
   [Analytics.SLICE_NAME]: Analytics.SliceState;
   [Core.SLICE_NAME]: Core.SliceState;
+  [Channel.SLICE_NAME]: Channel.SliceState;
   [Color.SLICE_NAME]: Color.SliceState;
   [Drift.SLICE_NAME]: Drift.SliceState;
   [FileBrowser.SLICE_NAME]: FileBrowser.SliceState;
@@ -204,6 +209,7 @@ export type Action =
   | Account.Action
   | Analytics.Action
   | Core.Action
+  | Channel.Action
   | Color.Action
   | Drift.Action
   | FileBrowser.Action

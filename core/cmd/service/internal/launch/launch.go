@@ -157,6 +157,28 @@ func Restart(
 	return Start(ctx, w, cfg)
 }
 
+// Relaunch is Restart for an administrator. It first ends held, the hold that
+// CheckRelaunch returned. Under a hold that began later, or when CheckRelaunch refuses,
+// it changes nothing and returns an error.
+func Relaunch(
+	ctx context.Context,
+	w io.Writer,
+	held *installation.Hold,
+	stop func() error,
+	cfg Config,
+) error {
+	now, err := CheckRelaunch(cfg.Dir, cfg.Gate)
+	if err != nil {
+		return err
+	}
+	if held != nil && now != nil && *now == *held {
+		if err = endHold(w, cfg.Dir, cfg.Gate); err != nil {
+			return err
+		}
+	}
+	return Restart(ctx, w, stop, cfg)
+}
+
 // Start is Launch for a start that no person asked for. While the start is off, it
 // changes nothing and returns the error of CheckStart.
 func Start(ctx context.Context, w io.Writer, cfg Config) error {

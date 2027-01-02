@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package types
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"slices"
@@ -220,14 +219,14 @@ func addSortedDecls(
 
 // render executes the file template over d.
 func (d *templateData) render() ([]byte, error) {
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, d); err != nil {
+	content, err := plugin.Render(fileTemplate, d)
+	if err != nil {
 		return nil, err
 	}
 	if err := d.missingIncludesErr(); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // setResource sets the resource of data from the structs and unions in its output path.
@@ -2586,9 +2585,7 @@ func (m *importManager) AddImport(category, path, name string) {
 	case "resource":
 		m.addResource(name)
 	case "internal":
-		// For cross-namespace imports, use module imports
-		// Note: the alias is returned but not used here; type references
-		// use addCrossNamespaceImport which handles aliasing properly
+		// A type reference gets its alias from addCrossNamespaceImport.
 		_ = m.addModuleImport(path, name)
 	}
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package cesium_test
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -67,7 +66,7 @@ var _ = Describe("Open after a crash", func() {
 				go func() {
 					defer GinkgoRecover()
 					imageDB, err := cesium.Open(
-						context.WithoutCancel(ctx),
+						ctx,
 						"",
 						append([]cesium.Option{
 							cesium.WithFS(img.disk), heldIdentity(img.disk),

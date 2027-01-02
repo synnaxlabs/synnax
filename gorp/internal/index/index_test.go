@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,23 +99,27 @@ var _ = Describe("Index", func() {
 					Eventually(read).Should(Receive(ConsistOf(1)))
 				})
 
-				It("Should return ctx.Err from Wait when ctx ends first", func() {
+				It("Should return ctx.Err from Wait when ctx ends first", func(
+					ctx SpecContext,
+				) {
 					e := newEngine()
 					_, finish := e.Populate()
 					defer finish(nil)
-					ctx, cancel := context.WithCancel(context.Background())
+					canceled, cancel := context.WithCancel(ctx)
 					cancel()
-					Expect(e.Wait(ctx)).To(MatchError(context.Canceled))
+					Expect(e.Wait(canceled)).To(MatchError(context.Canceled))
 				})
 
-				It("Should return the load result from Wait after ctx ends", func() {
+				It("Should return the load result from Wait after ctx ends", func(
+					ctx SpecContext,
+				) {
 					e := newEngine()
 					_, finish := e.Populate()
 					finish(errLoad)
-					ctx, cancel := context.WithCancel(context.Background())
+					canceled, cancel := context.WithCancel(ctx)
 					cancel()
 					for range 20 {
-						Expect(e.Wait(ctx)).To(MatchError(errLoad))
+						Expect(e.Wait(canceled)).To(MatchError(errLoad))
 					}
 				})
 
@@ -149,6 +153,30 @@ var _ = Describe("Index", func() {
 						Expect(e.Get(nil, "f", "b", "d", "a", "b", "e", "c")).
 							To(Equal([]int{6, 2, 4, 1, 5, 3}))
 					}
+				})
+
+				It("Should delete a key that was set before the load", func() {
+					e := newEngine()
+					e.Stage(nil, 1, "a")
+					insert, finish := e.Populate()
+					insert(2, "b")
+					finish(nil)
+					Expect(e.Get(nil, "a")).To(ConsistOf(1))
+					e.StageDelete(nil, 1)
+					Expect(e.Get(nil, "a")).To(BeEmpty())
+				})
+
+				It("Should move a key that a scope committed before the load", func() {
+					e := newEngine()
+					s := &scope{}
+					e.Stage(s, 1, "a")
+					s.end(true)
+					insert, finish := e.Populate()
+					insert(2, "b")
+					finish(nil)
+					e.Stage(nil, 1, "c")
+					Expect(e.Get(nil, "a")).To(BeEmpty())
+					Expect(e.Get(nil, "c")).To(ConsistOf(1))
 				})
 			})
 

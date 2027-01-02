@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,7 +20,7 @@ export interface Due {
 
 /** @returns when the calibration of the sensor is due, or null with no due date. */
 export const useDue = (s?: Pick<scale.Scale, "due">): Due | null => {
-  const now = useNow((now) => Telem.Text.nextMidnight(now));
+  const now = useNow(Telem.Text.nextMidnight);
   if (s?.due == null) return null;
   const day = Telem.Text.fromUTCDay(s.due);
   return {

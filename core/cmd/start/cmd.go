@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
-	xsignal "github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -90,12 +89,12 @@ func start(cmd *cobra.Command, opts Options) error {
 	return err
 }
 
-// stopCore stops core, then exits at once if signalsToForce more stop signals
-// arrive on sigC before the shutdown completes.
+// stopCore stops core, then exits the program if signalsToForce more stop signals
+// arrive on sigC before stopped closes.
 func stopCore(
 	ins alamos.Instrumentation,
 	core *Core,
-	forceCtx xsignal.Context,
+	stopped <-chan struct{},
 	sigC <-chan os.Signal,
 	signalsToForce int,
 ) {
@@ -103,17 +102,16 @@ func stopCore(
 		"\033[33mSynnax is shutting down. Press Ctrl+C again to exit now.\033[0m",
 	)
 	core.Stop()
-	forceCtx.Go(func(ctx context.Context) error {
+	go func() {
 		for range signalsToForce {
 			select {
 			case <-sigC:
-			case <-ctx.Done():
-				return ctx.Err()
+			case <-stopped:
+				return
 			}
 		}
 		ins.L.Fatal("received a second stop signal, exiting before shutdown completes")
-		return nil
-	}, xsignal.WithKey("force_exit"))
+	}()
 }
 
 func run(cmd *cobra.Command, opts Options) (err error) {
@@ -148,15 +146,15 @@ func run(cmd *cobra.Command, opts Options) (err error) {
 			cfg = cfg.Override(hosted)
 		}
 	}
-	return serve(cmd.Context(), ins, cfg, restarts)
+	return serve(cmd.Context(), cmd.InOrStdin(), ins, cfg, restarts)
 }
 
-// watchStdin returns a channel that gets a value when stdin asks the Core to stop, with
-// a keyword in place of Ctrl+C. A read from stdin cannot be interrupted, so its
-// goroutine stays until the program exits.
-func watchStdin() <-chan struct{} {
+// watchStdin returns a channel that gets a value when in asks the Core to stop, with a
+// keyword in place of Ctrl+C. A read from stdin cannot be interrupted, so its goroutine
+// stays until in ends or the program exits.
+func watchStdin(in io.Reader) <-chan struct{} {
 	c := make(chan struct{}, 1)
-	go stdin.Watch(os.Stdin, viper.GetBool(FlagStopOnStdinClose), func() {
+	go stdin.Watch(in, viper.GetBool(FlagStopOnStdinClose), func() {
 		select {
 		case c <- struct{}{}:
 		default:
@@ -165,10 +163,11 @@ func watchStdin() <-chan struct{} {
 	return c
 }
 
-// serve runs a Core with overrides that logs to ins until it fails, a person stops it,
-// or restarts gets a request.
+// serve runs a Core with overrides that logs to ins until it fails, a person stops it
+// with a signal or a keyword on in, or restarts gets a request.
 func serve(
 	ctx context.Context,
+	in io.Reader,
 	ins alamos.Instrumentation,
 	overrides CoreConfig,
 	restarts Restarts,
@@ -177,13 +176,7 @@ func serve(
 	sigC := make(chan os.Signal, 2)
 	signal.Notify(sigC, os.Interrupt, syscall.SIGTERM)
 
-	sCtx, cancel := xsignal.WithCancel(
-		ctx,
-		xsignal.WithInstrumentation(ins),
-	)
-	defer cancel()
-
-	stdinC := watchStdin()
+	stdinC := watchStdin(in)
 
 	cfg, err := GetCoreConfigFromViper(ins, defaultServiceConfigPath)
 	if err != nil {
@@ -196,29 +189,27 @@ func serve(
 		return err
 	}
 
-	sCtx.Go(core.Run, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
-
-	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
-	forceExit := xsignal.NewHardShutdown(forceCtx, forceCancel)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		err = core.Run(ctx)
+	}()
 
 	restart := false
 	select {
 	case <-restarts:
 		restart = true
-		stopCore(ins, core, forceCtx, sigC, 1)
+		stopCore(ins, core, stopped, sigC, 1)
 	case <-sigC:
-		stopCore(ins, core, forceCtx, sigC, 1)
+		stopCore(ins, core, stopped, sigC, 1)
 	case <-stdinC:
 		// Stdin requests never count toward a forced exit: the Desktop supervisor
 		// sends the stop keyword, then closes stdin.
-		stopCore(ins, core, forceCtx, sigC, 2)
-	case <-sCtx.Stopped():
+		stopCore(ins, core, stopped, sigC, 2)
+	case <-stopped:
 	}
 
-	err = sCtx.Wait()
-	if fErr := forceExit.Close(); fErr != nil {
-		ins.L.Fatal("failed to stop the force exit routine", zap.Error(fErr))
-	}
+	<-stopped
 	if err != nil && !errors.Is(err, context.Canceled) {
 		ins.L.Zap().Sugar().Errorf(
 			"\033[31mSynnax has encountered an error and is shutting down: %v\033[0m",

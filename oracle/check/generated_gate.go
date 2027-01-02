@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package check
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -141,7 +142,7 @@ func checkOne(env Env, f plugin.File, formatted format.Result) (Finding, bool) {
 			Message:  "read existing file: " + err.Error(),
 		}, true
 	}
-	if string(existing) == string(formatted.Content) {
+	if bytes.Equal(existing, formatted.Content) {
 		return Finding{}, false
 	}
 	finding := Finding{
@@ -173,6 +174,7 @@ var generatedHeaders = []string{
 // findOrphans reads the files that git lists in repoRoot, tracked or untracked but not
 // ignored, for files that carry an Oracle header but that no schema generates, such as
 // the outputs of a deleted schema. A .pb.go file is owned when the .proto beside it is.
+// A testdata folder holds the golden output of plugins, so its files are no orphans.
 func findOrphans(
 	ctx context.Context,
 	repoRoot string,
@@ -192,6 +194,9 @@ func findOrphans(
 	}
 	for rel := range strings.SplitSeq(string(out), "\x00") {
 		if rel == "" || strings.HasSuffix(rel, "/") {
+			continue
+		}
+		if strings.Contains("/"+rel, "/testdata/") {
 			continue
 		}
 		path := filepath.Join(repoRoot, filepath.FromSlash(rel))

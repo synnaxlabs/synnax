@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -3055,6 +3055,23 @@ func AnalyzeModule(
 	return analyze(ctx, t, root, true, cfgs)
 }
 
+// AnalyzeLinkedModule is AnalyzeModule, with the functions of each module that root
+// loaded in the result, so that it compiles.
+func AnalyzeLinkedModule(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+	cfgs ...parser.Config,
+) (ir.IR, *diagnostics.Diagnostics) {
+	i, diag := AnalyzeModule(ctx, t, root, cfgs...)
+	if l := loaderOf(root); l != nil {
+		for _, u := range l.loaded() {
+			i.Functions = append(i.Functions, u.ir.Functions...)
+		}
+	}
+	return i, diag
+}
+
 func analyze(
 	ctx context.Context,
 	t Text,
@@ -3108,13 +3125,7 @@ func analyzeUnit(
 		return unit{ir: i}, aCtx.Diagnostics
 	}
 
-	// Only an automation has each scope, so only it can label them and bind a module's.
-	link(&i, units)
-	shell.bindUnits(&i.Root, units)
-	if !module {
-		checkActivationsBound(aCtx, shell.activations)
-		labelScopes(slices.Concat(i.Root.Strata...), shell)
-	}
+	linkUnits(aCtx, &i, units, module, shell)
 	if d := resolveAndStratify(aCtx, &i, deps, module); d != nil {
 		return unit{ir: i}, d
 	}
@@ -3136,6 +3147,24 @@ func analyzeUnit(
 		i.TimeGroups = timegroup.Analyze(ctx, i, shell.indirect)
 	}
 	return shell.unit(i), aCtx.Diagnostics
+}
+
+// linkUnits links units into i and binds their activations. Only an automation has each
+// scope, so only it can label them and bind a module's.
+func linkUnits(
+	ctx acontext.Context[parser.IProgramContext],
+	i *ir.IR,
+	units []*unit,
+	module bool,
+	shell *shellBuilder,
+) {
+	link(i, units)
+	shell.bindUnits(&i.Root, units)
+	if module {
+		return
+	}
+	checkActivationsBound(ctx, shell.activations)
+	labelScopes(slices.Concat(i.Root.Strata...), shell)
 }
 
 // lowerRoot lowers the top-level items of the program of ctx into the root scope of i,
@@ -4795,22 +4824,42 @@ func lowerSequence(
 		scope.Steps = ir.Members{{Scope: new(flowScope(kg.generate("step", ""), nil))}}
 	}
 
-	var allEdges []ir.Edge
+	members, nodes, edges, ok := lowerSteps(ctx, steps, frame, kg, shell)
+	if !ok {
+		return ir.Scope{}, nil, nil, false
+	}
+	scope.Steps = append(scope.Steps, members...)
+	scope.Steps = append(scope.Steps, copies...)
+	scope.Transitions = frame.transitions
+	scope.Activations = shell.frameStarts(frame)
+	return scope, append(allNodes, nodes...), edges, true
+}
+
+// lowerSteps lowers steps in order. Each one is the active step of frame while it
+// lowers.
+func lowerSteps(
+	ctx acontext.Context[parser.ISequenceDeclarationContext],
+	steps []stepInfo,
+	frame *seqFrame,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, []ir.Node, []ir.Edge, bool) {
+	var (
+		allMembers ir.Members
+		allNodes   []ir.Node
+		allEdges   []ir.Edge
+	)
 	for i, si := range steps {
 		frame.activeIdx = i
 		members, nodes, edges, ok := lowerStep(ctx, si, frame.nextMember(), kg, shell)
 		if !ok {
-			return ir.Scope{}, nil, nil, false
+			return nil, nil, nil, false
 		}
-		scope.Steps = append(scope.Steps, members...)
+		allMembers = append(allMembers, members...)
 		allNodes = append(allNodes, nodes...)
 		allEdges = append(allEdges, edges...)
 	}
-
-	scope.Steps = append(scope.Steps, copies...)
-	scope.Transitions = frame.transitions
-	scope.Activations = shell.frameStarts(frame)
-	return scope, allNodes, allEdges, true
+	return allMembers, allNodes, allEdges, true
 }
 
 // keyStepCopies gives a key to the copy that frame makes of each step that a variable
@@ -4902,32 +4951,7 @@ func lowerLeafStep(
 	shell *shellBuilder,
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if flowStmt := si.item.FlowStatement(); flowStmt != nil {
-		nodes, edges, bodyMembers, transitionEmitted, ok := analyzeFlow(
-			ctx.Child(flowStmt),
-			kg,
-			shell,
-		)
-		if !ok {
-			return nil, nil, nil, false
-		}
-		child := flowScope(si.key, nodes)
-		addBodyMembers(&child, bodyMembers)
-		// An explicit `=> X` can target an outer frame. An auto-wire next to it makes
-		// the inner frame clear the mark of the firing node before the outer frame
-		// sees it, so the jump never fires.
-		if !transitionEmitted && len(nodes) > 0 {
-			kind := ir.EdgeKindConditional
-			flowNodes := flowStmt.AllFlowNode()
-			if flowNodes[len(flowNodes)-1].Identifier() != nil {
-				ops := flowStmt.AllFlowOperator()
-				kind = flowOperatorEdgeKind(ops[len(ops)-1])
-			}
-			if !checkStepEnd(ctx.Child(flowStmt), nodes[len(nodes)-1], kind) {
-				return nil, nil, nil, false
-			}
-			autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
-		}
-		return ir.Members{{Scope: &child}}, nodes, edges, true
+		return lowerFlowStep(ctx.Child(flowStmt), si.key, nextKey, kg, shell)
 	}
 	if assign := si.item.Assignment(); assign != nil {
 		aNodes, aEdges, ok := lowerAssignment(ctx.Child(assign), kg, shell)
@@ -4956,6 +4980,38 @@ func lowerLeafStep(
 		return ir.Members{{Scope: &child}}, nodes, nil, true
 	}
 	return nil, nil, nil, true
+}
+
+// lowerFlowStep lowers the flow in ctx as the step key and wires its end to the step
+// nextKey, unless the flow has its own transition.
+func lowerFlowStep(
+	ctx acontext.Context[parser.IFlowStatementContext],
+	key, nextKey string,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (ir.Members, []ir.Node, []ir.Edge, bool) {
+	nodes, edges, bodyMembers, transitionEmitted, ok := analyzeFlow(ctx, kg, shell)
+	if !ok {
+		return nil, nil, nil, false
+	}
+	child := flowScope(key, nodes)
+	addBodyMembers(&child, bodyMembers)
+	// An explicit `=> X` can target an outer frame. An auto-wire next to it makes the
+	// inner frame clear the mark of the firing node before the outer frame sees it, so
+	// the jump never fires.
+	if !transitionEmitted && len(nodes) > 0 {
+		kind := ir.EdgeKindConditional
+		flowNodes := ctx.AST.AllFlowNode()
+		if flowNodes[len(flowNodes)-1].Identifier() != nil {
+			ops := ctx.AST.AllFlowOperator()
+			kind = flowOperatorEdgeKind(ops[len(ops)-1])
+		}
+		if !checkStepEnd(ctx, nodes[len(nodes)-1], kind) {
+			return nil, nil, nil, false
+		}
+		autoWireTransition(shell, nodes[len(nodes)-1], nextKey, kind)
+	}
+	return ir.Members{{Scope: &child}}, nodes, edges, true
 }
 
 // lowerStage lowers a stage declaration to a parallel scope. A stage that is not a

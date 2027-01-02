@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package expression_test
 import (
 	"math"
 
+	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -34,10 +35,7 @@ var _ = Describe("Identifier Compilation", func() {
 	Context("Local Variables", func() {
 		It("Should compile local variable references", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			Expect(ctx.Scope.Add(
-				ctx,
-				symbol.Symbol{Name: "x", Kind: symbol.KindVariable, Type: types.I32()},
-			)).ToNot(BeNil())
+			addSymbol(ctx, "x", symbol.KindVariable, types.I32())
 			byteCode, exprType := compileWithCtx(ctx, "x")
 			Expect(byteCode).To(MatchOpcodes(OpLocalGet, 0))
 			Expect(exprType).To(Equal(types.I32()))
@@ -47,28 +45,8 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should compile expressions using multiple local variables",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				scopeA := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "a",
-							Kind: symbol.KindVariable,
-							Type: types.I32(),
-						},
-					),
-				)
-				Expect(scopeA).ToNot(BeNil())
-				scopeB := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "b",
-							Kind: symbol.KindVariable,
-							Type: types.I32(),
-						},
-					),
-				)
-				Expect(scopeB).ToNot(BeNil())
+				addSymbol(ctx, "a", symbol.KindVariable, types.I32())
+				addSymbol(ctx, "b", symbol.KindVariable, types.I32())
 				// Compile expression using both variables
 				expr := MustSucceed(parser.ParseExpression("a + b"))
 				exprType := MustSucceed(expression.Compile(ctx.Child(expr)))
@@ -87,39 +65,9 @@ var _ = Describe("Identifier Compilation", func() {
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
 				// Add variables with different types
-				scopeX := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "x",
-							Kind: symbol.KindVariable,
-							Type: types.F64(),
-						},
-					),
-				)
-				Expect(scopeX).ToNot(BeNil())
-				scopeY := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "y",
-							Kind: symbol.KindVariable,
-							Type: types.F64(),
-						},
-					),
-				)
-				Expect(scopeY).ToNot(BeNil())
-				scopeZ := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "z",
-							Kind: symbol.KindVariable,
-							Type: types.F64(),
-						},
-					),
-				)
-				Expect(scopeZ).ToNot(BeNil())
+				addSymbol(ctx, "x", symbol.KindVariable, types.F64())
+				addSymbol(ctx, "y", symbol.KindVariable, types.F64())
+				addSymbol(ctx, "z", symbol.KindVariable, types.F64())
 				bytecode, exprType := compileWithCtx(ctx, "(x + y) * z")
 				Expect(bytecode).To(MatchOpcodes(
 					OpLocalGet, 0, // Resolve 'x'
@@ -134,28 +82,8 @@ var _ = Describe("Identifier Compilation", func() {
 
 		It("Should compile comparisons using local variables", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			scopeLimit := MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "limit",
-						Kind: symbol.KindVariable,
-						Type: types.I32(),
-					},
-				),
-			)
-			Expect(scopeLimit).ToNot(BeNil())
-			scopeValue := MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "value",
-						Kind: symbol.KindVariable,
-						Type: types.I32(),
-					},
-				),
-			)
-			Expect(scopeValue).ToNot(BeNil())
+			addSymbol(ctx, "limit", symbol.KindVariable, types.I32())
+			addSymbol(ctx, "value", symbol.KindVariable, types.I32())
 			bytecode, exprType := compileWithCtx(ctx, "value > limit")
 			Expect(bytecode).To(MatchOpcodes(
 				OpLocalGet, 1, // Resolve 'value'
@@ -169,28 +97,8 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should compile logical operations with local variables",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				scopeEnabled := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "enabled",
-							Kind: symbol.KindVariable,
-							Type: types.U8(),
-						},
-					),
-				)
-				Expect(scopeEnabled).ToNot(BeNil())
-				scopeReady := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "ready",
-							Kind: symbol.KindVariable,
-							Type: types.U8(),
-						},
-					),
-				)
-				Expect(scopeReady).ToNot(BeNil())
+				addSymbol(ctx, "enabled", symbol.KindVariable, types.U8())
+				addSymbol(ctx, "ready", symbol.KindVariable, types.U8())
 				bytecode, exprType := compileWithCtx(ctx, "enabled and ready")
 				Expect(bytecode).To(MatchOpcodes(
 					// Load 'enabled'
@@ -218,17 +126,7 @@ var _ = Describe("Identifier Compilation", func() {
 	Context("Channel Reads", func() {
 		It("Should compile a channel read", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			scope := MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "x",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.I32()),
-					},
-				),
-			)
-			Expect(scope).ToNot(BeNil())
+			addSymbol(ctx, "x", symbol.KindChannel, types.Chan(types.I32()))
 			byteCode, exprType := compileWithCtx(ctx, "x")
 			Expect(exprType).To(Equal(types.I32()))
 			Expect(byteCode).To(MatchOpcodes(
@@ -241,17 +139,7 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should correctly compile a channel read inside of an addition expression",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				scope := MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "x",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.I32()),
-						},
-					),
-				)
-				Expect(scope).ToNot(BeNil())
+				addSymbol(ctx, "x", symbol.KindChannel, types.Chan(types.I32()))
 				byteCode, exprType := compileWithCtx(ctx, "x + 1")
 				Expect(exprType).To(Equal(types.I32()))
 				Expect(byteCode).To(MatchOpcodes(
@@ -267,16 +155,7 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should correctly compile a channel read inside of a comparison expression",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				MustSucceed(
-					ctx.Scope.Add(
-						ctx,
-						symbol.Symbol{
-							Name: "press_pt",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.I32()),
-						},
-					),
-				)
+				addSymbol(ctx, "press_pt", symbol.KindChannel, types.Chan(types.I32()))
 				byteCode, exprType := compileWithCtx(ctx, "press_pt > 1")
 				Expect(exprType).To(Equal(types.Bool()))
 				Expect(byteCode).To(MatchOpcodes(
@@ -292,11 +171,7 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should compile a reactive variable as a channel read",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "r",
-					Kind: symbol.KindVariable,
-					Type: types.ReadChan(types.I32()),
-				}))
+				addSymbol(ctx, "r", symbol.KindVariable, types.ReadChan(types.I32()))
 				byteCode, exprType := compileWithCtx(ctx, "r")
 				Expect(exprType).To(Equal(types.I32()))
 				Expect(byteCode).To(MatchOpcodes(OpLocalGet, 0, OpCall, uint32(0)))
@@ -544,12 +419,7 @@ var _ = Describe("Identifier Compilation", func() {
 	Context("Function Parameters", func() {
 		It("Should compile parameter references", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			scope := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "value",
-				Kind: symbol.KindInput,
-				Type: types.F64(),
-			}))
-			Expect(scope).ToNot(BeNil())
+			addSymbol(ctx, "value", symbol.KindInput, types.F64())
 			bytecode, exprType := compileWithCtx(ctx, "value")
 			Expect(bytecode).To(MatchOpcodes(OpLocalGet, 0))
 			Expect(exprType).To(Equal(types.F64()))
@@ -559,12 +429,7 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should compile chan-typed input parameter read as channel_read",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				scope := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "ch",
-					Kind: symbol.KindInput,
-					Type: types.Chan(types.F32()),
-				}))
-				Expect(scope).ToNot(BeNil())
+				addSymbol(ctx, "ch", symbol.KindInput, types.Chan(types.F32()))
 				bytecode, exprType := compileWithCtx(ctx, "ch")
 				Expect(exprType).To(Equal(types.F32()))
 				Expect(bytecode).To(MatchOpcodes(
@@ -578,11 +443,7 @@ var _ = Describe("Identifier Compilation", func() {
 	Context("Stateful Variables", func() {
 		It("Should compile i32 stateful variable load", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "counter",
-				Kind: symbol.KindStatefulVariable,
-				Type: types.I32(),
-			}))
+			addSymbol(ctx, "counter", symbol.KindStatefulVariable, types.I32())
 			bytecode, exprType := compileWithCtx(ctx, "counter")
 			Expect(bytecode).To(MatchOpcodes(
 				OpI32Const, int32(0),
@@ -594,11 +455,7 @@ var _ = Describe("Identifier Compilation", func() {
 
 		It("Should compile i64 stateful variable load", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "total",
-				Kind: symbol.KindStatefulVariable,
-				Type: types.I64(),
-			}))
+			addSymbol(ctx, "total", symbol.KindStatefulVariable, types.I64())
 			bytecode, exprType := compileWithCtx(ctx, "total")
 			Expect(bytecode).To(MatchOpcodes(
 				OpI32Const, int32(0),
@@ -610,11 +467,7 @@ var _ = Describe("Identifier Compilation", func() {
 
 		It("Should compile f32 stateful variable load", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "rate",
-				Kind: symbol.KindStatefulVariable,
-				Type: types.F32(),
-			}))
+			addSymbol(ctx, "rate", symbol.KindStatefulVariable, types.F32())
 			bytecode, exprType := compileWithCtx(ctx, "rate")
 			Expect(bytecode).To(MatchOpcodes(
 				OpI32Const, int32(0),
@@ -626,11 +479,7 @@ var _ = Describe("Identifier Compilation", func() {
 
 		It("Should compile f64 stateful variable load", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "accumulator",
-				Kind: symbol.KindStatefulVariable,
-				Type: types.F64(),
-			}))
+			addSymbol(ctx, "accumulator", symbol.KindStatefulVariable, types.F64())
 			bytecode, exprType := compileWithCtx(ctx, "accumulator")
 			Expect(bytecode).To(MatchOpcodes(
 				OpI32Const, int32(0),
@@ -644,11 +493,7 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should compile stateful variable in binary expression",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "count",
-					Kind: symbol.KindStatefulVariable,
-					Type: types.I64(),
-				}))
+				addSymbol(ctx, "count", symbol.KindStatefulVariable, types.I64())
 				bytecode, exprType := compileWithCtx(ctx, "count + 1")
 				Expect(bytecode).To(MatchOpcodes(
 					OpI32Const, int32(0),
@@ -665,16 +510,8 @@ var _ = Describe("Identifier Compilation", func() {
 			"Should compile multiple stateful variables with correct IDs",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "first",
-					Kind: symbol.KindStatefulVariable,
-					Type: types.I64(),
-				}))
-				MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "second",
-					Kind: symbol.KindStatefulVariable,
-					Type: types.I64(),
-				}))
+				addSymbol(ctx, "first", symbol.KindStatefulVariable, types.I64())
+				addSymbol(ctx, "second", symbol.KindStatefulVariable, types.I64())
 				bytecode, exprType := compileWithCtx(ctx, "first + second")
 				Expect(bytecode).To(MatchOpcodes(
 					OpI32Const, int32(0),
@@ -691,11 +528,7 @@ var _ = Describe("Identifier Compilation", func() {
 
 		It("Should compile stateful variable in comparison", func(bCtx SpecContext) {
 			ctx := NewContext(bCtx)
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "iterations",
-				Kind: symbol.KindStatefulVariable,
-				Type: types.I64(),
-			}))
+			addSymbol(ctx, "iterations", symbol.KindStatefulVariable, types.I64())
 			bytecode, exprType := compileWithCtx(ctx, "iterations > 10")
 			Expect(bytecode).To(MatchOpcodes(
 				OpI32Const, int32(0),
@@ -851,9 +684,7 @@ var _ = Describe("Channel keys", func() {
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
 				root := ctx.Scope.Root()
-				local := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "l", Kind: symbol.KindVariable, Type: types.I32(),
-				}))
+				local := addSymbol(ctx, "l", symbol.KindVariable, types.I32())
 				top := MustSucceed(root.Add(ctx, symbol.Symbol{
 					Name: "t", Kind: symbol.KindVariable, Type: types.I32(),
 				}))
@@ -876,9 +707,7 @@ var _ = Describe("Channel keys", func() {
 			"Should load the key of a channel variable of the function from its local",
 			func(bCtx SpecContext) {
 				ctx := NewContext(bCtx)
-				a := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "a", Kind: symbol.KindVariable, Type: types.Chan(types.U8()),
-				}))
+				a := addSymbol(ctx, "a", symbol.KindVariable, types.Chan(types.U8()))
 				expression.EmitChannelKey(ctx, a)
 				Expect(ctx.Writer.Bytes()).To(MatchOpcodes(OpLocalGet, a.ID))
 			},
@@ -913,3 +742,17 @@ var _ = Describe("Channel keys", func() {
 		})
 	})
 })
+
+func addSymbol(
+	ctx ccontext.Context[antlr.ParserRuleContext],
+	name string,
+	kind symbol.Kind,
+	t types.Type,
+) *symbol.Symbol {
+	GinkgoHelper()
+	sym := MustSucceed(
+		ctx.Scope.Add(ctx, symbol.Symbol{Name: name, Kind: kind, Type: t}),
+	)
+	Expect(sym).ToNot(BeNil())
+	return sym
+}

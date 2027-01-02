@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -292,7 +292,7 @@ func head(segments, alignments uint64) *state.Snapshot {
 // returns the error that failed s, or nil.
 func run(s *state.State) (stop func()) {
 	GinkgoHelper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	ran := make(chan error, 1)
 	go func() { ran <- s.Run(ctx) }()
 	stop = sync.OnceFunc(func() {
@@ -459,7 +459,7 @@ func runLogged(
 		Generation: 1,
 		Sequence:   1,
 	}))
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(GinkgoT().Context())
 	wg.Go(func() { add(s.Run(ctx)) })
 	wg.Go(func() {
 		add(l.Run(ctx))
@@ -482,4 +482,21 @@ func appendTo(l *log.Log, r log.Record) log.Ack {
 	var e log.Entry
 	e.Add(r)
 	return l.Append(&e)
+}
+
+// expectDeleteWaits begins a delete of key on a.s, and expects the delete to wait until
+// a hands records as durable and done receives no error.
+func expectDeleteWaits(a *appended, key uint32, records []log.Record, done chan error) {
+	GinkgoHelper()
+	began := make(chan *state.Delete, 1)
+	go func() {
+		defer GinkgoRecover()
+		began <- MustSucceed(beginDelete(a.s, []uint32{key}, a.s.Drops(), 0, 100))
+	}()
+	Consistently(began, 20*time.Millisecond).ShouldNot(Receive())
+	Expect(a.durable(records)).To(Succeed())
+	Eventually(done).Should(Receive(Succeed()))
+	var d *state.Delete
+	Eventually(began).Should(Receive(&d))
+	Expect(d.Release()).To(Succeed())
 }

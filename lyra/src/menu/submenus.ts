@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,14 +35,15 @@ interface Aim {
 
 const inside = (polygon: xy.XY[], p: xy.XY): boolean => {
   let result = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const a = polygon[i];
-    const b = polygon[j];
+  let b = polygon.at(-1);
+  for (const a of polygon) {
     if (
+      b != null &&
       a.y > p.y !== b.y > p.y &&
       p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x
     )
       result = !result;
+    b = a;
   }
   return result;
 };
@@ -157,7 +158,6 @@ export const useSubmenus = (): Submenus => {
     setAiming(false);
   };
 
-  // A rest on the item of a submenu opens it, and a rest on any other item closes it.
   const restTarget = (key: string): string | null =>
     contents.current.has(key) ? key : null;
 

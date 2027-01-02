@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, Series, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -23,6 +24,7 @@ import {
   createStreamedCache,
   createTestClient,
   expectLive,
+  newPortChannel,
   subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
@@ -89,6 +91,22 @@ describe("Resource", () => {
           ValidationError.matches(e) &&
           (e as Error).message === 'types: unknown resource type "builtin"',
       );
+    });
+  });
+
+  describe("search by point", () => {
+    it("should find a channel by its device and its port", async () => {
+      const token = randomToken();
+      const { channel: ch } = await newPortChannel(client, `daq ${token}`, "AIN2");
+      const types: resource.Type[] = ["channel"];
+      const searchTerm = `${token} ain2`;
+      const search = async (byPoint?: boolean) =>
+        (await client.resources.search({ searchTerm, types, byPoint })).map(
+          ({ name }) => name,
+        );
+      expect(await search(true)).toEqual([ch.name]);
+      // Other specs make channels whose names hold a word close to the port.
+      expect(await search()).not.toContain(ch.name);
     });
   });
 
@@ -291,9 +309,9 @@ describe("Resource", () => {
           resource.Channels | null
         >,
       });
-      const [{ listen }] = createTable.mock.calls[0];
+      const [{ listen }] = mustAt(createTable.mock.calls, 0);
       const listener = listen
-        ?.map((spec) => spec.bind(createTable.mock.results[0].value))
+        ?.map((spec) => spec.bind(mustAt(createTable.mock.results, 0).value))
         .find(({ channel }) => channel === "table_set");
       const readActions = vi.fn(() => []);
       const sample = {

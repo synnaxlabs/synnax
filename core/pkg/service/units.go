@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 )
 
 // unitAdopter is the service of a record that holds numbers which a new unit of a
@@ -32,6 +31,33 @@ type unitAdopter interface {
 		labels map[channel.Key]channel.UnitLabel,
 		keep func(holder gorp.Target) bool,
 	) error
+	// KeepUnits gives each record that uses the channel with key, and that names no
+	// unit for it, the one that move leaves, so its numbers mean what they did. It
+	// leaves the holders that keep accepts, and nil keep accepts none.
+	KeepUnits(
+		ctx context.Context,
+		tx gorp.Tx,
+		key channel.Key,
+		move channel.UnitMove,
+		keep func(holder gorp.Target) bool,
+	) error
+}
+
+// keepUnits runs KeepUnits of each of adopters.
+func keepUnits(
+	ctx context.Context,
+	tx gorp.Tx,
+	key channel.Key,
+	move channel.UnitMove,
+	keep func(holder gorp.Target) bool,
+	adopters ...unitAdopter,
+) error {
+	for _, a := range adopters {
+		if err := a.KeepUnits(ctx, tx, key, move, keep); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // adoptUnits runs AdoptUnits of each of adopters.
@@ -61,24 +87,6 @@ func newArcListMigration(arcs *arc.Service) gorp.Migration {
 		"v63_list_arc_channels",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			return arcs.StoreLists(ctx, tx)
-		},
-	)
-}
-
-// newUnitMigration returns the migration that keeps the numbers of adopters as they
-// were for each channel that got its unit before a typed unit converted the number.
-func newUnitMigration(
-	channels *channel.Service,
-	adopters ...unitAdopter,
-) gorp.Migration {
-	return migrate.New(
-		"v63_adopt_channel_units",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			units, err := channels.AllUnitTexts(ctx, tx)
-			if err != nil {
-				return err
-			}
-			return adoptUnits(ctx, tx, vis.FirstLabels(units), nil, adopters...)
 		},
 	)
 }

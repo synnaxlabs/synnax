@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,9 +10,6 @@
 package state_test
 
 import (
-	"context"
-	"slices"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -40,14 +37,7 @@ var _ = Describe("Clock users in parts", func() {
 	// parted hands s the head of generation, whose part 7 holds user.
 	parted := func(generation uint64) {
 		GinkgoHelper()
-		Expect(s.Parted(
-			generation,
-			nil,
-			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
-			[]state.Part{{ID: 7}},
-			nil,
-			func(uint64) {},
-		)).To(Succeed())
+		expectParted(s, generation, 6)
 		MustSucceed(s.Snapshot())
 	}
 	// open opens a state of a sample with edits whose steps use preload. Its key 6
@@ -90,11 +80,8 @@ var _ = Describe("Clock users in parts", func() {
 		load = func(needs state.Needs) []state.Preload {
 			GinkgoHelper()
 			loads++
-			// Key 6 is timed by clock 5, so only the clock loads users.
-			Expect(needs.Users).To(ConsistOf(slices.DeleteFunc(
-				slices.Clone(needs.Keys),
-				func(k uint32) bool { return k == 6 },
-			)))
+			// A record in a part of key 6 could name key 6 as its clock.
+			Expect(needs.Users).To(ConsistOf(needs.Keys))
 			pre := make([]state.Preload, len(needs.Keys))
 			for i, key := range needs.Keys {
 				ch := s.Channel(key)
@@ -181,10 +168,16 @@ var _ = Describe("Clock users in parts", func() {
 		Expect(d.Log([]*log.Tombstone{dataCut(), clockCut()})).To(Succeed())
 	})
 
-	It("Should load no users for a delete of only a key on another clock", func() {
-		Expect(MustSucceed(begin(6)).Log([]*log.Tombstone{dataCut()})).
-			To(Succeed())
-		Expect(loads).To(BeNumerically(">", 0))
+	It("Should load no users for a delete of a key on another clock with no records "+
+		"in parts", func() {
+		Expect(s.Parted(
+			6, nil, nil, []state.Part{{ID: 7}}, nil, func(uint64) {},
+		)).To(Succeed())
+		MustSucceed(s.Snapshot())
+		d := MustSucceed(beginDelete(s, []uint32{6}, s.Drops(), 40, 45))
+		Expect(d.Ends).ToNot(BeEmpty())
+		Expect(loads).To(BeZero())
+		Expect(d.Release()).To(Succeed())
 	})
 
 	It("Should delete stamps that a record used before a cut of it", func() {
@@ -222,11 +215,11 @@ var _ = Describe("Clock users in parts", func() {
 	)
 
 	It("Should delete stamps that a key used before a Drop of it, although a writer "+
-		"creates the key again", func() {
+		"creates the key again", func(ctx SpecContext) {
 		d := MustSucceed(begin(5))
 		Expect(a.durable([]log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		MustSucceed(s.Snapshot())
-		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 			Clock: 5,
 			Start: 31,

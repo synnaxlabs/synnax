@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,9 +111,9 @@ protected:
         EXPECT_EQ(open_err.data(), text);
     }
 
-    /// @returns what port gives within SOON after the fake has nothing left to give.
+    /// @returns what port gives within SOON after it took each transfer of the CANable.
     Batch drained(Port &port) const {
-        EXPECT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
+        EXPECT_EVENTUALLY_TRUE(this->host->settled(this->canable));
         Batch all;
         Batch batch;
         do {
@@ -269,6 +269,41 @@ TEST_F(GsUSBTest, RefusesAdapterOfAnotherProgram) {
     );
     this->edit([](Adapter &a) { a.held = false; });
     this->open();
+}
+
+/// @brief it should give the error of open for an adapter that it cannot open, start no
+/// channel, and give the adapter back.
+TEST_F(GsUSBTest, VerifiesAdapterWithoutStart) {
+    ASSERT_NIL(this->backend.verify(props()));
+    const auto adapter = this->host->get(this->canable);
+    EXPECT_FALSE(adapter.held);
+    EXPECT_FALSE(adapter.channels[0].started);
+    for (const auto &bus: {props(0, "77"), props(1)}) {
+        const auto err = this->backend.verify(bus);
+        ASSERT_OCCURRED_AS(err, MISSING_ERROR);
+        EXPECT_EQ(err.data(), this->backend.open(bus, {}).second.data());
+    }
+    this->edit([](Adapter &a) { a.held = true; });
+    ASSERT_OCCURRED_AS(this->backend.verify(props()), transport::UNREACHABLE_ERROR);
+}
+
+/// @brief it should refuse to verify a mode or a bitrate that the adapter does not
+/// have, also while a port has the channel open.
+TEST_F(GsUSBTest, VerifyRefusesSettingsThatAdapterLacks) {
+    const auto port = this->open();
+    auto odd = props();
+    odd.bitrate = 900'000;
+    const std::vector<std::pair<synnax::can::bus::Bus, std::string>> cases{
+        {fd_props(),
+         " has no CAN FD, but the bus uses CAN FD. Turn off CAN FD on the bus."},
+        {odd, " cannot run at 900000 bit/s. Change the bitrate of the bus."},
+    };
+    for (const auto &[bus, reason]: cases) {
+        const auto err = this->backend.verify(bus);
+        ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+        EXPECT_EQ(err.data(), "Interface " + NAME + reason);
+    }
+    EXPECT_TRUE(this->host->get(this->canable).channels[0].started);
 }
 
 /// @brief it should refuse a second port on one channel.
@@ -555,10 +590,7 @@ TEST_F(GsUSBTest, KeepsStateNewerThanPoll) {
     const auto port = this->open();
     this->host->set_on_state([this] {
         this->push_error(BUS_OFF_CLASS);
-        ASSERT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
-        // The reader takes the transfer after it leaves the queue.
-        this->push_error(0);
-        ASSERT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
+        ASSERT_EVENTUALLY_TRUE(this->host->settled(this->canable));
     });
     this->now = std::chrono::seconds(1);
     Batch batch;
@@ -760,7 +792,7 @@ TEST_F(GsUSBTest, GivesAdapterBack) {
 TEST_F(GsUSBTest, ReportsUnplug) {
     auto port = this->open();
     this->host->push(this->canable, received(0x123, {1}));
-    ASSERT_EVENTUALLY_TRUE(this->host->get(this->canable).queue.empty());
+    ASSERT_EVENTUALLY_TRUE(this->host->settled(this->canable));
     auto read = std::async(std::launch::async, [&port] {
         Batch batch;
         std::vector<Frame> frames;

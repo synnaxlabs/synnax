@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
@@ -41,6 +42,23 @@ var _ = bustestutil.DescribeService(
 		})).Service
 	},
 )
+
+var _ = Describe("Service", func() {
+	It("Should store the configs of TCP read, write, and scan tasks", func(
+		ctx SpecContext,
+	) {
+		svc := MustOpen(tcp.OpenService(ctx, tcp.ServiceConfig{
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+		}))
+		Expect(svc.Read.Type()).To(Equal("tcp_read"))
+		Expect(svc.Write.Type()).To(Equal("tcp_write"))
+		Expect(svc.Scan.Type()).To(Equal("tcp_scan"))
+		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write, svc.Scan))
+	})
+})
 
 // openDevices opens a service on the services of the suite. Its read store comes first,
 // then its write store.
@@ -87,3 +105,5 @@ var _ = bustestutil.DescribeDeviceEdits(
 )
 
 var _ = bustestutil.DescribePoints(openDevices, server.ResourceID)
+
+var _ = bustestutil.DescribeSlots(openDevices)

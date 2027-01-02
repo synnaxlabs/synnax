@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -108,7 +108,7 @@ var _ = Describe("Service", func() {
 			}},
 		}))
 		Expect(read.Slots(ctx, services.DB, task)).To(HaveExactElements(
-			HaveField("Name", channel.EscapeName("Scale "+key.String())+"_1_weight"),
+			HaveField("Default", channel.EscapeName("Scale "+key.String())+"_1_weight"),
 		))
 	})
 })
@@ -159,3 +159,5 @@ var _ = bustestutil.DescribeDeviceEdits(
 )
 
 var _ = bustestutil.DescribePoints(openDevices, port.ResourceID)
+
+var _ = bustestutil.DescribeSlots(openDevices)

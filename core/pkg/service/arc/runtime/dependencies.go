@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,14 @@ type Dependencies struct {
 	// Shared holds each channel the program touches whose writers share control: every
 	// virtual channel, and each channel of shared concurrency.
 	Shared set.Set[channel.Key]
+	// Units holds the key of the unit that the program takes each channel in.
+	Units map[channel.Key]uint16
+	// WriteUnits holds the entries of Units that a writer of the program names: those
+	// of the written channels that have a unit. Nobody knows the unit of the samples of
+	// a channel with none, so the Core refuses a first one while the writer is open.
+	WriteUnits map[channel.Key]uint16
+	// LaterUnits holds the entries of Units that are not the first unit of the channel.
+	LaterUnits map[channel.Key]uint16
 }
 
 // programChannels returns the channels that the nodes of prog read, and those that its
@@ -62,12 +70,14 @@ func programChannels(prog arc.Program) (reads, writes set.Set[channel.Key]) {
 }
 
 // RetrieveDataTypes returns the data type in snap of each channel that prog reads or
-// writes, by key. It leaves out a channel that does not exist.
+// writes, by key, in the unit that units names for it. It leaves out a channel that
+// does not exist.
 func RetrieveDataTypes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channelSvc *channel.Service,
 	prog arc.Program,
+	units ...channel.UnitUse,
 ) (map[channel.Key]telem.DataType, error) {
 	reads, writes := programChannels(prog)
 	var channels []channel.Channel
@@ -80,19 +90,21 @@ func RetrieveDataTypes(
 	}
 	types := make(map[channel.Key]telem.DataType, len(channels))
 	for _, ch := range channels {
-		types[ch.Key()] = ch.DataType
+		unit, _ := channel.UnitOf(ch, units)
+		types[ch.Key()] = channel.DataTypeIn(ch, unit)
 	}
 	return types, nil
 }
 
 // NewDependencies derives the read/write channel sets and digests for a compiled
-// program. It looks up channels in snap, and returns an error if any referenced channel
-// cannot be retrieved.
+// program that takes its channels in units, as channel.UnitOf reads them. It looks up
+// channels in snap, and returns an error if any referenced channel cannot be retrieved.
 func NewDependencies(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channelSvc *channel.Service,
 	prog arc.Program,
+	units ...channel.UnitUse,
 ) (Dependencies, error) {
 	reads, writes := programChannels(prog)
 	keys := lo.Uniq(slices.Concat(reads.Slice(), writes.Slice()))
@@ -106,7 +118,21 @@ func NewDependencies(
 	channelDigests := make([]stlchannels.Digest, 0, len(channels))
 	names := make(map[channel.Key]string, len(channels))
 	shared := make(set.Set[channel.Key])
+	unitKeys := make(map[channel.Key]uint16, len(channels))
+	writeUnits := make(map[channel.Key]uint16, len(writes))
+	laterUnits := make(map[channel.Key]uint16)
 	for _, ch := range channels {
+		unit, _ := channel.UnitOf(ch, units)
+		unitKeys[ch.Key()] = uint16(unit)
+		if !channel.IsFirstUnit(ch, unit) {
+			laterUnits[ch.Key()] = uint16(unit)
+		}
+		// A channel with no unit is not named, so that it can get its first one.
+		_, has := channel.UnitOf(ch, nil)
+		named := unit != channel.UnlabeledUnit || has != ""
+		if named && writes.Contains(ch.Key()) {
+			writeUnits[ch.Key()] = uint16(unit)
+		}
 		names[ch.Key()] = ch.Name
 		if ch.Virtual {
 			shared.Add(ch.Key())
@@ -114,7 +140,7 @@ func NewDependencies(
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
 			Name:     ch.Name,
-			DataType: ch.DataType,
+			DataType: channel.DataTypeIn(ch, unit),
 			Virtual:  ch.Virtual,
 		})
 	}
@@ -129,5 +155,8 @@ func NewDependencies(
 		Groups:         stlchannels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 		Names:          names,
 		Shared:         shared,
+		Units:          unitKeys,
+		WriteUnits:     writeUnits,
+		LaterUnits:     laterUnits,
 	}, nil
 }

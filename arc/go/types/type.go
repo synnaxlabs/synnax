@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,6 +136,16 @@ func Variable(name string, constraint *Type) Type {
 	return Type{Kind: KindVariable, Name: name, Constraint: constraint}
 }
 
+// WithUnitOf returns the numeric type t in the unit of the type that variable resolves
+// to. An output of this type keeps the unit of an input, but not its number type.
+func WithUnitOf(t, variable Type) Type {
+	variable.Elem = &t
+	return variable
+}
+
+// HasUnitOf reports whether t is a type that WithUnitOf returned.
+func HasUnitOf(t Type) bool { return t.Kind == KindVariable && t.Elem != nil }
+
 // NumericConstraint returns a constraint accepting any numeric type.
 func NumericConstraint() Type { return Type{Kind: KindNumericConstant} }
 
@@ -171,6 +181,9 @@ func Concrete(t Type) Type {
 	if t.Kind != KindVariable {
 		return t
 	}
+	if t.Elem != nil {
+		return WithUnit(*t.Elem, t.Unit)
+	}
 	kind := KindF64
 	if c := t.Constraint; c != nil && c.Kind == KindIntegerConstant {
 		kind = KindI64
@@ -190,25 +203,11 @@ func Equal(t, v Type) bool {
 		return false
 	}
 	if t.Kind == KindChan || t.Kind == KindSeries || t.Kind == KindVarRef {
-		if t.Elem == nil && v.Elem == nil {
-			return true
-		}
-		if t.Elem == nil || v.Elem == nil {
-			return false
-		}
-		return Equal(*t.Elem, *v.Elem)
+		return optionalEqual(t.Elem, v.Elem)
 	}
 	if t.Kind == KindVariable {
-		if t.Name != v.Name {
-			return false
-		}
-		if t.Constraint == nil && v.Constraint == nil {
-			return true
-		}
-		if t.Constraint == nil || v.Constraint == nil {
-			return false
-		}
-		return Equal(*t.Constraint, *v.Constraint)
+		return t.Name == v.Name && optionalEqual(t.Elem, v.Elem) &&
+			optionalEqual(t.Constraint, v.Constraint)
 	}
 	if t.Kind == KindStruct {
 		return t.Name == v.Name
@@ -226,6 +225,13 @@ func Equal(t, v Type) bool {
 		return false
 	}
 	return t.Unit.Equal(*v.Unit)
+}
+
+func optionalEqual(a, b *Type) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return Equal(*a, *b)
 }
 
 func paramsEqual(a, b Params) bool {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,7 +105,7 @@ func newShortHoldFactory() driver.Factory {
 func publishWatchers() int {
 	stacks := make([]byte, 1<<22)
 	n := runtime.Stack(stacks, true)
-	return strings.Count(string(stacks[:n]), "(*session).Publish.func")
+	return strings.Count(string(stacks[:n]), "(*session).publish.func")
 }
 
 // stalledToken is the token of a publish that a connection drop strands in Paho.
@@ -126,6 +126,9 @@ type publishStall struct {
 	// blocks makes the stalled publish block until release, in place of returning a
 	// token that never completes.
 	blocks bool
+	// subscribe makes the next subscribe of a new connection return a token that never
+	// completes, and turns false then.
+	subscribe atomic.Bool
 	// operationTimeout is the operation timeout of the factory. Zero keeps the default.
 	operationTimeout time.Duration
 	release          func()
@@ -180,6 +183,16 @@ func (c *stallingClient) Publish(
 	return stalledToken{}
 }
 
+func (c *stallingClient) SubscribeMultiple(
+	filters map[string]byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	if !c.stall.subscribe.CompareAndSwap(true, false) {
+		return c.Client.SubscribeMultiple(filters, callback)
+	}
+	return stalledToken{}
+}
+
 // subscribeStall strands the first subscribe of its factory's clients, so a spec can
 // act while a session starts.
 type subscribeStall struct {
@@ -223,9 +236,9 @@ func (c *subscribeStallingClient) Subscribe(
 	return stalledToken{}
 }
 
-// heldCall holds the first subscribe or unsubscribe of its factory's clients until the
-// connection of that client closes. The client is a real one, so it fails or blocks the
-// call as it does when the connection closes under it.
+// heldCall holds the first call of one kind of its factory's clients until release
+// closes. The client is a real one, so it fails or blocks the call as it does when the
+// connection closes under it.
 type heldCall struct {
 	// line is the line that Paho logs in the held call after it checked the connection
 	// and before it queues the packet.
@@ -244,6 +257,7 @@ type heldCall struct {
 }
 
 const (
+	publishLine     = "sending publish message"
 	subscribeLine   = "subscribe packet"
 	unsubscribeLine = "sending unsubscribe message"
 )
@@ -300,6 +314,17 @@ func (h *heldCall) hold(c paho.Client) {
 type holdingClient struct {
 	paho.Client
 	held *heldCall
+}
+
+func (c *holdingClient) Publish(
+	topic string,
+	qos byte,
+	retained bool,
+	payload any,
+) paho.Token {
+	return c.call(publishLine, func() paho.Token {
+		return c.Client.Publish(topic, qos, retained, payload)
+	})
 }
 
 func (c *holdingClient) Subscribe(

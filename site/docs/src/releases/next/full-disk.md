@@ -7,7 +7,7 @@ section: feature
 A disk that fills up used to stop the Core, and every live value and control sequence
 with it. Now the Core keeps running:
 
-- About a week ahead, a "Disk almost full" status says how many days are left.
+- Up to a week ahead, a "Disk almost full" status says how many days are left.
 - With 1 GB left, or 5 % of a disk under 20 GB, the Core stops saving and goes on with
   live values and control. The Console shows "Not saving" in the top bar of every
   window.

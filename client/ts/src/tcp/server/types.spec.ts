@@ -19,8 +19,8 @@ const SERVER = {
 } as const;
 
 describe("serverZ", () => {
-  it("should parse a server", () => {
-    expect(tcp.server.serverZ.parse(SERVER)).toEqual(SERVER);
+  it("should parse a server and apply the defaults", () => {
+    expect(tcp.server.serverZ.parse(SERVER)).toEqual({ ...SERVER, handle: "" });
   });
 
   const INVALID: [string, Record<string, unknown>][] = [

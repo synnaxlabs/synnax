@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/authority"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -194,6 +195,8 @@ type Result struct {
 	// parse or bind, they are each bare identifier and quoted name that holds the old
 	// name of a renamed channel.
 	References []Reference
+	// Casts are the casts that the upgrade warns about (Casts), in order.
+	Casts []Cast
 }
 
 // TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
@@ -211,6 +214,8 @@ type Rewriter struct {
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// Modules resolves the modules that Ambient does not hold. May be nil.
+	Modules symbol.ModuleResolver
 	// OldNames holds each name that a PathRename keeps in every text, since the name no
 	// longer binds the channel that the text read (StagedOldNames).
 	OldNames set.Set[string]
@@ -779,11 +784,24 @@ type identifier struct {
 	quoted bool
 	// member is true for the head and each member of a qualified name.
 	member bool
+	// qualified is true for a member of a qualified name, but not for its head.
+	qualified bool
+	// reserved is true for the word struct where a v0.62 Core read it as a name.
+	reserved bool
 }
 
 // identifiers calls found with each identifier and each quoted name that the live lexer
 // finds in src with cfg, in code and in each placeholder of a format string, in order.
 func identifiers(src string, cfg parser.Config, found func(identifier)) {
+	words(src, cfg, func(id identifier) {
+		if !id.reserved {
+			found(id)
+		}
+	})
+}
+
+// words calls found as identifiers does, and with each reserved name too.
+func words(src string, cfg parser.Config, found func(identifier)) {
 	lexer := parser.NewLexer(src, cfg)
 	lexer.RemoveErrorListeners()
 	var code []antlr.Token
@@ -806,7 +824,21 @@ func identifiers(src string, cfg parser.Config, found func(identifier)) {
 		raw := src[at.start:at.end]
 		switch t.GetTokenType() {
 		case parser.ArcLexerIDENTIFIER:
-			found(identifier{span: at, name: raw, member: dot(i-1) || dot(i+1)})
+			found(identifier{
+				span:      at,
+				name:      raw,
+				member:    dot(i-1) || dot(i+1),
+				qualified: dot(i - 1),
+			})
+		case parser.ArcLexerSTRUCT:
+			if !declaresStruct(code, i) {
+				found(identifier{
+					span:     at,
+					name:     raw,
+					member:   dot(i-1) || dot(i+1),
+					reserved: true,
+				})
+			}
 		case parser.ArcLexerCHANNEL_PATH:
 			name := parser.QuotedName(raw).String()
 			found(identifier{span: at, name: name, quoted: true})
@@ -819,7 +851,7 @@ func identifiers(src string, cfg parser.Config, found func(identifier)) {
 	}
 }
 
-// placeholders calls identifiers on the source of each placeholder of the format string
+// placeholders calls words on the source of each placeholder of the format string
 // lit, with each span in lit.
 func placeholders(lit string, cfg parser.Config, found func(identifier)) {
 	body, flags, ok := literal.StripQuotes(lit)
@@ -836,7 +868,7 @@ func placeholders(lit string, cfg parser.Config, found func(identifier)) {
 		if !seg.IsPlaceholder {
 			continue
 		}
-		identifiers(seg.Text, cfg, func(id identifier) {
+		words(seg.Text, cfg, func(id identifier) {
 			escape := id.escape
 			id.start, id.end = open+seg.Offsets[id.start], open+seg.Offsets[id.end]
 			id.escape = func(expr string) (string, bool) {
@@ -869,9 +901,8 @@ type parsed struct {
 	// block is the expression of a calculation, whose function the analysis adds under
 	// scope.
 	block parser.IBlockContext
-	ast   antlr.ParserRuleContext
-	// diag gets what the analysis reports.
-	diag *diagnostics.Diagnostics
+	// ctx holds the parse tree and what the analysis finds.
+	ctx acontext.Context[antlr.ParserRuleContext]
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -898,6 +929,10 @@ type Analysis struct {
 	Shift int
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
+	// Casts is each cast of the text.
+	Casts []expression.Cast
+	// ctx holds the type of each node and the constraints.
+	ctx acontext.Context[antlr.ParserRuleContext]
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -915,9 +950,11 @@ func (w Rewriter) Analyze(
 	p.analyze()
 	return Analysis{
 		Scope:       p.scope,
-		AST:         p.ast,
+		AST:         p.ctx.AST,
 		Shift:       p.shift,
-		Diagnostics: p.diag,
+		Diagnostics: p.ctx.Diagnostics,
+		Casts:       expression.Casts(p.ctx),
+		ctx:         p.ctx,
 	}, true, nil
 }
 
@@ -946,19 +983,20 @@ func (w Rewriter) parse(
 	raw string,
 	names symbol.Resolver,
 ) (parsed, bool, error) {
-	root := symbol.NewRoot(names, w.Ambient)
+	root := symbol.NewRoot(names, w.Ambient, symbol.WithModules(w.Modules))
 	w.Config = w.stored()
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {
 			aCtx := acontext.NewRoot(ctx, block, root).WithConfig(w.Config)
 			return parsed{
-				scope:   root,
-				shift:   1,
-				analyze: func() { statement.AnalyzeFunctionBody(aCtx) },
-				block:   block,
-				ast:     block,
-				diag:    aCtx.Diagnostics,
+				scope: root,
+				shift: 1,
+				analyze: func() {
+					typeReturns(aCtx, statement.AnalyzeFunctionBody(aCtx))
+				},
+				block: block,
+				ctx:   aCtx.Child[antlr.ParserRuleContext](aCtx.AST),
 			}, true, nil
 		}
 	case FormBody:
@@ -976,8 +1014,7 @@ func (w Rewriter) parse(
 					analyzer.AnalyzeProgram(aCtx)
 					authority.Analyze(aCtx)
 				},
-				ast:  t.AST,
-				diag: aCtx.Diagnostics,
+				ctx: aCtx.Child[antlr.ParserRuleContext](aCtx.AST),
 			}, true, nil
 		}
 	default:
@@ -1013,6 +1050,10 @@ func (w Rewriter) parseBody(
 		switch {
 		case own:
 			decl.AST = block
+			// A literal that the function returns takes the type of its output.
+			decl.Type = types.Function(types.FunctionProperties{
+				Inputs: src.Inputs, Outputs: src.Outputs,
+			})
 		case !f.Bodiless:
 			decl.AST = other
 		}
@@ -1031,9 +1072,23 @@ func (w Rewriter) parseBody(
 	return parsed{
 		scope:   fn,
 		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
-		ast:     block,
-		diag:    aCtx.Diagnostics,
+		ctx:     aCtx.Child[antlr.ParserRuleContext](block),
 	}, true, nil
+}
+
+// typeReturns gives the type t of a calculation to each literal that it returns, as its
+// compile does, and to the statement: `return 10 / 4s` after `return sensor` is 2.5.
+func typeReturns(ctx acontext.Context[parser.IBlockContext], t types.Type) {
+	for node, typ := range ctx.TypeMap {
+		parent, returned := node.GetParent().(parser.IReturnStatementContext)
+		if !returned || typ.Kind != types.KindVariable {
+			continue
+		}
+		if err := ctx.Constraints.AddCompatible(typ, t, node, "return"); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, node))
+		}
+		ctx.TypeMap[parent] = t
+	}
 }
 
 // unlessConflict returns err, or nil when err is the error of a declaration that reuses
@@ -1078,8 +1133,9 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// TextSites returns each kept reference of res, and each with a Dash, as a text site of
-// holder. function names the graph function that holds the text, or is empty for none.
+// TextSites returns each kept reference of res, each with a Dash, and each of its
+// Casts as a text site of holder. function names the graph function that holds the
+// text, or is empty for none.
 func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 	var sites []TextSite
 	for _, r := range res.References {
@@ -1097,6 +1153,15 @@ func (res Result) TextSites(holder resource.ID, function string) []TextSite {
 			// A bound reference that is not captured is kept because another one is.
 			BesideCapture: r.Bound && !r.Captured,
 			Dash:          r.Dash,
+		})
+	}
+	for _, c := range res.Casts {
+		sites = append(sites, TextSite{
+			Holder:   holder,
+			Function: function,
+			Line:     c.Line,
+			Column:   c.Column,
+			Cast:     &c,
 		})
 	}
 	return sites

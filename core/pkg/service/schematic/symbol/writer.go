@@ -32,6 +32,7 @@ type Writer struct {
 	tx            gorp.Tx
 	table         *gorp.Table[Key, *Symbol]
 	named         group.NamedTable[Key, *Symbol]
+	handled       group.HandledTable[Key, *Symbol]
 	dispatcher    actions.Dispatcher[Key, Action]
 	removeOrphans func(context.Context, gorp.Tx, Symbol) error
 }
@@ -61,6 +62,9 @@ func (w Writer) Create(ctx context.Context, s *Symbol) error {
 		s.Key = uuid.New()
 	}
 	return w.write(ctx, s, func(ctx context.Context, tx gorp.Tx) error {
+		if err := w.handled.Take(ctx, tx, s, w.named.RenameIfTaken); err != nil {
+			return err
+		}
 		return w.named.Create(ctx, tx, s)
 	})
 }
@@ -76,6 +80,7 @@ func (w Writer) replace(ctx context.Context, id resource.ID, s *Symbol) (err err
 	if err = w.write(ctx, s, w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Symbol](s.Key)).
 		Change(func(_ gorp.Context, stored *Symbol) *Symbol {
+			s.Handle = stored.Handle
 			if s.Group == nil {
 				s.Project = stored.Project
 			}
@@ -136,6 +141,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		ChangeErr(func(_ gorp.Context, s *Symbol) (*Symbol, error) {
 			next, err := Reduce(*s, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(s, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

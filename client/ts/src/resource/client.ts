@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,11 @@ const searchReqZ = z.object({
   types: typeZ.array().optional(),
   /** The maximum number of resources to return, at most 1000. Zero returns 100. */
   limit: z.int().optional(),
+  /**
+   * Also matches a channel by the name of a device and the address where a task uses it
+   * there, such as "daq left ain2". It is for lists that a person reads.
+   */
+  byPoint: z.boolean().optional(),
 });
 /** Selects the resources that {@link Client.search} returns. */
 export interface SearchParams extends z.input<typeof searchReqZ> {}
@@ -39,10 +44,12 @@ type Search = {
   searchTerm?: string;
   types?: Type[];
   limit: number;
+  byPoint?: true;
 };
 
 type ListQuery = query.list.Query<never, string> & {
   readonly types?: Type[];
+  readonly byPoint?: true;
   readonly [key: string]: query.Params;
 };
 
@@ -51,10 +58,11 @@ const DEFAULT_LIMIT = 100;
 
 // A search with no limit still has the Core's cap, so the cache must know it to fill a
 // slot that a delete empties.
-const normalize = ({ searchTerm, types, limit }: SearchParams): Search => ({
+const normalize = ({ searchTerm, types, limit, byPoint }: SearchParams): Search => ({
   ...(searchTerm != null && searchTerm !== "" && { searchTerm }),
   ...(types != null && types.length > 0 && { types }),
   limit: limit == null || limit === 0 ? DEFAULT_LIMIT : limit,
+  ...(byPoint === true && { byPoint }),
 });
 
 const retrieveReqZ = z.object({ ids: idZ.array() });
@@ -131,8 +139,8 @@ export class Client {
     this.lists = cache.lists<ListQuery, Resource, string, Resource, string, never>({
       name: "resources",
       table: this.table,
-      fetch: async ({ searchTerm, types, limit }) =>
-        await this.execSearch(normalize({ searchTerm, types, limit })),
+      fetch: async ({ searchTerm, types, limit, byPoint }) =>
+        await this.execSearch(normalize({ searchTerm, types, limit, byPoint })),
       compose: (record) => record,
       cursor: ({ key }) => key,
       compare: compare.codePoints,
@@ -226,7 +234,7 @@ export class Client {
           const keys = changed.map(({ key }) => toKey(key));
           const unheld = keys.filter((k) => !table.has(k));
           // A read in flight that predates the change reads its record again.
-          unheld.forEach((k) => table.stampWrite(k));
+          for (const k of unheld) table.stampWrite(k);
           if (unheld.length > 0) {
             const covers = (q: { types?: Type[] }) => q.types?.includes(type) ?? true;
             this.searches.refetchMatching(covers);

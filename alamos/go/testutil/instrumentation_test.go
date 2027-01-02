@@ -26,6 +26,11 @@ var _ = Describe("Instrumentation", func() {
 		Expect(ins.T).ToNot(BeNil())
 	})
 
+	It("Should attach a reporter when reports are enabled", func() {
+		ins := Instrumentation("test", InstrumentationConfig{Report: new(true)})
+		Expect(ins.R).ToNot(BeNil())
+	})
+
 	Describe("ObservedInstrumentation", func() {
 		It("Should capture log entries at the configured level", func() {
 			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)

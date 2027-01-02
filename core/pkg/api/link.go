@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package api
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/samber/lo"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/provision"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
@@ -102,13 +104,10 @@ func linkMiddleware(
 		next freighter.Next,
 	) (freighter.Context, error) {
 		oCtx, err := next(ctx)
-		if err == nil {
-			return oCtx, nil
-		}
-		if described := d.describe(ctx, err); described != nil {
-			return oCtx, described
-		}
-		return oCtx, err
+		return oCtx, validate.Replace(err, func(err error) (error, bool) {
+			described := d.describe(ctx, err)
+			return described, described != nil
+		})
 	})
 }
 
@@ -120,25 +119,41 @@ type linkDescriber struct {
 	holders  *taskconfig.Holders
 }
 
-// describe rewrites the gorp.RestrictError or gorp.OwnerError in err, alone or under a
-// validate.PathError, to name the records involved. It returns nil when err holds
-// neither.
+// describe rewrites the gorp.RestrictError, gorp.OwnerError, or
+// provision.UnitTasksError in err to name the records involved. It returns nil when err
+// holds none of them.
 func (d linkDescriber) describe(ctx context.Context, err error) error {
-	if pathErr, ok := errors.AsType[validate.PathError](err); ok {
-		described := d.describe(ctx, pathErr.Err)
-		if described == nil {
-			return nil
-		}
-		pathErr.Err = described
-		return pathErr
-	}
 	if restrict, ok := errors.AsType[gorp.RestrictError](err); ok {
 		return d.describeRestrict(ctx, restrict)
 	}
 	if owner, ok := errors.AsType[gorp.OwnerError](err); ok {
 		return d.describeOwner(ctx, owner)
 	}
+	if tasks, ok := errors.AsType[provision.UnitTasksError](err); ok {
+		return d.describeUnitTasks(ctx, tasks)
+	}
 	return nil
+}
+
+func (d linkDescriber) describeUnitTasks(
+	ctx context.Context,
+	err provision.UnitTasksError,
+) error {
+	names, nameErr := d.names(
+		ctx, slices.Concat(err.Sources, err.Running, err.Outputs)...,
+	)
+	if nameErr != nil {
+		return nameErr
+	}
+	return errors.Wrap(
+		validate.ErrValidation,
+		err.Describe(func(id resource.ID) string {
+			if names.hidden.Contains(id) {
+				return "a task that is not visible to you"
+			}
+			return names.names[id]
+		}),
+	)
 }
 
 func (d linkDescriber) describeRestrict(

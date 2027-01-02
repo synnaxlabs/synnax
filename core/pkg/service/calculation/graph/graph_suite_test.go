@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,14 +74,16 @@ func openServices(ctx context.Context) services {
 	return s
 }
 
-// openGraph opens a graph on s. It closes at the end of the current Ginkgo scope.
+// openGraph opens a graph on s and runs it until the end of the current Ginkgo scope.
 func (s services) openGraph(ctx context.Context) *graph.Graph {
 	GinkgoHelper()
-	return MustOpen(graph.Open(ctx, graph.Config{
+	g := MustOpen(graph.Open(ctx, graph.Config{
 		DB:          s.db,
 		Channel:     s.channel,
 		Calculation: s.calcs.Calculation,
 		Status:      s.status,
 		Group:       s.groups,
 	}))
+	StartRun(g.Run)
+	return g
 }

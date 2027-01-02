@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -15,16 +15,26 @@ cc_library(
     srcs = ["curl.cpp"],
     hdrs = ["curl.h"],
     visibility = ["//visibility:public"],
-    deps = ["@curl"],
+    deps = [
+        "//driver/version",
+        "@curl",
+    ],
 )
 
 cc_test(
     name = "curl_test",
     size = "small",
     srcs = ["curl_test.cpp"],
+    data = [
+        "//driver/http/testutil:test_cert.pem",
+        "//driver/http/testutil:test_key.pem",
+    ],
     deps = [
         ":curl",
+        "//driver/version",
+        "@cpp-httplib//:cpp-httplib",
         "@googletest//:gtest_main",
+        "@openssl//:ssl",
     ],
 )
 

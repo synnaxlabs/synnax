@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/project/v4"
 import "schemas/synnax/versions/resource/v0"
+import "schemas/x/versions/handle/v0"
 
 Key = uuid {
     @doc value "is the key of a text style."
@@ -19,6 +20,12 @@ Style struct {
     key     Key = create {
         @doc value "is the key of the text style."
         @key
+    }
+    handle  handle.Handle = "" {
+        @doc value """
+            names the text style in files, links, and scripts. It is unique in its
+            project.
+        """
     }
     name    string         {
         @doc value           "is the name of the text style."
@@ -54,6 +61,7 @@ Style struct {
 
     @doc value     "is a size, a weight, and an optional color for text, with a name."
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type "text_style"

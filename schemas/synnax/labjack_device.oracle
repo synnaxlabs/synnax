@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,10 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/labjack/device"
@@ -77,31 +79,42 @@ Device struct {
         @doc value "uniquely identifies the device."
         @key
     }
-    rack       rack.Key     {
+    handle     handle.Handle = "" {
+        @doc value     """
+            names the device in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack       rack.Key      {
         @doc value     "is the key of the rack the device is connected to."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name       string       {
-        @doc value         "is a human-readable name for the device."
+    name       resource.Name {
+        @doc value     "is a human-readable name for the device."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
-    serial     uint32       {
+    serial     uint32        {
         @doc value         "is the serial number of the device."
         @filter
+        @go imex           omit
         @index lookup
         @patch
         @validate required
     }
-    connection Connection   {
+    connection Connection    {
         @doc value "is the connection the scanner last found the device on."
+        @go imex   omit
         @patch
     }
     identifier string = "" {
@@ -112,17 +125,18 @@ Device struct {
         @go validate pattern "^$|^[A-Za-z][A-Za-z0-9_]{1,11}$" "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores"
         @patch
     }
-    status     Status?      {
+    status     Status?       {
         @doc value  "is the current operational status of the device."
         @go marshal omit
         @include
     }
-    model      Model        {
+    model      Model         {
         @doc value "is the model of the device. It selects the ports the device has."
         @filter
+        @go imex   omit
         @patch
     }
-    group      group.Key?   {
+    group      group.Key?    {
         @cpp omit
         @doc value     "is the group the device sits in, if any."
         @group pinned
@@ -131,7 +145,7 @@ Device struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project    project.Key? {
+    project    project.Key?  {
         @cpp omit
         @doc value     """
             is the project that holds the device. Absent when the device is global.
@@ -162,6 +176,7 @@ Device struct {
 
     @create
     @doc value     "is a LabJack T-series device."
+    @go imex
     @go marshal
     @go migrate
     @resource type "labjack_device"
@@ -170,6 +185,7 @@ Device struct {
 
 Where filter Device {
     key
+    handle
     name
     serial
     model

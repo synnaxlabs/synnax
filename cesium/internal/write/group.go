@@ -358,7 +358,7 @@ func (ws *Writers) openGroups(
 			continue
 		}
 		for _, opened := range slices.Backward(writers[:i]) {
-			err = errors.Join(err, opened.close(context.WithoutCancel(ctx)))
+			err = errors.Join(err, opened.close(ctx))
 		}
 		return err
 	}
@@ -605,7 +605,7 @@ func clocksOfOthers(e *store.Engine, groups []Group) (set.Set[channel.Key], erro
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = read.PartClocks(e, ch)
+			parted, err = read.PartClocks(e, ch, telem.TimeRange{})
 			if err == nil && slices.ContainsFunc(parted, named) {
 				parted, err = read.PartClocks(e, ch, telem.TimeRangeMax)
 			}

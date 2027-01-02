@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,10 +39,11 @@ var _ = Describe("GeneratedGate", func() {
 		formatters *format.Registry
 	)
 
-	BeforeEach(func() {
+	BeforeEach(func(ctx SpecContext) {
 		repoRoot = MustSucceed(os.MkdirTemp("", "gen"))
 		DeferCleanup(func() { Expect(os.RemoveAll(repoRoot)).To(Succeed()) })
-		Expect(exec.Command("git", "init", "-q", repoRoot).Run()).To(Succeed())
+		Expect(exec.CommandContext(ctx, "git", "init", "-q", repoRoot).Run()).
+			To(Succeed())
 		formatters = format.NewRegistry()
 	})
 
@@ -115,11 +116,11 @@ var _ = Describe("GeneratedGate", func() {
 		Expect(report.Status).To(Equal(check.StatusPass))
 	})
 
-	It("aborts on a canceled context", func() {
-		ctx, cancel := context.WithCancel(context.Background())
+	It("aborts on a canceled context", func(ctx SpecContext) {
+		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		gate := check.NewGeneratedGate(formatters, 1)
-		report := gate.Run(ctx, resultWith([]plugin.File{
+		report := gate.Run(canceled, resultWith([]plugin.File{
 			{Path: "out/x.gen.go", Content: []byte("hi")},
 		}), check.Env{RepoRoot: repoRoot})
 		Expect(report.Status).To(Equal(check.StatusFail))
@@ -189,6 +190,17 @@ var _ = Describe("GeneratedGate", func() {
 			},
 		)
 
+		It("Should pass a generated file in a testdata folder", func(ctx SpecContext) {
+			write("testdata/a/out.golden", goHeader)
+			write("out/testdata/a/out.golden", goHeader)
+			write("out/old_testdata/gone.gen.go", goHeader)
+			report := check.NewGeneratedGate(formatters, 1).
+				Run(ctx, resultWith(nil), check.Env{RepoRoot: repoRoot})
+			Expect(report.Findings).To(ConsistOf(
+				HaveField("Path", filepath.Join("out", "old_testdata", "gone.gen.go")),
+			))
+		})
+
 		It("Should find a header below a line longer than the read buffer", func(
 			ctx SpecContext,
 		) {
@@ -231,8 +243,9 @@ var _ = Describe("GeneratedGate", func() {
 				Skip("Windows reports a missing path under a file as not found")
 			}
 			write("out/gone.gen.go", goHeader)
-			Expect(exec.Command("git", "-C", repoRoot, "add", "out/gone.gen.go").Run()).
-				To(Succeed())
+			Expect(exec.CommandContext(
+				ctx, "git", "-C", repoRoot, "add", "out/gone.gen.go",
+			).Run()).To(Succeed())
 			Expect(os.RemoveAll(filepath.Join(repoRoot, "out"))).To(Succeed())
 			write("out", "not a directory\n")
 			report := check.NewGeneratedGate(formatters, 1).
@@ -253,8 +266,9 @@ var _ = Describe("GeneratedGate", func() {
 
 		It("Should skip a tracked file that is gone from disk", func(ctx SpecContext) {
 			write("out/gone.gen.go", goHeader)
-			Expect(exec.Command("git", "-C", repoRoot, "add", "out/gone.gen.go").Run()).
-				To(Succeed())
+			Expect(exec.CommandContext(
+				ctx, "git", "-C", repoRoot, "add", "out/gone.gen.go",
+			).Run()).To(Succeed())
 			Expect(
 				os.Remove(filepath.Join(repoRoot, "out", "gone.gen.go")),
 			).To(Succeed())
@@ -301,8 +315,8 @@ var _ = Describe("GeneratedGate", func() {
 			write(".gitignore", "ignored/\n")
 			Expect(os.MkdirAll(filepath.Join(repoRoot, "vendor", "sub"), 0o755)).
 				To(Succeed())
-			Expect(exec.Command(
-				"git", "-C", repoRoot, "update-index", "--add", "--cacheinfo",
+			Expect(exec.CommandContext(
+				ctx, "git", "-C", repoRoot, "update-index", "--add", "--cacheinfo",
 				"160000,1234567890123456789012345678901234567890,vendor/sub",
 			).Run()).To(Succeed())
 			write(

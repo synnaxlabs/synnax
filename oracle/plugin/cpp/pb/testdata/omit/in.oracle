@@ -1,0 +1,23 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@cpp output "client/cpp/omit"
+@go output  "core/pkg/service/omit"
+@pb
+
+Session struct {
+    key     uint32
+    hash    bytes  {
+        @cpp omit
+    }
+    secret  string {
+        @pb omit
+    }
+    subject string
+}
