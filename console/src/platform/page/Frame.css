@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -127,6 +127,11 @@
     max-width: calc(170rem - var(--pluto-scrollbar-width));
     padding: 8rem calc(6rem - var(--pluto-scrollbar-width)) 8rem 6rem;
     margin: 0 auto;
+}
+
+.console-page__content--fills {
+    max-width: none;
+    min-height: 100%;
 }
 
 @container settings-page (width < 100rem) {

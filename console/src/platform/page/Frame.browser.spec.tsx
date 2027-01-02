@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { sideGaps } from "@synnaxlabs/lyra/styletest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { type FC, lazy } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Page } from "@/platform/page";
 import { Session } from "@/session";
@@ -62,6 +62,35 @@ describe("Page.Frame", () => {
     );
     const heading = screen.getByRole("heading", { name: "Alpha" });
     expect(heading.querySelector("svg")).not.toBeNull();
+  });
+
+  it("should give a section the whole page, with its actions at the end of the title line", async () => {
+    const sections: Page.Section[] = [
+      createSection("Alpha"),
+      { ...createSection("Beta"), fills: true, Actions: () => <button>Add</button> },
+    ];
+    await renderWithConsole(
+      <div style={{ width: 2000, height: 800, display: "flex" }}>
+        <Page.Frame
+          page="settings"
+          name="Settings"
+          groups={[{ key: "first", name: "First", sections }]}
+        />
+      </div>,
+    );
+    const widthOf = (heading: string): number => {
+      const line = screen.getByRole("heading", { name: heading }).parentElement;
+      assert(line != null);
+      return line.offsetWidth;
+    };
+    const narrow = widthOf("Alpha");
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Beta" }));
+    expect(widthOf("Beta")).toBeGreaterThan(narrow);
+    const line = screen.getByRole("heading", { name: "Beta" }).parentElement;
+    const action = screen.getByRole("button", { name: "Add" });
+    expect(action.parentElement).toBe(line);
+    expect(line?.lastElementChild).toBe(action);
   });
 
   it("should hide the sections the user cannot use and the groups left empty", async () => {
