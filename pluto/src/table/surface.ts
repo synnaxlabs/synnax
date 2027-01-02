@@ -93,8 +93,8 @@ export interface UseSurfaceReturn {
 
 // How far past the view the cells are on the page, and how far a scroll goes before the
 // table renders the next ones, in px.
-const MARGIN = 160;
-const STEP = 80;
+export const MARGIN = 160;
+export const STEP = 80;
 
 // The strips take no part, so the cells keep their place when the strips show or hide.
 const center = (space: number, cells: number, inset: number): number =>

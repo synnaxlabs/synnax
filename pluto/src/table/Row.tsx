@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { table } from "@synnaxlabs/client";
-import { type border, box, xy } from "@synnaxlabs/x";
+import { type border, box, type color, xy } from "@synnaxlabs/x";
 import { memo, type ReactElement } from "react";
 
 import { Aether } from "@/aether";
@@ -48,6 +48,8 @@ export interface RowProps extends Pick<
   colShifts?: number[];
   /** The columns that are on the page. All of them when absent. */
   lanes?: Lane[];
+  /** The cells that wait for their content. */
+  late?: ReadonlySet<string>;
   /** Whether only the kept cells of the row are on the page. */
   isKept?: boolean;
   /** The indices of the cells that are on the page wherever they are. */
@@ -122,6 +124,7 @@ export const Row = memo(
     shift = 0,
     colShifts,
     lanes,
+    late,
     isKept = false,
     kept = NONE,
     top: stay,
@@ -166,30 +169,27 @@ export const Row = memo(
           if (i >= cells.length) return null;
           const { key, config, fillColor, align } = cells[i];
           const drawn = merged?.get(key);
-          const place = {
-            cellKey: key,
-            width: columns[i].size,
-            height: size,
-            borderRadius: borderRadii[i],
-            shiftX: colShifts?.[i] ?? 0,
-            shiftY: shift,
-            left: lefts?.[i],
-            top: stay,
-            columnIndex: lanes == null ? undefined : i + (showIndicator ? 2 : 1),
-          };
-          if (drawn != null && drawn.content == null)
-            return <CoveredCell key={key} fillColor={drawn.fillColor} {...place} />;
+          const isCovered = drawn != null && drawn.content == null;
           return (
-            <VariantCell
+            <RowCell
               key={key}
+              cellKey={key}
               row={itemKey}
               column={columns[i].key}
               config={config}
-              fillColor={fillColor}
+              fillColor={isCovered ? drawn.fillColor : fillColor}
               align={align}
+              width={columns[i].size}
+              height={size}
+              borderRadius={borderRadii[i]}
               bottomInset={bottomInsetOf(index, i)}
+              shiftX={colShifts?.[i] ?? 0}
+              shiftY={shift}
+              left={lefts?.[i]}
+              top={stay}
+              columnIndex={lanes == null ? undefined : i + (showIndicator ? 2 : 1)}
+              isEmpty={isCovered || late?.has(key) === true}
               merged={drawn?.content}
-              {...place}
             />
           );
         })}
@@ -199,88 +199,38 @@ export const Row = memo(
 );
 Row.displayName = "Row";
 
-interface CoveredCellProps extends Pick<table.Cell, "fillColor"> {
+interface VariantContentProps extends Pick<table.Cell, "config" | "align"> {
   cellKey: string;
+  row: string;
+  column: string;
   width: number;
   height: number;
   borderRadius?: border.CrudeRadius;
-  shiftX: number;
-  shiftY: number;
-  /** The place of the cell for a screen reader, when not every cell is on the page. */
-  columnIndex?: number;
-  left?: number;
-  top?: number;
-}
-
-// CoveredCell renders the <td> of a cell that a merged cell covers. It shows only a
-// part of the fill and of the selection.
-const CoveredCell = memo(
-  ({
-    cellKey,
-    fillColor,
-    width,
-    height,
-    borderRadius,
-    shiftX,
-    shiftY,
-    columnIndex,
-    left,
-    top,
-  }: CoveredCellProps): ReactElement => {
-    const selected = Selection.useIsMember(cellKey);
-    const [fill] = Color.useValues([fillColor]);
-    return (
-      <Cell.Cell
-        cellKey={cellKey}
-        box={box.construct(xy.ZERO, { width, height })}
-        borderRadius={borderRadius}
-        fill={fill}
-        shift={{ x: shiftX, y: shiftY }}
-        left={left}
-        top={top}
-        selected={selected}
-        columnIndex={columnIndex}
-      />
-    );
-  },
-);
-CoveredCell.displayName = "CoveredCell";
-
-interface VariantCellProps
-  extends CoveredCellProps, Pick<table.Cell, "config" | "fillColor" | "align"> {
-  row: string;
-  column: string;
   bottomInset: number;
+  fill?: color.Color;
   /** The place of the content, when the cell is the first one of a merged cell. */
   merged?: Merge.Content;
 }
 
-// VariantCell renders the <td> of a cell, and in it the content of its variant. It
-// takes no position, so a resize renders only the cells of its row or column: the table
-// on the canvas places what they draw. Its content does not know if the cell is
-// selected, so a selection renders only the <td> of the cells that it changes.
-const VariantCell = memo(
+// VariantContent renders what the variant of a cell shows. It takes no position, so a
+// resize renders only the cells of its row or column: the table on the canvas places
+// what they draw. It does not know if the cell is selected, so a selection renders only
+// the <td> of the cells that it changes.
+const VariantContent = memo(
   ({
     row,
     column,
     cellKey,
     config,
-    fillColor,
     align,
     width,
     height,
     borderRadius,
     bottomInset,
-    shiftX,
-    shiftY,
-    columnIndex,
-    left,
-    top,
+    fill,
     merged,
-  }: VariantCellProps): ReactElement => {
-    const selected = Selection.useIsMember(cellKey);
+  }: VariantContentProps): ReactElement => {
     const dispatch = useSingleDispatch();
-    const [fill] = Color.useValues([fillColor]);
     const { path } = Aether.useUnidirectional({
       aetherKey: cellKey,
       type: aetherTable.Cell.TYPE,
@@ -292,41 +242,83 @@ const VariantCell = memo(
         lastColumn: merged?.last.column,
       },
     });
-    const area = Merge.useArea(merged);
-    const own = box.construct(xy.ZERO, { width, height });
-    const b = area == null ? own : box.construct(xy.ZERO, area);
-    const shift = { x: shiftX, y: shiftY };
     const handleChange = (next: table.CellConfig) => {
       dispatch(table.setChanged({ row, key: cellKey, base: config, next }));
     };
     const Spec = Cell.resolveSpec(config.variant);
     return (
+      <Aether.Composite path={path}>
+        <Spec.Content
+          cellKey={cellKey}
+          box={box.construct(xy.ZERO, { width, height })}
+          borderRadius={merged?.borderRadius ?? borderRadius}
+          fill={fill}
+          align={align}
+          bottomInset={merged?.bottomInset ?? bottomInset}
+          onChange={handleChange}
+          {...config}
+        />
+      </Aether.Composite>
+    );
+  },
+);
+VariantContent.displayName = "VariantContent";
+
+interface RowCellProps
+  extends Omit<VariantContentProps, "fill">, Pick<table.Cell, "fillColor"> {
+  shiftX: number;
+  shiftY: number;
+  /** The place of the cell for a screen reader, when not every cell is on the page. */
+  columnIndex?: number;
+  left?: number;
+  top?: number;
+  /**
+   * Whether the cell shows only its fill and its part of the selection: a merged cell
+   * covers it, or it waits for its content.
+   */
+  isEmpty: boolean;
+}
+
+// RowCell renders the <td> of a cell. The <td> stays the same element when its content
+// comes, so a press on an empty cell keeps its target.
+const RowCell = memo(
+  ({
+    fillColor,
+    shiftX,
+    shiftY,
+    columnIndex,
+    left,
+    top,
+    isEmpty,
+    ...content
+  }: RowCellProps): ReactElement => {
+    const { cellKey, width, height, borderRadius, merged } = content;
+    const selected = Selection.useIsMember(cellKey);
+    const [fill] = Color.useValues([fillColor]);
+    const area = Merge.useArea(merged);
+    return (
       <Cell.Cell
         cellKey={cellKey}
-        box={own}
+        box={box.construct(xy.ZERO, { width, height })}
         borderRadius={borderRadius}
         fill={fill}
-        shift={shift}
+        shift={{ x: shiftX, y: shiftY }}
         left={left}
         top={top}
         merged={merged == null || area == null ? undefined : { ...merged, area }}
         selected={selected}
         columnIndex={columnIndex}
       >
-        <Aether.Composite path={path}>
-          <Spec.Content
-            cellKey={cellKey}
-            box={b}
-            borderRadius={merged?.borderRadius ?? borderRadius}
+        {!isEmpty && (
+          <VariantContent
+            {...content}
             fill={fill}
-            align={align}
-            bottomInset={merged?.bottomInset ?? bottomInset}
-            onChange={handleChange}
-            {...config}
+            width={area?.width ?? width}
+            height={area?.height ?? height}
           />
-        </Aether.Composite>
+        )}
       </Cell.Cell>
     );
   },
 );
-VariantCell.displayName = "VariantCell";
+RowCell.displayName = "RowCell";

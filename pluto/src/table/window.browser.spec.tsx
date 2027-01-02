@@ -14,7 +14,7 @@ import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { box, id, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/table";
@@ -40,6 +40,12 @@ const cellKey = (x: number, y: number): string => `c${x}-${y}`;
 const cellAt = (x: number, y: number): HTMLElement | null =>
   document.getElementById(cellKey(x, y));
 const cells = (): Element[] => [...document.querySelectorAll("td.pluto-table__cell")];
+const isEmpty = (cell: Element): boolean => cell.childElementCount === 0;
+/** Waits until each cell on the page has its content, except the covered ones. */
+const seeAll = async (covered: string[] = []): Promise<void> =>
+  await expect
+    .poll(() => cells().some((cell) => isEmpty(cell) && !covered.includes(cell.id)))
+    .toBe(false);
 
 // The rows and columns that take a table of 10 of each past the limit.
 const ADDED = Array.from({ length: 50 }, (_, i) => `added${i}`);
@@ -166,6 +172,8 @@ const setup = async ({
   await expect.poll(() => cellAt(0, 0)).not.toBeNull();
   await expect.poll(() => cellAt(5, 5)).not.toBeNull();
   const view = document.querySelector(".pluto-table-surface__scroll")!;
+  // Without an id, a click finds the view by the texts in it, which change in a scroll.
+  view.setAttribute("data-testid", "view");
   return { key, view, createTelem };
 };
 
@@ -320,10 +328,15 @@ describe("Table window", () => {
     "should keep the content at the %s %s, and the size of each gap",
     async (_y, _x, align) => {
       const { view } = await setup({ align });
+      // A cell can be on the page some frames before its text.
+      const textEl = (x: number, y: number) =>
+        document.getElementById(`${cellKey(x, y)}-text`);
+      const seeText = async (x: number, y: number): Promise<void> =>
+        await expect.poll(() => textEl(x, y)).not.toBeNull();
       // Where the text of a cell is, from the corner of the cell.
       const textOf = (x: number, y: number) => {
         const range = document.createRange();
-        range.selectNodeContents(document.getElementById(`${cellKey(x, y)}-text`)!);
+        range.selectNodeContents(textEl(x, y)!);
         const { left, right, top, bottom } = range.getBoundingClientRect();
         const cell = cellAt(x, y)!.getBoundingClientRect();
         return {
@@ -351,15 +364,15 @@ describe("Table window", () => {
       else expect(first[align.y]).toBeLessThan(first[location.swap(align.y)]);
 
       view.scrollTo(30 * WIDTH, 30 * HEIGHT);
-      await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+      await seeText(33, 33);
       expect(cellAt(2, 3)).toBeNull();
       expect(place(33, 33)).toEqual(placed(33, 33));
       // The last cell comes after a gap for all of the others on each axis.
       view.scrollTo(60 * WIDTH, 60 * HEIGHT);
-      await expect.poll(() => cellAt(59, 59)).not.toBeNull();
+      await seeText(59, 59);
       expect(place(59, 59)).toEqual(placed(59, 59));
       view.scrollTo(0, 0);
-      await expect.poll(() => cellAt(2, 3)).not.toBeNull();
+      await seeText(2, 3);
       expect(textOf(2, 3)).toEqual(first);
       expect(place(2, 3)).toEqual(placed(2, 3));
     },
@@ -446,6 +459,129 @@ describe("Table window", () => {
     expect(cellAt(59, 59)!.classList).toContain("lyra--selected");
   });
 
+  describe("many new cells at once", () => {
+    // Calls onDraw after each change of the page, before the browser paints it.
+    const watch = (onDraw: () => void): void => {
+      const observer = new MutationObserver(onDraw);
+      observer.observe(tableEl(), { childList: true, subtree: true });
+      onTestFinished(() => observer.disconnect());
+    };
+    const isInView = (view: Element, cell: Element): boolean => {
+      const { left, right, top, bottom } = cell.getBoundingClientRect();
+      const box = view.getBoundingClientRect();
+      return (
+        left > box.left && right < box.right && top > box.top && bottom < box.bottom
+      );
+    };
+    const placeOf = (cell: Element): string => {
+      const { left, top, width, height } = cell.getBoundingClientRect();
+      const from = tableEl().getBoundingClientRect();
+      return [left - from.left, top - from.top, width, height].join(" ");
+    };
+
+    it("should put each cell in its place at once, and fill them over some draws", async () => {
+      const { view } = await setup();
+      const draws: { total: number; empty: number }[] = [];
+      const places = new Map<string, Set<string>>();
+      watch(() => {
+        if (cellAt(33, 33) == null) return;
+        draws.push({ total: cells().length, empty: cells().filter(isEmpty).length });
+        for (const cell of cells()) {
+          const seen = places.get(cell.id) ?? new Set();
+          places.set(cell.id, seen.add(placeOf(cell)));
+        }
+      });
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => draws.at(-1)?.empty).toBe(0);
+      expect(draws[0].empty).toBeGreaterThan(0);
+      expect(new Set(draws.map(({ total }) => total)).size).toBe(1);
+      expect([...places.values()].every(({ size }) => size === 1)).toBe(true);
+      const empties = draws.map(({ empty }) => empty);
+      expect(empties).toEqual(empties.toSorted((a, b) => b - a));
+    });
+
+    it("should never empty a cell that has its content", async () => {
+      const { key, view } = await setup();
+      const keysOf = (all: Element[]) => new Set(all.map(({ id }) => id));
+      let filled = keysOf(cells());
+      let sawEmpty = false;
+      const lost: string[] = [];
+      watch(() => {
+        const empty = keysOf(cells().filter(isEmpty));
+        lost.push(...[...empty].filter((key) => filled.has(key)));
+        sawEmpty ||= empty.size > 0;
+        filled = keysOf(cells().filter((cell) => !isEmpty(cell)));
+      });
+      const config = table.cellConfigZ.parse({ variant: "text", value: "new" });
+      const adds = Array.from({ length: 6 }, (_, i) => {
+        const name = `new${i}`;
+        const cellTemplate = { key: name, config };
+        return table.addCol({ index: 0, key: name, size: WIDTH, cellTemplate });
+      });
+      await client.tables.dispatch(key, adds);
+      await expect.poll(() => sawEmpty).toBe(true);
+      view.scrollTo(0, 4 * HEIGHT);
+      await seeAll();
+      expect(lost).toEqual([]);
+    });
+
+    it("should never show the cell that a key selects empty", async () => {
+      await setup();
+      await userEvent.click(cellAt(0, 0)!);
+      const empty = new Set<string>();
+      watch(() =>
+        cells()
+          .filter(isEmpty)
+          .forEach(({ id }) => empty.add(id)),
+      );
+      await userEvent.keyboard("{Control>}{ArrowRight}{ArrowDown}{/Control}");
+      await expect.poll(() => empty.size).toBeGreaterThan(0);
+      await seeAll();
+      expect(cellAt(LAST, LAST)).not.toBeNull();
+      expect(empty).not.toContain(cellKey(LAST, LAST));
+    });
+
+    it("should keep the element of an empty cell that a person drags from", async () => {
+      const { view } = await setup();
+      const at = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
+      const pointIn = (cell: Element) => {
+        const { left, top } = cell.getBoundingClientRect();
+        return { ...at, clientX: left + 5, clientY: top + 5 };
+      };
+      let pressed: Element | undefined;
+      watch(() => {
+        if (pressed != null) return;
+        pressed = cells().find((cell) => isEmpty(cell) && isInView(view, cell));
+        if (pressed != null) fireEvent.pointerDown(pressed, pointIn(pressed));
+      });
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => pressed).toBeDefined();
+      await seeAll();
+      const cell = document.getElementById(pressed!.id)!;
+      expect(cell).toBe(pressed);
+      const next = cell.nextElementSibling!;
+      fireEvent.pointerMove(window, pointIn(next));
+      fireEvent.pointerUp(window, { ...pointIn(next), buttons: 0 });
+      await expect.poll(() => next.classList).toContain("lyra--selected");
+      expect(cell.classList).toContain("lyra--selected");
+    });
+
+    it("should give a screen reader the place of a cell with no content yet", async () => {
+      const { view } = await setup();
+      const missing: string[] = [];
+      let count = 0;
+      watch(() => {
+        for (const cell of cells().filter(isEmpty)) {
+          count++;
+          if (!cell.hasAttribute("aria-colindex")) missing.push(cell.id);
+        }
+      });
+      view.scrollTo(30 * WIDTH, 30 * HEIGHT);
+      await expect.poll(() => count).toBeGreaterThan(0);
+      expect(missing).toEqual([]);
+    });
+  });
+
   it("should go on with a resize after the edge scrolls out of view", async () => {
     const { key, view } = await setup();
     const edge = document.querySelector('[aria-label="Resize column A"]')!;
@@ -505,6 +641,7 @@ describe("Table window", () => {
     await userEvent.click(labelOf(3));
     view.scrollTo(0, 25 * HEIGHT);
     await expect.poll(() => cellAt(2, 30)).not.toBeNull();
+    await seeAll();
     await userEvent.click(labelOf(30), { modifiers: ["ControlOrMeta"] });
     expect(cellAt(2, 3)).toBeNull();
     const { left: clientX, top } = labelOf(30).getBoundingClientRect();
@@ -883,6 +1020,7 @@ describe("Table window", () => {
         document.querySelector(`#resizer-y-r${y} .pluto-table__label`)!;
       await userEvent.click(labelOf(3));
       await scrollTo(view, 20, 25);
+      await seeAll(WIDE);
       await userEvent.click(labelOf(30), { modifiers: ["ControlOrMeta"] });
       const { left: clientX, top } = labelOf(30).getBoundingClientRect();
       const pointer = { pointerId: 1, button: 0, buttons: 1, isPrimary: true, clientX };
@@ -902,6 +1040,7 @@ describe("Table window", () => {
       const { key, view } = await setup({ merged: [WIDE] });
       const before = await client.tables.retrieve({ key });
       await scrollTo(view, 20, 0);
+      await seeAll(WIDE);
       await pressAt(view, INSET + 100, INSET + 3 * HEIGHT + 10);
       await expect.poll(() => isSelected(21, 3)).toBe(true);
       const data = take("copy");
@@ -940,6 +1079,7 @@ describe("Table window", () => {
       await userEvent.click(cellAt(1, 1)!);
       view.scrollTo(16 * WIDTH, 16 * HEIGHT);
       await expect.poll(() => cellAt(19, 19)).not.toBeNull();
+      await seeAll();
       await userEvent.click(cellAt(19, 19)!, { modifiers: ["Shift"] });
       await press("m");
       await expect
@@ -1075,6 +1215,7 @@ describe("Table window", () => {
       const { key, view } = await setup(FROZEN);
       view.scrollTo(0, view.scrollHeight);
       await expect.poll(() => cellAt(2, 59)).not.toBeNull();
+      await seeAll();
       await userEvent.click(cellAt(2, 59)!);
       const selector = ".pluto-table-frame__fill-handle";
       await expect.poll(() => document.querySelector(selector)).not.toBeNull();

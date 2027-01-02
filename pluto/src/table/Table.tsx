@@ -71,6 +71,7 @@ import { type Sized, type Sizes, totalOf } from "@/table/sizing";
 import { useSurface, type UseSurfaceProps, useSyncShown } from "@/table/surface";
 import { useTexts } from "@/table/texts";
 import { Watch } from "@/table/Watch";
+import { useLate } from "@/table/waves";
 import { isWhole, type Lane, useLanes } from "@/table/window";
 
 // These are hooks because the compiler caches a hook's result. Each axis keeps its own,
@@ -395,6 +396,16 @@ export const Table = ({
     tops,
     kept,
   });
+  const late = useLate({
+    rows,
+    lanes,
+    zone,
+    isMeasured: view.width > 0,
+    lefts,
+    tops,
+    kept: keptByRow,
+    pinned,
+  });
   useSyncShown({ send, hidden, frozen: drawn.frozen.size });
   const previewAt = { offset, inset, frozen, scroll };
   // Not a transform, which a sticky element does not count.
@@ -611,6 +622,7 @@ export const Table = ({
                                 top={tops?.[rowIndex]}
                                 lefts={lefts}
                                 lanes={lanes?.x}
+                                late={late.get(rowIndex)}
                                 isKept={kind === "kept"}
                                 kept={keptByRow.get(rowIndex)}
                                 merged={drawn.merged[rowIndex]}
