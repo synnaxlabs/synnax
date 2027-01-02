@@ -522,7 +522,8 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
-	// channelGraph reconciles the calculated channels with the changes to channels.
+	// channelGraph keeps the status and the data type of each calculated channel up to
+	// date with the channels that it reads.
 	channelGraph *calcgraph.Graph
 	// closer is for properly shutting down the service layer.
 	closer xio.MultiCloser
@@ -781,8 +782,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l.TaskHolders = taskconfig.NewHolders(arc.DriftTable)
 	policies := channelPolicies(l.TaskHolders)
-	// The calculation graph changes data types on a goroutine of its own from the time
-	// it opens, which is before the line plot service opens.
+	// The calculation graph corrects data types while it opens, which is before the
+	// line
+	// plot service opens.
 	var linePlots linePlotHandoff
 	var taskConfigs taskconfig.Registry
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
@@ -3103,7 +3105,7 @@ func warnSharedRootPassword(
 }
 
 // linePlotHandoff hands the line plot service to the channel data type hook, which can
-// run on another goroutine before the service opens.
+// run before the service opens.
 type linePlotHandoff struct {
 	mu     sync.Mutex
 	svc    *lineplot.Service

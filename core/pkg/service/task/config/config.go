@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -495,8 +495,8 @@ func (c ServiceConfig[T, E]) Validate() error {
 type Service[T any, E entry[T]] struct {
 	cfg   ServiceConfig[T, E]
 	table *gorp.Table[uuid.UUID, E]
-	// hooks is atomic because the calculation graph can write a channel, which runs a
-	// hook, on another goroutine before SetHooks.
+	// hooks is nil until SetHooks. The calculation graph can write a channel while it
+	// opens, which reads hooks before then.
 	hooks atomic.Pointer[Hooks]
 }
 
