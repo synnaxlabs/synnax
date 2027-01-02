@@ -98,22 +98,12 @@ export class Client extends query.Retriever<
   readonly store: query.Table<Key, Enumeration>;
   private readonly unary: UnaryClient;
   private readonly dispatcher: actions.Controller<Key, Enumeration, Action>;
-  private readonly uses: query.Uses<Key, Enumeration, RetrieveRequest>;
 
   constructor({ unary, cache }: ClientConfig) {
     const store = cache.createTable<Key, Enumeration>({
       name: "enumerations",
       fetch: async (keys) => await this.execRetrieve(query.keysRequest(keys)),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-    });
-    const uses = new query.Uses<Key, Enumeration, RetrieveRequest>({
-      name: "enumeration",
-      cache,
-      table: store,
-      key: keyZ,
-      retrieve: async (req) => await this.execRetrieve(req),
-      request: (key) => ({ where: { key }, includeUses: true }),
-      type: TYPE_RESOURCE_ID.type,
     });
     // Every write to an enumeration reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Enumeration, Action>({
@@ -133,23 +123,16 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) => await uses.fetch(req),
+        fetch: async (req) => await this.execRetrieve(req),
         matches: (enumeration, req) =>
-          uses.match(
-            enumeration,
-            req,
-            matches(project.MEMBER_LINES, enumeration, req.where),
-          ),
+          matches(project.MEMBER_LINES, enumeration, req.where),
         serverComputed: (req) => serverComputed(project.MEMBER_LINES, req.where),
-        triggers: [uses.trigger],
       },
-      compose: (record, q) => uses.compose(record, q),
-      single: uses.single,
+      uses: { key: keyZ, type: TYPE_RESOURCE_ID.type },
     });
     this.unary = unary;
     this.store = store;
     this.dispatcher = dispatcher;
-    this.uses = uses;
   }
 
   async create(
@@ -186,7 +169,7 @@ export class Client extends query.Retriever<
           )
         ).enumerations,
       // The uses land first, so a query that asks for them lists each new record.
-      [this.uses.created(keys)],
+      [this.created(keys)],
     );
     return isMany ? created : created[0];
   }
@@ -213,7 +196,7 @@ export class Client extends query.Retriever<
       ...req,
       apply: () => {
         // The uses land first, so a query that asks for them lists each new record.
-        const unuse = this.uses.created(keys);
+        const unuse = this.created(keys);
         const unset = this.store.set(parsed);
         const untrack = req.apply();
         return () => {

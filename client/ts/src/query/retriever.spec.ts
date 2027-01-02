@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { EOF } from "@synnaxlabs/freighter";
-import { type record, sleep, TimeSpan, zod } from "@synnaxlabs/x";
-import { assert, describe, expect, it, vi } from "vitest";
+import { type record, Series, sleep, TimeSpan, zod } from "@synnaxlabs/x";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
-import type { framer } from "@/framer";
+import { framer } from "@/framer";
 import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
+import { PushStreamer } from "@/testutil";
 
 interface Thing extends record.Keyed<string> {
   key: string;
@@ -801,6 +802,131 @@ describe("Retriever", () => {
         );
         expect(fetchRequest).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("uses", () => {
+    interface Used extends Thing {
+      uses?: string[];
+    }
+    const usedZ = z.strictObject({
+      where: z
+        .object({
+          key: z
+            .object({ eq: z.string().optional(), in: z.string().array().optional() })
+            .optional(),
+        })
+        .optional(),
+      minSize: z.number().optional(),
+      includeUses: z.boolean().optional(),
+      limit: z.number().optional(),
+      after: z.object({ key: z.string() }).optional(),
+    });
+    type UsedRequest = z.infer<typeof usedZ>;
+    type Single = { key: string; includeUses?: boolean };
+    class UsedClient extends query.Retriever<
+      typeof usedZ,
+      string,
+      Used,
+      Used,
+      Single,
+      Single
+    > {
+      readonly store: query.Table<string, Used>;
+
+      constructor(cache: query.Cache, fetch: (req: UsedRequest) => Promise<Used[]>) {
+        const store = cache.createTable<string, Used>({ name: "things" });
+        super(cache, {
+          name: "thing",
+          table: store,
+          request: {
+            schema: usedZ,
+            fetch,
+            matches: (record, { minSize = 0 }) => record.size >= minSize,
+            list: {
+              cursor: ({ key }) => ({ key }),
+              compare: (a, b) => a.key.localeCompare(b.key),
+            },
+          },
+          uses: { key: z.string(), type: "thing" },
+        });
+        this.store = store;
+      }
+
+      create(record: Used): void {
+        this.created([record.key]);
+        this.store.set([record]);
+      }
+    }
+    const live = async (fetch: (req: UsedRequest) => Promise<Used[]>) => {
+      const stream = new PushStreamer();
+      const cache = new query.Cache({ openStreamer: async () => stream });
+      onTestFinished(async () => await cache.close());
+      const client = new UsedClient(cache, fetch);
+      await cache.ensureStreaming();
+      return { client, stream };
+    };
+
+    it("should fill the uses of one record and keep them out of the table", async () => {
+      const fetch = vi.fn(async () => [{ ...thing("a"), uses: ["x"] }]);
+      const { client } = await live(fetch);
+      const filled = await client.retrieve({ key: "a", includeUses: true });
+      expect(filled).toEqual({ ...thing("a"), uses: ["x"] });
+      expect(fetch).toHaveBeenCalledExactlyOnceWith({
+        where: { key: { eq: "a" } },
+        includeUses: true,
+      });
+      expect(client.store.get("a")).toEqual(thing("a"));
+    });
+
+    it("should fill the uses of each record of a request", async () => {
+      const { client } = await live(async () => [{ ...thing("a"), uses: ["x"] }]);
+      expect(await client.retrieve({ minSize: 1, includeUses: true })).toEqual([
+        { ...thing("a"), uses: ["x"] },
+      ]);
+    });
+
+    it("should update a watched query when a reference changes", async () => {
+      let uses = ["x"];
+      const { client, stream } = await live(async () => [{ ...thing("a"), uses }]);
+      const answer = client.watch({ minSize: 1, includeUses: true, one: true });
+      onTestFinished(answer.onChange(() => {}));
+      expect((await answer.retrieve()).uses).toEqual(["x"]);
+      uses = ["x", "y"];
+      stream.push(
+        new framer.Frame({
+          [query.REFERENCE_CHANGE_CHANNEL_NAME]: new Series(["thing:a"]),
+        }),
+      );
+      await expect.poll(async () => (await answer.retrieve()).uses).toEqual(["x", "y"]);
+    });
+
+    it("should list a created record with no uses and no fetch", async () => {
+      const fetch = vi.fn(async (): Promise<Used[]> => []);
+      const { client } = await live(fetch);
+      const answer = client.watch({ minSize: 1, includeUses: true });
+      onTestFinished(answer.onChange(() => {}));
+      expect((await answer.retrieve()).records).toEqual([]);
+      fetch.mockClear();
+      client.create(thing("a"));
+      await expect
+        .poll(() => answer.getCached()?.records)
+        .toEqual([{ ...thing("a"), uses: [] }]);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("should throw for a create in a domain with no uses", () => {
+      class Plain extends Client {
+        create() {
+          this.created(["a"]);
+        }
+      }
+      const client = new Plain(
+        newCache(),
+        async () => [],
+        async () => [],
+      );
+      expect(() => client.create()).toThrow("thing has no uses");
     });
   });
 

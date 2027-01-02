@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { narrow, type record, unique, zod } from "@synnaxlabs/x";
+import { type destructor, narrow, type record, unique, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { NotFoundError, ValidationError } from "@/errors";
@@ -24,6 +24,7 @@ import {
 } from "@/query/selection";
 import { type Answer, answerOf, type Keyed, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
+import { Uses, type UsesConfig } from "@/query/uses";
 import { util } from "@/util";
 
 const memberKeys = <K extends record.Key, V extends Keyed<K>>(
@@ -280,6 +281,14 @@ export type RetrieverParams<
    * names set it to their generated `shortcutZ`.
    */
   shortcut?: z.ZodType<Params>;
+  /**
+   * Fills the `uses` of the records, which are the resources that use each one, for a
+   * query that sets `includeUses`, and keeps them current. The Core must take a `where`
+   * on the key and `includeUses` in the request. It sets the default of `compose` and
+   * of `single`, whose params are then `{ key, includeUses }`. A client that writes new
+   * records to the table before the Core answers calls {@link Retriever.created} first.
+   */
+  uses?: Pick<UsesConfig<K, V, UsesQuery>, "key" | "type">;
   /** Custom single space for domains whose single query is richer than a key. */
   single?: {
     /**
@@ -293,6 +302,9 @@ export type RetrieverParams<
     space: Retrieves<SingleQuery, D>;
   };
 };
+
+/** A request as {@link Uses} reads it. */
+type UsesQuery = Params & { includeUses?: boolean };
 
 /**
  * A domain client's cached read surface, routing each query to the single or request
@@ -330,6 +342,7 @@ export abstract class Retriever<
   Shortcut extends record.Key = K,
 > {
   private readonly name: string;
+  private readonly recordUses: Uses<K, V, UsesQuery> | null;
   private readonly singleSpace: Retrieves<Params, D | D[]>;
   private readonly oneSpace: Retrieves<Params, D | D[]>;
   private readonly requestSpace: Retrieves<Params, D | D[]>;
@@ -353,24 +366,52 @@ export abstract class Retriever<
     cache: Cache,
     params: RetrieverParams<Z, K, V, D, SingleInput, SingleQuery>,
   ) {
-    const {
-      name,
-      table,
-      request,
-      compose = (record: V) => record as unknown as D,
-      shortcut,
-      single,
-    } = params;
+    const { name, table, shortcut } = params;
     this.name = name;
+    const uses =
+      params.uses == null
+        ? null
+        : new Uses<K, V, UsesQuery>({
+            ...params.uses,
+            name,
+            cache,
+            table,
+            retrieve: async (query) => await params.request.fetch(query as z.output<Z>),
+            request: (key) => ({ where: { key }, includeUses: true }),
+          });
+    this.recordUses = uses;
+    const {
+      compose = (record: V, query: Params) =>
+        (uses == null ? record : uses.compose(record, query)) as unknown as D,
+      single = uses?.single as unknown as typeof params.single,
+    } = params;
     const {
       schema,
-      fetch,
-      matches,
+      fetch: fetchRecords,
+      matches: matchesFilter,
       serverFields = DEFAULT_SERVER_FIELDS,
       serverComputed,
-      triggers,
+      triggers: foreign = [],
       list,
-    } = request;
+    } = params.request;
+    const fetch: typeof fetchRecords =
+      uses == null
+        ? fetchRecords
+        : async (query) => await uses.fetch(query as UsesQuery);
+    // A matching record whose uses the client does not hold fetches the query again.
+    const matches: typeof matchesFilter =
+      uses == null || matchesFilter == null
+        ? matchesFilter
+        : (record, query) => {
+            const matched = matchesFilter(record, query);
+            return matched == null
+              ? null
+              : uses.match(record, query as UsesQuery, matched);
+          };
+    const triggers: Array<Trigger<z.output<Z>, K>> =
+      uses == null
+        ? foreign
+        : [uses.trigger as unknown as Trigger<z.output<Z>, K>, ...foreign];
     const requestSpace: Retrieves<z.output<Z>, D[]> = cache.queries<
       z.output<Z>,
       D[],
@@ -526,6 +567,18 @@ export abstract class Retriever<
         return { query: p.key as Params as SingleQuery };
       };
     }
+  }
+
+  /**
+   * Records that the records with the keys have no uses, since this client is creating
+   * them. Call it before the records land in the table, so a query that asks for uses
+   * lists them with no fetch.
+   * @returns a destructor that restores the uses that the client held before.
+   * @throws {Error} if the domain does not set `uses`.
+   */
+  protected created(keys: K[]): destructor.Destructor {
+    if (this.recordUses == null) throw new Error(`${this.name} has no uses`);
+    return this.recordUses.created(keys);
   }
 
   /**
