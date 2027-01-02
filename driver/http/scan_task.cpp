@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -140,6 +140,15 @@ void set_reply(
         status.message = message;
         status.description = description;
     };
+    if (resp.hold.has_value()) {
+        fail(
+            true,
+            synnax::status::VARIANT_WARNING,
+            "Waiting for server",
+            resp.hold->description
+        );
+        return;
+    }
     // A status code means the server answered before the transfer failed.
     if (err && resp.status_code != 0) {
         fail(true, synnax::status::VARIANT_ERROR, "Health check failed", err.data());
@@ -314,9 +323,11 @@ void Scanner::test_connection(
     };
     set_reply(health, server, resp, exec_err);
     if (health.variant != synnax::status::VARIANT_SUCCESS) {
-        // A refused login is a problem of the login, not of the health check.
+        // A refused login or a wait that the server asked for is not a fault of the
+        // health check.
         const bool refused = resp.status_code == 401 || resp.status_code == 403;
-        if (health.details.connected && !refused)
+        const bool held = resp.hold.has_value();
+        if (health.details.connected && !refused && !held)
             status.details.data = x::json::json::object_t{
                 {"health_check_failed", true}
             };
@@ -397,6 +408,10 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
         return;
     }
     const auto [resp, err] = this->processor->execute(request);
+    if (resp.hold.has_value()) {
+        fail("Waiting for server", resp.hold->description);
+        return;
+    }
     if (err.matches(errors::TOO_LARGE_ERROR)) {
         fail(
             "Response too large to sample",

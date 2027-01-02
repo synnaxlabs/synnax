@@ -10,10 +10,13 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <deque>
+#include <functional>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -35,15 +38,28 @@ namespace driver::http {
 /// @brief longest the event loop waits between checks while transfers are in flight.
 inline const auto DEFAULT_ACTIVE_POLL_TIMEOUT = 100 * x::telem::MILLISECOND;
 
+/// @brief the clocks that time how long a server gets no requests.
+struct Clock {
+    /// @brief times the wait.
+    std::function<std::chrono::steady_clock::time_point()>
+        steady = std::chrono::steady_clock::now;
+    /// @brief gives the length of a wait until an HTTP date, when the response has no
+    /// Date header.
+    std::function<x::telem::Timestamp()> wall = x::telem::Timestamp::now;
+};
+
 /// @brief background event loop that drives all HTTP I/O through a single persistent
 /// curl multi handle. Task threads submit Request objects and block on futures; the
-/// event loop thread owns all curl handles internally.
+/// event loop thread owns all curl handles internally. After a 429 or a 503 with a
+/// Retry-After header, no request goes to the same base URL until the wait ends.
 class Processor {
 public:
     /// @param active_poll_timeout longest wait between checks while transfers are in
     /// flight. Socket activity, new submissions, and libcurl timers end it early.
+    /// @param clock times the waits that servers ask for.
     explicit Processor(
-        x::telem::TimeSpan active_poll_timeout = DEFAULT_ACTIVE_POLL_TIMEOUT
+        x::telem::TimeSpan active_poll_timeout = DEFAULT_ACTIVE_POLL_TIMEOUT,
+        Clock clock = {}
     );
     ~Processor();
 
@@ -53,7 +69,8 @@ public:
     /// @brief executes requests in parallel and blocks until all complete.
     /// @param requests the requests to execute concurrently.
     /// @returns per-request response/error pairs. A request queued behind an
-    /// unreachable device fails with SKIPPED_ERROR without being sent.
+    /// unreachable device fails with SKIPPED_ERROR without being sent. A request to a
+    /// server that asked for a wait fails at once with HELD_ERROR without being sent.
     [[nodiscard]] std::vector<std::pair<Response, x::errors::Error>>
     execute(const std::vector<Request> &requests);
 
@@ -119,6 +136,12 @@ private:
         bool touched = false;
     };
 
+    /// @brief a base URL that gets no requests until a time.
+    struct Held {
+        std::chrono::steady_clock::time_point until;
+        std::string description;
+    };
+
     using GateIter = std::unordered_map<std::string, Gate>::iterator;
 
     /// @brief event loop that processes pending requests and drives curl transfers.
@@ -167,6 +190,13 @@ private:
     /// @brief starts the transfer for p on gate, false if no curl handle could be made.
     bool dispatch(PendingRequest &&p, Gate &gate);
 
+    /// @brief starts a hold on base_url when resp, the response of handle, asks for
+    /// one, and notes it in resp. An earlier hold that ends later stays.
+    void start_hold(CURL *handle, const std::string &base_url, Response &resp);
+
+    /// @returns the hold on base_url, or nullopt when it has none or it ended.
+    std::optional<Hold> find_hold(const std::string &base_url);
+
     /// @brief detaches and destroys a transfer's curl handle.
     void finish(CURL *handle, const ActiveTransfer &t);
 
@@ -174,6 +204,7 @@ private:
     void fail_all(const x::errors::Error &err);
 
     CURLM *multi = nullptr;
+    Clock clock;
     int active_poll_timeout_ms;
     std::thread io_thread;
     std::atomic<bool> running{true};
@@ -182,6 +213,8 @@ private:
     std::unordered_map<CURL *, ActiveTransfer> active;
     /// @brief per base URL gates, touched only by the event loop thread.
     std::unordered_map<std::string, Gate> gates;
+    /// @brief holds by base URL, touched only by the event loop thread.
+    std::unordered_map<std::string, Held> holds;
     /// @brief gates with completions in the current batch.
     std::vector<GateIter> touched;
 };

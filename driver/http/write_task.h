@@ -76,6 +76,10 @@ class WriteTaskSink final : public common::Sink {
         Clock::time_point next;
         Clock::time_point deadline;
         x::telem::TimeSpan wait;
+
+        /// @brief delays the next send by remaining, the wait that the server asked
+        /// for, and starts window again at its end, so that a wait never drops message.
+        void hold(x::telem::TimeSpan remaining, x::telem::TimeSpan window);
     };
 
     struct Endpoint {
@@ -154,7 +158,9 @@ public:
     /// the sink sends the latest command of the endpoint again in the background, with
     /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
     /// command, or the retry window ends. A newer message that still holds the command
-    /// of another field keeps the end of that window. A command that reached the
+    /// of another field keeps the end of that window. When the server asks for a wait,
+    /// the sink sends the latest command after it, and the window starts again at its
+    /// end. A command that reached the
     /// device is sent again only when its endpoint is idempotent, or after a 408, 425,
     /// 429, or 503, since the device may have run it. Otherwise the sink drops each
     /// command of the request, of the later requests of its endpoint in frame, and of a

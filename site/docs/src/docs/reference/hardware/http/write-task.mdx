@@ -269,6 +269,12 @@ the message, so each task that sends the message retries it the same way.
 The task always sends a command again when it did not reach the device, such as when the
 connection is refused, or when the device answers 408, 425, 429, or 503.
 
+When the device asks for a [wait](/reference/hardware/http/connect-server#retry-after)
+with a 429 or a 503, the task keeps the latest command and sends it when the wait ends.
+The 10 s of retries start again at the end of the wait, so a command can arrive more
+than 60 s late, and later still when the device asks again. A newer command replaces it,
+and a stop of the task drops it.
+
 ### Redirects
 
 The task follows a redirect only to the same scheme, host, and port. On a 307 or 308, it
@@ -336,10 +342,11 @@ accepts the command.
 
 The device did not accept a command within 10 s of its first failure, so the task
 stopped sending it. Or the device may have run a command of an endpoint that is not
-idempotent, so the task did not send it again. When commands to several fields of one
-message wait, the 10 s start at the first failure of the oldest one. The description
-shows the endpoint, the last error, and the channels of the dropped commands. The task
-keeps running.
+idempotent, so the task did not send it again. When the device asks for a wait, the 10 s
+start again at the end of the wait. When commands to several fields of one message wait,
+the 10 s start at the first failure of the oldest one. The description shows the
+endpoint, the last error, and the channels of the dropped commands. The task keeps
+running.
 
 </Problem.Cause>
 <Problem.Fix>

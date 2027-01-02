@@ -310,6 +310,8 @@ struct Server::Impl {
                 res.status = route.live_status_code ? route.live_status_code->load()
                                                     : route.status_code;
                 res.set_content(route.response_body, route.content_type);
+                for (const auto &[name, value]: route.response_headers)
+                    res.set_header(name, value);
             }
         };
 

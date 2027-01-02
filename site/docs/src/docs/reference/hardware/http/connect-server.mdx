@@ -146,6 +146,21 @@ response. To change it, open the **Health check** section:
 
 <Divider.Divider x />
 
+## Retry-After
+
+When the server answers 429 or 503 with a `Retry-After` header, the Driver sends it no
+requests until that time passes. This applies to each task and health check that uses
+the same address and base path, not only to the task that got the answer.
+
+- The header holds whole seconds or an HTTP date. The Driver counts an HTTP date from
+  the `Date` header of the same answer, so a wrong clock does not change the wait. With
+  no `Date` header, it uses the clock of its computer.
+- The longest wait is 60 s. When the header asks for more, the Driver sends again after
+  60 s, and waits again if the server asks again.
+- A zero, a date in the past, or a value that is not valid causes no wait.
+
+<Divider.Divider x />
+
 ## TLS
 
 With **Encryption** set to **TLS**, the Driver connects over HTTPS. Set **Trust**:
@@ -241,6 +256,24 @@ than the **Timeout** (1 s by default) can cause it.
 5. For a slow server, open **Timing** and increase **Timeout**.
 6. [Redeploy](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task)
    each running task on the server.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Waiting for server"}>
+<Problem.Cause>
+
+The server answered 429 or 503 and asked the Driver to wait. See
+[Retry-After](#retry-after).
+
+</Problem.Cause>
+<Problem.Fix>
+
+No action is necessary. The Driver sends requests again when the wait ends. If the
+warning comes back often, decrease the **Rate** of the read tasks on the server.
+
+If the message shows when you click **Connect**, click **Connect** again after the wait,
+or click **Save anyway**.
 
 </Problem.Fix>
 </Problem.Item>

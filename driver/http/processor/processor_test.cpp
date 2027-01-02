@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -1497,6 +1498,181 @@ TEST(ProcessorTest, UnreachableKeepsWaitingRequestsWhenDeviceResponds) {
         EXPECT_EQ(resp.status_code, 200);
     }
     EXPECT_EQ(server->received_requests().size(), 11);
+}
+
+namespace {
+/// @brief clocks that move only when a test moves them.
+struct ManualClock {
+    /// @brief Sun, 06 Nov 1994 08:49:37 GMT.
+    static constexpr std::int64_t START = 784111777;
+    std::shared_ptr<std::atomic<std::int64_t>>
+        elapsed = std::make_shared<std::atomic<std::int64_t>>(0);
+
+    [[nodiscard]] Clock clock() const {
+        return {
+            .steady =
+                [elapsed = this->elapsed] {
+                    return std::chrono::steady_clock::time_point(
+                        std::chrono::nanoseconds(elapsed->load())
+                    );
+                },
+            .wall =
+                [elapsed = this->elapsed] {
+                    return x::telem::Timestamp(
+                        START * x::telem::SECOND.nanoseconds() + elapsed->load()
+                    );
+                },
+        };
+    }
+
+    void advance(const x::telem::TimeSpan span) const {
+        this->elapsed->fetch_add(span.nanoseconds());
+    }
+};
+
+/// @brief returns a GET route on path that answers status_code "busy" with
+/// retry_after as its Retry-After header.
+testutil::Route busy_route(
+    const std::string &path,
+    const std::string &retry_after,
+    const int status_code = 429
+) {
+    auto r = route(path);
+    r.status_code = status_code;
+    r.response_body = "busy";
+    r.response_headers = {{"Retry-After", retry_after}};
+    return r;
+}
+
+struct HoldCase {
+    std::string name;
+    testutil::Route route;
+};
+
+void PrintTo(const HoldCase &c, std::ostream *os) {
+    *os << c.name;
+}
+
+class HoldTest : public ::testing::TestWithParam<HoldCase> {};
+}
+
+/// @brief it should send nothing to a server for the 5 s that it asked for, and then
+/// send again.
+TEST_P(HoldTest, SendsNothingUntilWaitEnds) {
+    const auto server = serve({GetParam().route, route("/ok")});
+    const auto busy = make_gated_request(server->base_url(), GetParam().route.path, 6);
+    const auto ok = make_gated_request(server->base_url(), "/ok", 6);
+    const ManualClock clock;
+    Processor proc(DEFAULT_ACTIVE_POLL_TIMEOUT, clock.clock());
+
+    const auto refused = ASSERT_NIL_P(proc.execute(busy));
+    const auto description = "The server answered " +
+                             std::to_string(GetParam().route.status_code) +
+                             ": busy. It asked the Driver to wait, so the Driver sends "
+                             "it no requests for 5 s.";
+    EXPECT_EQ(refused.hold.value().description, description);
+    EXPECT_EQ(refused.hold.value().remaining, 5 * x::telem::SECOND);
+
+    clock.advance(4999 * x::telem::MILLISECOND);
+    const auto [held, err] = proc.execute(ok);
+    ASSERT_OCCURRED_AS(err, errors::HELD_ERROR);
+    EXPECT_EQ(err.data(), description);
+    EXPECT_FALSE(held.sent);
+    EXPECT_EQ(held.hold.value().description, description);
+    EXPECT_EQ(held.hold.value().remaining, x::telem::MILLISECOND);
+    EXPECT_EQ(server->received_requests().size(), 1);
+
+    clock.advance(x::telem::MILLISECOND);
+    const auto resp = ASSERT_NIL_P(proc.execute(ok));
+    EXPECT_FALSE(resp.hold.has_value());
+    EXPECT_EQ(server->received_requests().size(), 2);
+}
+
+namespace {
+/// @returns a case with a Date header one hour ahead of the clock of the test.
+HoldCase reply_date_case() {
+    auto r = busy_route("/busy", "Sun, 06 Nov 1994 09:49:42 GMT");
+    r.response_headers["Date"] = "Sun, 06 Nov 1994 09:49:37 GMT";
+    return {"ReplyDate", r};
+}
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Processor,
+    HoldTest,
+    ::testing::Values(
+        HoldCase{"Seconds429", busy_route("/busy", "5")},
+        HoldCase{"Seconds503", busy_route("/busy", "5", 503)},
+        HoldCase{"Date", busy_route("/busy", "Sun, 06 Nov 1994 08:49:42 GMT")},
+        reply_date_case()
+    ),
+    [](const auto &info) { return info.param.name; }
+);
+
+/// @brief it should hold no request when the response asks for no wait: with no
+/// Retry-After, with one that is not valid or is zero, or with another status code.
+TEST(ProcessorTest, HoldNeedsWaitOf429Or503) {
+    auto plain = route("/plain");
+    plain.status_code = 429;
+    const auto server = serve({
+        plain,
+        busy_route("/bad", "soon"),
+        busy_route("/zero", "0"),
+        busy_route("/ok", "5", 200),
+        busy_route("/error", "5", 500),
+    });
+    Processor proc;
+    for (const auto *path: {"/plain", "/bad", "/zero", "/ok", "/error"}) {
+        const auto resp = ASSERT_NIL_P(
+            proc.execute(make_gated_request(server->base_url(), path, 6))
+        );
+        EXPECT_FALSE(resp.hold.has_value()) << path;
+    }
+    EXPECT_EQ(server->received_requests().size(), 5);
+}
+
+/// @brief it should fail the requests that wait for a slot when a hold starts.
+TEST(ProcessorTest, HoldFailsWaitingRequests) {
+    const auto server = serve({busy_route("/busy", "5"), route("/a"), route("/b")});
+    Processor proc;
+    const auto results = proc.execute({
+        make_gated_request(server->base_url(), "/busy", 1),
+        make_gated_request(server->base_url(), "/a", 1),
+        make_gated_request(server->base_url(), "/b", 1),
+    });
+    ASSERT_NIL_P(results[0]);
+    ASSERT_OCCURRED_AS_P(results[1], errors::HELD_ERROR);
+    ASSERT_OCCURRED_AS_P(results[2], errors::HELD_ERROR);
+    EXPECT_EQ(server->received_requests().size(), 1);
+}
+
+/// @brief it should still send to the other servers during a hold.
+TEST(ProcessorTest, HoldIsPerBaseURL) {
+    const auto busy = serve({busy_route("/busy", "5")});
+    const auto other = serve({route("/ok")});
+    Processor proc;
+    ASSERT_NIL_P(proc.execute(make_gated_request(busy->base_url(), "/busy", 6)));
+    ASSERT_NIL_P(proc.execute(make_gated_request(other->base_url(), "/ok", 6)));
+    EXPECT_EQ(other->received_requests().size(), 1);
+}
+
+/// @brief it should keep the hold that ends last when two responses ask for one.
+TEST(ProcessorTest, HoldKeepsLaterEnd) {
+    auto shorter = busy_route("/short", "2");
+    shorter.delay = 50 * x::telem::MILLISECOND;
+    const auto server = serve({busy_route("/long", "5"), shorter});
+    const ManualClock clock;
+    Processor proc(DEFAULT_ACTIVE_POLL_TIMEOUT, clock.clock());
+    const auto results = proc.execute({
+        make_gated_request(server->base_url(), "/long", 2),
+        make_gated_request(server->base_url(), "/short", 2),
+    });
+    for (const auto &result: results)
+        ASSERT_NIL_P(result);
+    const auto held = proc.execute(make_gated_request(server->base_url(), "/long", 2));
+    ASSERT_OCCURRED_AS_P(held, errors::HELD_ERROR);
+    EXPECT_EQ(held.first.hold.value().remaining, 5 * x::telem::SECOND);
+    EXPECT_EQ(server->received_requests().size(), 2);
 }
 
 /// @brief it should fail the active and the waiting requests when it shuts down.

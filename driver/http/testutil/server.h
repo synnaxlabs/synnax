@@ -50,6 +50,8 @@ struct Route {
     int remaining_failures = 0;
     /// @brief the status code the route returns once remaining_failures runs out.
     int recovered_status_code = 200;
+    /// @brief headers of each response with status_code or live_status_code.
+    std::map<std::string, std::string> response_headers;
     /// @brief when set, the status code of each response in place of status_code, which
     /// a test can change while the server runs.
     std::shared_ptr<std::atomic<int>> live_status_code;

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <set>
 #include <span>
@@ -253,6 +254,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     fr.reserve(this->keys.size());
 
     std::vector<std::string> warnings;
+    std::optional<Hold> hold;
     std::size_t skipped = 0;
     std::size_t failed = 0;
     std::size_t rejected = 0;
@@ -263,6 +265,10 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
         const auto &[resp, req_err] = results[i];
         const auto &req = this->requests[i];
 
+        if (resp.hold.has_value()) {
+            hold = resp.hold;
+            continue;
+        }
         if (req_err.matches(errors::UNREACHABLE_ERROR)) unreachable++;
         if (req_err.matches(errors::SKIPPED_ERROR)) {
             skipped++;
@@ -336,6 +342,18 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             errors::UNSUPPORTED_ERROR,
             x::strings::join(warnings, "; ")
         );
+        return res;
+    }
+    // A warning, not an error, so that the backoff of the pipeline breaker adds no wait
+    // to the one that the server asked for.
+    if (hold.has_value()) {
+        auto description = hold->description;
+        if (!warnings.empty()) description += " " + x::strings::join(warnings, "; ");
+        if (!description.ends_with('.')) description += '.';
+        res.warning = {
+            .message = "Waiting for server",
+            .description = std::move(description),
+        };
         return res;
     }
     // An error, not a warning, so the pipeline breaker backs off from a device that

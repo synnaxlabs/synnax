@@ -1165,6 +1165,92 @@ TEST(HTTPReadTask, AllEndpoints5xxBacksOff) {
     EXPECT_NE(res.error.data().find("/b returned 503"), std::string::npos);
 }
 
+namespace {
+/// @brief builds and starts a source, with no Core, that reads the float at /value of
+/// each of paths into channels 2, 3, and so on.
+std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>>
+make_local_source(const std::vector<std::string> &paths, const std::string &base_url) {
+    std::vector<Endpoint> endpoints;
+    driver::icd::Resources resources;
+    for (const auto &path: paths) {
+        auto ep = local_endpoint(path);
+        const auto key = static_cast<synnax::channel::Key>(2 + endpoints.size());
+        ep.channels[0].key = key;
+        ep.endpoint.messages[0].bindings[0].channel = key;
+        resources.icds.push_back(ep.ic);
+        resources.channels.emplace(key, ep.channels[0]);
+        endpoints.push_back(std::move(ep));
+    }
+    const auto cfg = create_config(endpoints);
+    return make_source(
+        ASSERT_NIL_P(build_endpoints(resources, cfg.endpoints)),
+        cfg,
+        base_url
+    );
+}
+}
+
+/// @brief it should send nothing during the wait that a server asks for, and warn with
+/// no error, so that no backoff adds to the wait.
+TEST(HTTPReadTask, WaitsWhenServerAsks) {
+    auto busy = route("/busy", "slow down", 429);
+    busy.response_headers = {{"Retry-After", "60"}};
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {busy, route("/ok", R"({"value": 1.0})")}}
+    );
+    ASSERT_NIL(server.start());
+    auto [source, processor] = make_local_source({"/ok", "/busy"}, server.base_url());
+    const common::Warning warning{
+        .message = "Waiting for server",
+        .description = "The server answered 429: slow down. It asked the Driver to "
+                       "wait, so the Driver sends it no requests for 60 s.",
+    };
+
+    const auto [first, first_res] = read_from(*source);
+    ASSERT_NIL(first_res.error);
+    EXPECT_EQ(first_res.warning, warning);
+    // The other endpoint answered before the wait, so its value is kept.
+    ASSERT_EQ(first.size(), 1);
+    EXPECT_EQ(first.at<double>(2, 0), 1.0);
+
+    const auto [second, second_res] = read_from(*source);
+    ASSERT_NIL(second_res.error);
+    EXPECT_EQ(second_res.warning, warning);
+    EXPECT_TRUE(second.empty());
+    EXPECT_EQ(server.received_requests().size(), 2);
+}
+
+/// @brief it should name the other failures of the same poll after the wait, in full
+/// sentences.
+TEST(HTTPReadTask, WaitShowsOtherFailures) {
+    auto busy = route("/busy", "slow down", 429);
+    busy.response_headers = {{"Retry-After", "60"}};
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {busy, route("/a", "broken", 500), route("/b", "gone", 404)},
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto [source, processor] = make_local_source(
+        {"/a", "/busy", "/b"},
+        server.base_url()
+    );
+
+    const auto [fr, res] = read_from(*source);
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(fr.empty());
+    EXPECT_EQ(
+        res.warning,
+        (common::Warning{
+            .message = "Waiting for server",
+            .description = "The server answered 429: slow down. It asked the Driver to "
+                           "wait, so the Driver sends it no requests for 60 s. GET " +
+                           server.base_url() + "/a returned 500: broken; GET " +
+                           server.base_url() + "/b returned 404: gone.",
+        })
+    );
+}
+
 /// @brief a mix of 4xx and 5xx rejections on every endpoint should return a temporary
 /// error carrying each code.
 TEST(HTTPReadTask, MixedStatusFailuresBackOff) {

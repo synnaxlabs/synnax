@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -184,6 +185,15 @@ constexpr std::size_t MAX_BODY_EXCERPT_SIZE = 500;
     return x::strings::escape_line_breaks(text.substr(0, end)) + "...";
 }
 
+/// @brief a wait that a server asked for with a Retry-After header.
+struct Hold {
+    /// @brief what the server answered and how long the Driver waits, in full
+    /// sentences. It stays the same until the server answers again.
+    std::string description;
+    /// @brief how long the server gets no requests from now.
+    x::telem::TimeSpan remaining;
+};
+
 /// @brief an HTTP response.
 struct Response {
     /// @brief HTTP status code.
@@ -199,6 +209,9 @@ struct Response {
     /// @brief true when any byte of the request reached the wire, so the server may
     /// have acted on it even when the request failed.
     bool sent = false;
+    /// @brief the wait that the server asked for, in this response or in an earlier one
+    /// that kept the request from being sent.
+    std::optional<Hold> hold = std::nullopt;
 
     /// @brief returns the excerpt of the body.
     [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }

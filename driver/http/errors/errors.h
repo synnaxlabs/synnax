@@ -24,6 +24,8 @@ inline const x::errors::Error TEMPORARY_ERROR = driver::errors::TEMPORARY_HARDWA
 inline const x::errors::Error UNREACHABLE_ERROR = TEMPORARY_ERROR.sub("unreachable");
 /// @brief request dropped after an earlier request to the same device was unreachable.
 inline const x::errors::Error SKIPPED_ERROR = UNREACHABLE_ERROR.sub("skipped");
+/// @brief the error of a request that was not sent because its server asked for a wait.
+inline const x::errors::Error HELD_ERROR = TEMPORARY_ERROR.sub("held");
 /// @brief response body larger than the max_response_size of its request.
 inline const x::errors::Error TOO_LARGE_ERROR = CRITICAL_ERROR.sub("too_large");
 /// @brief the server does not support the method or the HTTP version of the request

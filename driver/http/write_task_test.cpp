@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1189,6 +1189,104 @@ TEST(HTTPWriteTask, NewerCommandReplacesRetry) {
         bodies_for_path(server.received_requests(), "/api/control"),
         (std::vector<std::string>{R"({"value":1})", R"({"value":2})"})
     );
+}
+
+/// @brief it should send the latest command once the wait that the server asked for
+/// ends, although the retry window is shorter, and send nothing before that.
+TEST(HTTPWriteTask, SendsLatestCommandAfterWaitOfServer) {
+    testutil::Server server(control_server({
+        .status_code = 429,
+        .response_body = "busy",
+        .remaining_failures = 1,
+        .response_headers = {{"Retry-After", "1"}},
+    }));
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        single_endpoint_cfg(),
+        server.base_url(),
+        RetryConfig{
+            .initial_wait = x::telem::MILLISECOND,
+            .window = x::telem::MILLISECOND,
+        }
+    );
+
+    const auto start = std::chrono::steady_clock::now();
+    send(*sink, 1, 1.0);
+    send(*sink, 1, 2.0);
+    EXPECT_EQ(
+        sink->held_warning(),
+        (common::Warning{
+            .message = "Retrying command",
+            .description = "POST " + server.base_url() +
+                           "/api/control: The server answered 429: busy. It asked the "
+                           "Driver to wait, so the Driver sends it no requests for 1 "
+                           "s. The task sends the command again until the device "
+                           "accepts it.",
+        })
+    );
+    ASSERT_NO_FATAL_FAILURE(wait_for_requests(server, 2));
+    EXPECT_GE(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+    ASSERT_NO_FATAL_FAILURE(wait_for_warning(*sink, ""));
+    EXPECT_EQ(
+        bodies_for_path(server.received_requests(), "/api/control"),
+        (std::vector<std::string>{R"({"value":1})", R"({"value":2})"})
+    );
+}
+
+/// @brief it should send no retry during a wait that the server asked another task
+/// for, show the wait in the status, and drop the command on a stop.
+TEST(HTTPWriteTask, RetryWaitsForWaitOfOtherTask) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                post_route("/api/control", 503),
+                {.method = Method::GET,
+                 .path = "/api/data",
+                 .status_code = 429,
+                 .response_headers = {{"Retry-After", "60"}}},
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto [sink, processor] = make_sink(
+        single_endpoint_cfg(),
+        server.base_url(),
+        RetryConfig{
+            .initial_wait = 10 * x::telem::MILLISECOND,
+            .max_wait = 10 * x::telem::MILLISECOND,
+        }
+    );
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const auto write_task = create_write_task(
+        ctx,
+        std::move(sink),
+        command_streamer(1.0)
+    );
+    x::breaker::Breaker cancel;
+    ASSERT_TRUE(write_task->start("start", cancel));
+    x::defer::defer stop_task([&] { write_task->stop("stop", true); });
+    ASSERT_EVENTUALLY_GE(server.received_requests().size(), 1);
+
+    const auto resp = ASSERT_NIL_P(processor->execute(
+        Request{
+            .url = server.base_url() + "/api/data",
+            .base_url = server.base_url(),
+            .timeout = x::telem::SECOND,
+        }
+    ));
+    ASSERT_TRUE(resp.hold.has_value());
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] {
+            return ctx->last_status().description.contains("asked the Driver to wait");
+        },
+        true,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(ctx->last_status().message, "Retrying command");
+    const auto sent = server.received_requests().size();
+    ASSERT_TRUE(write_task->stop("stop", true));
+    EXPECT_EQ(server.received_requests().size(), sent);
 }
 
 /// @brief a stop should drop a command that waits for a retry.

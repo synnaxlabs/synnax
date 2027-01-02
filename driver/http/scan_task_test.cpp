@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -150,6 +150,37 @@ TEST(HTTPScanTask, CheckFailsOnNon2xxStatus) {
         "The server responded with HTTP 503: Service Unavailable"
     );
     mock->stop();
+}
+
+/// @brief it should send no health check during the wait that a server asks for, and
+/// show the server as connected with a warning.
+TEST(HTTPScanTask, CheckWaitsWhenServerAsks) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .status_code = 503,
+                .response_body = "updating",
+                .response_headers = {{"Retry-After", "60"}},
+            }},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    const auto server = make_server(mock.base_url());
+    Processor processor;
+    for (int i = 0; i < 2; i++) {
+        const auto status = check_health(processor, offline_reader(), {server}).at(0);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+        EXPECT_EQ(status.message, "Waiting for server");
+        EXPECT_EQ(
+            status.description,
+            "The server answered 503: updating. It asked the Driver to wait, so the "
+            "Driver sends it no requests for 60 s."
+        );
+        EXPECT_TRUE(status.details.connected);
+    }
+    EXPECT_EQ(mock.received_requests().size(), 1);
 }
 
 /// @brief it should report a server that stops answering as unreachable.
@@ -819,6 +850,21 @@ TEST(HTTPScanTask, SampleNon2xxStatus) {
     );
 }
 
+/// @brief it should answer a sample with the wait that the server asked for.
+TEST(HTTPScanTask, SampleShowsWaitOfServer) {
+    const auto status = sample_route({
+        .status_code = 429,
+        .response_headers = {{"Retry-After", "60"}},
+    });
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Waiting for server");
+    EXPECT_EQ(
+        status.description,
+        "The server answered 429. It asked the Driver to wait, so the Driver sends it "
+        "no requests for 60 s."
+    );
+}
+
 /// @brief it should refuse to sample a response body larger than
 /// SAMPLE_MAX_RESPONSE_SIZE.
 TEST(HTTPScanTask, SampleResponseTooLarge) {
@@ -1065,23 +1111,27 @@ TEST(HTTPScanTask, SampleRequestEncodesBody) {
 }
 
 namespace {
-/// @brief runs cmd on a new scanner of task that reads secrets through reader, and
-/// returns its status.
+/// @brief runs cmd on a new scanner of task that reads secrets through reader and sends
+/// through processor, and returns its status.
 synnax::task::Status exec_once(
     const std::shared_ptr<synnax::Synnax> &client,
     const std::shared_ptr<secret::Reader> &reader,
     const synnax::task::Task &task,
-    synnax::task::Command cmd
+    synnax::task::Command cmd,
+    const std::shared_ptr<Processor> &processor = std::make_shared<Processor>()
 ) {
     const auto ctx = std::make_shared<task::MockContext>(client);
-    Scanner scanner(ctx, task, std::make_shared<Processor>(), reader);
+    Scanner scanner(ctx, task, processor, reader);
     EXPECT_TRUE(scanner.exec(cmd, task, ctx));
     EXPECT_EQ(ctx->snapshot().size(), 1);
     return ctx->last_status();
 }
 
 /// @brief runs a test connection command with args on a scanner that reaches no Core.
-synnax::task::Status test_connection_once(const x::json::json &args) {
+synnax::task::Status test_connection_once(
+    const x::json::json &args,
+    const std::shared_ptr<Processor> &processor = std::make_shared<Processor>()
+) {
     synnax::task::Task task;
     task.key = x::uuid::create();
     task.rack = 1;
@@ -1094,7 +1144,8 @@ synnax::task::Status test_connection_once(const x::json::json &args) {
             .type = TEST_CONNECTION_CMD_TYPE,
             .key = "cmd-1",
             .args = args,
-        }
+        },
+        processor
     );
 }
 }
@@ -1153,6 +1204,37 @@ TEST(HTTPScanTask, TestConnectionHealthCheckFailed) {
         x::json::json(status.details.data.value()),
         x::json::json({{"health_check_failed", true}})
     );
+}
+
+/// @brief it should answer with the wait that the server asked for, and not mark the
+/// health check as failed, for the answer that asks and for a test during the wait.
+TEST(HTTPScanTask, TestConnectionWaitsWhenServerAsks) {
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .status_code = 429,
+                .response_body = "busy",
+                .response_headers = {{"Retry-After", "60"}},
+            }},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    const x::json::json args = {{"server", make_server(mock.base_url()).to_json()}};
+    const auto processor = std::make_shared<Processor>();
+    for (int i = 0; i < 2; i++) {
+        const auto status = test_connection_once(args, processor);
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_EQ(status.message, "Waiting for server");
+        EXPECT_EQ(
+            status.description,
+            "The server answered 429: busy. It asked the Driver to wait, so the Driver "
+            "sends it no requests for 60 s."
+        );
+        EXPECT_FALSE(status.details.data.has_value());
+    }
+    EXPECT_EQ(mock.received_requests().size(), 1);
 }
 
 /// @brief it should answer with an error when the response pointer is malformed.

@@ -19,6 +19,7 @@ cc_library(
     deps = [
         "//driver/curl",
         "//driver/http/errors",
+        "//driver/http/retry_after",
         "//driver/http/types",
         "//x/cpp/errors",
         "//x/cpp/telem",

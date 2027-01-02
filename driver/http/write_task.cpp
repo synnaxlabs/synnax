@@ -54,6 +54,11 @@ command_keys(const std::vector<::synnax::http::WriteEndpoint> &endpoints) {
 /// endpoint accepted it.
 x::errors::Error
 send_error(const Request &req, const Response &resp, const x::errors::Error &req_err) {
+    if (resp.hold.has_value())
+        return {
+            req_err ? req_err : errors::from_status(resp.status_code),
+            req.describe() + ": " + resp.hold->description,
+        };
     if (req_err) return {req_err, req.describe() + ": " + req_err.data()};
     const auto status_err = errors::from_status(resp.status_code);
     if (!status_err) return x::errors::NIL;
@@ -154,6 +159,14 @@ void WriteTaskSink::Endpoint::drop() {
     this->dropped.merge(r.message.channels);
     this->drop_err = r.err;
     this->retry.reset();
+}
+
+void WriteTaskSink::Retry::hold(
+    const x::telem::TimeSpan remaining,
+    const x::telem::TimeSpan window
+) {
+    this->next = Clock::now() + remaining.chrono();
+    this->deadline = std::max(this->deadline, this->next + window.chrono());
 }
 
 void WriteTaskSink::drop_retries(std::unique_lock<std::mutex> &lock) {
@@ -263,9 +276,19 @@ void WriteTaskSink::run_retries() {
         if (err.matches(errors::TEMPORARY_ERROR)) {
             const auto now = Clock::now();
             retry.err = err;
-            retry.next = now + retry.wait.chrono();
-            retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
-            if (resend && retry.next < retry.deadline) continue;
+            if (resp.hold.has_value())
+                retry.hold(resp.hold->remaining, this->retry_cfg.window);
+            else {
+                retry.next = now + retry.wait.chrono();
+                retry.wait = std::min(retry.wait * 2, this->retry_cfg.max_wait);
+            }
+            if (resend && retry.next < retry.deadline) {
+                if (!resp.hold.has_value()) continue;
+                lock.unlock();
+                this->warning_changed();
+                lock.lock();
+                continue;
+            }
             due->drop();
         } else {
             if (err)
@@ -421,6 +444,8 @@ x::errors::Error WriteTaskSink::write(x::telem::Frame &frame) {
                 channels.merge(e->retry->message.channels);
                 if (channels.size() > newer) retry.deadline = e->retry->deadline;
             }
+            if (resp.hold.has_value())
+                retry.hold(resp.hold->remaining, this->retry_cfg.window);
             e->retry = std::move(retry);
             messages.clear();
         }
