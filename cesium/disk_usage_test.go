@@ -676,6 +676,56 @@ var _ = Describe("Disk usage", func() {
 			Expect(u.TimeRanges).To(Equal([]telem.Size{160}))
 		})
 
+		It("Should return no sizes when ctx ends after it read the usage", func(
+			ctx SpecContext,
+		) {
+			var (
+				disk  = fstestutil.Intercept(xfs.NewMem())
+				start = time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+				clock = timetestutil.NewClock(start)
+			)
+			watch, head := watchHeads()
+			r = createUsageRoot(
+				ctx,
+				disk,
+				watch,
+				cesium.WithClock(clock),
+				cesium.WithPartSize(telem.Byte),
+				cesium.WithChunkSize(1),
+			)
+			r.write(ctx, 0, 10, usageIndex, usageInt)
+			r.write(ctx, farAhead, 10, usageIndex, usageInt)
+			switchTwice(clock, head)
+			r.write(ctx, 2*farAhead, 10, usageAlone)
+			clocks := MustSucceed(r.db.Clocks(
+				ctx, []cesium.ChannelKey{usageAlone}, telem.TimeRangeMax,
+			))
+			Expect(clocks).To(HaveLen(1))
+			// The usage of many channels scans whole parts, which does not stop when
+			// ctx
+			// ends. The count after it reads the few stored channels one at a time.
+			asked := []cesium.ChannelKey{usageIndex, usageInt}
+			for key := range cesium.ChannelKey(100) {
+				asked = append(asked, 1_000+key)
+			}
+			ended, cancel := context.WithCancel(ctx)
+			defer cancel()
+			disk.Add(
+				at(".part", fstestutil.OpReadAt),
+				func(_ *fstestutil.Call, next func() error) error {
+					cancel()
+					return next()
+				},
+			)
+			Expect(r.db.DiskUsage(ended, asked, telem.TimeRangeMax)).
+				To(HaveField("TimeRanges", HaveLen(1)))
+			ended, cancel = context.WithCancel(ctx)
+			defer cancel()
+			Expect(r.db.DeletableUsage(
+				ended, asked, clocks, telem.TimeRangeMax,
+			)).Error().To(MatchError(context.Canceled))
+		})
+
 		It("Should return the errors of DiskUsage", func(ctx SpecContext) {
 			keys := []cesium.ChannelKey{usageInt}
 			Expect(r.db.DeletableUsage(

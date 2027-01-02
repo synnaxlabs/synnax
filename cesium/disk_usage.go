@@ -123,10 +123,13 @@ func (db *DB) DeletableUsage(
 		return u, err
 	}
 	sizes, missed, err := remove.Deletable(ctx, db.reads, keys, clocks, timeRanges)
+	if err != nil {
+		return DiskUsage{}, err
+	}
 	u.TimeRanges = sizes
 	u.Unread = lo.Uniq(append(u.Unread, missed...))
 	slices.Sort(u.Unread)
-	return u, err
+	return u, nil
 }
 
 // addFiles counts in c the files of each of keys, whose samples no record tells of.

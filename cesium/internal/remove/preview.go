@@ -90,7 +90,10 @@ func Deletable(
 	c, err := countDelete(
 		ctx, r, recorded, hidden, []telem.TimeRange{union(timeRanges)}, timeRanges,
 	)
-	return c.preview.Inside, append(others, c.missed(recorded)...), err
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.preview.Inside, append(others, c.missed(recorded)...), nil
 }
 
 // union returns the time range from the first start to the last end of timeRanges,
