@@ -1707,6 +1707,8 @@ func (snc *SelectNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.StateChannel, c.Next())
 	case "enumeration":
 		return patch.OptionalValue(&snc.SelectSymbolConfig.SelectConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.Units, c.Next())
 	case "disabled":
 		return patch.Value(&snc.SelectSymbolConfig.Disabled, c.Next())
 	case "size":

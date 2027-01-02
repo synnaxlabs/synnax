@@ -1291,7 +1291,9 @@ describe("control/aether/Controller", { timeout: 30_000 }, () => {
         .poll(() => statuses().at(-1))
         .toMatchObject({
           message: "Failed to command channel",
-          description: `"${ch.name}" takes psi, and °C does not convert to it.`,
+          description:
+            `"${ch.name}" takes psi, and °C does not convert to it. ` +
+            "Pick another unit for the control.",
         });
       expect(await stored()).toEqual([]);
     });

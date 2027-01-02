@@ -38,6 +38,7 @@ import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
 import { Cell } from "@/table/cells";
 import { TestCell } from "@/table/cells/testutil";
+import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import {
   click,
@@ -67,11 +68,12 @@ const LAYOUT = {
 
 const client = createTestClient();
 
-const createChannels = async (count: number): Promise<channel.Key[]> => {
+const createChannels = async (count: number, unit = ""): Promise<channel.Key[]> => {
   const channels = Array.from({ length: count }, () => ({
     name: id.create(),
     dataType: DataType.FLOAT32,
     virtual: true,
+    unit,
   }));
   return (await client.channels.create(channels)).map(({ key }) => key);
 };
@@ -93,8 +95,8 @@ interface Options {
   fill?: color.Color;
   borderRadius?: number;
   client?: Synnax | null;
-  /** core serves the samples in place of values. */
-  core?: SyntheticCore;
+  /** factory serves the samples in place of values. */
+  factory?: telem.Factory;
 }
 
 const setup = async (
@@ -108,7 +110,7 @@ const setup = async (
     fill,
     borderRadius,
     client = null,
-    core,
+    factory,
   }: Options = {},
 ) => {
   const onClick = vi.fn();
@@ -118,7 +120,7 @@ const setup = async (
     return () => (copied = undefined);
   };
   const control = createControl();
-  const { factory, sources, sinks } = TelemTest.createChannels(values);
+  const { factory: channels, sources, sinks } = TelemTest.createChannels(values);
   const { Counted, counts, reset } = createRenderCounter();
   let number: () => string | undefined = () => undefined;
   let checked: () => boolean = () => false;
@@ -150,7 +152,7 @@ const setup = async (
       ...stateIndicator.REGISTRY,
       ...control.registry,
     },
-    telemFactories: [core == null ? factory : telemTest.createRemoteFactory(core)],
+    telemFactories: [factory ?? channels],
     renderContext: canvasTest.record(),
   });
   const element = (config: Partial<Control> & Pick<Control, "variant">) => (
@@ -541,7 +543,8 @@ describe("Cell.Setpoint", () => {
     const now = TimeStamp.now();
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const [{ key: commandChannel }] = core.data;
-    const s = await setup({ ...SETPOINT, commandChannel }, { core });
+    const factory = telemTest.createRemoteFactory(core);
+    const s = await setup({ ...SETPOINT, commandChannel }, { factory });
     await expect.poll(() => core.streams(commandChannel)).toBe(true);
     await act(async () => core.advance(TimeSpan.SECOND));
     const [command] = core.readLatest([commandChannel], 1).get(commandChannel).series;
@@ -871,6 +874,35 @@ describe("Cell.Select", () => {
     const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
     await expect.poll(() => textOf("control-state")).toBe("Slow");
     await expect.poll(() => textOf("field")).toBe("Slow");
+  });
+
+  // 50 psi is 3.44737865 bar. A person can type more digits than a float32 keeps.
+  it.each([
+    ["in its own unit for a channel in another", "bar", "psi", 50, 3.44737865],
+    ["of ten digits for a channel with no unit", "", "", 3.141592654, 3.141592654],
+  ])("should send and show an option %s", async (_, unit, units, entry, sample) => {
+    const [stateChannel, commandChannel] = await createChannels(2, unit);
+    const { key } = await createEnumeration(client, [
+      createEntry("Low", 20),
+      createEntry("High", entry),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key, units },
+      { client, factory: TelemTest.createFloat32Factory(sample, unit) },
+    );
+    const textOf = (part: string) => s.find(`.pluto-table__${part}`).textContent;
+    await expect.poll(() => textOf("control-state")).toBe("High");
+    await expect.poll(() => textOf("field")).toBe("High");
+    expect(s.commandUnits()).toBe(units);
+  });
+
+  it.each([
+    ["the unit of its channel when it names none", "", "psi"],
+    ["a unit that does not convert, which fails the command", "°C", "°C"],
+  ])("should send its option in %s", async (_, units, expected) => {
+    const [commandChannel] = await createChannels(1, "psi");
+    const s = await setup({ variant: "select", commandChannel, units }, { client });
+    await expect.poll(s.commandUnits).toBe(expected);
   });
 
   it("should send the last commanded option again", async () => {

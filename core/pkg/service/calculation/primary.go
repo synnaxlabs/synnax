@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,10 +86,8 @@ func FirstStamp(
 // need from the store, when the stream brings the samples from before on. It can also
 // return samples from before those. Each part is one stretch of the store, on the clock
 // and with the alignment that it has there, and the stamps of the parts rise. The
-// samples have the data type of ch and the units that they are stored in, and
-// SamplesFrom returns only those after the last one that does not convert to the type.
-// It reads back from before, and stops after 65,536 samples or 64 MiB. A virtual
-// channel stores none.
+// samples have the data types and the units that they are stored in. It reads back from
+// before, and stops after 65,536 samples or 64 MiB. A virtual channel stores none.
 func SamplesFrom(
 	ctx context.Context,
 	frm *framer.Service,
@@ -187,12 +185,10 @@ func readBack(
 	if err := errors.Combine(it.Error(), it.Close()); err != nil {
 		return nil, err
 	}
-	// When the read needs only the last sample, that one goes alone, so an older one
-	// that the data type of ch does not hold cannot drop it.
+	// When the read needs only the last sample, that one goes alone.
 	if n == 1 && len(parts) > 0 && countTo(parts[0].Time, at) == parts[0].Time.Len() {
-		parts = []stljoin.Part{lastOf(parts[0])}
+		parts = []stljoin.Part{{Data: parts[0].Data.Last(), Time: parts[0].Time.Last()}}
 	}
-	parts = newestOf(parts, ch.DataType)
 	slices.Reverse(parts)
 	return parts, nil
 }
@@ -226,32 +222,6 @@ func countTo(stamps telem.Series, at telem.TimeStamp) int64 {
 	return int64(sort.Search(int(stamps.Len()), func(i int) bool {
 		return stamps.ValueAt[telem.TimeStamp](i) > at
 	}))
-}
-
-// lastOf returns the last sample of p.
-func lastOf(p stljoin.Part) stljoin.Part {
-	return stljoin.Part{Data: p.Data.Last(), Time: p.Time.Last()}
-}
-
-// newestOf returns parts, the newest first, up to the first sample that does not
-// convert to dt, converted to dt: a read gives each segment in its stored type, and a
-// join takes one type. Of a part that holds such a sample, it keeps the last sample at
-// most.
-func newestOf(parts []stljoin.Part, dt telem.DataType) []stljoin.Part {
-	for i, p := range parts {
-		data, err := telem.Convert(p.Data, dt)
-		if err == nil {
-			parts[i].Data = data
-			continue
-		}
-		p = lastOf(p)
-		if p.Data, err = telem.Convert(p.Data, dt); err != nil {
-			return parts[:i]
-		}
-		parts[i] = p
-		return parts[:i+1]
-	}
-	return parts
 }
 
 // Clocks returns the clock of each channel among keys, as snap sees them: zero for a
