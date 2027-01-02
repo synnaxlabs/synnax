@@ -21,19 +21,36 @@ interface Point {
   address: string;
 }
 
-const countMatched = ({ device, address }: Point, term: string): number =>
-  search
-    .words(`${device} ${address}`, term, { typos: false })
-    .filter(({ matched }) => matched > 0).length;
+const namesOf = ({ name, description }: channel.Channel): string =>
+  `${name} ${description}`;
 
-// The Core also takes the other names of a port, so a point can match in part.
-const findClosest = (points: Point[], term: string): Point | undefined => {
+const wordsOf = (term: string): string[] =>
+  search.words(term, "").map(({ index, length }) => term.slice(index, index + length));
+
+const has = (text: string, word: string): boolean =>
+  search.matches(text, word, { typos: false });
+
+/**
+ * @returns the point that the most words of term name, or undefined when the term found
+ * the channel by its names.
+ */
+const findClosest = (
+  points: Point[],
+  term: string,
+  names: string,
+): Point | undefined => {
+  const words = wordsOf(term);
   let closest: Point | undefined;
   let most = 0;
-  for (const point of points) {
-    const count = countMatched(point, term);
+  for (const { device, address } of points) {
+    // The Core finds no channel by its device alone.
+    if (words.every((word) => has(device, word))) continue;
+    const rest = words.filter((word) => !has(`${device} ${address}`, word));
+    // A word that nothing here holds can be another name of the port, such as EIO0.
+    if (rest.some((word) => has(names, word))) continue;
+    const count = words.length - rest.length;
     if (count <= most) continue;
-    closest = point;
+    closest = { device, address };
     most = count;
   }
   return closest;
@@ -56,7 +73,7 @@ const ReadPoint = ({
       id == null ? undefined : devices?.find((d) => resource.idsEqual(d.id, id));
     return device == null ? [] : [{ device: device.name, address }];
   });
-  const closest = findClosest(named, term);
+  const closest = findClosest(named, term, namesOf(ch));
   if (closest == null) return children;
   // The device gives up its room first, so a cut label still names the port.
   return (
@@ -90,7 +107,6 @@ export interface MatchedPointProps
  * channel, when the term is empty or matches the name and the description.
  */
 export const MatchedPoint = ({ term = "", ...rest }: MatchedPointProps): ReactNode => {
-  const { name, description } = rest.channel;
-  if (search.matches(`${name} ${description}`, term)) return rest.children;
+  if (search.matches(namesOf(rest.channel), term)) return rest.children;
   return <ReadPoint term={term} {...rest} />;
 };

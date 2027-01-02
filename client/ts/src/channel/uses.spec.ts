@@ -344,6 +344,33 @@ describe("Uses", () => {
       await expect.poll(cachedUses).toEqual([use("AIN5")]);
     });
 
+    it("should follow a port change in a search by point", async () => {
+      await client.connect();
+      await waitForStreamLive(client.connection);
+      const ch = await createChannel();
+      const { dev, move } = await createTask([ch]);
+      const deviceWord = mustAt(dev.name.split("-"), 1);
+      const watch = async (port: string) => {
+        const live = client.channels.watch({
+          searchTerm: `${deviceWord} ${port}`,
+          byPoint: true,
+        });
+        onTestFinished(live.onChange(() => {}));
+        await live.retrieve();
+        return () => live.getCached()?.records.some(({ key }) => key === ch.key);
+      };
+      const [before, after] = [await watch("AIN0"), await watch("AIN5")];
+      expect(before()).toBe(true);
+      expect(after()).toBe(false);
+      await move("AIN5");
+      await expect.poll(after).toBe(true);
+      await expect.poll(before).toBe(false);
+      // The first move can follow the event of the new channel instead.
+      await move("AIN0");
+      await expect.poll(before).toBe(true);
+      await expect.poll(after).toBe(false);
+    });
+
     describe("on a device", () => {
       const onDevice = (key: string) => ({
         where: { devices: [labjack.device.resourceID(key)] },

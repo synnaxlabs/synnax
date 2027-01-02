@@ -60,6 +60,31 @@ describe("Channel.MatchedPoint", () => {
     await waitFor(() => expect(container.textContent).toBe(`${device.name} AIN3`));
   });
 
+  it("should show its children when the name holds the words that the point does not", async () => {
+    const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
+    const byNames = `${channel.name} ${device.name}`;
+    const byOtherName = `${device.name} eio0`;
+    const { container } = render(
+      <>
+        <Channel.MatchedPoint channel={channel} term={byNames}>
+          {FOLDER}
+        </Channel.MatchedPoint>
+        {", "}
+        <Channel.MatchedPoint channel={channel} term={byOtherName}>
+          {FOLDER}
+        </Channel.MatchedPoint>
+        {", "}
+        <Channel.MatchedPoint channel={channel} term={device.name}>
+          {FOLDER}
+        </Channel.MatchedPoint>
+      </>,
+      { wrapper: await createAsyncSynnaxWrapper({ client }) },
+    );
+    await waitFor(() =>
+      expect(container.textContent).toBe(`${FOLDER}, ${device.name} AIN2, ${FOLDER}`),
+    );
+  });
+
   it.each([
     ["the term matches the name", (name: string) => name],
     ["there is no term", () => undefined],

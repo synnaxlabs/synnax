@@ -59,6 +59,7 @@ var _ = Describe("MatchDevices", func() {
 			devices []resource.ID,
 			allowed func(resource.ID) bool,
 		) ([]channel.Point, error) {
+			GinkgoHelper()
 			// The filter counts a task that the subject cannot retrieve.
 			Expect(allowed).To(BeNil())
 			asked, read = devices, snap
