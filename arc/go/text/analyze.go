@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -4275,6 +4275,10 @@ func (p *inputParser) parseVariable(
 			return nil, paramType, false
 		}
 		value, truncated = parsed.Value, parsed.Truncated
+		// A variable with no node keeps this period, so the call can never run.
+		if rn == nil && !p.checkPeriod(expr, t.Unit, paramType.Unit, parsed) {
+			return nil, paramType, false
+		}
 	}
 	if check || truncated {
 		expression.CheckUnits(p.ctx, expression.Write{
@@ -4321,12 +4325,27 @@ func (p *inputParser) convertArgument(
 		return nil, false
 	}
 	// The stage body warns about an integer that the parameter truncates.
-	if parsed.Truncated && types.UnitsReciprocal(sym.Type.Unit, paramType.Unit) {
-		expression.CheckUnits(p.ctx, expression.Write{
-			AST: expr, Source: sym.Type, Target: paramType, RoundsToZero: true,
-		})
+	if !p.checkPeriod(expr, sym.Type.Unit, paramType.Unit, parsed) {
+		return nil, false
 	}
 	return parsed.Value, true
+}
+
+// checkPeriod reports whether period, which converts a value in the unit from to the
+// unit to, is usable. It adds an error when from is a rate and its period rounds to 0.
+// Only a symbol.Symbol.ReciprocalInput takes a rate, so to is the unit of a timer.
+func (p *inputParser) checkPeriod(
+	expr parser.IExpressionContext,
+	from, to *types.Unit,
+	period literal.ParsedValue,
+) bool {
+	if !period.Truncated || !types.UnitsReciprocal(from, to) {
+		return true
+	}
+	p.ctx.Diagnostics.Add(codes.FuncArgValue.Atf(
+		expr, "the period of a rate in %s rounds to 0 %s", from.Name, to.Name,
+	))
+	return false
 }
 
 func (p *inputParser) parseChannel(

@@ -961,19 +961,9 @@ var _ = Describe("Text", func() {
 				"func f(r i64 hz) i64 s {\nreturn r\n}", 0),
 			Entry("a rate with a period that rounds to 0 at the top level",
 				"d i64 s := 10hz", 1),
-			Entry("a rate parameter with a period that rounds to 0",
-				"import time\nstage s(r i64 hz) {\n"+
-					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
-					"true => s(r=3000mhz)", 1),
-			Entry(
-				"a rate variable with a period that rounds to 0",
-				"import time\nv := 3000mhz\ncount_ch -> time.interval(period=v) -> flag_ch",
-				1,
-			),
-			Entry("a rate variable bound to a parameter with a period that rounds to 0",
-				"import time\nv := 3000mhz\nstage s(r i64 hz) {\n"+
-					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
-					"true => s(r=v)", 1),
+			Entry("a rate variable that changes, with a period that rounds to 0",
+				"import time\nsequence main() {\nv := 3000mhz\nstage s1 {\n"+
+					"time.interval(period=v) -> flag_ch\n5mhz -> v\n}\n}", 1),
 			Entry("a parameter that truncates an integer",
 				"func hold(x i64 s) i64 s {\nreturn x\n}\n"+
 					"stage s(d i64 ms) {\ncount_ch -> hold(x=d) -> sink_ch\n}\n"+
@@ -991,6 +981,30 @@ var _ = Describe("Text", func() {
 				"func f(x i64 s) i64 min {\nys := [1min]\nys[0] = x\nreturn ys[0]\n}",
 				1,
 			),
+		)
+
+		DescribeTable("Should reject an interval with a period that rounds to 0",
+			func(ctx SpecContext, source string) {
+				_, diagnostics := analyzeText(ctx, source)
+				Expect(*diagnostics).To(ConsistOf(SatisfyAll(
+					HaveField("Code", codes.FuncArgValue.Code),
+					HaveField("Severity", codes.FuncArgValue.Severity),
+					HaveField("Message", MatchRegexp(
+						"the period of a rate in m?hz rounds to 0 ns",
+					)),
+				)))
+			},
+			Entry("from a rate variable",
+				"import time\nv := 3000mhz\n"+
+					"count_ch -> time.interval(period=v) -> flag_ch"),
+			Entry("from a rate parameter",
+				"import time\nstage s(r i64 hz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"true => s(r=3000000000hz)"),
+			Entry("from a rate variable bound to a parameter",
+				"import time\nv := 3000mhz\nstage s(r i64 mhz) {\n"+
+					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
+					"true => s(r=v)"),
 		)
 
 		DescribeTable("Should fix a write that truncates an integer",
