@@ -16,7 +16,8 @@ import path from "path";
 import { defineConfig } from "vite";
 import { copyFileSync, mkdirSync } from "fs";
 
-// The specs of what Firefox does in its own way: drags, and keys in a name.
+// The spec files that also run in Firefox, which starts a drag and takes the keys of a
+// name in its own way.
 const FIREFOX_SPECS = [
   "src/haul/Haul.browser.spec.tsx",
   "src/select/rename.browser.spec.tsx",
