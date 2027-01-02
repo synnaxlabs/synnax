@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -122,12 +122,12 @@ const BoundInput = ({
 }: BoundInputProps): ReactElement => (
   <Input.Item
     label={LABELS[edge]}
-    grow
+    className={CSS.BE("line-plot", "toolbar", "axes-number")}
     status={refused ? "error" : undefined}
     helpText={refused ? REFUSALS[edge] : undefined}
-    showHelpText={false}
   >
     <Input.Numeric
+      status={refused ? "error" : undefined}
       value={manual ? value : undefined}
       placeholder="Enter a value to override"
       endContent={manual ? undefined : <Input.AutoBadge />}
@@ -144,8 +144,7 @@ const BoundInput = ({
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
-  const { units } = LinePlot.useAxisUnits({ axisKey });
-  const unitsSelect = LinePlot.useAxisUnitsSelect({ axisKey });
+  const { units, select } = LinePlot.useAxisUnits({ axisKey });
   const textColor = Theming.use().colors.text;
   const [refused, setRefused] = useState<Edge | null>(null);
 
@@ -204,7 +203,10 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onAuto={handleAutoBoundEnable(edge)}
           />
         ))}
-        <Input.Item label="Tick spacing" grow>
+        <Input.Item
+          label="Tick spacing"
+          className={CSS.BE("line-plot", "toolbar", "axes-number")}
+        >
           <Input.Numeric
             resetValue={DEFAULT_TICK_SPACING}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
@@ -229,7 +231,7 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             label="Units"
             className={CSS.BE("line-plot", "toolbar", "axes-units")}
           >
-            <Unit.Select {...unitsSelect} />
+            <Unit.Select {...select} />
           </Input.Item>
         )}
         {axis.key.startsWith("y") && (

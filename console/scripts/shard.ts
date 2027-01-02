@@ -25,15 +25,15 @@ export interface File {
  */
 export const deal = (files: File[], count: number): number[] => {
   const byProject = new Map<string, number[]>();
-  files.forEach(({ project }, i) => {
+  for (const [i, { project }] of files.entries()) {
     const indices = byProject.get(project) ?? [];
     indices.push(i);
     byProject.set(project, indices);
-  });
+  }
   const shards = new Array<number>(files.length);
   const totals = new Array<number>(count).fill(0);
   const ids = [...totals.keys()];
-  [...byProject.keys()].sort().forEach((project) => {
+  for (const project of [...byProject.keys()].sort()) {
     const indices = byProject.get(project) ?? [];
     indices.sort(
       (a, b) =>
@@ -41,22 +41,22 @@ export const deal = (files: File[], count: number): number[] => {
     );
     // The shards with the fewest files take the extra files, so the totals stay even.
     const targets = new Array<number>(count).fill(Math.floor(indices.length / count));
-    [...ids]
+    const smallest = [...ids]
       .sort((a, b) => totals[a] - totals[b] || a - b)
-      .slice(0, indices.length % count)
-      .forEach((s) => targets[s]++);
+      .slice(0, indices.length % count);
+    for (const s of smallest) targets[s]++;
     const bytes = new Array<number>(count).fill(0);
     const counts = new Array<number>(count).fill(0);
-    indices.forEach((i) => {
+    for (const i of indices) {
       let best = -1;
       for (let s = 0; s < count; s++)
         if (counts[s] < targets[s] && (best === -1 || bytes[s] < bytes[best])) best = s;
       shards[i] = best;
       bytes[best] += files[i].size;
       counts[best]++;
-    });
-    ids.forEach((s) => (totals[s] += targets[s]));
-  });
+    }
+    for (const s of ids) totals[s] += targets[s];
+  }
   return shards;
 };
 

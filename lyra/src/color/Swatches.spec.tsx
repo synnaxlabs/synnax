@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, type RenderResult } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -55,7 +56,7 @@ describe("Swatches", () => {
 
     it("should offer a repeated color once", () => {
       const c = render(
-        <Color.Provider presets={[...PRESETS, PRESETS[0]]}>
+        <Color.Provider presets={[...PRESETS, mustAt(PRESETS, 0)]}>
           <Color.Swatches value={undefined} onChange={vi.fn()} />
         </Color.Provider>,
         { wrapper: Wrapper },
@@ -130,7 +131,7 @@ describe("Swatches", () => {
         `.${CSS.BE("color-swatches", "grid")}`,
       );
       expect(grids).toHaveLength(2);
-      expect(grids[1].querySelector(`[aria-label="#123456"]`)).not.toBeNull();
+      expect(mustAt(grids, 1).querySelector(`[aria-label="#123456"]`)).not.toBeNull();
     });
 
     it("should pick a frequent color with one click", () => {

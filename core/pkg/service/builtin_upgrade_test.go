@@ -28,6 +28,15 @@ import (
 )
 
 var _ = Describe("Built-in name upgrade", func() {
+	const (
+		castInLen = "func len() {v f32} f32 {\n    a series i64 := [3]\n" +
+			"    return v + f32((series u64(a) * 2)[0])\n}\nin -> len() -> out"
+		castInLen1 = "func len_1() {v f32} f32 {\n    a series i64 := [3]\n" +
+			"    cast_in := a\n    cast_out := [u64(0)][0:len(cast_in)]\n" +
+			"    for cast_i, cast_v := cast_in {\n" +
+			"        cast_out[cast_i] = u64(cast_v)\n    }\n" +
+			"    return v + f32((cast_out * 2)[0])\n}\nin -> len_1() -> out"
+	)
 	noEdit := func([]channelv1.Channel) {}
 
 	DescribeTable("Should compile an upgraded Arc that declared the name",
@@ -61,7 +70,18 @@ var _ = Describe("Built-in name upgrade", func() {
 				"in -> f()",
 			"func f() {x f32} i64 {\n    len_1 := len(\"abc\")\n    return len_1\n}\n"+
 				"in -> f()"),
+		Entry("for a function with a series cast, whose new text calls len",
+			castInLen, castInLen1),
 	)
+
+	It("Should rename before the cast pass in an imported file", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"in", "out"}, noEdit)
+		l := MustOpenContext(layer.Open(ctx, n))
+		key := importArcV062(ctx, n, l, "arc", "file", castInLen)
+		Expect(sourceOf(ctx, n, key)).To(Equal(castInLen1))
+		MustSucceed(l.Arc.CompileProgram(ctx, key))
+	})
 
 	It("Should give a module and the Arc that calls it the same names", func(
 		ctx SpecContext,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,12 +13,13 @@
 package imports
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"slices"
-	"sort"
 	"strings"
 
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -123,28 +124,61 @@ func (m *Manager) Conflicts() map[string][]string {
 			out = make(map[string][]string)
 		}
 		s := paths.Slice()
-		sort.Strings(s)
+		slices.Sort(s)
 		out[ident] = s
 	}
 	return out
 }
 
-// Aliases returns the aliases that resolve conflicts, as Conflicts returns them. A
-// path whose last segment is the conflicting name keeps the name. Each other path
-// prefixes the name with its last segment, so "color" from "@synnaxlabs/x" becomes
-// "xcolor".
-func Aliases(conflicts map[string][]string) map[Key]string {
+// Aliases returns the aliases that resolve conflicts, as Conflicts returns them. An
+// import in fixed keeps its name, since the template of the file writes it. Else a path
+// whose last segment is the conflicting name keeps the name. Each other path prefixes
+// the name with its last segment, so "color" from "@synnaxlabs/x" becomes "xcolor".
+// When that segment is the name itself, the alias is the name and "Module".
+func Aliases(conflicts map[string][]string, fixed ...Key) map[Key]string {
 	aliases := make(map[Key]string)
 	for name, paths := range conflicts {
+		taken := slices.ContainsFunc(fixed, func(k Key) bool {
+			return k.Name == name && slices.Contains(paths, k.Path)
+		})
 		for _, p := range paths {
+			key := Key{Path: p, Name: name}
 			segment := path.Base(strings.TrimSuffix(p, "/types.gen"))
-			if segment == name {
+			if slices.Contains(fixed, key) || (segment == name && !taken) {
 				continue
 			}
-			aliases[Key{Path: p, Name: name}] = segment + name
+			aliases[key] = segment + name
+			if segment == name {
+				aliases[key] = name + "Module"
+			}
 		}
 	}
 	return aliases
+}
+
+// Render renders a file with render, and renders it again with aliases when two modules
+// export one name to it. render imports each name in aliases under its alias, and
+// returns the content and the Manager that holds the imports of the file. Each import
+// in fixed keeps its name. Render returns an error when the aliases also conflict.
+func Render(
+	render func(aliases map[Key]string) ([]byte, *Manager, error),
+	fixed ...Key,
+) ([]byte, error) {
+	content, m, err := render(nil)
+	if err != nil {
+		return nil, err
+	}
+	conflicts := m.Conflicts()
+	if len(conflicts) == 0 {
+		return content, nil
+	}
+	if content, m, err = render(Aliases(conflicts, fixed...)); err != nil {
+		return nil, err
+	}
+	if conflicts = m.Conflicts(); len(conflicts) > 0 {
+		return nil, errors.Newf("unresolvable import name conflicts: %v", conflicts)
+	}
+	return content, nil
 }
 
 // SynnaxImports returns Synnax workspace imports (paths starting with @synnaxlabs/),
@@ -180,6 +214,9 @@ func (m *Manager) filter(keep func(string) bool) []NamedImport {
 			out = append(out, NamedImport{Path: path, Namespace: ident})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	slices.SortFunc(
+		out,
+		func(a, b NamedImport) int { return cmp.Compare(a.Path, b.Path) },
+	)
 	return out
 }

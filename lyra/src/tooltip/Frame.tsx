@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,7 +58,7 @@ const OFFSET = 6;
 
 /**
  * The positioned tooltip box in the top layer, following its anchor and content through
- * resizes.
+ * resizes and scrolls.
  */
 export const Frame = ({
   anchor,
@@ -102,10 +102,15 @@ export const Frame = ({
   };
   usePopover(ref, true, portalTarget);
   useLayoutEffect(reposition);
-  const observeAnchor = useResize(reposition);
+  const observeAnchor = useResize(reposition, { deferred: true });
   useEffect(() => observeAnchor(anchor), [anchor, observeAnchor]);
-  const resizeRef = useResize(reposition);
+  const resizeRef = useResize(reposition, { deferred: true });
   useWindowResize(reposition);
+  useEffect(() => {
+    const handleScroll = (): void => reposition();
+    window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [reposition]);
   const combinedRef = useCombinedRefs(ref, resizeRef);
   return createPortal(
     <div

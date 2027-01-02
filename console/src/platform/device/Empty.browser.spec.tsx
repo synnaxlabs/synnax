@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type Synnax } from "@synnaxlabs/client";
+import { channel, ni, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -51,6 +51,7 @@ const createSources = (
   return {
     select: {
       retrieve,
+      resourceID: ni.device.resourceID,
       List: ({ visible, onChange }) => (
         <>
           {visible &&

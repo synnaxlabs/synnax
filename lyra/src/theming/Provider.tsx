@@ -88,6 +88,12 @@ const parseThemes = (
   );
 };
 
+/**
+ * Holds the selected theme and the functions that change it, for {@link Provider}.
+ *
+ * @throws {Error} if `themes` has no theme for the selected key, such as an unknown
+ * `lightTheme`, `darkTheme`, or key given to `setTheme`.
+ */
 export const useProvider = ({
   theme,
   themes = baseTheme.SYNNAX_THEMES,
@@ -111,8 +117,8 @@ export const useProvider = ({
   const handleToggle = (): void => {
     const keys = Object.keys(themes);
     const index = keys.indexOf(selected);
-    const nextIndex = (index + 1) % keys.length;
-    setSelected(keys[nextIndex]);
+    const next = keys[(index + 1) % keys.length];
+    if (next != null) setSelected(next);
   };
 
   const parsedTheme = parsedThemes[selected];
@@ -128,6 +134,7 @@ export const useProvider = ({
     return () => query?.removeEventListener("change", listener);
   }, [theme]);
 
+  if (parsedTheme == null) throw new Error(`no theme has the key "${selected}"`);
   return {
     theme: parsedTheme,
     toggleTheme: toggleTheme ?? handleToggle,
@@ -152,10 +159,10 @@ const setThemeClass = (el: HTMLElement, theme: baseTheme.Theme): void => {
 };
 
 // Colors that ease into the new theme would trail the crossfade.
-const finishTransitions = (): void =>
-  document.getAnimations().forEach((animation) => {
+const finishTransitions = (): void => {
+  for (const animation of document.getAnimations())
     if (animation instanceof CSSTransition) animation.finish();
-  });
+};
 
 /**
  * Provides the theme and applies its CSS variables to el, or to the document root when

@@ -45,11 +45,13 @@ interface RenderOptions {
   width?: number;
   /** Makes the form scroll past this height. */
   height?: number;
+  /** Fails the check of the Requests section. */
+  failed?: boolean;
 }
 
 const renderForm = async (
   values: Partial<Values> = {},
-  { width = 800, height }: RenderOptions = {},
+  { width = 800, height, failed }: RenderOptions = {},
 ) => {
   let form: Form.UseReturn<typeof schema> | undefined;
   const Harness = (): ReactElement => {
@@ -74,6 +76,7 @@ const renderForm = async (
             paths={REQUESTS}
             summarize={summarizeRequests}
             defaults={DEFAULTS}
+            failed={failed}
           >
             <Form.NumericField path={path.limit} label="Limit" />
           </Form.OptionalSection>
@@ -132,6 +135,12 @@ describe("Form.OptionalSection", () => {
     await expect.element(requests).toHaveAttribute("aria-expanded", "false");
     act(() => form().set(path.timeout, 1));
     await expect.element(timing).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("should open when a check of the whole section failed", async () => {
+    const { timing, requests } = await renderForm({}, { failed: true });
+    await expect.element(requests).toHaveAttribute("aria-expanded", "true");
+    await expect.element(timing).toHaveAttribute("aria-expanded", "false");
   });
 
   it("should show the error of a hidden field in time for focusFirstError", async () => {

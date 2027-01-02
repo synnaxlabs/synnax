@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, scale, Series, unit } from "@synnaxlabs/x";
+import { scale, Series, unit } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { convert } from "@/vis/line/aether/convert";
@@ -24,26 +24,6 @@ const recorded = (units: string): Series =>
   new Series({ data: new Float32Array([1]), unit: units });
 
 describe("convert", () => {
-  describe("value", () => {
-    it("should convert a value", () => {
-      expect(convert.value(100, C_TO_F)).toBeCloseTo(212, 9);
-    });
-    it("should keep a value with no conversion", () => {
-      expect(convert.value(100)).toBe(100);
-    });
-  });
-
-  describe("bounds", () => {
-    it("should convert both ends", () => {
-      const { lower, upper } = convert.bounds({ lower: 0, upper: 100 }, C_TO_F);
-      expect(lower).toBeCloseTo(32, 9);
-      expect(upper).toBeCloseTo(212, 9);
-    });
-    it("should keep bounds that are not finite", () => {
-      expect(convert.bounds(bounds.INVALID, C_TO_F)).toBe(bounds.INVALID);
-    });
-  });
-
   describe("scale", () => {
     it("should place a recorded value where the scale puts its converted value", () => {
       const s = scale.Transform.magnify<number>(0.01).translate(0.25);

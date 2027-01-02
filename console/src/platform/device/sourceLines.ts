@@ -38,10 +38,10 @@ export const sourceLinesOf = (
         Number(a.direction === "write") - Number(b.direction === "write") ||
         compare.natural(a.name, b.name),
     );
-  uses.forEach(({ key, name, id, points, direction }) => {
-    if (id.type !== "task") return;
-    points.forEach(({ device, address }) => {
-      if (device == null || address === "") return;
+  for (const { key, name, id, points, direction } of uses) {
+    if (id.type !== "task") continue;
+    for (const { device, address } of points) {
+      if (device == null || address === "") continue;
       const lineKey = `${id.key}/${device.key}/${address}`;
       const line = lines.get(lineKey);
       if (line == null)
@@ -56,8 +56,8 @@ export const sourceLinesOf = (
       // A task that reads and writes a channel is two of its uses.
       else if (line.channels.every((c) => c.key !== key))
         line.channels.push({ key, name });
-    });
-  });
+    }
+  }
   return [...lines.values()].toSorted(
     (a, b) =>
       compare.natural(a.device.key, b.device.key) ||
@@ -99,10 +99,9 @@ export const placeLines = (
     placed.set(key, to.address);
     taken.add(to.terminal);
   };
-  lines.forEach((line) => place(line, ({ address }) => address === line.address));
-  lines.forEach((line) => {
+  for (const line of lines) place(line, ({ address }) => address === line.address);
+  for (const line of lines)
     if (!placed.has(line.key)) place(line, ({ connector }) => connector == null);
-  });
   return placed;
 };
 
@@ -133,11 +132,10 @@ export const describeLosses = (
     const name = channels.length === 1 ? names.get(channels[0]) : undefined;
     return `${name ?? `${channels.length} channels`}: ${note}.`;
   });
-  needs.forEach(({ channel, address }) =>
+  for (const { channel, address } of needs)
     sentences.push(
       `Check ${names.get(channel) ?? "another channel"}, which still uses ${address}.`,
-    ),
-  );
+    );
   const tared =
     clearedTares.length > MOST_NAMES
       ? `${clearedTares.length} channels`
@@ -171,10 +169,10 @@ export const describeChanges = ({
     lines.flatMap(({ channels }) => channels.map(({ key, name }) => [key, name])),
   );
   const swaps = swapsOf(moved, picked);
-  swaps.forEach(({ channels, from }) => {
+  for (const { channels, from } of swaps) {
     const name = nameAt(from);
     if (channels.length === 1 && name != null) names.set(channels[0], name);
-  });
+  }
   const sentences =
     swaps.length > MOST_NAMES
       ? [`${swaps.length} other channels swap with these.`]

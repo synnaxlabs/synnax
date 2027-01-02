@@ -37,6 +37,7 @@ var _ = Describe("Check: the replayable routes", func() {
 		Entry("the impact plan", "/impact/plan"),
 		Entry("the group retrieve", "/group/retrieve"),
 		Entry("the count of limited channels", "/channel/count-limited"),
+		Entry("the count of channels in groups", "/channel/count-within"),
 	)
 
 	DescribeTable("Should not list a route that writes",

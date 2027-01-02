@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1391,8 +1391,8 @@ func (s *Symbol) ChannelText(path string) string {
 // does not read text there as a channel. A bare name is taken by a symbol that s or a
 // scope above it declares, by an ambient symbol, or by an import alias. A dotted name
 // is taken by a member of an imported module, by a member of the body that a variable
-// names, or by a parameter that takes a stage or a sequence. Captures consults no
-// channel resolver.
+// names, by a field of a struct that a variable holds, or by a parameter that takes a
+// stage or a sequence. Captures consults no channel resolver.
 func (s *Symbol) Captures(text string) bool {
 	head, tail, dotted := strings.Cut(text, ".")
 	if !dotted {
@@ -1405,6 +1405,9 @@ func (s *Symbol) Captures(text string) bool {
 	if variable := s.bodyCopy(head); variable != nil {
 		return variable.CopyOrigin().Target.BodyMember(tail) != nil
 	}
+	if variable := s.findDeclared(head, (*Symbol).HoldsStruct); variable != nil {
+		return variable.Field(tail) != nil
+	}
 	alias := s.findModule(head)
 	if alias == nil || alias.Target == nil {
 		return false
@@ -1413,6 +1416,10 @@ func (s *Symbol) Captures(text string) bool {
 	member, exported := alias.Target.member(name, resolveOpts{})
 	if member == nil || !exported {
 		return false
+	}
+	if nested && member.HoldsStruct() {
+		field, exported := alias.Target.member(FieldName(name, path), resolveOpts{})
+		return field != nil && exported
 	}
 	return !nested ||
 		(member.NamesBodyCopy() && member.CopyOrigin().Target.BodyMember(path) != nil)

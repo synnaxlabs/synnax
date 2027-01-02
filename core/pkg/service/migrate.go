@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -230,7 +230,8 @@ var dashedArcMigration = migrate.New(
 
 // builtinArcMigration gives each declaration of an Arc that has the name of a built-in
 // function a new name (channelv1.Builtins). It runs after dashedArcMigration, since a
-// name such as len-1 is not a use of len.
+// name such as len-1 is not a use of len, and before newCastMigration, which can write
+// a call of len.
 var builtinArcMigration = migrate.New(
 	"v63_builtin_arc_names",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -261,6 +262,34 @@ var builtinArcMigration = migrate.New(
 		})
 	},
 )
+
+// newCastMigration returns the migration that rewrites each cast in an Arc that Arc now
+// reads in another way, so that it keeps its v0.62 value (channelv1.Casts). It runs
+// after builtinArcMigration, so each '-' is an operator and len is the built-in
+// function, and before every pass that needs the text of an Arc to compile.
+func newCastMigration(service *arc.Service) gorp.Migration {
+	return migrate.New(
+		"v63_casts",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			channels, err := storedChannels(ctx, tx)
+			if err != nil {
+				return err
+			}
+			renames, err := channelv1.DashRename(tx, channels)
+			if err != nil {
+				return err
+			}
+			arcs, err := storedArcs(ctx, tx)
+			if err != nil {
+				return err
+			}
+			w := channelv1.NewStoredCasts(
+				renames, storedArcSymbols(), service.StoredModules(tx),
+			)
+			return rewriteArcs(ctx, tx, w, arcs)
+		},
+	)
+}
 
 // arcTextMigration writes the new name of each renamed channel into the text of each
 // Arc and into the function bodies of each graph (channelv1.TextRename). It runs before
@@ -569,8 +598,8 @@ func reportRenames(
 
 // reportTextSites writes a warning status for each reference in stored text that the
 // text passes left on the old name of a renamed channel or without the quotes that its
-// name needs, and for each name with a '-' that has a second reading
-// (channelv1.StagedTextSites).
+// name needs, for each name with a '-' that has a second reading, and for each cast
+// that channelv1.Casts warns about (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,

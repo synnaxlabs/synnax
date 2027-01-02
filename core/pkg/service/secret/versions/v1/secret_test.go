@@ -10,12 +10,14 @@
 package v1_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Secret", func() {
@@ -41,6 +43,28 @@ var _ = Describe("Secret", func() {
 		})
 		It("Should return an empty source for a secret with no variant", func() {
 			Expect(v1.Secret{}.Source()).To(BeEmpty())
+		})
+	})
+
+	Describe("ExportBody", func() {
+		body := func(s v1.Secret) string {
+			GinkgoHelper()
+			return string(MustSucceed(json.Marshal(s.ExportBody())))
+		}
+		It("Should hold the source and no value of a stored secret", func() {
+			stored.Variant = v1.StoredSecret{
+				Key: key, Name: "Password", Value: []byte("hunter2"),
+			}
+			Expect(body(stored)).To(MatchJSON(`{"source":"stored","key":"` +
+				key.String() + `","handle":"","name":"Password","updated":"0"}`))
+		})
+		It("Should hold the source and the filename of a file secret", func() {
+			Expect(body(file)).To(SatisfyAll(
+				ContainSubstring(`"source":"file"`), ContainSubstring(`"filename":"k"`),
+			))
+		})
+		It("Should be nil for a secret with no variant", func() {
+			Expect(v1.Secret{}.ExportBody()).To(BeNil())
 		})
 	})
 

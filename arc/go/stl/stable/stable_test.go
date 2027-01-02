@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,7 +56,7 @@ var _ = Describe("StableFor", func() {
 			},
 			Inputs: map[string]msgpack.EncodedJSON{
 				"source": {"type": "source"},
-				"stable": {"type": "stable_for"},
+				"stable": {"type": "stable_for", "duration": int(telem.Second)},
 			},
 			Edges: graph.Edges{
 				{
@@ -74,6 +74,7 @@ var _ = Describe("StableFor", func() {
 				{
 					Key: "stable_for",
 					Inputs: types.Params{
+						{Name: "duration", Type: types.TimeSpan()},
 						{Name: ir.DefaultInputParam, Type: types.U8()},
 					},
 					Outputs: types.Params{
@@ -703,26 +704,6 @@ var _ = Describe("Construction validation", func() {
 				To(MatchError(node.ErrInputNotFound))
 		},
 	)
-	It(
-		"Should error at construction when the duration input value is invalid",
-		func() {
-			prog := ir.IR{Nodes: ir.Nodes{{
-				Key:  "stable",
-				Type: "stable_for",
-				Inputs: types.Params{
-					{Name: "duration", Type: types.String(), Value: []any{1}},
-					{Name: ir.DefaultInputParam, Type: types.F32(), Value: float32(0)},
-				},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
-			}}}
-			s := MustSucceed(node.New(prog))
-			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("stable")}
-			Expect(
-				stable.NewHost().Create(cfg),
-			).Error().
-				To(BeAValidationPathError())
-		},
-	)
 })
 
 var _ = Describe("Variable duration", func() {
@@ -902,7 +883,7 @@ func newTypedState(ctx context.Context, t types.Type) *node.ProgramState {
 		Nodes: []graph.Node{{Key: "source"}, {Key: "stable"}},
 		Inputs: map[string]msgpack.EncodedJSON{
 			"source": {"type": "source"},
-			"stable": {"type": "stable_for"},
+			"stable": {"type": "stable_for", "duration": int(telem.Second)},
 		},
 		Edges: graph.Edges{{
 			Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
@@ -913,8 +894,11 @@ func newTypedState(ctx context.Context, t types.Type) *node.ProgramState {
 				{Name: ir.DefaultOutputParam, Type: t},
 			}},
 			{
-				Key:     "stable_for",
-				Inputs:  types.Params{{Name: ir.DefaultInputParam, Type: t}},
+				Key: "stable_for",
+				Inputs: types.Params{
+					{Name: "duration", Type: types.TimeSpan()},
+					{Name: ir.DefaultInputParam, Type: t},
+				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
 			},
 		},

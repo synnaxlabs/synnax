@@ -30,7 +30,7 @@ import (
 var _ = Describe("Timed switch of the pointer log", func() {
 	It("Should switch a log that holds an entry a day after the last switch, and seal "+
 		"an unheld segment older than 7 days", func(ctx SpecContext) {
-		start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+		start := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
 		clock := timetestutil.NewClock(start)
 		mem := xfs.NewMem()
 		db := mustOpenDBOnFS(ctx, mem, cesium.WithClock(clock))

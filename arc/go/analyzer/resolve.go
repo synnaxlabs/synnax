@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,9 +16,11 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/constraints"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -28,7 +30,9 @@ import (
 // input is one whose parameter has no default Value; leaving it unconnected would force
 // the runtime to materialize a series from a nil value, so it is rejected here as a
 // diagnostic instead. It also clears the default Value of any input fed by an edge,
-// leaving a nil Value as the sole marker of an edge-fed input.
+// leaving a nil Value as the sole marker of an edge-fed input. It gives each other
+// Value the Go type of a literal of the input's type, and reports one that the type
+// cannot hold.
 func ResolveNodeTypes(
 	nodes ir.Nodes,
 	edges ir.Edges,
@@ -53,7 +57,8 @@ func ResolveNodeTypes(
 		}
 	}
 	inputsSatisfied := checkRequiredInputs(nodes, edges, diag)
-	return checkStableInputs(nodes, diag) && inputsSatisfied
+	valuesFit := coerceInputs(nodes, diag)
+	return checkStableInputs(nodes, diag) && valuesFit && inputsSatisfied
 }
 
 // checkEdgeType checks that the edge's source output fits its target input. It returns
@@ -146,6 +151,31 @@ func checkRequiredInputs(
 		}
 	}
 	return satisfied
+}
+
+// coerceInputs replaces the value of each input with literal.Coerce of it, and reports
+// each value that the type of its input cannot hold.
+func coerceInputs(nodes ir.Nodes, diag *diagnostics.Diagnostics) bool {
+	fit := true
+	for _, n := range nodes {
+		for i, p := range n.Inputs {
+			// The value of a var ref input is that of its variable, in the type of the
+			// variable.
+			if p.Value == nil || p.Type.Kind == types.KindVarRef {
+				continue
+			}
+			value, err := literal.Coerce(p.Value, p.Type)
+			if err != nil {
+				diag.Add(diagnostics.Error(
+					errors.Wrapf(err, "input '%s' of node '%s'", p.Name, n.Key), nil,
+				))
+				fit = false
+				continue
+			}
+			n.Inputs[i].Value = value
+		}
+	}
+	return fit
 }
 
 // checkStableInputs rejects stable.for nodes whose resolved input is not a fixed-size
