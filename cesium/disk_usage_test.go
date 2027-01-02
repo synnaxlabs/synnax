@@ -702,12 +702,12 @@ var _ = Describe("Disk usage", func() {
 			))
 			Expect(clocks).To(HaveLen(1))
 			// The usage of many channels scans whole parts, which does not stop when
-			// ctx
-			// ends. The count after it reads the few stored channels one at a time.
-			asked := []cesium.ChannelKey{usageIndex, usageInt}
-			for key := range cesium.ChannelKey(100) {
-				asked = append(asked, 1_000+key)
+			// ctx ends. The count after it reads the few stored channels one at a time.
+			asked := make([]cesium.ChannelKey, 100)
+			for i := range asked {
+				asked[i] = 1_000 + cesium.ChannelKey(i)
 			}
+			asked[0], asked[1] = usageIndex, usageInt
 			ended, cancel := context.WithCancel(ctx)
 			defer cancel()
 			disk.Add(
