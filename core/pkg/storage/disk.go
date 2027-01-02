@@ -56,7 +56,7 @@ type DiskLowError struct {
 }
 
 func (e DiskLowError) Error() string {
-	return fmt.Sprintf("%s: %d days left at the current rate", ErrDiskLow, e.Days)
+	return fmt.Sprintf("%s: %d days left at the recent rate", ErrDiskLow, e.Days)
 }
 
 func (DiskLowError) Unwrap() error { return ErrDiskLow }
