@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1088,6 +1088,12 @@ CommandBinding struct {
         @ref direction write
         @ref kind      use
         @ref on_delete weak
+    }
+    units   string?     {
+        @doc value """
+            is the unit of the numbers that the command writes. Absent takes the unit of
+            the channel.
+        """
     }
 
     @doc value  "is the channel of a command that has no state."
