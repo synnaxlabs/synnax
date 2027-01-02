@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import { http, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -17,6 +18,7 @@ import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
 import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { Tree } from "@/platform/tree";
 import {
   awaitGranted,
@@ -57,6 +59,27 @@ const search = async (name: string): Promise<HTMLElement> => {
 };
 
 describe("HTTP.Server.Select", () => {
+  it("should offer the servers of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const { key: rack } = await client.racks.create({ name: uniqueName("http_rack") });
+    const prefix = await createInEachScope(client, own.key, async (name, project) =>
+      client.http.servers.create({
+        rack,
+        name,
+        address: { host: "api.example.com" },
+        project,
+      }),
+    );
+    await renderWithDeviceForm(
+      <Project.DocumentProvider value={own.key}>
+        <HTTP.Server.Select />
+      </Project.DocumentProvider>,
+      { deviceKey: "", client },
+    );
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search HTTP servers...");
+  });
+
   it("should open the connect form from the footer", async () => {
     await renderSelect();
     fireEvent.click(await findDialogTrigger());
