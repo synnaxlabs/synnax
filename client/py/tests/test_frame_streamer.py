@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
+import freighter
 import synnax as sy
 from freighter import EOF
 from synnax.framer.streamer import AsyncStreamer
@@ -671,6 +672,34 @@ class TestAsyncStreamerRead:
                 await s.close()
                 with pytest.raises(EOF):
                     await reader
+
+
+@pytest.mark.framer
+@pytest.mark.streamer
+@pytest.mark.asyncio
+class TestStreamerLoop:
+    """Specs that need no Core."""
+
+    async def _count(self, error: dict[str, Any] | None) -> int:
+        """Loops over a streamer that gets two frames, and then a close with error."""
+        core = _StreamerCore(_EMPTY, _EMPTY, _EMPTY)
+        async with connect(core) as client, asyncio.timeout(5):
+            s = await asyncio.to_thread(client.open_streamer, [])
+            count, _ = await asyncio.gather(
+                asyncio.to_thread(lambda: sum(1 for _ in s)), core.close(error)
+            )
+            return count
+
+    async def test_ends_when_the_stream_closes(self) -> None:
+        """Should end a for loop when the Core closes the stream."""
+        assert await self._count(None) == 2
+
+    async def test_raises_an_error(self) -> None:
+        """Should raise the error that closes the stream from a for loop."""
+        error = freighter.EXCEPTION_PROVIDER.encode(freighter.Interrupted("stopping"))
+        assert error is not None
+        with pytest.raises(freighter.Interrupted, match="stopping"):
+            await self._count(error.model_dump())
 
 
 @pytest.mark.framer

@@ -17,6 +17,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from freighter import URL, AsyncWebsocketClient, UnaryClient, WebsocketClient
+from synnax.exceptions import create_registry
 from synnax.framer.client import Client
 from synnax.framer.codec import (
     HIGH_PERF_SPECIAL_CHAR,
@@ -26,7 +27,6 @@ from synnax.framer.codec import (
 from synnax.framer.frame import Frame
 from tests.framer import SlowUnaryClient, framer_client
 from x.codec import JSONCodec
-from x.exceptions import Registry
 from x.telem import DataType
 
 
@@ -61,9 +61,19 @@ class FakeCore:
         """Returns the payload that opens and closes the stream."""
         raise NotImplementedError
 
-    async def send(self, payload: dict[str, Any], *, type_: str = "data") -> None:
+    async def close(self, error: dict[str, Any] | None = None) -> None:
+        """Closes the stream, with error unless it is None."""
+        await self.send(self.end(), type_="close", error=error)
+
+    async def send(
+        self,
+        payload: dict[str, Any],
+        *,
+        type_: str = "data",
+        error: dict[str, Any] | None = None,
+    ) -> None:
         await self._running.wait()
-        msg = json.dumps({"type": type_, "payload": payload}).encode()
+        msg = json.dumps({"type": type_, "payload": payload, "error": error}).encode()
         await self._connection.send(bytes([LOW_PERF_SPECIAL_CHAR]) + msg)
 
     async def send_frame(self, frame: Frame) -> None:
@@ -147,10 +157,10 @@ async def connect(
         url = URL(host="127.0.0.1", port=next(iter(server.sockets)).getsockname()[1])
         yield framer_client(
             stream_client=WebsocketClient(
-                encoder=JSONCodec(), registry=Registry(), base_url=url
+                encoder=JSONCodec(), registry=create_registry(), base_url=url
             ),
             async_client=AsyncWebsocketClient(
-                encoder=JSONCodec(), registry=Registry(), base_url=url
+                encoder=JSONCodec(), registry=create_registry(), base_url=url
             ),
             unary=unary or SlowUnaryClient(),
         )

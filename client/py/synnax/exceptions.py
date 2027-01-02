@@ -50,7 +50,11 @@ class AuthError(Error):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "auth"
 
 
-class _InvalidCredentials(AuthError):
+class InvalidCredentials(AuthError):
+    """Raised when the Core rejects the username and password, or the API key, of a
+    login.
+    """
+
     TYPE = AuthError.TYPE + ".invalid-credentials"
 
 
@@ -301,8 +305,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
         return None
 
     if encoded.type.startswith(AuthError.TYPE):
-        if encoded.type.startswith(_InvalidCredentials.TYPE):
-            return _InvalidCredentials(encoded.data)
+        if encoded.type.startswith(InvalidCredentials.TYPE):
+            return InvalidCredentials(encoded.data)
         if encoded.type.startswith(SessionRevoked.TYPE):
             return SessionRevoked(encoded.data)
         if encoded.type.startswith(PasswordChanged.TYPE):
