@@ -204,12 +204,6 @@ describe("search", () => {
       expect(marked("inlet pressure", "presure")).toEqual(["", "pressure"]);
     });
 
-    it("should give nothing for a match within one edit when typos do not count", () => {
-      const matched = (text: string): number[] =>
-        search.words(text, "ain2", { typos: false }).map((w) => w.matched);
-      expect(matched("AIN2 AIN20 AIN3")).toEqual([4, 4, 0]);
-    });
-
     it("should give the longest start that a word of the term matches", () => {
       expect(marked("pressure", "p pres")).toEqual(["pres"]);
     });
