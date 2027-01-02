@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,7 +104,7 @@ export interface CreateSynnaxWrapperParams {
   renderContext?: canvasTest.Recorder;
   /**
    * When defined, mounts the telemetry provider stack so components that resolve
-   * telem sources (e.g. value cells) can mount. The factories are added to the
+   * telem sources (e.g. readout cells) can mount. The factories are added to the
    * production factory set; pass `[new telemTest.TestFactory()]` to resolve
    * telemTest source and sink specs.
    */

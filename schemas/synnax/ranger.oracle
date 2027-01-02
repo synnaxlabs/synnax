@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,8 @@
 import "schemas/synnax/color"
 import "schemas/synnax/label"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/synnax/task"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/telem"
@@ -29,7 +31,7 @@ Range struct {
         @doc value "is the unique identifier for this range."
         @key
     }
-    name          string          {
+    name          resource.Name   {
         @doc value    "is a human-readable name for the range."
         @filter
         @index sorted
@@ -143,7 +145,7 @@ Configuration struct {
 }
 
 UnitCommit struct {
-    project project.Key? {
+    project  project.Key? {
         @doc value     """
             is the project that is the unit. Absent for the Global tier. A project that
             is deleted later keeps its place.
@@ -151,14 +153,22 @@ UnitCommit struct {
         @ref kind      use
         @ref on_delete weak
     }
-    hash    string       {
+    hash     string       {
         @doc value "is the hash of the commit."
     }
-    path    string       {
+    path     string       {
         @doc value """
             is the folder of the unit at that commit, from the root of the repository.
             Empty for the root. It starts at the root of the tree when the Core followed
             no repository.
+        """
+    }
+    modified bool?        {
+        @doc value """
+            is true when the records of the unit differed from the commit just before
+            the attach. A record that the commit has no file for counts. One that no
+            file can hold, such as a device, does not. Absent when the Core did not
+            compare them.
         """
     }
 
@@ -196,9 +206,46 @@ AttachWarning union on type {
             hold it, so nobody can open that version from the range.
         """
     }
+    modified {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+
+        @doc value """
+            means that the records of a unit differ from its commit in the range.
+        """
+    }
+    not_compared {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        reason  string       {
+            @doc value "says why the Core did not compare the unit and what to do now."
+        }
+
+        @doc value """
+            means that the Core could not tell whether the records of a unit differ from
+            its commit in the range.
+        """
+    }
+    changed_since_deploy {
+        project project.Key? {
+            @doc value "is the project that is the unit. Absent for the Global tier."
+        }
+        tasks   task.Key[]   {
+            @doc value "are the running tasks that a new deploy would change."
+        }
+
+        @doc value """
+            means that tasks of a unit run an older config than the one in the Core.
+        """
+    }
 
     @cpp omit
-    @doc value "is a part of the configuration that an attach could not record or keep."
+    @doc value """
+        is a way in which the commits that an attach recorded are not the whole
+        configuration of the Core at that time.
+    """
     @pb omit
 }
 

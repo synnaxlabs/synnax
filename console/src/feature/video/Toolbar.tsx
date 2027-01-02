@@ -14,13 +14,11 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel, Panel as PPanel, Ranger, Video } from "@synnaxlabs/pluto";
 import { DataType, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Sift } from "@/feature/sift";
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
@@ -43,21 +41,7 @@ const LIVE_FOOTER = (
   </Select.Item>
 );
 
-const RangeMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
-  const range = Ranger.useResult({ key: keys[0] }).data;
-  return (
-    <Range.ContextMenu
-      keys={keys}
-      extraMenuItems={
-        range != null && (
-          <Sift.Range.UploadMenuItem rangeKey={range.key} rangeName={range.name} />
-        )
-      }
-    />
-  );
-};
-
-const rangeMenu = Component.renderProp(RangeMenu);
+const rangeMenu = Component.renderProp(Range.ContextMenu);
 
 const RANGE_TRIGGER_PROPS: Select.SingleTriggerProps = { menu: rangeMenu };
 

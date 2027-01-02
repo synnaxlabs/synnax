@@ -1179,7 +1179,10 @@ TEST_F(TestReadTask, testReadsScaledNodes) {
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
+    const auto res = source->read(breaker, fr);
+    ASSERT_NIL(res.error);
+    // The task warns of a fraction that a scaled integer channel drops, not the source.
+    EXPECT_TRUE(res.truncated.empty());
     ASSERT_EQ(fr.size(), 3);
     EXPECT_TRUE(std::isnan(fr.at<double>(this->float_channel.key, 0)));
     EXPECT_NEAR(fr.at<double>(this->double_channel.key, 0), 2.71828, 0.0001);
@@ -1237,6 +1240,55 @@ TEST_F(TestReadTask, testReadsScaledArray) {
     ASSERT_NIL(source.read(breaker, fr).error);
     ASSERT_EQ(fr.size(), 1);
     EXPECT_EQ(fr.series->at(0).data_type(), x::telem::FLOAT64_T);
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should name each integer channel that drops the fraction of a float node
+/// or of a float member of a structure, and still write their values.
+TEST_F(TestReadTask, testNamesChannelsThatDropFractions) {
+    auto cfg = this->mixed_cfg("NS=1;S=TestFloat", false);
+    cfg["channels"][1]["channel"] = this->int32_channel.key;
+    cfg["channels"].push_back({
+        {"node_id", "NS=1;S=TestMotor"},
+        {"field", "Position.Y"},
+        {"channel", this->int16_channel.key},
+    });
+    const auto source = this->create_source(cfg);
+    ASSERT_NIL(source->start("start_cmd", this->cancel));
+    const auto [fr, res] = read_once(*source);
+    ASSERT_NIL(res.error);
+    EXPECT_EQ(fr.at<std::int32_t>(this->int32_channel.key, 0), 2);
+    EXPECT_EQ(fr.at<std::int16_t>(this->int16_channel.key, 0), 2);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_THAT(
+        res.truncated,
+        testing::UnorderedElementsAre(
+            this->int32_channel.name + " (int32)",
+            this->int16_channel.name + " (int16)"
+        )
+    );
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should name an integer channel that drops the fractions of a float array.
+TEST_F(TestReadTask, testNamesArrayChannelsThatDropFractions) {
+    auto cfg = this->create_array_cfg();
+    cfg["channels"][0]["channel"] = this->int32_channel.key;
+    auto p = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->ctx->client, p);
+    ASSERT_NIL(p.error());
+    ArrayReadTaskSource
+        source(this->ctx->client, this->conn_pool, this->reader, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    x::breaker::Breaker breaker;
+    x::telem::Frame fr;
+    const auto res = source.read(breaker, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(fr.size(), 1);
+    EXPECT_THAT(
+        res.truncated,
+        testing::ElementsAre(this->int32_channel.name + " (int32)")
+    );
     ASSERT_NIL(source.stop());
 }
 

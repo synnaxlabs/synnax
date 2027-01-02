@@ -9,11 +9,9 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { ButtonForm, colorFallbacks } from "@/schematic/node/general/button/Form";
+import { ButtonForm, colorFallbacks, NAME } from "@/schematic/node/general/button/Form";
 import { Preview, Symbol } from "@/schematic/node/general/button/Symbol";
 import type { Spec } from "@/schematic/node/spec";
-
-const NAME = "Button";
 
 export const spec: Spec<"button", schematic.ButtonNodeConfig> = {
   key: "button",

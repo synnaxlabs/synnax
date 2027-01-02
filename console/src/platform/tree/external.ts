@@ -15,7 +15,6 @@ export * from "@/platform/tree/CopyContextMenuItem";
 export * from "@/platform/tree/CopyJSONContextMenuItem";
 export { createSearch } from "@/platform/tree/createSearch";
 export * from "@/platform/tree/createStatusContent";
-export * from "@/platform/tree/createUseDelete";
 export * from "@/platform/tree/createUsePlacement";
 export * from "@/platform/tree/createUseRename";
 export * from "@/platform/tree/item";

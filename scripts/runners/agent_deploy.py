@@ -88,7 +88,7 @@ STOP_WINDOWS = [
     # A failed process list must fail the stop, not count as no agent.
     "$ErrorActionPreference = 'Stop'",
     "Stop-ScheduledTask -TaskName 'RunnerAgent' -ErrorAction Ignore",
-    "$agent = 'runner-telemetry\\\\agent\\.py|[ \"]agent(_boot)?\\.py'",
+    "$agent = 'runner-telemetry\\\\(agent\\.py|uv\\.exe sync)|[ \"]agent(_boot)?\\.py'",
     "Get-CimInstance Win32_Process | Where-Object { "
     "$_.Name -match 'python|uv|cmd' -and $_.CommandLine -match $agent } | "
     "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }",

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -147,13 +147,7 @@ func (s *Service) open(
 	ctx context.Context,
 	cfg Config,
 ) (*units.Reader, channel.Keys, error) {
-	rp := s.resolver.Load()
-	if rp == nil || *rp == nil {
-		return nil, nil, errors.New(
-			"cannot open an iterator: no channel resolver configured",
-		)
-	}
-	records, err := (*rp).Resolve(ctx, cfg.Keys)
+	records, err := s.cfg.Resolver.Resolve(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -173,7 +167,7 @@ func (s *Service) open(
 		}
 		timed = append(timed, key)
 	}
-	reader := units.NewReader(*rp)
+	reader := units.NewReader(s.cfg.Resolver)
 	if err = reader.Set(cfg.Units, records); err != nil {
 		return nil, nil, err
 	}

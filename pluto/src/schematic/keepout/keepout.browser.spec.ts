@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,15 @@ const createNode = (nameTop = -20): { el: HTMLElement; name: HTMLElement } => {
   return { el, name };
 };
 
+/** addScale gives the node the room of a scale, 5 px right of its body. */
+const addScale = (el: HTMLElement): void => {
+  const scale = document.createElement("div");
+  scale.className = Keepout.SCALE_CLASS;
+  scale.style.cssText =
+    "position: absolute; left: 55px; top: 0; width: 36px; height: 50px";
+  el.append(scale);
+};
+
 /** createFrames holds each read the store schedules until run is called. */
 const createFrames = () => {
   const reads: Array<() => void> = [];
@@ -46,6 +55,65 @@ const createFrames = () => {
     count: () => reads.length,
   };
 };
+
+describe("Keepout.extentOf", () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it("should read how far a wide name reaches past each side", () => {
+    const { el, name } = createNode();
+    name.style.left = "-30px";
+    name.style.width = "110px";
+    expect(Keepout.extentOf(el)).toEqual({ above: 20, below: 0, left: 30, right: 30 });
+  });
+
+  it("should not widen a node for a badge, which comes and goes with live data", () => {
+    const { el } = createNode();
+    expect(Keepout.extentOf(el)).toMatchObject({ left: 0, right: 0 });
+  });
+
+  it("should widen a node by the scale beside it", () => {
+    const { el } = createNode();
+    addScale(el);
+    expect(Keepout.extentOf(el)).toEqual({ above: 20, below: 0, left: 0, right: 41 });
+  });
+
+  it("should read how far the frame of a group reaches past each side", () => {
+    const { el } = createNode();
+    const frame = document.createElement("div");
+    frame.className = Keepout.FRAME_CLASS;
+    frame.style.cssText = "position: absolute; inset: -25px -7px 0 -12px";
+    el.append(frame);
+    expect(Keepout.extentOf(el)).toEqual({ above: 25, below: 0, left: 12, right: 7 });
+  });
+
+  it("should read how far the name of a container reaches past each side", () => {
+    const { el } = createNode();
+    const name = document.createElement("div");
+    name.className = Keepout.NAME_CLASS;
+    name.style.cssText = "position: absolute; left: 0; top: -28px; width: 70px";
+    name.style.height = "20px";
+    el.append(name);
+    expect(Keepout.extentOf(el)).toEqual({ above: 28, below: 0, left: 0, right: 20 });
+  });
+
+  it.each([1, 1.8])(
+    "should keep the same room for a placed control icon at a scale of %s",
+    (scale) => {
+      const { el } = createNode();
+      const slot = document.createElement("div");
+      slot.className = "pluto-grid__item";
+      const icon = document.createElement("div");
+      icon.className = "pluto-control-icon";
+      icon.style.cssText =
+        "position: absolute; left: 54px; top: 32px; width: 20px; height: 20px;" +
+        `transform-origin: center left; scale: ${scale}`;
+      slot.append(icon);
+      el.append(slot);
+      const room = { above: 20, below: 2, left: 0, right: 24 };
+      expect(Keepout.extentOf(el)).toEqual(room);
+    },
+  );
+});
 
 const NAME = box.construct({ x: 0, y: -20 }, { width: 40, height: 16 });
 
@@ -109,6 +177,22 @@ describe("Keepout.createStore", () => {
     store.report("a", el);
     frames.run();
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should read a scale as a part of the drawing, which its own pipes may meet", () => {
+    const frames = createFrames();
+    const store = Keepout.createStore(frames.frame);
+    const { el } = createNode();
+    addScale(el);
+    store.report("a", el);
+    frames.run();
+    expect(store.get().get("a")).toEqual([
+      { box: NAME, drawing: false },
+      {
+        box: box.construct({ x: 55, y: 0 }, { width: 36, height: 50 }),
+        drawing: true,
+      },
+    ]);
   });
 
   it("should read each support of a tank", () => {

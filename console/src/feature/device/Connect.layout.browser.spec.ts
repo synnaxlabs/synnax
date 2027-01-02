@@ -43,7 +43,7 @@ describe("the layout of the connect forms", () => {
   });
 
   it.each([
-    ["http", ["Timing 1s timeout", "Requests 6 at once"]],
+    ["http", ["Health check GET base path", "Timing 1s timeout", "Requests 6 at once"]],
     [
       "modbus",
       [
@@ -53,7 +53,7 @@ describe("the layout of the connect forms", () => {
     ],
     [
       "mqtt",
-      ["Client ID auto", "Timing 30s keep alive", "Sparkplug B passive, all groups"],
+      ["Session auto client ID, 30s keep alive", "Sparkplug B passive, all groups"],
     ],
     ["opc", ["Timing 5s request, 20min session, 10min channel"]],
     ["websocket", ["Headers and query parameters none", "Messages up to 16 MiB"]],
@@ -163,6 +163,29 @@ describe("the layout of the connect forms", () => {
       }
       await selectFromDropdown("System roots", "Certificate authority");
       expectUnmoved("Certificate authority");
+    },
+  );
+
+  it.each([
+    ["http", "Username"],
+    ["kafka", "PLAIN"],
+    ["mqtt", "Username"],
+    ["rtsp", "Username"],
+    ["sift", null],
+    ["websocket", "Username"],
+  ])(
+    "should show every field and section of %s with a login and TLS",
+    async (integration, login) => {
+      await resizePage(1280, 800);
+      const body = await open(integration);
+      if (login != null) fireEvent.click(screen.getByRole("button", { name: login }));
+      fireEvent.click(screen.getByRole("button", { name: "TLS" }));
+      const { bottom } = body.getBoundingClientRect();
+      const parts = body.querySelectorAll(
+        ".lyra-input-label, .lyra-form-section__header",
+      );
+      const last = Math.max(...[...parts].map((p) => p.getBoundingClientRect().bottom));
+      expect(last).toBeLessThanOrEqual(bottom);
     },
   );
 

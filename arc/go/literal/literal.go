@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -377,6 +377,82 @@ func Convert(
 		}
 	}
 	return convertFloat(telem.CastNumeric[float64](value), from, targetType)
+}
+
+// Coerce returns value, the configured value of a param of type t, as the Go value that
+// a literal of t parses to. A number is in the unit of t, and a channel takes its key.
+// Coerce returns an error for a value of another kind, a number out of the range of t,
+// and a fraction for an integer. As in the C++ runtime, a bool takes a number. A float
+// type rounds to its precision, and a float that is not finite becomes its text, as in
+// types.EncodeFloat. A value of a type with no such literal, such as a series, stays as
+// it is.
+func Coerce(value any, t types.Type) (any, error) {
+	switch {
+	case t.Kind == types.KindChan:
+		t = types.U32()
+	case t.IsFloat():
+		value = types.DecodeValue(value, t)
+	}
+	v := reflect.ValueOf(value)
+	f, isNumber := asFloat64(v)
+	switch {
+	case t.IsInteger():
+		if isNumber {
+			parsed, err := coerceInteger(value, f, t)
+			return parsed.Value, err
+		}
+	case t.IsFloat():
+		if !xmath.Finite(f) {
+			return types.EncodeFloat(f), nil
+		}
+		if isNumber {
+			parsed, err := parseFloatLiteral(f, t)
+			return parsed.Value, err
+		}
+	case t.Kind == types.KindBool:
+		if isNumber {
+			return f != 0, nil
+		}
+		if v.Kind() == reflect.Bool {
+			return v.Bool(), nil
+		}
+	case t.Kind == types.KindString:
+		if v.Kind() == reflect.String {
+			return v.String(), nil
+		}
+	default:
+		return value, nil
+	}
+	return nil, codes.TypeMismatch.Errorf("cannot use %#v as %s", value, t)
+}
+
+// coerceInteger is Coerce for a number and an integer type. f is value as a float64.
+func coerceInteger(value any, f float64, t types.Type) (ParsedValue, error) {
+	if u, ok := value.(uint64); ok && t.Kind == types.KindU64 {
+		return ParsedValue{Value: u, Type: t}, nil
+	}
+	i, ok := asInt64(value)
+	if !ok && f == math.Trunc(f) && f >= math.MinInt64 && f < math.MaxInt64 {
+		i, ok = int64(f), true
+	}
+	if !ok {
+		return parseFloatLiteral(f, t)
+	}
+	return parseIntegerLiteral(i, t)
+}
+
+// asFloat64 returns v as a float64. It returns false when v is no number.
+func asFloat64(v reflect.Value) (float64, bool) {
+	switch {
+	case v.CanInt():
+		return float64(v.Int()), true
+	case v.CanUint():
+		return float64(v.Uint()), true
+	case v.CanFloat():
+		return v.Float(), true
+	default:
+		return 0, false
+	}
 }
 
 // asInt64 returns value as an int64 when it is an integer that fits.

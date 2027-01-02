@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -205,11 +205,7 @@ func (s *Service) checkTimeOf(
 		found  bool
 	)
 	if !cfg.TimeOf.Free() {
-		rp := s.resolver.Load()
-		if rp == nil || *rp == nil {
-			return errors.New("cannot open a writer: no channel resolver configured")
-		}
-		records, err := (*rp).Resolve(ctx, channel.Keys{cfg.TimeOf})
+		records, err := s.cfg.Resolver.Resolve(ctx, channel.Keys{cfg.TimeOf})
 		if err != nil {
 			return err
 		}

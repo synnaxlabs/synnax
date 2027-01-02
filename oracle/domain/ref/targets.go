@@ -100,6 +100,13 @@ func (t Targets) Of(f resolution.Field, elem resolution.TypeRef) ([]string, erro
 	return []string{target}, nil
 }
 
+// Keyed returns a resource type whose records the type with the qualified name keyType
+// identifies. ok is false when it identifies none.
+func (t Targets) Keyed(keyType string) (name string, ok bool) {
+	name, ok = t.byKey[keyType]
+	return name, ok
+}
+
 // Record returns the type of the entries of the resource type name, which Of returned.
 func (t Targets) Record(name string) resolution.Type { return t.records[name] }
 

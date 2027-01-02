@@ -21,7 +21,7 @@ import { resolveFocusedTab } from "@/testutil";
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const NAMES = ["Create channel", "Create calculated channel"];
+const NAMES = ["Create channel", "Create virtual channel", "Create calculated channel"];
 
 describe("Channel Commands", () => {
   it.each(NAMES)("should offer %s to an engineer", async (name) => {

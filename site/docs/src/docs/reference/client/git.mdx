@@ -1,0 +1,264 @@
+---
+title: "Keep your configuration in Git"
+description:
+  "Write the projects, tasks, and other records of a Core to files with the sy command,
+  review each change in Git, and apply the files to the same Core or a different one."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+export const components = mdxOverrides;
+
+The `sy` command writes the configuration of a Core to a folder of text files, and
+applies such a folder to a Core. Keep the folder in Git to see who changed what, to
+review a change before it goes to the test stand, and to go back to an older state.
+
+`sy` comes with the [Python client](/reference/client/quick-start). Log in first with
+[`sy login`](/reference/client/connect#log-in-once-with-sy-login). You also need Git on
+your computer.
+
+<Divider.Divider x />
+
+## Write the files
+
+1. Go to a Git repository, or make a new one:
+
+   ```bash
+   git init test-stand
+   cd test-stand
+   ```
+
+2. Write each record of the Core to the folder `rig`:
+
+   ```bash
+   sy export rig
+   ```
+
+   To write less, name a project with `--project "Stand 3"`, or give `--global` for the
+   records in no project.
+
+3. Commit the folder:
+
+   ```bash
+   git add rig
+   git commit -m "Add the configuration of the test stand"
+   ```
+
+Do this again after you change something in the Console. The same records always give
+the same files, so `git diff` shows only what a person changed.
+
+An export never deletes the file of a record that the Core no longer has. It lists each
+such file. To delete them, add `--prune`.
+
+An export also lists each link that the files leave out, such as a tab with a range,
+since no file names a range. An apply to the same Core keeps these links. Another Core
+gets none of them.
+
+<Divider.Divider x />
+
+## What the files hold
+
+The folder is a tree. The records of a project are in a folder of that project, and the
+global records are at the root. Each type of record has a folder, with one file for each
+record. The channels of a folder share one file, and so do its colors:
+
+```text
+rig/
+  synnax.json                 the format of the tree
+  retention.json                the retention rule of the whole Core
+  colors/alarms/colors.json   the global colors in the folder Alarms
+  labels/critical.json        a global label
+  projects/stand 3/
+    project.json              the name of the project
+    arc/interlock.json        an Arc automation
+    arc/interlock.arc         its program
+    channels/feed/channels.json
+    devices/plc.json
+    lineplots/feed/pressure.json
+    scales/pt-104.json        the scale of a sensor
+    tasks/read pressure.json
+```
+
+- **A record has no key in its file.** Its folder and the `name` in the file say which
+  record it is.
+- **A link is a path.** A line plot names a channel as `Plant.pt_01`, and a color as
+  `Alarms.High`. So the files work on every Core that has those records.
+- **A calculation is in the entry of its channel**, in the field `calculation`.
+- **A [retention rule](/reference/client/retention-rules) is in the file of its
+  target**, in the field `retention`: `project.json`, the `folder.json` of a folder of
+  channels, or the entry of a channel. The rule of the whole Core has a file of its own.
+- **A date is a day**, such as `2026-11-03` in the `due` field of a scale.
+- **An Arc and a calculation name the unit of each channel**, in the field `units`. So
+  the numbers in them keep their meaning when a channel gets another unit. When you
+  change a unit there, check the numbers too.
+- **The Core keeps some data.** The files do not hold recorded data, ranges, statuses,
+  users, or racks. The file of a secret holds its name and not its value.
+- **A device file holds what a person sets**, such as the address of a server. An apply
+  makes such a device on the Driver that runs its integration. When several do, pick one
+  with `--rack`. A device that the Driver finds, such as an NI module, must be in the
+  project before you apply its file. To leave its file out, use `--keep`, also for each
+  task that uses it.
+- **A device file names its password and its certificate.** When the Core does not have
+  the secret or the certificate yet, an apply does not set that link, and the plan names
+  it. Create it, then apply the file with `--take`.
+
+<Note.Note variant="info">
+  To rename a record, edit the `name` in its file, not the name of the file. Then write
+  its new path in each file that names it. An apply lists the files that still have the
+  old path.
+</Note.Note>
+
+<Divider.Divider x />
+
+## Apply the files
+
+An apply takes one unit at a time: one project, or all global records. It takes the
+files of the commit that you have checked out, so commit your change first.
+
+1. See what would change. This changes nothing:
+
+   ```bash
+   sy plan "rig/projects/stand 3"
+   ```
+
+2. Apply it. `sy` shows the plan again and asks:
+
+   ```bash
+   sy apply "rig/projects/stand 3"
+   ```
+
+For the global records, give the root of the tree: `sy apply rig`. When a project uses a
+new global record, apply the global records first.
+
+An apply writes every change of the unit, or none. It never deploys a task: a running
+task goes on with its old configuration until you deploy it. When you delete the file of
+a running task, the apply stops the task and then deletes it. The plan says so in both
+cases.
+
+The Core remembers the commit that each unit applied last. It compares three things: the
+files at that commit, the files now, and its own records. So the plan can tell your
+change from one that a person made in the Console:
+
+| In the plan | What happened                                                                   | What an apply does              |
+| ----------- | ------------------------------------------------------------------------------- | ------------------------------- |
+| `create`    | A file is new.                                                                  | Makes the record.               |
+| `update`    | The file changed.                                                               | Writes the file to the record.  |
+| `rename`    | The record has a new name or folder.                                            | Renames or moves the record.    |
+| `delete`    | You deleted the file.                                                           | Deletes the record.             |
+| `keep`      | Only the Core changed, a person deleted the record there, or you gave `--keep`. | Leaves the Core as it is.       |
+| `pick`      | A person must choose.                                                           | Fails until you give an option. |
+
+The end of a line says what you can choose:
+
+- **`CONFLICT`**: the file and the Core changed, each in its own way. The apply takes
+  the file. To leave the Core as it is, give `--keep PATH`.
+- **A new file that can be a new name of an old record**: to keep the record and its
+  links, give `--rename OLD NEW`. Without it, the apply makes a new record and deletes
+  the old one.
+- **A record that needs a rack**: when more than one rack fits, give `--rack PATH RACK`,
+  with the name or the key of the rack.
+- **A channel with recorded data**: a delete drops the data. To delete the channel, give
+  `--take PATH`. To leave it, give `--keep PATH`.
+- **Recorded data that the Core would keep for less time**: a new or changed retention
+  rule, or a channel that moves under another rule, can delete data later. The line says
+  for how many channels. To do it, give `--take PATH`. To leave it, give `--keep PATH`.
+  A folder has no `--keep`, so change its place in the files.
+
+Below the lines, the plan lists the records that use a deleted one, and what happens to
+each. To pick another effect, give `--holder ID EFFECT`.
+
+To see what changes inside each file, add `--diff`.
+
+### Apply to a different Core
+
+Log in to the other Core with `sy login`, then apply the same folder. The first apply on
+a Core has no commit to compare with. It deletes nothing, and it shows each record that
+is not the same as its file as a conflict. To make a new project, add `--new-project`.
+
+<Divider.Divider x />
+
+## Check a file as you type
+
+An editor can complete the fields of a file, show what each one means, and mark a wrong
+one. Save the schema of the files:
+
+```bash
+sy schema .vscode/synnax.schema.json
+```
+
+In VS Code, add this to `.vscode/settings.json`:
+
+```json
+{
+  "json.schemas": [
+    { "fileMatch": ["/rig/**/*.json"], "url": "./.vscode/synnax.schema.json" }
+  ]
+}
+```
+
+The schema is that of your Core version. Save it again after an update. A file from an
+older version still applies, and the editor marks its `version` until you export again.
+In a file of today's version, an apply refuses a field that the record does not have,
+such as a misspelled one, when it holds a value. The editor marks an empty one too.
+
+<Divider.Divider x />
+
+## Check the files in CI
+
+`sy plan` exits with 0 when the Core matches the files, with 3 when it does not, and
+with another code when the plan fails. So a scheduled job can tell you that a person
+changed the stand and committed nothing:
+
+```bash
+sy plan "rig/projects/stand 3"
+```
+
+To apply from a job, give `--yes`, because no person can answer:
+
+```bash
+sy apply "rig/projects/stand 3" --yes
+```
+
+With `--yes`, an apply fails when a person must choose. It also fails when a new file
+can be a new name of an old record, so give `--rename` or `--take` for each one.
+
+Check out the full history of the repository. An apply reads the files of the commit
+that the unit applied last, and a shallow checkout can lack it.
+
+<Divider.Divider x />
+
+## In code
+
+The clients do the same work.
+
+<Client.Tabs unavailable={{ console: "See the steps above for the sy command." }}>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+client = sy.Synnax()
+client.tree.export("rig", projects="Stand 3")
+
+plan = client.tree.plan("rig/projects/stand 3")
+for line in plan.lines:
+    print(line.change, line.path)
+client.tree.apply(plan)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+The TypeScript client reads no disk and no Git repository, so your code gives it the
+text of the files. `client.tree.export` returns the text of each file by its path, and
+the links that the files leave out. `client.tree.plan` and `client.tree.apply` take the
+files of one unit and the commit that holds them.
+
+  </Fragment>
+
+</Client.Tabs>
