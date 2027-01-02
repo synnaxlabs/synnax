@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -121,6 +121,7 @@ describe("range/overview", () => {
       const rng = await createChild(parent);
       const { store } = await renderOverview(rng.key);
       await screen.findByRole("button", { name: parent.name });
+      await screen.findByRole("button", { name: top.name });
       const crumbs = screen
         .getAllByRole("button")
         .filter((el) => [top.name, parent.name].includes(el.textContent ?? ""));
@@ -287,7 +288,8 @@ describe("range/overview", () => {
       const rng = await createChild(top);
       await renderOverview(rng.key);
       const caret = await screen.findByRole("button", { name: "Set parent" });
-      const crumb = screen.getByRole("button", { name: top.name });
+      // The name comes with a later read and moves the caret.
+      const crumb = await screen.findByRole("button", { name: top.name });
       const opacity = (): string => getComputedStyle(caret).opacity;
       const hidden = caret.getBoundingClientRect();
       const name = crumb.getBoundingClientRect();

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,7 +55,7 @@ export interface Tree {
 /** Zone is where a drop lands: over the item, under it, or inside it on top. */
 export type Zone = "before" | "after" | "inside";
 
-const { ancestorsOf, isAssembly, isConfig: isBox } = Node.GroupBox;
+const { ancestorsOf, isAssembly, isConfig: isBox, isContainer } = Node.GroupBox;
 
 export interface BuildParams {
   nodes: readonly schematic.Node[];
@@ -157,9 +157,10 @@ export interface MoveParams {
 /**
  * Drops the moving symbols and groups at the zone of the target: over it, under it, or
  * inside it on top when it is a group. Each moved item joins the group that the drop
- * lands in, or leaves its group for the top level. A group left empty goes away. A lock
- * holds its items in place: a locked item, or one in a locked group, does not move, and
- * nothing drops into a locked group.
+ * lands in, or leaves its group for the top level. A group left empty goes away, but a
+ * container stays, as its wall draws with no parts. A lock holds its items in place: a
+ * locked item, or one in a locked group, does not move, and nothing drops into a locked
+ * group.
  * @returns the actions that write the parent and z_index of the items that move, and
  * remove the groups left empty. No actions when the drop changes nothing, would put a
  * group inside itself, or lands in a locked group.
@@ -253,11 +254,19 @@ export const move = ({
   const holds =
     (kids: Map<string, string[]>) =>
     (key: string): boolean =>
-      (kids.get(key) ?? []).some((c) => !isBox(byKey.get(c)?.config) || holds(kids)(c));
+      (kids.get(key) ?? []).some((c) => {
+        const config = byKey.get(c)?.config;
+        return !isBox(config) || isContainer(config) || holds(kids)(c);
+      });
   const heldBefore = holds(children);
   const heldAfter = holds(Group.childrenOf(nextParentOf));
   for (const n of nodes)
-    if (isBox(n.config) && heldBefore(n.key) && !heldAfter(n.key))
+    if (
+      isBox(n.config) &&
+      !isContainer(n.config) &&
+      heldBefore(n.key) &&
+      !heldAfter(n.key)
+    )
       actions.push(schematic.removeNode({ key: n.key }));
   return actions;
 };

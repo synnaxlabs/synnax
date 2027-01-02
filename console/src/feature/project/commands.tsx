@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,7 +67,7 @@ const useExportSelected = () => {
       if (client == null) throw new DisconnectedError();
       const p = await client.projects.retrieve(getSelected());
       handleExport({
-        stream: (client) => client.projects.export(p.key, imex.JSON_OPTIONS),
+        source: (client) => client.projects.export(p.key, imex.JSON_OPTIONS),
         name: p.name,
         extension: "zip",
       });

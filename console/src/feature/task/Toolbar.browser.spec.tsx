@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import {
   arc,
   channel,
   type connection,
+  DataType,
   lineplot,
   NotFoundError,
   panel,
@@ -1100,6 +1101,100 @@ describe("task/Toolbar", () => {
       });
     });
 
+    const retrieveInputType = async (key: task.Key): Promise<DataType> => {
+      const { config } = await createTestClient().tasks.retrieve({ key });
+      const { channels } = config as { channels: { channel: channel.Key }[] };
+      return (await client.channels.retrieve(channels[0].channel)).dataType;
+    };
+
+    it("saves the setting, then asks once before restarts that stop automations", async () => {
+      const created = [await createStoppingRead(), await createStoppingRead()];
+      const tasks = created.map(({ read }) => read);
+      for (const t of tasks) await setRunning(t, true);
+      await renderToolbar();
+      await selectRows(tasks[0].name, tasks[1].name);
+      await openContextMenuUntil(tasks[1].name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      const dialog = within(await screen.findByRole("dialog"));
+      for (const { arc } of created) expect(dialog.getByText(arc.name)).toBeTruthy();
+      for (const { key } of tasks) {
+        const { config } = await createTestClient().tasks.retrieve({ key });
+        expect(config).toMatchObject({ dataSavingDisabled: true });
+      }
+      const streamers = await Promise.all(
+        tasks.map(async () => await client.openStreamer(task.COMMAND_CHANNEL_NAME)),
+      );
+      onTestFinished(() => streamers.forEach((s) => s.close()));
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      const commands = await Promise.all(
+        tasks.map(async (t, i) => await awaitCommand(streamers[i], t.key)),
+      );
+      expect(commands.map(({ type }) => type)).toEqual(["start", "start"]);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("corrects the unit of a channel when the answer says so", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        unit: "psi",
+      });
+      const { key: device } = await createLabJackDevice(client);
+      const read = await client.tasks.create({
+        name: uniqueName("task"),
+        type: LabJack.Task.READ_TYPE,
+        config: LabJack.Task.READ_SCHEMAS.config.parse({
+          device,
+          channels: [createAnalogReadChannel("AIN0", { channel: ch.key })],
+        }),
+      });
+      createdTasks.push(read.key);
+      testTasks.push(read.key);
+      await setRunning(read, true);
+      await renderToolbar();
+      await openContextMenuUntil(read.name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      const dialog = within(await screen.findByRole("dialog"));
+      fireEvent.click(dialog.getByText("It was always V"));
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      await awaitCommand(streamer, read.key);
+      const { units } = await createTestClient().channels.retrieve(ch.key);
+      expect(Object.values(units ?? {})).toEqual(["V"]);
+    });
+
+    it("leaves a task on its old config when the question is cancelled", async () => {
+      const { read } = await createStoppingRead();
+      await setRunning(read, true);
+      const { key } = read;
+      await renderToolbar();
+      await openContextMenuUntil(read.name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      await screen.findByRole("dialog");
+      fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect((await retrieveInputType(key)).toString()).toBe("int16");
+    });
+
+    it("leaves a task alone that stops while the question is open", async () => {
+      const { read: stopped } = await createStoppingRead();
+      const { read: running } = await createStoppingRead();
+      for (const t of [stopped, running]) await setRunning(t, true);
+      await renderToolbar();
+      await selectRows(stopped.name, running.name);
+      await openContextMenuUntil(running.name, "Disable data saving");
+      fireEvent.click(screen.getByText("Disable data saving"));
+      const dialog = within(await screen.findByRole("dialog"));
+      await setRunning(stopped, false);
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      fireEvent.click(dialog.getByRole("button", { name: /^Deploy/ }));
+      await awaitCommand(streamer, running.key, "start");
+      expect((await retrieveInputType(stopped.key)).toString()).toBe("int16");
+    });
+
     it("hides the data saving items for a task without the config field", async () => {
       const t = await createTask({ type: "pagerduty_alert" });
       await renderToolbar();
@@ -1412,7 +1507,9 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
       assertDefined(kept, "no status names the kept channels");
       expect(kept.description).toContain(`because task ${other.name} uses it`);
     });
-    expect(await retrieveKeys([own, shared])).toEqual(keysOf(shared));
+    await waitFor(async () =>
+      expect(await retrieveKeys([own, shared])).toEqual(keysOf(shared)),
+    );
   });
 
   it("offers no channel that a task of another type names", async () => {

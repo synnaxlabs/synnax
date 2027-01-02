@@ -447,6 +447,9 @@ class ReadBinding(BaseModel):
         scale: Is the key of the scale that turns the reading into the value of the
             channel, if any.
         raw: Says where the task saves the readings, if it does.
+        name: Is the path of the channel that a deploy creates for the field, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
     """
 
     field: FieldKey
@@ -454,6 +457,7 @@ class ReadBinding(BaseModel):
     data_type: telem.DataType | None = None
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
+    name: str = ""
 
 
 class WriteBaseBinding(BaseModel):
@@ -740,6 +744,7 @@ class ChannelWriteBinding(WriteBaseBinding):
     type: Literal["channel"] = "channel"
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     data_type: telem.DataType | None = None
+    name: str = ""
 
 
 class ValueWriteBinding(WriteBaseBinding):

@@ -194,7 +194,16 @@ func WriteRights[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
 ) freighter.UnaryHandler[RQ, RS] {
-	return write(s, func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
+	return write(s, withRights(s, apply), false)
+}
+
+// withRights returns apply with the rights of the subject, by the committed policies
+// that Write checks.
+func withRights[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) func(context.Context, gorp.Tx, RQ) (RS, error) {
+	return func(ctx context.Context, tx gorp.Tx, req RQ) (RS, error) {
 		rights, err := s.cfg.RBAC.NewEnforcer(s.cfg.DB).
 			Rights(ctx, auth.GetSubject(ctx))
 		if err != nil {
@@ -202,7 +211,35 @@ func WriteRights[RQ, RS freighter.Payload](
 			return zero, err
 		}
 		return apply(ctx, tx, rights, req)
-	}, false)
+	}
+}
+
+// DryRun returns a handler that runs apply as WriteRights does, but rolls back every
+// write and returns what apply returned. It checks access only on the records that a
+// Named request names, so apply must refuse a subject that cannot read what it returns.
+// Use it for the plan of a write that only the write itself can work out.
+func DryRun[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) freighter.UnaryHandler[RQ, RS] {
+	run := withRights(s, apply)
+	return func(ctx context.Context, req RQ) (res RS, err error) {
+		if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if n, ok := any(req).(Named); ok {
+				if err := s.enforceNamed(ctx, tx, n.Named()); err != nil {
+					return err
+				}
+			}
+			if res, err = run(ctx, tx, req); err != nil {
+				return err
+			}
+			return errRehearsed
+		}); !errors.Is(err, errRehearsed) {
+			var zero RS
+			return zero, err
+		}
+		return res, nil
+	}
 }
 
 // RehearseRetrievable returns a handler that runs a write as WriteRetrievable does,
@@ -214,7 +251,23 @@ func RehearseRetrievable[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, Retrievable, RQ) (RS, error),
 ) func(context.Context, RQ) error {
-	rehearsal := write(s, withRetrievable(s, apply), true)
+	return rehearse(s, withRetrievable(s, apply))
+}
+
+// RehearseRights returns a handler that runs a write as WriteRights does, and then does
+// as RehearseRetrievable does.
+func RehearseRights[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, rbac.Rights, RQ) (RS, error),
+) func(context.Context, RQ) error {
+	return rehearse(s, withRights(s, apply))
+}
+
+func rehearse[RQ, RS freighter.Payload](
+	s *Service,
+	apply func(context.Context, gorp.Tx, RQ) (RS, error),
+) func(context.Context, RQ) error {
+	rehearsal := write(s, apply, true)
 	return func(ctx context.Context, req RQ) error {
 		_, err := rehearsal(ctx, req)
 		return err

@@ -106,11 +106,19 @@ var _ = Describe("TimeSpan", func() {
 			Entry(nil, "0:00:30.25", 30250*telem.Millisecond),
 		)
 
-		It("Should round trip through String", func() {
-			span := 2*telem.Day + 3*telem.Hour + 500*telem.Millisecond +
-				7*telem.Microsecond + 9*telem.Nanosecond
-			Expect(MustSucceed(telem.ParseTimeSpan(span.String()))).To(Equal(span))
-		})
+		DescribeTable("Should round trip through String",
+			func(span telem.TimeSpan) {
+				Expect(MustSucceed(telem.ParseTimeSpan(span.String()))).To(Equal(span))
+			},
+			Entry("zero", telem.TimeSpanZero),
+			Entry("days", 30*telem.Day),
+			Entry("days and hours", telem.Day+12*telem.Hour),
+			Entry("minutes, which share a letter with milliseconds",
+				5*telem.Minute+5*telem.Millisecond),
+			Entry("many units", 2*telem.Day+3*telem.Hour+500*telem.Millisecond+
+				7*telem.Microsecond+9*telem.Nanosecond),
+			Entry("the largest span", telem.TimeSpanMax),
+		)
 
 		DescribeTable(
 			"Should return a validation error for text that is not a unit run or a clock",

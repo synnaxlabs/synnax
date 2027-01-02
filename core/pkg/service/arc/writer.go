@@ -60,13 +60,15 @@ type Writer struct {
 	sweeper    textSweeper
 	written    *stamp.Set[Key]
 	held       heldChannels
-	resyncs    *gorp.Attachment[Key]
+	resyncs    *unsynced
 	deletes    *gorp.Attachment[Key]
 	// folderDispatcher attaches the actions that change folders.
 	folderDispatcher actions.Dispatcher[folder.Key, folder.Action]
-	editedModules    *gorp.Attachment[Key]
+	editedModules    *unsynced
 	pathChanges      *gorp.Attachment[struct{}]
-	rebuild          func(
+	// namesInErrors puts a used name in its error (WithNamesInErrors).
+	namesInErrors bool
+	rebuild       func(
 		context.Context, gorp.Snapshot, *resolver.Lookups, Key,
 	) (Build, error)
 	hashModules func(
@@ -83,17 +85,25 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// WithNamesInErrors returns a copy of the writer whose error for a used name holds the
+// name. It is for a write from files, which shows no field with the name.
+func (w Writer) WithNamesInErrors() Writer {
+	w.namesInErrors = true
+	return w
+}
+
 // Create creates the given Arc in the root folder. If the Arc does not have a key, a
 // new key will be generated. If it has no handle, Create makes one from its name. It
 // keeps the units of a, so the numbers of a restored or copied Arc mean what they
 // meant. Create returns an error wrapping validate.ErrValidation when an Arc with the
 // key exists, or when another entry of the root folder has the name or the handle.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
-	return w.create(ctx, a, false)
+	return w.create(ctx, a, w.root)
 }
 
-// create creates a as Create does, and passes quoted to checkName.
-func (w Writer) create(ctx context.Context, a *Arc, quoted bool) error {
+// create creates a in the directory in, as Create does in the root. Below the root, a
+// takes the project of the directory.
+func (w Writer) create(ctx context.Context, a *Arc, in folder.Key) error {
 	if a.Variant == nil {
 		return errors.Wrap(
 			validate.ErrValidation, "an Arc must be an automation or a module",
@@ -121,13 +131,16 @@ func (w Writer) create(ctx context.Context, a *Arc, quoted bool) error {
 		return err
 	}
 	module := a.Type() == TypeModule
-	var err error
-	if b.Handle, err = w.createEntry(
-		ctx, placement{folder: w.root, project: b.Project}, arcEntry(*a), quoted,
-	); err != nil {
+	at, err := w.place(
+		ctx, placement{}, placement{folder: in, project: b.Project},
+	)
+	if err != nil {
 		return err
 	}
-	b.Folder = &w.root
+	if b.Handle, err = w.createEntry(ctx, at, arcEntry(*a)); err != nil {
+		return err
+	}
+	b.Folder, b.Project = &at.folder, at.project
 	a.SetBase(b)
 	if err := w.table.NewCreate().Exclusive().Entry(a).Exec(ctx, w.tx); err != nil {
 		return err
@@ -138,7 +151,7 @@ func (w Writer) create(ctx context.Context, a *Arc, quoted bool) error {
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
 	}
-	w.resyncs.Add(w.tx, b.Key)
+	w.resyncs.add(w.tx, b.Key)
 	w.dispatcher.Attach(
 		w.tx,
 		b.Key,
@@ -394,7 +407,7 @@ func (w Writer) current(ctx context.Context, b Build, key Key) (Build, error) {
 	// A compile here would hold the write lock. A write of a channel that the stored
 	// lists do not hold schedules no resync of its own.
 	if !same {
-		w.resyncs.Add(w.tx, key)
+		w.resyncs.add(w.tx, key)
 	}
 	return b, nil
 }

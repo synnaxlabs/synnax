@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -409,6 +409,20 @@ var _ = Describe("Is", func() {
 		)
 	})
 
+	Describe("Unwrap", func() {
+		It("Should return the one cause of a wrapper", func() {
+			cause := errors.New("bad value")
+			Expect(errors.Unwrap(&parenError{cause: cause})).To(BeIdenticalTo(cause))
+		})
+
+		DescribeTable("Should return nil for an error with no single cause",
+			func(err error) { Expect(errors.Unwrap(err)).To(Succeed()) },
+			Entry("nil", nil),
+			Entry("a leaf", &customError{msg: "leaf"}),
+			Entry("a join", stderrors.Join(stderrors.New("a"), stderrors.New("b"))),
+		)
+	})
+
 	Describe("UnwrapMulti", func() {
 		It("Should return the individual causes of a joined error", func() {
 			err1 := errors.New("err1")
@@ -446,6 +460,34 @@ var _ = Describe("Is", func() {
 			Expect(errors.UnwrapMulti(whole)).To(BeNil())
 			Expect(errors.UnwrapMulti(errors.Wrap(whole, "context"))).To(BeNil())
 		})
+	})
+
+	Describe("Prefix", func() {
+		cause := errors.New("bad value")
+		DescribeTable("Should return the text before the cause",
+			func(err error, prefix string) {
+				Expect(MustBeOK(errors.Prefix(err, cause))).To(Equal(prefix))
+			},
+			Entry("with no wrapper", cause, ""),
+			Entry("with no text", errors.WithStackDepth(cause, 0), ""),
+			Entry("with one text", errors.Wrap(cause, "a.json"), "a.json"),
+			Entry(
+				"with two texts",
+				errors.Wrap(errors.Wrap(cause, "a.json"), "stand 3"),
+				"stand 3: a.json",
+			),
+		)
+
+		DescribeTable(
+			"Should find no text when the message is not in front of the cause",
+			func(err error) {
+				prefix, ok := errors.Prefix(err, cause)
+				Expect(ok).To(BeFalse())
+				Expect(prefix).To(BeEmpty())
+			},
+			Entry("for another message", errors.New("another error")),
+			Entry("for a message with no colon", errors.New("a bad value")),
+		)
 	})
 
 	Describe("MessageWithout", func() {

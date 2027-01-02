@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,13 +43,17 @@ export const keyOf = (token: string): Key => {
   throw new InvalidTokenError("malformed API key");
 };
 
-/** How long before its expiry a key is renewed, unless half its lifetime is shorter. */
+/**
+ * How long before its expiry a key is renewed, unless half the time from its last
+ * rotation to its expiry is shorter.
+ */
 export const RENEW_BEFORE = TimeSpan.days(7);
 
 /**
  * @returns when to renew the key: once the time left is at most the shorter of
- * {@link RENEW_BEFORE} and half the key's lifetime, so a short-lived key does not renew
- * in a loop. A key that never expires is never renewed, so it returns TimeStamp.MAX.
+ * {@link RENEW_BEFORE} and half the time from its last rotation to its expiry, so a
+ * short-lived key does not renew in a loop. A key that never expires is never renewed,
+ * so it returns TimeStamp.MAX.
  */
 export const renewAt = (key: APIKey): TimeStamp => {
   if (key.expires.equals(TimeStamp.MAX)) return TimeStamp.MAX;

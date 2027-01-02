@@ -49,6 +49,10 @@ class Queued(NamedTuple):
         )
 
 
+# The queued jobs by ID, the running jobs, and the jobs that ended without success.
+type Fetched = tuple[dict[int, Queued], list[dict], list[dict]]
+
+
 def view(job: dict) -> dict:
     """The fields of a GitHub job that <runner>_events reports on."""
     return {
@@ -124,7 +128,7 @@ class Jobs:
         self.github = github
         self.log = log
         self.pool = pool
-        self.syncing: Future[tuple[dict[int, Queued], list[dict]]] | None = None
+        self.syncing: Future[Fetched] | None = None
         self.active: dict[str, dict] = {}
         self.queued: dict[int, Queued] = {}
         # The jobs the last queue read found queued, and when that read started.
@@ -141,6 +145,8 @@ class Jobs:
         self.pending: list[dict] = []
         # The run of the last failed job of each runner, and when the job ended.
         self.failed: dict[str, tuple[int, sy.TimeStamp]] = {}
+        # The jobs that the last queue read found ended without success.
+        self.unsuccessful: list[dict] = []
 
     def queue(self, job: dict, *, action: object) -> None:
         if action == "queued":
@@ -293,7 +299,7 @@ class Jobs:
         syncing, self.syncing = self.syncing, None
         pending, self.pending = self.pending, []
         try:
-            queued, running = syncing.result()
+            queued, running, self.unsuccessful = syncing.result()
         except Exception as e:
             self.log.error("queued resync", e)
             return
@@ -311,13 +317,25 @@ class Jobs:
             if job["id"] not in done:
                 self.active.setdefault(job["runner_name"], view(job))
 
-    def fetch(self) -> tuple[dict[int, Queued], list[dict]]:
+    def drain_unsuccessful(self) -> list[dict]:
+        """Takes the jobs of unfinished runs that the last queue read found ended
+        without success, which covers a completed delivery that never arrived."""
+        taken, self.unsuccessful = self.unsuccessful, []
+        return taken
+
+    def fetch(self) -> Fetched:
         queued: dict[int, Queued] = {}
         running: list[dict] = []
+        unsuccessful: list[dict] = []
         for run in self.github.unfinished_runs():
             for job in self.github.run_jobs(run):
                 if job["status"] == "queued":
                     queued[job["id"]] = Queued.of(job)
                 elif job["status"] == "in_progress" and job.get("runner_name"):
                     running.append(job)
-        return queued, running
+                elif job["status"] == "completed" and job["conclusion"] not in (
+                    "success",
+                    "skipped",
+                ):
+                    unsuccessful.append(job)
+        return queued, running, unsuccessful

@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
@@ -140,6 +141,16 @@ var _ = Describe("Projects", func() {
 			folder.SetPayload{Path: []string{"project"}, Value: *p},
 		)
 	}
+	It("Should not give the module of a project to StoredModules", func(
+		ctx SpecContext,
+	) {
+		createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+		tx := db.OpenTx()
+		defer func() { Expect(tx.Close()).To(Succeed()) }()
+		Expect(svc.StoredModules(tx)(ctx, "limits")).Error().
+			To(MatchError(symbol.ErrModuleNotFound))
+	})
+
 	moveArc := func(ctx SpecContext, a arc.Arc, p *project.Key) error {
 		return dispatch(ctx, a.Base().Key, "move", []arc.Action{setProject(p)})
 	}
@@ -451,6 +462,19 @@ var _ = Describe("Projects", func() {
 				Expect(MustBeOK(errors.AsType[validate.PathError](err)).Path).
 					To(Equal([]string{"0", "name"}))
 				Expect(err).To(MatchError(HaveSuffix(`in the project "stand_3"`)))
+			})
+
+			It("Should keep the text around each error that it names", func(
+				ctx SpecContext,
+			) {
+				createArc(ctx, arc.TypeModule, stand3, "limits", moduleF)
+				held := create(ctx, nil)
+				Expect(arc.NameProject(errors.Join(
+					errors.Wrap(held, "a.json"), errors.New("b.json: another error"),
+				), name)).To(MatchError(
+					"a.json: name: an Arc with this name already exists " +
+						"in the project \"stand_3\"\nb.json: another error",
+				))
 			})
 
 			It("Should keep the text for a project with no name to show", func(

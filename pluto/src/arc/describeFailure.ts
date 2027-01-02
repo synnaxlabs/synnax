@@ -12,16 +12,34 @@ import { strings } from "@synnaxlabs/x";
 
 const OWN_SUBJECT = /^(?:an? |handle |")/i;
 
+const namesOwnSubject = (e: Error): boolean =>
+  PathError.matchExact(e) &&
+  (OWN_SUBJECT.test(e.error.message) || e.others.some(namesOwnSubject));
+
+/** The lines of an error, with no path before a text that names its own subject. */
+const linesOf = (e: Error): string[] => {
+  if (!PathError.matchExact(e)) return [e.message];
+  const { path, error, prefix, others } = e;
+  const text = OWN_SUBJECT.test(error.message)
+    ? error.message
+    : `${path.join(".")}: ${error.message}`;
+  return [
+    prefix.length > 0 ? `${prefix}: ${text}` : text,
+    ...others.flatMap((other) => linesOf(other)),
+  ];
+};
+
 /**
  * Converts the error of a request that changes Arcs or their folders into an error with
  * a text for a toast. A text that names its own subject, such as "an Arc with this name
- * already exists" or `handle "pump" is already used`, loses its path.
+ * already exists" or `handle "pump" is already used`, loses its path. The name of a
+ * file before the path stays.
  */
 export const toFailure = (e: unknown): Error => {
   const failure = status.fromException(e, "");
   const message =
-    PathError.matchExact(e) && OWN_SUBJECT.test(e.error.message)
-      ? strings.startSentence(e.error.message)
+    e instanceof Error && namesOwnSubject(e)
+      ? strings.startSentence(linesOf(e).join("\n"))
       : failure.description;
   // The error handler of Lyra shows only the message of an error.
   return status.toError({ ...failure, message, description: "" });

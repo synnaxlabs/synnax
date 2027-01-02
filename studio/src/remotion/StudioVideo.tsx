@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,8 @@ import { Ripple, RIPPLE_TICKS } from "@/remotion/Ripple";
 import type { Meta, Timeline } from "@/timeline";
 
 export type StudioVideoProps = {
+  /** capture is the path of the capture in the public directory. */
+  capture: string;
   meta: Meta;
   tracks: Tracks;
   events: Timeline["events"];
@@ -26,6 +28,7 @@ export type StudioVideoProps = {
  * camera, then draws the synthetic cursor and click ripples in output space.
  */
 export const StudioVideo = ({
+  capture,
   meta,
   tracks,
   events,
@@ -63,7 +66,7 @@ export const StudioVideo = ({
         </svg>
       )}
       <Img
-        src={staticFile(`frames/${name}.png`)}
+        src={staticFile(`${capture}/frames/${name}.png`)}
         style={{
           position: "absolute",
           width: width * scale,

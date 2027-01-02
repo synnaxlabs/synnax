@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -49,8 +49,21 @@ from synnax.impact.types_gen import (
     RenameGroupChange,
     RenameGroupResponse,
     Response,
+    TreeExportRequest,
+    TreeSchemaResponse,
     UngroupGroupsChange,
     UngroupGroupsResponse,
+    UnitApplyParams,
+    UnitChange,
+    UnitChoice,
+    UnitFindRequest,
+    UnitFindResponse,
+    UnitLine,
+    UnitPick,
+    UnitPlan,
+    UnitPlanParams,
+    UnitSide,
+    UnmatchedLink,
 )
 
 __all__ = [
@@ -85,8 +98,21 @@ __all__ = [
     "RenameGroupChange",
     "RenameGroupResponse",
     "Response",
+    "TreeExportRequest",
+    "TreeSchemaResponse",
     "UngroupGroupsChange",
     "UngroupGroupsResponse",
+    "UnitApplyParams",
+    "UnitChange",
+    "UnitChoice",
+    "UnitFindRequest",
+    "UnitFindResponse",
+    "UnitLine",
+    "UnitPick",
+    "UnitPlan",
+    "UnitPlanParams",
+    "UnitSide",
+    "UnmatchedLink",
     "delete_channels",
     "delete_groups",
     "import_file",

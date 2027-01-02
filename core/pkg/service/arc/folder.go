@@ -35,7 +35,7 @@ func (w Writer) CreateFolder(
 	if err != nil {
 		return err
 	}
-	if d.Handle, err = w.createEntry(ctx, at, folderEntry(*d), false); err != nil {
+	if d.Handle, err = w.createEntry(ctx, at, folderEntry(*d)); err != nil {
 		return err
 	}
 	d.Parent, d.Project = &at.folder, at.project

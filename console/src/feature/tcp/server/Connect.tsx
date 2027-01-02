@@ -20,7 +20,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/tcp/server/queries";
-import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/tcp/server/types";
 import { Address } from "@/platform/address";
 import { Device } from "@/platform/device";
 
@@ -37,6 +37,7 @@ const useConnectForm = Device.createUseConnectForm({
   name: "TCP",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) => await Device.testDevice(client, SCAN_TYPE, values),
 });
 
 /** The connect form of a typed TCP server. Closes with the key of the server. */

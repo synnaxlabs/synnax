@@ -241,7 +241,9 @@ func (w Writer) placeEntry(ctx context.Context, prev, next entry) (placement, er
 		return placement{}, err
 	}
 	if moved || renamed {
-		if err := w.checkName(ctx, near, next.name, !renamed); err != nil {
+		if err := w.checkName(
+			ctx, near, next.name, w.namesInErrors || !renamed,
+		); err != nil {
 			return placement{}, err
 		}
 	}
@@ -258,12 +260,11 @@ func (e entry) placement() placement {
 
 // createEntry checks the name and the handle of the new entry e at the place at. It
 // returns the handle of e, which it makes from the name when e has none: the first of
-// Startup, Startup_2, and so on that is free. It passes quoted to checkName.
+// Startup, Startup_2, and so on that is free.
 func (w Writer) createEntry(
 	ctx context.Context,
 	at placement,
 	e entry,
-	quoted bool,
 ) (string, error) {
 	if err := validate.PathedError(handle.Check(e.handle), "handle"); err != nil {
 		return "", err
@@ -272,7 +273,7 @@ func (w Writer) createEntry(
 	if err != nil {
 		return "", err
 	}
-	if err := w.checkName(ctx, near, e.name, quoted); err != nil {
+	if err := w.checkName(ctx, near, e.name, w.namesInErrors); err != nil {
 		return "", err
 	}
 	if e.handle != "" {
@@ -463,25 +464,22 @@ type heldInProject struct {
 
 func (h heldInProject) Error() string { return h.text }
 
-// NameProject returns err, an error for the name of an Arc or a folder that a project
-// holds outside every folder, with the name of the project in its text. name returns
-// that name, or false to leave the text as it is. NameProject returns any other error
-// unchanged, and calls name for none.
+// NameProject returns err with the name of the project in the text of each error in it
+// for the name of an Arc or a folder that a project holds outside every folder. It
+// keeps the text around each one. name returns that name, or false to leave the text as
+// it is. NameProject returns any other error unchanged, and calls name for none.
 func NameProject(err error, name func(project.Key) (string, bool)) error {
-	held, ok := errors.AsType[heldInProject](err)
-	if !ok {
-		return err
-	}
-	path, ok := errors.AsType[validate.PathError](err)
-	if !ok {
-		return err
-	}
-	n, ok := name(held.project)
-	if !ok {
-		return err
-	}
-	path.Err = validate.WithCause(held, "%s in the project %q", held.text, n)
-	return path
+	return validate.Replace(err, func(err error) (error, bool) {
+		held, ok := errors.AsType[heldInProject](err)
+		if !ok {
+			return nil, false
+		}
+		n, ok := name(held.project)
+		if !ok {
+			return nil, false
+		}
+		return validate.WithCause(held, "%s in the project %q", held.text, n), true
+	})
 }
 
 // errName returns a validation error at the path of a name.

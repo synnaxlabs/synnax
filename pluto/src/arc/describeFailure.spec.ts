@@ -36,6 +36,27 @@ describe("Arc.describeFailure", () => {
     );
   });
 
+  it("should keep the file of each error of an import", () => {
+    const e = new PathError(
+      ["name"],
+      new ValidationError('an Arc named "Press" already exists'),
+      {
+        prefix: "arc/press.json",
+        others: [
+          new ValidationError("arc/vent.json: no channel"),
+          new PathError(["channels", "0"], new ValidationError("required"), {
+            prefix: "logs/events.json",
+          }),
+        ],
+      },
+    );
+    expect(Arc.toFailure(e).message).toBe(
+      'arc/press.json: an Arc named "Press" already exists\n' +
+        "arc/vent.json: no channel\n" +
+        "logs/events.json: channels.0: required",
+    );
+  });
+
   it("should keep the case of a quoted name", () => {
     const message = '"math" is a standard module name';
     expect(Arc.toFailure(refusal(["name"], message)).message).toBe(message);

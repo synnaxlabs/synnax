@@ -15,6 +15,7 @@ import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import { Arc } from "@/arc";
+import type { Channel } from "@/channel";
 import { Flux } from "@/flux";
 import {
   createAsyncSynnaxWrapper,
@@ -694,9 +695,11 @@ describe("Arc queries", () => {
   });
 
   describe("units", () => {
-    const createReader = async (): Promise<{ ch: channel.Channel; arc: arc.Arc }> => {
+    const createReader = async (
+      unit = "",
+    ): Promise<{ ch: channel.Channel; arc: arc.Arc }> => {
       const [ch, out] = await client.channels.create([
-        { name: `pressure_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `pressure_${id.create()}`, dataType: "float32", virtual: true, unit },
         { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
       ]);
       const created = await createTestArc({
@@ -728,26 +731,37 @@ describe("Arc queries", () => {
     });
 
     it("useResultAffectedPrograms asks again once its answer is discarded", async () => {
-      const { ch, arc: a } = await createReader();
-      const query = { arc: a.key };
+      const { ch, arc: a } = await createReader("bar");
+      const query = {
+        key: ch.key,
+        unitLabels: [{ key: channel.UNLABELED_UNIT, unit: "bar" }],
+      };
+      const initialProps: { query: Channel.EditParams | null } = { query };
       const { result, rerender } = renderHook(
-        (q: Arc.AffectedProgramsQuery | null) => ({
-          changes: Arc.useResultAffectedPrograms(q),
+        (props: typeof initialProps) => ({
+          changes: Arc.useResultAffectedPrograms(props.query),
           invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query as Arc.AffectedProgramsQuery | null },
+        { wrapper, initialProps },
       );
       await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
-      rerender(null);
-      await labelUnit(ch, "bar");
+      rerender({ query: null });
+      await labelUnit(ch, "psi");
       result.current.invalidate(query);
-      rerender(query);
+      rerender({ query });
       await waitFor(() =>
         expect(result.current.changes.data?.programs).toEqual([
           {
             record: arc.resourceID(a.key),
             name: a.name,
-            changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            changes: [
+              {
+                line: 1,
+                message: "50psi is 3.44738 bar",
+                refused: false,
+                blocking: false,
+              },
+            ],
           },
         ]),
       );

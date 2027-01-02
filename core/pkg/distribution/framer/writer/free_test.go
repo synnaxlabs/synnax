@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,16 +44,16 @@ var _ = Describe("The alignments of a virtual channel across a restart", func() 
 		))
 		DeferCleanup(StartRun(db.Run))
 		writes := confluence.NewStream[relay.Response](10)
+		tdb := &testDB{DB: db}
 		svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
+			Resolver:     tdb,
 			Writes:       writes,
 			RelayStopped: make(chan struct{}),
 			Clock:        timetestutil.NewClock(now),
 		}))
-		tdb := &testDB{DB: db}
 		Expect(tdb.CreateChannel(ctx, virtualChannel(cesium.ChannelKey(key)))).
 			To(Succeed())
-		svc.SetChannelResolver(tdb)
 		domains := make([]uint32, 3)
 		for i := range domains {
 			w := MustSucceed(svc.Open(ctx, writer.Config{

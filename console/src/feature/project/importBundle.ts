@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,8 +21,8 @@ import type { Import } from "@/platform/import";
 import { Session } from "@/session";
 
 /**
- * Imports a zipped project bundle through the Core. A refused name of an Arc in the
- * bundle throws an error with a text for a toast.
+ * Imports a zipped project through the Core. A refused name of an Arc or a folder in it
+ * throws an error with a text for a toast.
  */
 export const importProject = async (
   client: Synnax | null,
@@ -39,9 +39,8 @@ export const importProject = async (
 };
 
 /**
- * Imports a zipped project bundle through the Core and selects the created project. The
- * Core owns the bundle format — the current manifest layout and legacy LAYOUT.json
- * directories alike — and imports atomically.
+ * Imports a zipped project through the Core and selects the created project. The Core
+ * owns the format, which it tells from the files, and imports atomically.
  */
 export const importBundle: Import.BundleImporter = async (
   name,

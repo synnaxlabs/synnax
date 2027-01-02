@@ -187,8 +187,8 @@ const broker = await client.mqtt.brokers.create({
 | `transport`        | `{"type": "plaintext"}` | See [TLS](#tls).                                                                          |
 | `auth`             | `{"type": "none"}`      | See [authentication](#authentication).                                                    |
 | `sparkplug.mode`   | `{"type": "passive"}`   | See [host application ID](/reference/hardware/mqtt/sparkplug#host-application-id).        |
-| `client_id`        |                         | In the **Client ID** section. Unset uses an ID made from the key of the broker.           |
-| `keep_alive`       | 30 s                    | In the **Timing** section. 1 to 65535 seconds.                                            |
+| `client_id`        |                         | In the **Session** section. Unset uses an ID made from the key of the broker.             |
+| `keep_alive`       | 30 s                    | In the **Session** section. 1 to 65535 seconds.                                           |
 | `sparkplug.groups` | `[]`                    | The Sparkplug B groups that the **Add data** dialog searches. Empty searches all.         |
 
 In code, `keep_alive` is a `TimeSpan`, such as `30 * sy.TimeSpan.SECOND` in Python or
