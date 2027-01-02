@@ -375,14 +375,26 @@ export const runFilmStills = async (opts: FilmStillsOptions): Promise<string[]> 
           `still at ${seconds}s falls outside the film's ${frames / inputProps.plan.fps}s`,
         );
       const output = path.join(opts.outDir, `${seconds}s.png`);
-      await renderStill({ composition, serveUrl, frame, output, inputProps });
+      await renderStill({
+        composition,
+        serveUrl,
+        chromiumOptions: CHROMIUM,
+        frame,
+        output,
+        inputProps,
+      });
       paths.push(output);
     }
   });
   return paths;
 };
 
-const MAIL = { imageFormat: "jpeg", jpegQuality: 85, scale: 2 } as const;
+const MAIL = {
+  chromiumOptions: CHROMIUM,
+  imageFormat: "jpeg",
+  jpegQuality: 85,
+  scale: 2,
+} as const;
 
 export interface MailStill {
   /** source is the URL of the still. */
