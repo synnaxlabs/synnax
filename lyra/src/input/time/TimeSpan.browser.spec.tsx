@@ -287,6 +287,24 @@ describe("Input.TimeSpan", () => {
       return { values, readings, committed };
     };
 
+    it("should take a crude unit, resolution, and precision", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Input.TimeSpan
+          value={ns(TimeSpan.milliseconds(1500))}
+          onChange={onChange}
+          unit={ns(TimeSpan.MILLISECOND)}
+          resolution={ns(TimeSpan.SECOND)}
+          precision={ns(TimeSpan.MILLISECOND)}
+        />,
+      );
+      expect(container.textContent).toBe("1s");
+      const field = open(container);
+      fireEvent.change(field, { target: { value: "250" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledWith(ns(TimeSpan.milliseconds(250)));
+    });
+
     it("should parse unit runs", () => {
       const runs: [string, TimeSpan][] = [
         ["30s", TimeSpan.seconds(30)],

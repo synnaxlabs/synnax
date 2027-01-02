@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  type CrudeTimeSpan,
+  type CrudeTimeStamp,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import { Text } from "@/telem/text";
 
@@ -167,7 +172,7 @@ export const roundNumeric = (
 export const formatInstant = (
   value: CrudeTimeStamp,
   now: CrudeTimeStamp,
-  resolution?: TimeSpan,
+  resolution?: CrudeTimeSpan,
 ): string => {
   const ts = new TimeStamp(value);
   const day = Text.describeDay(ts, new TimeStamp(now));

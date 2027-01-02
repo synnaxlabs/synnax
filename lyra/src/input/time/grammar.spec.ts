@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Input } from "@/input";
@@ -22,5 +22,11 @@ describe("formatInstant", () => {
     expect(Input.formatInstant(value.valueOf(), now.valueOf())).toBe(
       "Today 14:05:00.123 456 789",
     );
+  });
+
+  it("should take a crude resolution", () => {
+    const now = new TimeStamp(new Date(2026, 7, 23, 14, 5));
+    const second = TimeSpan.SECOND.valueOf();
+    expect(Input.formatInstant(now.add(123_456_789n), now, second)).toBe("Today 14:05");
   });
 });

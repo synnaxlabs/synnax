@@ -432,6 +432,27 @@ describe("Form", () => {
       expect(c.getByText("Timeout must be 1min or less")).toBeTruthy();
     });
 
+    it("should take a crude unit and crude bounds", () => {
+      const millisecond = Number(TimeSpan.MILLISECOND.valueOf());
+      const c = render(
+        <Form.TimeSpanField
+          path={span.timeoutMs}
+          label="Timeout"
+          unit={millisecond}
+          bounds={{ lower: 100 * millisecond, upper: 60_000 * millisecond }}
+        />,
+        { wrapper: SpanForm },
+      );
+      const input = c.getByDisplayValue("1s 500ms");
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: "5min" } });
+      expect(c.getByText("Timeout must be 1min or less")).toBeTruthy();
+      fireEvent.change(input, { target: { value: "50" } });
+      expect(c.getByText("Timeout must be 100ms or more")).toBeTruthy();
+      edit(input, "250");
+      expect(c.getByDisplayValue("250ms")).toBeTruthy();
+    });
+
     it("should store undefined when an emptiable field is emptied", () => {
       const c = render(
         <Form.TimeSpanField

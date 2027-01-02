@@ -8,13 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type CrudeTimeSpan,
   deep,
   type optional,
   primitive,
   type record,
   strings,
   type StringTimeStamp,
-  type TimeSpan,
+  TimeSpan,
 } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -224,9 +225,9 @@ export interface TimeSpanFieldProps extends BuiltFieldProps<
   Omit<Input.TimeSpanProps, "unit" | "inline" | "check" | "onClear">
 > {
   /** The unit of the stored number, and of a number typed alone. */
-  unit: TimeSpan;
+  unit: CrudeTimeSpan;
   /** The shortest and longest spans the field accepts. */
-  bounds?: { lower?: TimeSpan; upper?: TimeSpan };
+  bounds?: { lower?: CrudeTimeSpan; upper?: CrudeTimeSpan };
 }
 
 /**
@@ -245,11 +246,12 @@ export const TimeSpanField = ({
   ...rest
 }: TimeSpanFieldProps): ReactElement | null => {
   const name = label ?? strings.toSentence(deep.element(String(path), -1));
+  const unitSpan = new TimeSpan(unit);
   const check = (span: TimeSpan): string | null => {
     if (bounds?.lower != null && span.lessThan(bounds.lower))
-      return `${name} must be ${bounds.lower.toString()} or more`;
+      return `${name} must be ${new TimeSpan(bounds.lower).toString()} or more`;
     if (bounds?.upper != null && span.greaterThan(bounds.upper))
-      return `${name} must be ${bounds.upper.toString()} or less`;
+      return `${name} must be ${new TimeSpan(bounds.upper).toString()} or less`;
     return null;
   };
   return (
@@ -259,9 +261,9 @@ export const TimeSpanField = ({
           {...p}
           {...inputProps}
           inline
-          unit={unit}
-          value={value == null ? undefined : Number(unit.mult(value).valueOf())}
-          onChange={(ns) => onChange(ns / Number(unit.valueOf()))}
+          unit={unitSpan}
+          value={value == null ? undefined : Number(unitSpan.mult(value).valueOf())}
+          onChange={(ns) => onChange(ns / Number(unitSpan.valueOf()))}
           onClear={emptiable === true ? () => onChange(undefined) : undefined}
           check={bounds == null ? undefined : check}
         />

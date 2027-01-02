@@ -810,6 +810,14 @@ describe("Input.DateTime", () => {
       expect(open(container).value).toBe("2026-08-23");
     });
 
+    it("should take a crude resolution", () => {
+      const day = Number(TimeSpan.DAY.valueOf());
+      const { container } = render(
+        <Input.DateTime value={DAY} onChange={vi.fn()} resolution={day} />,
+      );
+      expect(container.textContent).not.toContain("00:00");
+    });
+
     it("should show the year of a day of this year", () => {
       vi.useFakeTimers({ toFake: ["Date", "Temporal"] });
       try {

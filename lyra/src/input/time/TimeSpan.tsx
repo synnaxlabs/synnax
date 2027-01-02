@@ -9,7 +9,7 @@
 
 import "@/input/time/Time.css";
 
-import { TimeSpan as XTimeSpan } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, TimeSpan as XTimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -34,11 +34,11 @@ export interface TimeSpanProps
    */
   elapsedSince?: number;
   /** The finest unit the label shows; the tooltip and editor keep every digit. */
-  resolution?: XTimeSpan;
+  resolution?: CrudeTimeSpan;
   /** The unit of a number typed alone. Defaults to seconds. */
-  unit?: XTimeSpan;
+  unit?: CrudeTimeSpan;
   /** The step the value rounds to when shown or compared. Defaults to 1µs. */
-  precision?: XTimeSpan;
+  precision?: CrudeTimeSpan;
   /** What the input says while it has no value. */
   placeholder?: string;
 }
@@ -73,18 +73,20 @@ export const TimeSpan = ({
   ...rest
 }: TimeSpanProps): ReactElement => {
   const elapsed = useElapsed(elapsedSince);
+  const unitSpan = new XTimeSpan(unit);
+  const step = new XTimeSpan(precision);
 
-  const exact = value == null ? null : new XTimeSpan(roundNumeric(value, precision));
+  const exact = value == null ? null : new XTimeSpan(roundNumeric(value, step));
   const formatted = exact == null ? "" : exact.toString();
   const shown =
     exact == null || resolution == null
       ? formatted
-      : exact.truncate(resolution).toString();
+      : exact.truncate(new XTimeSpan(resolution)).toString();
   const exactTooltip = elapsed == null && shown !== formatted ? formatted : undefined;
   // A unit finer than a second sets short spans, so the examples start short.
-  const short = unit.lessThan(XTimeSpan.SECOND);
+  const short = unitSpan.lessThan(XTimeSpan.SECOND);
 
-  const suggest = (text: string) => suggestTimeSpans(text, unit);
+  const suggest = (text: string) => suggestTimeSpans(text, unitSpan);
 
   const handleCommit = (span: XTimeSpan): void => {
     const next = Number(span.valueOf());
@@ -92,7 +94,7 @@ export const TimeSpan = ({
     if (
       elapsedSince != null ||
       value == null ||
-      roundNumeric(next, precision) !== roundNumeric(value, precision)
+      roundNumeric(next, step) !== roundNumeric(value, step)
     )
       onChange(next);
   };
