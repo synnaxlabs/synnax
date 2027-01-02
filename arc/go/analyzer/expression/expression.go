@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -583,6 +583,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 			AnalyzeIndex(ctx, expr)
 		}
 	}
+	checkIndexed(ctx)
 
 	funcCalls := ctx.AST.AllFunctionCallSuffix()
 	analyzeCallArguments(ctx, funcCalls)
@@ -628,6 +629,27 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	)
 	analyzeStructFieldValues(ctx, fnType, args)
 	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
+}
+
+// checkIndexed reports each index or slice in ctx of a value that is not a series.
+func checkIndexed(ctx context.Context[parser.IPostfixExpressionContext]) {
+	if len(ctx.AST.AllIndexOrSlice()) == 0 {
+		return
+	}
+	types.InferIndexed(ctx, func(op parser.IIndexOrSliceContext, t basetypes.Type) {
+		t = t.UnwrapChan()
+		if t.Kind == basetypes.KindSeries || t.Kind == basetypes.KindVariable ||
+			!t.IsValid() {
+			return
+		}
+		operation := "index"
+		if op.COLON() != nil {
+			operation = "slice"
+		}
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			op, "cannot %s %s, only a series", operation, t,
+		))
+	})
 }
 
 // analyzeCallArguments analyzes each argument of funcCalls that is not a struct.
