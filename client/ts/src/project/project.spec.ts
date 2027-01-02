@@ -271,11 +271,12 @@ describe("Project", () => {
   });
   describe("import", () => {
     test("should report both byte counts for an oversized bundle", async () => {
-      const file = new Blob([new Uint8Array(REQUEST_SIZE_LIMIT + 1)]);
+      const file = new Blob([new Uint8Array((32 << 20) + 1)]);
       const result = client.projects.import(file, { filename: "Project.zip" });
       await expect(result).rejects.toBeInstanceOf(TooLargeError);
       await expect(result).rejects.toMatchObject({
-        message: "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+        message:
+          "the file has 33,554,433 bytes, and an import takes at most 33,554,432",
         cause: expect.any(RequestTooLarge),
       });
     });

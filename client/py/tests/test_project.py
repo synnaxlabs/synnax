@@ -288,7 +288,7 @@ class TestProjectExportImport:
         self, client: sy.Synnax, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Should report a 413 without guessing the bundle size limit."""
-        size = freighter.REQUEST_SIZE_LIMIT + 1
+        size = 32 * 1024 * 1024 + 1
         monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", size)
         path = tmp_path / "large.zip"
         path.write_bytes(bytes(size))

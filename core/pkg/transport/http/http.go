@@ -86,9 +86,10 @@ import (
 	"github.com/synnaxlabs/x/encoding/zip"
 )
 
-// documentSizeLimit is the size in bytes of the largest dispatch to a document that a
-// person edits. The undo of a large delete sends every deleted part back. The Core
-// needs several times this in memory while it applies one.
+// documentSizeLimit is the size in bytes of the largest request that carries the parts
+// of a document that a person edits: a dispatch, a create, or an import. The undo of a
+// large delete sends every deleted part back, and a restore sends the whole document.
+// The Core needs several times this in memory while it applies one.
 const documentSizeLimit = 32 << 20
 
 // loginSizeLimit is the size in bytes of the largest request to a route that needs no
@@ -253,14 +254,16 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/impact/apply",
 		),
-		ImpactImportPlan: unary[apiimpact.ImportFile, apiimpact.Response](
+		ImpactImportPlan: largeUnary[apiimpact.ImportFile, apiimpact.Response](
 			router,
 			"/api/v1/impact/import/plan",
+			documents,
 			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
-		ImpactImportApply: unary[apiimpact.ImportFile, apiimpact.Response](
+		ImpactImportApply: largeUnary[apiimpact.ImportFile, apiimpact.Response](
 			router,
 			"/api/v1/impact/import/apply",
+			documents,
 			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
 		ImpactTreeExport: unary[
@@ -519,16 +522,18 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/project/export",
 		),
-		ProjectImport: unary[project.ImportRequest, project.ImportResponse](
+		ProjectImport: largeUnary[project.ImportRequest, project.ImportResponse](
 			router,
 			"/api/v1/project/import",
+			documents,
 			http.WithRequestDecoders(zip.Codec),
 		),
 
 		// SCHEMATIC
-		SchematicCreate: unary[schematic.CreateRequest, schematic.CreateResponse](
+		SchematicCreate: largeUnary[schematic.CreateRequest, schematic.CreateResponse](
 			router,
 			"/api/v1/schematic/create",
+			documents,
 		),
 		SchematicRetrieve: unary[schematic.RetrieveRequest, schematic.RetrieveResponse](
 			router,
@@ -581,9 +586,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		](router, "/api/v1/schematic/symbol/retrieve-builtins"),
 
 		// LINE PLOT
-		LinePlotCreate: unary[lineplot.CreateRequest, lineplot.CreateResponse](
+		LinePlotCreate: largeUnary[lineplot.CreateRequest, lineplot.CreateResponse](
 			router,
 			"/api/v1/lineplot/create",
+			documents,
 		),
 		LinePlotRetrieve: unary[lineplot.RetrieveRequest, lineplot.RetrieveResponse](
 			router,
@@ -600,9 +606,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// ICD
-		ICDCreate: unary[icd.CreateRequest, icd.CreateResponse](
+		ICDCreate: largeUnary[icd.CreateRequest, icd.CreateResponse](
 			router,
 			"/api/v1"+api.PathICDCreate,
+			documents,
 		),
 		ICDRetrieve: unary[icd.RetrieveRequest, icd.RetrieveResponse](
 			router,
@@ -627,9 +634,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ICDDelete: unary[icd.DeleteRequest, struct{}](router, "/api/v1/icd/delete"),
 
 		// PANEL
-		PanelCreate: unary[panel.CreateRequest, panel.CreateResponse](
+		PanelCreate: largeUnary[panel.CreateRequest, panel.CreateResponse](
 			router,
 			"/api/v1/panel/create",
+			documents,
 		),
 		PanelRetrieve: unary[panel.RetrieveRequest, panel.RetrieveResponse](
 			router,
@@ -646,9 +654,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// LOG
-		LogCreate: unary[log.CreateRequest, log.CreateResponse](
+		LogCreate: largeUnary[log.CreateRequest, log.CreateResponse](
 			router,
 			"/api/v1/log/create",
+			documents,
 		),
 		LogRetrieve: unary[log.RetrieveRequest, log.RetrieveResponse](
 			router,
@@ -662,9 +671,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// VIDEO
-		VideoCreate: unary[video.CreateRequest, video.CreateResponse](
+		VideoCreate: largeUnary[video.CreateRequest, video.CreateResponse](
 			router,
 			"/api/v1/video/create",
+			documents,
 		),
 		VideoRetrieve: unary[video.RetrieveRequest, video.RetrieveResponse](
 			router,
@@ -681,9 +691,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// TABLE
-		TableCreate: unary[table.CreateRequest, table.CreateResponse](
+		TableCreate: largeUnary[table.CreateRequest, table.CreateResponse](
 			router,
 			"/api/v1/table/create",
+			documents,
 		),
 		TableRetrieve: unary[table.RetrieveRequest, table.RetrieveResponse](
 			router,
@@ -1289,9 +1300,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// ARC
-		ArcCreate: unary[arc.CreateRequest, arc.CreateResponse](
+		ArcCreate: largeUnary[arc.CreateRequest, arc.CreateResponse](
 			router,
 			"/api/v1/arc/create",
+			documents,
 		),
 		ArcDelete: unary[arc.DeleteRequest, struct{}](router, "/api/v1/arc/delete"),
 		ArcRetrieve: unary[arc.RetrieveRequest, arc.RetrieveResponse](
@@ -1422,9 +1434,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		CertificateRefresh: noop.UnaryServer[certificate.RefreshRequest, struct{}]{},
 
 		// IMPORT/EXPORT
-		ImExImport: unary[imex.ImportRequest, imex.ImportResponse](
+		ImExImport: largeUnary[imex.ImportRequest, imex.ImportResponse](
 			router,
 			"/api/v1/imex/import",
+			documents,
 			http.WithRequestDecoders(imex.ImportCodec),
 		),
 		ImExExport: unary[imex.ExportRequest, imex.ExportResponse](

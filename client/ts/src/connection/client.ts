@@ -319,6 +319,7 @@ export class Client implements Handle {
   private probeCountdown = 0;
   private brk: breaker.Breaker | null = null;
   private replay = NO_REPLAY;
+  private answered = false;
   private versionWarned = false;
   // The Core this host last warned about clock skew with, or null when in sync.
   private skewedCluster: string | null = null;
@@ -423,6 +424,21 @@ export class Client implements Handle {
    */
   readonly sizeLimit = (target: string): number =>
     this.replay.sizeLimits.get(target) ?? REQUEST_SIZE_LIMIT;
+
+  /**
+   * Resolves once a check has answered, so that sizeLimit knows the limits of the Core.
+   * Rejects as {@link Client.connect} does when the connection fails first.
+   */
+  async sizeLimitReady(): Promise<void> {
+    // The status can be a success before a check answers, and can stay in loading after
+    // one while the change stream opens.
+    await observe.until(
+      this,
+      () => this.status,
+      ({ variant }) => this.answered || variant === "error" || variant === "disabled",
+    );
+    if (!this.answered) await this.connect();
+  }
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
@@ -566,6 +582,7 @@ export class Client implements Handle {
       const { info, replay } = await sendCheck(this.unary, this.replay);
       if (generation !== this.generation || this.closed) return this.discardCheck();
       this.replay = replay;
+      this.answered = true;
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2287,6 +2287,52 @@ describe("replays", () => {
     await client.connect();
     expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
     expect(client.sizeLimit("/channel/dispatch")).toBe(REQUEST_SIZE_LIMIT);
+    await client.close();
+  });
+
+  it("should wait for the first check before the size limits are ready", async () => {
+    const client = createClient(listingUnary());
+    await client.sizeLimitReady();
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    await client.close();
+    // A closed client keeps the limits that it has.
+    await client.sizeLimitReady();
+  });
+
+  it("should have the size limits ready before the change stream opens", async () => {
+    const client = createClient(listingUnary(), { requiresStream: true });
+    await client.sizeLimitReady();
+    expect(client.status.variant).toBe("loading");
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    await client.close();
+  });
+
+  it("should wait for a check when the change stream opens first", async () => {
+    let answer = (): void => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const listing = listingUnary();
+    const send: UnaryClient["send"] = async (...args) => {
+      await answered;
+      return await listing.send(...args);
+    };
+    const client = createClient({ ...listing, send }, { requiresStream: true });
+    client.notify({ type: "auth.success", session: "session" });
+    client.notify({ type: "stream.live" });
+    expect(client.status.variant).toBe("success");
+    const ready = client.sizeLimitReady();
+    answer();
+    await ready;
+    expect(client.sizeLimit("/table/dispatch")).toBe(32 * 1024 * 1024);
+    await client.close();
+  });
+
+  it("should reject the wait for the size limits when the connection fails", async () => {
+    const unary = {
+      send: vi.fn().mockRejectedValue(new InvalidCredentialsError("bad password")),
+      use: vi.fn(),
+    };
+    const client = createClient(unary);
+    await expect(client.sizeLimitReady()).rejects.toThrow("bad password");
     await client.close();
   });
 

@@ -465,8 +465,8 @@ class TestImpact:
     ) -> None:
         """Should raise a TooLargeError caused by the Core's HTTP 413 for a file that
         the Core refuses"""
-        monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", 8 * 1024 * 1024)
-        path = self._sized_file(tmp_path, 6 * 1024 * 1024)
+        monkeypatch.setattr(freighter_http, "REQUEST_SIZE_LIMIT", 64 * 1024 * 1024)
+        path = self._sized_file(tmp_path, 33 * 1024 * 1024)
         with pytest.raises(
             sy.TooLargeError,
             match=r"^the Core or a proxy on the way refused the file as too large$",

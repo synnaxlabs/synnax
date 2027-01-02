@@ -19,7 +19,6 @@ import {
   schematic,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { REQUEST_SIZE_LIMIT } from "@synnaxlabs/freighter";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -37,6 +36,8 @@ import { Session } from "@/session";
 import { fakePickedFile, interceptFilePicker, type TestStore } from "@/testutil";
 
 const client = createTestClient();
+// The largest file that the Core takes.
+const IMPORT_SIZE_LIMIT = 32 * 1024 * 1024;
 // A second Console that changes the same channels while the first one imports.
 const other = createTestClient();
 
@@ -394,7 +395,7 @@ describe("import through the change dialog", () => {
 
   it("should say that a file is larger than the Core takes, with no Try again", async () => {
     const proj = await createProject();
-    const text = `${" ".repeat(REQUEST_SIZE_LIMIT)}${logFile([])}`;
+    const text = `${" ".repeat(IMPORT_SIZE_LIMIT)}${logFile([])}`;
     const stream = vi.spyOn(File.prototype, "stream");
     onTestFinished(() => stream.mockRestore());
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
@@ -417,11 +418,9 @@ describe("import through the change dialog", () => {
       const control = await createProject();
       const proj = await createProject();
       const name = uniqueName("large");
-      const text = await largeSchematicFile(name, 3_900_000);
+      const text = await largeSchematicFile(name, 6_000_000);
       const bytes = new TextEncoder().encode(text);
-      // The file is under the Core's request limit, so the import route that the
-      // Console used before takes it as it is.
-      expect(bytes.byteLength).toBeLessThan(REQUEST_SIZE_LIMIT);
+      expect(bytes.byteLength).toBeLessThan(IMPORT_SIZE_LIMIT);
       await client.imex.import(bytes, {
         ...imex.JSON_OPTIONS,
         filename: "Large.json",

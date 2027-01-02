@@ -9,6 +9,7 @@
 
 import { query, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { waitFor } from "@testing-library/react";
 import { assert, describe, expect, it } from "vitest";
@@ -38,6 +39,35 @@ describe("Table.TABS restore", () => {
     await restore({ client, resource: table.resourceID(created.key) });
     const restored = await createTestClient().tables.retrieve(created.key);
     expect(restored.project).toEqual(project);
+  });
+
+  it("should restore a deleted table of more than 4 MiB", async () => {
+    const { restore } = Table.TABS[table.TYPE_RESOURCE_ID.type];
+    assert(restore != null);
+    const { key: project } = await client.projects.create({
+      name: uniqueName("project"),
+    });
+    const value = "x".repeat(5 << 20);
+    const { key } = await client.tables.create({
+      project,
+      name: uniqueName("table"),
+      rows: [
+        {
+          key: id.create(),
+          size: 36,
+          cells: [{ key: id.create(), config: { variant: "text", value } }],
+        },
+      ],
+      columns: [{ key: id.create(), size: 80 }],
+    });
+    await client.tables.retrieve(key);
+    await client.tables.delete(key);
+    await waitFor(() =>
+      expect(query.Deleted.matches(client.tables.watch(key).getCached())).toBe(true),
+    );
+    await restore({ client, resource: table.resourceID(key) });
+    const { rows } = await createTestClient().tables.retrieve(key);
+    expect(rows[0].cells[0].config).toMatchObject({ variant: "text", value });
   });
 
   it("should number a restored table whose name another one took", async () => {

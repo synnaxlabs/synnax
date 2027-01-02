@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { runtime } from "@synnaxlabs/x";
+import type { BodyInit } from "undici";
 
 /** The request fields a transport sends with. */
 export interface FetchInit {
@@ -298,7 +299,9 @@ const nodeConnector = (ca?: string): Connector => {
       const { fetch, dispatcher } = await load();
       const res = await fetch(target, {
         ...init,
-        body: body instanceof Blob ? body.stream() : body,
+        // Undici sends the length of a Blob, which a large upload needs. Its types want
+        // the Blob of node:buffer, which the global Blob of Node is.
+        body: body as BodyInit,
         dispatcher,
       });
       return {

@@ -1383,7 +1383,7 @@ var _ = Describe("HTTP", func() {
 			Expect(paths).ToNot(ContainElement("/impact/apply"))
 		})
 
-		It("Should list the document dispatches as the large routes", func() {
+		It("Should list the routes that take a whole document as large", func() {
 			var res connectivity.CheckResponse
 			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).
 				To(Equal(http.StatusOK))
@@ -1392,18 +1392,33 @@ var _ = Describe("HTTP", func() {
 				return r.Path
 			})
 			Expect(paths).To(ConsistOf(
+				"/arc/create",
 				"/arc/dispatch",
+				"/icd/create",
+				"/imex/import",
+				"/impact/import/apply",
+				"/impact/import/plan",
+				"/lineplot/create",
 				"/lineplot/dispatch",
+				"/log/create",
 				"/log/dispatch",
+				"/panel/create",
 				"/panel/dispatch",
+				"/project/import",
+				"/schematic/create",
 				"/schematic/dispatch",
+				"/table/create",
 				"/table/dispatch",
+				"/video/create",
 				"/video/dispatch",
 			))
+			// A create stays replayable when it takes larger requests.
+			Expect(res.ReplayableRoutes).
+				To(ContainElement(bind.Route{Path: "/table/create", Keyed: true}))
 		})
 
 		DescribeTable("Should limit the body of a request",
-			func(path string, size, status int) {
+			func(path, contentType string, size, status int) {
 				token := logIn(
 					auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
 				)
@@ -1412,31 +1427,112 @@ var _ = Describe("HTTP", func() {
 					path,
 					strings.NewReader(strings.Repeat(" ", size)),
 				)
-				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Content-Type", contentType)
 				req.Header.Set("Authorization", "Bearer "+token)
 				Expect(httptestutil.Serve(app, req).StatusCode).To(Equal(status))
 			},
 			Entry(
 				"past the limit of a document",
 				"/api/v1/table/dispatch",
+				"application/json",
 				32<<20+1,
 				http.StatusRequestEntityTooLarge,
 			),
 			Entry(
 				"at the limit of a document, which holds no JSON",
 				"/api/v1/table/dispatch",
+				"application/json",
 				32<<20,
 				http.StatusBadRequest,
 			),
 			Entry(
 				"past the limit of another route",
 				"/api/v1/channel/dispatch",
+				"application/json",
 				4<<20+1,
 				http.StatusRequestEntityTooLarge,
 			),
 			Entry(
 				"past the limit of a batch",
 				"/api/v1/batch",
+				"application/json",
+				4<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"past the limit of a create",
+				"/api/v1/table/create",
+				"application/json",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of a create, which holds nothing",
+				"/api/v1/table/create",
+				"application/json",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of an import",
+				"/api/v1/imex/import",
+				"application/json",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of an import, which holds nothing",
+				"/api/v1/imex/import",
+				"application/json",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of the plan of an import",
+				"/api/v1/impact/import/plan",
+				"application/json",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of the plan of an import, which holds nothing",
+				"/api/v1/impact/import/plan",
+				"application/json",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of an import with picks",
+				"/api/v1/impact/import/apply",
+				"application/json",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of an import with picks, which holds nothing",
+				"/api/v1/impact/import/apply",
+				"application/json",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of a project import",
+				"/api/v1/project/import",
+				"application/zip",
+				32<<20+1,
+				http.StatusRequestEntityTooLarge,
+			),
+			Entry(
+				"at the limit of a project import, which holds nothing",
+				"/api/v1/project/import",
+				"application/zip",
+				32<<20,
+				http.StatusBadRequest,
+			),
+			Entry(
+				"past the limit of the import of a symbol group",
+				"/api/v1/schematic/symbol/group/import",
+				"application/zip",
 				4<<20+1,
 				http.StatusRequestEntityTooLarge,
 			),

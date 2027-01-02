@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
+import { RequestTooLarge } from "@synnaxlabs/freighter";
 import { DataType, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -491,6 +491,8 @@ describe("impact", () => {
       expect(applied.records).toHaveLength(1);
     });
 
+    const IMPORT_SIZE_LIMIT = 32 * 1024 * 1024;
+
     // sized returns the text of a log of keys padded to size bytes.
     const sized = (size: number, ...keys: channel.Key[]): Uint8Array<ArrayBuffer> =>
       new TextEncoder().encode(logText(keys, " ".repeat(size - logText(keys).length)));
@@ -498,8 +500,8 @@ describe("impact", () => {
     it("should plan a file of the most bytes that an import takes", async () => {
       const kept = await createChannel();
       const proj = await client.projects.create({ name: id.create() });
-      const file = sized(REQUEST_SIZE_LIMIT, kept.key);
-      expect(file.byteLength).toEqual(REQUEST_SIZE_LIMIT);
+      const file = sized(IMPORT_SIZE_LIMIT, kept.key);
+      expect(file.byteLength).toEqual(IMPORT_SIZE_LIMIT);
       const plan = await client.impact.plan(
         impact.importFile(file, {
           filename: "Pressures.json",
@@ -512,7 +514,7 @@ describe("impact", () => {
     });
 
     it("should refuse a file one byte larger than an import takes, before it sends it", async () => {
-      const file = sized(REQUEST_SIZE_LIMIT + 1);
+      const file = sized(IMPORT_SIZE_LIMIT + 1);
       const change = impact.importFile(file, { filename: "Pressures.json" });
       for (const send of [
         async () => await client.impact.plan(change),
@@ -525,12 +527,12 @@ describe("impact", () => {
         expect(err).toBeInstanceOf(TooLargeError);
         expect(err).toHaveProperty(
           "message",
-          "the file has 4,194,305 bytes, and an import takes at most 4,194,304",
+          "the file has 33,554,433 bytes, and an import takes at most 33,554,432",
         );
         // The cause of an HTTP 413 would have no size.
         expect(err).toHaveProperty(
           "cause",
-          expect.objectContaining({ size: 4_194_305, limit: 4_194_304 }),
+          expect.objectContaining({ size: 33_554_433, limit: 33_554_432 }),
         );
         expect((err as TooLargeError).cause).toBeInstanceOf(RequestTooLarge);
       }

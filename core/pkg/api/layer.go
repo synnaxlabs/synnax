@@ -771,12 +771,24 @@ func (l *Layer) Errors() *errors.Codec { return l.config.Errors }
 // BindTo binds the API layer to the provided Transport implementation.
 func (l *Layer) BindTo(t Transport) {
 	l.large = append(l.large, bind.LargeRoutes(
+		t.ArcCreate,
 		t.ArcDispatch,
+		t.ICDCreate,
+		t.ImExImport,
+		t.ImpactImportApply,
+		t.ImpactImportPlan,
+		t.LinePlotCreate,
 		t.LinePlotDispatch,
+		t.LogCreate,
 		t.LogDispatch,
+		t.PanelCreate,
 		t.PanelDispatch,
+		t.ProjectImport,
+		t.SchematicCreate,
 		t.SchematicDispatch,
+		t.TableCreate,
 		t.TableDispatch,
+		t.VideoCreate,
 		t.VideoDispatch,
 	)...)
 	var (

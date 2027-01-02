@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -109,10 +109,10 @@ export class Client {
    * entry for each record, and the token that {@link Client.apply} checks. A delete
    * pick on a channel adds the records that hold it. Writes nothing. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
-   * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
-   * on the way refuses it as too large, and an `AccessDeniedError` that names no record
-   * when the plan holds a record that the caller cannot retrieve.
+   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the client, the Core or a
+   * proxy on the way refuses the request because of its size, and an
+   * `AccessDeniedError` that names no record when the plan holds a record that the
+   * caller cannot retrieve.
    */
   async plan(
     change: Change | ImportChange,
@@ -153,11 +153,11 @@ export class Client {
    * attempt, with no retry, so a caller waits for at most one request, and an ungroup
    * first fetches each folder that it names and the cache does not hold. Throws a
    * {@link ValidationError} when two picks name one record, or an import has more than
-   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the request is larger
-   * than Freighter's `REQUEST_SIZE_LIMIT`, before it sends it, or the Core or a proxy
-   * on the way refuses it as too large, and an `AccessDeniedError` that names no
-   * record, and writes nothing, when the plan holds a record that the caller cannot
-   * retrieve. A pick for a record that the plan does not hold has no effect.
+   * {@link MAX_IMPORT_PICKS} picks, a `TooLargeError` when the client, the Core or a
+   * proxy on the way refuses the request because of its size, and an
+   * `AccessDeniedError` that names no record, and writes nothing, when the plan holds a
+   * record that the caller cannot retrieve. A pick for a record that the plan does not
+   * hold has no effect.
    *
    * Once apply resolves, the cached records that change and picks name show the change,
    * unless the change stream or this client wrote one of them while apply was in
