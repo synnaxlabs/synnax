@@ -5,6 +5,8 @@
   "scripts": {
     "check-types": "tsc --noEmit",
     "test": "vitest",
+    "cov": "vitest --coverage",
+    "install-browsers": "playwright install chromium",
     "lint": "eslint",
     "fix": "eslint --fix",
     "produce": "tsx src/cli/produce.ts",
@@ -33,8 +35,10 @@
   "devDependencies": {
     "@synnaxlabs/eslint-config": "catalog:",
     "@synnaxlabs/tsconfig": "catalog:",
+    "@synnaxlabs/vite-plugin": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",

@@ -461,7 +461,7 @@ func (c *Copier) CreateProject(
 	if err := c.cfg.Project.NewWriter(tx).
 		WithRenameIfTaken(opts.RenameIfTaken).
 		Create(ctx, &proj); err != nil {
-		return Copy{}, errors.Wrap(err, files.file)
+		return Copy{}, inFile(err, files.file)
 	}
 	w := &copyWriter{out: Copy{Project: proj}}
 	w.writer = newWriter(ctx, tx, c.cfg, writerOptions{
