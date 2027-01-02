@@ -108,7 +108,7 @@ func (c Config) Validate() error {
 
 const (
 	calculationKey = "calculation"
-	convertKey     = "convert"
+	rateKey        = "rate"
 	writeKey       = "write"
 	joinKey        = "join"
 )
@@ -296,15 +296,15 @@ func operationNode(op calculation.Operation) (string, calculation.Window) {
 // of the type to, and connects it to the write node.
 func addConversion(g *arc.Graph, from, to types.Type) {
 	g.Functions = append(g.Functions, ir.Function{
-		Key:     convertKey,
+		Key:     rateKey,
 		Inputs:  types.Params{{Name: ir.DefaultInputParam, Type: from}},
 		Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: to}},
 		Body:    ir.Body{Raw: parser.WrapBlock("return " + ir.DefaultInputParam)},
 	})
-	addNode(g, convertKey, convertKey, nil)
+	addNode(g, rateKey, rateKey, nil)
 	addEdge(
 		g,
-		ir.Handle{Node: convertKey, Param: ir.DefaultOutputParam},
+		ir.Handle{Node: rateKey, Param: ir.DefaultOutputParam},
 		ir.Handle{Node: writeKey, Param: ir.DefaultInputParam},
 	)
 }
@@ -627,7 +627,7 @@ func newGraph(cfg Config, output types.Type) arc.Graph {
 		rate := rateOf(output, cfg.Calculation.Operations)
 		to := arcunits.In(types.F64(), unit)
 		if rate.Unit != nil && to.Unit != nil {
-			target = convertKey
+			target = rateKey
 			addConversion(&g, rate, to)
 		}
 	}

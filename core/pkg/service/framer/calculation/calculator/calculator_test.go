@@ -3081,7 +3081,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		Entry("in another unit of time", "psi", "psi/min",
 			telem.NewSeriesV[float64](10, 11, 15), 0.0, 60.0, 120.0),
 		Entry("of whole numbers that overflow in the other unit", "psi", "psi/min",
-			telem.NewSeriesV[int16](30000, 30001, 30005), 0.0, 60.0, 120.0),
+			telem.NewSeriesV[int16](0, 500, 600), 0.0, 30000.0, 3000.0),
 		Entry("of whole numbers that are less than one in the other unit",
 			"kPa", "MPa/s", telem.NewSeriesV[int16](100, 200, 600),
 			0.0, BeNumerically("~", 0.1, 1e-12), BeNumerically("~", 0.2, 1e-12)),
