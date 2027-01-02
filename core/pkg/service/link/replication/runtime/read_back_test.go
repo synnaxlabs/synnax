@@ -293,7 +293,7 @@ var _ = Describe("Read back", func() {
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				describes("Samples of 1 channel are not back"),
-				describes("leaves out 1 channel whose copy holds"),
+				describes("leaves out 1 channel whose copy once got at most 0.5 Hz"),
 			))
 
 		By("Saying it also once no policy is left")
