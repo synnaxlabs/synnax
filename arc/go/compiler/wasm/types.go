@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,7 @@ const (
 )
 
 var (
-	// The WASM magic number that must be present at the start of all files.
+	// magicNumber is the number that each WASM file starts with.
 	magicNumber = []byte{0x00, 0x61, 0x73, 0x6d}
 	// version is the version of WASM the arc compiler compiles to (V1).
 	version = []byte{0x01, 0x00, 0x00, 0x00}

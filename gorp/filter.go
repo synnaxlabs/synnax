@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,8 +104,8 @@ func (f *Filter[K, E]) bind(res resolved[K, E], err error) error {
 	return nil
 }
 
-// A resolver can restrict its work to point when a sibling in the same And bounds
-// the result to that key.
+// resolveFilter resolves a filter. It can restrict its work to point when a sibling in
+// the same And bounds the result to that key.
 type resolveFilter[K Key, E Entry[K]] func(
 	ctx context.Context,
 	snap Snapshot,
