@@ -9,7 +9,7 @@
 
 import {
   access,
-  connection,
+  type connection,
   framer,
   link,
   secret,

@@ -255,7 +255,7 @@ describe("CoreLink.useKeepBackupsModal", () => {
     // The link went down after the page read it.
     await open(leadTo(hall, uuid.create(), "connected"));
     await screen.findByText(new RegExp(`^${hall.name} does not say whether`));
-    expect(findButton("Keep backups").className).not.toContain("disabled");
+    expect(findButton("Save").className).not.toContain("disabled");
   });
 
   it("should not save before it knows whether it needs a login", async () => {
