@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -104,6 +104,35 @@ function Install-Msi([string]$folder, [string]$arguments) {
     Assert (-not $waiting) "a restart must replace: $($waiting -join ', ')"
 }
 
+# Opens a program from the system account for 3 seconds. An installer cannot stop this
+# holder, as it cannot stop Windows when that reads the icon of a new program.
+function Start-Hold([string]$path) {
+    $flag = "$env:TEMP\console-held"
+    Remove-Item $flag -ErrorAction SilentlyContinue
+    $code = "`$file = [IO.File]::Open('$path', 'Open', 'Read', 'Read'); " +
+        "New-Item '$flag'; Start-Sleep 3"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+    $action = New-ScheduledTaskAction "powershell.exe" `
+        "-NoProfile -EncodedCommand $encoded"
+    Register-ScheduledTask "Hold" -Action $action -User "SYSTEM" -Force | Out-Null
+    Start-ScheduledTask "Hold"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (Test-Path $flag)) {
+        Assert ($clock.Elapsed.TotalSeconds -lt 60) "nothing holds $path"
+        Start-Sleep -Milliseconds 50
+    }
+}
+
+# Ends the hold that a failed check left, so it cannot fail the next check.
+function Stop-Hold {
+    $task = "Hold"
+    if (-not (Get-ScheduledTask $task -ErrorAction SilentlyContinue)) { return }
+    Stop-ScheduledTask $task
+    while ((Get-ScheduledTask $task).State -eq "Running") {
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 # Returns the Consoles in the list of installed programs.
 function Get-Entries {
     Get-ChildItem $lists | Get-ItemProperty |
@@ -172,13 +201,18 @@ function Uninstall-Consoles {
     foreach ($entry in Get-Entries) {
         if ($entry.PSChildName -like "{*}") {
             Invoke-Program "msiexec.exe" "/x $($entry.PSChildName) /qn /norestart"
+        } elseif ($entry.DisplayName -ne $name) {
+            # The uninstaller of 0.62 exits with 2 when Windows holds the program for a
+            # moment, and nothing can change that release.
+            Remove-Item $entry.PSPath
+            Remove-Item -ErrorAction SilentlyContinue "$($menus[0])\Synnax.lnk",
+                "$($desktops[0])\Synnax.lnk"
         } else {
             $folder = $entry.InstallLocation.Trim('"')
             Invoke-Program "$folder\uninstall.exe" "/S _?=$folder"
             # With _? the uninstaller cannot delete itself.
             Remove-Item "$folder\uninstall.exe"
             if (-not (Get-ChildItem $folder)) { Remove-Item $folder }
-            if ($entry.DisplayName -ne $name) { continue }
             Assert (-not (Test-Path "HKCU:\Software\synnaxlabs\Synnax")) `
                 "the uninstaller left the folder for the last stable release"
         }
@@ -206,6 +240,7 @@ function Test-Check([string]$title, [scriptblock]$body) {
         Get-Shortcuts ($menus + $desktops) | Select-Object -ExpandProperty FullName |
             Out-Host
         $script:failed += $title
+        Stop-Hold
         try { Uninstall-Consoles } catch { Write-Host "cannot uninstall: $_" }
         # After a check that passes, one of these that is left fails the next check.
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
@@ -213,6 +248,7 @@ function Test-Check([string]$title, [scriptblock]$body) {
     }
     Get-Shortcuts ($menus + $desktops) | Remove-Item
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+        "HKCU:\Software\$uninstall\Synnax", "HKCU:\Software\$uninstall\$name",
         "HKCU:\Software\synnaxlabs", "C:\Test programs", $default, $machineDefault,
         $data
 }
@@ -249,6 +285,26 @@ Test-Check "A silent setup file replaces the old Console" {
     Install-Setup $Stable "/S /D=$custom"
     Install-Setup $New "/S"
     Assert-Console $custom
+}
+
+Test-Check "A setup file waits for an old Console that Windows holds" {
+    Install-Setup $Stable "/S"
+    Start-Hold "$default\$program"
+    Install-Setup $New "/S"
+    Assert-Console $default
+}
+
+Test-Check "A setup file waits to remove an old Console that Windows holds" {
+    Install-Setup $Stable "/S"
+    Start-Hold "$default\$program"
+    Install-Setup $New "/S /D=$other"
+    Assert-Console $other
+}
+
+Test-Check "The uninstaller waits for a Console that Windows holds" {
+    Install-Setup $New "/S /D=$custom"
+    Start-Hold "$custom\$program"
+    Uninstall-Consoles
 }
 
 Test-Check "A setup file with another folder moves the Console" {
