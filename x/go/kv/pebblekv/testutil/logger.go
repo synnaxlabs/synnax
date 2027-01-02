@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,13 +11,25 @@
 package testutil
 
 import (
+	"fmt"
+
 	"github.com/cockroachdb/pebble/v2"
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/kv/pebblekv"
 )
 
-// NewNoopLogger returns a Logger that drops info events. It panics on an error or fatal
-// event.
-func NewNoopLogger() pebble.Logger {
-	return pebblekv.NewLogger(alamos.Instrumentation{})
+type noopLogger struct{}
+
+var _ pebble.Logger = noopLogger{}
+
+// NewNoopLogger returns a Logger that drops info events. It panics with the message of
+// an error or fatal event.
+func NewNoopLogger() pebble.Logger { return noopLogger{} }
+
+func (noopLogger) Infof(string, ...any) {}
+
+func (noopLogger) Errorf(format string, args ...any) { panicf(format, args...) }
+
+func (noopLogger) Fatalf(format string, args ...any) { panicf(format, args...) }
+
+func panicf(format string, args ...any) {
+	panic("pebble: " + fmt.Sprintf(format, args...))
 }
