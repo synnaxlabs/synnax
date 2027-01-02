@@ -27,7 +27,7 @@ Style struct {
             project.
         """
     }
-    name    string         {
+    name    resource.Name  {
         @doc value           "is the name of the text style."
         @validate min_length 1
     }
