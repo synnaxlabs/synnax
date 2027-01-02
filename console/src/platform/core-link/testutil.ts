@@ -25,12 +25,18 @@ const createSecret = async (
   return key;
 };
 
+/** Creates a link. A Core without a name makes none, and the specs start with one. */
+const createLink = async (client: Synnax, l: link.New): Promise<link.Link> => {
+  await client.core.rename("Core B");
+  return await client.links.create(l);
+};
+
 /** Creates a link that never connects, with a secret that deleteMade finds. */
 export const createIdleLink = async (
   client: Synnax,
   name: string,
 ): Promise<link.Link> =>
-  await client.links.create({
+  await createLink(client, {
     name,
     route: { type: "dial", address: { host: "central.example.com" } },
     secret: await createSecret(client, name),
@@ -53,7 +59,7 @@ export const createLinkToItself = async (
     name: "Link",
     subject: user.resourceID(visitor.key),
   });
-  return await client.links.create({
+  return await createLink(client, {
     name,
     route: {
       type: "dial",

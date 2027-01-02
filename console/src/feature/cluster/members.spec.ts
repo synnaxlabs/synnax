@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link } from "@synnaxlabs/client";
+import { link, status } from "@synnaxlabs/client";
 import { Size, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -190,6 +190,25 @@ describe("createCluster", () => {
       ["Pumps"],
       ["Engine"],
     ]);
+  });
+
+  it("should keep how the backups go while this Core does not answer", () => {
+    const backups: link.Backups = { interval: TimeSpan.days(1), keep: 7 };
+    const a = { ...createLink("Pumps", pumps), backups };
+    const last = status.create<typeof link.backup.statusDetailsZ>({
+      variant: "success",
+      message: "Made a backup",
+      details: link.backup.statusDetailsZ.parse({ link: a.key }),
+    });
+    const report = { links: [a], failed: [], delays: {}, backups: { [a.key]: last } };
+    const { members } = createCluster({
+      here: { name: "Engine", cluster: ENGINE },
+      reading: { report, error: new Error("No answer") },
+      isConnected: true,
+      links: [a],
+      readings: {},
+    });
+    expect(members[1].kept.map((kept) => kept.status)).toEqual([last]);
   });
 
   it("should show backups on a Core that this one has not reached yet", () => {

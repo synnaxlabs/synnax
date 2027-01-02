@@ -107,4 +107,23 @@ describe("Backups", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     await waitFor(() => screen.getByText(`Back up ${spare.name}`));
   });
+
+  it("should not say that there is no backup when it does not know", async () => {
+    const l = await createIdleLink(client, uniqueName("Hall"));
+    onTestFinished(async () => await deleteMade(client, [l.name]));
+    const of = { ...l, backups: DAILY };
+    const { wrapper } = await createConsoleWrapper({ client });
+    render(
+      <Backups
+        member={memberOf([of], {})}
+        link={of}
+        links={[of]}
+        hereName="Test control"
+        now={NOW}
+      />,
+      { wrapper },
+    );
+    screen.getByText("Not reported");
+    expect(screen.queryByText("None yet")).toBeNull();
+  });
 });

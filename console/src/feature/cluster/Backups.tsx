@@ -28,7 +28,8 @@ const keptText = ({ interval, keep }: link.Backups): string => {
 };
 
 const lastText = ({ status }: Kept, now: TimeStamp): string => {
-  const last = status?.details.last;
+  if (status == null) return "Not reported";
+  const { last } = status.details;
   return last == null ? "None yet" : CoreLink.formatSince(last, now);
 };
 

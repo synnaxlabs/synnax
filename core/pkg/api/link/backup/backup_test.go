@@ -202,6 +202,25 @@ var _ = Describe("Service", func() {
 		Entry("Engineer", "Engineer"),
 	)
 
+	DescribeTable("Should list the backups for each role that may read links",
+		func(ctx SpecContext, name string) {
+			caller := AuthedCtx(ctx, createWithRole(ctx, name))
+			Expect(MustSucceed(apiSvc.Retrieve(caller, struct{}{})).Backups).
+				To(ContainElement(HaveField("Key", first)))
+		},
+		Entry("Viewer", "Viewer"),
+		Entry("Operator", "Operator"),
+		Entry("Engineer", "Engineer"),
+		Entry("Viewer with backups", "Viewer with backups"),
+		Entry("Managing Core with backups", "Managing Core with backups"),
+	)
+
+	It("Should not list the backups for a Driver", func(ctx SpecContext) {
+		caller := AuthedCtx(ctx, createWithRole(ctx, "Driver"))
+		Expect(apiSvc.Retrieve(caller, struct{}{})).Error().
+			To(MatchError(access.ErrDenied))
+	})
+
 	It("Should let an Owner do all", func(ctx SpecContext) {
 		caller := AuthedCtx(ctx, createWithRole(ctx, "Owner"))
 		MustSucceed(coreSvc.Backup(caller, struct{}{}))

@@ -154,7 +154,7 @@ const retrieveLinks = async (
 };
 
 /**
- * Reads the links, the failed tasks, and the load of a Core.
+ * Reads the links and how their backups go, the failed tasks, and the load of a Core.
  * @throws if the Core does not answer within four seconds.
  */
 export const retrieveReport = async (client: Synnax): Promise<Report> => {
@@ -353,6 +353,7 @@ export const createCluster = ({
       });
     }),
   );
+  // The time of the last backup stays true while a Core does not answer.
   const reports = new Map<string, Pick<Report, "links" | "backups">>([
     [HERE, { links: all, backups: reading.report?.backups ?? {} }],
   ]);

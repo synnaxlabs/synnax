@@ -67,8 +67,8 @@ export class Client {
    * restore clears the secret values and the passwords.
    * @returns the backup as a stream of the bytes of a tar archive. The stream fails
    * when the archive is not complete.
-   * @throws {AccessDeniedError} if the caller lacks permission to create a backup, or
-   * calls through a link.
+   * @throws {AccessDeniedError} if the caller lacks create on {@link RESOURCE_ID}, or
+   * calls through a link. The right to back up this Core is not enough.
    * @throws {NotFoundError} if this Core keeps no such backup.
    */
   async download({ core, time }: Key): Promise<ReadableStream<Uint8Array>> {

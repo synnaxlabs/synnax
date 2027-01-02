@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { link } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -26,8 +30,11 @@ const create = async () => {
   return { name, ...(await createBackup(client, name)) };
 };
 
-const open = async (of?: { cluster: string; name: string }): Promise<void> => {
-  await renderModalOpener(CoreLink.useBackupsModal, [{ of }], { client });
+const open = async (
+  of?: { cluster: string; name: string },
+  caller = client,
+): Promise<void> => {
+  await renderModalOpener(CoreLink.useBackupsModal, [{ of }], { client: caller });
   await screen.findByRole("dialog");
 };
 
@@ -49,6 +56,26 @@ describe("CoreLink.useBackupsModal", () => {
       expect(screen.queryAllByRole("option")).toHaveLength(all.length - 1),
     );
   });
+
+  it.each([
+    { action: "create", shown: "Save backup", hidden: "Delete" },
+    { action: "delete", shown: "Delete", hidden: "Save backup" },
+  ] as const)(
+    "should offer only $shown to a user with the right to $action",
+    async ({ action, shown, hidden }) => {
+      const { name, cluster } = await create();
+      const caller = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [link.backup.RESOURCE_ID],
+        actions: ["retrieve", action],
+      });
+      await open({ cluster, name }, caller);
+      const [first] = await screen.findAllByRole("option");
+      fireEvent.contextMenu(first);
+      await screen.findByText(shown);
+      expect(screen.queryByText(hidden)).toBeNull();
+    },
+  );
 
   it("should leave out the backups of other Cores", async () => {
     await create();
