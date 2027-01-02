@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import hold
 from tests.arc.arc import ArcCase
 
 ARC_UNITS_SOURCE = """
@@ -21,6 +22,7 @@ units_in_psi -> pace() -> units_pace
 units_in_psi -> units_flow_bar
 units_in_psi * 2.0 -> units_product_bar
 units_in_psi -> math.avg(count=1) -> units_average_bar
+units_rising -> math.derivative() -> units_rate
 units_in_psi -> 3.0psi / 2.0psi -> units_ratio_bar
 
 limit := 50.0
@@ -117,7 +119,8 @@ class Units(ArcCase):
        a channel in % as it is.
     5. A whole number in a call keeps its own unit: 2 km over a time in s reaches a
        channel in m/s. With no unit, it leaves the unit of the other factor as it is.
-    6. A program keeps the unit of a channel that moves to another one: its plain
+    6. The derivative of a channel in psi reaches a channel in psi/min in psi/min.
+    7. A program keeps the unit of a channel that moves to another one: its plain
        numbers stay in the old unit in a comparison, in a write, and for a channel of
        whole numbers.
     """
@@ -131,13 +134,20 @@ class Units(ArcCase):
         *RESULTS,
         "units_above",
         "units_pace",
+        "units_rate",
         "units_kept_out",
         "units_kept_above",
         "units_kept_count_above",
     ]
 
     def setup(self) -> None:
-        units = {"units_in_psi": "psi", "units_in_bar": "bar", "units_pace": "m/s"}
+        units = {
+            "units_in_psi": "psi",
+            "units_in_bar": "bar",
+            "units_pace": "m/s",
+            "units_rising": "psi",
+            "units_rate": "psi/min",
+        }
         units.update(dict.fromkeys(OUTPUTS, "bar"))
         for channels in (NUMBERS, FACTORS, RESULTS):
             units.update({name: unit for name, (unit, _) in channels.items()})
@@ -206,6 +216,11 @@ class Units(ArcCase):
             self.writer.write("units_in_bar", bar)
             self.wait_for_eq("units_above", above)
         self.wait_for_near("units_pace", 5.0, tolerance=1e-9)
+        self.log("Raising a pressure by 1 psi in 200 ms")
+        self.writer.write("units_rising", 0.0)
+        hold(0.2, reason="paces the writes")
+        self.writer.write("units_rising", 1.0)
+        self.wait_for_near("units_rate", 300.0, tolerance=150.0)
 
         self.load_arc(
             ARC_KEPT_UNITS_SOURCE, name_prefix="ArcKeptUnits", units=self.kept
