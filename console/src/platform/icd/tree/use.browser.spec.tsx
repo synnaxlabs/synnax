@@ -576,31 +576,46 @@ describe("ICD.Tree.use", () => {
       expect(await other.icds.dispatch(key, action)).toBe(true);
     };
 
+    /** The private parts of an ICD client that tell how far a change came. */
+    interface Internals {
+      cfg: { cache: { epoch: number; live: boolean; current: boolean } };
+      store: {
+        seqOf: (key: icd.Key) => number;
+        get: (key: icd.Key) => icd.ICD | undefined;
+      };
+      dispatcher: { hasPending: (key: icd.Key) => boolean };
+    }
+
+    const stateOf = ({ connection, icds }: Synnax, key: icd.Key) => {
+      const { cfg, store, dispatcher } = icds as unknown as Internals;
+      const { epoch, live, current } = cfg.cache;
+      const cached = store.get(key);
+      return {
+        connection: connection.status.variant,
+        stream: { epoch, live, current },
+        seq: store.seqOf(key),
+        pending: dispatcher.hasPending(key),
+        fields: cached == null ? null : namesIn(cached),
+      };
+    };
+
     /**
      * Waits until the tree shows no pressure field. A failure tells how far the change
      * of the other client came: to the Core, to the cache of the form, or to the tree.
      */
     const waitForNoPressure = async (key: icd.Key): Promise<void> => {
-      const stateOf = ({ connection, icds }: Synnax) => {
-        const { epoch, live, current } = icds["cfg"].cache;
-        const cached = icds["store"].get(key);
-        return {
-          connection: connection.status.variant,
-          stream: { epoch, live, current },
-          seq: icds["store"].seqOf(key),
-          pending: icds["dispatcher"].hasPending(key),
-          fields: cached == null ? null : namesIn(cached),
-        };
-      };
+      const before = stateOf(client, key);
       try {
         await waitFor(() =>
           expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
         );
       } catch (cause) {
-        const form = stateOf(client);
+        const after = stateOf(client, key);
         const reader = createTestClient();
-        await reader.icds.retrieve({ key });
-        const state = JSON.stringify({ form, core: stateOf(reader) });
+        const core = await reader.icds
+          .retrieve({ key })
+          .then(() => stateOf(reader, key), String);
+        const state = JSON.stringify({ before, after, core });
         throw new Error(`the tree still shows pressure: ${state}`, { cause });
       }
     };
