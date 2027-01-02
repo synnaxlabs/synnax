@@ -433,29 +433,29 @@ class Tree:
         """Delete a group via context menu.
 
         Accepts either a Locator or a group name string. The context menu shows
-        "Delete" for empty groups and "Delete folder only" for the others, which moves
-        what the group holds to its parent. A channel group that holds deleted channels
-        opens a dialog that lists them, and the helper presses its button. Any other
-        group changes with no dialog.
+        "Delete folder only" for groups that hold something, which moves what the group
+        holds to its parent. Outside the channel tree it also shows "Delete" for them,
+        which the helper never presses, since it deletes the contents too. Empty groups
+        show only "Delete". A channel group that holds deleted channels opens a dialog
+        that lists them, and the helper presses its button. Any other group changes with
+        no dialog.
 
         :param item: The Locator for the group, or the group name as a string.
         :param only_if_empty: If True, only delete the group when the context menu
-            shows "Delete" (empty group). Skips groups that show "Delete folder only"
-            (still have children). The caller should leave the group expanded so the
-            context menu accurately reflects emptiness.
+            does not show "Delete folder only", so the group is empty. The caller should
+            leave the group expanded so the context menu accurately reflects emptiness.
         """
         if isinstance(item, str):
             item = self.get_group(item)
         if not only_if_empty:
             self.collapse(item)
         self.ctx_menu.open_on(item)
-        if self.ctx_menu.has_option("Delete"):
-            option = "Delete"
-        elif not only_if_empty and self.ctx_menu.has_option("Delete folder only"):
+        option = "Delete"
+        if self.ctx_menu.has_option("Delete folder only"):
+            if only_if_empty:
+                self.ctx_menu.close()
+                return
             option = "Delete folder only"
-        else:
-            self.ctx_menu.close()
-            return
         self.ctx_menu.click_option(option)
         self.layout.confirm_change("Delete", lambda: item.count() == 0)
 

@@ -25,4 +25,5 @@ export { type Tier, useTier } from "@/platform/tree/tier";
 export * from "@/platform/tree/Tree";
 export * from "@/platform/tree/types";
 export { useCopy } from "@/platform/tree/useCopy";
+export * from "@/platform/tree/useDeleteSelection";
 export * from "@/platform/tree/useResource";

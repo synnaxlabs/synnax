@@ -115,6 +115,15 @@ export interface Delete {
   (props: DeleteProps): Promise<void>;
 }
 
+export interface ContentsProps extends Pick<BaseProps, "client"> {
+  keys: string[];
+}
+
+/** Returns the resources inside resources of one type, at any depth. */
+export interface Contents {
+  (props: ContentsProps): Promise<resource.ID[]>;
+}
+
 /**
  * Item renders one resource in the resource tree. The component carries the static
  * behavior of its resource type (children, order, drag, context menu) as properties,
@@ -144,6 +153,11 @@ export interface Item extends FC<ItemProps> {
   delete?: Delete;
   /** The menu that a surface outside a tree, such as a select, opens on a record. */
   Menu?: Menu;
+  /**
+   * Returns the resources inside resources of this type. A delete of a resource also
+   * deletes its contents first, and keeps the resource when one of them fails.
+   */
+  contents?: Contents;
   /** A deep link opens a resource of this type. */
   linkable: boolean;
   /** The name of the resource type, such as "Task", when the item gives one. */
@@ -237,6 +251,8 @@ export interface CreateItemParams {
   delete?: Delete;
   /** The menu that a surface outside a tree, such as a select, opens on a record. */
   Menu?: Menu;
+  /** Returns the resources inside resources of this type, at any depth. */
+  contents?: Contents;
   /** A deep link opens a resource of this type. */
   linkable?: boolean;
   Content?: Content;
@@ -258,6 +274,7 @@ export const createItem = ({
   ContextMenu,
   delete: deleteResources,
   Menu,
+  contents,
   linkable = false,
   Content: ContentComp,
 }: CreateItemParams): Item => {
@@ -313,6 +330,7 @@ export const createItem = ({
   item.ContextMenu = ContextMenu;
   item.delete = deleteResources;
   item.Menu = Menu;
+  item.contents = contents;
   item.linkable = linkable;
   item.typeName = typeName;
   item.selectable = useOnSelect != null;
