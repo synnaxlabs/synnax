@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import {
   connection,
   InvalidTokenError,
-  type Synnax as Client,
+  Synnax as Client,
   type SynnaxParams,
 } from "@synnaxlabs/client";
 import { createSeverableProxy, testClientParams } from "@synnaxlabs/client/testutil";
@@ -579,5 +579,41 @@ describe("Synnax.Provider", () => {
     expect(result.current).not.toBeNull();
     expect(result.current).not.toBe(client);
     unmount();
+  });
+
+  describe("ClientProvider", () => {
+    it("should give the client of another Core and follow its connection", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      const other = new Client({
+        ...testClientParams(),
+        host: "localhost",
+        port: proxy.port,
+        connectivityPollFrequency: TimeSpan.milliseconds(50),
+      });
+      const wrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <AetherProvider>
+          <Synnax.TestProvider client={null} status={connection.DEFAULT_STATUS}>
+            <Synnax.ClientProvider client={other}>{children}</Synnax.ClientProvider>
+          </Synnax.TestProvider>
+        </AetherProvider>
+      );
+      const { result, unmount } = renderHook(
+        () => ({ client: Synnax.use(), status: Synnax.useConnectionStatus() }),
+        { wrapper },
+      );
+      expect(result.current.client).toBe(other);
+      await waitFor(() => expect(result.current.status.variant).toEqual("success"), {
+        timeout: 10000,
+      });
+      await proxy.sever();
+      await waitFor(
+        () => expect(result.current.status.variant).not.toEqual("success"),
+        { timeout: 10000 },
+      );
+      unmount();
+      await proxy.close();
+      await other.close();
+    });
   });
 });

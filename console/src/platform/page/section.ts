@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,10 @@ export interface Section {
   name: string;
   icon: Icon.ReactElement;
   Content: FC;
+  /** What a user can do on the whole section, at the end of its title line. */
+  Actions?: FC;
+  /** Whether the content takes all the room of the page. Defaults to false. */
+  fills?: boolean;
   /** Reports whether the user can use the section. The page hides it when false. */
   useVisible?: () => boolean;
 }

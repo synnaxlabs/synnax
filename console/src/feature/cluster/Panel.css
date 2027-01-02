@@ -1,0 +1,67 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-cluster-panel {
+    flex: none;
+    width: var(--console-cluster-panel-width);
+    min-height: 0;
+    background: var(--pluto-gray-l1);
+    border-left: var(--pluto-border);
+
+    .console-cluster-topology--narrow > & {
+        width: auto;
+        height: var(--console-cluster-panel-height);
+        border-top: var(--pluto-border);
+        border-left: none;
+    }
+}
+
+.console-cluster-panel__header {
+    flex: none;
+    gap: 1.5rem;
+    height: 8rem;
+    padding: 0 1.5rem 0 3rem;
+    border-bottom: var(--pluto-border);
+}
+
+.console-cluster-panel__state {
+    flex: 1 0 auto;
+}
+
+.console-cluster-panel__body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+/* Each part has room around it, so that what it says stands apart. */
+.console-cluster-panel__part {
+    flex: none;
+    padding: 2rem 3rem;
+
+    &:first-child {
+        padding-top: 3rem;
+    }
+}
+
+.console-cluster-panel__links {
+    border-top: var(--pluto-border);
+}
+
+/* The button lines up with the facts over it. */
+.console-cluster-panel__link {
+    width: calc(100% + 4rem);
+    margin: 0 -2rem;
+}
+
+.console-cluster-panel__link-name {
+    flex: 1 1 0;
+}
