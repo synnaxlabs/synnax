@@ -105,7 +105,7 @@ func openListReceiver(ctx context.Context, clock *timetestutil.Clock) (
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet()).Should(Receive(&res))
 		return slices.Concat(MustSucceed(
-			SeriesAt(res.Frame, 0).DecodeJSON[[]distframer.HistoryChange](),
+			DecodeJSON[[]distframer.HistoryChange](SeriesAt(res.Frame, 0)),
 		)...)
 	}
 	next = func() []distframer.HistoryChange {

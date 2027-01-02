@@ -257,14 +257,13 @@ var _ = Describe("SeriesFactory", func() {
 		})
 	})
 
-	Describe("NewJSONSeries / UnmarshalJSONSeries", func() {
+	Describe("NewJSONSeries", func() {
 		It("Should marshal a map", func() {
 			data := []map[string]any{{"cat": map[string]any{"one": "two"}}}
 			s := MustSucceed(telem.NewJSONSeries(data))
 			Expect(s.DataType).To(Equal(telem.JSONT))
 			Expect(s.Len()).To(BeEquivalentTo(1))
 			Expect(string(s.At(0))).To(Equal(`{"cat":{"one":"two"}}`))
-			Expect(s.DecodeJSON[map[string]any]()).To(Equal(data))
 		})
 
 		It("Should marshal multiple values", func() {
@@ -299,42 +298,9 @@ var _ = Describe("SeriesFactory", func() {
 			Expect(string(s.At(0))).To(Equal(`[1,2,3]`))
 		})
 
-		It("Should roundtrip through UnmarshalJSONSeries", func() {
-			s := MustSucceed(telem.NewJSONSeriesV([]int{1, 2, 3}))
-			unmarshaled := MustSucceed(s.DecodeJSON[[]int]())
-			Expect(unmarshaled).To(Equal([][]int{{1, 2, 3}}))
-		})
-
 		It("Should return an error for invalid JSON", func() {
 			Expect(telem.NewJSONSeriesV(make(chan int))).Error().
 				To(MatchError(ContainSubstring("marshal from Go chan int")))
-		})
-	})
-
-	Describe("UnmarshalJSONSeries", func() {
-		It("Should unmarshal JSON into typed values", func() {
-			s := MustSucceed(telem.NewJSONSeriesV([]int{1, 2, 3}))
-			data := MustSucceed(s.DecodeJSON[[]int]())
-			Expect(data).To(Equal([][]int{{1, 2, 3}}))
-		})
-
-		It("Should unmarshal multiple JSON values", func() {
-			s := MustSucceed(telem.NewJSONSeriesV(
-				map[string]any{"a": 1.0},
-				map[string]any{"b": 2.0},
-			))
-			data := MustSucceed(s.DecodeJSON[map[string]any]())
-			Expect(data).To(HaveLen(2))
-			Expect(data[0]).To(HaveKeyWithValue("a", 1.0))
-			Expect(data[1]).To(HaveKeyWithValue("b", 2.0))
-		})
-
-		It("Should return an error when unmarshaling into wrong type", func() {
-			s := MustSucceed(telem.NewJSONSeriesV([]int{1, 2, 3}))
-			Expect(s.DecodeJSON[string]()).Error().
-				To(MatchError(ContainSubstring(
-					"unmarshal JSON array into Go string",
-				)))
 		})
 	})
 

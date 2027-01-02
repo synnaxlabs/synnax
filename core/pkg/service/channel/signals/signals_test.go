@@ -92,7 +92,7 @@ func receivePayloads(
 	GinkgoHelper()
 	var payloads []map[string]any
 	receiveSeries(responses, func(g Gomega, s telem.Series) {
-		g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(
+		g.Expect(DecodeJSON[map[string]any](s)).To(ContainElement(
 			HaveKeyWithValue("name", name),
 			&payloads,
 		))
@@ -108,7 +108,7 @@ var _ = Describe("Signals", func() {
 		}
 		createChannel(ctx, &ch)
 		receiveSeries(responses, func(g Gomega, s telem.Series) {
-			g.Expect(s.DecodeJSON[channelPayload]()).To(ContainElement(
+			g.Expect(DecodeJSON[channelPayload](s)).To(ContainElement(
 				channelPayload{Name: ch.Name, Leaseholder: node.KeyBootstrapper},
 			))
 		})
@@ -142,7 +142,7 @@ var _ = Describe("Signals", func() {
 				return write(ctx, channelSvc.NewWriter(tx), &ch)
 			})).To(Succeed())
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
-				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
+				g.Expect(DecodeJSON[map[string]any](s)).To(ContainElement(SatisfyAll(
 					HaveKeyWithValue("name", ch.Name),
 					HaveKeyWithValue("builtin", builtin),
 				)))

@@ -242,19 +242,6 @@ func unmarshalVariable[T VariableSample](b []byte) []T {
 	}
 }
 
-// DecodeJSON unmarshals a JSON-encoded series into a slice of values of the specified
-// type T. DecodeJSON does NOT check the Series' DataType.
-func (s Series) DecodeJSON[T any]() ([]T, error) {
-	byteSlices := s.Unmarshal[[]byte]()
-	data := make([]T, len(byteSlices))
-	for i, b := range byteSlices {
-		if err := json.Unmarshal(b, &data[i]); err != nil {
-			return nil, err
-		}
-	}
-	return data, nil
-}
-
 // ByteOrder is the standard order for encoding/decoding numeric values across the
 // Synnax telemetry ecosystem.
 var ByteOrder = binary.LittleEndian
