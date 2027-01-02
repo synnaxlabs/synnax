@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -87,6 +87,10 @@ func (t *tagged) DecodeOrc(r *orc.Reader) (err error) {
 
 // taggedUnmapped is a tagged record in a table with no resource type.
 type taggedUnmapped struct{ tagged }
+
+// CustomTypeName implements types.CustomTypeName. Without it, the name of its table
+// would start with the one of tagged.
+func (taggedUnmapped) CustomTypeName() string { return "bind_spec_tagged" }
 
 func fieldsOf(e any) *tagged {
 	switch e := e.(type) {
