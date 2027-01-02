@@ -110,11 +110,14 @@ var _ = Describe("Copies", func() {
 			objects...,
 		))
 	}
+	// createUser makes a user who can read the racks, one of which a new device needs.
 	createUser := func(ctx SpecContext) user.User {
 		GinkgoHelper()
-		return MustSucceed(rbactestutil.CreateUser(
+		u := MustSucceed(rbactestutil.CreateUser(
 			ctx, db, layer.RBAC, layer.User, user.User{Name: uuid.New().String()},
 		))
+		grant(ctx, u, access.ActionRetrieve, resource.ID{Type: resource.TypeRack})
+		return u
 	}
 	params := func(picks ...impact.UnitPick) apiimpact.CopyPlanParams {
 		p := apiimpact.CopyPlanParams{Filename: "Stand.zip"}
