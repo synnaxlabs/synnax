@@ -26,12 +26,14 @@ export const createActiveState = (
  * Creates three records that share a prefix in their names: one in the project, one in
  * another project, and one that is global.
  * @returns the prefix.
+ * @throws {Error} if the edited record has no project.
  */
 export const createInEachScope = async (
   client: Synnax,
-  own: project.Key,
+  own: project.Key | undefined,
   create: (name: string, project?: project.Key) => Promise<unknown>,
 ): Promise<string> => {
+  if (own == null) throw new Error("the edited record is in no project");
   const other = await client.projects.create({ name: uniqueName("project") });
   const prefix = uniqueName("scoped");
   await create(`${prefix}_own`, own);

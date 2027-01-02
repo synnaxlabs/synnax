@@ -342,7 +342,7 @@ describe("Schematic toolbar Symbols", () => {
     const { schematic } = await renderSymbolsToolbar();
     const prefix = await createInEachScope(
       client,
-      schematic.project!,
+      schematic.project,
       async (name, project) =>
         await client.schematics.symbols.create({
           ...createSymbolPayload(name),
