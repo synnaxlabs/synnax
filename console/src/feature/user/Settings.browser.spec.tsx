@@ -257,7 +257,7 @@ describe("User.ProfileSettings", () => {
   });
 });
 
-describe("User.ProfileSettings sign-in", () => {
+describe("User.ProfileSettings login", () => {
   const LINKED: auth.OIDCLogin = {
     provider: "company-sso",
     issuer: "https://sso.example.com",
@@ -296,7 +296,7 @@ describe("User.ProfileSettings sign-in", () => {
 
   it("should show an Engineer their password form and provider accounts", async () => {
     await renderEngineer();
-    expect(screen.getByText("Sign-in")).toBeTruthy();
+    expect(screen.getByText("Login")).toBeTruthy();
     expect(await screen.findByLabelText(/^Current password/)).toBeTruthy();
     // the providers load after the links
     expect(await screen.findByText(`Link ${UNLINKED.provider}`)).toBeTruthy();

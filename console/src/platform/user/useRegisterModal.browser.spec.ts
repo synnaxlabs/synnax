@@ -169,7 +169,7 @@ describe("User.useRegisterModal", () => {
     expect(users.filter((u) => u.name === name)).toHaveLength(0);
   });
 
-  it("should register with a name and a role, then open sign-in", async () => {
+  it("should register with a name and a role, then open the login dialog", async () => {
     const client = createTestClient();
     const [role] = await client.access.roles.retrieve({ limit: 1 });
     const name = uniqueName("user");

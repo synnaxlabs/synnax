@@ -67,7 +67,7 @@ const Register = ({ close }: Modals.ContentProps<Record<never, never>, void>) =>
       const { key, name } = value();
       if (key == null) throw new UnexpectedError("User key is null");
       close();
-      openCredentials({ subject: user.resourceID(key), title: ["Sign-in", name] });
+      openCredentials({ subject: user.resourceID(key), title: ["Login", name] });
     },
   });
   Modals.useBusy(variant === "loading");

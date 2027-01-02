@@ -12,8 +12,8 @@ import { capture, fixtures } from "@/index";
 import { createKey, openCredentials } from "./common/credentials";
 
 /**
- * Docs `reference/enterprise/users` (Manage sign-in): right-click a user on the Users
- * page of Settings and select Manage sign-in, create an API key, then set a new
+ * Docs `reference/enterprise/users` (Manage login): right-click a user on the Users
+ * page of Settings and select Manage login, create an API key, then set a new
  * password.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {

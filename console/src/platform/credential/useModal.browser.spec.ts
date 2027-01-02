@@ -495,7 +495,7 @@ describe("useModal", () => {
     const name = uniqueName("key");
     await createKey(name);
     await screen.findByText(`Copy the key for ${name}`);
-    // the sign-in dialog under it keeps its own close button
+    // the login dialog under it keeps its own close button
     expect(screen.getAllByRole("button", { name: "Close", hidden: true })).toHaveLength(
       1,
     );

@@ -183,9 +183,9 @@ user that owns the key. To get a key:
   from code** dialog holds a key. See
   [Connect to Synnax Desktop](#connect-to-synnax-desktop).
 - **A Core in Synnax Enterprise** -> in the Console, open the **Users** page of
-  Settings, right-click a user, and select **Manage sign-in**. Click **Create key**,
-  enter a key name, then click **Create**. Copy the key at once: the Core does not show
-  it again. See [Users](/reference/enterprise/users).
+  Settings, right-click a user, and select **Manage login**. Click **Create key**, enter
+  a key name, then click **Create**. Copy the key at once: the Core does not show it
+  again. See [Users](/reference/enterprise/users).
 - **`sy login`** -> the command makes a key for you and saves it. See
   [Log in once with sy login](#log-in-once-with-sy-login).
 
@@ -293,7 +293,7 @@ Python client reads `~/.synnax/config.json`, where Synnax 0.62 saved it, so a lo
 the keychain of your operating system, under the name `synnax.api_key`. It does not save
 your username or password, and it deletes a password that an older version saved. A
 login that a version before 0.61 saved does not connect: run `sy login` again. In the
-Console, the key shows in **Manage sign-in** for your user. When the login fails, the
+Console, the key shows in **Manage login** for your user. When the login fails, the
 command prints why, saves nothing, and exits with code 1. Run `sy login` again to change
 the values.
 

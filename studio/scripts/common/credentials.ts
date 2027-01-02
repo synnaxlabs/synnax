@@ -11,13 +11,13 @@ import type { Locator } from "playwright";
 
 import { capture } from "@/index";
 
-/** openCredentials opens the sign-in dialog of `item` and zooms on it. */
+/** openCredentials opens the login dialog of `item` and zooms on it. */
 export const openCredentials = async (
   session: capture.CaptureSession,
   item: Locator,
 ): Promise<Locator> => {
   const { page } = session;
-  await capture.contextMenu(session, item, "Manage sign-in");
+  await capture.contextMenu(session, item, "Manage login");
   const modal = page.locator(capture.MODAL).first();
   await session.waitFor(modal.getByRole("button", { name: "Create key", exact: true }));
   await session.hold(600);
@@ -27,7 +27,7 @@ export const openCredentials = async (
 };
 
 /**
- * openCreateKey clicks Create key in the sign-in dialog, names the key, and creates it.
+ * openCreateKey clicks Create key in the login dialog, names the key, and creates it.
  * Returns the create dialog, which then shows the token once.
  */
 export const openCreateKey = async (

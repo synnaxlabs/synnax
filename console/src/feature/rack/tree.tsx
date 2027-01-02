@@ -144,16 +144,16 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         <>
           <IntegrationItems rackKey={rackKey} />
           <Menu.Item
-            itemKey="signIn"
+            itemKey="login"
             onClick={() =>
               openCredentials({
                 subject: resourceIDs[0],
-                title: ["Sign-in", first.name],
+                title: ["Login", first.name],
               })
             }
           >
             <Icon.Lock />
-            Manage sign-in
+            Manage login
           </Menu.Item>
         </>
       )}

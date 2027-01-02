@@ -166,7 +166,7 @@ describe("User.Members", () => {
     await renderMembers();
     await search(u.name);
     await openContextMenu(u.name);
-    expect(await screen.findByText("Manage sign-in")).toBeTruthy();
+    expect(await screen.findByText("Manage login")).toBeTruthy();
     expect(screen.queryByText("Remove picture")).toBeNull();
   });
 
@@ -326,17 +326,17 @@ describe("User.Members", () => {
     await openContextMenu(a.name);
     expect(await screen.findByText("Delete")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
-    expect(screen.queryByText("Manage sign-in")).toBeNull();
+    expect(screen.queryByText("Manage login")).toBeNull();
   });
 
-  it("should open the sign-in of another user", async () => {
+  it("should open the login of another user", async () => {
     const u = await createUser("Operator");
     const name = uniqueName("key");
     await client.auth.apiKeys.create({ subject: user.resourceID(u.key), name });
     await renderMembers();
     await search(u.name);
     await openContextMenu(u.name);
-    await clickAndSettle("Manage sign-in");
+    await clickAndSettle("Manage login");
     expect(await screen.findByText(name)).toBeTruthy();
   });
 
@@ -364,7 +364,7 @@ describe("User.Members", () => {
     await search(root.name);
     const line = screen.getByRole("option", { name: root.name });
     await openContextMenu(root.name);
-    expect(await screen.findByText("Manage sign-in")).toBeTruthy();
+    expect(await screen.findByText("Manage login")).toBeTruthy();
     expect(screen.queryByText("Delete")).toBeNull();
     const picker = await within(line).findByRole("button", { name: /Owner/ });
     expect(picker.getAttribute("aria-disabled")).toBe("true");
@@ -385,7 +385,7 @@ describe("User.Members", () => {
       await renderMembers(as);
       await search(owner.name);
       await openContextMenu(owner.name);
-      expect(await screen.findByText("Manage sign-in")).toBeTruthy();
+      expect(await screen.findByText("Manage login")).toBeTruthy();
       expect(screen.queryByText("Delete")).toBeNull();
     });
 

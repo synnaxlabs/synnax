@@ -28,14 +28,14 @@ import { Settings } from "@/platform/settings";
 import { Session } from "@/session";
 
 // Any user may change their own password and link or unlink their own accounts.
-const SignIn = ({ userKey }: { userKey: user.Key }): ReactElement | null => {
+const Login = ({ userKey }: { userKey: user.Key }): ReactElement | null => {
   const client = Synnax.use();
   const { password, oidc } = Core.useAcceptedMethods(client?.params);
   const [message, setMessage] = useState<string | null>(null);
   if (!password && !oidc) return null;
   const subject = user.resourceID(userKey);
   return (
-    <Page.Card title="Sign-in">
+    <Page.Card title="Login">
       <Settings.Body>
         <Flex.Box y gap="large">
           {password && (
@@ -114,7 +114,7 @@ export const ProfileSettings = (): ReactElement | null => {
         )}
         {!Session.Runtime.CORE_EMBEDDED && <Logout />}
       </Page.Card>
-      <SignIn userKey={current.key} />
+      <Login userKey={current.key} />
     </>
   );
 };

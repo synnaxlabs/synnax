@@ -28,7 +28,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await capture.openSettings(session, "Users");
     const item = page.getByRole("option", { name: "synnax", exact: true });
     await session.waitFor(item);
-    await capture.contextMenu(session, item, "Manage sign-in");
+    await capture.contextMenu(session, item, "Manage login");
     session.endZoom();
     const modal = page.locator(capture.MODAL).first();
     await session.waitFor(modal.getByText("Nightly report", { exact: true }));

@@ -119,16 +119,16 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
       )}
       {single != null && (canUpdate || self) && (
         <Menu.Item
-          itemKey="signIn"
+          itemKey="login"
           onClick={() =>
             openCredentials({
               subject: user.resourceID(single.key),
-              title: ["Sign-in", single.name],
+              title: ["Login", single.name],
             })
           }
         >
           <Icon.Lock />
-          Manage sign-in
+          Manage login
         </Menu.Item>
       )}
       {single != null && picture != null && (canUpdate || self) && (
@@ -151,7 +151,7 @@ const menu = Component.renderProp(MembersMenu);
 
 /**
  * Every user, with their role. The menu of the selected users renames them, manages
- * their sign-in, removes their picture, or deletes them.
+ * their login, removes their picture, or deletes them.
  */
 export const Members = (): ReactElement => {
   const list = Flux.useList((client) => client.users, {

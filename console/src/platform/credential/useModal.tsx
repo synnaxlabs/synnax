@@ -57,7 +57,7 @@ const Credentials = ({
   return (
     <Modal.Frame className={CSS.B("credential")}>
       <Modal.Header icon={<Icon.Lock />} closeHidden={inviteIssued}>
-        {title ?? "Sign-in"}
+        {title ?? "Login"}
       </Modal.Header>
       <Modal.Body>
         <Flex.Box y gap="large">
