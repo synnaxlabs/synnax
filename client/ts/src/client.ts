@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,6 +67,7 @@ import { lineplot } from "@/lineplot";
 import { link } from "@/link";
 import { log } from "@/log";
 import { logix } from "@/logix";
+import { metrics } from "@/metrics";
 import { modbus } from "@/modbus";
 import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
@@ -457,6 +458,7 @@ export default class Synnax extends framer.Client {
   readonly textStyles: text.Client;
   readonly license: license.Client;
   readonly installation: installation.Client;
+  readonly metrics: metrics.Client;
   readonly statuses: status.Client;
   readonly tasks: task.Client;
   readonly racks: rack.Client;
@@ -721,6 +723,7 @@ export default class Synnax extends framer.Client {
       unary,
       file: this.transport.file,
     });
+    this.metrics = new metrics.Client({ unary });
     this.labels = new label.Client({ unary, cache });
     this.replication = new replication.Client({ unary, cache });
     this.retentionRules = new retention.Client({ unary, cache });
