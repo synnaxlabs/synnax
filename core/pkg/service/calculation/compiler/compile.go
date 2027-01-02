@@ -622,14 +622,12 @@ func newGraph(cfg Config, output types.Type) arc.Graph {
 	addNode(&g, calculationKey, calculationKey, nil)
 	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
 	target := writeKey
-	if HasDerivative(cfg.Calculation.Operations) {
-		_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
-		rate := rateOf(output, cfg.Calculation.Operations)
-		to := arcunits.In(types.F64(), unit)
-		if rate.Unit != nil && to.Unit != nil {
-			target = rateKey
-			addConversion(&g, rate, to)
-		}
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	rate := rateOf(output, cfg.Calculation.Operations)
+	to := arcunits.In(types.F64(), unit)
+	if !types.UnitsAssignable(rate.Unit, to.Unit) {
+		target = rateKey
+		addConversion(&g, rate, to)
 	}
 	addOperations(&g, cfg.Calculation.Operations, target)
 	return g

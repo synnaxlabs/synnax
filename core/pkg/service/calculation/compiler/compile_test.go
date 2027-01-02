@@ -184,6 +184,8 @@ var _ = Describe("Compile", func() {
 		),
 		Entry("a derivative with a listed unit",
 			"return %s * 1L", "kW", false, "kW", telem.Float64T, derivative),
+		Entry("a derivative that is in the unit of the output already",
+			"return %s", "psi/s", false, "psi", telem.Float64T, derivative),
 		Entry("a derivative into an output with no unit",
 			"return %s", "", false, "psi", telem.Float64T, derivative),
 	)
