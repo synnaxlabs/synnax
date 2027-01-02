@@ -276,7 +276,7 @@ const handlers: Handlers = {
       if (current == null) return actions.NO_OP_RESULT;
       // Moving a leaf's only tab to an edge of its own leaf is degenerate: the
       // result would be the tab beside an empty pane.
-      if (current.tabs.length === 1 && current.tabs[0].key === payload.key)
+      if (current.tabs.length === 1 && current.tabs[0]?.key === payload.key)
         return actions.NO_OP_RESULT;
       const placed = splitLeafAt(state, targetLeaf, payload.location, 0.5);
       if (placed == null) return actions.NO_OP_RESULT;
@@ -357,12 +357,13 @@ export const createOf = (action: Action) =>
   action.type === "create" ? action.create.panel : undefined;
 
 export const kindOf = (actions: Action[]): string => {
-  if (actions.length === 0) return "default";
+  const [first] = actions;
+  if (first == null) return "default";
   // Drag-resize streams ResizeSplit; coalesce them into a single undoable per
   // gesture so one ⌘Z reverses the entire drag.
   if (actions.every((a) => a.type === "resize_split")) return "resize";
   // Same for cross-leaf drags that produce a stream of MoveTab.
   if (actions.every((a) => a.type === "move_tab")) return "move";
-  if (actions.length === 1) return actions[0].type;
+  if (actions.length === 1) return first.type;
   return "transaction";
 };

@@ -12,6 +12,7 @@ import * as z from "zod";
 
 import type { query } from "@/query";
 import type { status } from "@/status";
+import { requireFirst } from "@/util/first";
 import { checkForMultipleOrNoResults } from "@/util/retrieve";
 
 /** SingleStatusParams queries one resource by key, with or without its status. */
@@ -139,5 +140,5 @@ export const retrieveSingleWithStatus = async <
 ): Promise<Stored> => {
   const found = await store.retrieve([key], { refresh: includeStatus === true });
   checkForMultipleOrNoResults(name, { where: { key: { eq: key } } }, found, true);
-  return found[0];
+  return requireFirst(name, found);
 };

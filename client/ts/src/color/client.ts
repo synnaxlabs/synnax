@@ -155,7 +155,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Na
           )
         ).colors,
     );
-    return isMany ? created : created[0];
+    return isMany ? created : util.requireFirst("named color", created);
   }
 
   /**

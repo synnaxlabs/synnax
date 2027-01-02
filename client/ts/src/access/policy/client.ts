@@ -154,7 +154,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
         ),
     );
     this.store.set(res.policies);
-    return isMany ? res.policies : res.policies[0];
+    return isMany ? res.policies : util.requireFirst("policy", res.policies);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {

@@ -173,7 +173,7 @@ export class Client extends query.Retriever<
       // The uses land first, so a query that asks for them lists each new record.
       [this.uses.created(keys)],
     );
-    return isMany ? created : created[0];
+    return isMany ? created : util.requireFirst("text style", created);
   }
 
   /**

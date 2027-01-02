@@ -153,7 +153,7 @@ export class Client extends actions.Retriever<
           )
         ).videos,
     );
-    return isMany ? created : created[0];
+    return isMany ? created : util.requireFirst("video", created);
   }
 
   async rename(key: Key, name: string): Promise<void> {

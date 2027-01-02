@@ -116,7 +116,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
         ),
     );
     this.store.set(res.views);
-    return isMany ? res.views : res.views[0];
+    return isMany ? res.views : util.requireFirst("view", res.views);
   }
 
   async rename(key: Key, name: string): Promise<void> {

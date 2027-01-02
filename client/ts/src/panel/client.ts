@@ -162,7 +162,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
       },
     });
     this.store.set(res.panels);
-    return isMany ? res.panels : res.panels[0];
+    return isMany ? res.panels : util.requireFirst("panel", res.panels);
   }
 
   async rename(key: Key, name: string): Promise<void> {

@@ -303,7 +303,7 @@ export class Client<
     const isSingle = !Array.isArray(records);
     const normalized = array.toArray(records).map((r) => spec.recordZ.parse(r));
     const created = await this.createParsed(normalized, normalized, spec.recordZ, opts);
-    return isSingle ? created[0] : created;
+    return isSingle ? util.requireFirst(spec.prose, created) : created;
   }
 
   /**
@@ -341,7 +341,7 @@ export class Client<
               z.object({ [spec.records]: spec.recordZ.array() }),
             ),
         })
-      )[spec.records];
+      )[spec.records] ?? [];
     const created =
       spec.createUnkeyed === true
         ? await commit()

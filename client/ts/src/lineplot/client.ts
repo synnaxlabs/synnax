@@ -160,7 +160,7 @@ export class Client extends actions.Retriever<
           )
         ).linePlots,
     );
-    return isMany ? created : created[0];
+    return isMany ? created : util.requireFirst("line plot", created);
   }
 
   async rename(key: Key, name: string): Promise<void> {

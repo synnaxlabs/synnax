@@ -43,7 +43,7 @@ import { group } from "@/group";
 import { project } from "@/project";
 import type { query } from "@/query";
 import { statused } from "@/statused";
-import type { util } from "@/util";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_calculation_set";
 export const DELETE_CHANNEL_NAME = "sy_calculation_delete";
@@ -174,7 +174,7 @@ export class Client extends statused.Client<
       opts,
     );
     await this.readOutputs(created.map(({ output }) => output));
-    return isSingle ? created[0] : created;
+    return isSingle ? util.requireFirst("calculation", created) : created;
   }
 
   /**

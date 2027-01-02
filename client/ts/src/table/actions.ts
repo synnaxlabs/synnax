@@ -85,14 +85,15 @@ const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align", "me
 // the cell.
 const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => {
   const path = patch.pathOf(action);
-  if (path[0] !== ROWS_FIELD) return actions.applyPath(state, action, tableZ);
-  if (path.length < 5 || path[2] !== CELLS_FIELD || !CELL_FIELDS.has(path[4]))
+  const [root, , list, key, field] = path;
+  if (root !== ROWS_FIELD) return actions.applyPath(state, action, tableZ);
+  if (key == null || field == null || list !== CELLS_FIELD || !CELL_FIELDS.has(field))
     throw new Error(
       "[Table] - a path into rows must go into the config or format of one cell",
     );
   const result = actions.applyPath(state, action, tableZ);
   if (result.inverse.length === 0) return result;
-  return { ...result, targets: [path[3]] };
+  return { ...result, targets: [key] };
 };
 
 const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
@@ -151,14 +152,15 @@ const findCell = (state: Draft<Table>, key: string): CellPosition | undefined =>
   const { rows, found, next } = search;
   const known = found.get(key);
   if (known != null) return known;
-  for (; next.row < rows.length; next.row++, next.col = 0) {
-    const { cells } = rows[next.row];
-    while (next.col < cells.length) {
-      const position = { row: next.row, col: next.col++ };
-      const read = cells[position.col].key;
-      if (!found.has(read)) found.set(read, position);
-      if (read === key) return position;
+  for (let row = rows[next.row]; row != null; row = rows[next.row]) {
+    for (let cell = row.cells[next.col]; cell != null; cell = row.cells[next.col]) {
+      const position = { ...next };
+      next.col++;
+      if (!found.has(cell.key)) found.set(cell.key, position);
+      if (cell.key === key) return position;
     }
+    next.row++;
+    next.col = 0;
   }
   return undefined;
 };
@@ -172,41 +174,52 @@ const setConfig = (
 ): CellConfig | undefined => {
   const position = findCell(state, key);
   if (position == null) return undefined;
-  const cell = state.rows[position.row].cells[position.col];
+  const cell = state.rows[position.row]?.cells[position.col];
+  if (cell == null) return undefined;
   const prev = actions.snapshotDraft(cell.config);
   cell.config = config;
   return prev;
 };
 
 // removeRowAt removes the row at index, and returns the action that adds it back.
-const removeRowAt = (state: Draft<Table>, index: number): AddRowPayload => {
-  SEARCHES.delete(state);
+// Returns undefined when no row is at index.
+const removeRowAt = (state: Draft<Table>, index: number): AddRowPayload | undefined => {
   const { rows, frozenRow } = state;
+  const row = rows[index];
+  if (row == null) return undefined;
+  SEARCHES.delete(state);
   // A removed row leaves the frozen rows as one that moves past the last row does.
   state.frozenRow = frozenAfterMove(rows, frozenRow, index, rows.length);
-  const { key, size, cells } = actions.snapshotDraft(state.rows[index]);
+  const { key, size, cells } = actions.snapshotDraft(row);
   state.rows.splice(index, 1);
   return {
     index,
     key,
     size,
-    cells: Object.fromEntries(state.columns.map((c, i) => [c.key, cells[i]])),
+    cells: Object.fromEntries(
+      state.columns.flatMap((c, i) => {
+        const cell = cells[i];
+        return cell == null ? [] : [[c.key, cell]];
+      }),
+    ),
     cellTemplate: blankCell(),
   };
 };
 
 // removeColAt removes the column at index with its cell in each row, and returns the
-// action that adds it back.
-const removeColAt = (state: Draft<Table>, index: number): AddColPayload => {
-  SEARCHES.delete(state);
+// action that adds it back. Returns undefined when no column is at index.
+const removeColAt = (state: Draft<Table>, index: number): AddColPayload | undefined => {
   const { columns, frozenColumn } = state;
+  const column = columns[index];
+  if (column == null) return undefined;
+  SEARCHES.delete(state);
   state.frozenColumn = frozenAfterMove(columns, frozenColumn, index, columns.length);
-  const [{ key, size }] = columns.splice(index, 1);
+  const { key, size } = column;
+  columns.splice(index, 1);
   const cells = Object.fromEntries(
-    state.rows.map((row) => {
-      const cell = actions.snapshotDraft(row.cells[index]);
-      row.cells.splice(index, 1);
-      return [row.key, cell];
+    state.rows.flatMap((row) => {
+      const [cell] = row.cells.splice(index, 1);
+      return cell == null ? [] : [[row.key, actions.snapshotDraft(cell)]];
     }),
   );
   return { index, key, size, cells, cellTemplate: blankCell() };
@@ -246,10 +259,9 @@ const handlers: Handlers = {
   },
 
   removeRow: (state, { key }) => {
-    const index = record.indexOfKey(state.rows, key);
-    if (index === -1) return actions.NO_OP_RESULT;
     const { frozenRow, frozenColumn } = state;
-    const removed = removeRowAt(state, index);
+    const removed = removeRowAt(state, record.indexOfKey(state.rows, key));
+    if (removed == null) return actions.NO_OP_RESULT;
     return {
       inverse: [addRow(removed), ...refreeze(state, { frozenRow, frozenColumn })],
       targets: [key, ...keysOf(Object.values(removed.cells))],
@@ -270,10 +282,9 @@ const handlers: Handlers = {
   },
 
   removeCol: (state, { key }) => {
-    const index = record.indexOfKey(state.columns, key);
-    if (index === -1) return actions.NO_OP_RESULT;
     const { frozenRow, frozenColumn } = state;
-    const removed = removeColAt(state, index);
+    const removed = removeColAt(state, record.indexOfKey(state.columns, key));
+    if (removed == null) return actions.NO_OP_RESULT;
     return {
       inverse: [addCol(removed), ...refreeze(state, { frozenRow, frozenColumn })],
       targets: [key, ...keysOf(Object.values(removed.cells))],
@@ -281,18 +292,18 @@ const handlers: Handlers = {
   },
 
   resizeRow: (state, { key, size }) => {
-    const index = record.indexOfKey(state.rows, key);
-    if (index === -1) return actions.NO_OP_RESULT;
-    const oldSize = state.rows[index].size;
-    state.rows[index].size = Math.max(size, MIN_CELL_DIM);
+    const row = state.rows[record.indexOfKey(state.rows, key)];
+    if (row == null) return actions.NO_OP_RESULT;
+    const oldSize = row.size;
+    row.size = Math.max(size, MIN_CELL_DIM);
     return { inverse: [resizeRow({ key, size: oldSize })], targets: [key] };
   },
 
   resizeCol: (state, { key, size }) => {
-    const index = record.indexOfKey(state.columns, key);
-    if (index === -1) return actions.NO_OP_RESULT;
-    const oldSize = state.columns[index].size;
-    state.columns[index].size = Math.max(size, MIN_CELL_DIM);
+    const column = state.columns[record.indexOfKey(state.columns, key)];
+    if (column == null) return actions.NO_OP_RESULT;
+    const oldSize = column.size;
+    column.size = Math.max(size, MIN_CELL_DIM);
     return { inverse: [resizeCol({ key, size: oldSize })], targets: [key] };
   },
 
@@ -342,11 +353,8 @@ const handlers: Handlers = {
     const { frozenRow, frozenColumn } = state;
     const selected = new Set(payload.cells);
     const rowPosOf = new Map<string, { row: number; col: number }>();
-    for (let r = 0; r < state.rows.length; r++) {
-      const cells = state.rows[r].cells;
-      for (let c = 0; c < cells.length; c++)
-        rowPosOf.set(cells[c].key, { row: r, col: c });
-    }
+    for (const [row, { cells }] of state.rows.entries())
+      for (const [col, { key }] of cells.entries()) rowPosOf.set(key, { row, col });
     const rowTally = new Map<number, number>();
     const colTally = new Map<number, number>();
     for (const k of selected) {
@@ -357,7 +365,7 @@ const handlers: Handlers = {
     }
     const fullRowIdx: number[] = [];
     for (const [rowIdx, tally] of rowTally)
-      if (tally === state.rows[rowIdx].cells.length) fullRowIdx.push(rowIdx);
+      if (tally === state.rows[rowIdx]?.cells.length) fullRowIdx.push(rowIdx);
     fullRowIdx.sort((a, b) => b - a);
     const fullColIdx: number[] = [];
     for (const [colIdx, tally] of colTally)
@@ -369,11 +377,13 @@ const handlers: Handlers = {
     // unshift the inverse so undo replays it in ascending order.
     for (const index of fullRowIdx) {
       const removed = removeRowAt(state, index);
+      if (removed == null) continue;
       inverse.unshift(addRow(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
     for (const index of fullColIdx) {
       const removed = removeColAt(state, index);
+      if (removed == null) continue;
       inverse.unshift(addCol(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
@@ -443,12 +453,13 @@ const editedCellOf = (action: Action): string | undefined => {
 // entry; everything else, such as a paste that replaces a cell, is treated as a
 // discrete user action.
 export const kindOf = (actions: Action[]): string => {
-  if (actions.length === 0) return "default";
+  const [first] = actions;
+  if (first == null) return "default";
   if (actions.every((a) => a.type === "resize_row" || a.type === "resize_col"))
     return "resize";
-  const cell = editedCellOf(actions[0]);
+  const cell = editedCellOf(first);
   if (cell != null && actions.every((a) => editedCellOf(a) === cell))
     return `edit_cell:${cell}`;
-  if (actions.length === 1) return actions[0].type;
+  if (actions.length === 1) return first.type;
   return "transaction";
 };
