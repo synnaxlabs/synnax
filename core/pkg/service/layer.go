@@ -522,7 +522,7 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
-	// closer is for properly shutting down the service layer.
+	// closer closes everything but siftFactory, which closes first.
 	closer xio.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
@@ -577,12 +577,12 @@ func (l *Layer) Run(ctx context.Context) error {
 
 // Close shuts down the service layer, returning any error encountered. Call it after
 // Run and the runs of the Driver return: while one of them runs, Close returns an
-// error.
-func (l *Layer) Close(context.Context) error {
+// error. The services save under ctx what they have not saved yet.
+func (l *Layer) Close(ctx context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}
-	return l.closer.Close()
+	return errors.Join(l.siftFactory.Close(ctx), l.closer.Close())
 }
 
 func revokePasswordSessions(
@@ -1605,36 +1605,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.GitRemote) {
 		return nil, err
 	}
-	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		Ranger:  l.Ranger,
-		Project: l.Project,
-		Commit:  l.Commit,
-		Git:     l.Git,
-		Remote:  l.GitRemote,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
-		Instrumentation: cfg.Child("git.unit"),
-		DB:              cfg.Distribution.DB,
-		Git:             l.Git,
-		Remote:          l.GitRemote,
-		Commit:          l.Commit,
-		Project:         l.Project,
-		User:            l.User,
-	}); !ok(err, l.GitUnit) {
-		return nil, err
-	}
-	if closer, err := l.Signals.PublishJSON(
-		ctx,
-		signals.JSONPublisherConfig[string]{
-			Observable: l.GitUnit.Observe(),
-			SetName:    unit.SetChannelName,
-		},
-	); !ok(err, closer) {
-		return nil, err
-	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
@@ -2319,7 +2289,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	if l.siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
+	var siftFactory *sift.Factory
+	defer func() {
+		if err = errors.Combine(err, ctx.Err()); err != nil && siftFactory != nil {
+			err = errors.Combine(err, siftFactory.Close(ctx))
+		}
+	}()
+	if siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
@@ -2331,9 +2307,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Label:           l.Label,
 		Task:            l.Task,
-	}); !ok(err, l.siftFactory) {
+	}); !ok(err, nil) {
 		return nil, err
 	}
+	l.siftFactory = siftFactory
 	if l.RetentionRuntime, err = retentionruntime.NewService(
 		retentionruntime.ServiceConfig{
 			Instrumentation: cfg.Child("retention_runtime"),
@@ -2398,7 +2375,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:   l.Channel,
 		Group:     l.Group,
 		Retention: l.Retention,
-		RecordOf:  l.TaskHolders.RecordOf,
+		RecordOf:  recordOf(l.TaskHolders),
 		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
@@ -2408,7 +2385,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
-		RecordOf: l.TaskHolders.RecordOf,
+		RecordOf: recordOf(l.TaskHolders),
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: lo.Assign(map[resource.Type]impact.Deleter{
@@ -2439,6 +2416,42 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Commit:           l.Commit,
 		Rack:             l.Rack,
 		Status:           l.Status,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+		Project:         l.Project,
+		Resource:        l.Resource,
+		Applier:         l.Applier,
+		User:            l.User,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		Instrumentation: cfg.Child("ranger.configuration"),
+		DB:              cfg.Distribution.DB,
+		Ranger:          l.Ranger,
+		Project:         l.Project,
+		Commit:          l.Commit,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Unit:            l.GitUnit,
+		Task:            l.Task,
+		Status:          l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -2547,6 +2560,17 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			_, ok := holders.TaskOf(gorp.Target{Table: table})
 			return ok
 		},
+	}
+}
+
+// recordOf returns the function that gives the record that a holder stands for. The
+// coverage of a retention rule, which no client knows, stands for its rule.
+func recordOf(holders *taskconfig.Holders) func(gorp.Target) resource.ID {
+	return func(holder gorp.Target) resource.ID {
+		if holder.Table == retention.CoverageTable {
+			return resource.ID{Type: resource.TypeRetentionRule, Key: holder.Key}
+		}
+		return holders.RecordOf(holder)
 	}
 }
 

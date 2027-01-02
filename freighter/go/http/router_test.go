@@ -396,6 +396,9 @@ var _ = Describe("Router", func() {
 				).BindHandler(echo)
 				router.NewUnaryServer[testutil.Request, testutil.Response]("/small").
 					BindHandler(echo)
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/smaller", fhttp.WithRequestSizeLimit(32),
+				).BindHandler(echo)
 			})
 
 			DescribeTable("should limit the body of each server",
@@ -406,6 +409,11 @@ var _ = Describe("Router", func() {
 				Entry(
 					"past the large limit",
 					"/large", 129, http.StatusRequestEntityTooLarge,
+				),
+				Entry("at the limit of the server", "/smaller", 32, http.StatusOK),
+				Entry(
+					"past the limit of the server",
+					"/smaller", 33, http.StatusRequestEntityTooLarge,
 				),
 				Entry("at the limit of the router", "/small", 64, http.StatusOK),
 				Entry(

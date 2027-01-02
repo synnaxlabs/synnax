@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -655,10 +655,11 @@ var _ = Describe("Codec", func() {
 				) error {
 					return c.UpdateDecodeOnly(keys)
 				}),
-				Entry("Stage", func(
+				Entry("Resolve", func(
 					ctx context.Context, c *codec.Codec, keys channel.Keys,
 				) error {
-					return c.Stage(ctx, keys)
+					_, err := c.Resolve(ctx, keys)
+					return err
 				}),
 			)
 

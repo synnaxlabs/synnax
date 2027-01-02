@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,6 +50,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	UntimedKeys channel.Keys `json:"untimed_keys"`
+	// DataTypes holds the data type of each of Keys, in order. The transport sets it on
+	// each request after the open, and gets it back in the KeyUpdate of the responses.
+	//
+	// [OPTIONAL]
+	DataTypes []telem.DataType `json:"-"`
 	// SendOpenAck sets whether an empty readiness response is sent once the relay has
 	// applied the streamer's demands.
 	//
@@ -270,13 +275,12 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 		return nil, err
 	}
 	p := plumber.New()
-	video := newVideoQueue(cfg, s.cfg.Now)
 	dist, err := s.cfg.Framer.NewStreamer(cfg.distribution())
 	if err != nil {
 		return nil, err
 	}
 	p.SetSegment(distAddr, dist)
-	ut, err := s.newCalculationUpdaterTransform(ctx, cfg, video)
+	ut, err := s.newCalculationUpdaterTransform(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +297,7 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 		p.MustConnect[Response](routeOutletFrom, throttleAddr, ResponseBufferSize)
 		routeOutletFrom = throttleAddr
 	}
-	p.SetSegment(videoAddr, video)
+	p.SetSegment(videoAddr, newVideoQueue(cfg, s.cfg.Now))
 	p.MustConnect[Response](routeOutletFrom, videoAddr, 1)
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
@@ -305,7 +309,6 @@ func (s *Service) New(ctx context.Context, cfgs ...Config) (Streamer, error) {
 func (s *Service) newCalculationUpdaterTransform(
 	ctx context.Context,
 	cfg Config,
-	video *videoQueue,
 ) (confluence.Segment[Request, framer.StreamerRequest], error) {
 	ut := &calculationUpdaterTransform{
 		Instrumentation: s.cfg.Instrumentation,
@@ -313,7 +316,6 @@ func (s *Service) newCalculationUpdaterTransform(
 		validate: func(ctx context.Context, keys channel.Keys) error {
 			return s.validateDownsampled(ctx, cfg.DownsampleFactor, keys)
 		},
-		stage: video.stage,
 	}
 	ut.Transform = ut.transform
 	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {

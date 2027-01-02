@@ -47,6 +47,8 @@ type unaryServerOptions struct {
 	compressed set.Set[string]
 	// large takes the bodies over the limit of the router. Nil refuses them.
 	large *LargeRequests
+	// sizeLimit replaces the limit of the router. Zero keeps it.
+	sizeLimit int64
 }
 
 // UnaryServerOption configures a unary HTTP server.
@@ -81,6 +83,12 @@ func WithStreamingResponse(compressed ...Encoder) UnaryServerOption {
 			o.compressed.Add(e.ContentType())
 		}
 	}
+}
+
+// WithRequestSizeLimit sets the largest request body in bytes that the unary server
+// reads, in place of the limit of the router. A larger body gets a 413.
+func WithRequestSizeLimit(limit int64) UnaryServerOption {
+	return func(o *unaryServerOptions) { o.sizeLimit = limit }
 }
 
 func newUnaryServerOptions(opts []UnaryServerOption) unaryServerOptions {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -113,15 +113,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				flow.AnalyzeSingleExpression(ctx)
 
 				expr1 := MustSucceed(parser.ParseExpression(`100`))
-				ctx1 := context.Context[parser.IExpressionContext]{
-					Context:     bCtx,
-					Scope:       ctx.Scope,
-					Diagnostics: ctx.Diagnostics,
-					Constraints: ctx.Constraints,
-					TypeMap:     ctx.TypeMap,
-					FmtStrings:  ctx.FmtStrings,
-					AST:         expr1,
-				}
+				ctx1 := ctx.Child(expr1)
 				flow.AnalyzeSingleExpression(ctx1)
 
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
@@ -195,15 +187,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 			flow.AnalyzeSingleExpression(ctx)
 
 			expr1 := MustSucceed(parser.ParseExpression(`pressure < 50`))
-			ctx1 := context.Context[parser.IExpressionContext]{
-				Context:     bCtx,
-				Scope:       ctx.Scope,
-				Diagnostics: ctx.Diagnostics,
-				Constraints: ctx.Constraints,
-				TypeMap:     ctx.TypeMap,
-				FmtStrings:  ctx.FmtStrings,
-				AST:         expr1,
-			}
+			ctx1 := ctx.Child(expr1)
 			flow.AnalyzeSingleExpression(ctx1)
 
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
@@ -306,15 +290,7 @@ var _ = Describe("AnalyzeSingleExpression", func() {
 				flow.AnalyzeSingleExpression(ctx)
 
 				expr1 := MustSucceed(parser.ParseExpression(`f"{ox_pt_2}"`))
-				ctx1 := context.Context[parser.IExpressionContext]{
-					Context:     bCtx,
-					Scope:       ctx.Scope,
-					Diagnostics: ctx.Diagnostics,
-					Constraints: ctx.Constraints,
-					TypeMap:     ctx.TypeMap,
-					FmtStrings:  ctx.FmtStrings,
-					AST:         expr1,
-				}
+				ctx1 := ctx.Child(expr1)
 				flow.AnalyzeSingleExpression(ctx1)
 
 				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())

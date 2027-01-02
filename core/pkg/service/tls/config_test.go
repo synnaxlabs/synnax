@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -186,6 +186,57 @@ var _ = Describe("ClientConfig", func() {
 			Eventually(curves).Should(Equal([]gotls.CurveID{gotls.X25519MLKEM768}))
 		},
 	)
+
+	It("Should offer TLS 1.2 and 1.3 and the default groups of Go", func(
+		ctx SpecContext,
+	) {
+		hellos := make(chan *gotls.ClientHelloInfo, 1)
+		server := httptest.NewUnstartedServer(http.NotFoundHandler())
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.TLS = &gotls.Config{
+			GetConfigForClient: func(hello *gotls.ClientHelloInfo) (*gotls.Config, error) {
+				hellos <- hello
+				return nil, nil
+			},
+		}
+		server.StartTLS()
+		DeferCleanup(server.Close)
+		cfg := MustSucceed(tls.ClientConfig(
+			ctx, tx, certs, trust(tls.ValidationDisabledServerTrust{}),
+		))
+		DeferClose(MustSucceed(
+			gotls.Dial("tcp", server.Listener.Addr().String(), cfg),
+		))
+		var hello *gotls.ClientHelloInfo
+		Eventually(hellos).Should(Receive(&hello))
+		Expect(hello.SupportedVersions).To(Equal([]uint16{
+			gotls.VersionTLS13,
+			gotls.VersionTLS12,
+		}))
+		Expect(hello.SupportedCurves).To(Equal([]gotls.CurveID{
+			gotls.X25519MLKEM768,
+			gotls.SecP256r1MLKEM768,
+			gotls.SecP384r1MLKEM1024,
+			gotls.CurveP384,
+			gotls.CurveP521,
+			gotls.X25519,
+			gotls.CurveP256,
+		}))
+	})
+
+	It("Should connect to a server that accepts only TLS 1.2", func(ctx SpecContext) {
+		server := httptest.NewUnstartedServer(http.NotFoundHandler())
+		server.TLS = &gotls.Config{MaxVersion: gotls.VersionTLS12}
+		server.StartTLS()
+		DeferCleanup(server.Close)
+		cfg := MustSucceed(tls.ClientConfig(
+			ctx, tx, certs, trust(tls.ValidationDisabledServerTrust{}),
+		))
+		conn := DeferClose(MustSucceed(
+			gotls.Dial("tcp", server.Listener.Addr().String(), cfg),
+		))
+		Expect(conn.ConnectionState().Version).To(Equal(uint16(gotls.VersionTLS12)))
+	})
 
 	It("Should return not found for a missing certificate authority", func(
 		ctx SpecContext,

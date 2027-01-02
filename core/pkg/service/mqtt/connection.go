@@ -212,7 +212,7 @@ func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
 	c.publishOffline(client, cfg.hostID)
 }
 
-// connect keeps one client connected to the broker of cfg until ctx is cancelled, and
+// connect keeps one client connected to the broker of cfg until ctx is canceled, and
 // returns what reconnect returns. Paho can connect again on its own, but its backoff
 // sleeps cannot be interrupted, so a stopped connection would hold its goroutines for
 // up to the maximum interval. connect calls settle when its first attempt ends.
@@ -282,13 +282,13 @@ type reconnectHooks struct {
 	reconnectInterval time.Duration
 	// options builds the options of one connection attempt.
 	options func() *paho.ClientOptions
-	// serve uses one connected client until ctx is cancelled or lost fires.
+	// serve uses one connected client until ctx is canceled or lost fires.
 	serve func(ctx context.Context, client *session, lost <-chan error)
 	// failed runs after an attempt that could not connect. Optional.
 	failed func()
 }
 
-// reconnect connects with a backoff until ctx is cancelled, and connects again after
+// reconnect connects with a backoff until ctx is canceled, and connects again after
 // each connection that drops. When ctx ends while serve uses a client, it returns that
 // client, and the caller must call disconnect. Otherwise both results are nil.
 func reconnect(
@@ -345,7 +345,7 @@ func reconnect(
 }
 
 // serve sends the rebirth requests of the host session through client until ctx is
-// cancelled or the connection is lost.
+// canceled or the connection is lost.
 func (c *connection) serve(ctx context.Context, client *session, lost <-chan error) {
 	held := time.NewTimer(time.Hour)
 	held.Stop()
@@ -650,7 +650,7 @@ func (a *attachment) enqueue(msg message) {
 }
 
 // next blocks until a message arrives, the health of the attachment changes, the
-// connection starts a new session, or ctx is cancelled. For a change of health or
+// connection starts a new session, or ctx is canceled. For a change of health or
 // session it returns a message with only its session set, and the error of the
 // attachment.
 func (a *attachment) next(ctx context.Context) (message, error) {
@@ -1132,7 +1132,7 @@ func (d *delivery) Done() <-chan struct{} { return d.done }
 // Error implements paho.Token.
 func (d *delivery) Error() error { return d.err }
 
-// wait blocks until token completes, ctx is cancelled, or timeout passes.
+// wait blocks until token completes, ctx is canceled, or timeout passes.
 func wait(ctx context.Context, token paho.Token, timeout time.Duration) error {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -1411,9 +1411,9 @@ func (n *network) close() {
 	}
 }
 
-// open connects a new client with opts. It makes one attempt, and cancelling ctx
-// aborts that attempt. The caller calls disconnect when it is done with the client,
-// whose calls return at the latest stateTimeout after ctx ends.
+// open connects a new client with opts. It makes one attempt, and canceling ctx aborts
+// that attempt. The caller calls disconnect when it is done with the client, whose
+// calls return at the latest stateTimeout after ctx ends.
 func open(
 	ctx context.Context,
 	ins alamos.Instrumentation,
@@ -1481,8 +1481,8 @@ func describeRefusal(err error) error {
 	}
 }
 
-// dial opens the network connection of a client. Cancelling ctx aborts the dial. It
-// does not close a connection that dial returned.
+// dial opens the network connection of a client. Canceling ctx aborts the dial. It does
+// not close a connection that dial returned.
 func dial(
 	ctx context.Context,
 	uri *url.URL,
