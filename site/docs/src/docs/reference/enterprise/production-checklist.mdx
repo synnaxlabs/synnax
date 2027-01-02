@@ -66,8 +66,9 @@ To restore, stop the Core, replace the data folder with the copy, and start the 
 
 The data folder holds everything the Core stores: metadata, users, and the license key
 in `kv/`, telemetry in `cesium/`, the metadata backups of updates in `backups/`, the
-`VERSION` file, and a `LOCK` file. The `--data` flag (`-d`), the `SYNNAX_DATA`
-environment variable, or the `data` key of the config file sets it. The defaults are:
+backups of linked Cores in `linked-backups/`, the `VERSION` file, and a `LOCK` file. The
+`--data` flag (`-d`), the `SYNNAX_DATA` environment variable, or the `data` key of the
+config file sets it. The defaults are:
 
 | How the Core runs                                                | Data folder                                                              |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------ |
