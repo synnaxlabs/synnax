@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { replication } from "@synnaxlabs/client";
-import { deep, Size, TimeSpan } from "@synnaxlabs/x";
-import pluralize from "pluralize";
+import { deep, Size, strings, TimeSpan } from "@synnaxlabs/x";
 
 /** What a policy would change between two or more Cores, in numbers. */
 export interface Effect {
@@ -95,5 +94,5 @@ export const savedDataText = ({ saved, isPart }: Effect): string =>
 export const stoppedText = ({ stopped }: Effect, there: string): string | null =>
   stopped === 0
     ? null
-    : `${pluralize("channel", stopped, true)} ${stopped === 1 ? "stops" : "stop"}. ` +
+    : `${strings.count(stopped, "channel")} ${stopped === 1 ? "stops" : "stop"}. ` +
       `${stopped === 1 ? "Its" : "Their"} samples stay on ${there}.`;

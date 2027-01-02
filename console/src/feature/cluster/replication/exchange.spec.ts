@@ -9,8 +9,8 @@
 
 import type { replication } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { Rate, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { OpenCore } from "@/feature/cluster/replication/Cores";
 import { EVERYTHING } from "@/feature/cluster/replication/draft";
@@ -18,8 +18,12 @@ import {
   type Answered,
   holdersOf,
   pickText,
+  savePicks,
+  savePolicy,
   sharedQuestions,
+  takenQuestions,
 } from "@/feature/cluster/replication/exchange";
+import { createWaitingLink, deleteMade } from "@/platform/core-link/testutil";
 
 const client = createTestClient();
 const TEST: replication.ProjectTarget = {
@@ -103,6 +107,50 @@ describe("sharedQuestions", () => {
   });
 });
 
+describe("takenQuestions", () => {
+  const ask = (...changes: Partial<replication.ProjectPreview>[]) => {
+    const { request, previews } = createSender("Pump room", {
+      Test: TEST,
+      Other: TEST,
+    });
+    return takenQuestions({
+      request,
+      previews: previews.map((preview, i) => ({ ...preview, ...changes[i] })),
+    }).map(({ text, reason }) => [text, reason]);
+  };
+  const GONE: Partial<replication.ProjectPreview> = {
+    to: { type: "gone" },
+    taken: 10,
+    first: { path: "Valves.open", reason: "The project does not exist." },
+  };
+  const GONE_QUESTION = [
+    "The project chosen for Test no longer exists on Office, or Office does not show " +
+      "it to Pump room. Choose another project.",
+    undefined,
+  ];
+
+  it("should ask nothing when every path is free", () => {
+    expect(ask()).toEqual([]);
+  });
+
+  it("should ask for a project that is gone, also with no taken path", () => {
+    expect(ask(GONE)).toEqual([GONE_QUESTION]);
+    expect(ask({ to: { type: "gone" } })).toEqual([GONE_QUESTION]);
+  });
+
+  it("should ask twice for a gone project beside one with a taken path", () => {
+    const first = { path: "Valves.open", reason: "A channel has this path." };
+    expect(ask(GONE, { taken: 2, first })).toEqual([
+      GONE_QUESTION,
+      [
+        "2 of 10 channels of Other on Pump room cannot have their path on Office. " +
+          "Choose another project there.",
+        "`Valves.open`: A channel has this path.",
+      ],
+    ]);
+  });
+});
+
 describe("a project that has copies already", () => {
   const ENGINE = { key: uuid.create(), name: "Engine 1.2" };
   const HALL = { key: uuid.create(), name: "Hall" };
@@ -133,5 +181,78 @@ describe("a project that has copies already", () => {
     { title: "when they are in the picked one", holders: [HALL], pick: HALL.key },
   ])("should say nothing $title", ({ holders, pick }) => {
     expect(pickText({ options, holders }, pick)).toBeUndefined();
+  });
+});
+
+describe("savePolicy", () => {
+  const ALL: replication.Samples = { type: "all" };
+  const FEWER: replication.Samples = {
+    type: "reduced",
+    rate: Rate.hz(1),
+    aggregation: "average",
+  };
+  const everythingOf = (core: string): replication.policy.Source => ({
+    core,
+    everything: true,
+    targets: [],
+    except: [],
+  });
+
+  const createStored = async (): Promise<replication.policy.Policy> => {
+    const made = await client.replication.policies.create({
+      cores: [everythingOf(uuid.create())],
+      samples: ALL,
+    });
+    onTestFinished(async () => await client.replication.policies.delete(made.key));
+    return made;
+  };
+
+  const retrieve = async ({ key }: replication.policy.Policy) => {
+    const { every, cores, samples } = await client.replication.policies.retrieve({
+      key,
+    });
+    return { every, cores, samples };
+  };
+
+  it("should keep what another person copies when only the detail changes", async () => {
+    const before = await createStored();
+    const other = { every: false, cores: [everythingOf(uuid.create())] };
+    await savePolicy(client, other, ALL, before);
+    await savePolicy(client, before, FEWER, before);
+    expect(await retrieve(before)).toEqual({ ...other, samples: FEWER });
+  });
+
+  it("should store what is copied whole, with no mix of two saves", async () => {
+    const before = await createStored();
+    const other = { every: false, cores: [everythingOf(uuid.create())] };
+    await savePolicy(client, other, ALL, before);
+    await savePolicy(client, { every: true, cores: [] }, ALL, before);
+    expect(await retrieve(before)).toEqual({ every: true, cores: [], samples: ALL });
+  });
+});
+
+describe("savePicks", () => {
+  it("should put the picks over the ones before and keep the rest", async () => {
+    const name = `Pump room ${uuid.create()}`;
+    const { key: link } = await createWaitingLink(client, name);
+    onTestFinished(async () => await deleteMade(client, [name]));
+    const [kept, moved] = [uuid.create(), uuid.create()];
+    const there = uuid.create();
+    const [destination] = await client.replication.retrieveDestinations({
+      links: [link],
+    });
+    const before = {
+      ...destination,
+      keepDeleted: true,
+      projects: [
+        { project: kept, there },
+        { project: moved, there },
+      ],
+    };
+    await client.replication.setDestination(before);
+    const picked = { project: moved, there: uuid.create() };
+    await savePicks({ ...PUMPS.request, link }, [picked]);
+    const [after] = await client.replication.retrieveDestinations({ links: [link] });
+    expect(after).toEqual({ ...before, projects: [{ project: kept, there }, picked] });
   });
 });

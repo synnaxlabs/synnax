@@ -195,6 +195,7 @@ interface PoliciesMenuProps extends Menu.ContextMenuMenuProps {
 const PoliciesMenu = ({ keys, lines, onEdit }: PoliciesMenuProps): ReactElement => {
   const cores = useCores();
   const chosen = lines.filter(({ key }) => keys.includes(key));
+  const canDelete = Access.useDeleteGranted(replication.policy.TYPE_RESOURCE_ID);
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
     type: "Policy",
@@ -204,7 +205,11 @@ const PoliciesMenu = ({ keys, lines, onEdit }: PoliciesMenuProps): ReactElement 
   const handleDelete = (): void =>
     handleError(
       async () => {
-        const isSure = await confirm(chosen.map(({ title }) => ({ name: title })));
+        const isSure = await confirm(
+          chosen.map(({ title, to }) => ({
+            name: `the policy that copies ${title} to ${to.name}`,
+          })),
+        );
         if (!isSure) return;
         const byCore = Map.groupBy(chosen, ({ to }) => to.cluster);
         await Promise.all(
@@ -229,7 +234,9 @@ const PoliciesMenu = ({ keys, lines, onEdit }: PoliciesMenuProps): ReactElement 
         </Menu.Item>
       )}
       <Menu.Divider />
-      {chosen.length > 0 && <ContextMenu.DeleteItem onClick={handleDelete} />}
+      {chosen.length > 0 && canDelete && (
+        <ContextMenu.DeleteItem onClick={handleDelete} />
+      )}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
     </ContextMenu.Menu>

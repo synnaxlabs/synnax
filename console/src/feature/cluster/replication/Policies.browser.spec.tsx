@@ -154,6 +154,7 @@ describe("Cluster.Replication.Policies", () => {
     await openContextMenu(name);
     await clickAndSettle("Delete");
     await screen.findByText(/samples that are already copied stay/);
+    screen.getByText(/delete the policy that copies Everything to Office\?/);
     expect((await retrievePolicy(made)).key).toBe(made.key);
     fireEvent.click(findButton("Delete"));
     await waitFor(() => expect(screen.queryByText(name)).toBeNull());
@@ -181,20 +182,6 @@ describe("Cluster.Replication.Policies", () => {
       const { every, cores } = await retrievePolicy(made);
       expect({ every, cores }).toEqual({ every: true, cores: [] });
     });
-  });
-
-  it("should not change a policy with the second click of a double click", async () => {
-    const { name, cluster } = await createShutDown();
-    await createPolicy({ every: false, cores: [allOf(cluster)], samples: ALL });
-    await renderPolicies();
-    fireEvent.click(await findLineFrom(name), { detail: 1 });
-    const fewer = await screen.findByRole("button", { name: "Fewer samples" });
-    fireEvent.mouseDown(fewer, { detail: 2 });
-    fireEvent.click(fewer, { detail: 2 });
-    expect(screen.queryByText("Sample rate")).toBeNull();
-    fireEvent.mouseDown(fewer, { detail: 1 });
-    fireEvent.click(fewer, { detail: 1 });
-    await screen.findByText("Sample rate");
   });
 
   it("should refuse to save what another policy already copies", async () => {

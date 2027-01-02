@@ -224,6 +224,15 @@ describe("lines", () => {
       expect(line.senders.some(isBroken)).toBe(false);
     });
 
+    it("should show an error of the Core that sends", () => {
+      const deleted = "2 channels were deleted on Turbine hall";
+      const line = lineOf({
+        there: [statusOf("replication:from-pumps", "error", deleted)],
+      });
+      expect(stateText(line)).toBe(deleted);
+      expect(line.senders.some(isBroken)).toBe(true);
+    });
+
     it("should name a sender that the receiving Core has no link to", () => {
       const gone = "55555555-5555-4555-8555-555555555555";
       const line = lineOf({ policy: { cores: [source(gone, [group("a")])] } });

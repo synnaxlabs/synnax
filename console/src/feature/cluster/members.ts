@@ -193,7 +193,9 @@ const conditionOf = ({ status }: link.Link): Condition => {
   return { state: details.state, message, description };
 };
 
-const isUp = ({ status }: link.Link): boolean => status?.details.state === "connected";
+/** Whether a link is connected now. */
+export const isUp = ({ status }: link.Link): boolean =>
+  status?.details.state === "connected";
 
 const addressOf = ({ route }: link.Link): string | undefined => {
   if (route.type !== "dial") return undefined;

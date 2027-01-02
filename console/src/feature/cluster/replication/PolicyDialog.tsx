@@ -21,7 +21,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { compare, errors, Size, strings, TimeSpan } from "@synnaxlabs/x";
-import { type MouseEvent, type ReactElement, useEffect, useRef, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 
 import {
   type Choice,
@@ -406,12 +406,21 @@ const QuestionField = ({
   );
 };
 
+/** @returns why nothing goes from a Core, by what the dialog read of it. */
+const nothingText = (read: Contents | Error | undefined, choice: Choice): string => {
+  if (read == null) return `No answer yet. ${awayText(choice)}`;
+  if (read instanceof Error)
+    return `${strings.completeSentence(read.message)} ${awayText(choice)}`;
+  return "None of these channels";
+};
+
 /** @returns the entries of the table of one Core, and why some of them cannot send. */
 const entriesFor = (
   to: OpenCore,
   senders: readonly Sender[],
   choices: ReadonlyMap<string, Choice>,
   trees: ReadonlyMap<string, readonly Item[]>,
+  contents: ReadonlyMap<string, Contents | Error>,
 ): Entry[] =>
   senders
     .filter(({ cluster }) => cluster !== to.cluster)
@@ -426,7 +435,8 @@ const entriesFor = (
       if ((core.reading != null && back == null) || !isLinkedTo(to, cluster))
         return { sender, reason: `${name} has no link to ${to.name}` };
       if (back == null) return { sender, reason: "Connecting" };
-      if (isNothing(choice)) return { sender, reason: "None of these channels" };
+      if (isNothing(choice))
+        return { sender, reason: nothingText(contents.get(cluster), choice) };
       return {
         sender,
         tree: trees.get(cluster),
@@ -451,7 +461,7 @@ interface Refusal {
 const uncheckedText = (names: readonly string[]): string | undefined => {
   if (names.length === 0) return undefined;
   return (
-    `${strings.naturalLanguageJoin([...names])} did not say in time whether the ` +
+    `${strings.naturalLanguageJoin([...names])} did not say whether the ` +
     "paths of the copies are free. The policy shows it if one is not."
   );
 };
@@ -470,26 +480,6 @@ export interface PolicyParams {
   from?: string[];
 }
 
-/**
- * Keeps the dialog from the second click of a double click on a line of the list. The
- * first one opens it, so the second one would change what is under the pointer.
- */
-const useClickGuard = (): Pick<
-  Modal.FrameProps,
-  "onMouseDownCapture" | "onClickCapture"
-> => {
-  const isClickedRef = useRef(false);
-  const handlePress = (ev: MouseEvent): void => {
-    if (ev.detail > 1 && !isClickedRef.current) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      return;
-    }
-    isClickedRef.current = true;
-  };
-  return { onMouseDownCapture: handlePress, onClickCapture: handlePress };
-};
-
 interface EditorProps extends PolicyParams {
   here: string;
   close: () => void;
@@ -503,7 +493,6 @@ const Editor = ({
   close,
 }: EditorProps): ReactElement => {
   const cores = useCores();
-  const clickGuard = useClickGuard();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
   const target = given ?? here;
@@ -523,6 +512,7 @@ const Editor = ({
   const [questions, setQuestions] = useState<Question[]>([]);
   const [picks, setPicks] = useState<Picks>({});
   const [isSaving, setIsSaving] = useState(false);
+  Modals.useBusy(isSaving);
   const [refusals, setRefusals] = useState<Refusal[]>([]);
 
   const receivers = cores.filter(
@@ -617,9 +607,7 @@ const Editor = ({
     ]),
   );
   const hasChannels =
-    isReady &&
-    receivers.length > 0 &&
-    [...choices.values()].some((choice) => !isNothing(choice));
+    isReady && [...choices.values()].some((choice) => !isNothing(choice));
   const isComplete = hasChannels && [...stored.values()].every(copiesSomething);
   const clashesFor = (to: OpenCore): ReadonlyMap<string, string> => {
     const what = stored.get(to.cluster);
@@ -642,6 +630,7 @@ const Editor = ({
         senders.filter(({ cluster }) => !draft.isEvery || canSendTo(to, cluster)),
         choices,
         trees,
+        contents,
       ).map((entry) => ({ ...entry, clash: clashes.get(entry.sender.cluster) })),
     };
   });
@@ -692,7 +681,7 @@ const Editor = ({
           await savePolicy(to.client, what, draft.samples, policy);
         } catch (e) {
           return {
-            cluster: cluster ?? "",
+            cluster,
             name,
             reason: storeRefusalText(errors.fromUnknown(e), what, names, trees),
           };
@@ -743,7 +732,7 @@ const Editor = ({
     }, "Failed to save the policy");
 
   return (
-    <Modal.Frame className={CSS.B(B)} {...clickGuard}>
+    <Modal.Frame className={CSS.B(B)}>
       <Modal.Header icon={<Icon.Sync />}>
         {policy == null ? "Replication policy.Create" : "Replication policy.Edit"}
       </Modal.Header>
@@ -872,7 +861,7 @@ const Editor = ({
       )}
       <Modal.Footer>
         <Nav.Bar.End x gap="medium">
-          <Button.Button variant="outlined" onClick={() => close()}>
+          <Button.Button variant="outlined" disabled={isSaving} onClick={() => close()}>
             Cancel
           </Button.Button>
           <Button.Button

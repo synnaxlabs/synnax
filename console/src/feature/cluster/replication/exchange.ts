@@ -14,7 +14,6 @@ import {
   type Synnax,
 } from "@synnaxlabs/client";
 import { deep, errors, type Size, strings, sync, TimeSpan } from "@synnaxlabs/x";
-import pluralize from "pluralize";
 
 import type { Choice } from "@/feature/cluster/replication/choice";
 import type { OpenCore } from "@/feature/cluster/replication/Cores";
@@ -198,7 +197,8 @@ const reasonOf = ({ to, first }: replication.ProjectPreview): string | undefined
     ? undefined
     : `\`${first.path}\`: ${first.reason}`;
 
-const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
+/** @returns a question for each project that is gone or has a taken path. */
+export const takenQuestions = ({ request, previews }: Answered): OpenQuestion[] =>
   previews
     .filter(({ to, taken }) => to.type === "gone" || taken > 0)
     .map((preview) => ({
@@ -233,7 +233,7 @@ export const sharedQuestions = (
           project: preview.project,
           text:
             `${strings.naturalLanguageJoin(names)} have ` +
-            `${pluralize("path", count, true)} in common in ${targetName(to)} on ` +
+            `${strings.count(count, "path")} in common in ${targetName(to)} on ` +
             `${request.to.name}. Choose another project there for ` +
             `${nameOf(preview)} on ${request.from.name}.`,
           reason:

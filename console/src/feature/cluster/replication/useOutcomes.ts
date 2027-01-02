@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep } from "@synnaxlabs/x";
+import { deep, errors } from "@synnaxlabs/x";
 import { useEffect, useRef, useState } from "react";
 
 import { type Asker, createAsker } from "@/feature/cluster/replication/asker";
@@ -29,8 +29,8 @@ const ask = async (requests: Request[]): Promise<Map<string, Outcome>> => {
     try {
       const preview = await retrievePreview(request);
       outcomes.set(request.key, { effect: effectOf(preview, request.samples) });
-    } catch (error) {
-      outcomes.set(request.key, { error: error as Error });
+    } catch (e) {
+      outcomes.set(request.key, { error: errors.fromUnknown(e) });
     }
   return outcomes;
 };

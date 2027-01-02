@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   type Choice,
-  chosenIn,
   marksOf,
   NOTHING,
   tick,
@@ -52,9 +51,20 @@ const TREE = [
   folder("tanks", channel("5"), channel("6")),
 ];
 
-const keysIn = (choice: Choice): string[] => [...chosenIn(TREE, choice)].toSorted();
+/** @returns the keys of the channels that one Core with the choice copies. */
+const keysIn = (choice: Choice, tree: Item[] = TREE): string[] => {
+  const lines = mergeTrees(new Map([["core", tree]]));
+  const { ticked } = marksOf(lines, new Map([["core", choice]]));
+  const keys: string[] = [];
+  const visit = ({ key, on, items }: Shared): void => {
+    if (ticked.has(key)) on.forEach(({ id }) => keys.push(id.key));
+    items.forEach(visit);
+  };
+  lines.forEach(visit);
+  return keys.toSorted();
+};
 
-describe("chosenIn", () => {
+describe("what a choice copies", () => {
   it("should let the nearest entry above a channel decide", () => {
     const choice = some(
       [group("pumps"), { type: "channel", key: "3" }],
@@ -86,7 +96,7 @@ describe("tick", () => {
     const choice = on(on(NOTHING, "5"), "6");
     expect(choice).toEqual(some([id("5"), id("6")]));
     const later = [folder("tanks", channel("5"), channel("6"), channel("7"))];
-    expect(chosenIn(later, choice).has("7")).toBe(false);
+    expect(keysIn(choice, later)).toEqual(["5", "6"]);
   });
 
   it("should name the folder on a click after its channels", () => {

@@ -87,8 +87,8 @@ const adopt = (
     others.map(([key, { targets, except }]) => [
       key,
       {
-        targets: new Set(targets.map(({ type, key }) => `${type}:${key}`)),
-        except: new Set(except.map(({ type, key }) => `${type}:${key}`)),
+        targets: new Set(targets.map((id) => resource.idToString(id))),
+        except: new Set(except.map((id) => resource.idToString(id))),
       },
     ]),
   );

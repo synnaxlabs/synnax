@@ -18,6 +18,7 @@ import {
   useState,
 } from "react";
 
+import { HERE, isUp } from "@/feature/cluster/members";
 import { Reader } from "@/feature/cluster/Reader";
 import {
   copiesStatusKey,
@@ -35,9 +36,6 @@ import { CoreLink } from "@/platform/core-link";
 
 const ALL = {};
 const NO_IDS: resource.ID[] = [];
-
-/** The key of the Core that the Console is connected to. No link leads to it. */
-const HERE = "here";
 
 /** A Core with what is needed to ask it more. */
 export interface OpenCore extends Core {
@@ -105,8 +103,6 @@ export const useCores = (): OpenCore[] => {
   if (cores == null) throw new Error("useCores must be inside a CoresProvider");
   return cores;
 };
-
-const isUp = ({ status }: link.Link): boolean => status?.details.state === "connected";
 
 /** Reads this Core and every linked one for as long as it is mounted. */
 export const CoresProvider = ({ children }: PropsWithChildren): ReactElement => {

@@ -37,20 +37,6 @@ const createReader = ({
   };
 };
 
-/** @returns the keys of the channels in the tree that the choice copies. */
-export const chosenIn = (tree: readonly Item[], choice: Choice): Set<string> => {
-  const read = createReader(choice);
-  const chosen = new Set<string>();
-  const visit = (item: Item, above: boolean): void => {
-    const { id, items } = item;
-    const isIn = read(item) ?? above;
-    if (id.type === "channel" && isIn) chosen.add(id.key);
-    items.forEach((inner) => visit(inner, isIn));
-  };
-  tree.forEach((item) => visit(item, choice.everything));
-  return chosen;
-};
-
 /**
  * Ticks or unticks a line, and names exactly that line: a folder takes its later
  * channels along, a channel does not. What nobody touched stays as it was, also what

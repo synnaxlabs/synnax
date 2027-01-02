@@ -238,6 +238,35 @@ describe("Channel.Chooser", () => {
     });
   });
 
+  it("should name a channel of a search by the key of its line", async () => {
+    const { channels } = await createFolder("pump", 2);
+    const leaves = channels.map((ch, i) => ({
+      key: `line ${i}`,
+      name: ch.name,
+      path: ch.name,
+      channel: ch,
+    }));
+    const root = { key: Channel.ROOT, name: "All channels", path: "", branches: [] };
+    const onChange = vi.fn();
+    const { wrapper } = await createConsoleWrapper({ client });
+    await renderSuspended(
+      <div style={{ width: 500, height: 600 }}>
+        <Channel.Chooser
+          choices={{ root: { ...root, leaves } }}
+          value={[]}
+          onChange={onChange}
+        />
+      </div>,
+      { wrapper },
+    );
+    await screen.findByRole("tree", { name: "Channels" });
+    const [, { key, name }] = channels;
+    search(name);
+    await check(`Select ${name}`);
+    const change = { lines: ["line 1"], on: true };
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([key], change);
+  });
+
   it("should show a full folder as partly checked when the caller says so", async () => {
     const { all, valve } = await createStand();
     const onPick = vi.fn();

@@ -47,6 +47,7 @@ import {
   keysOf,
   type Leaf,
   leafKey,
+  leavesOf,
   type Line,
   narrow,
   type Order,
@@ -409,13 +410,13 @@ const Loaded = ({
     },
   });
 
-  const set = (keys: channel.Key[], on: boolean, picked?: string[]): void => {
+  const set = (keys: channel.Key[], picked: string[], on: boolean): void => {
     if (preview) return;
     const next = new Set(selected);
     for (const key of keys)
       if (on) next.add(key);
       else next.delete(key);
-    onChange([...next], { lines: picked ?? keys.map(leafKey), on });
+    onChange([...next], { lines: picked, on });
   };
 
   /** @returns the folders and channels of the lines from one line to another. */
@@ -423,23 +424,24 @@ const Loaded = ({
     const { keys } = tree.shape;
     const [a, b] = [keys.indexOf(from), keys.indexOf(to)];
     if (a < 0 || b < 0) return undefined;
+    const items = [...branchesOf(branch), ...leavesOf(branch)];
+    const byKey = new Map<string, Branch | Leaf>(items.map((n) => [n.key, n]));
     return keys.slice(Math.min(a, b), Math.max(a, b) + 1).flatMap((key) => {
       // An open folder counts by its lines in the stretch, not whole.
       if (key === ROOT || expanded.includes(key)) return [];
-      return find(branch, key) ?? [];
+      return byKey.get(key) ?? [];
     });
   };
 
   const pickAll = (nodes: (Branch | Leaf)[], on: boolean): void => {
-    const keys = nodes.flatMap(keysOf);
+    const leaves = nodes.flatMap((n) => ("channel" in n ? [n] : leavesOf(n)));
     // A filtered folder shows only a part of what it holds.
-    if (filtered) set(keys, on);
-    else
-      set(
-        keys,
-        on,
-        nodes.map(({ key }) => key),
-      );
+    const picked = filtered ? leaves : nodes;
+    set(
+      leaves.map(({ channel: { key } }) => key),
+      picked.map(({ key }) => key),
+      on,
+    );
   };
 
   const pick = (key: string): void => {
@@ -469,7 +471,7 @@ const Loaded = ({
         term={term}
         onTermChange={changeTerm}
         missing={all.total > 0 ? missing : []}
-        onEnter={() => set(keysOf(branch), true)}
+        onEnter={() => pickAll([branch], true)}
       >
         {sizes != null && (
           <OrderButton order={order} onChange={setOrder} sizes={sizes} />
@@ -486,7 +488,7 @@ const Loaded = ({
             <Button.Button
               variant="text"
               size="small"
-              onClick={() => set(unlisted, false)}
+              onClick={() => set(unlisted, unlisted.map(leafKey), false)}
             >
               Remove
             </Button.Button>

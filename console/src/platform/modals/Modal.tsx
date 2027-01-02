@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,14 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Modal as Base } from "@synnaxlabs/lyra/modal";
 import { Errors as PErrors } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type ReactElement,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Errors } from "@/platform/errors";
 import { useConfirm } from "@/platform/modals/useConfirm";
@@ -107,6 +114,24 @@ const [DismissContext, useDismissContext] = context.create<() => Promise<boolean
 export const useDismiss = (): (() => Promise<boolean>) =>
   useDismissContext("Modals.useDismiss");
 
+/**
+ * Keeps the modal from the second click of a double click. The first one opened it, so
+ * the second one would press what is under the pointer now.
+ */
+const useClickGuard = (): Pick<
+  Dialog.FrameProps,
+  "onMouseDownCapture" | "onClickCapture"
+> => {
+  const clickedRef = useRef(false);
+  const guard = (e: MouseEvent): void => {
+    if (e.detail > 1 && !clickedRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+    } else clickedRef.current = true;
+  };
+  return { onMouseDownCapture: guard, onClickCapture: guard };
+};
+
 interface ModalProps extends Session.Modals.Entry {}
 
 export const Modal = ({
@@ -141,6 +166,7 @@ export const Modal = ({
     return () => clearTimeout(timer);
   }, []);
   const hidden = pending && !expired;
+  const clickGuard = useClickGuard();
   return (
     <Dialog.Frame
       variant="modal"
@@ -148,6 +174,7 @@ export const Modal = ({
       pending={hidden}
       onVisibleChange={handleDismiss}
       background={0}
+      {...clickGuard}
     >
       <PendingContext value={{ setPending, drawn: !hidden }}>
         <BusyContext value={handleBusy}>
