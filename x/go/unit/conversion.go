@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,6 +45,9 @@ func NewConversion(from, to Unit) (Conversion, bool) {
 	return c, true
 }
 
+// Identity reports whether c leaves every value as it is.
+func (c Conversion) Identity() bool { return c == Conversion{up: 1, down: 1} }
+
 // Between returns the conversion of values in the unit that from names into the one
 // that
 // to names. It returns false when a text names no unit that Synnax knows, and when the
@@ -67,9 +70,6 @@ func Converts(from, to string) bool {
 	_, ok := Between(from, to)
 	return ok
 }
-
-// Identity reports whether c leaves every value as it is.
-func (c Conversion) Identity() bool { return c == Conversion{up: 1, down: 1} }
 
 func (c Conversion) value(v float64) float64 {
 	return (v-c.from)*c.up/c.down + c.to
