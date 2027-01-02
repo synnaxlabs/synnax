@@ -36,8 +36,8 @@ import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { value } from "@/vis/value/aether";
 
 const state = z.object({ outline: z.unknown() }).loose();
 
@@ -72,7 +72,7 @@ class StubLevel extends aether.Leaf<typeof state> {
 const REGISTRY: aether.ComponentRegistry = {
   [StubLevel.TYPE]: StubLevel,
   ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z, gauged),
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
   ...stalenessTest.createRegistry(
     bandStrip.BandStrip.TYPE,
     bandStrip.BandStrip.z,

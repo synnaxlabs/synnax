@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,32 +11,32 @@ import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import type { command } from "@/vis/command/aether";
-import { stringValue } from "@/vis/stringValue/aether";
+import { readout } from "@/vis/readout/aether";
 
-export interface UseProps extends Omit<
-  z.input<typeof stringValue.stateZ>,
+export interface UseTextProps extends Omit<
+  z.input<typeof readout.Text.z>,
   "stale" | "received" | "wait"
 > {
   aetherKey: string;
 }
 
-export interface UseReturn {
+export interface UseTextReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
-  /** What the control of the value shows of the text that it sent. */
+  /** What the control of the readout shows of the text that it sent. */
   wait: command.WaitPhase;
 }
 
 /**
- * use draws the latest value of a string source into a box on the canvas. The worker
- * draws each sample, so a sample never re-renders the calling component.
+ * useText draws the latest value of a string source into a box on the canvas. The
+ * worker draws each sample, so a sample never re-renders the calling component.
  */
-export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
+export const useText = ({ aetherKey, ...props }: UseTextProps): UseTextReturn =>
   Aether.useControlled({
     aetherKey,
-    type: stringValue.StringValue.TYPE,
-    schema: stringValue.stateZ,
+    type: readout.Text.TYPE,
+    schema: readout.Text.z,
     props,
     select: ({ stale, received, wait }) => ({ stale, received, wait }),
   }).reported;

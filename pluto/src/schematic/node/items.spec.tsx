@@ -20,12 +20,11 @@ import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 type Wrapper = Awaited<ReturnType<typeof createAsyncSynnaxWrapper>>;
 
@@ -70,9 +69,8 @@ describe("Schematic.Node.itemsOf", () => {
         ...level.REGISTRY,
         ...setpoint.REGISTRY,
         ...stateIndicator.REGISTRY,
-        ...stringValue.REGISTRY,
+        ...readout.REGISTRY,
         ...symbolNode.REGISTRY,
-        ...value.REGISTRY,
       },
       renderContext: canvasTest.record(),
       telemFactories: [],

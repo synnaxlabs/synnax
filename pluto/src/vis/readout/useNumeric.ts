@@ -11,25 +11,24 @@ import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import type { command } from "@/vis/command/aether";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
-export const basePropsZ = value.Value.z.omit({
-  stale: true,
-  received: true,
-  width: true,
-  groupWidth: true,
-  units: true,
-  unitsRequired: true,
-  wait: true,
-  missing: true,
-  gutter: true,
-});
-
-export interface UseProps extends z.input<typeof basePropsZ> {
+export interface UseNumericProps extends Omit<
+  z.input<typeof readout.Numeric.z>,
+  | "stale"
+  | "received"
+  | "width"
+  | "groupWidth"
+  | "units"
+  | "unitsRequired"
+  | "wait"
+  | "missing"
+  | "gutter"
+> {
   aetherKey: string;
 }
 
-export interface UseReturn {
+export interface UseNumericReturn {
   width: number;
   /** The width of the host of a group. Undefined without one, or before it draws. */
   groupWidth?: number;
@@ -46,22 +45,25 @@ export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
-  /** What the control of the value shows of the number that it sent. */
+  /** What the control of the readout shows of the number that it sent. */
   wait: command.WaitPhase;
   /**
    * Why the sparkline has no line after its read: the channel has no samples, or it has
    * only NaN. Undefined before the read ends, and while a line draws.
    */
-  missing?: value.Missing;
+  missing?: readout.Missing;
   /** The width at the right of the sparkline that its marks take, in pixels. */
   gutter: number;
 }
 
-export const use = ({ aetherKey, ...props }: UseProps): UseReturn =>
+export const useNumeric = ({
+  aetherKey,
+  ...props
+}: UseNumericProps): UseNumericReturn =>
   Aether.useControlled({
     aetherKey,
-    type: value.Value.TYPE,
-    schema: value.Value.z,
+    type: readout.Numeric.TYPE,
+    schema: readout.Numeric.z,
     props,
     select: ({
       width,

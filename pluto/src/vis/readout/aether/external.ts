@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,14 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { aether } from "@/aether/aether";
-import { Value } from "@/vis/value/aether/value";
-import { View } from "@/vis/value/aether/view";
+import { Numeric } from "@/vis/readout/aether/numeric";
+import { Text } from "@/vis/readout/aether/text";
+import { View } from "@/vis/readout/aether/view";
 
-export { unitsLook } from "@/vis/value/aether/sizes";
-export * from "@/vis/value/aether/value";
-export * from "@/vis/value/aether/view";
+export * from "@/vis/readout/aether/numeric";
+export { unitsLook } from "@/vis/readout/aether/sizes";
+export * from "@/vis/readout/aether/text";
+export * from "@/vis/readout/aether/view";
 
 export const REGISTRY: aether.ComponentRegistry = {
-  [Value.TYPE]: Value,
+  [Numeric.TYPE]: Numeric,
+  [Text.TYPE]: Text,
   [View.TYPE]: View,
 };

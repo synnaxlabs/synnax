@@ -20,7 +20,7 @@ import { fade } from "@/vis/fade/aether";
 import { live } from "@/vis/live/aether";
 import { render } from "@/vis/render";
 
-export const stateZ = live.stateZ.extend(command.waitStateZ(z.string()).shape).extend({
+const stateZ = live.stateZ.extend(command.waitStateZ(z.string()).shape).extend({
   // box is the region the text fills. The text centers its capitals on it vertically,
   // and fades out where it would overflow.
   box: box.box,
@@ -44,9 +44,9 @@ const FADE_REM = 2.25;
 
 const PASSES = [render.UPPER_2D];
 
-/** What a view gives a string value to lay out. */
+/** What a view gives a readout to lay out. */
 interface LayoutContext extends render.LayoutContext {
-  /** Maps the coordinates of the value's box to canvas pixels. */
+  /** Maps the coordinates of the readout's box to canvas pixels. */
   viewportScale: scale.XY;
 }
 
@@ -66,18 +66,18 @@ interface InternalState {
 }
 
 /**
- * StringValue draws the latest value of a string source on the canvas, so arriving
- * samples never reach the main thread. It uses the canvas's own text rendering instead
- * of a glyph atlas, so the text can hold any character.
+ * Text draws the latest value of a string source on the canvas, so arriving samples
+ * never reach the main thread. It uses the canvas's own text rendering instead of a
+ * glyph atlas, so the text can hold any character.
  */
-export class StringValue
+export class Text
   extends aether.Leaf<typeof stateZ, InternalState>
   implements render.Element<LayoutContext, Layout | null>
 {
-  static readonly TYPE = "StringValue";
+  static readonly TYPE = "readout-text";
   static readonly z = stateZ;
 
-  override schema = StringValue.z;
+  override schema = Text.z;
   readonly passes = PASSES;
 
   override afterUpdate(ctx: aether.Context): void {
@@ -160,7 +160,7 @@ export class StringValue
     const textBox = fits ? draw2d.textBox(renderCtx.text, props) : b;
     return {
       // WebKit fills faded text up to two device pixels past its measured ink, so a
-      // value that overflows claims the whole box that clips it.
+      // text that overflows claims the whole box that clips it.
       box: viewportScale.box(check == null ? textBox : box.bound([textBox, check])),
       transform: viewportScale,
       text: props,
@@ -190,7 +190,3 @@ export class StringValue
     this.internal.live.continueFade();
   }
 }
-
-export const REGISTRY: aether.ComponentRegistry = {
-  [StringValue.TYPE]: StringValue,
-};

@@ -49,10 +49,10 @@ import {
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const COMMAND = 11;
 const STATE = 12;
@@ -124,7 +124,7 @@ const setup = async (
   let checked: () => boolean = () => false;
   let commandUnits: string | undefined;
   // Reads the number that a cell draws on the canvas.
-  class NumberProbe extends value.Value {
+  class NumberProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       number = () => this.layout(LAYOUT)?.text;
@@ -144,7 +144,7 @@ const setup = async (
   const Wrapper = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
-      [value.Value.TYPE]: NumberProbe,
+      [readout.Numeric.TYPE]: NumberProbe,
       [setpoint.Setpoint.TYPE]: SetpointProbe,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,

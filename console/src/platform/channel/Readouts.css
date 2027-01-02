@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -10,8 +10,8 @@
  */
 
 /* A fixed width, so a live value that gains a digit never moves what sits beside it. A
-   surface that has no room hides the value with a class of its own. */
-:where(.console-channel-value) {
+   surface that has no room hides the readout with a class of its own. */
+:where(.console-channel-readout) {
     display: block;
     flex-shrink: 0;
     width: 10rem;

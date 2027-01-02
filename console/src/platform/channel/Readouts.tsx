@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/channel/Values.css";
+import "@/platform/channel/Readouts.css";
 
 import { type channel, DataType, framer, TimeStamp } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
@@ -27,7 +27,7 @@ import { type PropsWithChildren, type ReactElement, useEffect, useState } from "
 
 import { CSS } from "@/platform/css";
 
-const B = "channel-value";
+const B = "channel-readout";
 
 const INTERVAL = TimeSpan.SECOND;
 
@@ -44,7 +44,7 @@ interface Sample {
 
 // Null for a channel that has no samples. A channel with no entry has no answer yet.
 const { Context, useEntry } = Store.createEntries<Sample | null, channel.Key>(
-  "Channel.Values",
+  "Channel.Readouts",
   (a, b) => a?.text === b?.text && a?.at?.valueOf() === b?.at?.valueOf(),
 );
 
@@ -53,7 +53,7 @@ interface Line {
   calculated: boolean;
 }
 
-/** The lines on screen that show a value. */
+/** The lines on screen that show a readout. */
 class Lines {
   private readonly lines = new Set<Line>();
   private readonly listeners = new Set<() => void>();
@@ -80,7 +80,7 @@ class Lines {
 
 const [LinesContext, useLines] = context.create<Pick<Lines, "add">>({
   displayName: "Channel.LinesContext",
-  providerName: "Channel.Values",
+  providerName: "Channel.Readouts",
 });
 
 // One sample of these can be large, and none reads as text on a line.
@@ -125,16 +125,16 @@ const createReads = (lines: Line[]): Read[] => {
   return [{ keys: stored.map(({ key }) => key), calculated: false }, ...reads];
 };
 
-export interface ValuesProps extends PropsWithChildren {
+export interface ReadoutsProps extends PropsWithChildren {
   /** Whether the user can see the surface. A hidden one reads nothing. */
   visible: boolean;
 }
 
 /**
- * Reads the newest sample of each channel that has a {@link Value} on screen, about
+ * Reads the newest sample of each channel that has a {@link Readout} on screen, about
  * once a second. The read costs the same at every sample rate.
  */
-export const Values = ({ visible, children }: ValuesProps): ReactElement => {
+export const Readouts = ({ visible, children }: ReadoutsProps): ReactElement => {
   const client = Synnax.use();
   const { variant, details } = Synnax.useConnectionStatus();
   const { clockSkew } = details;
@@ -199,7 +199,7 @@ export const Values = ({ visible, children }: ValuesProps): ReactElement => {
   );
 };
 
-export interface ValueProps {
+export interface ReadoutProps {
   channel: Readable;
   /** The color of a fresh value. An old one is dimmer. */
   color?: Text.TextProps["color"];
@@ -207,16 +207,16 @@ export interface ValueProps {
 }
 
 /**
- * The newest value of a channel, which {@link Values} above it reads. An old one is
+ * The newest value of a channel, which {@link Readouts} above it reads. An old one is
  * dim, and its tooltip gives its age.
  */
-export const Value = ({
+export const Readout = ({
   channel: ch,
   color = 11,
   className,
-}: ValueProps): ReactElement => {
+}: ReadoutProps): ReactElement => {
   const { key, calculated } = ch;
-  const { add } = useLines("Channel.Value");
+  const { add } = useLines("Channel.Readout");
   const granted = Access.useRetrieveGranted(framer.resourceID(String(key)));
   const readable = granted && hasValue(ch);
   useEffect(

@@ -233,8 +233,8 @@ beside the line streams every sample.
 
 - `pluto/src/vis/sparkline` draws on the Aether worker, on the 2D canvas the table
   already has. It opens no WebGL context. Browsers allow only a few.
-- `Value` (`pluto/src/vis/value/aether/value.ts`) owns the sparkline, as it owns its
-  fade. It knows the width of the number, so it can place the line beside it, and it
+- `Numeric` (`pluto/src/vis/readout/aether/numeric.ts`) owns the sparkline, as it owns
+  its fade. It knows the width of the number, so it can place the line beside it, and it
   draws the line, then the number. A separate Aether component was rejected: the main
   thread would then have to guess the size of the number.
 - The telemetry source is `ChannelPoints` in `pluto/src/telem/aether`, beside
@@ -361,7 +361,7 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   changes from `points` to `plot`, which `docs/agents/client.md` allows with no old form
   kept.
 
-| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                    | Depends on |
-| ----- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                              | -          |
-| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `console/src/platform/vis`, `console/src/platform/search`, `console/src/platform/palette`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`, `site/docs` | 1          |
+| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                      | Depends on |
+| ----- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/readout`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                              | -          |
+| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `pluto/src/vis/readout`, `console/src/platform/vis`, `console/src/platform/search`, `console/src/platform/palette`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`, `site/docs` | 1          |
