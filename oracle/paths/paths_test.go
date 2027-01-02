@@ -10,6 +10,7 @@
 package paths_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -52,6 +53,12 @@ var _ = Describe("Paths", func() {
 			Expect(os.Chdir(nested)).To(Succeed())
 			root := MustSucceed(paths.RepoRoot(ctx))
 			Expect(filepath.Join(root, ".git")).To(BeADirectory())
+		})
+
+		It("Should return the error of a canceled context", func(ctx SpecContext) {
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(paths.RepoRoot(canceled)).Error().To(MatchError(context.Canceled))
 		})
 
 		It("Should error outside any git repository", func(ctx SpecContext) {
