@@ -191,8 +191,8 @@ export class Client extends query.Retriever<
           createReqZ,
           createResZ,
         ),
+      ({ symbols }) => symbols,
     );
-    this.store.set(res.symbols);
     return isMany ? res.symbols : res.symbols[0];
   }
 
