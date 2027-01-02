@@ -786,6 +786,13 @@ sequence fill(t tank) {
 			"'t' holds a struct, use one of its fields",
 		),
 		Entry(
+			"a struct variable for a chan parameter",
+			"tank_a := tank{pt = a_pt, out = a_out, limit = 300}\n"+
+				"func g(c chan f32) f32 {\n    return c\n}\n"+
+				"func f() f32 {\n    return g(tank_a)\n}",
+			"'tank_a' holds a struct, use one of its fields",
+		),
+		Entry(
 			"a field that the struct does not have",
 			"func f(t tank) f32 {\n    return t.size\n}",
 			"struct 'tank' has no field 'size'",

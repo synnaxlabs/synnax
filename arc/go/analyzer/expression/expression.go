@@ -694,7 +694,10 @@ func analyzeParamArgument(
 		ctx.Diagnostics.Add(diagnostics.Error(err, expr))
 		return true
 	}
-	types.CheckChannel(ctx.Child(expr), sym)
+	argCtx := ctx.Child(expr)
+	if !argCtx.RejectStruct(sym, n.String()) {
+		types.CheckChannel(argCtx, sym)
+	}
 	return true
 }
 
