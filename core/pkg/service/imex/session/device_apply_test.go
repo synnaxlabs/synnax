@@ -653,7 +653,7 @@ var _ = Describe("Applier with device files", func() {
 			Expect(read.WaitsFor).To(Equal([]string{modFile}))
 
 			res = MustSucceed(apply(ctx, next, pickDevice(modFile, d.ResourceID())))
-			Expect(lineAt(res, readFile).Side).To(Equal(impact.UnitSideFiles))
+			Expect(lineAt(res, readFile).Side).To(Equal(impact.UnitSideBoth))
 			Expect(tasksOf(ctx, p)).To(ConsistOf(reads(d)))
 		})
 

@@ -185,11 +185,10 @@ func (m *matcher) pickDevice(
 
 // waitForDevices leaves out l, the line of a record with a file, when the file names a
 // device that the apply leaves out. It applies l by default when the file names a
-// device
-// that an earlier apply left out and that this one brings, since the earlier one left
-// out the change of the record too. waitForDevices returns a validation error when a
-// person
-// picked the apply of a record that it leaves out. Call it for the devices first.
+// device that an earlier apply left out and that this one brings, since the earlier one
+// left out the change of the record too. waitForDevices returns a validation error when
+// a person picked the apply of a record that it leaves out. Call it for the devices
+// first.
 func (w *unitApply) waitForDevices(l *unitLine) error {
 	if l.target == nil {
 		return nil
@@ -212,10 +211,8 @@ func (w *unitApply) waitForDevices(l *unitLine) error {
 		if !arrived || pick != nil || l.base == nil {
 			return nil
 		}
-		if l.core == nil {
-			l.Side = impact.UnitSideFiles
-		} else if l.Side == impact.UnitSideCore {
-			// A person can have changed the record since, so the plan shows both.
+		if l.Side == impact.UnitSideCore {
+			// A person can have changed or deleted the record since.
 			l.Side = impact.UnitSideBoth
 		}
 		l.Choice = new(impact.UnitChoiceApply)
