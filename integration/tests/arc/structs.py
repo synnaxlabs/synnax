@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -48,16 +48,39 @@ b_run := fill(tank{
     limit = 20,
 })
 
+// ──── a chan parameter that a function passes on ────
+func write(out chan f32, value f32) {
+    out = value
+}
+
+func pass_on(level chan f32, echo chan f32, limit f32) {
+    write(echo, level + limit)
+}
+
+sequence relay(level chan f32, echo chan f32, limit f32) {
+    stage open {
+        pass_on(level, echo, limit)
+    }
+}
+
+c_run := relay(st_level_c, st_echo_c, 30)
+
 st_start_cmd == 1 => a_run
 st_start_cmd == 1 => b_run
+st_start_cmd == 1 => c_run
 """
 
-INPUTS = [("st_level_a", sy.DataType.FLOAT32), ("st_level_b", sy.DataType.FLOAT32)]
+INPUTS = [
+    ("st_level_a", sy.DataType.FLOAT32),
+    ("st_level_b", sy.DataType.FLOAT32),
+    ("st_level_c", sy.DataType.FLOAT32),
+]
 OUTPUTS = [
     ("st_valve_a", sy.DataType.UINT8),
     ("st_valve_b", sy.DataType.UINT8),
     ("st_echo_a", sy.DataType.FLOAT32),
     ("st_echo_b", sy.DataType.FLOAT32),
+    ("st_echo_c", sy.DataType.FLOAT32),
 ]
 
 
@@ -72,6 +95,8 @@ class Structs(ArcCase):
     4. Write ``st_level_b = 25``: tank B is above its limit of 20, and its copy closes
        its valve.
     5. Write ``st_level_b = 26``: the function writes the echo of tank B.
+    6. Write ``st_level_c = 5``, then ``6``: a function passes its chan parameters on
+       to a second function, which writes the level plus 30 to the echo of tank C.
     """
 
     arc_source = ARC_STRUCTS_SOURCE
@@ -116,3 +141,11 @@ class Structs(ArcCase):
         self.log("Writing st_level_b=26; the function must run on the new sample")
         self.writer.write("st_level_b", 26.0)
         self.wait_for_eq("st_echo_b", 46, timeout=timeout)
+
+        self.log("Writing st_level_c=5; the passed-on channels must carry the echo")
+        self.writer.write("st_level_c", 5.0)
+        self.wait_for_eq("st_echo_c", 35, timeout=timeout)
+
+        self.log("Writing st_level_c=6; the function must run on the new sample")
+        self.writer.write("st_level_c", 6.0)
+        self.wait_for_eq("st_echo_c", 36, timeout=timeout)
