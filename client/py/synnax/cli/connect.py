@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from keyring.errors import KeyringError
 
-from freighter.exceptions import NoTLS, Timeout, Unreachable
+from freighter.exceptions import NoTLS, RequiresTLS, Timeout, Unreachable
 from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
@@ -127,6 +127,13 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
         prompt.error(
             f"The Core at {host_port(opts.host, opts.port)} does not use TLS. If it "
             "runs with --insecure, run `sy login` again with --insecure."
+        )
+        return None
+    except RequiresTLS:
+        prompt.error(
+            f"The Core at {host_port(opts.host, opts.port)} uses TLS. Run `sy login` "
+            "again with TLS. If this computer does not trust the certificate of the "
+            "Core, give its CA certificate with --ca-cert."
         )
         return None
     except Unreachable as e:

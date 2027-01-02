@@ -39,6 +39,14 @@ class NoTLS(Unreachable):
     TYPE = _FREIGHTER_EXCEPTION_TYPE + "no_tls"
 
 
+class RequiresTLS(Unreachable):
+    """Raised when a client without TLS reaches a target that uses TLS, and the client
+    does not get through.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_TYPE + "requires_tls"
+
+
 class HTTPStatusError(Error):
     """Raised when a target answers with an HTTP status that carries no error that the
     client decodes. status is the HTTP status, such as 502 from a proxy that cannot
@@ -118,6 +126,8 @@ class EOF(Error):
 def _freighter_encode(exc: Exception) -> ExceptionPayload | None:
     if isinstance(exc, NoTLS):
         return ExceptionPayload(type=NoTLS.TYPE, data=exc.message)
+    if isinstance(exc, RequiresTLS):
+        return ExceptionPayload(type=RequiresTLS.TYPE, data=exc.message)
     if isinstance(exc, Unreachable):
         return ExceptionPayload(type=Unreachable.TYPE, data=exc.message)
     if isinstance(exc, HTTPStatusError):
@@ -147,6 +157,8 @@ def _freighter_decode(exc: ExceptionPayload) -> Exception | None:
         return Unreachable(message=exc.data) if exc.data is not None else Unreachable()
     if exc.type == NoTLS.TYPE:
         return NoTLS(message=exc.data) if exc.data is not None else NoTLS()
+    if exc.type == RequiresTLS.TYPE:
+        return RequiresTLS(message=exc.data) if exc.data is not None else RequiresTLS()
     if exc.type == HTTPStatusError.TYPE and exc.data is not None:
         data = json.loads(exc.data)
         return HTTPStatusError(data["message"], data["status"])

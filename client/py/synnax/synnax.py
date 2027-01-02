@@ -22,7 +22,7 @@ from urllib3.exceptions import MaxRetryError, SSLError
 
 from alamos import NOOP, Instrumentation
 from freighter import URL
-from freighter.exceptions import NoTLS, Timeout, Unreachable
+from freighter.exceptions import NoTLS, RequiresTLS, Timeout, Unreachable
 from synnax import (
     access as access_,
     arc,
@@ -88,6 +88,7 @@ from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.transport import Transport
 from synnax.version import VERSION
 from x.exceptions import Registry
+from x.net import host_port
 from x.params import deprecate_positional
 
 
@@ -148,6 +149,15 @@ def _plaintext_reply(e: BaseException | None) -> bool:
     return False
 
 
+def _requires_tls(e: BaseException | None) -> bool:
+    """Reports whether the Core that caused e uses TLS, and the client does not."""
+    while e is not None:
+        if isinstance(e, RequiresTLS):
+            return True
+        e = e.__cause__
+    return False
+
+
 def _set(*names: str) -> bool:
     return any(os.environ.get(n, "").strip() for n in names)
 
@@ -188,6 +198,25 @@ def _no_tls_fix(
             return "restart Synnax Desktop, which saves the options of its Core again"
         return "run `sy login` again with --insecure"
     return "set insecure=True or SYNNAX_CLIENT_INSECURE=true"
+
+
+def _requires_tls_fix(
+    host: str, insecure: bool | None, secure: bool | None, embedded: bool
+) -> str:
+    """Names the fix in the source that turned TLS off, in the order that load_options
+    reads them.
+    """
+    if insecure is not None:
+        return "leave insecure out"
+    if secure is not None:
+        return "leave secure out"
+    if _set("SYNNAX_CLIENT_INSECURE"):
+        return "unset SYNNAX_CLIENT_INSECURE"
+    if _set("SYNNAX_SECURE"):
+        return "unset SYNNAX_SECURE"
+    if embedded and not host and not _set("SYNNAX_CLIENT_HOST", "SYNNAX_HOST"):
+        return "restart Synnax Desktop, which saves the options of its Core again"
+    return "run `sy login` again without --insecure"
 
 
 class Synnax(framer.Client):
@@ -339,6 +368,14 @@ class Synnax(framer.Client):
         try:
             auth_client.authenticate()
         except Unreachable as e:
+            if _requires_tls(e):
+                fix = _requires_tls_fix(host, insecure, secure, embedded)
+                raise RequiresTLS(
+                    target=e.target,
+                    message=f"The Core at {host_port(opts.host, opts.port)} uses TLS. "
+                    f"To connect with TLS, {fix}. If this computer does not trust the "
+                    "certificate of the Core, also give its CA certificate.",
+                ) from e
             if _plaintext_reply(e):
                 raise NoTLS(
                     target=e.target,

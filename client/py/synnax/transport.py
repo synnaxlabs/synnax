@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -264,7 +264,7 @@ class _ConnectRetry(Retry):
     def __init__(self, *, sleep: Callable[[float], None], **kwargs: Any) -> None:
         # urllib3 sends a POST again after an SSL or proxy failure, which can come
         # after the Core received the request.
-        super().__init__(**{"other": 0, **kwargs})
+        super().__init__(**{"other": 0, "raise_on_redirect": False, **kwargs})
         self._sleep = sleep
 
     @override

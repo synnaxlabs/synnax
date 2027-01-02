@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -33,6 +33,7 @@ from freighter.exceptions import (
     HTTPStatusError,
     ReceiveOverflow,
     RequestTooLarge,
+    RequiresTLS,
     Timeout,
     Unreachable,
 )
@@ -42,6 +43,7 @@ from freighter.url import URL
 from x.codec import Codec
 from x.exceptions import ExceptionPayload, Registry
 from x.fs import FilePath, stream_to_file
+from x.net import host_port
 
 REQUEST_SIZE_LIMIT = 4 << 20
 """The largest request body in bytes that an HTTPClient sends: the default request
@@ -182,7 +184,7 @@ class HTTPClient(MiddlewareCollector):
         client. It starts with the middleware of this client, and later calls to use
         change only the client they are made on."""
         client = self._copy()
-        client._retries = Retry(total=0)
+        client._retries = Retry(total=0, raise_on_redirect=False)
         return client
 
     def with_timeout(self, timeout: PoolTimeout) -> Self:
@@ -253,7 +255,7 @@ class HTTPClient(MiddlewareCollector):
                 body=f,
                 content_type=content_type,
                 res_t=res_t,
-                retries=Retry(total=0),
+                retries=Retry(total=0, raise_on_redirect=False),
                 params={"params": json.dumps(all_params)},
             )
 
@@ -369,12 +371,13 @@ class HTTPClient(MiddlewareCollector):
         """Issues a POST to url and returns the response, its body, and an outgoing
         context.
 
-        Raises Timeout when no response arrives in time, Unreachable on another
-        transport failure, ReceiveOverflow on a body larger than the client reads, and
+        Raises Timeout when no response arrives in time, RequiresTLS when a client
+        without TLS fails on a redirect to HTTPS, Unreachable on another transport
+        failure, ReceiveOverflow on a body larger than the client reads, and
         the decoded server error on a non-2xx status. When stream is True, the body of a
         success is unread and returned empty, and the caller owns release_conn. A
-        retries value of None defers to the client, then to
-        the pool default; pass Retry(total=0) to disable retries. Never pass False:
+        retries value of None defers to the client, then to the pool default; pass
+        Retry(total=0, raise_on_redirect=False) to disable retries. Never pass False:
         urllib3 then raises the raw connection error instead of MaxRetryError.
         """
         size = _body_size(body)
@@ -400,6 +403,14 @@ class HTTPClient(MiddlewareCollector):
             ok = 200 <= http_res.status < 300
             data = b"" if ok and stream else self._read(http_res, url)
         except MaxRetryError as e:
+            # The pool that failed is the one of the last redirect. A pool to an HTTPS
+            # proxy also has this scheme, but there the URL still names the http target.
+            if (
+                not self._secure
+                and e.pool.scheme == "https"
+                and not (e.url or "").startswith("http:")
+            ):
+                raise self._requires_tls(url) from e
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e
         # urllib3 never retries a read error on a POST, so it raises it unwrapped.
         except ReadTimeoutError as e:
@@ -409,6 +420,10 @@ class HTTPClient(MiddlewareCollector):
         out_ctx.params = http_res.headers
         if ok:
             return http_res, data, out_ctx
+        if location := http_res.get_redirect_location():
+            if not self._secure and location.startswith("https:"):
+                raise self._requires_tls(url)
+            raise Unreachable(target=url, message="too many redirects")
         if http_res.status == _CONTENT_TOO_LARGE:
             raise RequestTooLarge(
                 f"[freighter] {url} refused the request as too large: HTTP 413"
@@ -422,6 +437,14 @@ class HTTPClient(MiddlewareCollector):
         except Exception as e:
             raise status from e
         raise status if decoded is None else decoded
+
+    @property
+    def _secure(self) -> bool:
+        return self._endpoint.protocol == "https"
+
+    def _requires_tls(self, url: str) -> RequiresTLS:
+        address = host_port(self._endpoint.host, self._endpoint.port)
+        return RequiresTLS(target=url, message=f"{address} uses TLS")
 
     def _read(self, http_res: BaseHTTPResponse, url: str) -> bytes:
         """Returns the whole body of http_res and releases its connection."""

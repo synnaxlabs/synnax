@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -50,7 +50,13 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
-from freighter.exceptions import NoTLS, StreamClosed, Timeout, Unreachable
+from freighter.exceptions import (
+    NoTLS,
+    RequiresTLS,
+    StreamClosed,
+    Timeout,
+    Unreachable,
+)
 from synnax import (
     bus,
     calculation,
@@ -287,6 +293,7 @@ __all__ = [
     "Range",
     "Rate",
     "Reduction",
+    "RequiresTLS",
     "Role",
     "RouteError",
     "SampleValue",

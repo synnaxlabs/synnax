@@ -55,6 +55,33 @@ def silent_port() -> Iterator[int]:
 
 
 @pytest.fixture
+def tls_port() -> Iterator[int]:
+    """A port that answers plain HTTP as a Core with TLS does: with a redirect to
+    HTTPS."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(301)
+            port = server.server_address[1]
+            self.send_header("Location", f"https://127.0.0.1:{port}/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+    thread.start()
+    yield int(server.server_address[1])
+    server.shutdown()
+    server.server_close()
+    thread.join(10)
+
+
+@pytest.fixture
 def busy_port() -> Iterator[int]:
     """A port where each request gets the error of a Core too busy to check a
     password."""
@@ -116,6 +143,16 @@ class TestPromptedConnection:
             "Try again later."
         )
         assert clusters.get() is None
+
+    def test_core_with_tls(self, clusters: Clusters, tls_port: int) -> None:
+        """Should say to use TLS, and how to trust the Core, when the Core uses TLS."""
+        user = Scripted("127.0.0.1", tls_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
+        assert user.err.getvalue().splitlines()[-1] == (
+            f"The Core at 127.0.0.1:{tls_port} uses TLS. Run `sy login` again with "
+            "TLS. If this computer does not trust the certificate of the Core, give "
+            "its CA certificate with --ca-cert."
+        )
 
     def test_defaults(self, clusters: Clusters) -> None:
         """Should use the default host, port, and username for empty answers."""
