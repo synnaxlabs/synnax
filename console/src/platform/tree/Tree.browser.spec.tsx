@@ -22,7 +22,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Group } from "@synnaxlabs/pluto";
 import { map, strings, uuid } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   configure,
@@ -1408,6 +1408,54 @@ describe("Tree.Tree", () => {
       expect(
         await retrieveChildGroupKeys(client, group.resourceID(dest.key)),
       ).not.toContain(folder.key);
+    });
+
+    it("should drag a row that hauls an item of its own, and refuse a move", async () => {
+      const container = await client.groups.create({
+        scope: "channel",
+        name: uniqueName("container"),
+      });
+      const containerID = group.resourceID(container.key);
+      const [record, dest] = await Promise.all(
+        ["record", "dest"].map(
+          async (name) =>
+            await client.groups.create({ parent: containerID, name: uniqueName(name) }),
+        ),
+      );
+      assertDefined(record);
+      assertDefined(dest);
+      const drop = vi.fn<Tree.Drop>();
+      const items: Tree.Items = {
+        group: createGroupItem({
+          folder: false,
+          canDrop: () => true,
+          drop,
+          haulItems: ({ name }) => [{ type: "opens", key: name }],
+        }),
+      };
+      const Hauled = (): ReactElement => (
+        <span>
+          {Haul.filterByType("opens", Haul.useDraggingState().items)
+            .map(({ key }) => `opens ${key}`)
+            .join()}
+        </span>
+      );
+      const viewer = await roles.get("Viewer");
+      await renderLiveTree({
+        client: viewer,
+        projectClient: client,
+        root: containerID,
+        items,
+        extra: <Hauled />,
+      });
+      const row = await findTreeRow(record.name);
+      expect(row.getAttribute("draggable")).toBe("true");
+      const dataTransfer = new DataTransfer();
+      fireEvent.dragStart(row, { dataTransfer });
+      expect(await screen.findByText(`opens ${record.name}`)).toBeTruthy();
+      fireEvent.dragOver(getTreeRow(dest.name), { dataTransfer });
+      fireEvent.drop(getTreeRow(dest.name), { dataTransfer });
+      expect(drop).not.toHaveBeenCalled();
     });
   });
 

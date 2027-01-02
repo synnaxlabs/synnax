@@ -129,6 +129,8 @@ export interface Item extends FC<ItemProps> {
   OnDrop: FC<OnDropProps>;
   haulItems: HaulItems;
   haulSelection: HaulSelection;
+  /** Whether a drag can take the item out of the tree, which needs no update grant. */
+  haulable: boolean;
   haulPreview: HaulPreview;
   ContextMenu?: ContextMenu;
   /** The menu that a surface outside a tree, such as a select, opens on a record. */
@@ -240,8 +242,8 @@ export const createItem = ({
   canDrop = () => false,
   drop,
   useDrop,
-  haulItems = () => [],
-  haulSelection = () => [],
+  haulItems,
+  haulSelection,
   typeName,
   haulPreview,
   ContextMenu,
@@ -296,8 +298,10 @@ export const createItem = ({
   item.droppable = drop != null || useDrop != null;
   item.drop = drop;
   item.OnDrop = OnDrop;
-  item.haulItems = haulItems;
-  item.haulSelection = haulSelection;
+  item.haulItems = haulItems ?? (() => []);
+  item.haulSelection = haulSelection ?? (() => []);
+  // A folder only moves within the tree.
+  item.haulable = (haulItems ?? haulSelection) != null && !folder;
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
   item.Menu = Menu;
