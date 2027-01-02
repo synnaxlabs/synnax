@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.imex import UnnamedLink
-from synnax.impact import UnitLine as Line, UnitPick as Pick
+from synnax.impact import UnitLine as Line, UnitPick as Pick, UnmatchedLink
 from synnax.tree.client import Client, Export, Plan
 from synnax.tree.errors import GitError, UnknownProjectError
 
@@ -20,5 +20,6 @@ __all__ = [
     "Pick",
     "Plan",
     "UnknownProjectError",
+    "UnmatchedLink",
     "UnnamedLink",
 ]

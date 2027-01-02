@@ -133,57 +133,18 @@ class Follow(BaseModel):
     holder: resource.ID | None = None
 
 
-class UnitLine(BaseModel):
-    """Is one difference between the files of a unit and the Core.
+class UnmatchedLink(BaseModel):
+    """Is a link of a file to a record that the Core does not have.
 
     Attributes:
-        path: Is the path of the record from the folder of the unit. That of a record in
-            a file with a list ends with "#" and the name of the record. That of a
-            folder of records is the path of the folder.
-        type: Is the type of the record, or of the folder.
-        change: Is what the files ask for.
-        side: Is where the record changed.
-        record: Is the record that changes. Absent for a new one.
-        from_: Is the path that the record has now, for a rename.
-        before: Is the file of the record now. Absent for a new one.
-        before_text: Is the text beside the file of the record now, such as the source
-            of an Arc.
-        after: Is the file of the record after the apply. Absent for a delete.
-        after_text: Is the text beside the file of the record after the apply.
-        fits: Are the paths of the records with no file that the file is most likely a
-            rename of, when the plan cannot tell. A pick can name one of them.
-        racks: Are the racks that a person can pick for a new record that needs one,
-            when more than one fits.
-        choice: Is what the apply does: the pick, or else the default. Absent when a
-            person must pick, and then the apply fails: one of racks, the delete of a
-            channel with recorded data, or a line with shortened above zero.
-        shortened: Is how many channels with recorded data the Core keeps for less time
-            because of the line, such as a shorter retention rule. Above zero, a person
-            must pick.
-        running: Reports whether the record is a task that runs now, or an Arc whose
-            task does. The apply does not deploy a changed task, so it goes on with its
-            old config. The apply stops a task before it deletes it.
+        field: Is the path of the link in the record, with its segments joined by a dot.
+        type: Is the type of the record that the link names.
+        name: Is the name of that record in the file.
     """
 
-    model_config = ConfigDict(populate_by_name=True)
-
-    path: str
+    field: str
     type: resource.Type
-    change: UnitChange
-    side: UnitSide
-    record: resource.ID | None = None
-    from_: str | None = Field(default=None, alias="from")
-    before: str | None = None
-    before_text: str | None = None
-    after: str | None = None
-    after_text: str | None = None
-    fits: list[str] = Field(default_factory=list)
-    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=list
-    )
-    choice: UnitChoice | None = None
-    shortened: int = Field(ge=0, le=4294967295)
-    running: bool
+    name: str
 
 
 class UnitPick(BaseModel):
@@ -406,6 +367,63 @@ class Plan(BaseModel):
     follow: Follow | None = None
 
 
+class UnitLine(BaseModel):
+    """Is one difference between the files of a unit and the Core.
+
+    Attributes:
+        path: Is the path of the record from the folder of the unit. That of a record in
+            a file with a list ends with "#" and the name of the record. That of a
+            folder of records is the path of the folder.
+        type: Is the type of the record, or of the folder.
+        change: Is what the files ask for.
+        side: Is where the record changed.
+        record: Is the record that changes. Absent for a new one.
+        from_: Is the path that the record has now, for a rename.
+        before: Is the file of the record now. Absent for a new one.
+        before_text: Is the text beside the file of the record now, such as the source
+            of an Arc.
+        after: Is the file of the record after the apply. Absent for a delete.
+        after_text: Is the text beside the file of the record after the apply.
+        fits: Are the paths of the records with no file that the file is most likely a
+            rename of, when the plan cannot tell. A pick can name one of them.
+        racks: Are the racks that a person can pick for a new record that needs one,
+            when more than one fits.
+        unmatched: Are the secrets and the certificates that the file of a device names
+            and that the Core does not have. An apply does not set such a link: a new
+            device has none, and a stored device keeps the one that it has, if any.
+        choice: Is what the apply does: the pick, or else the default. Absent when a
+            person must pick, and then the apply fails: one of racks, the delete of a
+            channel with recorded data, or a line with shortened above zero.
+        shortened: Is how many channels with recorded data the Core keeps for less time
+            because of the line, such as a shorter retention rule. Above zero, a person
+            must pick.
+        running: Reports whether the record is a task that runs now, or an Arc whose
+            task does. The apply does not deploy a changed task, so it goes on with its
+            old config. The apply stops a task before it deletes it.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    path: str
+    type: resource.Type
+    change: UnitChange
+    side: UnitSide
+    record: resource.ID | None = None
+    from_: str | None = Field(default=None, alias="from")
+    before: str | None = None
+    before_text: str | None = None
+    after: str | None = None
+    after_text: str | None = None
+    fits: list[str] = Field(default_factory=list)
+    racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    unmatched: list[UnmatchedLink] = Field(default_factory=list)
+    choice: UnitChoice | None = None
+    shortened: int = Field(ge=0, le=4294967295)
+    running: bool
+
+
 class UnitPlanParams(BaseModel):
     """Are the params of the plan of a unit. The body is a zip with these params in
     params.json, the files of the unit in the folder files, and those of the last apply
@@ -467,27 +485,6 @@ class ApplyRequest(BaseModel):
     change: Change
     token: str = ""
     picks: dict[str, Effect] = Field(default_factory=dict)
-
-
-class UnitPlan(BaseModel):
-    """Is what the apply of the files of one unit does. A unit is one project, or the
-    Global tier.
-
-    Attributes:
-        project: Is the project that the unit is. Absent for the Global tier, and for a
-            project that the apply makes.
-        lines: Are the differences between the files and the Core, sorted by path. A
-            file that the Core holds with the same contents has no line, and neither
-            does a record with no file.
-        holders: Is the plan of the deletes, with the records that hold them.
-        token: Is the hex form of a hash of the plan, the files, and the picks. Apply
-            refuses a token that no longer matches.
-    """
-
-    project: project_.Key | None = None
-    lines: list[UnitLine] = Field(default_factory=list)
-    holders: Plan
-    token: str
 
 
 class DeleteResponse(BaseModel):
@@ -566,6 +563,27 @@ Response = Annotated[
     | ImportResponse,
     Field(discriminator="type"),
 ]
+
+
+class UnitPlan(BaseModel):
+    """Is what the apply of the files of one unit does. A unit is one project, or the
+    Global tier.
+
+    Attributes:
+        project: Is the project that the unit is. Absent for the Global tier, and for a
+            project that the apply makes.
+        lines: Are the differences between the files and the Core, sorted by path. A
+            file that the Core holds with the same contents has no line, and neither
+            does a record with no file.
+        holders: Is the plan of the deletes, with the records that hold them.
+        token: Is the hex form of a hash of the plan, the files, and the picks. Apply
+            refuses a token that no longer matches.
+    """
+
+    project: project_.Key | None = None
+    lines: list[UnitLine] = Field(default_factory=list)
+    holders: Plan
+    token: str
 
 
 class UnitApplyParams(UnitPlanParams):

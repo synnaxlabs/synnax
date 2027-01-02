@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -414,6 +414,11 @@ def _notes(client: Synnax, line: tree.Line) -> str:
             for rack in racks
         ]
         notes.append(f"needs a rack: --rack PATH RACK, with {' or '.join(names)}")
+    notes.extend(
+        f'the Core has no {link.type} "{link.name}", so the apply does not set '
+        f"{link.field}. Once the Core has it: --take PATH"
+        for link in line.unmatched
+    )
     if line.shortened > 0:
         notes.append(_shortened(line))
     elif line.choice is None and line.change == "delete":

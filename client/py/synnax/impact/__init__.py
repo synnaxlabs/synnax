@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -64,6 +64,7 @@ from synnax.impact.types_gen import (
     UnitPlan,
     UnitPlanParams,
     UnitSide,
+    UnmatchedLink,
 )
 
 __all__ = [
@@ -113,6 +114,7 @@ __all__ = [
     "UnitPlan",
     "UnitPlanParams",
     "UnitSide",
+    "UnmatchedLink",
     "delete_channels",
     "delete_groups",
     "edit_channel",
