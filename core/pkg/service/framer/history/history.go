@@ -184,7 +184,7 @@ func NewPublisher(ctx context.Context, cfgs ...Config) (*Publisher, error) {
 	}, nil
 }
 
-// Run publishes the history changes until ctx ends or Close is called, and then the
+// Run publishes the history changes until ctx ends or Close is called, and drops the
 // changes that still wait. A second Run, or a Run after Close, returns an error.
 func (p *Publisher) Run(ctx context.Context) error {
 	ctx, stop := context.WithCancelCause(ctx)
@@ -316,13 +316,11 @@ func (c *coalescer) signal() {
 	}
 }
 
-// run publishes the changes after each flush interval until ctx ends, and then the
-// changes that still wait.
+// run publishes the changes after each flush interval until ctx ends.
 func (c *coalescer) run(ctx context.Context) {
 	for c.wait(ctx) {
-		c.flush(ctx, false)
+		c.flush(ctx)
 	}
-	c.flush(context.WithoutCancel(ctx), true)
 }
 
 // wait waits for a change, or until a waiting dependent is due, and then for the flush
@@ -360,9 +358,9 @@ func (c *coalescer) wait(ctx context.Context) bool {
 }
 
 // flush publishes the changes recorded since the last flush, sorted by channel, and the
-// changes to dependents that are due, or all of them when it is the last flush. When it
-// fails to find dependents, it keeps the changes they come from for the next flush.
-func (c *coalescer) flush(ctx context.Context, last bool) {
+// changes to dependents that are due. When it fails to find dependents, it keeps the
+// changes they come from for the next flush.
+func (c *coalescer) flush(ctx context.Context) {
 	ranges, calculated, units := c.take()
 	for key, tr := range ranges {
 		merge(c.changed, key, tr)
@@ -390,7 +388,7 @@ func (c *coalescer) flush(ctx context.Context, last bool) {
 		return !now.Before(due)
 	})
 	for key, tr := range c.waiting {
-		if _, early := c.due[key]; early && !last {
+		if _, early := c.due[key]; early {
 			continue
 		}
 		merge(ranges, key, tr)
