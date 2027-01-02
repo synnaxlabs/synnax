@@ -296,7 +296,7 @@ var _ = Describe("Units and tasks", func() {
 				return err
 			}
 			t.Config = MustSucceed(msgpack.NewEncodedJSON(mqtt.EdgeConfig{
-				Device: site.Key, Group: "plant", EdgeNode: "line",
+				Device: &site.Key, Group: "plant", EdgeNode: "line",
 				Tags: []mqtt.EdgeTag{{
 					Key: "a", Name: "pressure", Channel: ch.Key(),
 					TagType: mqtt.SparkplugDataTypeDouble,
