@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,7 @@ func (s *Service) Destination() secret.Destination {
 		s.table,
 		keyFromResourceID,
 		func(l *Link) {
-			l.Handle, l.Name, l.Status = "", "", nil
+			l.Handle, l.Name, l.Backups, l.Status = "", "", nil, nil
 			// The user of a link that this Core opens only limits the calls of the
 			// other Core. In an answer, the user is who gets the API key.
 			if d, ok := l.Route.Variant.(DialRoute); ok {

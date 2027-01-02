@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -67,6 +67,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
 	logixcontroller "github.com/synnaxlabs/synnax/pkg/api/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/api/metrics"
 	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
@@ -98,6 +99,7 @@ import (
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/metrics/load"
 	"github.com/synnaxlabs/synnax/pkg/service/rack/update"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	xconfig "github.com/synnaxlabs/x/config"
@@ -218,6 +220,8 @@ type Transport struct {
 	FrameDiskUsage           freighter.UnaryServer[framer.DiskUsageRequest, framer.DiskUsage]
 	FrameRead                freighter.UnaryServer[framer.ReadRequest, framer.ReadResponse]
 	FrameTimesWithData       freighter.UnaryServer[framer.TimesWithDataRequest, framer.TimesWithDataResponse]
+	// METRICS
+	MetricsLoadRetrieve freighter.UnaryServer[metrics.RetrieveLoadRequest, load.Load]
 	// CONTROL
 	ControlRetrieve freighter.UnaryServer[control.RetrieveRequest, control.RetrieveResponse]
 	// RANGE
@@ -479,6 +483,11 @@ type Transport struct {
 	// LINK
 	LinkCreate   freighter.UnaryServer[link.CreateRequest, link.CreateResponse]
 	LinkRetrieve freighter.UnaryServer[link.RetrieveRequest, link.RetrieveResponse]
+	// LinkTrafficRetrieve tells what goes over each connected link.
+	LinkTrafficRetrieve freighter.UnaryServer[
+		link.RetrieveTrafficRequest,
+		link.RetrieveTrafficResponse,
+	]
 	LinkDispatch freighter.UnaryServer[link.DispatchRequest, struct{}]
 	LinkDelete   freighter.UnaryServer[link.DeleteRequest, struct{}]
 	// LinkBackupRetrieve lists the backups of linked Cores that the Core keeps.
@@ -722,6 +731,7 @@ type Layer struct {
 	Core          *core.Service
 	License       *license.Service
 	Installation  *installation.Service
+	Metrics       *metrics.Service
 	Resource      *apiresource.Service
 	Range         *ranger.Service
 	RangeMetadata *metadata.Service
@@ -928,6 +938,9 @@ func (l *Layer) BindTo(t Transport) {
 		t.FrameDiskUsage,
 		t.FrameRead,
 		t.FrameTimesWithData,
+
+		// METRICS
+		t.MetricsLoadRetrieve,
 
 		// CONTROL
 		t.ControlRetrieve,
@@ -1155,6 +1168,7 @@ func (l *Layer) BindTo(t Transport) {
 		// LINK
 		t.LinkCreate,
 		t.LinkRetrieve,
+		t.LinkTrafficRetrieve,
 		t.LinkDispatch,
 		t.LinkDelete,
 		t.LinkBackupRetrieve,
@@ -1418,6 +1432,9 @@ func (l *Layer) BindTo(t Transport) {
 	t.FrameDiskUsage.BindHandler(l.Framer.DiskUsage)
 	t.FrameRead.BindHandler(l.Framer.Read)
 	t.FrameTimesWithData.BindHandler(l.Framer.TimesWithData)
+
+	// METRICS
+	bind.Retrieve(l.binder, t.MetricsLoadRetrieve, l.Metrics.RetrieveLoad)
 
 	// CONTROL
 	bind.Retrieve(l.binder, t.ControlRetrieve, l.Control.Retrieve)
@@ -1748,6 +1765,7 @@ func (l *Layer) BindTo(t Transport) {
 	// LINK
 	bind.Create(l.binder, t.LinkCreate, l.Link.Create, l.Link.Replay())
 	bind.Retrieve(l.binder, t.LinkRetrieve, l.Link.Retrieve)
+	bind.Retrieve(l.binder, t.LinkTrafficRetrieve, l.Link.RetrieveTraffic)
 	t.LinkDispatch.BindHandler(bind.Write(l.binder, l.Link.Dispatch))
 	t.LinkDelete.BindHandler(bind.Write(l.binder, l.Link.Delete))
 	t.LinkBackupRetrieve.BindHandler(l.LinkBackup.Retrieve)
@@ -2141,6 +2159,11 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:              cfg.Distribution.DB,
 		RBAC:            cfg.Service.RBAC,
 		Installation:    cfg.Installation,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Metrics, err = metrics.NewService(metrics.ServiceConfig{
+		Metrics: cfg.Service.Metrics,
 	}); err != nil {
 		return nil, err
 	}

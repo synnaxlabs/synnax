@@ -14,7 +14,7 @@ of its records. Each Core keeps working when it is cut off.
 
 Another Core is one more thing outside this Core. So the links stand at doors that a
 Core already has: a pass-through at the edge of the network, a service that copies what
-its rules say, and a backup task. No other service knows of them.
+its rules say, and one that keeps backups. No other service knows of them.
 
 ## 1 Motivation
 
@@ -267,9 +267,15 @@ under the same key. There is no setting: a forgotten label must not lose a test.
   Core, from a checkpoint. It holds hashes of passwords and encrypted secrets, but not
   the key that opens them. It holds no samples. It needs `create` on backups, and a
   narrowed session cannot make one. So the user of a link needs that right for the
-  backup task.
-- **Keep them elsewhere**: The backup task runs on the Core that keeps the files. It has
-  a link, an interval (24 h), and a number to keep (7).
+  backups of its Core.
+- **Keep them elsewhere**: A link says whether this Core keeps backups of the other one,
+  how often it makes one (24 h), and how many it keeps (7). The files stay when the link
+  goes. They lie in a folder for each Core, named by the key of its cluster, so a link
+  that leads to another Core later does not mix them. When several links lead to one
+  Core, the largest number holds, so a new link never cuts what another one keeps. Only
+  the link with the lowest key deletes. A link that never connected can lead to that
+  Core too, so nothing is deleted while such a link has a lower key still, and the
+  status names it.
 
 ### 3.7 Rebuilding a lost Core
 
@@ -321,11 +327,10 @@ signatures (RFC 0102 §3.5).
 
 ## 4 Compatibility
 
-The name of a Core, the link, the replication rules and destinations, the config of the
-backup task, and the progress of a copy are new shapes. A session gets the optional
-scope, a channel gets `origin` (and `reduced` in Phase 17), and a range gets `origin`,
-each through a migration. The built-in roles get new policies for links, which the Core
-creates at its start.
+The name of a Core, the link, the replication rules and destinations, and the progress
+of a copy are new shapes. A session gets the optional scope, a channel gets `origin`
+(and `reduced` in Phase 17), and a range gets `origin`, each through a migration. The
+built-in roles get new policies for links, which the Core creates at its start.
 
 ## 5 Limits
 

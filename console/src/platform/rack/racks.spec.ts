@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -168,13 +168,6 @@ describe("getBlockedReason", () => {
       const reason = Rack.getBlockedReason(racks, { ...UNREACHABLE, rack: 1 });
       expect(reason?.message).toBe("Rack 1 does not have OPC UA enabled");
     });
-  });
-
-  it("should not block a task that the Core runs itself on a Driver", () => {
-    const args = { integration: "link", name: "Linked Core" } as const;
-    const racks = [createRackWithStatus("disabled", false)];
-    expect(Rack.getBlockedReason(racks, args)).toBeNull();
-    expect(Rack.getBlockedReason(racks, { ...args, rack: 1 })).toBeNull();
   });
 
   describe("for an integration that some platforms cannot run", () => {

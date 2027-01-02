@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -16,7 +16,7 @@ import pytest
 from pydantic import BaseModel
 
 import synnax
-from synnax import arc, link, task
+from synnax import arc, task
 
 
 def _task_types(base: type[Any]) -> list[type[Any]]:
@@ -42,7 +42,6 @@ assert len(TASK_TYPES) > 0, "found no task types"
 
 REQUIRED: dict[type[Any], dict[str, Any]] = {
     arc.task.Task: {"arc_key": uuid4()},
-    link.backup.Task: {"link": uuid4()},
 }
 """The arguments that a new task cannot be made without."""
 

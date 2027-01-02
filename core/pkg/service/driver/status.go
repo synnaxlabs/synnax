@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@ package driver
 
 import (
 	"context"
-	"reflect"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
@@ -242,42 +241,6 @@ func (h *StatusHandler) SendRunning(
 		h.prior.message = message
 		h.prior.description = description
 		h.prior.data = data
-	}
-	h.stat = next
-	return nil
-}
-
-// sendState writes an unsolicited status of an instance that runs, over any warning or
-// error before it, so a run can leave an error that it recovered from. It writes
-// nothing when the instance does not run, or when the active status has the same
-// variant, text, and data, so a retry loop can call it on every attempt. A failed write
-// leaves the status as it was.
-func (h *StatusHandler) sendState(
-	ctx context.Context,
-	variant status.Variant,
-	message string,
-	description string,
-	data msgpack.EncodedJSON,
-) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.stat.Details.Running || h.stat.Variant == variant &&
-		h.stat.Message == message && h.stat.Description == description &&
-		reflect.DeepEqual(h.stat.Details.Data, data) {
-		return nil
-	}
-	next := h.stat
-	next.Variant = variant
-	next.Message = message
-	next.Description = description
-	next.Details.Data = data
-	next.Details.Cmd = NoCommand
-	next.Time = telem.Now()
-	if err := h.write(ctx, next); err != nil {
-		return err
-	}
-	if variant == status.VariantWarning && h.stat.Variant != variant {
-		h.keepPrior()
 	}
 	h.stat = next
 	return nil

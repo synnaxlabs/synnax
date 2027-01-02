@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { link, type Synnax, task, Unreachable } from "@synnaxlabs/client";
+import { link, pagerduty, type Synnax, task, Unreachable } from "@synnaxlabs/client";
 import { createRequestHold, createTestClient } from "@synnaxlabs/client/testutil";
 import { box, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -168,11 +168,11 @@ describe("Cluster.Topology", () => {
   });
 
   it("should show a failed task of a linked Core", async () => {
-    const { key, name } = await createLive();
+    const { name } = await createLive();
     const made = await client.tasks.create({
-      name: uniqueName("Backup"),
-      type: link.backup.TASK_TYPE,
-      config: link.backup.taskConfigZ.parse({ link: key }),
+      name: uniqueName("Alert"),
+      type: "pagerduty_alert",
+      config: pagerduty.taskConfigZ.parse({}),
     });
     tasks.push(made.key);
     await client.statuses.set({

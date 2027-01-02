@@ -67,3 +67,6 @@ const (
 	// release. Only an update of the other Core works over it.
 	StateOtherRelease State = v0.StateOtherRelease
 )
+
+// Backups is how this Core keeps backups of a linked Core.
+type Backups = v0.Backups

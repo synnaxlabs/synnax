@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -307,6 +307,12 @@ func (s *Service) DiskUsage(
 // DiskSpace returns the space of the disk that holds the samples, or false when it is
 // not known, as for samples in memory.
 func (s *Service) DiskSpace() (DiskSpace, bool) { return s.cfg.DiskSpace() }
+
+// Recorded returns the bytes of the samples that writers wrote to storage since the
+// Core started, before compression. It counts each write at once, with or without a
+// commit, and the stamps of a clock too. It counts no sample that a writer only
+// streamed.
+func (s *Service) Recorded() telem.Size { return s.writer.Recorded() }
 
 // StreamerBufferSize returns the most frames that the relay holds for each streamer
 // before it drops them.

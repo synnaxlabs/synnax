@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,13 +19,16 @@ import {
   InvalidTokenError,
   LinkDownError,
   NotFoundError,
+  PathError,
   type Synnax,
   type SynnaxParams,
 } from "@/index";
+import { label } from "@/label";
 import { link } from "@/link";
 import { query } from "@/query";
 import {
   createTestClient,
+  createTestClientWithPolicy,
   createTestUser,
   expectLive,
   testCoreAddress,
@@ -180,26 +183,75 @@ describe("Link", () => {
       expect(err).toHaveProperty("message", expect.stringContaining(off.name));
     });
 
-    describe("backups", () => {
-      const ofLink = async (caller: Synnax): Promise<link.backup.Backup[]> =>
-        (await caller.links.backups.retrieve()).filter((b) => b.link === key);
+    describe("retrieveTraffic", () => {
+      it("should tell the delay and the copies of a connected link", async () => {
+        const traffic = (await client.links.retrieveTraffic()).find(
+          (t) => t.link === key,
+        );
+        if (traffic == null) throw new Error("the link has no traffic");
+        expect(traffic.delay.seconds).toBeGreaterThan(0);
+        expect(traffic.delay.seconds).toBeLessThan(2);
+        expect(traffic.sent.valueOf()).toEqual(0);
+        expect(traffic.received.valueOf()).toEqual(0);
+      });
 
-      it("should list, download, and delete the backups of a task", async () => {
+      it("should leave out a link that is not connected", async () => {
+        const off = await client.links.create({
+          name: uniqueName("Core A"),
+          route: { type: "dial", address: { host: "127.0.0.1", port: 1 } },
+          secret,
+        });
+        onTestFinished(async () => await client.links.delete(off.key));
+        const links = (await client.links.retrieveTraffic()).map((t) => t.link);
+        expect(links).toContain(key);
+        expect(links).not.toContain(off.key);
+      });
+
+      it("should leave out a link that the caller cannot retrieve", async () => {
+        const stranger = await createTestClientWithPolicy(client, {
+          name: "labels",
+          objects: [label.TYPE_RESOURCE_ID],
+          actions: ["retrieve"],
+        });
+        expect(await stranger.links.retrieveTraffic()).toEqual([]);
+      });
+    });
+
+    describe("backups", () => {
+      it("should set, change, and clear how a link keeps backups", async () => {
+        const { key } = await create();
+        onTestFinished(async () => await client.links.delete(key));
+        const set = async (path: string[], value: unknown) => {
+          await client.links.dispatch(key, link.set({ path, value }));
+          return (await client.links.retrieve({ key })).backups;
+        };
+        const backups = link.backupsZ.parse({ keep: 1 });
+        await expect(set(["backups"], backups)).resolves.toEqual(backups);
+        await expect(set(["backups", "keep"], 3)).resolves.toEqual({
+          ...backups,
+          keep: 3,
+        });
+        await expect(
+          createTestClient().links.retrieve({ key }),
+        ).resolves.toHaveProperty("backups.keep", 3);
+        await expect(set(["backups", "keep"], 0)).rejects.toSatisfy(PathError.matches);
+        await expect(set(["backups"], null)).resolves.toBeUndefined();
+      });
+
+      it("should list, download, and delete the backups of a linked Core", async () => {
         const { name } = await client.links.retrieve({ key });
-        const [rack] = await client.racks.retrieve({
-          embedded: true,
-          integrations: "link",
-        });
-        const created = await rack.createTask({
-          name: uniqueName("Backups of Core A"),
-          type: link.backup.TASK_TYPE,
-          config: { link: key, keep: 1, autoStart: true },
-        });
+        const ofLink = async (caller: Synnax): Promise<link.backup.Backup[]> =>
+          (await caller.links.backups.retrieve()).filter((b) => b.name === name);
+        const stop = async () =>
+          await client.links.dispatch(key, link.remove({ key: "backups" }));
         onTestFinished(async () => {
-          await client.tasks.delete(created.key);
+          await stop();
           await client.links.backups.delete(await ofLink(client));
         });
-        await created.start();
+        await client.links.dispatch(
+          key,
+          link.set({ path: ["backups"], value: link.backupsZ.parse({ keep: 1 }) }),
+        );
         const [stored] = await vi.waitFor(
           async () => {
             const backups = await ofLink(client);
@@ -208,8 +260,6 @@ describe("Link", () => {
           },
           { timeout: 10_000 },
         );
-        expect(stored.name).toEqual(name);
-
         const { linked } = await open();
         await expect(ofLink(linked)).resolves.toEqual([stored]);
         await expect(linked.links.backups.download(stored)).rejects.toThrow(
@@ -222,7 +272,7 @@ describe("Link", () => {
         // The first field of a tar archive is the name of its first entry.
         expect(new TextDecoder().decode(archive.slice(0, 3))).toBe("kv/");
 
-        await client.tasks.delete(created.key);
+        await stop();
         await client.links.backups.delete(stored);
         await expect(ofLink(client)).resolves.toEqual([]);
         await expect(client.links.backups.download(stored)).rejects.toThrow(

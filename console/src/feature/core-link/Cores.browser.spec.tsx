@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,6 @@ import {
   secret,
   status,
   type Synnax,
-  type task,
   user,
 } from "@synnaxlabs/client";
 import {
@@ -311,11 +310,9 @@ describe("CoreLink.Cores", () => {
   describe("delete", () => {
     const users: user.Key[] = [];
     const secrets: secret.Key[] = [];
-    const tasks: task.Key[] = [];
 
     afterEach(async () => {
       cleanup();
-      await client.tasks.delete(await stored(client.tasks, tasks.splice(0)));
       await deleteMade(client, names.splice(0));
       await client.secrets.delete(await stored(client.secrets, secrets.splice(0)));
       await client.users.delete(await stored(client.users, users.splice(0)));
@@ -371,18 +368,6 @@ describe("CoreLink.Cores", () => {
         new RegExp(`^The user of this Core on ${name} stays`),
       );
       return { ...rendered, dialog };
-    };
-
-    const createBackup = async (
-      l: link.Link,
-    ): Promise<Pick<task.Task, "key" | "name">> => {
-      const { key, name } = await client.tasks.create({
-        name: uniqueName("Backup"),
-        type: link.backup.TASK_TYPE,
-        config: link.backup.taskConfigZ.parse({ link: l.key }),
-      });
-      tasks.push(key);
-      return { key, name };
     };
 
     it("should delete a link with its user and its secret", async () => {
@@ -485,31 +470,20 @@ describe("CoreLink.Cores", () => {
       );
     });
 
-    it("should delete a task that uses the link only when asked", async () => {
-      const l = await createAnswer();
-      const backup = await createBackup(l);
-      const { dialog } = await openDelete(l.name);
-      within(dialog).getByText("This task uses the link:");
-      await within(dialog).findByText(backup.name);
-      expect(findButton("Delete").getAttribute("aria-disabled")).toBe("true");
-      fireEvent.click(
-        within(dialog).getByRole("checkbox", { name: "Also delete the task" }),
-      );
-      await waitFor(() =>
-        expect(findButton("Delete").getAttribute("aria-disabled")).toBeNull(),
-      );
-      fireEvent.click(findButton("Delete"));
-      await waitFor(async () =>
-        expect(await stored(client.tasks, [backup.key])).toEqual([]),
-      );
-      expect((await retrieveLeft(l)).link).toBe(false);
-    });
-
     it("should say why the Core refuses and stay open", async () => {
       const l = await createAnswer();
-      const { statuses } = await openDelete(l.name);
-      // It starts to use the link after the dialog read what does.
-      await createBackup(l);
+      const everything = [
+        link.TYPE_RESOURCE_ID,
+        secret.TYPE_RESOURCE_ID,
+        status.TYPE_RESOURCE_ID,
+        user.TYPE_RESOURCE_ID,
+      ];
+      // The delete of a link also deletes its status, which this person may not.
+      const as = await createTestClientWithGrants(client, {
+        retrieve: everything,
+        delete: [link.TYPE_RESOURCE_ID, secret.TYPE_RESOURCE_ID],
+      });
+      const { statuses } = await openDelete(l.name, as);
       fireEvent.click(findButton("Delete"));
       await waitFor(() =>
         expect(statuses().map(({ message }) => message)).toContain(
