@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,11 +26,10 @@ import { table as aetherTable } from "@/table/aether";
 import { Cell } from "@/table/cells";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -77,10 +76,9 @@ const layoutOf = async (key: table.Key, recorder = canvasTest.record()) => {
     client,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...button.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
     },
     telemFactories: [],

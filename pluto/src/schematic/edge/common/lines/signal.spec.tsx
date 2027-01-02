@@ -148,7 +148,7 @@ describe("signal lines", () => {
     const xs = glyphs(draw(line(ACROSS), "pneumatic")).map(({ x }) => x);
     expect(xs.length).toBe(10);
     const steps = xs.slice(1).map((x, i) => x - xs[i]);
-    steps.forEach((s) => expect(s).toBeCloseTo(steps[0]));
+    for (const s of steps) expect(s).toBeCloseTo(steps[0]);
     expect(xs[0]).toBeGreaterThan(END);
     expect(xs.at(-1)).toBeLessThan(400 - END);
   });
@@ -177,18 +177,16 @@ describe("signal lines", () => {
     const ln = line(ACROSS, {
       gaps: [{ at: { x: 200, y: 0 }, over: 10, direction: { x: 0, y: 1 } }],
     });
-    glyphs(draw(ln, { glyph: "cross" })).forEach(({ x }) =>
-      expect(Math.abs(x - 200)).toBeGreaterThan(10),
-    );
+    for (const { x } of glyphs(draw(ln, { glyph: "cross" })))
+      expect(Math.abs(x - 200)).toBeGreaterThan(10);
   });
 
   it("should keep glyphs farther from a line that passes over at a slant", () => {
     const direction = { x: 0.97, y: Math.sqrt(1 - 0.97 ** 2) };
     const ln = line(ACROSS, { gaps: [{ at: { x: 200, y: 0 }, over: 10, direction }] });
     const rest = (10 / 2 + 3) / direction.y;
-    glyphs(draw(ln, { glyph: "cross" })).forEach(({ x }) =>
-      expect(Math.abs(x - 200)).toBeGreaterThan(rest),
-    );
+    for (const { x } of glyphs(draw(ln, { glyph: "cross" })))
+      expect(Math.abs(x - 200)).toBeGreaterThan(rest);
   });
 
   it.each([
@@ -211,14 +209,13 @@ describe("signal lines", () => {
         }),
       );
       expect(found.length).toBeGreaterThan(0);
-      found.forEach(({ x }) => expect(x < lo || x > hi).toBe(true));
+      for (const { x } of found) expect(x < lo || x > hi).toBe(true);
     },
   );
 
   it("should keep glyphs clear of the line's label", () => {
-    glyphs(draw(line(ACROSS, { labels: [LABEL] }), "hydraulic")).forEach(({ x }) =>
-      expect(Math.abs(x - 200)).toBeGreaterThan(20),
-    );
+    for (const { x } of glyphs(draw(line(ACROSS, { labels: [LABEL] }), "hydraulic")))
+      expect(Math.abs(x - 200)).toBeGreaterThan(20);
   });
 
   it("should turn glyphs with the run they sit on", () => {
@@ -284,7 +281,7 @@ describe("signal lines", () => {
         draw(line(ELL), { dashed: true }).querySelectorAll("path[stroke-dasharray]"),
       );
       expect(runs).toHaveLength(2);
-      runs.forEach((run) => {
+      for (const run of runs) {
         const [x0, y0, x1, y1] = run
           .getAttribute("d")!
           .match(/-?[\d.]+/g)!
@@ -296,7 +293,7 @@ describe("signal lines", () => {
           .map(Number);
         const periods = length / (dash + gap);
         expect(periods).toBeCloseTo(Math.round(periods));
-      });
+      }
     });
   });
 

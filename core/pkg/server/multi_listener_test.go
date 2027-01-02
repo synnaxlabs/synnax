@@ -26,6 +26,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -85,6 +86,7 @@ var _ = Describe("MultiListener", func() {
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 		autoSrc := MustSucceed(auto.NewSource(auto.Config{CA: ca, Host: "localhost"}))
 		fileSrc := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),
@@ -139,6 +141,7 @@ var _ = Describe("MultiListener", func() {
 			Insecure: new(false),
 		}))
 		src := MustSucceed(file.NewSource(
+			alamos.Instrumentation{},
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
 			cert.DefaultLoaderConfig.AbsoluteNodeKeyPath(),

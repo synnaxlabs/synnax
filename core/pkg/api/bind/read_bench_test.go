@@ -28,17 +28,13 @@ func retrieveNone(context.Context, bind.Snapshot, labelQuery) ([]label.Label, er
 	return nil, nil
 }
 
-// benchBind times each call of bind and reports its P50, P99, and P100.
-func benchBind(
-	b *testing.B,
-	bindTo func(*fmock.UnaryServer[labelQuery, []label.Label]),
-) {
+// benchCalls times each call of f and reports its P50, P99, and P100.
+func benchCalls(b *testing.B, f func()) {
 	b.Helper()
-	server := fmock.NewNetwork[labelQuery, []label.Label]().UnaryServer("")
 	latencies := make([]time.Duration, 0, b.N)
 	for b.Loop() {
 		start := time.Now()
-		bindTo(server)
+		f()
 		latencies = append(latencies, time.Since(start))
 	}
 	slices.Sort(latencies)
@@ -48,6 +44,16 @@ func benchBind(
 	b.ReportMetric(at(0.50), "p50-ns")
 	b.ReportMetric(at(0.99), "p99-ns")
 	b.ReportMetric(at(1), "p100-ns")
+}
+
+// benchBind times each call of bindTo.
+func benchBind(
+	b *testing.B,
+	bindTo func(*fmock.UnaryServer[labelQuery, []label.Label]),
+) {
+	b.Helper()
+	server := fmock.NewNetwork[labelQuery, []label.Label]().UnaryServer("")
+	benchCalls(b, func() { bindTo(server) })
 }
 
 // openBenchBinder opens a bind service on a test node.

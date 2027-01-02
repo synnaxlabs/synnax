@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import {
   type AriaAttributes,
   type Dispatch,
   type SetStateAction,
-  useEffect,
+  useLayoutEffect,
 } from "react";
 
 import { context } from "@/context";
@@ -52,7 +52,8 @@ export { HoldsContext };
  */
 export const useHoldKeys = (held: boolean): void => {
   const setHolds = useHoldsContext("Select.useHoldKeys");
-  useEffect(() => {
+  // In the commit, so no key is lost between the end of a hold and a later effect.
+  useLayoutEffect(() => {
     if (!held) return;
     setHolds((n) => n + 1);
     return () => setHolds((n) => n - 1);

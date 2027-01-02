@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -126,12 +126,28 @@ func codeList(names []string) string {
 
 // ConvertCalls writes each call in the text of a, which a release before v0.63 stored,
 // of a function that only the compiler can call now as equal text
-// (text.ReplaceStoredCalls), with the channels and modules of tx that a sees. It does
-// not change a graph, or a text that does not parse.
+// (text.ReplaceStoredCalls), with the channels and modules of tx that a sees. It is for
+// a migration that runs before FillHandles, so it reads modules as StoredModules does.
+// It does not change a graph, or a text that does not parse.
 func (s *Service) ConvertCalls(
 	ctx context.Context,
 	tx gorp.Tx,
 	a *Arc,
+) (calls Calls, err error) {
+	return s.convertCalls(ctx, tx, a, func(channels unitChannels) moduleReader {
+		return s.storedModuleSource(tx, channels)
+	})
+}
+
+// moduleReader reads the module at an import path.
+type moduleReader = func(context.Context, string) (text.Module, error)
+
+// convertCalls is ConvertCalls with the modules that modules reads.
+func (s *Service) convertCalls(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+	modules func(unitChannels) moduleReader,
 ) (calls Calls, err error) {
 	b := a.Base()
 	src, ok := b.Source.Variant.(TextSource)
@@ -143,7 +159,7 @@ func (s *Service) ConvertCalls(
 	b.Source.Variant = src
 	if automation, ok := a.Variant.(AutomationArc); ok {
 		automation.Base = b
-		root, r := s.storedRoot(tx, b)
+		root, r := s.storedRoot(tx, b, modules)
 		program, err := s.compileWith(ctx, root, automation)
 		if *r.err != nil {
 			return Calls{}, *r.err
@@ -155,7 +171,7 @@ func (s *Service) ConvertCalls(
 	if diag != nil && !diag.Ok() {
 		return calls, nil
 	}
-	root, r := s.storedRoot(tx, b)
+	root, r := s.storedRoot(tx, b, modules)
 	res := text.ReplaceStoredCalls(
 		ctx, parsed, root, a.Type() == TypeModule, parser.Config{},
 	)
@@ -190,17 +206,20 @@ func compares(program ir.IR) bool {
 }
 
 // storedRoot returns a root for the source of b, which a release before v0.63 stored,
-// and the resolver that keeps the first failed read of tx.
-func (s *Service) storedRoot(tx gorp.Tx, b Base) (*symbol.Symbol, *pathResolver) {
-	r := s.newPathResolver(tx, b)
-	modules := func(units []channel.UnitUse) symbol.Resolver {
+// with the modules that modules reads, and the resolver that keeps the first failed
+// read of tx.
+func (s *Service) storedRoot(
+	tx gorp.Tx,
+	b Base,
+	modules func(unitChannels) moduleReader,
+) (*symbol.Symbol, *pathResolver) {
+	r := s.newPathResolver(tx, b.Project, b.Units)
+	channels := func(units []channel.UnitUse) symbol.Resolver {
 		m := *r
 		m.Resolver = resolver.New(s.cfg.Channel, tx, b.Project, units...)
 		return &m
 	}
-	return s.newRoot(
-		r, s.moduleSource(tx, b.Project, modules), nil, NewStoredSymbols, true,
-	), r
+	return s.newRoot(r, modules(channels), nil, NewStoredSymbols, true), r
 }
 
 // DisableAutoStart makes each task that runs the Arc with key on a Driver, not on a

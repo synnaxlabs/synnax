@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 )
@@ -38,7 +39,7 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 	if !ok {
 		return nil
 	}
-	r := s.newPathResolver(tx, b)
+	r := s.newPathResolver(tx, b.Project, b.Units)
 	newRoot := func() *symbol.Symbol {
 		return symbol.NewRoot(
 			r, standardSymbols(), symbol.WithChannelNamesHidden(true),
@@ -81,16 +82,19 @@ type pathResolver struct {
 	channels *channel.Service
 	snap     gorp.Snapshot
 	// err holds the first failed read of snap. A compile reports one only as the text
-	// of
-	// a diagnostic. The resolvers of the modules of one Arc share it.
+	// of a diagnostic. The resolvers of the modules of one Arc share it.
 	err *error
 }
 
-// newPathResolver returns a pathResolver of the channels of tx that b sees, in the
-// units that b names.
-func (s *Service) newPathResolver(tx gorp.Tx, b Base) *pathResolver {
+// newPathResolver returns a pathResolver of the channels of tx that a program of the
+// project reader sees, in units.
+func (s *Service) newPathResolver(
+	tx gorp.Tx,
+	reader *project.Key,
+	units []channel.UnitUse,
+) *pathResolver {
 	return &pathResolver{
-		Resolver: resolver.New(s.cfg.Channel, tx, b.Project, b.Units...),
+		Resolver: resolver.New(s.cfg.Channel, tx, reader, units...),
 		channels: s.cfg.Channel,
 		snap:     tx,
 		err:      new(error),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -465,7 +465,7 @@ func (w *textWriter) params(
 		if !defaults || p.Value == nil {
 			continue
 		}
-		v, ok := literal(p.Value, p.Type)
+		v, ok := literalText(p.Value, p.Type)
 		if !ok {
 			w.failf("function %s param %s has a default with no text form", fn, p.Name)
 			return "", false
@@ -567,7 +567,7 @@ func (w *textWriter) source(n *textNode) (string, bool) {
 	case "on":
 		return w.channel(n, "channel")
 	case "constant":
-		v, ok := literal(n.inputs["value"], types.Type{})
+		v, ok := literalText(n.inputs["value"], types.Type{})
 		if !ok {
 			w.failf("node %s (constant) has a value with no text form", n.key)
 		}
@@ -683,7 +683,7 @@ func (w *textWriter) call(n *textNode) (string, bool) {
 		)
 		if p.Type.Kind == types.KindChan {
 			text, ok = w.channel(n, p.Name)
-		} else if text, ok = literal(v, p.Type); !ok {
+		} else if text, ok = literalText(v, p.Type); !ok {
 			w.failf(
 				"param %s of node %s (%s) has no text form",
 				p.Name,
@@ -766,8 +766,8 @@ func (w *textWriter) names(name string, key uint32) bool {
 	return uint32(sym.ID) == key
 }
 
-// literal returns the Arc literal of the value v of a param of type t.
-func literal(v any, t types.Type) (string, bool) {
+// literalText returns the Arc literal of the value v of a param of type t.
+func literalText(v any, t types.Type) (string, bool) {
 	switch x := types.DecodeValue(v, t).(type) {
 	case string:
 		return quote(x)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,6 +47,8 @@ import type { Event, Meta, Point } from "@/timeline";
 
 // A type alias, not an interface: Remotion requires props assignable to a record.
 export type FilmProps = {
+  /** capture is the path of the capture in the public directory. */
+  capture: string;
   meta: Meta;
   plan: StagePlan;
   overlays: OverlayPlan;
@@ -87,6 +89,7 @@ const boxOf = (plan: StagePlan, plane: Plane, { rect }: CalloutFrame): Box => {
 };
 
 interface PlaneViewProps {
+  capture: string;
   meta: Meta;
   plan: StagePlan;
   plane: Plane;
@@ -97,6 +100,7 @@ interface PlaneViewProps {
 }
 
 const PlaneView = ({
+  capture,
   meta,
   plan,
   plane,
@@ -113,7 +117,7 @@ const PlaneView = ({
   const cur = cursor[Math.min(tick, cursor.length - 1)];
   const focus = callouts.find((c) => c.focused);
   const focused = focus == null ? 0 : focus.opacity * easeOutQuint(focus.age / 0.6);
-  const src = staticFile(`frames/${frameName(tick)}.png`);
+  const src = staticFile(`${capture}/frames/${frameName(tick)}.png`);
   const ripples = events.filter(
     (e) => e.type === "pointerdown" && tick >= e.tick && tick < e.tick + RIPPLE_TICKS,
   );
@@ -322,6 +326,7 @@ const EndView = ({ shot, opacity, seed }: EndViewProps): ReactElement => (
  * on its tilted plane, a text card, or the end card, over the dark stage.
  */
 export const Film = ({
+  capture,
   meta,
   plan,
   overlays,
@@ -351,6 +356,7 @@ export const Film = ({
     case "take":
       body = (
         <PlaneView
+          capture={capture}
           meta={meta}
           plan={plan}
           plane={sample.plane}

@@ -252,10 +252,10 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
-			"Should reject a panel with no project",
+			"Should reject a draft with no project",
 			func(ctx SpecContext) {
 				u := newUser(ctx)
-				p := panel.Panel{Key: uuid.New(), Name: "no-owner"}
+				p := panel.Panel{Key: uuid.New(), Name: "no-owner", Owner: &u.Key}
 				grant(ctx, u.ResourceID(), access.ActionCreate,
 					resource.ID{Type: resource.TypePanel})
 				Expect(create(AuthedCtx(ctx, u), apipanel.CreateRequest{

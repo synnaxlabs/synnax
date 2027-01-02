@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -372,7 +372,7 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		"Should accept a use of a variable of a sequence above its declaration",
 		func(bCtx SpecContext, source string) {
 			ctx := analyze(bCtx, source)
-			Expect(*ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		},
 		Entry("a line that goes to it", `
 			sequence holder() {

@@ -72,6 +72,9 @@ const clean = (el: Element, base: URL, labels: Map<string, string>): void => {
     if (child.properties.dataTabsMissing != null) return [];
     const names = classes(child);
     if (names.some((name) => UI_SELECTORS.includes(`.${name}`))) return [];
+    // An element whose drawing carries no text, such as a keycap, gives its words here.
+    const { dataText } = child.properties;
+    if (typeof dataText === "string") return [{ type: "text", value: dataText }];
     if (names.includes("article-description") && text(child).trim() === "") return [];
     // A collapsible table's summary is only its toggle.
     if (child.tagName === "summary" && classes(el).includes("table-collapse"))

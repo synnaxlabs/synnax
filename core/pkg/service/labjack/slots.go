@@ -50,19 +50,18 @@ func (s *Service) slotDevice(
 	return dev, nil
 }
 
-// named returns s with the name that the user typed, or else one of the identifier of
-// dev, the port, and suffix. A device with no identifier leaves s unnamed.
+// named returns s with the name that the user typed, and a default name of the
+// identifier of dev, the port, and suffix. A device with no identifier gives no
+// default.
 func named(s config.Slot, name string, dev device.Device, suffix string) config.Slot {
-	switch {
-	case name != "":
-		s.Name = name
-	case dev.Identifier != "":
-		s.Name = dev.Identifier + "_" + s.Entry + suffix
-	default:
+	s.Name = name
+	if dev.Identifier == "" {
 		s.Unnamed = validate.PathedError(errors.Wrapf(
 			validate.ErrValidation, "configure device %q first", dev.Name,
 		), "device")
+		return s
 	}
+	s.Default = dev.Identifier + "_" + s.Entry + suffix
 	return s
 }
 
@@ -85,13 +84,14 @@ func (s *Service) readSlots(
 		var (
 			raw     *scale.RawReadings
 			scaled  *scale.Key
+			port    string
 			digital bool
 		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
-			scaled, raw = v.Scale, v.Raw
+			scaled, raw, port = v.Scale, v.Raw, analogUnit
 		case ThermocoupleReadChannel:
-			scaled, raw = v.Scale, v.Raw
+			scaled, raw, port = v.Scale, v.Raw, temperatureUnit(v.Units)
 		case DigitalReadChannel:
 			digital = true
 		}
@@ -99,7 +99,8 @@ func (s *Service) readSlots(
 		slot := config.EntrySlot(base.Key, i, "channel", "name")
 		slot.Channel, slot.Entry = base.Channel, base.Port
 		slot.Disabled = base.Disabled
-		slot = named(typed(slot, digital), base.Name, dev, "").Input(scaled != nil)
+		slot.Scale, slot.Unit = scaled, port
+		slot = named(typed(slot, digital), base.Name, dev, "").Input()
 		slots = append(slots, slot)
 		if raw != nil {
 			slots = append(slots, slot.Raw(raw.Channel))
@@ -134,6 +135,8 @@ func (s *Service) writeSlots(
 			s.Misfit = config.MisfitKeep
 			if digital {
 				s.Accepts = config.SwitchTypes()
+			} else {
+				s.Scale, s.Unit = analog.Scale, analogUnit
 			}
 			if analog.Scale != nil {
 				s.DataType = telem.Float64T
@@ -142,6 +145,7 @@ func (s *Service) writeSlots(
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel, command.Exclusive = base.CmdChannel, true
+		command.Command = true
 		state := slot("state_channel", base.StateChannelName, "_state")
 		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)

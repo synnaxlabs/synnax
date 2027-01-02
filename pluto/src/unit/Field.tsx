@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,8 @@ export interface FieldProps<S extends Settings> {
   settings: S;
   /** Called with the settings in another unit, each number at the same quantity. */
   onChange: (settings: S) => void;
+  /** Whether to hide the field while neither channel nor config has a unit. */
+  optional?: boolean;
 }
 
 /**
@@ -35,7 +37,8 @@ export const Field = <S extends Settings>({
   channel: key,
   settings,
   onChange,
-}: FieldProps<S>): ReactElement => {
+  optional = false,
+}: FieldProps<S>): ReactElement | null => {
   const { data: recorded = "" } = Channel.useResultUnit(
     primitive.isZero(key) ? null : { key },
   );
@@ -43,6 +46,7 @@ export const Field = <S extends Settings>({
   const handleChange = (next: string): void =>
     onChange(change(settings, recorded, next));
   const sources = [recorded];
+  if (optional && units === "" && recorded === "") return null;
   return (
     <Input.Item label="Units" padHelpText={false}>
       {options(sources).length === 0 ? (

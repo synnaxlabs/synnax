@@ -57,6 +57,13 @@ func (l linkImporter) Decode(_ context.Context, env imex.Envelope) (imex.Write, 
 	}, nil
 }
 
+func (linkImporter) Lift(
+	_ context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	return env, nil
+}
+
 func (linkImporter) Match(map[string]any) bool { return false }
 
 func (linkImporter) RequiresLinks() bool { return false }
@@ -148,13 +155,18 @@ var _ = Describe("Import link checks", func() {
 				},
 			})).To(Succeed())
 			s := MustSucceed(bundle.NewService(bundle.Config{
-				Resource: resourceSvc,
-				Project:  projectSvc,
-				Group:    groupSvc,
-				Panel:    panelSvc,
-				ImEx:     registry,
-				Channel:  channelSvc,
-				DB:       db,
+				Retention:   retentionSvc,
+				Resource:    resourceSvc,
+				Project:     projectSvc,
+				Group:       groupSvc,
+				Panel:       panelSvc,
+				ImEx:        registry,
+				Channel:     channelSvc,
+				Calculation: calculationSvc,
+				Arc:         arcSvc,
+				Task:        taskSvc,
+				Status:      statusSvc,
+				DB:          db,
 			}))
 			files := zip.Files{
 				"manifest.json": bundleManifest("Links"),

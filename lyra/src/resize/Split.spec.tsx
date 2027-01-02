@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -55,7 +56,9 @@ describe("Resize.Split", () => {
         <p>Last</p>
       </Resize.Split>,
     );
-    const [first, last] = panesOf(c);
+    const panes = panesOf(c);
+    const first = mustAt(panes, 0);
+    const last = mustAt(panes, 1);
     expect(first.textContent).toBe("");
     expect(last.textContent).toBe("Last");
   });
@@ -111,7 +114,9 @@ describe("Resize.Split", () => {
 
   it("should offset an even split so re-render observers fire", () => {
     const c = renderSplit({ size: 0.5 });
-    const [first, last] = panesOf(c);
+    const panes = panesOf(c);
+    const first = mustAt(panes, 0);
+    const last = mustAt(panes, 1);
     expect(first.style.width).not.toEqual(last.style.width);
   });
 });

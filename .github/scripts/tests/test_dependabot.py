@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import subprocess
 import tomllib
 from fnmatch import fnmatch
 from pathlib import Path
@@ -15,6 +16,32 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
+ECOSYSTEMS = {
+    "Cargo.lock": "cargo",
+    "go.sum": "gomod",
+    "pnpm-lock.yaml": "npm",
+    "uv.lock": "uv",
+}
+
+
+def locked_directories() -> list[tuple[str, str]]:
+    """Returns the ecosystem and directory of each lockfile with outside packages."""
+    paths = subprocess.run(
+        ["git", "ls-files", *(f":(glob)**/{name}" for name in ECOSYSTEMS)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    found: list[tuple[str, str]] = []
+    for path in map(Path, paths):
+        if path.name == "uv.lock" and "registry = " not in (ROOT / path).read_text():
+            continue
+        directory = path.parent.as_posix()
+        found.append(
+            (ECOSYSTEMS[path.name], "/" if directory == "." else f"/{directory}")
+        )
+    return found
 
 
 def npm_directories() -> list[str]:
@@ -39,6 +66,21 @@ def uv_workspace_packages() -> list[str]:
 
 
 class TestDependabot:
+    @pytest.mark.parametrize(("ecosystem", "directory"), locked_directories())
+    def test_should_label_the_updates_of_each_lockfile_for_human_review(
+        self, ecosystem: str, directory: str
+    ) -> None:
+        # Auto-merge ignores a pull request with no review label. A security update of a
+        # directory that has no entry gets only the default labels.
+        config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
+        [update] = [
+            u
+            for u in config["updates"]
+            if u["package-ecosystem"] == ecosystem
+            and directory in (u.get("directories") or [u["directory"]])
+        ]
+        assert "review/human" in update["labels"]
+
     @pytest.mark.parametrize("package", uv_workspace_packages())
     def test_should_ignore_each_package_of_the_uv_workspace(self, package: str) -> None:
         # Dependabot otherwise tries the published version, which cannot resolve.

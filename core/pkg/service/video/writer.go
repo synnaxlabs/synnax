@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,10 +46,10 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates the given video view, assigning a new key when v.Key is zero. The
-// video view must belong to a project. A video view in a group belongs to the project
-// that holds the group. Create returns an error wrapping validate.ErrValidation when a
-// video view with v.Key exists, or another one has its name in its group or project.
+// Create creates the given video view, assigning a new key when v.Key is zero. A video
+// view with no project is global, and one in a group belongs to the project that holds
+// the group. Create returns an error wrapping validate.ErrValidation when a video view
+// with v.Key exists, or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, v *Video) error {
 	if v.Key == uuid.Nil() {
 		v.Key = uuid.New()
@@ -94,9 +94,6 @@ func (w Writer) write(
 	if err := v.Validate(); err != nil {
 		return err
 	}
-	if err := project.CheckMember(v.Project); err != nil {
-		return err
-	}
 	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
@@ -108,31 +105,22 @@ func (w Writer) write(
 	return nil
 }
 
-// setProject moves the video views with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Video](keys...),
-			gorp.Match(func(_ gorp.Context, e *Video) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Video) *Video {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+// setProject moves the video views with keys into p, or makes them global when p is
+// nil. It attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Video) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
@@ -188,7 +176,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = next.Validate(); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

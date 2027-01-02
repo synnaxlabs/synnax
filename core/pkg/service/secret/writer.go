@@ -19,6 +19,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -76,13 +78,76 @@ func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 	if err := w.named.Create(ctx, w.tx, s); err != nil {
 		return err
 	}
-	created := *s
-	if stored, ok := created.Variant.(StoredSecret); ok {
-		stored.Value = nil
-		created.Variant = stored
-	}
-	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Secret: created}))
+	w.attachCreate(*s)
 	return nil
+}
+
+// replace gives s the key of the stored secret id and writes s in its place. A stored
+// secret keeps its value, and a file secret keeps its rack. It sets Updated only when
+// the filename changes. It returns an error wrapping query.ErrNotFound when there is no
+// such secret, and one wrapping validate.ErrValidation when s has another source, as a
+// secret that leaves the Core loses its value.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Secret) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Secret](key)).
+		ChangeErr(func(_ gorp.Context, stored *Secret) (*Secret, error) {
+			base := s.Base()
+			prior := stored.Base()
+			base.Key, base.Handle, base.Updated = key, prior.Handle, prior.Updated
+			switch prev := stored.Variant.(type) {
+			case StoredSecret:
+				next, ok := s.Variant.(StoredSecret)
+				if !ok {
+					return nil, sourceError(prev.Name, SourceStored)
+				}
+				next.Value = prev.Value
+				s.Variant = next
+			case FileSecret:
+				next, ok := s.Variant.(FileSecret)
+				if !ok {
+					return nil, sourceError(prev.Name, SourceFile)
+				}
+				next.Rack = prev.Rack
+				if next.Filename != prev.Filename {
+					base.Updated = w.now()
+				}
+				s.Variant = next
+			}
+			s.SetBase(base)
+			if err := checkFields(*s); err != nil {
+				return nil, err
+			}
+			return s, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return group.SiblingError(err)
+	}
+	w.attachCreate(*s)
+	return nil
+}
+
+func sourceError(name string, source Source) error {
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"cannot change the source of secret %q from %q; delete the secret first",
+		name,
+		source,
+	), "source")
+}
+
+// attachCreate attaches a create action that holds s without its value.
+func (w Writer) attachCreate(s Secret) {
+	if stored, ok := s.Variant.(StoredSecret); ok {
+		stored.Value = nil
+		s.Variant = stored
+	}
+	w.dispatcher.Attach(
+		w.tx, s.Base().Key, NewCreateAction(CreatePayload{Secret: s}),
+	)
 }
 
 // Apply applies the actions to the secret with the given key and attaches them to the
@@ -156,7 +221,7 @@ func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
 // the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	if w.named.RenameIfTaken {
-		free, err := w.named.FreeName(ctx, w.tx, group.Sibling{Name: name})
+		free, err := w.named.FreeName(ctx, w.tx, key, group.Sibling{Name: name})
 		if err != nil {
 			return err
 		}
@@ -195,12 +260,23 @@ func ValidateFilename(v *validate.Validator, field, name string) {
 
 func validateSecret(s Secret, value []byte) error {
 	v := validate.New()
-	switch variant := s.Variant.(type) {
+	switch s.Variant.(type) {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")
 	case FileSecret:
-		ValidateFilename(v, "filename", variant.Filename)
 		v.Ternary("value", len(value) != 0, "must be empty for a file secret")
+	}
+	v.Exec(func() error { return checkFields(s) })
+	return v.Error()
+}
+
+// checkFields checks every field of s but its value.
+func checkFields(s Secret) error {
+	v := validate.New()
+	switch variant := s.Variant.(type) {
+	case StoredSecret:
+	case FileSecret:
+		ValidateFilename(v, "filename", variant.Filename)
 	default:
 		v.Ternary("source", true, "required")
 	}

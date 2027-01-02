@@ -15,7 +15,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -131,20 +130,11 @@ func (t HandledTable[K, E]) Take(
 func (t HandledTable[K, E]) CheckChange(prev, next E) error {
 	from, _ := t.SiblingOf(prev)
 	to, ok := t.SiblingOf(next)
-	if !ok || to.Name == from.Name {
+	if !ok {
 		return nil
 	}
-	if to.Name == "" {
-		return validate.PathedError(errClearedHandle, "handle")
-	}
-	return validate.PathedError(handle.Check(to.Name), "handle")
+	return validate.PathedError(handle.CheckChange(from.Name, to.Name), "handle")
 }
-
-// errClearedHandle refuses a change that leaves a record with no handle.
-var errClearedHandle = errors.Wrap(
-	validate.ErrValidation,
-	"a handle can change, but it cannot be empty",
-)
 
 // free returns s, the place of e, with the first handle for e that is not taken.
 func (t HandledTable[K, E]) free(

@@ -1,0 +1,18 @@
+{
+  "version": 3,
+  "type": "channel",
+  "channels": [
+    {
+      "name": "pressure",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    },
+    {
+      "name": "valve",
+      "data_type": "uint8",
+      "virtual": true,
+      "description": ""
+    }
+  ]
+}

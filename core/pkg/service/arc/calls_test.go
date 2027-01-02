@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -207,6 +207,21 @@ var _ = Describe("ConvertCalls", func() {
 		name := m.Base().Name
 		a := newAutomation(stored(
 			"import " + name + "\n\n" + x.Name + " > 1 => " + name + ".s()\n",
+		))
+		Expect(svc.ConvertCalls(ctx, tx, &a)).To(Equal(arc.Calls{Compares: true}))
+	})
+
+	It("Should read a module that has no handle yet", func(ctx SpecContext) {
+		tx := DeferClose(db.OpenTx())
+		b := stored(
+			"export stage s() {\n    " + x.Name + " -> gt(b=5) -> " + high.Name + "\n}\n",
+		)
+		root := rootFolder(ctx, tx).Key
+		b.Key, b.Name, b.Folder = uuid.New(), "calls_no_handle", &root
+		m := newModule(b)
+		Expect(gorp.WrapWriter[arc.Key, *arc.Arc](tx).Set(ctx, &m)).To(Succeed())
+		a := newAutomation(stored(
+			"import calls_no_handle\n\n" + x.Name + " > 1 => calls_no_handle.s()\n",
 		))
 		Expect(svc.ConvertCalls(ctx, tx, &a)).To(Equal(arc.Calls{Compares: true}))
 	})

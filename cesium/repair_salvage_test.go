@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,9 @@ var _ = Describe("Repair of a bad part", func() {
 	create := func(ctx context.Context, channels, chunks int) {
 		GinkgoHelper()
 		fs = xfs.NewMem()
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock = timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		db := MustSucceed(cesium.Open(ctx, "", append(opts(), watch)...))
 		stop := StartRun(db.Run)
@@ -358,7 +360,7 @@ var _ = Describe("Repair of a bad part", func() {
 	It("Should lose a record whose channel record is lost when two channel "+
 		"directories hold its file", func(ctx SpecContext) {
 		last, other := keys[len(keys)-1], keys[len(keys)-2]
-		names := segmentNames(fs, last)
+		names := MustSucceed(segmentNames(fs, last))
 		Expect(names).ToNot(BeEmpty())
 		name := names[len(names)-1]
 		data := MustSucceed(xfs.ReadFile(fs, channelKeyToPath(last)+"/"+name))
@@ -385,7 +387,9 @@ var _ = Describe("Repair of a bad part of a converted root", func() {
 		// the part, so a flip in chunk 1 loses some of them.
 		const n = 4097
 		fs := xfs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		stamps := make([]telem.TimeStamp, n)
 		ptrs := make([]oldlayout.Pointer, n)
 		for i := range n {

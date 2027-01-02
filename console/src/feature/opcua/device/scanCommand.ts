@@ -7,62 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type certificate,
-  rack as clientRack,
-  type secret,
-  status,
-  type Synnax,
-  type task,
-} from "@synnaxlabs/client";
-import { type record, TimeSpan } from "@synnaxlabs/x";
+import { status, type Synnax } from "@synnaxlabs/client";
+import type { record, TimeSpan } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import { type SCAN_SCHEMAS, SCAN_TYPE } from "@/feature/opcua/device/scan";
-
-interface SendScanCommandParams {
-  type: string;
-  args: record.Unknown;
-  timeout?: TimeSpan;
-  /**
-   * The secrets that the command reads. When set, the rack reads them only through a
-   * grant for this one command, so the command carries the grant in place of args.
-   */
-  secrets?: secret.Key[];
-  /** The file certificates that the command reads, through the grant as secrets are. */
-  certificates?: certificate.Key[];
-}
-
-/**
- * Runs a command on the OPC UA scan task of a rack and waits for its reply.
- * @returns The status of the reply, which can be a failure.
- */
-export const sendScanCommand = async (
-  client: Synnax,
-  rack: number,
-  {
-    type,
-    args,
-    timeout = TimeSpan.seconds(10),
-    secrets = [],
-    certificates = [],
-  }: SendScanCommandParams,
-): Promise<task.Status<(typeof SCAN_SCHEMAS)["statusData"]>> => {
-  const scanTask = await client.tasks.retrieve<typeof SCAN_SCHEMAS>({
-    type: SCAN_TYPE,
-    rack,
-    one: true,
-  });
-  if (secrets.length === 0 && certificates.length === 0)
-    return await scanTask.executeCommandSync({ type, timeout, args });
-  const grant = await client.secrets.grant({
-    subject: clientRack.resourceID(rack),
-    secrets,
-    certificates,
-    command: { task: scanTask.key, type, args },
-  });
-  return await scanTask.executeCommandSync({ type, timeout, args: { grant } });
-};
+import { SCAN_TYPE } from "@/feature/opcua/device/scan";
+import { Device } from "@/platform/device";
 
 /** A server that scan commands reach. */
 export interface ScanTarget {
@@ -79,7 +29,7 @@ export interface ScanTarget {
  */
 export const targetArgs = ({ key }: ScanTarget): record.Unknown => ({ device: key });
 
-interface ExecuteScanCommandParams<Z extends z.ZodType> extends SendScanCommandParams {
+interface ExecuteScanCommandParams<Z extends z.ZodType> extends Device.ScanCommand {
   /** The schema of the data of the reply. */
   schema: Z;
 }
@@ -95,7 +45,7 @@ export const executeScanCommand = async <Z extends z.ZodType>(
   rack: number,
   { schema, ...params }: ExecuteScanCommandParams<Z>,
 ): Promise<z.infer<Z>> => {
-  const res = await sendScanCommand(client, rack, params);
+  const res = await Device.sendScanCommand(client, { type: SCAN_TYPE, rack }, params);
   if (res.variant === "error") throw status.toError(res);
   return schema.parse(res.details?.data);
 };

@@ -13,6 +13,7 @@ import "schemas/arc/program"
 import "schemas/arc/text"
 import "schemas/synnax/channel"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/x/crdt"
 import "schemas/x/filter"
@@ -67,18 +68,27 @@ Base struct {
         @doc value "is the unique identifier for this module."
         @key
     }
-    name    string            {
-        @doc value         "is a human-readable name for the module."
+    name    resource.Name     {
+        @doc value    "is a human-readable name for the module."
         @filter
         @index sorted
         @search
-        @validate required
     }
     source  Source = text {
         @doc value "is the Arc's source code, written as text or drawn as a graph."
     }
     folder  uuid?             {
         @doc value "is the key of the folder that holds the Arc."
+    }
+    handle  string = "" {
+        @doc value    """
+            names the Arc in files, links, and scripts. The handle of a module is the
+            last segment of its import path. It is unique in its folder. In a create, an
+            empty handle asks the Core to make one from the name.
+        """
+        @filter
+        @index sorted
+        @search
     }
     reads   channel.Key[] = [] {
         @doc value """
@@ -271,6 +281,15 @@ Arc union on type Type extends Base {
         """
     }
 
+    action FollowUnit {
+        channel channel.Key
+
+        @doc value """
+            takes the numbers of the Arc for the channel to be in the unit that the
+            channel has, in place of the one that units names.
+        """
+    }
+
     action Set = patch.Set {
         @doc value """
             replaces the Arc's name, or the value at a path in the graph's node inputs.
@@ -347,6 +366,7 @@ Type enum {
 
 Where filter Arc {
     key
+    handle
     name
     folders  uuid[]        {
         @doc value "matches the Arcs in any of the given folders."

@@ -70,6 +70,13 @@ describe("fromPage", () => {
     ).toBe("Body.\n");
   });
 
+  it("should print the words of an element that holds only a drawing", () => {
+    const html = page(
+      `<p>Press <span data-text="Enter"><svg></svg></span> to save.</p>`,
+    );
+    expect(fromPage(html, PAGE_URL)).toBe("Press Enter to save.\n");
+  });
+
   it("should drop site controls", () => {
     const html = page(`
       <small class="lyra-breadcrumb"><a href="/reference">Reference</a></small>

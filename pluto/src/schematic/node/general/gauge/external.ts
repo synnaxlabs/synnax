@@ -9,8 +9,10 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { colorFallbacks, GaugeForm } from "@/schematic/node/general/gauge/Form";
-import { Preview, Symbol } from "@/schematic/node/general/gauge/Symbol";
+import { Gauge } from "@/schematic/node/common/gauge";
+import { GaugeForm } from "@/schematic/node/general/gauge/Form";
+import { Preview } from "@/schematic/node/general/gauge/Preview";
+import { Symbol } from "@/schematic/node/general/gauge/Symbol";
 import type { Spec } from "@/schematic/node/spec";
 
 export const spec: Spec<"gauge", schematic.GaugeNodeConfig> = {
@@ -21,5 +23,5 @@ export const spec: Spec<"gauge", schematic.GaugeNodeConfig> = {
   Preview,
   zIndex: 4,
   needsPosition: true,
-  colorFallbacks,
+  colorFallbacks: Gauge.colorFallbacks,
 };

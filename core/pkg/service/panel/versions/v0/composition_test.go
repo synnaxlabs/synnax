@@ -372,6 +372,36 @@ var _ = Describe("Composition migrations", func() {
 		},
 	)
 
+	DescribeTable("Should name a panel after its window", func(
+		ctx SpecContext, name, expected string,
+	) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		stageLayout(ctx, db, project.Project{
+			Key:  uuid.New(),
+			Name: "Ops",
+			Layout: msgpack.EncodedJSON{
+				"mosaics": map[string]any{
+					"main": map[string]any{
+						"root": map[string]any{
+							"key": 1, "tabs": []any{mosaicTab("range_explorer")},
+						},
+					},
+				},
+				"layouts": map[string]any{
+					"main":           map[string]any{"name": name},
+					"range_explorer": map[string]any{"type": "range_explorer"},
+				},
+			},
+		})
+		openPanelTable(ctx, db)
+		runComposition(ctx, db)
+		Expect(collectPanels(ctx, db)).To(ConsistOf(HaveField("Name", expected)))
+	},
+		Entry("with spaces at the ends of its name", " Overview ", "Overview"),
+		Entry("with only spaces as its name", "  ", "main"),
+	)
+
 	It("Should skip corrupt or unmigratable staged layouts", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)

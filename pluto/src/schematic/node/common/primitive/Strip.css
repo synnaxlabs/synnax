@@ -1,0 +1,54 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-symbol--stripped {
+    /* A 1.5rem track under a line. */
+    --pluto-symbol-strip-height: calc(1.5rem + var(--pluto-border-width));
+
+    & .react-flow__handle-left,
+    & .react-flow__handle-right {
+        margin-top: calc(var(--pluto-symbol-strip-height) / -2);
+    }
+}
+
+/* The border of the control above is the line of the strip. */
+.pluto-symbol-strip {
+    position: relative;
+    flex: none;
+    height: var(--pluto-symbol-strip-height);
+    border: var(--pluto-border-width) solid var(--pluto-gray-l6);
+    border-top: none;
+    border-radius: 0 0 var(--pluto-border-radius) var(--pluto-border-radius);
+    background: var(--pluto-gray-l1);
+    overflow: hidden;
+
+    &.pluto--colored {
+        border-color: var(--pluto-symbol-display);
+
+        /* Parts a solid button from a state of the same color. */
+        &::before {
+            content: "";
+            position: absolute;
+            inset: 0 0 auto;
+            height: var(--pluto-border-width);
+            background: var(--pluto-gray-l0);
+        }
+    }
+
+    .pluto--waiting &.pluto--colored {
+        border-color: var(--pluto-gray-l6);
+    }
+}
+
+.pluto-symbol-strip__state {
+    height: 100%;
+    background: var(--pluto-symbol-state, transparent);
+}
