@@ -373,12 +373,60 @@ interface Space {
   rest: Map<Element, DOMMatrix>;
 }
 
+// viewBoxOf returns the viewBox of svg, or undefined when it has none that draws.
+const viewBoxOf = (svg: SVGSVGElement): DOMRect | undefined => {
+  // An svg with no viewBox has an empty one, or null in some browsers.
+  const view = svg.viewBox.baseVal as DOMRect | null;
+  return view != null && view.width > 0 && view.height > 0 ? view : undefined;
+};
+
+// viewportBox returns the viewport of svg in the coordinates around it. Chromium reads
+// a percent as zero while the drawing has no layout, so a percent resolves here.
+const viewportBox = (svg: SVGSVGElement): xy.XY & dimensions.Dimensions => {
+  const outer = svg.ownerSVGElement;
+  const around = outer == null ? undefined : (viewBoxOf(outer) ?? viewportBox(outer));
+  const resolve = ({ baseVal }: SVGAnimatedLength, whole?: number): number =>
+    whole != null && baseVal.unitType === SVGLength.SVG_LENGTHTYPE_PERCENTAGE
+      ? (baseVal.valueInSpecifiedUnits / 100) * whole
+      : baseVal.value;
+  return {
+    x: resolve(svg.x, around?.width),
+    y: resolve(svg.y, around?.height),
+    width: resolve(svg.width, around?.width),
+    height: resolve(svg.height, around?.height),
+  };
+};
+
+// viewportOf maps the content of a nested svg to the coordinates around it, before the
+// transform of the svg. An svg with no size draws nothing, so its scale stays 1.
+const viewportOf = (svg: SVGSVGElement): DOMMatrix => {
+  const { x, y, width, height } = viewportBox(svg);
+  const m = new DOMMatrix().translateSelf(x, y);
+  const view = viewBoxOf(svg);
+  if (view == null || width <= 0 || height <= 0) return m;
+  const { align, meetOrSlice } = svg.preserveAspectRatio.baseVal;
+  let sx = width / view.width;
+  let sy = height / view.height;
+  if (align !== SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_NONE) {
+    const slice = meetOrSlice === SVGPreserveAspectRatio.SVG_MEETORSLICE_SLICE;
+    sx = sy = slice ? Math.max(sx, sy) : Math.min(sx, sy);
+    // The nine alignments run from xMinYMin to xMaxYMax, x first.
+    const i = align - SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMINYMIN;
+    m.translateSelf(
+      ((width - view.width * sx) * (i % 3)) / 2,
+      ((height - view.height * sy) * Math.floor(i / 3)) / 2,
+    );
+  }
+  return m.scaleSelf(sx, sy).translateSelf(-view.x, -view.y);
+};
+
 // toDrawing maps the coordinates of the parent of el to the coordinates of the parent
 // of drawing, in which the box starts at zero.
 const toDrawing = (el: Element, { drawing, rest }: Space): DOMMatrix => {
   const m = new DOMMatrix();
   const top = drawing.parentElement;
   for (let a: Element | null = el.parentElement; a != null && a !== top;) {
+    if (a instanceof SVGSVGElement) m.preMultiplySelf(viewportOf(a));
     const t = rest.get(a);
     if (t != null) m.preMultiplySelf(t);
     a = a.parentElement;
@@ -404,14 +452,7 @@ const leaves = (el: SVGElement): SVGGraphicsElement[] =>
 // boxOf returns the box of a shape before its own transform. getBBox measures the
 // content of a nested svg in its viewBox, so its viewport is its box.
 const boxOf = (leaf: SVGGraphicsElement): xy.XY & dimensions.Dimensions =>
-  leaf instanceof SVGSVGElement
-    ? {
-        x: leaf.x.baseVal.value,
-        y: leaf.y.baseVal.value,
-        width: leaf.width.baseVal.value,
-        height: leaf.height.baseVal.value,
-      }
-    : leaf.getBBox();
+  leaf instanceof SVGSVGElement ? viewportBox(leaf) : leaf.getBBox();
 
 // center returns the center of the box around the shapes of elements at rest, as
 // fractions of the box, or undefined while the drawing has no layout, as in a hidden

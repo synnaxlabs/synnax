@@ -928,6 +928,123 @@ describe("Custom.Drawing motion", () => {
       expect(attr(".box", "transform")).toBe("rotate(90 5 5)");
     });
 
+    describe("nested svg", () => {
+      const VIEWPORT = 'x="2" y="2" width="4" height="4" viewBox="0 0 1 1"';
+      const createNested = (
+        look: schematic.symbol.Look,
+        part: Partial<schematic.symbol.Part> = {},
+        viewports: string[] = [VIEWPORT],
+      ): schematic.symbol.Spec => {
+        const nested = viewports.reduceRight(
+          (content, viewport) => `<svg ${viewport}>${content}</svg>`,
+          '<rect class="inner" width="1" height="1"/>',
+        );
+        const markup =
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${nested}` +
+          '<rect class="far" x="6" y="6" width="2" height="2"/></svg>';
+        const inner = { key: "inner", name: "Inner", selectors: [".inner"], ...part };
+        const spec = createSpec([{ ...look, part: "inner" }], [inner]);
+        return { ...spec, drawing: { type: "svg", markup } };
+      };
+      const MOVE: schematic.symbol.Look = {
+        key: "move",
+        motion: {
+          type: "move",
+          state: "speed",
+          from: { x: 0, y: 0 },
+          to: { x: 0.2, y: 0.4 },
+        },
+      };
+
+      it("should turn a shape about the pivot of its part", async () => {
+        const { frame, attr } = await setup({
+          spec: createNested(SPIN, { pivot: { x: 0.4, y: 0.4 } }),
+        });
+        frame(0);
+        frame(500);
+        expect(attr(".inner", "transform")).toBe("rotate(90 0.5 0.5)");
+      });
+
+      it("should turn shapes inside and outside about one center", async () => {
+        const { frame, attr } = await setup({
+          spec: createNested(SPIN, { selectors: [".inner", ".far"] }),
+        });
+        frame(0);
+        frame(500);
+        expect(attr(".far", "transform")).toBe("rotate(90 5 5)");
+        expect(attr(".inner", "transform")).toBe("rotate(90 0.75 0.75)");
+      });
+
+      it("should find the pivot through an svg in a nested svg with no view box", async () => {
+        const { frame, attr } = await setup({
+          spec: createNested(SPIN, { pivot: { x: 0.4, y: 0.4 } }, [
+            'x="1" y="1" width="50%" height="80%"',
+            'x="1" y="2" width="40%" height="25%" viewBox="0 0 1 1"',
+          ]),
+        });
+        frame(0);
+        frame(500);
+        expect(attr(".inner", "transform")).toBe("rotate(90 1 0.5)");
+      });
+
+      it("should move a shape by a fraction of the drawing", async () => {
+        const { attr } = await setup({
+          spec: createNested(MOVE),
+          readings: { speed: reading(100) },
+        });
+        expect(attr(".inner", "transform")).toBe("translate(0.5 1)");
+      });
+
+      it("should move a shape in a hidden drawing by the same fraction", async () => {
+        const spec = createNested(MOVE, {}, [
+          'width="40%" height="40%" viewBox="0 0 1 1"',
+        ]);
+        const { attr, container, rerender } = await setup({
+          spec: { ...spec, looks: [] },
+        });
+        container.style.display = "none";
+        await rerender({ spec, readings: { speed: reading(100) } });
+        expect(attr(".inner", "transform")).toBe("translate(0.5 1)");
+      });
+
+      it.each([
+        ["a wide viewport", 'width="8" height="4" viewBox="0 0 1 1"', "0 0.5"],
+        [
+          "an alignment",
+          'width="8" height="4" viewBox="0 0 1 1" preserveAspectRatio="xMaxYMid"',
+          "-0.5 0.5",
+        ],
+        [
+          "a slice",
+          'width="8" height="4" viewBox="0 0 1 1" preserveAspectRatio="xMinYMin slice"',
+          "0.25 0.25",
+        ],
+        [
+          "a stretched view box",
+          'width="8" height="4" viewBox="0 0 1 1" preserveAspectRatio="none"',
+          "0.25 0.5",
+        ],
+        [
+          "a view box that does not start at zero",
+          'width="4" height="4" viewBox="1 3 1 1"',
+          "1.5 3.5",
+        ],
+        ["a size in percent", 'width="40%" height="40%" viewBox="0 0 1 1"', "0.5 0.5"],
+        ["no size", 'viewBox="0 0 1 1"', "0.2 0.2"],
+        ["no view box", 'width="4" height="4"', "2 2"],
+        ["a width of zero", 'width="0" height="4" viewBox="0 0 1 1"', "2 2"],
+      ])("should find the pivot through %s", async (_, viewport, at) => {
+        const { frame, attr } = await setup({
+          spec: createNested(SPIN, { pivot: { x: 0.4, y: 0.4 } }, [
+            `x="2" y="2" ${viewport}`,
+          ]),
+        });
+        frame(0);
+        frame(500);
+        expect(attr(".inner", "transform")).toBe(`rotate(90 ${at})`);
+      });
+    });
+
     it("should flow a dashed element in a selected group", async () => {
       const markup =
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g class="line">' +
