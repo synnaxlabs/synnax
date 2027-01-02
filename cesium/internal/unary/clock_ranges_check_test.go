@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -260,7 +260,6 @@ const (
 
 var _ = Describe("Ranges on two clocks", func() {
 	var (
-		ctx   = context.Background()
 		ch    = channel.Channel{Key: ckData, Index: ckClockA, DataType: telem.Float64T}
 		every = telem.TimeRange{Start: 0, End: ckEverAfter}
 		idxA  *index.Domain
@@ -308,6 +307,7 @@ var _ = Describe("Ranges on two clocks", func() {
 	DescribeTable("Should keep the view in the bounds on the move after a seek, also "+
 		"after a seek that fails",
 		func(
+			ctx SpecContext,
 			seek func(*unary.Iterator, context.Context, telem.TimeStamp) bool,
 			ts telem.TimeStamp,
 			found bool,
@@ -369,7 +369,7 @@ var _ = Describe("Ranges on two clocks", func() {
 	Describe("Spans", func() {
 		It(
 			"Should read each range through the index of its own clock, forward",
-			func() {
+			func(ctx SpecContext) {
 				it := open(unary.IteratorConfig{})
 				Expect(it.SeekFirst(ctx)).To(BeTrue())
 				Expect(it.Next(ctx, 15*telem.Nanosecond)).To(BeTrue())
@@ -400,7 +400,7 @@ var _ = Describe("Ranges on two clocks", func() {
 
 		It(
 			"Should read each range through the index of its own clock, backward",
-			func() {
+			func(ctx SpecContext) {
 				it := open(unary.IteratorConfig{})
 				Expect(it.SeekLast(ctx)).To(BeTrue())
 				Expect(it.Prev(ctx, 9*telem.Nanosecond)).To(BeTrue())
@@ -429,7 +429,7 @@ var _ = Describe("Ranges on two clocks", func() {
 			},
 		)
 
-		It("Should seek into the range of the second clock", func() {
+		It("Should seek into the range of the second clock", func(ctx SpecContext) {
 			it := open(unary.IteratorConfig{})
 			Expect(it.SeekGE(ctx, 23)).To(BeTrue())
 			Expect(it.Next(ctx, 6*telem.Nanosecond)).To(BeTrue())
@@ -449,7 +449,9 @@ var _ = Describe("Ranges on two clocks", func() {
 			}}))
 		})
 
-		It("Should read the whole bounds in one chunk with a series per clock", func() {
+		It("Should read the whole bounds in one chunk with a series per clock", func(
+			ctx SpecContext,
+		) {
 			it := open(unary.IteratorConfig{})
 			Expect(it.SeekFirst(ctx)).To(BeTrue())
 			Expect(it.Next(ctx, unary.AutoSpan)).To(BeTrue())
@@ -482,7 +484,7 @@ var _ = Describe("Ranges on two clocks", func() {
 
 		It(
 			"Should read two ranges of one clock through its index in one chunk",
-			func() {
+			func(ctx SpecContext) {
 				for i := range src {
 					src[i].clock = ckClockA
 					src[i].tr = telem.TimeRange{
@@ -526,6 +528,7 @@ var _ = Describe("Ranges on two clocks", func() {
 		// move seeks to the first sample when forward, or the last when backward, and
 		// returns the call that moves the iterator in that direction.
 		move := func(
+			ctx context.Context,
 			it *unary.Iterator,
 			forward bool,
 		) func(context.Context, telem.TimeSpan) bool {
@@ -541,9 +544,9 @@ var _ = Describe("Ranges on two clocks", func() {
 		DescribeTable(
 			"Should not merge the cut group of one clock into the group of the other "+
 				"clock",
-			func(forward bool) {
+			func(ctx SpecContext, forward bool) {
 				it := open(limit())
-				Expect(move(it, forward)(ctx, unary.AutoSpan)).To(BeTrue())
+				Expect(move(ctx, it, forward)(ctx, unary.AutoSpan)).To(BeTrue())
 				Expect(ckFrame(it)).To(Equal([]ckSeries{
 					{
 						Clock:    ckClockA,
@@ -565,11 +568,11 @@ var _ = Describe("Ranges on two clocks", func() {
 
 		DescribeTable(
 			"Should end a full chunk at the clock change",
-			func(forward bool) {
+			func(ctx SpecContext, forward bool) {
 				cfg := limit()
 				cfg.AutoChunkSize = 3
 				it := open(cfg)
-				next := move(it, forward)
+				next := move(ctx, it, forward)
 				chunks := []ckSeries{
 					{Clock: ckClockA, Values: []float64{1.5, 5.5, 8.5}},
 					{Clock: ckClockB, Values: []float64{100.5, 103.5, 107.5}},
@@ -591,7 +594,7 @@ var _ = Describe("Ranges on two clocks", func() {
 
 		It(
 			"Should size the groups of each clock from its own index over the bounds",
-			func() {
+			func(ctx SpecContext) {
 				idxB = ckIndex(ckClockB, telem.NewAlignment(0, 10), ckSpaced(20, 1, 20))
 				src[1].tr = telem.TimeRange{Start: 20, End: 40}
 				src[1].data = ckValues(100, 20)

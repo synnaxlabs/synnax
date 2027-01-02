@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -836,9 +836,11 @@ describe("Streamer", () => {
     it("should reject a silent read with Unreachable after the timeout", async () => {
       const { proxy, client: proxied } = await createStalledClient();
       const ch = await newVirtualChannel(client);
+      // The deadline counts from the last keep-alive, which the Core sends before the
+      // open ends, so the time starts before the open.
+      const started = performance.now();
       const streamer = await proxied.openStreamer(ch.key);
       expect(proxy.blackholeStreams()).toBeGreaterThan(0);
-      const started = performance.now();
       await expect(streamer.read()).rejects.toSatisfy(
         (exc) =>
           Unreachable.matches(exc) &&

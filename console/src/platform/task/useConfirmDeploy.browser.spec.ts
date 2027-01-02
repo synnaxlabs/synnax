@@ -145,7 +145,7 @@ describe("useConfirmDeploy", () => {
       });
       const { result } = await ask(await createRead(ch));
       await screen.findByText(
-        "sends the numbers as they are, so its channel must stay in psi",
+        "sends the numbers as they are, so the unit of its channel must not change",
       );
       expect(findButton("Deploy")).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(screen.getByText("It was always V"));

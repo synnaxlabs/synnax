@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -90,9 +90,13 @@ export const CERTIFICATES: Item = {
   useVisible: () => Access.useRetrieveGranted(certificate.TYPE_RESOURCE_ID),
 };
 
+/** Reports whether the user can see the license of the Core. */
+export const useLicenseVisible = (): boolean =>
+  Access.useRetrieveGranted(license.RESOURCE_ID);
+
 export const LICENSE: Item = {
   key: LICENSE_SECTION,
   name: "License",
   icon: <Icon.License />,
-  useVisible: () => Access.useRetrieveGranted(license.RESOURCE_ID),
+  useVisible: useLicenseVisible,
 };

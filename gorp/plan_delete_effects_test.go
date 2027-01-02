@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -232,12 +232,7 @@ var _ = Describe("PlanDelete effects", func() {
 					},
 				}),
 			)
-			for k := uint32(1); k <= 3; k++ {
-				Expect(
-					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
-				).
-					To(Succeed())
-			}
+			createPDChannels(ctx, db, channels, 3)
 		}
 		create = func(ctx SpecContext, tx gorp.Tx, entries ...any) {
 			GinkgoHelper()

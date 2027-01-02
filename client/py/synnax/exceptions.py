@@ -222,6 +222,14 @@ class AccountLinked(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
 
 
+class PullFirst(ValidationError):
+    """Raised by a commit of a file that both the Core and Git changed after the last
+    commit of its unit. A pull shows both changes.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.pull_first"
+
+
 class CrossedLinkError(ValidationError):
     """Raised by a write that leaves a link from one project to another, or from a
     global record to a record of a project. Its message names each link.
@@ -343,6 +351,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return ProviderLinked(encoded.data)
         if encoded.type.startswith(AccountLinked.TYPE):
             return AccountLinked(encoded.data)
+        if encoded.type.startswith(PullFirst.TYPE):
+            return PullFirst(encoded.data)
         if encoded.type.startswith(GlobalLinkError.TYPE):
             return GlobalLinkError(encoded.data)
         if encoded.type.startswith(CrossedLinkError.TYPE):

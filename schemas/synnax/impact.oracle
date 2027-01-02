@@ -178,7 +178,10 @@ UnitLine struct {
         @doc value "is the record that changes. Absent for a new one."
     }
     from        string?         {
-        @doc value "is the path that the record has now, for a rename."
+        @doc value """
+            is the path that the record has now, for a rename. That of a global device
+            that the apply moves into the unit is its path among the global records.
+        """
     }
     before      string?         {
         @doc value "is the file of the record now. Absent for a new one."
@@ -206,18 +209,34 @@ UnitLine struct {
             more than one fits.
         """
     }
+    devices     resource.ID[]   {
+        @doc value """
+            are the devices that the file of a found device can be, when it has none
+            yet: each device of its type that the unit holds with no file, and each
+            global one.
+        """
+    }
+    waits_for   string[]        {
+        @doc value """
+            are the paths of the devices that the record uses and that the apply leaves
+            out. The apply then leaves out the record too.
+        """
+    }
     unmatched   UnmatchedLink[] {
         @doc value """
-            are the secrets and the certificates that the file of a device names and
-            that the Core does not have. An apply does not set such a link: a new device
-            has none, and a stored device keeps the one that it has, if any.
+            are the links of the file to records that the Core does not have: the
+            secrets and the certificates of a device, and the records that an apply
+            leaves out of the tabs of a panel. An apply does not set such a link. A new
+            device has none, a stored device keeps the one that it has, if any, and a
+            panel has no such tab.
         """
     }
     choice      UnitChoice?     {
         @doc value """
             is what the apply does: the pick, or else the default. Absent when a person
-            must pick, and then the apply fails: one of racks, the delete of a channel
-            with recorded data, or a line with shortened above zero.
+            must pick, and then the apply fails: one of racks, the device of a file that
+            has none yet, the delete of a channel with recorded data, or a line with
+            shortened above zero.
         """
     }
     shortened   uint32          {
@@ -255,24 +274,30 @@ UnmatchedLink struct {
 }
 
 UnitPick struct {
-    path   string      {
+    path   string       {
         @doc value """
             is the path of the lines that the pick is for. A plan refuses a path that no
             file and no record has, and a second pick for one path.
         """
     }
-    choice UnitChoice? {
+    choice UnitChoice?  {
         @doc value "is what the apply does with the lines. Absent takes the default."
     }
-    from   string?     {
+    from   string?      {
         @doc value """
             is the path of the record with no file that the file is a rename of: where
             the Core has it, or where the last apply had it. Absent leaves the file a
             new record.
         """
     }
-    rack   rack.Key?   {
+    rack   rack.Key?    {
         @doc value "is the rack of a new record that needs one."
+    }
+    device resource.ID? {
+        @doc value """
+            is the device that the file is, one of the devices of its line. The apply
+            writes the file to that device and moves a global one into the unit.
+        """
     }
 
     @doc value "is what a person picks for the lines of a unit plan at one path."

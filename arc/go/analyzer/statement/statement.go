@@ -485,7 +485,9 @@ func synthReadsChannel[T antlr.ParserRuleContext](
 	return false
 }
 
-// rhsReadsVariable reports whether expr references a variable or input symbol.
+// rhsReadsVariable reports whether expr references a variable, an input, or a channel.
+// A channel that expr passes to a function declared later gets its read only after
+// call channels propagate, so this check counts the channel name.
 func rhsReadsVariable[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
@@ -496,7 +498,8 @@ func rhsReadsVariable[T antlr.ParserRuleContext](
 		if err != nil {
 			continue
 		}
-		if sym.IsValueVariable() || sym.Kind == symbol.KindInput {
+		if sym.IsValueVariable() || sym.Kind == symbol.KindInput ||
+			sym.Kind == symbol.KindChannel || sym.Type.Kind == types.KindChan {
 			return true
 		}
 	}

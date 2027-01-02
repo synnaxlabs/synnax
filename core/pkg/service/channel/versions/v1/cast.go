@@ -103,14 +103,14 @@ const sharedNote = "The result of the cast was the same series as its operand, s
 	"write to an element of one changed both. It is now a copy, so such a write " +
 	"changes only one."
 
-// Casts rewrites each cast of a v0.62 Core that Arc now refuses to a text with the
+// Casts rewrites each cast of a v0.62 Core that Arc now refuses, to a text with the
 // value that it had: a cast from a rate to a time span, and a cast to a series. `i64
-// ms(rate)`
-// becomes `i64 ms(i64(rate))`, which keeps the number of the rate. Each Result has the
-// casts to warn about in Casts: the ones that dropped a unit, the ones whose new text
-// makes a copy of a series that the text writes, and the ones that it keeps because it
-// cannot replace them or cannot read the type of the operand. It runs after the dash
-// pass.
+// ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the number of the rate. Each
+// Result has the casts to warn about in Casts: the ones that dropped a unit, the ones
+// whose new text makes a copy of a series that the text writes, and the ones that it
+// keeps because it cannot replace them or cannot read the type of the operand. Before
+// that, it writes a cast around each operator that gave no unit in a v0.62 Core and can
+// give one now, as in `f64(volts * amps)`. It runs after the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames
@@ -182,11 +182,7 @@ func (c Casts) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) 
 }
 
 func (c Casts) rewrite(ctx context.Context, src Source) (Result, error) {
-	r := Rewriter{Ambient: c.Ambient}
-	if c.Modules != nil {
-		r.Modules = c.Modules()
-	}
-	a, ok, err := r.Analyze(ctx, src, names{renames: c.Renames})
+	src, a, ok, err := c.dropUnit(ctx, src)
 	if err != nil || !ok {
 		return Result{Text: src.Text}, err
 	}

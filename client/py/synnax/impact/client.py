@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -41,6 +41,7 @@ from synnax.impact.types_gen import (
     RenameGroupResponse,
     UngroupGroupsChange,
     UngroupGroupsResponse,
+    UnitPick,
 )
 from x.fs import FilePath
 from x.telem import CrudeDataType, DataType
@@ -94,6 +95,15 @@ def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
             raise ValidationError(f"two picks for the record {key}")
         by_record[key] = pick.effect
     return by_record
+
+
+def _one_per_path(picks: list[UnitPick] | None) -> list[UnitPick]:
+    paths = set[str]()
+    for pick in picks or []:
+        if pick.path in paths:
+            raise ValidationError(f"two picks for the path {pick.path}")
+        paths.add(pick.path)
+    return picks or []
 
 
 def delete_channels(keys: list[channel.Key]) -> DeleteChange:

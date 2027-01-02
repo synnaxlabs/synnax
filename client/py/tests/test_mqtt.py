@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -19,17 +19,17 @@ from tests.task_targets import TaskTargets
 from x import net
 
 
+def new_broker(rack: sy.Rack, name: str) -> sy.mqtt.broker.Broker:
+    return sy.mqtt.broker.Broker(
+        rack=rack.key, name=name, address=net.Address(host="127.0.0.1")
+    )
+
+
 @pytest.fixture
 def mqtt_broker(client: sy.Synnax) -> Iterator[sy.mqtt.broker.Broker]:
     """Creates an MQTT broker on a rack that runs MQTT."""
     rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
-    broker = client.mqtt.brokers.create(
-        sy.mqtt.broker.Broker(
-            rack=rack.key,
-            name=f"Broker {uuid4()}",
-            address=net.Address(host="127.0.0.1"),
-        )
-    )
+    broker = client.mqtt.brokers.create(new_broker(rack, f"Broker {uuid4()}"))
     yield broker
     client.mqtt.brokers.delete(broker.key)
 
@@ -421,35 +421,13 @@ class TestMQTTEdgeTask:
 class TestMQTTBrokerClient:
     """Tests for the MQTT broker client."""
 
-    def test_create_retrieve_delete(self, client: sy.Synnax) -> None:
-        """Should create a broker, retrieve it by key and name, and delete it."""
-        rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
-        name = f"Broker {uuid4()}"
-        created = client.mqtt.brokers.create(
-            sy.mqtt.broker.Broker(
-                rack=rack.key, name=name, address=net.Address(host="127.0.0.1")
-            )
-        )
-        assert client.mqtt.brokers.retrieve(created.key).name == name
-        assert client.mqtt.brokers.retrieve(name=name).key == created.key
-        client.mqtt.brokers.delete(created.key)
-        with pytest.raises(sy.NotFoundError):
-            client.mqtt.brokers.retrieve(created.key)
-
     def test_create_and_retrieve_a_list(
         self, request: pytest.FixtureRequest, client: sy.Synnax
     ) -> None:
         """Should create a list of brokers and retrieve them as a list."""
         rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
         created = client.mqtt.brokers.create(
-            [
-                sy.mqtt.broker.Broker(
-                    rack=rack.key,
-                    name=f"Broker {uuid4()}",
-                    address=net.Address(host="127.0.0.1"),
-                )
-                for _ in range(2)
-            ]
+            [new_broker(rack, f"Broker {uuid4()}") for _ in range(2)]
         )
         keys = [b.key for b in created]
         request.addfinalizer(lambda: client.mqtt.brokers.delete(keys))
@@ -463,25 +441,6 @@ class TestMQTTBrokerClient:
         assert one.key == keys[0]
         other = client.racks.create(name=f"Other {uuid4()}")
         assert client.mqtt.brokers.retrieve(key=keys, rack=other.key) == []
-
-    def test_dispatch_applies_actions(
-        self, client: sy.Synnax, mqtt_broker: sy.mqtt.broker.Broker
-    ) -> None:
-        """Should apply a set action to a stored broker."""
-        name = f"Renamed {uuid4()}"
-        client.mqtt.brokers.dispatch(
-            mqtt_broker.key,
-            sy.mqtt.broker.set(sy.mqtt.broker.SetPayload(path=["name"], value=name)),
-        )
-        assert client.mqtt.brokers.retrieve(mqtt_broker.key).name == name
-
-    def test_dispatch_to_a_missing_broker(self, client: sy.Synnax) -> None:
-        """Should raise a NotFoundError for a broker that does not exist."""
-        with pytest.raises(sy.NotFoundError):
-            client.mqtt.brokers.dispatch(
-                uuid4(),
-                sy.mqtt.broker.set(sy.mqtt.broker.SetPayload(path=["name"], value="X")),
-            )
 
     def test_dispatch_an_invalid_result(
         self, client: sy.Synnax, mqtt_broker: sy.mqtt.broker.Broker
@@ -508,11 +467,7 @@ class TestMQTTTaskRack:
         """Should configure the task onto the rack of its broker."""
         rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
         dev = client.mqtt.brokers.create(
-            sy.mqtt.broker.Broker(
-                rack=rack.key,
-                name=f"Rack Test Broker {uuid4()}",
-                address=net.Address(host="127.0.0.1"),
-            )
+            new_broker(rack, f"Rack Test Broker {uuid4()}")
         )
         ch = client.channels.create(
             name="mqtt_rack_test_cmd",

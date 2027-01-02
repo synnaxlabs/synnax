@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"fmt"
 	"sync"
 	"testing"
@@ -107,7 +106,7 @@ func runBenchState(b *testing.B) *state.State {
 // function stops it.
 func commitLoop(b *testing.B, s *state.State) (stop func() error) {
 	b.Helper()
-	w, err := s.OpenWriter(context.Background(), state.WriterConfig{
+	w, err := s.OpenWriter(b.Context(), state.WriterConfig{
 		Keys:  []state.WriterKey{{Key: 1, DataType: 4}, {Key: 2, DataType: 4}},
 		Clock: 1,
 		Start: 1,

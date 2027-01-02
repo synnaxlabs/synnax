@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -29,7 +29,7 @@ from synnax.impact import (
     UnitPlan,
     UnitPlanParams,
 )
-from synnax.impact.client import _wire_picks
+from synnax.impact.client import _one_per_path, _wire_picks
 from synnax.tree import checkout as git
 from synnax.tree.errors import GitError, UnknownProjectError
 from x.fs import FilePath
@@ -233,14 +233,15 @@ class Client:
         found = self._find(unit.unit, names, project, new_project)
         base_commit, base = None, dict[str, bytes]()
         if found.commit is not None and not no_base:
-            base_commit, base = found.commit, _read_base(unit, found)
+            base_commit = found.commit
+            base = _read_base(unit, found.commit, found.commit_path or "")
         upload = _Upload(
             params=UnitPlanParams(
                 path=unit.unit,
                 project=found.project,
                 commit=unit.commit,
                 base_commit=base_commit,
-                picks=_one_per_path(picks or []),
+                picks=_one_per_path(picks),
                 holder_picks=_wire_picks(holder_picks),
             ),
             files=files,
@@ -380,15 +381,6 @@ class Client:
         )
 
 
-def _one_per_path(picks: list[UnitPick]) -> list[UnitPick]:
-    paths = set[str]()
-    for pick in picks:
-        if pick.path in paths:
-            raise ValidationError(f"two picks for the path {pick.path}")
-        paths.add(pick.path)
-    return picks
-
-
 def _is_sent(path: str, unit: str) -> bool:
     """Returns whether a plan of unit sends the file at path in a tree: a file of the
     unit, or the format of the tree.
@@ -396,9 +388,8 @@ def _is_sent(path: str, unit: str) -> bool:
     return path == git.FORMAT_FILE or git.in_unit(path, unit)
 
 
-def _read_base(unit: git.Checkout, found: UnitFindResponse) -> dict[str, bytes]:
+def _read_base(unit: git.Checkout, commit: str, folder: str) -> dict[str, bytes]:
     """Returns the files of the unit at the commit that it applied last."""
-    commit, folder = found.commit or "", found.commit_path or ""
     name = unit.unit or "The root of the tree"
     if not unit.has(commit):
         fetch = "git fetch --unshallow" if unit.is_shallow() else "git fetch"

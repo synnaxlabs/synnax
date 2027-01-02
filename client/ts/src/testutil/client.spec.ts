@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -80,7 +80,10 @@ describe("createTestClient lifetime", () => {
 describe("holdRequests", () => {
   it("should send a held request only once released", async () => {
     const sent: string[] = [];
+    // A client with a cache fetches the built-in channels each time its change stream
+    // goes live, which can happen after connect and send another held request.
     const client = createTestClient({
+      cache: false,
       middleware: [
         async (ctx, next) => {
           sent.push(ctx.target);

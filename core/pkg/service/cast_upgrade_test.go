@@ -105,6 +105,9 @@ func f() i64 ms {
     e := i64 ms(i64 hz(i64 ms(rate)))
     g := i64 ms(rates[1]) + i64 ms(rate * 2)
     h := f"{i64 ms(rate)}"
+    k i64 ms := 10 / 2s
+    l := i64 ms(10 / 2s) + i64 ms(rate * 2s)
+    n := i64 ms(rate) * 2s
     return a + b + e + g + m.period(m.rate()) + i64 ms(m.rate())
 }
 time.interval(i64 ms(10hz)) -> tick()
@@ -112,7 +115,7 @@ time.interval(period=i64 ns(rate)) -> tick()
 start := 1
 start -> time.wait(duration=i64 ns(10hz)) -> tick()`}, nil)
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(statusDescriptions(ctx, n, message)).To(HaveLen(14))
+		Expect(statusDescriptions(ctx, n, message)).To(HaveLen(15))
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 

@@ -90,10 +90,7 @@ ProgramChange struct {
 
 AffectedProgram struct {
     record  resource.ID     {
-        @doc value """
-            is the Arc, the channel that the calculation writes, or the task that sends
-            out commands.
-        """
+        @doc value "is the Arc, the channel that the calculation writes, or the task."
     }
     name    string          {
         @doc value "is the name of the record."
@@ -455,6 +452,11 @@ Point struct {
             when the task names only the device.
         """
     }
+    names    string[]     {
+        @doc value """
+            are the other names of the address, such as the terminal of a digital line.
+        """
+    }
     disabled bool = false {
         @doc value "is whether the task skips the point."
     }
@@ -604,6 +606,11 @@ Where filter Channel {
     @go marshal
     @go output         "core/pkg/service/channel"
     @go request_output "core/pkg/api/channel"
+    @request by_point  """
+        makes the search term also match a channel by the name of a device and the
+        address where a task uses it there, such as "daq left ain2". It is for lists
+        that a person reads.
+    """
     @request project   project.Key """
         is the project to read each path of the where in, and each name of a strict
         where: from the top of the project and of the Global tier. An absent project
