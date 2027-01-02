@@ -42,6 +42,7 @@ type checkGraph struct {
 }
 
 func newCheckGraph(
+	ctx context.Context,
 	host *join.Host,
 	inputs []types.Type,
 	arrival []bool,
@@ -79,7 +80,7 @@ func newCheckGraph(
 		g.sources = append(g.sources, ps.Node("source_"+strconv.Itoa(i)))
 	}
 	g.ctx = node.Context{
-		Context:         context.Background(),
+		Context:         ctx,
 		Elapsed:         5 * telem.Second,
 		MarkChanged:     func(i int) { g.emitted = append(g.emitted, i) },
 		MarkSelfChanged: func() { g.woke = true },
@@ -156,14 +157,19 @@ func historyHost(until *telem.TimeStamp, missing func([]int)) *join.Host {
 }
 
 // historyGraph returns a graph that joins n f64 inputs on input 0 with a history host.
-func historyGraph(until *telem.TimeStamp, missing func([]int), n int) *checkGraph {
+func historyGraph(
+	ctx context.Context,
+	until *telem.TimeStamp,
+	missing func([]int),
+	n int,
+) *checkGraph {
 	GinkgoHelper()
 	inputs := make([]types.Type, n)
 	for i := range inputs {
 		inputs[i] = types.F64()
 	}
 	return MustSucceed(
-		newCheckGraph(historyHost(until, missing), inputs, make([]bool, n), 0),
+		newCheckGraph(ctx, historyHost(until, missing), inputs, make([]bool, n), 0),
 	)
 }
 
@@ -177,8 +183,11 @@ func twoFloats() []types.Type { return []types.Type{types.F64(), types.F64()} }
 
 var _ = Describe("Check: the join node", func() {
 	It("Should give each output the values of its input held at the primary's stamps, "+
-		"with the primary's stamps, alignment, time range, and clock", func() {
+		"with the primary's stamps, alignment, time range, and clock", func(
+		ctx SpecContext,
+	) {
 		g := MustSucceed(newCheckGraph(
+			ctx,
 			liveHost(join.Config{}),
 			twoFloats(),
 			[]bool{false, false},
@@ -222,9 +231,9 @@ var _ = Describe("Check: the join node", func() {
 	})
 
 	It("Should report a refused push with the index of its input, and still take the "+
-		"pushes of the other inputs", func() {
+		"pushes of the other inputs", func(ctx SpecContext) {
 		until := telem.TimeStampMax
-		g := historyGraph(&until, nil, 3)
+		g := historyGraph(ctx, &until, nil, 3)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.push(1, telem.NewSeriesV[int32](1, 2, 3), stampsAt(0, 1, 2, 3))
 		g.push(2, telem.NewSeriesV(10.0, 20.0, 30.0), stampsAt(0, 1, 2, 3))
@@ -244,9 +253,11 @@ var _ = Describe("Check: the join node", func() {
 	})
 
 	It("Should give no output for a stamp after the stamp that a history read has "+
-		"stepped to, and give it once the read steps past it with no new frame", func() {
+		"stepped to, and give it once the read steps past it with no new frame", func(
+		ctx SpecContext,
+	) {
 		until := ms(5)
-		g := historyGraph(&until, nil, 2)
+		g := historyGraph(ctx, &until, nil, 2)
 		millis := span(1, 10, 1)
 		g.push(0, valuesOf(millis), stampsAt(0, millis...))
 		g.push(1, valuesOf(millis), stampsAt(0, millis...))
@@ -272,9 +283,9 @@ var _ = Describe("Check: the join node", func() {
 	})
 
 	It("Should emit one run of joined samples per pass, and wake itself until it has "+
-		"emitted each run", func() {
+		"emitted each run", func(ctx SpecContext) {
 		until := telem.TimeStamp(0)
-		g := historyGraph(&until, nil, 2)
+		g := historyGraph(ctx, &until, nil, 2)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.next()
@@ -300,9 +311,9 @@ var _ = Describe("Check: the join node", func() {
 	})
 
 	It("Should take the pushes of a history read while runs wait to be emitted, past "+
-		"the samples that a join holds unpassed", func() {
+		"the samples that a join holds unpassed", func(ctx SpecContext) {
 		until := telem.TimeStamp(0)
-		g := historyGraph(&until, nil, 2)
+		g := historyGraph(ctx, &until, nil, 2)
 		g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 		g.next()
@@ -338,9 +349,9 @@ var _ = Describe("Check: the join node", func() {
 	It(
 		"Should ask to run again at once while runs wait to be emitted, and only on the "+
 			"next cycle while a history read waits for its stamps",
-		func() {
+		func(ctx SpecContext) {
 			until := telem.TimeStamp(0)
-			g := historyGraph(&until, nil, 2)
+			g := historyGraph(ctx, &until, nil, 2)
 			g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 			g.push(1, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 			g.next()
@@ -362,9 +373,12 @@ var _ = Describe("Check: the join node", func() {
 	)
 
 	It("Should load the stored samples of each input other than the primary that has "+
-		"a clock, once, and hold the last of them for the first primary stamps", func() {
+		"a clock, once, and hold the last of them for the first primary stamps", func(
+		ctx SpecContext,
+	) {
 		var loaded []int
 		g := MustSucceed(newCheckGraph(
+			ctx,
 			liveHost(join.Config{
 				Load: func(
 					_ context.Context,
@@ -404,7 +418,7 @@ var _ = Describe("Check: the join node", func() {
 	DescribeTable(
 		"Should load at the first stamp of the primary, and keep each output "+
 			"from it on",
-		func(pushedBefore, pushedWith, stored []int, want []float64) {
+		func(ctx SpecContext, pushedBefore, pushedWith, stored []int, want []float64) {
 			var (
 				at, ends []telem.TimeStamp
 				end      = telem.TimeStampMax
@@ -413,6 +427,7 @@ var _ = Describe("Check: the join node", func() {
 				end = ms(pushed[0])
 			}
 			g := MustSucceed(newCheckGraph(
+				ctx,
 				liveHost(join.Config{
 					Load: func(
 						_ context.Context,
@@ -469,8 +484,9 @@ var _ = Describe("Check: the join node", func() {
 			[]int{45}, []float64{45, 45}),
 	)
 
-	It("Should report a failed load, and still join the inputs", func() {
+	It("Should report a failed load, and still join the inputs", func(ctx SpecContext) {
 		g := MustSucceed(newCheckGraph(
+			ctx,
 			liveHost(join.Config{
 				Load: func(
 					context.Context, int, telem.TimeStamp, telem.TimeStamp, int64,
@@ -492,10 +508,11 @@ var _ = Describe("Check: the join node", func() {
 
 	It("Should give a history read the same outputs from samples loaded before From "+
 		"as from the same samples pushed, and load each input other than the primary "+
-		"once", func() {
+		"once", func(ctx SpecContext) {
 		until := telem.TimeStampMax
 		var loads []int
 		loaded := MustSucceed(newCheckGraph(
+			ctx,
 			MustSucceed(join.NewHost(join.Config{
 				From:  ms(17),
 				Until: func() telem.TimeStamp { return until },
@@ -516,6 +533,7 @@ var _ = Describe("Check: the join node", func() {
 			0,
 		))
 		pushed := MustSucceed(newCheckGraph(
+			ctx,
 			MustSucceed(join.NewHost(join.Config{
 				From:  ms(17),
 				Until: func() telem.TimeStamp { return until },
@@ -554,9 +572,10 @@ var _ = Describe("Check: the join node", func() {
 	})
 
 	It("Should report a failed load of a history read, and still join the inputs",
-		func() {
+		func(ctx SpecContext) {
 			until := telem.TimeStampMax
 			g := MustSucceed(newCheckGraph(
+				ctx,
 				MustSucceed(join.NewHost(join.Config{
 					From:  ms(1),
 					Until: func() telem.TimeStamp { return until },
@@ -586,12 +605,14 @@ var _ = Describe("Check: the join node", func() {
 		}
 
 		It("Should hold the last sample of each input to the primary's last stamp, "+
-			"however long ago the input stopped, with no call of the hook", func() {
+			"however long ago the input stopped, with no call of the hook", func(
+			ctx SpecContext,
+		) {
 			var (
 				until = telem.TimeStampMax
 				calls [][]int
 			)
-			g := historyGraph(&until, record(&calls), 3)
+			g := historyGraph(ctx, &until, record(&calls), 3)
 			primaryMillis := span(0, 100_000, 10)
 			g.push(0, valuesOf(primaryMillis), stampsAt(0, primaryMillis...))
 			g.push(1, valuesOf(span(0, 30, 10)), stampsAt(0, span(0, 30, 10)...))
@@ -609,12 +630,14 @@ var _ = Describe("Check: the join node", func() {
 		})
 
 		It("Should give the missing inputs in the order that the join finds them, "+
-			"each once, and no output before each input has a sample", func() {
+			"each once, and no output before each input has a sample", func(
+			ctx SpecContext,
+		) {
 			var (
 				until = telem.TimeStampMax
 				calls [][]int
 			)
-			g := historyGraph(&until, record(&calls), 3)
+			g := historyGraph(ctx, &until, record(&calls), 3)
 			primaryMillis := span(0, 100, 10)
 			g.push(0, valuesOf(primaryMillis), stampsAt(0, primaryMillis...))
 			g.push(1, valuesOf(span(20, 30, 10)), stampsAt(0, span(20, 30, 10)...))
@@ -627,12 +650,14 @@ var _ = Describe("Check: the join node", func() {
 		})
 
 		It("Should give the hook each missing input once while runs wait to be "+
-			"emitted, and only the inputs that a later pass finds", func() {
+			"emitted, and only the inputs that a later pass finds", func(
+			ctx SpecContext,
+		) {
 			var (
 				until = telem.TimeStamp(0)
 				calls [][]int
 			)
-			g := historyGraph(&until, record(&calls), 3)
+			g := historyGraph(ctx, &until, record(&calls), 3)
 			// Input 2 has its first sample at 5 ms, and input 1 at 15 ms.
 			g.push(0, valuesOf(span(1, 3, 1)), stampsAt(0, 1, 2, 3))
 			g.push(1, valuesOf([]int{15}), stampsAt(0, 15))
@@ -654,9 +679,12 @@ var _ = Describe("Check: the join node", func() {
 		})
 
 		It("Should call the hook in each pass of a live join whose primary goes on "+
-			"while another input has no sample, and stop at its first", func() {
+			"while another input has no sample, and stop at its first", func(
+			ctx SpecContext,
+		) {
 			var calls [][]int
 			g := MustSucceed(newCheckGraph(
+				ctx,
 				liveHost(join.Config{Missing: record(&calls)}),
 				twoFloats(),
 				[]bool{false, false},
@@ -683,12 +711,14 @@ var _ = Describe("Check: the join node", func() {
 			Expect(calls).To(Equal([][]int{{1}, {1}, {1}}))
 		})
 
-		It("Should not call the hook in a pass where no stamp drops", func() {
+		It("Should not call the hook in a pass where no stamp drops", func(
+			ctx SpecContext,
+		) {
 			var (
 				until = telem.TimeStampMax
 				calls [][]int
 			)
-			g := historyGraph(&until, record(&calls), 2)
+			g := historyGraph(ctx, &until, record(&calls), 2)
 			millis := span(0, 30, 10)
 			g.push(0, valuesOf(millis), stampsAt(0, millis...))
 			g.push(1, valuesOf(millis), stampsAt(0, millis...))
@@ -697,8 +727,11 @@ var _ = Describe("Check: the join node", func() {
 		})
 	})
 
-	It("Should pair an arrival-timed input of a live join by its arrival", func() {
+	It("Should pair an arrival-timed input of a live join by its arrival", func(
+		ctx SpecContext,
+	) {
 		g := MustSucceed(newCheckGraph(
+			ctx,
 			liveHost(join.Config{}),
 			twoFloats(),
 			[]bool{false, true},
@@ -712,9 +745,10 @@ var _ = Describe("Check: the join node", func() {
 		Expect(values.Unmarshal[float64]()).To(Equal([]float64{6, 6, 6}))
 	})
 
-	It("Should join string inputs", func() {
+	It("Should join string inputs", func(ctx SpecContext) {
 		until := telem.TimeStampMax
 		g := MustSucceed(newCheckGraph(
+			ctx,
 			historyHost(&until, nil),
 			[]types.Type{types.F64(), types.String()},
 			[]bool{false, false},
@@ -729,7 +763,7 @@ var _ = Describe("Check: the join node", func() {
 
 	DescribeTable(
 		"Should refuse a node that the join cannot take",
-		func(live bool, arrival []bool, primary int) {
+		func(ctx SpecContext, live bool, arrival []bool, primary int) {
 			var host *join.Host
 			until := telem.TimeStampMax
 			if live {
@@ -737,7 +771,7 @@ var _ = Describe("Check: the join node", func() {
 			} else {
 				host = historyHost(&until, nil)
 			}
-			Expect(newCheckGraph(host, twoFloats(), arrival, primary)).Error().
+			Expect(newCheckGraph(ctx, host, twoFloats(), arrival, primary)).Error().
 				To(MatchError(validate.ErrValidation))
 		},
 		Entry("a primary past the last input", true, []bool{false, false}, 2),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,14 +39,23 @@ type windowGraph struct {
 // windowSpan is the duration of each window.
 const windowSpan = 10 * telem.Millisecond
 
-func newWindowGraph(kind string, opts ...math.Option) *windowGraph {
+func newWindowGraph(
+	ctx context.Context,
+	kind string,
+	opts ...math.Option,
+) *windowGraph {
 	GinkgoHelper()
-	return newCountGraph(kind, 0, opts...)
+	return newCountGraph(ctx, kind, 0, opts...)
 }
 
 // newCountGraph returns a graph whose node resets once it has count samples, or never
 // when count is 0.
-func newCountGraph(kind string, count int64, opts ...math.Option) *windowGraph {
+func newCountGraph(
+	ctx context.Context,
+	kind string,
+	count int64,
+	opts ...math.Option,
+) *windowGraph {
 	GinkgoHelper()
 	reduce := ir.Node{
 		Key:  "reduce",
@@ -75,7 +84,7 @@ func newCountGraph(kind string, count int64, opts ...math.Option) *windowGraph {
 	ps := MustSucceed(node.New(graph))
 	g := &windowGraph{source: ps.Node(source.Key), state: ps.Node(reduce.Key)}
 	g.ctx = node.Context{
-		Context:         context.Background(),
+		Context:         ctx,
 		Elapsed:         5 * telem.Second,
 		MarkChanged:     func(int) { g.emitted = true },
 		MarkSelfChanged: func() { g.woke = true },
@@ -83,7 +92,7 @@ func newCountGraph(kind string, count int64, opts ...math.Option) *windowGraph {
 		SetDeadline:     func(d telem.TimeSpan) { g.deadlines = append(g.deadlines, d) },
 		ReportError:     func(err error) { Fail(err.Error()) },
 	}
-	host := MustSucceed(math.NewHost(context.Background(), nil, opts...))
+	host := MustSucceed(math.NewHost(ctx, nil, opts...))
 	g.node = MustSucceed(host.Create(node.Config{
 		Node:    reduce,
 		State:   g.state,
@@ -179,8 +188,8 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 	DescribeTable(
 		"Should end each window with the reduction of its samples, however "+
 			"the input splits into series",
-		func(kind string, splits [][2]int) {
-			g := newWindowGraph(kind, math.WithSampleTime())
+		func(ctx SpecContext, kind string, splits [][2]int) {
+			g := newWindowGraph(ctx, kind, math.WithSampleTime())
 			last := map[int]float64{}
 			for _, s := range splits {
 				for _, w := range g.push(telem.Alignment(s[0]), span(s[0], s[1])) {
@@ -214,8 +223,8 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 	)
 
 	It("Should emit one value per pass for each window that a series spans, at the "+
-		"last sample of the window in the series", func() {
-		g := newWindowGraph("avg", math.WithSampleTime())
+		"last sample of the window in the series", func(ctx SpecContext) {
+		g := newWindowGraph(ctx, "avg", math.WithSampleTime())
 		windows := g.push(1000, span(3, 25))
 		Expect(windows).To(HaveLen(3))
 		for i, end := range []int{9, 19, 25} {
@@ -237,16 +246,16 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 	})
 
 	It("Should ask to run again at once while it holds windows it has not "+
-		"emitted", func() {
-		g := newWindowGraph("avg", math.WithSampleTime())
+		"emitted", func(ctx SpecContext) {
+		g := newWindowGraph(ctx, "avg", math.WithSampleTime())
 		g.push(0, span(0, 29))
 		Expect(g.deadlines).ToNot(BeEmpty())
 		Expect(g.deadlines).To(HaveEach(BeNumerically("<=", g.ctx.Elapsed)))
 	})
 
 	It("Should restart the value of a window in the pass after the window holds the "+
-		"count of samples", func() {
-		g := newCountGraph("avg", 3, math.WithSampleTime())
+		"count of samples", func(ctx SpecContext) {
+		g := newCountGraph(ctx, "avg", 3, math.WithSampleTime())
 		for _, pass := range []struct {
 			millis []int
 			value  float64
@@ -262,8 +271,8 @@ var _ = Describe("Check: absolute windows of avg, min, and max", func() {
 	})
 
 	It("Should end a window at the first sample a duration after its start without "+
-		"the option", func() {
-		g := newWindowGraph("avg")
+		"the option", func(ctx SpecContext) {
+		g := newWindowGraph(ctx, "avg")
 		mean := func(first, last int) float64 {
 			sum := 0.0
 			for m := first; m <= last; m++ {
