@@ -54,7 +54,11 @@ var _ = Describe("Default Registry", func() {
 		cancel()
 		return ctx
 	}
-	formatOne := func(ctx context.Context, r *format.Registry, ext string) format.Result {
+	formatOne := func(
+		ctx context.Context,
+		r *format.Registry,
+		ext string,
+	) format.Result {
 		files := []format.File{
 			{Path: filepath.Join(repoRoot, "file"+ext), Content: []byte("x")},
 		}

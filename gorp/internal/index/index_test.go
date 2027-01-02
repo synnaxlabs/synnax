@@ -105,9 +105,9 @@ var _ = Describe("Index", func() {
 					e := newEngine()
 					_, finish := e.Populate()
 					defer finish(nil)
-					ctx, cancel := context.WithCancel(ctx)
+					canceled, cancel := context.WithCancel(ctx)
 					cancel()
-					Expect(e.Wait(ctx)).To(MatchError(context.Canceled))
+					Expect(e.Wait(canceled)).To(MatchError(context.Canceled))
 				})
 
 				It("Should return the load result from Wait after ctx ends", func(
@@ -116,10 +116,10 @@ var _ = Describe("Index", func() {
 					e := newEngine()
 					_, finish := e.Populate()
 					finish(errLoad)
-					ctx, cancel := context.WithCancel(ctx)
+					canceled, cancel := context.WithCancel(ctx)
 					cancel()
 					for range 20 {
-						Expect(e.Wait(ctx)).To(MatchError(errLoad))
+						Expect(e.Wait(canceled)).To(MatchError(errLoad))
 					}
 				})
 

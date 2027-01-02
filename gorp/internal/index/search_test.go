@@ -60,9 +60,9 @@ var _ = Describe("Search", func() {
 			loading := index.NewSearch[*scope, int](index.DefaultRetained)
 			_, finish := loading.Populate()
 			defer finish(nil)
-			ctx, cancel := context.WithCancel(ctx)
+			canceled, cancel := context.WithCancel(ctx)
 			cancel()
-			Expect(loading.Wait(ctx)).To(MatchError(context.Canceled))
+			Expect(loading.Wait(canceled)).To(MatchError(context.Canceled))
 		})
 
 		It("Should return the load error from every read", func(ctx SpecContext) {

@@ -124,11 +124,11 @@ var _ = Describe("Registry", func() {
 		)
 
 		It("Should fail every file on a canceled context", func(ctx SpecContext) {
-			ctx, cancel := context.WithCancel(ctx)
+			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			r := format.NewRegistry()
 			r.Register(".go", &fakeFormatter{tag: "f"})
-			out := r.FormatBatch(ctx, []format.File{
+			out := r.FormatBatch(canceled, []format.File{
 				{Path: "/x/a.go", Content: []byte("A")},
 				{Path: "/x/b.go", Content: []byte("B")},
 			}, 1)

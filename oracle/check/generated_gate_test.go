@@ -116,10 +116,10 @@ var _ = Describe("GeneratedGate", func() {
 	})
 
 	It("aborts on a canceled context", func(ctx SpecContext) {
-		ctx, cancel := context.WithCancel(ctx)
+		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		gate := check.NewGeneratedGate(formatters, 1)
-		report := gate.Run(ctx, resultWith([]plugin.File{
+		report := gate.Run(canceled, resultWith([]plugin.File{
 			{Path: "out/x.gen.go", Content: []byte("hi")},
 		}), check.Env{RepoRoot: repoRoot})
 		Expect(report.Status).To(Equal(check.StatusFail))
