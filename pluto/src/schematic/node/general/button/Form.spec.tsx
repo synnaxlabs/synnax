@@ -11,7 +11,7 @@ import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
-import type { FC, PropsWithChildren } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { CreatePromptStub } from "@/enumeration/testutil";
@@ -82,6 +82,13 @@ describe("ButtonForm", () => {
 });
 
 describe("ButtonForm confirm", () => {
+  const Base = createSynnaxWrapper({ client: null });
+  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+    <Base>
+      <CreatePromptStub>{children}</CreatePromptStub>
+    </Base>
+  );
+
   const renderControl = (
     config: Partial<schematic.ButtonNodeConfig> = {},
   ): RenderFormResult =>
@@ -89,7 +96,7 @@ describe("ButtonForm confirm", () => {
       <Button.spec.Form tab="control" onTabChange={vi.fn()} />,
       Node.createConfig({ variant: "button", ...config }),
       schematic.buttonNodeConfigZ,
-      createSynnaxWrapper({ client: null }),
+      Wrapper,
     );
 
   it("should be off until a user turns it on", async () => {

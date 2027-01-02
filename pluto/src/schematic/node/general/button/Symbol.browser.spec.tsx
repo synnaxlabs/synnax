@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,9 @@ import { createControl, SELF } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { untilAsked } from "@/vis/command/testutil";
 import { canvasTest } from "@/vis/render/testutil";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 const COMMAND: channel.Key = 7;
 
@@ -46,7 +48,11 @@ const renderButton = async (
   const control = createControl();
   const Synnax = createSynnaxWrapper({
     client: null,
-    additionalRegistry: { ...button.REGISTRY, ...control.registry },
+    additionalRegistry: {
+      ...button.REGISTRY,
+      ...stateIndicator.REGISTRY,
+      ...control.registry,
+    },
     telemFactories: [factory],
     renderContext: canvasTest.record(),
   });
@@ -85,10 +91,7 @@ const renderButton = async (
   const press = async (name: string): Promise<void> =>
     await act(async () => await userEvent.click(result.getByRole("button", { name })));
   const dialog = (): HTMLElement | null => result.queryByRole("dialog");
-  // The dialog places itself in a later render, which act would hold back while a press
-  // in it waits for that place.
-  const expectAsked = async (): Promise<void> =>
-    await expect.poll(() => dialog()?.classList.contains("lyra--visible")).toBe(true);
+  const expectAsked = async (): Promise<void> => await untilAsked(dialog);
   return { ...result, sent, press, dialog, expectAsked };
 };
 
@@ -223,9 +226,6 @@ describe("Button.Symbol confirm", () => {
     expect(dialog()).toBeNull();
     const hold = async (): Promise<void> => {
       await act(async () => await userEvent.click(el, { delay: 400 }));
-      // The timer of the hold opens the dialog as this act ends, and the browser places
-      // it in the next frame.
-      await act(async () => await new Promise((r) => requestAnimationFrame(() => r())));
       await expectAsked();
     };
     await hold();

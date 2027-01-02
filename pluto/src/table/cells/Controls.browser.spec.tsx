@@ -50,6 +50,7 @@ import {
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
+import { untilAsked } from "@/vis/command/testutil";
 import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
@@ -417,10 +418,9 @@ describe("Cell.Button confirm", () => {
 
   type Setup = Awaited<ReturnType<typeof setup>>;
   const dialog = (s: Setup) => s.queryByRole("dialog");
-  // The dialog places itself in a later render, and takes no press until then.
   const ask = async (s: Setup): Promise<void> => {
     await click(s.getByRole("button", { name: "Purge" }));
-    await expect.poll(() => dialog(s)?.classList.contains("lyra--visible")).toBe(true);
+    await untilAsked(() => dialog(s));
   };
 
   it.each([
@@ -1090,9 +1090,7 @@ describe("the wait of a control cell for its device", () => {
   it("should count from Send for a button that asks, and not from the press", async () => {
     const s = await setupWait({ ...BUTTON, confirmRequired: true }, { values: OFF });
     await click(s.getByRole("button", { name: "Purge" }));
-    await expect
-      .poll(() => s.queryByRole("dialog")?.classList.contains("lyra--visible"))
-      .toBe(true);
+    await untilAsked(() => s.queryByRole("dialog"));
     await s.advance(10_000);
     expect(s.light()).toBeNull();
     expect(s.badge()).toBeNull();
