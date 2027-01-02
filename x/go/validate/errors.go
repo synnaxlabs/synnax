@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,10 @@ type PathError struct {
 type encodedPathError struct {
 	Error errors.Payload `json:"error"`
 	Path  []string       `json:"path"`
+	// Prefix is the text before the path, such as the name of a file.
+	Prefix string `json:"prefix,omitempty"`
+	// Others are the other errors of the join that holds the path error, in order.
+	Others []errors.Payload `json:"others,omitempty"`
 }
 
 func pathToSegments(path ...string) []string {
@@ -123,6 +127,91 @@ func NewInvalidTypeError(expected, received string) error {
 	)
 }
 
+// flatten returns the errors of each join in err, outside of a PathError, or err alone.
+// The text before a join goes to its first error, so the messages stay the same.
+func flatten(err error) []error {
+	join := err
+	for ; join != nil; join = errors.Unwrap(join) {
+		if _, ok := join.(PathError); ok {
+			return []error{err}
+		}
+		if _, ok := join.(interface{ Unwrap() []error }); ok {
+			break
+		}
+	}
+	members := errors.UnwrapMulti(join)
+	if len(members) == 0 {
+		return []error{err}
+	}
+	prefix, _ := errors.Prefix(err, join)
+	flat := make([]error, 0, len(members))
+	for i, m := range members {
+		if i == 0 && prefix != "" {
+			m = errors.Wrap(m, prefix)
+		}
+		flat = append(flat, flatten(m)...)
+	}
+	return flat
+}
+
+func isPathed(err error) bool {
+	_, ok := errors.AsType[PathError](err)
+	return ok
+}
+
+// Replace returns err with another error in place of each one that replace returns true
+// for. It keeps the joins, the paths, and the text around each one, and asks for a
+// cause before the error that wraps it. A wrapper that hides the message of a replaced
+// cause goes with it.
+func Replace(err error, replace func(error) (error, bool)) error {
+	if next, ok := replaceIn(err, replace); ok {
+		return next
+	}
+	return err
+}
+
+func replaceIn(err error, replace func(error) (error, bool)) (error, bool) {
+	if err == nil {
+		return nil, false
+	}
+	if errPath, ok := err.(PathError); ok {
+		if errPath.Err, ok = replaceIn(errPath.Err, replace); ok {
+			return errPath, true
+		}
+		return replace(err)
+	}
+	if _, ok := err.(interface{ Unwrap() []error }); ok {
+		if members := errors.UnwrapMulti(err); members != nil {
+			return replaceMembers(members, replace)
+		}
+	}
+	cause := errors.Unwrap(err)
+	next, ok := replaceIn(cause, replace)
+	if !ok {
+		return replace(err)
+	}
+	if prefix, _ := errors.Prefix(err, cause); prefix != "" {
+		next = errors.Wrap(next, prefix)
+	}
+	return next, true
+}
+
+func replaceMembers(
+	members []error,
+	replace func(error) (error, bool),
+) (error, bool) {
+	var replaced bool
+	next := make([]error, len(members))
+	for i, m := range members {
+		n, ok := replaceIn(m, replace)
+		if !ok {
+			n = m
+		}
+		next[i], replaced = n, replaced || ok
+	}
+	return errors.Join(next...), replaced
+}
+
 const (
 	baseErrorType = "sy.validation"
 	pathErrorType = baseErrorType + ".path"
@@ -130,13 +219,21 @@ const (
 
 func encode(c *errors.Codec, err error) (errors.Payload, bool) {
 	if errPath, ok := errors.AsType[PathError](err); ok {
-		internal := c.Encode(errPath.Err, false)
+		encoded := encodedPathError{Path: errPath.Path}
+		members := flatten(err)
+		first := slices.IndexFunc(members, isPathed)
+		for i, m := range members {
+			if i != first {
+				encoded.Others = append(encoded.Others, c.Encode(m, false))
+				continue
+			}
+			// A wrapper can hide the message of the path error. Its text goes then.
+			encoded.Prefix, _ = errors.Prefix(m, errPath)
+		}
+		encoded.Error = c.Encode(errPath.Err, false)
 		return errors.Payload{
 			Type: pathErrorType,
-			Data: string(lo.Must(json.Marshal(encodedPathError{
-				Error: internal,
-				Path:  errPath.Path,
-			}))),
+			Data: string(lo.Must(json.Marshal(encoded))),
 		}, true
 	}
 	if errors.CheapIs(err, ErrValidation) {
@@ -159,10 +256,17 @@ func decode(c *errors.Codec, p errors.Payload) (error, bool) {
 		if err := json.Unmarshal([]byte(p.Data), &errDecodedPath); err != nil {
 			return err, true
 		}
-		return PathError{
+		var err error = PathError{
 			Path: errDecodedPath.Path,
 			Err:  c.Decode(errDecodedPath.Error),
-		}, true
+		}
+		if errDecodedPath.Prefix != "" {
+			err = errors.Wrap(err, errDecodedPath.Prefix)
+		}
+		for _, other := range errDecodedPath.Others {
+			err = errors.Join(err, c.Decode(other))
+		}
+		return err, true
 	}
 	return ruleError{errors.New(p.Data)}, true
 }

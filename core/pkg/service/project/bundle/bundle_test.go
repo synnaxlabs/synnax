@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -860,6 +861,24 @@ var _ = Describe("Decode", func() {
 				MatchError(ContainSubstring("Metrics.json")),
 				MatchError(ContainSubstring("and the file has version")),
 			))
+	})
+
+	It("Should send a client the file and the field of a refused member", func(
+		ctx SpecContext,
+	) {
+		_, err := svc.Decode(ctx, zip.Files{
+			"manifest.json": bundleManifest("Future"),
+			"Metrics.json": []byte(
+				`{"version":99,"type":"log","name":"Metrics","channels":[]}`,
+			),
+		}, "Fallback.zip", readAll, nil)
+		codec := errors.NewCodec(validate.ErrorProvider())
+		sent := codec.Decode(codec.Encode(err, false))
+		Expect(sent).To(MatchError(HavePrefix(
+			`"Metrics.json": import envelope: version: `,
+		)))
+		Expect(MustBeOK(errors.AsType[validate.PathError](sent)).Path).
+			To(Equal([]string{"version"}))
 	})
 
 	It("Should reject a legacy member at a version newer than supported", func(
