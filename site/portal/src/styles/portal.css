@@ -544,6 +544,15 @@ section.portal-auth-page {
     min-width: 0;
 }
 
+/* A long value wraps, because a phone has no hover to read a cut one. */
+@media (width <= 800px) {
+    .portal-summary__text > *,
+    .portal-scope__name {
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+}
+
 /* The number of a setup step, or a check once the step is done. */
 .portal-mark {
     display: flex;
