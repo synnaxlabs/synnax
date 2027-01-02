@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -108,6 +109,9 @@ type row struct {
 // readTask consumes topics and writes the fields of ICD messages into channels.
 type readTask struct {
 	*driver.Runner
+	// endRun ends the reads of the current run. open sets it, and a stop never calls it
+	// during open.
+	endRun     func()
 	factoryCfg FactoryConfig
 	task       task.Task
 	cfg        ReadConfig
@@ -172,6 +176,7 @@ func (f *factory) configureRead(
 		Instrumentation: f.cfg.Instrumentation,
 		Task:            t,
 		Open:            rt.open,
+		EndRun:          func() { rt.endRun() },
 	}); err != nil {
 		return nil, false, err
 	}
@@ -317,7 +322,7 @@ func (t *readTask) group() string {
 }
 
 // open connects the consumer and opens the writer. The run it returns consumes until
-// ctx ends, then commits the marked offsets and releases both.
+// endRun runs or ctx ends, then commits the marked offsets and releases both.
 func (t *readTask) open(
 	ctx context.Context,
 ) (run func(context.Context) error, err error) {
@@ -354,6 +359,8 @@ func (t *readTask) open(
 		cancelWriter()
 		return nil, err
 	}
+	ending := make(chan struct{})
+	t.endRun = func() { close(ending) }
 	t.client = cl
 	t.skips = driver.NewSkips("record", t.factoryCfg.SkipHold.Duration())
 	t.skipped = make(set.Set[recordID])
@@ -361,27 +368,44 @@ func (t *readTask) open(
 	t.scaler.Reset()
 	return func(ctx context.Context) error {
 		defer cancelWriter()
-		return t.consumeAndFill(ctx)
+		return t.consumeAndFill(ctx, ending)
 	}, nil
 }
 
-// consumeAndFill reads new records, and fills the gaps beside that, until ctx ends or a
-// read fails. It then closes the client and the writer.
-func (t *readTask) consumeAndFill(ctx context.Context) (err error) {
+// consumeAndFill reads new records, and fills the gaps beside that, until ending
+// closes,
+// ctx ends, or a read fails. It then commits the marked offsets under ctx, and closes
+// the client and the writer.
+func (t *readTask) consumeAndFill(
+	ctx context.Context,
+	ending <-chan struct{},
+) (err error) {
+	readCtx, stop := context.WithCancel(ctx)
+	var (
+		wg    sync.WaitGroup
+		fills errgroup.Group
+	)
+	wg.Go(func() {
+		select {
+		case <-ending:
+			stop()
+		case <-readCtx.Done():
+		}
+	})
 	defer func() {
-		err = errors.Combine(err, errors.Combine(t.closeClient(), t.closeWriter()))
+		stop()
+		wg.Wait()
+		err = errors.Combine(err, fills.Wait())
+		err = errors.Combine(err, errors.Combine(t.closeClient(ctx), t.closeWriter()))
 	}()
 	if !t.cfg.DataSavingDisabled {
-		fillCtx, stop := context.WithCancel(ctx)
 		f := newFiller(t)
-		var fills errgroup.Group
-		fills.Go(func() error { return t.RunRecovered(fillCtx, f.run) })
-		defer func() {
-			stop()
-			err = errors.Combine(err, fills.Wait())
-		}()
+		fills.Go(func() error { return t.RunRecovered(readCtx, f.run) })
 	}
-	return t.consume(ctx)
+	if err = t.consume(readCtx); readCtx.Err() != nil {
+		err = errors.Skip(err, context.Canceled)
+	}
+	return err
 }
 
 // consumerOpts returns the client options of the consumer.
@@ -475,10 +499,8 @@ func (t *readTask) closeWriter() error {
 }
 
 // closeClient commits the marked offsets and closes the consumer.
-func (t *readTask) closeClient() (err error) {
-	ctx, cancel := context.WithTimeout(
-		context.Background(), t.factoryCfg.PingTimeout.Duration(),
-	)
+func (t *readTask) closeClient(ctx context.Context) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, t.factoryCfg.PingTimeout.Duration())
 	defer cancel()
 	err = t.client.CommitMarkedOffsets(t.gaps.commitContext(ctx))
 	t.client.Close()
