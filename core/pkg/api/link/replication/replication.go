@@ -508,11 +508,11 @@ type CopyAgainRequest struct {
 	Link link.Key `json:"link"`
 }
 
-// CopyAgain forgets what this Core knows of its copies on the Core at the other end of
-// the link, so that also what a person deleted there is copied again. The subject needs
-// update on the destination of the link. CopyAgain returns an error that wraps
-// link.ErrDown when only the other Core can tell which Core it is, and the link is
-// down.
+// CopyAgain makes the old data on the Core at the other end of the link what the rules
+// say now, for all that this Core still has, also what a person deleted there. What
+// only the other Core still has stays. The subject needs update on the destination of
+// the link. CopyAgain returns an error that wraps link.ErrDown when only the other Core
+// can tell which Core it is, and the link is down.
 func (s *Service) CopyAgain(
 	ctx context.Context,
 	req CopyAgainRequest,

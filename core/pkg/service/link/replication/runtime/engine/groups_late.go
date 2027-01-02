@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,7 +49,11 @@ func (s *groupSender) sendPart(ctx context.Context) (bool, error) {
 	refused := false
 	if err = s.split(lo.Keys(groups), func(keys channel.Keys) error {
 		some := lo.PickByKeys(groups, keys)
-		whole, err := s.replace(ctx, some)
+		missing, err := s.missing(ctx, some)
+		if err != nil {
+			return err
+		}
+		whole, err := s.replace(ctx, missing)
 		if err != nil {
 			return err
 		}
@@ -71,6 +75,79 @@ func (s *groupSender) sendPart(ctx context.Context) (bool, error) {
 	}
 	s.window.Took(time.Since(start))
 	return true, nil
+}
+
+// missing returns the parts of groups without each group of which the copy had a value
+// when the link took it over. Such a group stays there as it is.
+func (s *groupSender) missing(
+	ctx context.Context, groups map[channel.Key][]telem.TimeRange,
+) (map[channel.Key][]telem.TimeRange, error) {
+	missing := make(map[channel.Key][]telem.TimeRange, len(groups))
+	for key, ranges := range groups {
+		for _, tr := range ranges {
+			adopted := s.cfg.Adopted.of(key, tr)
+			if len(adopted) == 0 {
+				missing[key] = append(missing[key], tr)
+				continue
+			}
+			held, err := s.cfg.Channel.TimesWithData(ctx, key, tr)
+			if err != nil {
+				return nil, err
+			}
+			for _, stretch := range within(held, tr) {
+				for _, r := range without([]telem.TimeRange{stretch}, adopted) {
+					if r, err = s.wholeGroups(ctx, key, r, stretch); err != nil {
+						return nil, err
+					}
+					if r.Start < r.End {
+						missing[key] = append(missing[key], r)
+					}
+				}
+			}
+		}
+	}
+	return missing, nil
+}
+
+// wholeGroups returns r, a part of stretch, without the groups that go on outside r, or
+// an empty range when no group starts in r. A stretch here holds no part of a group
+// from outside it.
+func (s *groupSender) wholeGroups(
+	ctx context.Context, key channel.Key, r, stretch telem.TimeRange,
+) (telem.TimeRange, error) {
+	var err error
+	if r.Start > stretch.Start {
+		if r.Start, err = s.firstStart(ctx, key, r); err != nil || r.Start >= r.End {
+			return r, err
+		}
+	}
+	if r.End < stretch.End {
+		last, err := s.parts(ctx, channel.Keys{key}, r.End)
+		if err != nil {
+			return r, err
+		}
+		r.End = last[key].from(r.End)
+	}
+	return r, nil
+}
+
+// firstStart returns where the first group in r starts, or the end of r when none does.
+func (s *groupSender) firstStart(
+	ctx context.Context, key channel.Key, r telem.TimeRange,
+) (telem.TimeStamp, error) {
+	keys := channel.Keys{key}
+	before, err := s.parts(ctx, keys, r.Start)
+	if err != nil || before[key].whole {
+		return r.Start, err
+	}
+	starts, err := s.findStarts(ctx, keys, r, false)
+	if err != nil {
+		return r.Start, err
+	}
+	if first, ok := starts[key]; ok {
+		return first.at, nil
+	}
+	return r.End, nil
 }
 
 // replace makes the values of groups again on the copies. It returns false when the
@@ -268,7 +345,10 @@ func (s *groupSender) loseThere(
 		return err
 	}
 	for _, key := range keys {
+		// What is left of these groups gets a new value, also in an adopted time.
+		s.cfg.Adopted.lose(key, tr)
 		if cut := starts[key].Range(ends[key]); cut.Start < cut.End {
+			s.cfg.Adopted.lose(key, cut)
 			s.owe([]late.Fill{{Channel: key, TimeRange: cut}})
 		}
 	}

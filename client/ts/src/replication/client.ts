@@ -143,8 +143,10 @@ export class Client {
   }
 
   /**
-   * Copies again everything that the rules of a link cover and the other Core does not
-   * hold, also what a person deleted there.
+   * Makes the old data on the other Core what the rules of a link say now, for all that
+   * this Core still has, also what a person deleted there. Where a rule copies less
+   * detail now, this deletes the full samples there. What only the other Core still has
+   * stays.
    * @throws {LinkDownError} if the link is down and only the other Core can tell which
    * Core it is.
    * @throws {ValidationError} if the link leads back to this Core, or if another link
