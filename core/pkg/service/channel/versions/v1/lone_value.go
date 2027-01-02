@@ -404,7 +404,7 @@ func (w *loneValueRewrite) dividesFloats(
 	return slices.ContainsFunc(
 		node.AllUnaryExpression(),
 		func(operand parser.IUnaryExpressionContext) bool {
-			t := w.Types[operand].Unwrap()
+			t := w.ctx.TypeMap[operand].Unwrap()
 			return t.IsFloat() || t.Kind == types.KindVariable && t.Constraint != nil &&
 				t.Constraint.Kind == types.KindFloatConstant
 		},

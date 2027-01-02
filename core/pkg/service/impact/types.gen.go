@@ -217,7 +217,8 @@ type UnitLine struct {
 	Side UnitSide `json:"side" msgpack:"side"`
 	// Record is the record that changes. Absent for a new one.
 	Record *resource.ID `json:"record,omitzero" msgpack:"record,omitempty"`
-	// From is the path that the record has now, for a rename.
+	// From is the path that the record has now, for a rename. That of a global device
+	// that the apply moves into the unit is its path among the global records.
 	From *string `json:"from,omitzero" msgpack:"from,omitempty"`
 	// Before is the file of the record now. Absent for a new one.
 	Before *string `json:"before,omitzero" msgpack:"before,omitempty"`
@@ -234,9 +235,23 @@ type UnitLine struct {
 	// Racks are the racks that a person can pick for a new record that needs one, when
 	// more than one fits.
 	Racks []rack.Key `json:"racks" msgpack:"racks"`
+	// Devices are the devices that the file of a found device can be, when it has none
+	// yet: each device of its type that the unit holds with no file, and each global
+	// one.
+	Devices []resource.ID `json:"devices" msgpack:"devices"`
+	// WaitsFor are the paths of the devices that the record uses and that the apply
+	// leaves out. The apply then leaves out the record too.
+	WaitsFor []string `json:"waits_for" msgpack:"waits_for"`
+	// Unmatched are the links of the file to records that the Core does not have: the
+	// secrets and the certificates of a device, and the records that an apply leaves
+	// out of the tabs of a panel. An apply does not set such a link. A new device has
+	// none, a stored device keeps the one that it has, if any, and a panel has no such
+	// tab.
+	Unmatched []UnmatchedLink `json:"unmatched" msgpack:"unmatched"`
 	// Choice is what the apply does: the pick, or else the default. Absent when a
-	// person must pick, and then the apply fails: one of racks, the delete of a channel
-	// with recorded data, or a line with shortened above zero.
+	// person must pick, and then the apply fails: one of racks, the device of a file
+	// that has none yet, the delete of a channel with recorded data, or a line with
+	// shortened above zero.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
 	// Shortened is how many channels with recorded data the Core keeps for less time
 	// because of the line, such as a shorter retention rule. Above zero, a person must
@@ -261,6 +276,30 @@ func (u UnitLine) Validate() error {
 	if u.Record != nil {
 		v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
 	}
+	for i := range u.Devices {
+		v.Exec(func() error { return validate.PathedError(u.Devices[i].Validate(), "devices", strconv.Itoa(i)) })
+	}
+	for i := range u.Unmatched {
+		v.Exec(func() error { return validate.PathedError(u.Unmatched[i].Validate(), "unmatched", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// UnmatchedLink is a link of a file to a record that the Core does not have.
+type UnmatchedLink struct {
+	// Field is the path of the link in the record, with its segments joined by a dot.
+	Field string `json:"field" msgpack:"field"`
+	// Type is the type of the record that the link names.
+	Type resource.Type `json:"type" msgpack:"type"`
+	// Name is the name of that record in the file.
+	Name string `json:"name" msgpack:"name"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnmatchedLink) Validate() error {
+	v := validate.New()
+	v.Ternaryf("type", !u.Type.IsValid(), "invalid type: %v", u.Type)
 	return v.Error()
 }
 
@@ -277,6 +316,9 @@ type UnitPick struct {
 	From *string `json:"from,omitzero" msgpack:"from,omitempty"`
 	// Rack is the rack of a new record that needs one.
 	Rack *rack.Key `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	// Device is the device that the file is, one of the devices of its line. The apply
+	// writes the file to that device and moves a global one into the unit.
+	Device *resource.ID `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -285,6 +327,9 @@ func (u UnitPick) Validate() error {
 	v := validate.New()
 	if u.Choice != nil {
 		v.Ternaryf("choice", !u.Choice.IsValid(), "invalid choice: %v", *u.Choice)
+	}
+	if u.Device != nil {
+		v.Exec(func() error { return validate.PathedError(u.Device.Validate(), "device") })
 	}
 	return v.Error()
 }

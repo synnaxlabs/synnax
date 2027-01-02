@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package state_test
 
 import (
-	"context"
 	"io"
 	"os"
 	"slices"
@@ -121,7 +120,7 @@ func readFrame(f io.ReaderAt, size, at int64) (log.Frame, bool) {
 
 var _ = Describe("Check: a Reserve at each crash point", func() {
 	It("Should replay with no value above a durable Reserve limit at each crash point",
-		func() {
+		func(ctx SpecContext) {
 			for runKey := range uint64(4) {
 				fs, images := crashImages(runKey)
 				st, l, stop := runLogged(fs, noNextLog)
@@ -133,7 +132,7 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 				}
 				w := MustSucceed(
 					st.OpenWriter(
-						context.Background(),
+						ctx,
 						clockWriter(10, false, keys...),
 					),
 				)

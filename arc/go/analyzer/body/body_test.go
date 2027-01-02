@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1386,6 +1386,31 @@ var _ = Describe("Stage reassignment types", func() {
 					ToNot(Equal(types.KindChan))
 			}
 		}
+	})
+
+	It("Should reassign a reactive variable from a later function of a channel", func(
+		bCtx SpecContext,
+	) {
+		ast := MustSucceed(parser.Parse(`
+			sequence main() {
+				stage a {
+					v := sensor + 1.0
+					v = later(sensor)
+				}
+			}
+			func later(c chan f64) f64 { return c }
+			go => main()
+		`))
+		ctx := context.NewRoot(bCtx, ast, NewRoot(nil, symbol.Symbol{
+			Name: "go", Kind: symbol.KindChannel, Type: types.Chan(types.Bool()), ID: 1,
+		}, symbol.Symbol{
+			Name: "sensor",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   2,
+		}))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 	})
 })
 

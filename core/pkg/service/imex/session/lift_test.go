@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -178,8 +178,8 @@ var _ = Describe("Files of an older version", func() {
 		BeforeEach(func() {
 			registry := imex.NewService()
 			for _, ie := range []imex.ImportExporter{
-				c.Label, c.Color, c.Enumeration, c.Scale, c.ICD, c.RBAC.Role,
-				c.RBAC.Policy, c.Secret, c.Certificate, c.Schematic,
+				c.Label, c.Color, c.Enumeration, c.Scale, c.Text, c.ICD,
+				c.RBAC.Role, c.RBAC.Policy, c.Secret, c.Certificate, c.Schematic,
 				c.Schematic.Symbol, c.Log, c.Table, c.Video, c.Panel, c.Arc,
 				c.Channel, c.Calculation, c.Retention,
 				nextPlots{c.LinePlot},
@@ -208,6 +208,11 @@ var _ = Describe("Files of an older version", func() {
 			)))
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
+			files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+				Projects: []project.Key{p.Key},
+			}, nil))
+			Expect(applier.Compare(ctx, c.db, files, standFolder, unit.Files)).
+				To(SatisfyAll(HaveLen(2), HaveEach(HaveField("Equal", BeTrue()))))
 		})
 
 		It("Should not take a key that the lift makes for a change", func(
@@ -273,6 +278,48 @@ var _ = Describe("Files of an older version", func() {
 		Expect(l.TextStyle.Variant).To(Equal(text.NamedRef{Key: builtin.Key}))
 		rename("Small print")
 		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).To(BeEmpty())
+	})
+
+	It("Should create a text style of the tree and link the records to it", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		unit := unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events",
+				"text_style":{"type":"named","key":"Banner"}}`,
+			"text-styles/banner.json": `{"version":0,"type":"text_style",
+				"name":"Banner","size":24,"weight":700}`,
+		})
+		apply(ctx, unit)
+		var (
+			s text.Style
+			l log.Log
+		)
+		Expect(c.Text.NewRetrieve().
+			Where(text.MatchNames("Banner")).
+			Entry(&s).
+			Exec(ctx, c.db)).To(Succeed())
+		Expect(s).To(SatisfyAll(
+			HaveField("Size", BeEquivalentTo(24)),
+			HaveField("Project", HaveValue(Equal(p.Key))),
+		))
+		Expect(c.Log.NewRetrieve().Entry(&l).Exec(ctx, c.db)).To(Succeed())
+		Expect(l.TextStyle.Variant).To(Equal(text.NamedRef{Key: s.Key}))
+		Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).To(BeEmpty())
+	})
+
+	It("Should refuse a link to a text style that no file holds", func(
+		ctx SpecContext,
+	) {
+		p := c.createProject(ctx, "Stand 3")
+		Expect(plan(ctx, unitOf(p, map[string]string{
+			"logs/events.json": `{"version":6,"type":"log","name":"Events",
+				"text_style":{"type":"named","key":"Banner"}}`,
+		}), session.UnitOptions{})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("logs/events.json")),
+			MatchError(ContainSubstring(`no text_style is at "Banner"`)),
+		))
 	})
 
 	It("Should keep an edit in the Core of a file that leaves out a text style", func(

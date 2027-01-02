@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,7 @@ import (
 
 var _ = Describe("Check: an open whose context ends before the owner takes it", func() {
 	It("Should return the error of the context, and leave no claim once Run starts",
-		func() {
+		func(ctx SpecContext) {
 			s := MustSucceed(state.Open(config(&appended{}), head(5, 3)))
 			cfg := state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
@@ -29,7 +29,7 @@ var _ = Describe("Check: an open whose context ends before the owner takes it", 
 				Start: 10,
 			}
 			deadline, cancelDeadline := context.WithTimeout(
-				context.Background(),
+				ctx,
 				50*time.Millisecond,
 			)
 			defer cancelDeadline()
@@ -37,29 +37,31 @@ var _ = Describe("Check: an open whose context ends before the owner takes it", 
 			Expect(s.OpenWriter(deadline, cfg)).Error().
 				To(MatchError(context.DeadlineExceeded))
 			Expect(time.Since(began)).To(BeNumerically("<", 5*time.Second))
-			canceled, cancel := context.WithCancel(context.Background())
+			canceled, cancel := context.WithCancel(ctx)
 			cancel()
 			Expect(s.OpenWriter(canceled, cfg)).Error().
 				To(MatchError(context.Canceled))
 			run(s)
 			// Each open above would hold a live claim of key 5 if the owner ran it, and
 			// a second live claim of a key fails at any start.
-			w := MustSucceed(s.OpenWriter(context.Background(), cfg))
+			w := MustSucceed(s.OpenWriter(ctx, cfg))
 			Expect(w.Close()).To(Succeed())
 		})
 
-	It("Should run an open that the owner takes before its context ends", func() {
+	It("Should run an open that the owner takes before its context ends", func(
+		ctx SpecContext,
+	) {
 		s := MustSucceed(state.Open(config(&appended{}), head(5, 3)))
 		run(s)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		minute, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+		w := MustSucceed(s.OpenWriter(minute, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 			Clock: 5,
 			Start: 10,
 		}))
 		cancel()
-		Expect(s.OpenWriter(context.Background(), state.WriterConfig{
+		Expect(s.OpenWriter(ctx, state.WriterConfig{
 			Keys:  []state.WriterKey{{Key: 5, DataType: 4}},
 			Clock: 5,
 			Start: 20,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -177,6 +177,9 @@ func (a *Applier) apply(
 	if err = w.pair(m); err != nil {
 		return UnitResult{}, err
 	}
+	if err = w.matchDevices(m); err != nil {
+		return UnitResult{}, err
+	}
 	rules := matchRules(m, base, files, core)
 	if err = w.plan(m, rules); err != nil {
 		return UnitResult{}, err
@@ -209,11 +212,13 @@ func (a *Applier) newUnitApply(
 	strict bool,
 ) *unitApply {
 	w := &unitApply{
-		services: a.cfg,
-		unit:     unit,
-		request:  opts,
-		strict:   strict,
-		types:    typesOf(unit.Path),
+		services:  a.cfg,
+		unit:      unit,
+		request:   opts,
+		strict:    strict,
+		types:     typesOf(unit.Path),
+		unmatched: make(map[string][]impact.UnmatchedLink),
+		fresh:     make(map[named]*unitLine),
 		picks: lo.KeyBy(opts.Picks, func(p impact.UnitPick) string {
 			return p.Path
 		}),
@@ -275,10 +280,15 @@ func (w *unitApply) writeType(m *matcher, t resource.Type, lines []*unitLine) er
 	}
 	var wrong []error
 	for _, l := range lines {
-		if l.target == nil || !l.applies() {
+		if l.target == nil {
 			continue
 		}
-		err := w.writeLine(l)
+		var err error
+		if l.applies() {
+			err = w.writeLine(l)
+		} else {
+			err = w.listUnmatched(l)
+		}
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return l.target.at(err)
 		}
@@ -313,6 +323,29 @@ func (w *unitApply) writeLine(l *unitLine) error {
 	w.opts.rack = l.rack
 	var err error
 	l.id, err = w.write(l.target.fileRecord, l.Record)
+	l.Unmatched = w.unmatched[l.target.file]
+	return err
+}
+
+// listUnmatched lists the links that an apply of the file of l would leave out, when l
+// is a device or a panel that stays as it is.
+func (w *unitApply) listUnmatched(l *unitLine) error {
+	if !resource.IsDevice(l.target.typ) && l.target.typ != resource.TypePanel {
+		return nil
+	}
+	format, err := w.services.ImEx.Format(l.target.env)
+	if err != nil {
+		return err
+	}
+	_, err = l.target.env.MapLinks(recordLinks(format), func(
+		link imex.Link,
+		at []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		_, err := w.leave(l.target.fileRecord, link.Type, at, name)
+		return name, true, err
+	})
+	l.Unmatched = w.unmatched[l.target.file]
 	return err
 }
 
@@ -343,7 +376,7 @@ func (w *unitApply) checkUnchanged(m *matcher) error {
 		if c.target.typ == resource.TypeProject || !c.target.same(c.core) {
 			continue
 		}
-		env, err := w.open(c.target.fileRecord, w.opts.leave)
+		env, err := w.open(c.target.fileRecord, nil)
 		unchanged = append(unchanged, c.target.fileRecord)
 		envelopes = append(envelopes, env)
 		if err == nil && c.target.typ == resource.TypeArc {

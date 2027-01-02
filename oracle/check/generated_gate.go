@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package check
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -141,7 +142,7 @@ func checkOne(env Env, f plugin.File, formatted format.Result) (Finding, bool) {
 			Message:  "read existing file: " + err.Error(),
 		}, true
 	}
-	if string(existing) == string(formatted.Content) {
+	if bytes.Equal(existing, formatted.Content) {
 		return Finding{}, false
 	}
 	finding := Finding{

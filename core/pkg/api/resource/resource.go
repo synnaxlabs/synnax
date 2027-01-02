@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,6 +71,10 @@ type (
 		// Limit is the maximum number of resources to return, at most 1000. Zero
 		// returns at most 100.
 		Limit int `json:"limit"`
+		// ByPoint also matches a channel by the name of a device and the address where
+		// a task uses it there, such as "daq left ain2". It is for lists that a person
+		// reads.
+		ByPoint bool `json:"by_point"`
 	}
 	// SearchResponse holds the resources that match a SearchRequest, closest match
 	// first.
@@ -87,10 +91,11 @@ func (s *Service) Search(
 	req SearchRequest,
 ) (SearchResponse, error) {
 	resources, err := s.internal.Search(ctx, snap, resource.SearchQuery{
-		Term:   req.SearchTerm,
-		Types:  req.Types,
-		Limit:  req.Limit,
-		Except: func(id resource.ID) bool { return !snap.Allowed(id) },
+		Term:    req.SearchTerm,
+		Types:   req.Types,
+		Limit:   req.Limit,
+		Except:  func(id resource.ID) bool { return !snap.Allowed(id) },
+		ByPoint: req.ByPoint,
 	})
 	if err != nil {
 		return SearchResponse{}, err

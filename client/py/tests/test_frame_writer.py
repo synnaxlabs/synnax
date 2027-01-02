@@ -19,12 +19,16 @@ import pytest
 
 import synnax as sy
 from freighter import EOF, UnaryClient
-from synnax.channel.payload import Payload
 from synnax.framer.frame import FramePayload
 from synnax.framer.writer import AsyncWriter, WriterCommand
 from tests.channel import RetrieveCounter, create_stored
 from tests.fake_core import FakeCore, connect
-from tests.framer import ChannelUnaryClient, HeldUnaryClient, SlowUnaryClient
+from tests.framer import (
+    ChannelUnaryClient,
+    HeldUnaryClient,
+    SlowUnaryClient,
+    float_channels,
+)
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
 
@@ -931,11 +935,7 @@ async def _open(
         yield w
 
 
-_TIMED_CHANNELS = [
-    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64),
-    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64),
-    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64),
-]
+_TIMED_CHANNELS = float_channels("a", "b", "source")
 
 
 @pytest.mark.framer

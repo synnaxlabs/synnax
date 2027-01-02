@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,16 +79,8 @@ var _ = Describe("CompileCall", func() {
 			Type:       pow.Type,
 			Deprecated: pow,
 		}))
-		MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: "v",
-			Kind: symbol.KindVariable,
-			Type: types.I64(),
-		}))
-		MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: "s",
-			Kind: symbol.KindVariable,
-			Type: types.Series(types.I64()),
-		}))
+		addSymbol(ctx, "v", symbol.KindVariable, types.I64())
+		addSymbol(ctx, "s", symbol.KindVariable, types.Series(types.I64()))
 	})
 
 	// args parses each source as an argument. A "name=value" source is named, any
@@ -204,9 +196,7 @@ var _ = Describe("Struct arguments", func() {
 			{Name: "limit", Type: types.F64()},
 			{Name: "count", Type: types.I64()},
 		})
-		decl := MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: "tank", Kind: symbol.KindStruct, Type: tank,
-		}))
+		decl := addSymbol(ctx, "tank", symbol.KindStruct, tank)
 		MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: "total",
 			Kind: symbol.KindFunction,

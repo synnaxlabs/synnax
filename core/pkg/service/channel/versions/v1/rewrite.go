@@ -908,13 +908,8 @@ type parsed struct {
 	// block is the expression of a calculation, whose function the analysis adds under
 	// scope.
 	block parser.IBlockContext
-	ast   antlr.ParserRuleContext
-	// diag gets what the analysis reports.
-	diag *diagnostics.Diagnostics
-	// types gets the types that the analysis finds.
-	types map[antlr.ParserRuleContext]types.Type
-	// casts returns each cast. Call it after analyze.
-	casts func() []expression.Cast
+	// ctx holds the parse tree and what the analysis finds.
+	ctx acontext.Context[antlr.ParserRuleContext]
 }
 
 // channels returns the channels that the analysis of p read and wrote. Call it after
@@ -941,10 +936,10 @@ type Analysis struct {
 	Shift int
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
-	// Types holds the type of each part of an expression that the analysis typed.
-	Types map[antlr.ParserRuleContext]types.Type
 	// Casts is each cast of the text.
 	Casts []expression.Cast
+	// ctx holds the type of each node and the constraints.
+	ctx acontext.Context[antlr.ParserRuleContext]
 }
 
 // Analyze binds the text of src as Rewrite does, with the channels that names resolves,
@@ -962,11 +957,11 @@ func (w Rewriter) Analyze(
 	p.analyze()
 	return Analysis{
 		Scope:       p.scope,
-		AST:         p.ast,
+		AST:         p.ctx.AST,
 		Shift:       p.shift,
-		Diagnostics: p.diag,
-		Types:       p.types,
-		Casts:       p.casts(),
+		Diagnostics: p.ctx.Diagnostics,
+		Casts:       expression.Casts(p.ctx),
+		ctx:         p.ctx,
 	}, true, nil
 }
 
@@ -1031,16 +1026,13 @@ func (w Rewriter) parse(
 		if block, ok := parseBlock("{" + raw + "}"); ok {
 			aCtx := acontext.NewRoot(ctx, block, root).WithConfig(w.Config)
 			return parsed{
-				scope:   root,
-				shift:   1,
-				analyze: func() { statement.AnalyzeFunctionBody(aCtx) },
-				block:   block,
-				ast:     block,
-				diag:    aCtx.Diagnostics,
-				types:   aCtx.TypeMap,
-				casts: func() []expression.Cast {
-					return expression.Casts(aCtx)
+				scope: root,
+				shift: 1,
+				analyze: func() {
+					typeReturns(aCtx, statement.AnalyzeFunctionBody(aCtx))
 				},
+				block: block,
+				ctx:   aCtx.Child[antlr.ParserRuleContext](aCtx.AST),
 			}, true, nil
 		}
 	case FormBody:
@@ -1058,12 +1050,7 @@ func (w Rewriter) parse(
 					analyzer.AnalyzeProgram(aCtx)
 					authority.Analyze(aCtx)
 				},
-				ast:   t.AST,
-				diag:  aCtx.Diagnostics,
-				types: aCtx.TypeMap,
-				casts: func() []expression.Cast {
-					return expression.Casts(aCtx)
-				},
+				ctx: aCtx.Child[antlr.ParserRuleContext](aCtx.AST),
 			}, true, nil
 		}
 	default:
@@ -1108,6 +1095,10 @@ func (w Rewriter) parseBody(
 		switch {
 		case own:
 			decl.AST = block
+			// A literal that the function returns takes the type of its output.
+			decl.Type = types.Function(types.FunctionProperties{
+				Inputs: src.Inputs, Outputs: src.Outputs,
+			})
 		case !f.Bodiless:
 			decl.AST = other
 		}
@@ -1126,13 +1117,23 @@ func (w Rewriter) parseBody(
 	return parsed{
 		scope:   fn,
 		analyze: func() { analyzer.AnalyzeBlock(aCtx) },
-		ast:     block,
-		diag:    aCtx.Diagnostics,
-		types:   aCtx.TypeMap,
-		casts: func() []expression.Cast {
-			return expression.Casts(aCtx)
-		},
+		ctx:     aCtx.Child[antlr.ParserRuleContext](block),
 	}, true, nil
+}
+
+// typeReturns gives the type t of a calculation to each literal that it returns, as its
+// compile does, and to the statement: `return 10 / 4s` after `return sensor` is 2.5.
+func typeReturns(ctx acontext.Context[parser.IBlockContext], t types.Type) {
+	for node, typ := range ctx.TypeMap {
+		parent, returned := node.GetParent().(parser.IReturnStatementContext)
+		if !returned || typ.Kind != types.KindVariable {
+			continue
+		}
+		if err := ctx.Constraints.AddCompatible(typ, t, node, "return"); err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, node))
+		}
+		ctx.TypeMap[parent] = t
+	}
 }
 
 // unlessConflict returns err, or nil when err is the error of a declaration that reuses

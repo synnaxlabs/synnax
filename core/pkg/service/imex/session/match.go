@@ -189,6 +189,12 @@ func (r *unitRecord) same(other *unitRecord) bool {
 		slices.Equal(r.folders, other.folders) && r.content.same(other.content)
 }
 
+// equal reports whether r and other are the same and have the same retention rule.
+func (r *unitRecord) equal(other *unitRecord) bool {
+	return r.same(other) &&
+		(r.rule == nil && other.rule == nil || r.rule.same(other.rule))
+}
+
 // same reports whether c and other hold the same. A channel that only one of them names
 // a unit for does not differ: an apply keeps the unit that it has.
 func (c fileContent) same(other fileContent) bool {
@@ -270,10 +276,15 @@ type unitFolder struct {
 	holds set.Set[string]
 }
 
-// foldersOf returns each folder that holds a record of recs, by its scope and names.
+// foldersOf returns each folder that holds a record of recs, by its scope and names. It
+// leaves out the folders of devices: each one is below a rack, which is not in the
+// unit, and can hold the devices of other projects too.
 func foldersOf(recs []*unitRecord) map[string]*unitFolder {
 	folders := make(map[string]*unitFolder)
 	for _, r := range recs {
+		if resource.IsDevice(r.typ) {
+			continue
+		}
 		dir := path.Dir(r.filePath)
 		for n := len(r.folders); n > 0; n, dir = n-1, path.Dir(dir) {
 			scope := folderScope(r.typ)
@@ -418,6 +429,12 @@ type match struct {
 	// fits are the records that target is most likely a rename of: a record of base
 	// with no file now, or a record of the Core with no file.
 	fits []*unitRecord
+	// device reports whether a pick made core the record of target, the file of a found
+	// device.
+	device bool
+	// devices are the records that target, the file of a found device with no record,
+	// can be.
+	devices []*unitRecord
 	// of is the match of the channel or the project whose retention rule the match is,
 	// or nil.
 	of *match
@@ -599,13 +616,23 @@ func (m *matcher) pairBase(c *match, b *unitRecord) {
 	}
 }
 
+// at returns the match of the file at path. It returns a validation error when no file
+// is there.
+func (m *matcher) at(path string) (*match, error) {
+	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
+	if !ok {
+		return nil, errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	}
+	return c, nil
+}
+
 // pick pairs the file at path with the record at the path from. It returns a validation
 // error when no file is at path, the file has a record, or no record that a file can
 // take is at from.
 func (m *matcher) pick(path, from string) error {
-	c, ok := lo.Find(m.matches, func(c *match) bool { return c.target.path == path })
-	if !ok {
-		return errors.Wrapf(validate.ErrValidation, "no file is at %q", path)
+	c, err := m.at(path)
+	if err != nil {
+		return err
 	}
 	if c.core != nil {
 		return errors.Wrapf(

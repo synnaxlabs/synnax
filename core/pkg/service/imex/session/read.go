@@ -25,12 +25,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// folderTypes are the types of the records in each folder that an apply reads. An apply
-// reads no device file.
-var folderTypes = lo.Invert(
-	lo.OmitBy(typeFolders, func(t resource.Type, _ string) bool {
-		return resource.IsDevice(t)
-	}),
+// folderTypes are the types of the records in each folder that an apply reads.
+var folderTypes = lo.GroupBy(
+	slices.Sorted(maps.Keys(typeFolders)),
+	func(t resource.Type) string { return typeFolders[t] },
 )
 
 // unitFiles are the records that the files of one unit of a tree hold. A unit is one
@@ -79,7 +77,8 @@ type fileRecord struct {
 func (r fileRecord) at(err error) error { return inFile(r.pathed(err), r.file) }
 
 // inFile returns err, an error of the file or folder at p, with p before each message.
-// A path error becomes text, because a client gets no text from around one.
+// The path of an error that is no refusal of a value becomes text, so that a client
+// still reads the error as what it is, such as a denial.
 func inFile(err error, p string) error {
 	if members := errors.UnwrapMulti(err); members != nil {
 		return errors.Join(lo.Map(members, func(m error, _ int) error {
@@ -87,18 +86,10 @@ func inFile(err error, p string) error {
 		})...)
 	}
 	pathed, ok := errors.AsType[validate.PathError](err)
-	if !ok {
-		return errors.Wrap(err, p)
-	}
-	if !errors.Is(pathed.Err, validate.ErrValidation) {
+	if ok && !errors.Is(pathed.Err, validate.ErrValidation) {
 		return errors.Wrapf(pathed.Err, "%s: %s", p, strings.Join(pathed.Path, "."))
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		"%s: %s",
-		p,
-		errors.MessageWithout(pathed, validate.ErrValidation),
-	)
+	return errors.Wrap(err, p)
 }
 
 // pathed returns err, an error of the record, with the path of its entry.
@@ -136,6 +127,7 @@ var uniqueTypes = set.New(
 	resource.TypeScale,
 	resource.TypeSecret,
 	resource.TypeTask,
+	resource.TypeTextStyle,
 )
 
 // place returns text that is equal for two records that take one place in the Core, so
@@ -149,7 +141,7 @@ func (r fileRecord) place() string {
 	if shipped, ok := r.env.Field(imex.BuiltinField); ok {
 		return at + imex.BuiltinField + "/" + strconv.Quote(shipped)
 	}
-	if uniqueTypes.Contains(r.typ) {
+	if uniqueTypes.Contains(r.typ) || resource.IsDevice(r.typ) {
 		return at + strconv.Quote(r.env.Name)
 	}
 	return at + quoted(append(slices.Clone(r.folders), r.env.Name))
@@ -160,21 +152,14 @@ func (r fileRecord) place() string {
 // name or folder starts with a dot, and each file that is not JSON and not the text of
 // a record, such as a README. The error names every file that it cannot read. readFiles
 // does not look for the records that the links name. lift brings each record to the
-// form that an export writes today. A nil lift means that an export of this Core wrote
-// files.
+// form that an export writes today. A nil lift means that this Core wrote files, which
+// can then hold the retention rule of a folder with no channel.
 func readFiles(
 	registry *imex.Service,
 	files map[string]string,
 	lift *lifter,
 ) ([]unitFiles, error) {
-	r := fileReader{
-		registry: registry,
-		lift:     lift,
-		files:    files,
-		units:    map[string]*unitFiles{"": {}},
-		folders:  make(map[string]string),
-	}
-	paths := slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
+	r, paths := newFileReader(registry, files, lift)
 	if err := r.each(paths, r.readNames); err != nil {
 		return nil, err
 	}
@@ -185,7 +170,11 @@ func readFiles(
 	for _, folder := range slices.Sorted(maps.Keys(r.units)) {
 		units = append(units, *r.units[folder])
 	}
-	return units, errors.Join(checkPlaces(units), checkFolderRules(units))
+	err := checkPlaces(units)
+	if lift != nil {
+		err = errors.Join(err, checkFolderRules(units))
+	}
+	return units, err
 }
 
 // isHidden reports whether the name of the file at p, or of a folder above it, starts
@@ -203,6 +192,22 @@ type fileReader struct {
 	units    map[string]*unitFiles
 	// folders holds the true name of each folder that has a file with one.
 	folders map[string]string
+}
+
+// newFileReader returns a reader of files, and the sorted paths of those to read. Read
+// the names of every path before the records.
+func newFileReader(
+	registry *imex.Service,
+	files map[string]string,
+	lift *lifter,
+) (r *fileReader, paths []string) {
+	return &fileReader{
+		registry: registry,
+		lift:     lift,
+		files:    files,
+		units:    map[string]*unitFiles{"": {}},
+		folders:  make(map[string]string),
+	}, slices.DeleteFunc(slices.Sorted(maps.Keys(files)), isHidden)
 }
 
 // each calls read with each of paths and joins the errors, each with its path.
@@ -282,22 +287,15 @@ func (r *fileReader) readProject(unit, p string) error {
 	return err
 }
 
-// typeOfFile returns the top folder of the file at rest, a path inside its unit, and
-// the type of the records in that folder.
-func typeOfFile(rest string) (string, resource.Type, error) {
+// folderOfFile returns the top folder of the file at rest, a path inside its unit.
+func folderOfFile(rest string) (string, error) {
 	top, _, inFolder := strings.Cut(rest, "/")
-	if inFolder && top == devicesFolder {
-		return "", "", errors.Wrap(
-			validate.ErrValidation, "a copy or an apply does not read device files yet",
-		)
-	}
-	typ, ok := folderTypes[top]
-	if !inFolder || !ok {
-		return "", "", errors.Wrap(
+	if _, ok := folderTypes[top]; !inFolder || !ok {
+		return "", errors.Wrap(
 			validate.ErrValidation, "a tree has no such file or folder",
 		)
 	}
-	return top, typ, nil
+	return top, nil
 }
 
 // readRecords adds the records of the file at p to its unit.
@@ -321,9 +319,9 @@ func (r *fileReader) readRecords(p string) error {
 	if path.Base(p) == imex.FolderFilename {
 		top, _, _ := strings.Cut(rest, "/")
 		names := r.folderNames(p, folder, top)
-		return r.readFolderRule(unit, p, folderTypes[top], names)
+		return r.readFolderRule(unit, p, top, names)
 	}
-	top, typ, err := typeOfFile(rest)
+	top, err := folderOfFile(rest)
 	if err != nil {
 		return err
 	}
@@ -331,7 +329,7 @@ func (r *fileReader) readRecords(p string) error {
 	if err != nil {
 		return err
 	}
-	rec := fileRecord{file: p, typ: typ, folders: r.folderNames(p, folder, top)}
+	rec := fileRecord{file: p, typ: format.Type, folders: r.folderNames(p, folder, top)}
 	if format.List != "" {
 		return r.addList(unit, rec, env, format)
 	}
@@ -366,12 +364,16 @@ func (r *fileReader) readFormat(p, top string) (imex.Envelope, imex.Format, erro
 	if err != nil {
 		return imex.Envelope{}, imex.Format{}, err
 	}
-	if typ := folderTypes[top]; format.Type != typ {
+	if types := folderTypes[top]; !slices.Contains(types, format.Type) {
+		holds := "type " + string(types[0])
+		if top == devicesFolder {
+			holds = "devices"
+		}
 		return imex.Envelope{}, imex.Format{}, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
-			"folder %s holds files of type %s, and this file is a %s",
+			"folder %s holds files of %s, and this file is a %s",
 			top,
-			typ,
+			holds,
 			env.Type,
 		), "type")
 	}
@@ -466,7 +468,7 @@ func besideOf(p, extension string) string {
 // not JSON, such as a README, belongs to no record.
 func (r *fileReader) checkText(p, rest string) error {
 	top, _, _ := strings.Cut(rest, "/")
-	if folderTypes[top] != resource.TypeArc {
+	if top != typeFolders[resource.TypeArc] {
 		return nil
 	}
 	format, err := r.registry.Format(imex.Envelope{Type: string(resource.TypeArc)})

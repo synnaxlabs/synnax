@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -138,23 +138,12 @@ func (m *seriesMatcher) FailureMessage(actual any) string {
 		!bytes.Equal(actualSeries.Data, m.expected.Data) {
 		differ("Data", m.expected.DataString(), actualSeries.DataString())
 	}
-	return "Series did not match:\n" + formatDifferences(differences)
+	return "Series did not match:\n" + strings.Join(differences, "\n")
 }
 
 func (m *seriesMatcher) NegatedFailureMessage(actual any) string {
 	return fmt.Sprintf("Expected series not to match:\n\tActual: %v\n\tExpected: %v",
 		actual, m.expected)
-}
-
-func formatDifferences(differences []string) string {
-	var result strings.Builder
-	for i, diff := range differences {
-		if i > 0 {
-			result.WriteString("\n")
-		}
-		result.WriteString(diff)
-	}
-	return result.String()
 }
 
 type frameMatcher[K xtypes.SizedNumeric] struct {

@@ -76,9 +76,11 @@ rig/
     arc/interlock.json        an Arc automation
     arc/interlock.arc         its program
     channels/feed/channels.json
+    devices/plc.json
     lineplots/feed/pressure.json
     scales/pt-104.json        the scale of a sensor
     tasks/read pressure.json
+    text-styles/banner.json   a text style for titles and labels
 ```
 
 - **A record has no key in its file.** Its folder and the `name` in the file say which
@@ -94,7 +96,20 @@ rig/
   the numbers in them keep their meaning when a channel gets another unit. When you
   change a unit there, check the numbers too.
 - **The Core keeps some data.** The files do not hold recorded data, ranges, statuses,
-  users, devices, or racks. The file of a secret holds its name and not its value.
+  users, or racks. The file of a secret holds its name and not its value.
+- **A device file holds what a person sets**, such as the address of a server. An apply
+  makes such a device on the Driver that runs its integration. When several do, pick one
+  with `--rack`.
+- **You match the file of a found device once.** Only a scan of the Driver can make some
+  devices, such as an NI module. The plan lists the global devices that the file can be.
+  Pick one with `--device`, and the apply writes the file to it and moves it into the
+  project. To leave the file out for now, use `--keep`. The apply then also leaves out
+  each task that uses the device, and the next plan lists them again. A panel gets no
+  tab for such a task. Once the Core has the task, apply the file of the panel with
+  `--take`.
+- **A device file names its password and its certificate.** When the Core does not have
+  the secret or the certificate yet, an apply does not set that link, and the plan names
+  it. Create it, then apply the file with `--take`.
 
 <Note.Note variant="info">
   To rename a record, edit the `name` in its file, not the name of the file. Then write
@@ -151,6 +166,9 @@ The end of a line says what you can choose:
   the old one.
 - **A record that needs a rack**: when more than one rack fits, give `--rack PATH RACK`,
   with the name or the key of the rack.
+- **The file of a device that a scan finds**: give `--device PATH DEVICE`, with the name
+  or the ID of the device. To leave it out, with the tasks that use it, give
+  `--keep PATH`.
 - **A channel with recorded data**: a delete drops the data. To delete the channel, give
   `--take PATH`. To leave it, give `--keep PATH`.
 - **Recorded data that the Core would keep for less time**: a new or changed retention

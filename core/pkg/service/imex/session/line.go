@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
+	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -43,7 +44,10 @@ type unitLine struct {
 }
 
 func (l *unitLine) applies() bool {
-	return l.Choice == nil || *l.Choice == impact.UnitChoiceApply
+	if l.Choice == nil {
+		return !l.needsDevice()
+	}
+	return *l.Choice == impact.UnitChoiceApply
 }
 
 // checkPicks returns a validation error for each second pick for one path, and for each
@@ -117,8 +121,12 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		wrong []error
 		made  = make(map[*match]*unitLine)
 	)
-	for _, c := range slices.Concat(m.matches, m.deleted(), rules) {
-		l, ok := lineOf(c)
+	// The choice of a device decides that of each record that uses it.
+	devices, rest := lo.FilterReject(m.matches, func(c *match, _ int) bool {
+		return resource.IsDevice(c.target.typ)
+	})
+	for _, c := range slices.Concat(devices, rest, m.deleted(), rules) {
+		l, ok := lineOf(c, w.request.Restore)
 		if !ok {
 			continue
 		}
@@ -130,7 +138,14 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		if pick := w.picks[l.Path].Choice; pick != nil {
 			l.Choice = pick
 		}
-		err := w.pickRack(l)
+		if l.needsDevice() && l.applies() {
+			// A person must pick its device.
+			l.Choice = nil
+		}
+		err := w.waitForDevices(l)
+		if err == nil {
+			err = w.pickRack(l)
+		}
 		if err == nil {
 			err = w.checkDelete(l)
 		}
@@ -160,12 +175,17 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 	return errors.Join(wrong...)
 }
 
-// lineOf returns the line of c with its default choice. ok is false when the files and
-// the Core hold the same, or neither holds the record.
-func lineOf(c *match) (l *unitLine, ok bool) {
+// lineOf returns the line of c with its default choice, which keeps a change that only
+// the Core made unless restore is set. ok is false when the files and the Core hold the
+// same, or neither holds the record.
+func lineOf(c *match, restore bool) (l *unitLine, ok bool) {
 	t, b, s := c.target, c.base, c.core
 	if t == nil && (b == nil || s == nil) {
 		return nil, false
+	}
+	coreChoice := impact.UnitChoiceKeep
+	if restore {
+		coreChoice = impact.UnitChoiceApply
 	}
 	l = &unitLine{match: c}
 	l.Side, l.Choice = impact.UnitSideFiles, new(impact.UnitChoiceApply)
@@ -183,8 +203,12 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 		l.Change = impact.UnitChangeCreate
 		if b != nil {
 			// Someone deleted the record, or left it out of an earlier apply.
-			l.Side, l.Choice = impact.UnitSideBoth, new(impact.UnitChoiceKeep)
+			l.Side, l.Choice = impact.UnitSideBoth, &coreChoice
 		}
+	case c.device:
+		l.Path, l.Type, l.Change = t.path, t.typ, impact.UnitChangeRename
+		l.From = &s.path
+		return l, true
 	case t.same(s):
 		return nil, false
 	default:
@@ -197,9 +221,13 @@ func lineOf(c *match) (l *unitLine, ok bool) {
 		}
 	}
 	if t.same(b) {
-		l.Side, l.Choice = impact.UnitSideCore, new(impact.UnitChoiceKeep)
+		l.Side, l.Choice = impact.UnitSideCore, &coreChoice
 	}
 	l.Path, l.Type = t.path, t.typ
+	if c.needsDevice() {
+		l.Devices = idsOf(c.devices, func(r *unitRecord) resource.ID { return r.id })
+		return l, true
+	}
 	for _, f := range c.fits {
 		l.Fits = append(l.Fits, f.path)
 	}
@@ -221,6 +249,13 @@ func noChoiceError(l *unitLine) error {
 		return l.base.at(errors.Wrap(
 			validate.ErrValidation,
 			"holds recorded data, so a person must pick its delete",
+		))
+	}
+	if l.needsDevice() {
+		return l.target.at(errors.Wrap(
+			validate.ErrValidation,
+			"a scan finds this device, so a person must pick the device that it is, or "+
+				"leave the file out",
 		))
 	}
 	return l.target.at(errors.Wrap(
@@ -263,17 +298,10 @@ func (w *unitApply) pickRack(l *unitLine) error {
 	if err != nil || !needs {
 		return err
 	}
-	q := w.services.Rack.NewRetrieve()
-	if l.Type == resource.TypeArc {
-		q = q.Where(rack.MatchIntegration(rack.IntegrationArc))
-	}
-	var all []rack.Rack
-	if err := q.Entries(&all).Exec(w.ctx, w.tx); err != nil {
+	all, err := w.racksFor(l.Type)
+	if err != nil {
 		return err
 	}
-	all = slices.DeleteFunc(all, func(r rack.Rack) bool {
-		return !w.readable(r.ResourceID())
-	})
 	if pick := w.picks[l.Path].Rack; pick != nil {
 		if !slices.ContainsFunc(all, func(r rack.Rack) bool { return r.Key == *pick }) {
 			return l.target.at(errors.Wrapf(
@@ -284,6 +312,11 @@ func (w *unitApply) pickRack(l *unitLine) error {
 		return nil
 	}
 	if len(all) == 0 {
+		if i, ok := hardware.IntegrationOf(l.Type); ok {
+			return l.target.at(errors.Wrapf(
+				validate.ErrValidation, "no rack runs the %s integration", i,
+			))
+		}
 		return nil
 	}
 	l.rack = all[0].ResourceID()
@@ -296,9 +329,31 @@ func (w *unitApply) pickRack(l *unitLine) error {
 	return nil
 }
 
+// racksFor returns the racks that the subject can read and that can hold a new record
+// of type t.
+func (w *unitApply) racksFor(t resource.Type) ([]rack.Rack, error) {
+	q := w.services.Rack.NewRetrieve()
+	if t == resource.TypeArc {
+		q = q.Where(rack.MatchIntegration(rack.IntegrationArc))
+	} else if i, ok := hardware.IntegrationOf(t); ok {
+		q = q.Where(rack.MatchIntegration(i))
+	}
+	var all []rack.Rack
+	if err := q.Entries(&all).Exec(w.ctx, w.tx); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(r rack.Rack) bool {
+		return !w.readable(r.ResourceID())
+	}), nil
+}
+
 // needsRack reports whether the apply of the file of c makes a record that stays on a
-// rack and that the file does not name: the task of an Arc, or a file on a rack.
+// rack and that the file does not name: the task of an Arc, a file on a rack, or a
+// device that no scan finds.
 func needsRack(c *match) (bool, error) {
+	if resource.IsDevice(c.target.typ) {
+		return c.core == nil && !hardware.IsFound(c.target.typ), nil
+	}
 	racked := []resource.Type{
 		resource.TypeArc, resource.TypeSecret, resource.TypeCertificate,
 	}
@@ -460,14 +515,17 @@ func (w *unitApply) runningOf(tasks []task.Key) ([]resource.ID, error) {
 // finish stores the commit of the unit and returns the result, with its lines sorted
 // and its token.
 func (w *unitApply) finish() (UnitResult, error) {
-	if err := w.services.Commit.NewWriter(w.tx).Set(w.ctx, &commit.Commit{
-		Project: w.opts.project,
-		Hash:    w.unit.Commit,
-		Path:    w.unit.Path,
-		User:    w.request.User,
-	}); err != nil {
-		return UnitResult{}, err
+	if !w.request.Restore {
+		if err := w.services.Commit.NewWriter(w.tx).Set(w.ctx, &commit.Commit{
+			Project: w.opts.project,
+			Hash:    w.unit.Commit,
+			Path:    w.unit.Path,
+			User:    w.request.User,
+		}); err != nil {
+			return UnitResult{}, err
+		}
 	}
+	w.res.Owner = w.opts.project
 	slices.SortStableFunc(w.lines, func(a, b *unitLine) int {
 		return cmp.Compare(a.Path, b.Path)
 	})
@@ -475,6 +533,9 @@ func (w *unitApply) finish() (UnitResult, error) {
 	for i, l := range w.lines {
 		l.Fits = append([]string{}, l.Fits...)
 		l.Racks = append([]rack.Key{}, l.Racks...)
+		l.Devices = append([]resource.ID{}, l.Devices...)
+		l.WaitsFor = append([]string{}, l.WaitsFor...)
+		l.Unmatched = append([]impact.UnmatchedLink{}, l.Unmatched...)
 		w.res.Lines[i] = l.UnitLine
 	}
 	var err error

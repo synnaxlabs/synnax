@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,17 +56,18 @@ var _ = Describe("Dead", func() {
 	}
 	// newSegment returns a new open segment of key 9, on clock 9, with no durable
 	// Create, and its writer.
-	newSegment := func() (*state.Writer, uint64) {
+	newSegment := func(ctx context.Context) (*state.Writer, uint64) {
 		GinkgoHelper()
-		w := MustSucceed(s.OpenWriter(context.Background(), clockWriter(100, false, 9)))
+		w := MustSucceed(s.OpenWriter(ctx, clockWriter(100, false, 9)))
 		return w, MustSucceed(w.NewSegment(9))
 	}
 
-	DescribeTable("Should give a segment the publish count at the end of the step "+
-		"that takes it out of what readers see",
-		func(remove func() []uint64) {
+	DescribeTable(
+		"Should give a segment the publish count at the end of the step "+
+			"that takes it out of what readers see",
+		func(ctx SpecContext, remove func(context.Context) []uint64) {
 			before, _ := load()
-			removed := remove()
+			removed := remove(ctx)
 			dead := a.takeDead(s)
 			after, ids := load()
 			Expect(dead).To(HaveLen(len(removed)))
@@ -77,34 +78,46 @@ var _ = Describe("Dead", func() {
 				Expect(ids.Contains(d.Segment)).To(BeFalse())
 			}
 		},
-		Entry("a Drop", func() []uint64 {
+		Entry("a Drop", func(context.Context) []uint64 {
 			durable(&log.Drop{Key: 6})
 			return []uint64{3}
 		}),
-		Entry("a Tombstone that empties a sealed segment", func() []uint64 {
-			durable(&log.Tombstone{Key: 6, Start: 0, End: 100})
-			durable(&log.Tombstone{Key: 5, Start: 0, End: 35})
-			return []uint64{2}
-		}),
-		Entry("the Seal of a segment that a Tombstone emptied", func() []uint64 {
-			durable(&log.Tombstone{Key: 6, Start: 0, End: 100})
-			seal := log.Seal{Segment: 3, Length: 12, TailCRC: 3}
-			Eventually(a.seals).Should(Equal([]log.Seal{seal}))
-			durable(&seal)
-			return []uint64{3}
-		}),
-		Entry("the Seal of a segment with no durable pointer", func() []uint64 {
-			durable(create(7, 9, 9), &log.Seal{Segment: 7})
-			return []uint64{7}
-		}),
-		Entry("a take back of a segment with no durable Create", func() []uint64 {
-			w, id := newSegment()
-			Expect(w.TakeBack()).To(BeEmpty())
-			return []uint64{id}
-		}),
+		Entry(
+			"a Tombstone that empties a sealed segment",
+			func(context.Context) []uint64 {
+				durable(&log.Tombstone{Key: 6, Start: 0, End: 100})
+				durable(&log.Tombstone{Key: 5, Start: 0, End: 35})
+				return []uint64{2}
+			},
+		),
+		Entry(
+			"the Seal of a segment that a Tombstone emptied",
+			func(context.Context) []uint64 {
+				durable(&log.Tombstone{Key: 6, Start: 0, End: 100})
+				seal := log.Seal{Segment: 3, Length: 12, TailCRC: 3}
+				Eventually(a.seals).Should(Equal([]log.Seal{seal}))
+				durable(&seal)
+				return []uint64{3}
+			},
+		),
+		Entry(
+			"the Seal of a segment with no durable pointer",
+			func(context.Context) []uint64 {
+				durable(create(7, 9, 9), &log.Seal{Segment: 7})
+				return []uint64{7}
+			},
+		),
+		Entry(
+			"a take back of a segment with no durable Create",
+			func(ctx context.Context) []uint64 {
+				w, id := newSegment(ctx)
+				Expect(w.TakeBack()).To(BeEmpty())
+				return []uint64{id}
+			},
+		),
 		Entry("a switch of an open segment that no writer holds and no durable Create "+
-			"made", func() []uint64 {
-			w, id := newSegment()
+			"made", func(ctx context.Context) []uint64 {
+			w, id := newSegment(ctx)
 			Expect(w.Close()).To(Succeed())
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,14 +56,8 @@ export const zones = (bands: color.Band[], ends: endpoints.Endpoints): Zone[] =>
 };
 
 // between returns the part of a track that holds the values from one to the other.
-const between = (
-  ends: endpoints.Endpoints,
-  from: number,
-  to: number,
-): bounds.Bounds => {
-  const [a, b] = [position(ends, from), position(ends, to)];
-  return a < b ? { lower: a, upper: b } : { lower: b, upper: a };
-};
+const between = (ends: endpoints.Endpoints, from: number, to: number): bounds.Bounds =>
+  bounds.construct(position(ends, from), position(ends, to));
 
 /**
  * Finds the parts of a track where a value is as it should be: every part that no

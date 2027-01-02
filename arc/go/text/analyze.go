@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -3053,6 +3053,23 @@ func AnalyzeModule(
 	cfgs ...parser.Config,
 ) (ir.IR, *diagnostics.Diagnostics) {
 	return analyze(ctx, t, root, true, cfgs)
+}
+
+// AnalyzeLinkedModule is AnalyzeModule, with the functions of each module that root
+// loaded in the result, so that it compiles.
+func AnalyzeLinkedModule(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+	cfgs ...parser.Config,
+) (ir.IR, *diagnostics.Diagnostics) {
+	i, diag := AnalyzeModule(ctx, t, root, cfgs...)
+	if l := loaderOf(root); l != nil {
+		for _, u := range l.loaded() {
+			i.Functions = append(i.Functions, u.ir.Functions...)
+		}
+	}
+	return i, diag
 }
 
 func analyze(
