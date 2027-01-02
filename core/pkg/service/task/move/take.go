@@ -11,6 +11,7 @@ package move
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/samber/lo"
@@ -52,7 +53,7 @@ func (s *Service) Takes(
 	tasks []task.Key,
 	visible func(resource.ID) bool,
 ) ([]Take, error) {
-	m := &mover{Writer: Writer{svc: s, visible: visible}, snap: snap}
+	m := &mover{svc: s, visible: visible, snap: snap}
 	var takes []Take
 	for _, key := range tasks {
 		shares, err := m.shares(ctx, key, func(from task.Key) bool {
@@ -79,9 +80,7 @@ func (s *Service) Takes(
 				}
 				t.Channels = append(t.Channels, name)
 			}
-			if sh.refusal != nil {
-				t.Refusal = sh.refusal.Error()
-			}
+			t.Refusal = sh.refusal
 			takes = append(takes, t)
 		}
 	}
@@ -127,7 +126,10 @@ func (w Writer) Take(
 		return nil, nil, err
 	}
 	if err = errors.Join(lo.Map(shares, func(sh share, _ int) error {
-		return sh.refusal
+		if sh.refusal == "" {
+			return nil
+		}
+		return validate.Errorf("%s", sh.refusal)
 	})...); err != nil {
 		return nil, nil, err
 	}
@@ -167,8 +169,8 @@ type share struct {
 	edits []task.Action
 	// emptied is whether edits leave from no enabled entry.
 	emptied bool
-	// refusal is why the channels cannot leave, or nil.
-	refusal error
+	// refusal is why the channels cannot leave, or empty.
+	refusal string
 }
 
 // shares returns what each other task that from allows shares with the task with key.
@@ -215,7 +217,7 @@ func (m *mover) shares(
 		if err != nil {
 			return nil, err
 		}
-		if len(sh.channels) > 0 || sh.refusal != nil {
+		if len(sh.channels) > 0 || sh.refusal != "" {
 			out = append(out, sh)
 		}
 	}
@@ -232,9 +234,10 @@ func (m *mover) share(
 	slots, err := l.store.Slots(ctx, m.snap, l.Key)
 	if errors.Is(err, validate.ErrValidation) {
 		// The path of the error is a field of l, not of the task that takes.
-		return share{from: l, refusal: errors.Wrapf(
-			validate.ErrValidation, "%s is not complete: %s", l.Name, err.Error(),
-		)}, nil
+		return share{
+			from:    l,
+			refusal: fmt.Sprintf("%s is not complete: %s", l.Name, err),
+		}, nil
 	}
 	if err != nil {
 		return share{}, err
@@ -264,7 +267,7 @@ func (m *mover) share(
 		if sh.refusal, err = m.refuseSplit(ctx, l, s, with, holds); err != nil {
 			return share{}, err
 		}
-		if sh.refusal != nil {
+		if sh.refusal != "" {
 			return sh, nil
 		}
 		if i+1 < len(slots) && slots[i+1].RawOf {
@@ -310,34 +313,35 @@ func leaveList(path []string) task.Action {
 	})
 }
 
-// refuseSplit returns a validation error when one of with, the slots that leave l with
-// s, holds a channel that holds lacks. Raw readings leave with their input.
+// refuseSplit returns why s cannot leave l: one of with, the slots that leave with it,
+// has a channel that holds lacks. It returns an empty text when s can leave. Raw
+// readings leave with their input.
 func (m *mover) refuseSplit(
 	ctx context.Context,
 	l *loaded,
 	s config.Slot,
 	with []config.Slot,
 	holds set.Set[channel.Key],
-) (refusal, err error) {
+) (refusal string, err error) {
 	other, split := lo.Find(with, func(o config.Slot) bool {
 		return !o.RawOf && o.Channel != 0 && !holds.Contains(o.Channel)
 	})
 	if !split {
-		return nil, nil
+		return "", nil
 	}
 	in, err := m.name(ctx, task.ResourceID(l.Key), "Another task")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	taken, err := m.name(ctx, channel.ResourceID(s.Channel), "a channel")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	kept, err := m.name(ctx, channel.ResourceID(other.Channel), "another channel")
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return validate.Errorf(
+	return fmt.Sprintf(
 		"%s uses %s together with %s. Select both here, or change it there first.",
 		in, taken, kept,
 	), nil

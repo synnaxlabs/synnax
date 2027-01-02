@@ -417,19 +417,19 @@ var _ = Describe("Provision", func() {
 
 	Describe("TakeFrom", func() {
 		var (
-			ch       channel.Channel
-			old, new task.Task
+			ch        channel.Channel
+			old, into task.Task
 		)
 		BeforeEach(func(ctx SpecContext) {
 			ch = channel.Channel{
 				Name: "c" + uuid.New().String()[:8], DataType: telem.Float32T,
 			}
-			old, new = *newTask(), *newTask()
+			old, into = *newTask(), *newTask()
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := svc.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 					return err
 				}
-				for _, t := range []*task.Task{&old, &new} {
+				for _, t := range []*task.Task{&old, &into} {
 					t.Config["channels"] = []any{map[string]any{
 						"key": "a", "type": "digital", "port": "DIO8",
 						"channel": ch.Key(),
@@ -457,9 +457,9 @@ var _ = Describe("Provision", func() {
 
 		It("Should give a new task the channel of an old one", func(ctx SpecContext) {
 			res := MustSucceed(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
-				Task: &new, TakeFrom: []task.Key{old.Key},
+				Task: &into, TakeFrom: []task.Key{old.Key},
 			}))
-			Expect(res.Task.Name).To(Equal(new.Name))
+			Expect(res.Task.Name).To(Equal(into.Name))
 			Expect(res.Task.Status).ToNot(BeNil())
 			Expect(res.Stop).To(BeEmpty())
 			Expect(res.Deploy).To(BeEmpty())
@@ -470,13 +470,13 @@ var _ = Describe("Provision", func() {
 		It("Should take the channel and its unit while the old task runs", func(
 			ctx SpecContext,
 		) {
-			new.Config["channels"] = []any{}
+			into.Config["channels"] = []any{}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := svc.Task.NewWriter(tx).Create(ctx, &new); err != nil {
+				if err := svc.Task.NewWriter(tx).Create(ctx, &into); err != nil {
 					return err
 				}
 				return svc.Status.NewWriter(tx).Set(ctx, &task.Status{
-					Owner:   lo.ToPtr(old.ResourceID()),
+					Owner:   new(old.ResourceID()),
 					Variant: status.VariantSuccess,
 					Message: "Running",
 					Time:    telem.Now(),
@@ -490,7 +490,7 @@ var _ = Describe("Provision", func() {
 					"channel": ch.Key(), "units": "C",
 				},
 			})
-			req := apitask.ProvisionRequest{Key: new.Key, Actions: []task.Action{add}}
+			req := apitask.ProvisionRequest{Key: into.Key, Actions: []task.Action{add}}
 			Expect(provision(AuthedCtx(ctx, u), req)).Error().
 				To(MatchError(ContainSubstring("Stop each running task")))
 			req.TakeFrom = []task.Key{old.Key}
@@ -506,14 +506,13 @@ var _ = Describe("Provision", func() {
 		})
 
 		It("Should change no task when the config does not fit", func(ctx SpecContext) {
-			new.Config["channels"] = append(
-				new.Config["channels"].([]any),
-				map[string]any{
-					"key": "b", "type": "digital", "port": "DIO9", "channel": ch.Key(),
-				},
-			)
+			entries, ok := into.Config["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			into.Config["channels"] = append(entries, map[string]any{
+				"key": "b", "type": "digital", "port": "DIO9", "channel": ch.Key(),
+			})
 			Expect(provision(AuthedCtx(ctx, u), apitask.ProvisionRequest{
-				Task: &new, TakeFrom: []task.Key{old.Key},
+				Task: &into, TakeFrom: []task.Key{old.Key},
 			})).Error().To(MatchError(validate.ErrValidation))
 			Expect(entriesOf(ctx, old.Key)).To(HaveLen(1))
 		})
@@ -523,7 +522,7 @@ var _ = Describe("Provision", func() {
 		) {
 			other := createUser(ctx)
 			Expect(provision(AuthedCtx(ctx, other), apitask.ProvisionRequest{
-				Task: &new, TakeFrom: []task.Key{old.Key},
+				Task: &into, TakeFrom: []task.Key{old.Key},
 			})).Error().
 				To(denied(other, access.ActionRetrieve, old.ResourceID()))
 			Expect(entriesOf(ctx, old.Key)).To(HaveLen(1))
@@ -552,7 +551,7 @@ var _ = Describe("Provision", func() {
 				resource.ID{Type: resource.TypeRack},
 			)
 			Expect(provision(AuthedCtx(ctx, other), apitask.ProvisionRequest{
-				Task: &new, TakeFrom: []task.Key{old.Key},
+				Task: &into, TakeFrom: []task.Key{old.Key},
 			})).Error().To(denied(other, access.ActionUpdate, old.ResourceID()))
 			Expect(entriesOf(ctx, old.Key)).To(HaveLen(1))
 		})

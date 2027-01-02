@@ -285,7 +285,7 @@ class TestTakeFrom:
             stream_rate=10,
             channels=[sy.labjack.AnalogReadChannel(port="AIN3", channel=rig.a.key)],
         )
-        return rig.read(**ports), new
+        return rig.read(None, **ports), new
 
     @pytest.mark.parametrize("by_key", [True, False])
     def test_take(self, client: sy.Synnax, rig: Rig, by_key: bool) -> None:

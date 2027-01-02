@@ -246,7 +246,7 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 		Entry("an MQTT task that reads a message and a tag", mqtt.ReadTaskType,
 			func(_ SpecContext, taken, kept channel.Key) any {
 				message := mqtt.PlainReadEntry{
-					Topic: "a", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
+					Key: "message", Topic: "a", Qos: mqtt.QoSAtMostOnce, ICD: ic.Key,
 					Messages: []icd.ReadMessage{{
 						Message: ic.Messages[0].Key,
 						Bindings: []icd.ReadBinding{
@@ -254,11 +254,9 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 						},
 					}},
 				}
-				message.Key = "message"
 				tag := mqtt.SparkplugReadEntry{
-					Group: "g", EdgeNode: "n", Tag: "t", Channel: kept,
+					Key: "tag", Group: "g", EdgeNode: "n", Tag: "t", Channel: kept,
 				}
-				tag.Key = "tag"
 				return mqtt.ReadConfig{Device: &site.Key, Entries: []mqtt.ReadEntry{
 					{Variant: message}, {Variant: tag},
 				}}
@@ -277,9 +275,9 @@ var _ = Describe("Channels of task messages", Ordered, ContinueOnFailure, func()
 				entries := make([]mqtt.ReadEntry, 2)
 				for i, ch := range []channel.Key{taken, kept} {
 					tag := mqtt.SparkplugReadEntry{
-						Group: "g", EdgeNode: "n", Tag: ch.String(), Channel: ch,
+						Key: ch.String(), Group: "g", EdgeNode: "n", Tag: ch.String(),
+						Channel: ch,
 					}
-					tag.Key = ch.String()
 					entries[i] = mqtt.ReadEntry{Variant: tag}
 				}
 				return mqtt.ReadConfig{Device: &site.Key, Entries: entries}
