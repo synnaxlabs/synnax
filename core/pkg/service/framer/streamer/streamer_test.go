@@ -63,6 +63,11 @@ var _ = Describe("Streamer", Ordered, func() {
 		// logs holds the warnings of the distribution layer.
 		logs *observer.ObservedLogs
 	)
+	// dropWarnings counts the warnings of the relay. It warns about the first frame
+	// that it drops for a streamer.
+	dropWarnings := func() int {
+		return logs.FilterMessageSnippet("dropping frames").Len()
+	}
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		var ins alamos.Instrumentation
@@ -1126,6 +1131,23 @@ var _ = Describe("Streamer", Ordered, func() {
 			s.inlet.Inlet() <- streamer.Config{Keys: keys, AckRequested: true}
 			Expect(next(s).Ack).To(BeTrue())
 		}
+		// watch opens a streamer of the relay that gets each later frame of key.
+		watch := func(
+			ctx SpecContext,
+			key channel.Key,
+		) confluence.Outlet[framer.StreamerResponse] {
+			GinkgoHelper()
+			seg := MustSucceed(node.Framer.NewStreamer(framer.StreamerConfig{
+				Keys:        channel.Keys{key},
+				SendOpenAck: new(true),
+			}))
+			sCtx, cancel := signal.WithCancel(ctx)
+			DeferCleanup(cancel)
+			_, outlet := confluencetestutil.Attach(seg)
+			seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(outlet.Outlet()).Should(Receive())
+			return outlet
+		}
 		closeStream := func(s session) {
 			GinkgoHelper()
 			s.inlet.Close()
@@ -1463,13 +1485,18 @@ var _ = Describe("Streamer", Ordered, func() {
 			for range streamer.ResponseBufferSize {
 				queueFrame(s, number)
 			}
-			// The streamer takes no more, so these fill the relay's buffer for it.
-			for range 1000 {
-				write(s, number)
+			// The streamer takes no more, so video fills the relay's buffer for it. The
+			// relay serves the streamers in the order that they opened: it has warned
+			// of a drop once the watcher has the frame.
+			watcher := watch(ctx, s.video)
+			before := dropWarnings()
+			for written := 0; dropWarnings() == before; written++ {
+				Expect(written).To(BeNumerically("<", 1000), "the relay drops no video")
+				write(s, frame.NewUnary(s.video, video(delta(2))))
+				Eventually(watcher.Outlet()).Should(Receive())
 			}
-			write(s, frame.NewUnary(s.video, video(delta(2))))
 			Expect(samples(s)).To(Equal([][]byte{key(1)}))
-			// The relay can send a marker for the numbers first.
+			// The marker comes after the frames that the relay held before the drop.
 			var res streamer.Response
 			for lost := false; !lost; _, lost = res.MissedRanges[s.video] {
 				res = next(s)
@@ -1878,17 +1905,13 @@ var _ = Describe("Streamer", Ordered, func() {
 					telem.NewSeriesV(value),
 				))).To(BeTrue())
 			}
-			// Nobody reads the streamer, so its buffers fill. The relay warns about the
-			// first frame that it drops.
-			warnings := func() int {
-				return logs.FilterMessageSnippet("dropping frames").Len()
-			}
-			before := warnings()
+			// Nobody reads the streamer, so its buffers fill.
+			before := dropWarnings()
 			Eventually(func() int {
 				for range 100 {
 					write(1)
 				}
-				return warnings()
+				return dropWarnings()
 			}).
 				WithContext(ctx).
 				WithTimeout(10*time.Second).
