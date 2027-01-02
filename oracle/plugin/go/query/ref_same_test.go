@@ -95,8 +95,7 @@ var _ = Describe("@ref same", func() {
 	})
 
 	// broker returns the schema of a broker with fields, beside types. Its other_
-	// fields
-	// use each import, since a schema cannot have an unused one.
+	// fields use each import, since a schema cannot have an unused one.
 	broker := func(types, fields string) string {
 		return `
 			import "schemas/rack"

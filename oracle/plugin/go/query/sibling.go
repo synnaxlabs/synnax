@@ -58,10 +58,10 @@ type siblingPlace struct {
 }
 
 // BaseName returns the selector that reads the name from the base of a union.
-func (p siblingPlace) BaseName() string { return strings.TrimPrefix(p.Name, baseCall) }
+func (p *siblingPlace) BaseName() string { return strings.TrimPrefix(p.Name, baseCall) }
 
 // BaseHandle returns the selector that reads the handle from the base of a union.
-func (p siblingPlace) BaseHandle() string {
+func (p *siblingPlace) BaseHandle() string {
 	return strings.TrimPrefix(p.Handle, baseCall)
 }
 
