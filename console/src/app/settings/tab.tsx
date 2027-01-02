@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,16 +24,12 @@ const TAB = {
 
 export const TABS = { [TAB_TYPE]: TAB } satisfies Panel.Tabs;
 
-/** The key of the License section. */
 export const LICENSE_SECTION = "license";
 
-/** The key of the Core section. */
 export const SERVICE_SECTION = "service";
 
-/** The key of the Disk space section. */
 export const DISK_SPACE_SECTION = "disk_space";
 
-/** The key of the Keyboard shortcuts section. */
 export const KEYBOARD_SECTION = "keyboard";
 
 /** Returns a function that opens the Settings tab. See {@link Page.useOpen}. */
