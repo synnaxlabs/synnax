@@ -25,11 +25,15 @@ import (
 )
 
 // SecureHTTPBranch is a Branch that serves HTTP requests behind a TLS multiplexer in
-// secure mode. It sends requests under /api/ to Router and every other request to
-// Fallback.
+// secure mode. It sends requests under /api/ to Handlers or Router, and every other
+// request to Fallback.
 type SecureHTTPBranch struct {
 	// Router serves the API.
 	Router *fhttp.Router
+	// Handlers serve requests under /api/ that are not API calls, such as those whose
+	// format another standard sets. Each key is a net/http pattern more specific than
+	// /api/.
+	Handlers map[string]http.Handler
 	// Fallback serves every request outside /api/, such as the Console. A nil Fallback
 	// answers 404.
 	Fallback http.Handler
@@ -87,6 +91,9 @@ func (b *SecureHTTPBranch) Init(ctx BranchContext) {
 	mux := http.NewServeMux()
 	if b.Router != nil {
 		mux.Handle("/api/", b.Router)
+	}
+	for pattern, h := range b.Handlers {
+		mux.Handle(pattern, h)
 	}
 	if b.Fallback != nil {
 		mux.Handle("/", b.Fallback)

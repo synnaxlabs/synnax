@@ -158,6 +158,12 @@
 - "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
 
+## Component toolbar
+
+- The component toolbar at the bottom keeps the height that the user set, also when it
+  has nothing to show, such as "No properties to configure" on Settings. Rejected: a
+  toolbar that shrinks to its header.
+
 ## Channels toolbar
 
 - The open project's channel folders and channels fill the toolbar, with no heading. One
@@ -193,9 +199,11 @@
   device, then the value, then the port.
 - An eye in the header opens a menu that shows and hides the device, the port, and the
   value (`menus.md`). The choice belongs to the person, on every Core.
-- A search hit shows its folder in place of the device and the port. In the Devices
-  toolbar, the search also finds the channels that tasks use, each once per device, with
-  its port and its device.
+- A search hit shows its folder in place of the device and the port. A hit that the
+  search found by its device and its port shows those two in place of its folder, with
+  the matched words marked. So do the search palette and every channel select. In the
+  Devices toolbar, the search also finds the channels that tasks use, each once per
+  device, with its port and its device.
 - A double click adds the channel to the plot or log in focus, when it fits there and
   the user can edit it. With anything else in focus, it opens the page of the channel. A
   double click never changes a schematic or a table, because the user must choose the
@@ -214,6 +222,11 @@
   `menus.md`, and fades before the facts, which keep their place at the trailing edge.
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
+- A channel can also be found by a device and a port together, such as "daq left ain2".
+  A port matches only as typed or by its start, since a port one digit off is another
+  sensor. Ports that match as well come in port order. A device name alone does not list
+  its channels: the Devices toolbar does that.
+- When room runs out, the name of the device fades before the port.
 - A command MAY have up to three other words that find it, such as "preferences" for
   "Open settings". A person chooses them one command at a time, from what people type,
   and never by a rule that gives each verb its synonyms. A match on the name comes

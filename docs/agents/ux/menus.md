@@ -69,6 +69,8 @@
   full menu, because an item can open a tab behind the modal, and a select inside a menu
   has none either. The menu with Edit of a shared item, such as a color, opens in any
   picker (`shared-items.md`).
+- The search of a channel select also finds a channel by its device and port, and the
+  option then shows the two in place of its folder (`shell.md`).
 - Rename edits the name in place where the menu opens over it: in a list or a tree, on a
   page, and in a select, both in the field and on an option of the open list. The list
   stays open, and the search gets the focus back. Where no name can be edited, such as

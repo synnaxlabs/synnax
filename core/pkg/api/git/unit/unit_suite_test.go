@@ -17,10 +17,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	apiunit "github.com/synnaxlabs/synnax/pkg/api/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/git"
 	"github.com/synnaxlabs/synnax/pkg/service/git/remote"
 	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -52,22 +55,39 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 func openUnits() *unit.Service {
 	GinkgoHelper()
 	return MustOpen(unit.OpenService(unit.ServiceConfig{
-		DB:      db,
-		Git:     svc.Git,
-		Remote:  svc.GitRemote,
-		Commit:  svc.Commit,
-		Project: svc.Project,
-		User:    svc.User,
+		DB:       db,
+		Git:      svc.Git,
+		Remote:   svc.GitRemote,
+		Commit:   svc.Commit,
+		Project:  svc.Project,
+		Resource: svc.Resource,
+		Applier:  svc.Applier,
+		User:     svc.User,
 	}))
 }
 
-// createRemote stores a remote on a host that does not answer, until the spec ends.
+// newService returns the API service for units.
+func newService(units *unit.Service) *apiunit.Service {
+	GinkgoHelper()
+	return MustSucceed(apiunit.NewService(apiunit.ServiceConfig{
+		DB: db, Unit: units, Remote: svc.GitRemote, Commit: svc.Commit,
+	}))
+}
+
+// createRemote stores a remote on a host that refuses each connection, until the spec
+// ends.
 func createRemote(ctx context.Context) remote.Remote {
+	GinkgoHelper()
+	return createRemoteOn(ctx, "127.0.0.1:9")
+}
+
+// createRemoteOn stores a remote on host until the spec ends.
+func createRemoteOn(ctx context.Context, host string) remote.Remote {
 	GinkgoHelper()
 	token := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: uuid.New().String()},
 	}}
-	r := remote.Remote{URL: "https://127.0.0.1:9/fridge/rig.git", Branch: "main"}
+	r := remote.Remote{URL: "https://" + host + "/fridge/rig.git", Branch: "main"}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := svc.Secret.NewWriter(tx).
 			Create(ctx, &token, []byte("token")); err != nil {
@@ -86,4 +106,33 @@ func createRemote(ctx context.Context) remote.Remote {
 		})).To(Succeed())
 	})
 	return r
+}
+
+// fetch adds files to the branch of r as a first fetch from the host does. The branch
+// also holds what the specs before committed.
+func fetch(ctx context.Context, r remote.Remote, files map[string]string) git.Hash {
+	GinkgoHelper()
+	var head git.Hash
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+		w := svc.Git.NewWriter(tx)
+		if head, err = w.Commit(ctx, r.Branch, git.Change{
+			Author:  git.Author{Name: "Ana Ruiz"},
+			Message: "Add the stands",
+			Files:   files,
+		}); err != nil {
+			return err
+		}
+		return w.Follow(ctx, r.Branch, "", head)
+	})).To(Succeed())
+	return head
+}
+
+// createProject creates a project with a name of its own.
+func createProject(ctx context.Context) project.Project {
+	GinkgoHelper()
+	p := project.Project{Name: uuid.New().String()}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Project.NewWriter(tx).Create(ctx, &p)
+	})).To(Succeed())
+	return p
 }

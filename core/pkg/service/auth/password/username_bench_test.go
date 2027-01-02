@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package password_test
 
 import (
-	"context"
 	"io"
 	"testing"
 	"uuid"
@@ -38,7 +37,7 @@ func closeOnCleanup(b *testing.B, c io.Closer) {
 // openBench opens a service with weak hashes and stores one password for "Alice".
 func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 	b.Helper()
-	ctx := context.Background()
+	ctx := b.Context()
 	msgpack.RegisterUUID()
 	db := gorp.Wrap(memkv.New())
 	closeOnCleanup(b, db)
@@ -90,7 +89,7 @@ func openBench(b *testing.B) (*password.Service, *gorp.DB, password.Key) {
 
 func BenchmarkRename(b *testing.B) {
 	svc, db, key := openBench(b)
-	ctx := context.Background()
+	ctx := b.Context()
 	names := [2]string{"Alice-Operator", "Alice"}
 	i := 0
 	for b.Loop() {
@@ -110,7 +109,7 @@ func BenchmarkAuthenticate(b *testing.B) {
 	for _, username := range []string{"Alice", "ALICE"} {
 		b.Run(username, func(b *testing.B) {
 			svc, _, _ := openBench(b)
-			ctx := context.Background()
+			ctx := b.Context()
 			proof := auth.Proof{Variant: auth.PasswordProof{
 				Credentials: auth.Credentials{
 					Username: username,

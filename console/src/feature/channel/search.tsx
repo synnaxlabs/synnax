@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,13 +83,20 @@ const useActions = (item: resource.Resource, target?: Open.View): Palette.Action
 // Results mix kinds, so the icon says channel and the text says which channel.
 const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const ch = useChannel(item);
+  const term = Palette.useTerm();
   const kind = ch == null ? null : Channel.resolveKindName(ch.payload);
   return (
     <Search.Row
       {...rest}
       name={item.name}
       icon={ICON}
-      folder={ch == null ? null : <Channel.Folder channel={ch} />}
+      folder={
+        ch != null && (
+          <Channel.MatchedPoint channel={ch} term={term}>
+            <Channel.Folder channel={ch} />
+          </Channel.MatchedPoint>
+        )
+      }
       description={ch?.description}
     >
       {kind != null && (

@@ -257,6 +257,10 @@ struct RetrieveOptions {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief by_point makes the search term also match a channel by the name of a
+    /// device and the address where a task uses it there, such as "daq left ain2". It
+    /// is for lists that a person reads.
+    bool by_point = false;
     /// @brief project is the project to read each path of the where in, and each name
     /// of a strict where: from the top of the project and of the Global tier. An absent
     /// project reads them in every project. A project that does not exist fails as not
@@ -286,6 +290,10 @@ struct RetrieveRequest {
     std::optional<std::uint32_t> limit;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief by_point makes the search term also match a channel by the name of a
+    /// device and the address where a task uses it there, such as "daq left ain2". It
+    /// is for lists that a person reads.
+    bool by_point = false;
     /// @brief project is the project to read each path of the where in, and each name
     /// of a strict where: from the top of the project and of the Global tier. An absent
     /// project reads them in every project. A project that does not exist fails as not
@@ -308,6 +316,7 @@ struct RetrieveRequest {
             .after = options.after,
             .limit = options.limit,
             .include_path = options.include_path,
+            .by_point = options.by_point,
             .project = options.project,
             .strict = options.strict,
         };

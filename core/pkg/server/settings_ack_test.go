@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ var _ = Describe("SETTINGS acknowledgements after the gRPC matcher", func() {
 		if len(chunk) > 0 {
 			size = chunk[0]
 		}
-		for rest := in; len(rest) > 0; {
+		for rest := in; rest != ""; {
 			n := min(size, len(rest))
 			MustSucceed(io.WriteString(conn, rest[:n]))
 			rest = rest[n:]

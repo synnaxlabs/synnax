@@ -18,10 +18,13 @@ import pytest
 import synnax as sy
 from synnax import (
     can,
+    ethercat,
     http,
+    kafka,
     labjack,
     logix,
     modbus,
+    mqtt,
     opcua,
     rtsp,
     serial,
@@ -37,10 +40,13 @@ from tests.bus import (
     new_socket,
     new_websocket_server,
 )
+from tests.test_ethercat_client import _create_master, new_master, new_slave
 from tests.test_http_server_client import new_server as new_http_server
+from tests.test_kafka import new_cluster
 from tests.test_labjack_device import new_device as new_labjack_device
 from tests.test_logix_controller import new_controller
 from tests.test_modbus_server import new_server as new_modbus_server
+from tests.test_mqtt import new_broker
 from tests.test_opcua_server import new_server as new_opcua_server
 from tests.test_rtsp import new_camera
 from tests.test_sift_environment_client import new_environment
@@ -74,6 +80,11 @@ def new_sift_environment(client: sy.Synnax, rack: sy.Rack, name: str) -> Any:
     path."""
     api_key = client.secrets.create(name=f"Sift API key {uuid4()}", value="key")
     return new_environment(rack, name, api_key.key)
+
+
+def new_ethercat_slave(client: sy.Synnax, rack: sy.Rack, name: str) -> Any:
+    """Builds a slave on a new master of rack."""
+    return new_slave(_create_master(client, rack), name)
 
 
 BUSES = [
@@ -186,6 +197,48 @@ RESOURCES = [
         id="rtsp",
         marks=pytest.mark.rtsp,
     ),
+    pytest.param(
+        Resource(
+            "master",
+            ethercat.master,
+            on_rack(new_master),
+            lambda c: c.ethercat.masters,
+        ),
+        id="ethercat_master",
+        marks=pytest.mark.ethercat,
+    ),
+    pytest.param(
+        Resource(
+            "slave",
+            ethercat.slave,
+            new_ethercat_slave,
+            lambda c: c.ethercat.slaves,
+        ),
+        id="ethercat_slave",
+        marks=pytest.mark.ethercat,
+    ),
+    pytest.param(
+        Resource(
+            "cluster",
+            kafka.cluster,
+            on_rack(new_cluster),
+            lambda c: c.kafka.clusters,
+            integrations=["kafka"],
+        ),
+        id="kafka",
+        marks=pytest.mark.kafka,
+    ),
+    pytest.param(
+        Resource(
+            "broker",
+            mqtt.broker,
+            on_rack(new_broker),
+            lambda c: c.mqtt.brokers,
+            integrations=[mqtt.INTEGRATION],
+        ),
+        id="mqtt",
+        marks=pytest.mark.mqtt,
+    ),
 ]
 
 
@@ -256,6 +309,16 @@ class TestHardwareClient:
         """Should raise a NotFoundError for a key no resource has."""
         with pytest.raises(sy.NotFoundError):
             res.client(client).retrieve(uuid4())
+
+    def test_dispatch(
+        self, res: Resource, client: sy.Synnax, rack: sy.Rack, new: Callable[[str], Any]
+    ) -> None:
+        """Should apply a set action to a stored resource."""
+        c = res.client(client)
+        created = c.create(new(random_name()))
+        name = random_name()
+        c.dispatch(created.key, res.rename(name))
+        assert c.retrieve(created.key).name == name
 
     def test_dispatch_missing(self, res: Resource, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a key no resource has."""
@@ -369,9 +432,17 @@ class TestKeyedClient:
 
 
 # The resources whose module exports the Order that their retrieve takes.
-ORDERED = [
-    p for p in RESOURCES if p.id in {"labjack", "logix", "http", "sift", "opcua"}
-]
+ORDERED_IDS = {
+    "labjack",
+    "logix",
+    "http",
+    "sift",
+    "opcua",
+    "ethercat_master",
+    "ethercat_slave",
+    "kafka",
+}
+ORDERED = [p for p in RESOURCES if p.id in ORDERED_IDS]
 
 
 @pytest.mark.parametrize("res", ORDERED)

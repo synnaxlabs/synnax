@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,7 +68,7 @@ func run(ctx context.Context, addr string) error {
 		func(_ context.Context, m message) (message, error) { return m, nil },
 	)
 	srv := &http.Server{Handler: router, ReadHeaderTimeout: 5 * time.Second}
-	lis, err := net.Listen("tcp", addr)
+	lis, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return err
 	}
