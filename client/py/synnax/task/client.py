@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -80,6 +80,7 @@ class _ProvisionRequest(BaseModel):
     task: Payload | None = None
     key: Key | None = None
     actions: list[actions_gen.Action] = []
+    correct_units: bool = False
 
 
 class _ProvisionResponse(BaseModel):
@@ -758,7 +759,7 @@ class Client:
         pld.rack = rack
         return pld
 
-    def configure(self, task: P) -> P:
+    def configure(self, task: P, *, correct_units: bool = False) -> P:
         """Saves the task's configuration to the cluster. The config is deployed
         to the Driver on the next start command. A task that names devices, in its
         config or its channels, goes on their rack, whatever rack it holds. A task
@@ -770,6 +771,9 @@ class Client:
         has none, in the same step: when one part fails, the Core keeps none of it.
 
         :param task: The task to save.
+        :param correct_units: Whether the task states the right name of the unit that a
+            channel has already. The stored samples then have the new unit too, and no
+            number changes. By default, only new samples get the new unit.
         :returns: The saved task with its key and rack populated.
         :raises NotFoundError: If the task needs an embedded rack and none runs its
             integration.
@@ -786,6 +790,7 @@ class Client:
             req = _ProvisionRequest(key=pld.key, actions=_edits(task, pld))
         else:
             req = _ProvisionRequest(task=pld)
+        req.correct_units = correct_units
         res = self._client.send("/task/provision", req, _ProvisionResponse)
         task.set_internal(self.sugar([res.task])[0])
         return task

@@ -186,7 +186,7 @@ export const createPanelItemContent = (
             overflow="fade"
             highlight={highlight}
           />
-          <Tree.MatchGroup id={res.id} />
+          <Tree.MatchGroup itemKey={res.key} />
           {holding.length > 0 && (
             <span className={CSS.BE(ITEM, "open")} role="img" aria-label="Open">
               <Icon.Panel />

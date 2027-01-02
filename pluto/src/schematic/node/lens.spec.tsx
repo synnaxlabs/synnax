@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,11 +18,12 @@ import { Node } from "@/schematic/node";
 import { renderNode } from "@/schematic/node/fieldtest";
 import { TelemTest } from "@/telem/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
+import { level } from "@/vis/level/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -34,10 +35,11 @@ const STATE: channel.Key = 5;
 const NO_DATA: channel.Key = 6;
 
 const REGISTRY = {
+  ...bandStrip.REGISTRY,
   ...button.REGISTRY,
   ...gauge.REGISTRY,
   ...input.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
   ...setpoint.REGISTRY,
   ...stateIndicator.REGISTRY,
   ...stringValue.REGISTRY,
@@ -73,14 +75,16 @@ const isFaded = async (
   );
   const { getByTestId } = renderNode(
     Wrapper,
-    <Symbol
-      nodeKey={KEY}
-      selected={false}
-      name=""
-      onNameChange={vi.fn()}
-      onConfigChange={vi.fn()}
-      config={schematic.nodeConfigZ.parse({ variant, ...config })}
-    />,
+    <div className="react-flow__node">
+      <Symbol
+        nodeKey={KEY}
+        selected={false}
+        name=""
+        onNameChange={vi.fn()}
+        onConfigChange={vi.fn()}
+        config={schematic.nodeConfigZ.parse({ variant, ...config })}
+      />
+    </div>,
   );
   const channels = [config.channel, config.stateChannel].filter(
     (key): key is channel.Key => typeof key === "number",
@@ -146,12 +150,35 @@ describe("Node lens facts", () => {
     },
   );
 
-  it.each<Node.Variant>(["gauge", "scale"])(
-    "should keep a %s out of its limits bright under the active lens",
-    async (variant) => {
-      const high = { key: "high", threshold: 30, color: "#ff0000", flashing: false };
-      const redline = { bands: [{ ...high, normal: false }], smooth: false };
-      expect(await isFaded("active", variant, { channel: STATE, redline })).toBe(false);
+  it.each<[string, Lens.Key, object, boolean]>([
+    ["readout", "controls", { readoutVisible: true }, false],
+    ["readout", "active", { readoutVisible: true }, true],
+    ["scale", "controls", { scaleVisible: true }, false],
+    ["scale", "active", { scaleVisible: true }, true],
+  ])(
+    "should tell a live tank that shows its %s from the %s lens",
+    async (_, lens, shown, faded) => {
+      expect(await isFaded(lens, "tank", { channel: STATE, ...shown })).toBe(faded);
     },
   );
+
+  const high = { key: "high", threshold: 30, color: "#ff0000", flashing: false };
+  const redline = { bands: [{ ...high, normal: false }], smooth: false };
+
+  it.each<[string, Node.Variant, object]>([
+    ["a gauge", "gauge", {}],
+    ["a scale", "scale", {}],
+    ["the readout of a tank", "tank", { readoutVisible: true }],
+    ["the scale of a tank", "tank", { scaleVisible: true }],
+  ])(
+    "should keep %s out of its limits bright under the active lens",
+    async (_, variant, shown) => {
+      const config = { channel: STATE, redline, ...shown };
+      expect(await isFaded("active", variant, config)).toBe(false);
+    },
+  );
+
+  it("should fade a tank out of limits that it does not show", async () => {
+    expect(await isFaded("active", "tank", { channel: STATE, redline })).toBe(true);
+  });
 });

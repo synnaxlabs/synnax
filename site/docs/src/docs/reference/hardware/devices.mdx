@@ -168,7 +168,8 @@ devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradl
 1. In the devices toolbar or the channels toolbar, right-click the channel and select
    **Change source**, or **Change output** for a command channel. To change several at
    once, select them first. You can also drag channels onto another device of the same
-   type.
+   type, or click the pencil in the **Source** or **Output** section of the channel's
+   page.
 2. Select the device and the new place on it: a port, an EtherCAT entry, a Modbus
    address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
    channel that uses it.
@@ -238,8 +239,26 @@ to plot, rename, or delete it, or to
 [change its source](#change-the-source-of-a-channel). You can also drag it onto a line
 plot, a log, a schematic, or another device.
 
+To find a device or a channel, click <Icon.Search /> and type its name. Each channel
+shows its port and its device.
+
+### Add a channel on a free port
+
 An open LabJack or NI device also shows how many of its ports your tasks use, such as
-"4/16". Click the count to list the free ports.
+"4/16". To add a channel on a free one:
+
+1. Click the count, then click a port. If the port can be an input or an output, select
+   which one.
+2. Enter a name for the new channel. To use a channel that exists, select it under
+   **Channel**. If it already has a source,
+   [**Change source**](#change-the-source-of-a-channel) opens with the port filled in.
+3. Click **Create and deploy**. The channel joins the task that already uses the device,
+   with the settings of its last channel of the same kind, and the task restarts. To
+   deploy later, click **Create channel**.
+
+If the task is stopped, **Create and deploy** starts it. If no task fits, both buttons
+also create the task. A digital or analog output gets a command channel and a state
+channel.
 
 <Video
   id="hardware/devices/toolbar"

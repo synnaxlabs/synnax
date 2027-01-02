@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,17 +40,10 @@ interface Choice {
 const hadUnit = ({ units = {} }: channel.Channel): boolean =>
   Object.values(units).some((text) => text !== "");
 
-const queryOf = (
-  ch: channel.Channel,
-  edit: Choice["edit"],
-): Arc.AffectedProgramsQuery => ({ channel: { key: ch.key, ...edit } });
-
 /** What happens to the stored samples in now, once new samples are in next. */
 const keepNote = ({ virtual }: channel.Channel, now: string, next: string): string => {
   const samples = virtual ? "" : `Stored samples stay in ${now}. `;
-  return PlatformChannel.isUnitRefused(now, next)
-    ? `${samples}Synnax cannot convert ${next} to ${now}.`
-    : `${samples}Automations, calculations, and screens keep their numbers.`;
+  return samples + PlatformChannel.describeNumbers([{ old: now, new: next }]);
 };
 
 /**
@@ -128,6 +121,8 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
   const { note, confirm, edit } =
     choices.find(({ key }) => key === picked) ?? choices[0];
   const known = unit.find(next);
+  // The note on new samples after a first unit already says that it does not convert.
+  const isSaid = ch.unit !== "" && picked === "new";
   return (
     <>
       {choices.length > 1 && (
@@ -149,7 +144,7 @@ const Change = ({ ch, next, saving, onSave, onCancel }: ChangeProps): ReactEleme
           <>
             {known != null && spell(known)}
             {note}
-            {known == null && next !== "" && UNKNOWN_NOTE}
+            {known == null && next !== "" && !isSaid && UNKNOWN_NOTE}
           </>
         }
         title={PlatformChannel.UNIT_CHOICE_TITLES[picked]}
@@ -186,7 +181,8 @@ export const Unit = ({ ch, canEdit }: PartProps): ReactElement | null => {
     const typed = unit.normalize(text);
     if (typed === ch.unit) return setDraft(null);
     // The programs can be others than when the user last typed this unit.
-    for (const { edit } of propose(ch, typed)) invalidateChanges(queryOf(ch, edit));
+    for (const { edit } of propose(ch, typed))
+      invalidateChanges({ key: ch.key, ...edit });
     setDraft(typed);
   };
   // The cached channel takes the unit before the Core answers.

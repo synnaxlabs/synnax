@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -25,14 +25,13 @@ _SCROLL_STEP = 200
 _SCROLL_SETTLE_MS = 150
 _POLL_MS = 100
 _DEFAULT_TIMEOUT_MS = 5000
-# A search result shows the name of its group after its own name. The name drops it.
+# A line can show more than its name, such as a value, a count, or the group of a search
+# result. These scripts read only the element that holds the name.
 _MOUNTED_JS = """(els) => els
     .filter((el) => el.checkVisibility())
     .map((el) => {
-        const text = el.innerText.trim();
-        const group = el.querySelector(".console-tree-item__group");
-        if (group == null) return [el.id, text];
-        return [el.id, text.slice(0, -group.innerText.length).trim()];
+        const name = el.querySelector("[id$='-name']") ?? el;
+        return [el.id, name.innerText.trim()];
     })"""
 _SCROLL_TO_TOP_JS = """(el) => {
     const tree = el.closest(".lyra-tree");
@@ -52,7 +51,9 @@ _NESTED_NAMES_JS = """(parent, prefix) => {
     const names = [];
     for (const el of items.slice(start + 1)) {
         if (Number(el.getAttribute("aria-level")) <= level) return [names, true];
-        if (el.id.startsWith(prefix)) names.push(el.innerText.trim());
+        if (!el.id.startsWith(prefix)) continue;
+        const name = el.querySelector("[id$='-name']") ?? el;
+        names.push(name.innerText.trim());
     }
     const virtualizer = tree.querySelector(".lyra-list__virtualizer");
     if (virtualizer == null) return [names, true];

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,9 +19,9 @@ import { createSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
+import { level } from "@/vis/level/aether";
 import { Problem } from "@/vis/problem";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { stringValue } from "@/vis/stringValue/aether";
@@ -34,7 +34,7 @@ const REGISTRY = {
   ...button.REGISTRY,
   ...gauge.REGISTRY,
   ...input.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
   ...setpoint.REGISTRY,
   ...stateIndicator.REGISTRY,
   ...stringValue.REGISTRY,
