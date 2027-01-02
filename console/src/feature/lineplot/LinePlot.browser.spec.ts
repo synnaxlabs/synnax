@@ -480,3 +480,16 @@ describe("LinePlot view", () => {
     ]);
   });
 });
+
+describe("LinePlot controls", () => {
+  it("should keep a gap between the controls and the axis lines", async () => {
+    const { result } = await renderLinePlot(ContentInPointer, {
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    const controls = getBySelector(result.container, ".console-controls");
+    const { top, right } = getComputedStyle(controls);
+    const rem = getComputedStyle(document.documentElement).fontSize;
+    expect({ top, right }).toEqual({ top: rem, right: rem });
+  });
+});
