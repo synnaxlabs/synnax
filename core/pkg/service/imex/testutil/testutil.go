@@ -184,6 +184,11 @@ func ItImports(imports func() Imports) {
 			)).Error().To(gomega.MatchError(query.ErrNotFound))
 		},
 	)
+	itLifts(imports)
+}
+
+// itLifts adds the specs of ItImports for Format and Lift.
+func itLifts(imports func() Imports) {
 	ginkgo.It(
 		"Should report the form of the files that an export writes",
 		func(ctx ginkgo.SpecContext) {

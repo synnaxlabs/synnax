@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -5022,6 +5022,44 @@ describe("actions.Controller", () => {
         await done;
         expect(docs.get("k")).toEqual({ values: { a: 0, ...values(1) } });
         expect(changes).toHaveBeenCalledOnce();
+      });
+
+      it("applies a later frame of the stream after the slices", async () => {
+        const stream = new PushStreamer();
+        const cache = new query.Cache({ openStreamer: async () => stream });
+        onTestFinished(async () => await cache.close());
+        const docs = cache.createTable<string, Doc>({ name: "documents" });
+        const controller = new actions.Controller<string, Doc, Action>({
+          store: docs,
+          ...actions.cacheHooks(cache),
+          reduce: reducer,
+          send: async () => [],
+        });
+        cache.listen(controller.listener("docs_dispatch", frameZ));
+        await cache.ensureStreaming();
+        prime(docs, "k", { a: 0 });
+        const push = (seq: number, acts: Action[]) =>
+          stream.push(
+            new framer.Frame({
+              docs_dispatch: new Series([
+                { key: "k", dispatch_key: `r-${seq}`, seq, actions: acts },
+              ]),
+            }),
+          );
+        const { reached, release } = holdSlices();
+        push(1, many(1));
+        await reached;
+        push(2, [set("f0", 2)]);
+        // A trim keeps a doc that a view shows.
+        const off = docs.subscribe(() => {}, "k");
+        onTestFinished(off);
+        docs.trim(0);
+        docs.trim(0);
+        expect(docs.get("k")).toEqual({ values: { a: 0 } });
+        release();
+        await expect
+          .poll(() => docs.get("k"))
+          .toEqual({ values: { a: 0, ...values(1), f0: 2 } });
       });
 
       it("changes the doc in a task of its own", async () => {
