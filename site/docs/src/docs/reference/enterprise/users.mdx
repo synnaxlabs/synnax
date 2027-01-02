@@ -399,6 +399,39 @@ await client.auth.passwords.set({
 
 When you set your own password, the client goes on in a new session.
 
+List your sessions, or those of other users, and end the ones that you do not want:
+
+<Client.Tabs unavailable={{ console: "The Console does not list sessions." }}>
+
+  <Fragment slot="python">
+
+```python
+sessions = client.auth.sessions.retrieve([sy.user.resource_id(user.key)])
+for s in sessions:
+    print(s.key, s.origin, s.last_active)
+client.auth.sessions.delete(*[s.key for s in sessions])
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const sessions = await client.auth.sessions.retrieve([user.resourceID(jane.key)]);
+for (const s of sessions) console.log(s.key, s.origin, s.lastActive);
+await client.auth.sessions.delete(...sessions.map((s) => s.key));
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+`origin` holds `created`, `client`, and `address`. It is absent for a session that a
+release before 0.63 opened. `client` is the name that the client gave at login, or its
+user agent. The Core does not check it. `address` is the IP address of the connection.
+Behind a proxy, each session has the address of the proxy, because the Core does not
+read headers such as `X-Forwarded-For`, which any caller can set.
+
 To find old API keys, call `client.auth.api_keys.retrieve()` in Python or
 `client.auth.apiKeys.retrieve()` in TypeScript. Each key says who created it, when it
 was created, when it last rotated, and when it was last used. The Core stores the last

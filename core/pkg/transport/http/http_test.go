@@ -1360,6 +1360,28 @@ var _ = Describe("HTTP", func() {
 			)).To(Equal(http.StatusOK))
 			return res.Token
 		}
+		DescribeTable("Should log in the clients of v0.62, which send no client name",
+			func(body string) {
+				var res session.CreateResponse
+				Expect(call(
+					"/api/v1/auth/session/create",
+					"",
+					json.RawMessage(body),
+					&res,
+				)).To(Equal(http.StatusOK))
+				Expect(res.Session.Key).ToNot(BeZero())
+			},
+			Entry(
+				"Python",
+				`{"proof":{"username":"root","password":"synnax-password",`+
+					`"method":"password"}}`,
+			),
+			Entry(
+				"TypeScript with a cookie",
+				`{"proof":{"method":"password","username":"root",`+
+					`"password":"synnax-password"},"cookie":true}`,
+			),
+		)
 		It("Should list the routes that a client can safely send again", func() {
 			var res connectivity.CheckResponse
 			Expect(call("/api/v1/connectivity/check", "", struct{}{}, &res)).

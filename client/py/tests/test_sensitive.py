@@ -53,9 +53,15 @@ SASL = {"mechanism": "plain", "username": "ada", "password": SECRET}
 OPTIONS = {"host": "h", "port": 1, "password": SECRET, "api_key": SECRET}
 
 MODELS: list[tuple[type[BaseModel], dict[str, Any]]] = [
-    (auth._SessionCreateRequest, {"proof": LOGIN}),
-    (auth._SessionCreateRequest, {"proof": {"method": "api_key", "key": SECRET}}),
-    (auth._SessionCreateRequest, {"proof": {"method": "oidc", **OIDC}}),
+    (auth._SessionCreateRequest, {"proof": LOGIN, "client": "bench"}),
+    (
+        auth._SessionCreateRequest,
+        {"proof": {"method": "api_key", "key": SECRET}, "client": "bench"},
+    ),
+    (
+        auth._SessionCreateRequest,
+        {"proof": {"method": "oidc", **OIDC}, "client": "bench"},
+    ),
     (auth._SessionCreateResponse, {"token": SECRET, "session": SESSION}),
     (auth._APIKeyRotateRequest, {"token": SECRET}),
     (auth._APIKeyRotateResponse, {"token": SECRET, "key": API_KEY}),

@@ -77,11 +77,13 @@ var _ = Describe("Testutil", func() {
 			"Should let the root user log in with the credentials",
 			func(ctx SpecContext) {
 				authSvc := services.OpenAuth(ctx, nil)
-				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(creds)))
+				session, _ := MustSucceed2(
+					authSvc.LogIn(ctx, passwordProof(creds), auth.Origin{}),
+				)
 				Expect(session.Subject).To(Equal(services.Root.ResourceID()))
 				wrong := creds
 				wrong.Password = "wrong"
-				Expect(authSvc.LogIn(ctx, passwordProof(wrong))).Error().
+				Expect(authSvc.LogIn(ctx, passwordProof(wrong), auth.Origin{})).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -113,7 +115,9 @@ var _ = Describe("Testutil", func() {
 	Describe("NewBinder", func() {
 		It("Should run a write as the subject of the request", func(ctx SpecContext) {
 			authSvc := services.OpenAuth(ctx, nil)
-			_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(creds)))
+			_, token := MustSucceed2(
+				authSvc.LogIn(ctx, passwordProof(creds), auth.Origin{}),
+			)
 			fctx := freighter.Context{
 				Context: ctx,
 				Params:  freighter.Params{},
@@ -152,7 +156,9 @@ var _ = Describe("Testutil", func() {
 					Username: "alice",
 					Password: "synnax-password",
 				}
-				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
+				session, _ := MustSucceed2(
+					authSvc.LogIn(ctx, passwordProof(c), auth.Origin{}),
+				)
 				Expect(session.Subject).To(Equal(u.ResourceID()))
 			},
 		)
@@ -166,7 +172,7 @@ var _ = Describe("Testutil", func() {
 			proof := auth.Proof{Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: token},
 			}}
-			session, _ := MustSucceed2(authSvc.LogIn(ctx, proof))
+			session, _ := MustSucceed2(authSvc.LogIn(ctx, proof, auth.Origin{}))
 			Expect(session.Subject).To(Equal(u.ResourceID()))
 		})
 	})
@@ -202,7 +208,9 @@ var _ = Describe("Testutil", func() {
 					Username: "dave",
 					Password: "synnax-password",
 				}
-				_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
+				_, token := MustSucceed2(
+					authSvc.LogIn(ctx, passwordProof(c), auth.Origin{}),
+				)
 				authed := Authed(ctx, authSvc, token)
 				Expect(apiauth.GetSubject(authed)).To(Equal(u.ResourceID()))
 			},

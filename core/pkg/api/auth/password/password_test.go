@@ -216,7 +216,8 @@ var _ = Describe("Set", func() {
 		}))
 		Expect(res.Session).ToNot(BeNil())
 		Expect(res.Session.Subject).To(Equal(bob.ResourceID()))
-		Expect(authSvc.Authenticate(ctx, res.Token)).To(Equal(*res.Session))
+		Expect(MustSucceed(authSvc.Authenticate(ctx, res.Token)).Key).
+			To(Equal(res.Session.Key))
 		Expect(authSvc.Authenticate(ctx, other)).Error().
 			To(HaveWireType("sy.auth.invalid_token.password_changed"))
 		By("Letting the caller's requests in flight log in again")
@@ -226,6 +227,26 @@ var _ = Describe("Set", func() {
 		))
 		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 	})
+	DescribeTable("Should name the client of the caller's new session",
+		func(ctx SpecContext, client, expected string) {
+			_, token := MustSucceed2(authSvc.LogIn(
+				ctx,
+				passwordProof(bob.Name, "the-old-password"),
+				auth.Origin{Client: client, Address: "192.0.2.1"},
+			))
+			fctx := authed(ctx, token)
+			fctx.Remote = "192.0.2.7:51000"
+			fctx.Set("User-Agent", "Mozilla/5.0")
+			res := MustSucceed(setPassword(fctx, apipassword.SetRequest{
+				Password:        "the-new-password",
+				CurrentPassword: "the-old-password",
+			}))
+			Expect(res.Session.Origin.Client).To(Equal(expected))
+			Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
+		},
+		Entry("as the old session", "Test bench", "Test bench"),
+		Entry("from its user agent when the old one has no name", "", "Mozilla/5.0"),
+	)
 	It("Should put the caller's new token in a cookie when asked", func(
 		ctx SpecContext,
 	) {
@@ -239,7 +260,8 @@ var _ = Describe("Set", func() {
 		v := MustBeOK(fctx.Get(apiauth.SessionCookieParam))
 		cookie, ok := v.(apiauth.SessionCookie)
 		Expect(ok).To(BeTrue())
-		Expect(authSvc.Authenticate(ctx, cookie.Token)).To(Equal(*res.Session))
+		Expect(MustSucceed(authSvc.Authenticate(ctx, cookie.Token)).Key).
+			To(Equal(res.Session.Key))
 	})
 	It("Should open no session for a caller logged in with an API key", func(
 		ctx SpecContext,
@@ -639,7 +661,11 @@ var _ = Describe("A Core with no free hash slot", func() {
 		as := func(u user.User) freighter.Context {
 			GinkgoHelper()
 			_, token := MustSucceed2(
-				logins.LogIn(ctx, keyProof(core.CreateKey(ctx, u.ResourceID()))),
+				logins.LogIn(
+					ctx,
+					keyProof(core.CreateKey(ctx, u.ResourceID())),
+					auth.Origin{},
+				),
 			)
 			return authtestutil.Authed(ctx, logins, token)
 		}
@@ -793,7 +819,11 @@ var _ = Describe("Passwords", func() {
 			logIn(ctx, passwordProof(username, "synnax-password"))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
 			Expect(
-				authSvc.LogIn(ctx, passwordProof(bob.Name, "synnax-password")),
+				authSvc.LogIn(
+					ctx,
+					passwordProof(bob.Name, "synnax-password"),
+					auth.Origin{},
+				),
 			).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})

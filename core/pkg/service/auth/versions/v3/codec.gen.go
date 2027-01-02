@@ -63,6 +63,33 @@ func (es *EndedSession) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (o Origin) EncodeOrc(w *orc.Writer) error {
+	w.Int64(int64(o.Created))
+	w.String(o.Client)
+	w.String(o.Address)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (o *Origin) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		o.Created = telem.TimeStamp(rawV)
+	}
+	if o.Client, err = r.String(); err != nil {
+		return err
+	}
+	if o.Address, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (s Session) EncodeOrc(w *orc.Writer) error {
 	w.Write(s.Key[:])
 	w.Bool(s.Hash != nil)
@@ -115,6 +142,33 @@ func (s *Session) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		s.LastActive = telem.TimeStamp(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (so StoredOrigin) EncodeOrc(w *orc.Writer) error {
+	w.Write(so.Key[:])
+	if err := so.Subject.EncodeOrc(w); err != nil {
+		return err
+	}
+	if err := so.Origin.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (so *StoredOrigin) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(so.Key[:]); err != nil {
+		return err
+	}
+	if err = so.Subject.DecodeOrc(r); err != nil {
+		return err
+	}
+	if err = so.Origin.DecodeOrc(r); err != nil {
+		return err
 	}
 	return nil
 }

@@ -9,6 +9,7 @@
 
 import asyncio
 import base64
+import ipaddress
 import json
 import pathlib
 import threading
@@ -294,6 +295,24 @@ def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
         proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
     )
     return auth, login
+
+
+@pytest.mark.auth
+@pytest.mark.parametrize(
+    ("name", "sent"),
+    [("", f"Python client {sy.__version__}"), ("Test bench", "Test bench")],
+)
+def test_login_names_the_client(name: str, sent: str) -> None:
+    """Should send the name of the client, or the default without one."""
+    _, login = _rejecting_auth(1)
+    sy.auth.Client(
+        transport=login,
+        proof=sy.auth.PasswordProof(username="synnax", password="seldon"),
+        name=name,
+    ).authenticate()
+    (request,) = login.requests
+    assert isinstance(request, _SessionCreateRequest)
+    assert request.client == sent
 
 
 @pytest.mark.auth
@@ -643,6 +662,31 @@ class TestSessions:
         assert session.key not in keys
         assert fresh_client.auth.session is not None
         assert fresh_client.auth.session.key in keys
+
+    def test_session_origin(self, fresh_client: sy.Synnax) -> None:
+        """Should say when, from where, and with which client the session opened."""
+        origin = fresh_client.auth.renew().origin
+        assert origin is not None
+        assert origin.client == f"Python client {sy.__version__}"
+        # The address depends on the network between the client and the Core.
+        assert str(ipaddress.ip_address(origin.address)) == origin.address
+        assert origin.created > sy.Timestamp.now() - sy.TimeSpan.MINUTE
+
+    def test_session_client_name(self, login_info: tuple[str, int, str, str]) -> None:
+        """Should name the session as the caller asks."""
+        host, port, username, password = login_info
+        client = sy.Synnax(
+            host=host,
+            port=port,
+            username=username,
+            password=password,
+            insecure=True,
+            client_name="Test bench",
+        )
+        origin = client.auth.renew().origin
+        assert origin is not None
+        assert origin.client == "Test bench"
+        client.close()
 
     def test_logout_after_session_ended(
         self,

@@ -369,7 +369,9 @@ var _ = Describe("OIDC invites", func() {
 					return c
 				}
 				sub := uuid.New().String()
-				Expect(authSvc.LogIn(ctx, oidcProof(closed(sub)))).Error().
+				Expect(
+					authSvc.LogIn(ctx, oidcProof(closed(sub)), auth.Origin{}),
+				).Error().
 					To(MatchError(auth.ErrAccountUnlinked))
 				res := MustSucceed(redeem(ctx, create(ctx).Token, closed(sub)))
 				Expect(res.Session.Subject).To(Equal(carol.ResourceID()))
@@ -393,6 +395,18 @@ var _ = Describe("OIDC invites", func() {
 			Expect(ok).To(BeTrue())
 			Expect(MustSucceed(authSvc.Authenticate(ctx, cookie.Token)).Subject).
 				To(Equal(carol.ResourceID()))
+		})
+		It("Should keep where the redeem came from", func(ctx SpecContext) {
+			token := create(ctx).Token
+			fctx := requestCtx(ctx)
+			fctx.Remote = "192.0.2.7:51000"
+			res := MustSucceed(apiSvc.RedeemInvite(fctx, apioidc.RedeemInviteRequest{
+				Token:       token,
+				Credentials: grantAccount(uuid.New().String()),
+				Client:      "Console on macOS",
+			}))
+			Expect(res.Session.Origin.Client).To(Equal("Console on macOS"))
+			Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
 		})
 		It("Should work once", func(ctx SpecContext) {
 			token := create(ctx).Token
@@ -486,6 +500,24 @@ var _ = Describe("OIDC invites", func() {
 			}})
 			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 				To(Equal(dave.ResourceID()))
+		})
+		It("Should keep where the redeem came from", func(ctx SpecContext) {
+			token := inviteDave(ctx)
+			fctx := requestCtx(ctx)
+			fctx.Remote = "192.0.2.7:51000"
+			res := MustSucceed(apiSvc.RedeemInviteWithPassword(
+				fctx,
+				apioidc.RedeemInviteWithPasswordRequest{
+					Token: token,
+					Credentials: auth.Credentials{
+						Username: "dave-" + uuid.New().String(),
+						Password: "invited-password",
+					},
+					Client: "Console on macOS",
+				},
+			))
+			Expect(res.Session.Origin.Client).To(Equal("Console on macOS"))
+			Expect(res.Session.Origin.Address).To(Equal("192.0.2.7"))
 		})
 		It("Should work once", func(ctx SpecContext) {
 			token := inviteDave(ctx)

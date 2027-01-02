@@ -101,6 +101,7 @@ x::errors::Error Middleware::create_session(
 ) {
     if (this->no_proof_err) return this->no_proof_err;
     grpc::auth::SessionCreateRequest req;
+    req.set_client("C++ client");
     {
         std::lock_guard lock(this->mu);
         *req.mutable_proof() = *this->proof;

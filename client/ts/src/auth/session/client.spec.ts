@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -23,6 +24,17 @@ describe("session", () => {
       const client = createTestClient();
       const sessions = await client.auth.sessions.retrieve();
       expect(sessions.map((s) => s.key)).toContain(client.auth.session?.key);
+    });
+
+    it("should say when and from where the session opened", async () => {
+      const before = TimeStamp.now().sub(TimeSpan.minutes(1));
+      const client = createTestClient({ clientName: "Test bench" });
+      const sessions = await client.auth.sessions.retrieve();
+      const own = sessions.find((s) => s.key === client.auth.session?.key);
+      expect(own?.origin?.client).toEqual("Test bench");
+      // the exact address depends on the network between the client and the Core
+      expect(own?.origin?.address).toMatch(/^[\da-f.:]+$/);
+      expect(own?.origin?.created.after(before)).toBe(true);
     });
 
     it("should list the sessions of another subject", async () => {

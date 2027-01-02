@@ -15,8 +15,10 @@ import (
 	"maps"
 	"runtime/pprof"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -113,6 +115,7 @@ type Service struct {
 	cfg        ServiceConfig
 	table      *gorp.Table[SessionKey, *Session]
 	ended      *gorp.Table[SessionKey, *EndedSession]
+	origins    *gorp.Table[SessionKey, *StoredOrigin]
 	indexes    indexes
 	disconnect observe.Disconnect
 	// guard orders Run against Close.
@@ -163,6 +166,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, errors.Combine(err, s.table.Close())
+	}
+	if s.origins, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[SessionKey, *StoredOrigin]{
+			DB:              cfg.DB,
+			References:      storedOriginReferences(),
+			Instrumentation: cfg.Instrumentation,
+		},
+	); err != nil {
+		return nil, errors.Join(err, s.ended.Close(), s.table.Close())
 	}
 	s.disconnect = s.table.Observe().OnChange(s.endDeletedHolds)
 	return s, nil
@@ -226,7 +239,7 @@ func (s *Service) Close() error {
 		return err
 	}
 	s.disconnect()
-	return errors.Combine(s.ended.Close(), s.table.Close())
+	return errors.Join(s.origins.Close(), s.ended.Close(), s.table.Close())
 }
 
 // Hold marks the session as kept open by a stream. A held session counts as active, so
@@ -460,15 +473,29 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
-// LogIn checks the proof with the authenticator for its method and opens a session for
-// the identity it proves. It returns the session and its token, which is shown once. A
-// proof for a method with no authenticator is a validation error. It returns
-// [ErrInvalidCredentials] and opens nothing when the credential changes or stops
-// logging in after the check. When the proof is right but the subject is disabled, it
-// returns an error that says so.
+const maxClientLength = 128
+
+// cleanClient returns name as a session stores it.
+func cleanClient(name string) string {
+	runes := []rune(strings.Map(func(r rune) rune {
+		return lo.Ternary(unicode.IsPrint(r), r, -1)
+	}, strings.ToValidUTF8(name, "")))
+	return string(runes[:min(len(runes), maxClientLength)])
+}
+
+// LogIn checks the proof with the authenticator for its method and opens a session from
+// origin for the identity it proves. It returns the session and its token, which is
+// shown once. A proof for a method with no authenticator is a validation error. It
+// returns [ErrInvalidCredentials] and opens nothing when the credential changes or
+// stops logging in after the check. When the proof is right but the subject is
+// disabled, it returns an error that says so.
+//
+// The Core sets when the session opened, and keeps at most 128 characters of the client
+// name, without control characters.
 func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
+	origin Origin,
 ) (Session, string, error) {
 	method, err := proof.method()
 	if err != nil {
@@ -498,7 +525,7 @@ func (s *Service) LogIn(
 		if err != nil {
 			return err
 		}
-		session, token, err = s.NewWriter(tx).open(ctx, identity)
+		session, token, err = s.NewWriter(tx).open(ctx, identity, origin)
 		if err != nil || method != MethodAPIKey {
 			return err
 		}
@@ -575,6 +602,33 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		session.LastActive = now
 	}
 	return session, nil
+}
+
+// LoadOrigins sets the origin of each session from snap. [Service.Authenticate] and
+// [Service.NewRetrieve] leave it out. A session that an earlier release opened has
+// none.
+func (s *Service) LoadOrigins(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	sessions ...*Session,
+) error {
+	if len(sessions) == 0 {
+		return nil
+	}
+	keys := lo.Map(sessions, func(e *Session, _ int) SessionKey { return e.Key })
+	var stored []StoredOrigin
+	if err := gorp.BindValues(s.origins.NewRetrieve().
+		Where(gorp.MatchKeys[SessionKey, *StoredOrigin](keys...)), &stored).
+		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
+		return err
+	}
+	origins := lo.SliceToMap(stored, func(o StoredOrigin) (SessionKey, *Origin) {
+		return o.Key, &o.Origin
+	})
+	for _, e := range sessions {
+		e.Origin = origins[e.Key]
+	}
+	return nil
 }
 
 // refuse returns cause, the error of assertCurrent for the session with the given key.
@@ -775,6 +829,11 @@ type Writer struct {
 // Delete ends the sessions with the given keys, and keeps no reason. It is for a
 // session that its own holder ends or replaces. Unknown keys are ignored.
 func (w Writer) Delete(ctx context.Context, keys ...SessionKey) error {
+	if err := w.svc.origins.NewDelete().
+		Where(gorp.MatchKeys[SessionKey, *StoredOrigin](keys...)).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
 	return w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[SessionKey, *Session](keys...)).
 		Exec(ctx, w.tx)
@@ -799,16 +858,16 @@ func (w Writer) RevokeCredential(
 	return w.revoke(ctx, reason, MatchCredentials(credentials...))
 }
 
-func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) error {
+func (w Writer) retrieve(ctx context.Context, filter Filter) ([]Session, error) {
 	var sessions []Session
-	if err := w.svc.NewRetrieve().
-		Where(filter).
-		Entries(&sessions).
-		Exec(ctx, w.tx); errors.Skip(err, query.ErrNotFound) != nil {
+	err := w.svc.NewRetrieve().Where(filter).Entries(&sessions).Exec(ctx, w.tx)
+	return sessions, errors.Skip(err, query.ErrNotFound)
+}
+
+func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) error {
+	sessions, err := w.retrieve(ctx, filter)
+	if err != nil || len(sessions) == 0 {
 		return err
-	}
-	if len(sessions) == 0 {
-		return nil
 	}
 	now := w.svc.now()
 	ended := lo.Map(sessions, func(s Session, _ int) *EndedSession {
@@ -824,9 +883,13 @@ func (w Writer) revoke(ctx context.Context, reason EndReason, filter Filter) err
 
 // RevokeSubject ends every session of the subject.
 func (w Writer) RevokeSubject(ctx context.Context, subject resource.ID) error {
-	return w.svc.table.NewDelete().
-		Where(MatchSubjects(subject)(w.svc.NewRetrieve())).
-		Exec(ctx, w.tx)
+	sessions, err := w.retrieve(ctx, MatchSubjects(subject))
+	if err != nil {
+		return err
+	}
+	return w.Delete(ctx, lo.Map(sessions, func(s Session, _ int) SessionKey {
+		return s.Key
+	})...)
 }
 
 // SetCredentialVersion keeps every session of the credential open across a change of
@@ -849,24 +912,33 @@ func (w Writer) SetCredentialVersion(
 	return w.svc.table.NewCreate().Entries(new(lo.ToSlicePtr(sessions))).Exec(ctx, w.tx)
 }
 
-// Open opens a session for the subject on the credential at its version in tx, and
-// returns the session and its token, which is shown once. It returns an error wrapping
-// query.ErrNotFound when no authenticator holds the credential, one wrapping
+// Open opens a session from origin for the subject on the credential at its version in
+// tx, and returns the session and its token, which is shown once. It returns an error
+// wrapping query.ErrNotFound when no authenticator holds the credential, one wrapping
 // [ErrInvalidCredentials] when the credential no longer logs in, and one that says so
 // when the subject is disabled.
 func (w Writer) Open(
 	ctx context.Context,
 	subject resource.ID,
 	credential uuid.UUID,
+	origin Origin,
 ) (Session, string, error) {
 	v, err := w.svc.version(ctx, w.tx, credential)
 	if err != nil {
 		return Session{}, "", err
 	}
-	return w.open(ctx, Identity{Subject: subject, Credential: credential, Version: v})
+	return w.open(
+		ctx,
+		Identity{Subject: subject, Credential: credential, Version: v},
+		origin,
+	)
 }
 
-func (w Writer) open(ctx context.Context, identity Identity) (Session, string, error) {
+func (w Writer) open(
+	ctx context.Context,
+	identity Identity,
+	origin Origin,
+) (Session, string, error) {
 	if w.svc.cfg.Disabled != nil {
 		disabled, err := w.svc.cfg.Disabled(ctx, w.tx, identity.Subject)
 		if err != nil {
@@ -876,12 +948,18 @@ func (w Writer) open(ctx context.Context, identity Identity) (Session, string, e
 			return Session{}, "", errUserDisabled
 		}
 	}
+	now := w.svc.now()
 	session := Session{
 		Key:               uuid.New(),
 		Subject:           identity.Subject,
 		Credential:        identity.Credential,
 		CredentialVersion: identity.Version,
-		LastActive:        w.svc.now(),
+		LastActive:        now,
+		Origin: &Origin{
+			Created: now,
+			Client:  cleanClient(origin.Client),
+			Address: origin.Address,
+		},
 	}
 	token, hash, err := NewToken(tokenPrefix, session.Key)
 	if err != nil {
@@ -889,6 +967,14 @@ func (w Writer) open(ctx context.Context, identity Identity) (Session, string, e
 	}
 	session.Hash = hash
 	if err := w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
+		return Session{}, "", err
+	}
+	stored := StoredOrigin{
+		Key:     session.Key,
+		Subject: session.Subject,
+		Origin:  *session.Origin,
+	}
+	if err := w.svc.origins.NewCreate().Entry(&stored).Exec(ctx, w.tx); err != nil {
 		return Session{}, "", err
 	}
 	return session, token, nil

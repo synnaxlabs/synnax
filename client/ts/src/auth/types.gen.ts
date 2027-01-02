@@ -20,6 +20,25 @@ type MethodZSchema = typeof methodZSchema;
 export interface MethodZ extends MethodZSchema {}
 export const methodZ: MethodZ = methodZSchema;
 export type Method = z.infer<typeof methodZ>;
+const originZSchema = z.object({
+  /** created is when the session opened. */
+  created: telem.timeStampZ,
+  /**
+   * client is the name the client gave at login, or else its user agent. The Core does
+   * not check it, so it can be false.
+   */
+  client: z.string(),
+  /**
+   * address is the IP address the login came from, as the Core saw the connection.
+   * Behind a proxy, it is the address of the proxy.
+   */
+  address: z.string(),
+});
+type OriginZSchema = typeof originZSchema;
+export interface OriginZ extends OriginZSchema {}
+/** Origin is when and from where a session opened. Nothing grants access by it. */
+export const originZ: OriginZ = originZSchema;
+export interface Origin extends z.infer<typeof originZ> {}
 const credentialsZSchema = z.object({
   /** username is the login name of the password being proven. */
   username: z.string().min(1, "Username is required"),
@@ -117,6 +136,11 @@ const sessionZSchema = z.object({
   subject: resource.idZ,
   /** credential is the key of the credential record the login matched. */
   credential: z.uuid(),
+  /**
+   * origin is when and from where the session opened. It is absent for a session that
+   * an earlier release opened.
+   */
+  origin: originZ.optional(),
   /**
    * lastActive is the last time a request used the session, to the nearest quarter of
    * the idle timeout.

@@ -38,6 +38,7 @@ from synnax.exceptions import (
     SessionRevoked,
 )
 from synnax.user.types_gen import User
+from synnax.version import VERSION
 from x.sensitive import SensitiveModel
 
 _API_KEY_PREFIX = "syk_"
@@ -66,6 +67,7 @@ class _MethodsResponse(BaseModel):
 
 class _SessionCreateRequest(SensitiveModel):
     proof: Proof = Field(repr=False)
+    client: str
 
 
 class _SessionCreateResponse(SensitiveModel):
@@ -118,8 +120,10 @@ class Client:
         *,
         transport: UnaryClient,
         proof: Proof,
+        name: str = "",
     ) -> None:
         self.client = transport
+        self._name = name
         self.proof = proof
         self.token = ""
         self.session = None
@@ -188,7 +192,9 @@ class Client:
     def _prove(self, proof: Proof) -> _SessionCreateResponse:
         return self.client.send(
             _SESSION_CREATE_ENDPOINT,
-            _SessionCreateRequest(proof=proof),
+            _SessionCreateRequest(
+                proof=proof, client=self._name or f"Python client {VERSION}"
+            ),
             _SessionCreateResponse,
         )
 

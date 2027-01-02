@@ -1488,7 +1488,7 @@ var _ = Describe("Layer", func() {
 		})).To(Succeed())
 		Expect(l.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: creds},
-		})).Error().To(HaveWireType("sy.auth.user_disabled"))
+		}, auth.Origin{})).Error().To(HaveWireType("sy.auth.user_disabled"))
 	})
 	Describe("Generated root password", func() {
 		var (
@@ -1512,7 +1512,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: pwd},
 				},
-			})
+			}, auth.Origin{})
 			return err
 		}
 		It("Should write a new password that logs in", func(ctx SpecContext) {
@@ -1564,7 +1564,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "admin", Password: second},
 				},
-			}))
+			}, auth.Origin{}))
 			Expect(l.Close(ctx)).To(Succeed())
 		})
 		It("Should report the password when there is no file", func(
@@ -1818,7 +1818,7 @@ var _ = Describe("Layer", func() {
 						Password: "first-password-1",
 					},
 				},
-			}))
+			}, auth.Origin{}))
 			Expect(first.Close(ctx)).To(Succeed())
 			second := open("first-password-1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
@@ -1840,7 +1840,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
-			}))
+			}, auth.Origin{}))
 			Expect(session.Subject).To(Equal(alice.ResourceID()))
 		},
 	)
@@ -1865,7 +1865,7 @@ var _ = Describe("Layer", func() {
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
-			}))
+			}, auth.Origin{}))
 			Expect(session.Subject).To(Equal(alice.ResourceID()))
 		},
 	)

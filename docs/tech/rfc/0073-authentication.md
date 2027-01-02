@@ -311,6 +311,16 @@ Session struct {
     credential_version timestamp    // of the credential at login
     last_active        timestamp
 }
+
+StoredOrigin struct {
+    key     Key
+    subject resource.ID
+    origin  struct {
+        created timestamp
+        client  string
+        address string
+    }
+}
 ```
 
 A session is a Gorp record, so it survives a restart. It replaces the JWT, which cannot
@@ -318,6 +328,12 @@ be revoked and gives a stream nothing to watch. The cost is one transaction per 
 `credential` and `credential_version` let a deleted, changed, or expired credential end
 its sessions. The Core replaces a SHA-256 hash from an earlier release when its token is
 next used.
+
+`StoredOrigin` helps a person recognize a session, and nothing grants access by it. It
+is a record of its own, because the check of each request reads the session. `client` is
+what the client says at login, or its user agent. `address` is the peer of the
+connection, so behind a proxy it is the proxy. The Core reads no `X-Forwarded-For`,
+which any caller can set.
 
 A token is `sys_`, the session key, and 32 random bytes, the same layout as an API key.
 That exceeds the [64 bit minimum](https://pages.nist.gov/800-63-4/sp800-63b.html) for a

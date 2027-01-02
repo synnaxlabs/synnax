@@ -184,7 +184,7 @@ var _ = Describe("OIDC links", func() {
 				Expect(link.Label).To(Equal(sub + "@example.com"))
 				session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
 					Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
-				}))
+				}, auth.Origin{}))
 				Expect(session.Subject).To(Equal(bob.ResourceID()))
 				Expect(session.Credential).To(Equal(link.Key))
 			},
@@ -299,7 +299,7 @@ var _ = Describe("OIDC links", func() {
 			})).To(Succeed())
 			Expect(authSvc.LogIn(ctx, auth.Proof{
 				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
-			})).Error().To(HaveWireType("sy.auth.user_disabled"))
+			}, auth.Origin{})).Error().To(HaveWireType("sy.auth.user_disabled"))
 			Expect(redeem(ctx, created.Token, grantAccount(uuid.New().String()))).
 				Error().To(HaveWireType("sy.auth.user_disabled"))
 		})

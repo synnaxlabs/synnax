@@ -16,6 +16,13 @@ import "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v3"
 // SessionKey is a unique identifier for a session.
 type SessionKey = v3.SessionKey
 
+// Origin is when and from where a session opened. Nothing grants access by it.
+type Origin = v3.Origin
+
+// StoredOrigin stores the origin of a session beside it, so the check of each request
+// does not read the origin.
+type StoredOrigin = v3.StoredOrigin
+
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
 type Session = v3.Session

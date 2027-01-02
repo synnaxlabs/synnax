@@ -114,19 +114,29 @@ func createBenchCredentials(
 	return token
 }
 
+// logInBench logs in as the user of openAuthBench and returns the token of the session.
+// It is not inlined, because the stack frame of a benchmark can change its time.
+//
+//go:noinline
+func logInBench(b *testing.B, svc *auth.Service) string {
+	b.Helper()
+	_, token, err := svc.LogIn(b.Context(), auth.Proof{Variant: auth.PasswordProof{
+		Credentials: auth.Credentials{Username: "bench", Password: "synnax-password"},
+	}}, auth.Origin{Client: "Console on macOS", Address: "192.0.2.7"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	return token
+}
+
 // BenchmarkAuthenticate measures the check of a session token that each request runs.
 func BenchmarkAuthenticate(b *testing.B) {
 	svc, _ := openAuthBench(b)
 	ctx := b.Context()
-	_, token, err := svc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
-		Credentials: auth.Credentials{Username: "bench", Password: "synnax-password"},
-	}})
-	if err != nil {
-		b.Fatal(err)
-	}
+	token := logInBench(b, svc)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err = svc.Authenticate(ctx, token); err != nil {
+		if _, err := svc.Authenticate(ctx, token); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -150,7 +160,7 @@ func BenchmarkLogIn(b *testing.B) {
 			ctx := b.Context()
 			b.ReportAllocs()
 			for b.Loop() {
-				if _, _, err := svc.LogIn(ctx, bb.proof); err != nil {
+				if _, _, err := svc.LogIn(ctx, bb.proof, auth.Origin{}); err != nil {
 					b.Fatal(err)
 				}
 			}

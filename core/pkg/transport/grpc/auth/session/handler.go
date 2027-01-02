@@ -110,7 +110,7 @@ func (createRequestTranslator) Backward(
 	if err != nil {
 		return session.CreateRequest{}, err
 	}
-	return session.CreateRequest{Proof: p}, nil
+	return session.CreateRequest{Proof: p, Client: r.Client}, nil
 }
 
 func (createResponseTranslator) Forward(

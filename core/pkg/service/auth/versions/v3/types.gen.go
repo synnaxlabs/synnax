@@ -23,6 +23,37 @@ import (
 // SessionKey is a unique identifier for a session.
 type SessionKey = v2.SessionKey
 
+// Origin is when and from where a session opened. Nothing grants access by it.
+type Origin struct {
+	// Created is when the session opened.
+	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	// Client is the name the client gave at login, or else its user agent. The Core
+	// does not check it, so it can be false.
+	Client string `json:"client" msgpack:"client"`
+	// Address is the IP address the login came from, as the Core saw the connection.
+	// Behind a proxy, it is the address of the proxy.
+	Address string `json:"address" msgpack:"address"`
+}
+
+// StoredOrigin stores the origin of a session beside it, so the check of each request
+// does not read the origin.
+type StoredOrigin struct {
+	// Key is the key of the session.
+	Key SessionKey `json:"key" msgpack:"key"`
+	// Subject is the user or rack that logged in.
+	Subject resource.ID `json:"subject" msgpack:"subject"`
+	// Origin is when and from where the session opened.
+	Origin Origin `json:"origin" msgpack:"origin"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s StoredOrigin) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(s.Subject.Validate(), "subject") })
+	return v.Error()
+}
+
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
 type Session struct {
@@ -37,6 +68,9 @@ type Session struct {
 	Credential uuid.UUID `json:"credential" msgpack:"credential"`
 	// CredentialVersion is when the credential's secret was set, as the login saw it.
 	CredentialVersion telem.TimeStamp `json:"-" msgpack:"-"`
+	// Origin is when and from where the session opened. It is absent for a session that
+	// an earlier release opened.
+	Origin *Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
 	// LastActive is the last time a request used the session, to the nearest quarter of
 	// the idle timeout.
 	LastActive telem.TimeStamp `json:"last_active" msgpack:"last_active"`
