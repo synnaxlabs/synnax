@@ -427,6 +427,36 @@ class UnitPlanParams(BaseModel):
     holder_picks: dict[str, Effect] = Field(default_factory=dict)
 
 
+class PullPlanRequest(BaseModel):
+    """Asks what a pull of one unit does. A pull applies the files of a unit from the
+    Git branch that the Core follows.
+
+    Attributes:
+        project: Is the project to pull. With neither a project nor a path, the pull is
+            of the Global tier.
+        path: Is the folder to pull in the tree on the branch, such as "projects/stand
+            3". Empty lets the Core find the folder of the project. With a path alone,
+            the Core finds the project that the folder belongs to.
+        commit: Is the hash of the commit to pull, which the branch must hold. Absent
+            fetches the branch and takes its head.
+        new_project: Makes a new project when the Core has none that the files belong
+            to. Without it, the apply then refuses.
+        no_base: Pulls as if the unit never applied a commit: the plan deletes nothing,
+            and each difference is a conflict.
+        picks: Are the picks for the lines of the plan.
+        holder_picks: Maps the text form of a record that holds a deleted record to the
+            pick for it.
+    """
+
+    project: project_.Key | None = None
+    path: str = ""
+    commit: str | None = None
+    new_project: bool = False
+    no_base: bool = False
+    picks: list[UnitPick] = Field(default_factory=list)
+    holder_picks: dict[str, Effect] = Field(default_factory=dict)
+
+
 class ImportApplyParams(ImportPlanParams):
     """Are the params of the apply of an import, whose body is the file, as the import
     route takes it.
@@ -571,3 +601,33 @@ class UnitApplyParams(UnitPlanParams):
     """
 
     token: str = ""
+
+
+class PullApplyRequest(PullPlanRequest):
+    """Pulls one unit. With the commit of the plan, a later commit on the branch does
+    not change what it does.
+
+    Attributes:
+        token: Is the token of the plan that the caller saw. Empty skips the check.
+    """
+
+    token: str = ""
+
+
+class PullPlan(UnitPlan):
+    """Is what the pull of one unit does.
+
+    Attributes:
+        path: Is the folder of the unit in the tree on the branch, or empty for the
+            Global tier.
+        commit: Is the hash of the commit that the pull applies.
+        base_commit: Is the commit that the unit last applied, which tells what changed
+            since. Absent for a unit that applied none, and with no_base.
+        candidates: Are the projects that the files may belong to, when the Core cannot
+            tell. To pull into one of them, name it in the request.
+    """
+
+    path: str
+    commit: str
+    base_commit: str | None = None
+    candidates: list[project_.Key] = Field(default_factory=list)

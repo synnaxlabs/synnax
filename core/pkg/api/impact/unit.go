@@ -62,10 +62,13 @@ type UnitFiles = zip.Files
 // paramsFilename is the name of the file with the params in UnitFiles.
 const paramsFilename = "params.json"
 
-// unitRequest is the plan or apply of unit with params.
+// unitRequest is the plan or apply of unit with the picks of the caller. The plan
+// ignores the token.
 type unitRequest struct {
-	unit   session.ReadUnit
-	params UnitApplyParams
+	unit        session.ReadUnit
+	picks       []impact.UnitPick
+	holderPicks map[string]impact.Effect
+	token       string
 }
 
 // Named implements bind.Named: the subject needs retrieve on the project.
@@ -112,7 +115,12 @@ func (s *Service) readUnit(
 	if err != nil {
 		return unitRequest{}, err
 	}
-	return unitRequest{unit: read, params: params}, nil
+	return unitRequest{
+		unit:        read,
+		picks:       params.Picks,
+		holderPicks: params.HolderPicks,
+		token:       params.Token,
+	}, nil
 }
 
 // optionsOf returns the options of req for the subject of ctx, whose rights are rights.
@@ -122,14 +130,14 @@ func optionsOf(
 	req unitRequest,
 ) (session.UnitOptions, error) {
 	allowed := rights.Allowed(access.ActionRetrieve)
-	picks, err := parsePicks(ctx, req.params.HolderPicks, allowed)
+	picks, err := parsePicks(ctx, req.holderPicks, allowed)
 	if err != nil {
 		return session.UnitOptions{}, err
 	}
 	opts := session.UnitOptions{
-		Picks:       req.params.Picks,
+		Picks:       req.picks,
 		HolderPicks: picks,
-		Token:       req.params.Token,
+		Token:       req.token,
 		Retrievable: allowed,
 		Allows:      rights.Allows,
 	}
@@ -143,6 +151,17 @@ func optionsOf(
 	return opts, nil
 }
 
+// checkFolder returns a denial when the folder of req is the one of a project that
+// rights do not allow the subject to retrieve.
+func (s *Service) checkFolder(
+	ctx context.Context,
+	tx gorp.Tx,
+	rights rbac.Rights,
+	req unitRequest,
+) error {
+	return s.cfg.GitUnit.CheckFolder(ctx, tx, req.unit.Path, canRetrieve(rights))
+}
+
 // redactUnit returns err, or for a record that the subject cannot read, a denial that
 // names no record when the subject cannot retrieve it.
 func redactUnit(ctx context.Context, err error, allowed bind.Retrievable) error {
@@ -152,14 +171,11 @@ func redactUnit(ctx context.Context, err error, allowed bind.Retrievable) error 
 	return bind.Redact(err, allowed)
 }
 
-// UnitPlanHandler returns the route that plans the apply of the files of its body, as
-// session.Applier.Plan plans it. The subject needs retrieve on the project and on each
-// record that the plan shows, but no right to write. A denial on a record that the
-// subject cannot retrieve names no record.
-func (s *Service) UnitPlanHandler(
+// planUnit returns the handler of UnitPlanHandler for files that are read already.
+func (s *Service) planUnit(
 	binder *bind.Service,
-) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
-	plan := bind.DryRun(binder, func(
+) freighter.UnaryHandler[unitRequest, impact.UnitPlan] {
+	return bind.DryRun(binder, func(
 		ctx context.Context,
 		tx gorp.Tx,
 		rights rbac.Rights,
@@ -169,9 +185,23 @@ func (s *Service) UnitPlanHandler(
 		if err != nil {
 			return impact.UnitPlan{}, err
 		}
+		if err = s.checkFolder(ctx, tx, rights, req); err != nil {
+			return impact.UnitPlan{}, err
+		}
 		res, err := s.cfg.Applier.Plan(ctx, tx, req.unit, opts)
 		return res.UnitPlan, redactUnit(ctx, err, opts.Retrievable)
 	})
+}
+
+// UnitPlanHandler returns the route that plans the apply of the files of its body, as
+// session.Applier.Plan plans it. The subject needs retrieve on the project and on each
+// record that the plan shows, but no right to write. The folder of a project that the
+// subject cannot retrieve is a denial, as unit.Service.CheckFolder decides it. A denial
+// on a record that the subject cannot retrieve names no record.
+func (s *Service) UnitPlanHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
+	plan := s.planUnit(binder)
 	return func(ctx context.Context, files UnitFiles) (impact.UnitPlan, error) {
 		params, err := decodeParams[UnitPlanParams](files[paramsFilename])
 		if err != nil {
@@ -188,23 +218,11 @@ func (s *Service) UnitPlanHandler(
 // errStopFirst rolls back an apply that deletes records that must stop first.
 var errStopFirst = errors.New("[impact] - the apply must stop records first")
 
-// UnitApplyHandler returns the route that applies the files of its body, as
-// session.Applier.Apply applies them, and returns the plan that it applied. The subject
-// needs what bind.Write checks, and what the plan route checks. When the apply deletes
-// a running task, it stops the task outside any transaction, but only once a rehearsal
-// shows that the apply would commit.
-func (s *Service) UnitApplyHandler(
+// applyUnit returns the handler of UnitApplyHandler for files that are read already.
+func (s *Service) applyUnit(
 	binder *bind.Service,
-) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
-	return func(ctx context.Context, files UnitFiles) (impact.UnitPlan, error) {
-		params, err := decodeParams[UnitApplyParams](files[paramsFilename])
-		if err != nil {
-			return impact.UnitPlan{}, err
-		}
-		req, err := s.readUnit(ctx, files, params)
-		if err != nil {
-			return impact.UnitPlan{}, err
-		}
+) freighter.UnaryHandler[unitRequest, impact.UnitPlan] {
+	return func(ctx context.Context, req unitRequest) (impact.UnitPlan, error) {
 		var (
 			visible bind.Retrievable
 			stops   []resource.ID
@@ -223,6 +241,9 @@ func (s *Service) UnitApplyHandler(
 			visible = opts.Retrievable
 			if stopped {
 				opts.Stopped = stops
+			}
+			if err = s.checkFolder(ctx, tx, rights, req); err != nil {
+				return impact.UnitPlan{}, err
 			}
 			res, err := s.cfg.Applier.Apply(ctx, tx, req.unit, opts)
 			if err != nil {
@@ -249,5 +270,27 @@ func (s *Service) UnitApplyHandler(
 			return impact.UnitPlan{}, redactUnit(ctx, err, visible)
 		}
 		return plan, nil
+	}
+}
+
+// UnitApplyHandler returns the route that applies the files of its body, as
+// session.Applier.Apply applies them, and returns the plan that it applied. The subject
+// needs what bind.Write checks, and what the plan route checks. When the apply deletes
+// a running task, it stops the task outside any transaction, but only once a rehearsal
+// shows that the apply would commit.
+func (s *Service) UnitApplyHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[UnitFiles, impact.UnitPlan] {
+	apply := s.applyUnit(binder)
+	return func(ctx context.Context, files UnitFiles) (impact.UnitPlan, error) {
+		params, err := decodeParams[UnitApplyParams](files[paramsFilename])
+		if err != nil {
+			return impact.UnitPlan{}, err
+		}
+		req, err := s.readUnit(ctx, files, params)
+		if err != nil {
+			return impact.UnitPlan{}, err
+		}
+		return apply(ctx, req)
 	}
 }

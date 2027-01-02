@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 from collections.abc import Iterator
 from typing import Any, override
 from uuid import UUID, uuid4
@@ -17,7 +18,7 @@ from pydantic import BaseModel
 import synnax as sy
 from freighter import UnaryClient
 from freighter.mock import MockUnaryClient
-from synnax import git, resource, secret
+from synnax import git, impact, resource, secret
 from synnax.git import remote, unit
 from tests.http_core import HTTPCore
 from x.testutil import assert_eventually
@@ -29,6 +30,22 @@ PROJECT = UUID("3f9f1f6e-3b57-4c0e-9d5a-6c1c1d0c7f11")
 COLOR = resource.ID(type="color", key=str(PROJECT))
 COMMIT = "3b4fcf4924f0c1d2e3f405162738495a6b7c8d9e"
 EVENTS = "projects/rig/logs/events.json"
+PLAN: dict[str, Any] = {
+    "project": str(PROJECT),
+    "lines": [],
+    "holders": {"entries": [], "kept": 0, "token": "", "records": []},
+    "token": "5e",
+    "path": "projects/rig",
+    "commit": COMMIT,
+    "candidates": [],
+}
+NO_PULL: dict[str, Any] = {
+    "path": "",
+    "new_project": False,
+    "no_base": False,
+    "picks": [],
+    "holder_picks": {},
+}
 
 
 @pytest.fixture
@@ -87,14 +104,19 @@ def test_slow_host() -> None:
             (200, '{"units": []}'),
             (200, f'{{"commit": "{COMMIT}"}}'),
             (200, '{"push": {"type": "up_to_date"}}'),
+            (200, json.dumps(PLAN)),
+            (200, json.dumps(PLAN)),
         ]
         assert client.changes.retrieve() == []
         assert client.commit("Change the colors") == COMMIT
         assert client.push() == remote.UpToDatePush()
+        client.pull(client.plan_pull())
         assert [path.removeprefix("/api/v1") for path, _ in core.sent] == [
             "/git/change/retrieve",
             "/git/commit",
             "/git/push",
+            "/impact/pull/plan",
+            "/impact/pull/apply",
         ]
     finally:
         core.close()
@@ -251,3 +273,65 @@ class TestGitRemote:
         client.git.remotes.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             client.git.push()
+
+    def test_plan_pull_no_remote(
+        self, client: sy.Synnax, created: remote.Remote
+    ) -> None:
+        """Should fail to plan a pull when the Core has no remote."""
+        client.git.remotes.delete(created.key)
+        with pytest.raises(sy.NotFoundError):
+            client.git.plan_pull()
+
+    def test_plan_pull_global(self) -> None:
+        """Should plan a pull of the Global tier when no unit is given."""
+        client = _GitClient(PLAN)
+        git_client(client).plan_pull()
+        assert client.sent == [("/impact/pull/plan", NO_PULL)]
+
+    def test_pull(self) -> None:
+        """Should pull the commit of the plan with its request and its token."""
+        client = _GitClient(PLAN)
+        c = git_client(client)
+        plan = c.plan_pull(
+            project=PROJECT,
+            picks=[impact.UnitPick(path="logs/events.json", choice="apply")],
+            holder_picks=[impact.Pick(record=COLOR, effect="delete")],
+        )
+        assert plan.path == "projects/rig"
+        assert plan.commit == COMMIT
+        assert plan.base_commit is None
+        assert c.pull(plan).project == PROJECT
+        req = {
+            **NO_PULL,
+            "project": str(PROJECT),
+            "picks": [{"path": "logs/events.json", "choice": "apply"}],
+            "holder_picks": {str(COLOR): "delete"},
+        }
+        assert client.sent == [
+            ("/impact/pull/plan", req),
+            ("/impact/pull/apply", {**req, "commit": COMMIT, "token": "5e"}),
+        ]
+
+    def test_plan_pull_new_project(self) -> None:
+        """Should name a folder at a commit, for a new project with no base."""
+        client = _GitClient(PLAN)
+        git_client(client).plan_pull(
+            path="projects/rig", commit=COMMIT, new_project=True, no_base=True
+        )
+        [(_, req)] = client.sent
+        assert req == {
+            **NO_PULL,
+            "path": "projects/rig",
+            "commit": COMMIT,
+            "new_project": True,
+            "no_base": True,
+        }
+
+    def test_plan_pull_two_picks(self) -> None:
+        """Should refuse two picks for one path before any request."""
+        client = _GitClient(PLAN)
+        with pytest.raises(sy.ValidationError, match="two picks for the path logs/"):
+            git_client(client).plan_pull(
+                picks=[impact.UnitPick(path="logs/events.json")] * 2
+            )
+        assert client.sent == []

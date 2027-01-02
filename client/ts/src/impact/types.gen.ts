@@ -527,6 +527,49 @@ export interface UnitPlanParamsZ extends UnitPlanParamsZSchema {}
  */
 export const unitPlanParamsZ: UnitPlanParamsZ = unitPlanParamsZSchema;
 export interface UnitPlanParams extends z.infer<typeof unitPlanParamsZ> {}
+const pullPlanRequestZSchema = z.object({
+  /**
+   * project is the project to pull. With neither a project nor a path, the pull is of
+   * the Global tier.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * path is the folder to pull in the tree on the branch, such as "projects/stand 3".
+   * Empty lets the Core find the folder of the project. With a path alone, the Core
+   * finds the project that the folder belongs to.
+   */
+  path: z.string().default(""),
+  /**
+   * commit is the hash of the commit to pull, which the branch must hold. Absent
+   * fetches the branch and takes its head.
+   */
+  commit: z.string().optional(),
+  /**
+   * newProject makes a new project when the Core has none that the files belong to.
+   * Without it, the apply then refuses.
+   */
+  newProject: z.boolean().default(false),
+  /**
+   * noBase pulls as if the unit never applied a commit: the plan deletes nothing, and
+   * each difference is a conflict.
+   */
+  noBase: z.boolean().default(false),
+  /** picks are the picks for the lines of the plan. */
+  picks: unitPickZ.array().default(() => []),
+  /**
+   * holderPicks maps the text form of a record that holds a deleted record to the pick
+   * for it.
+   */
+  holderPicks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
+});
+type PullPlanRequestZSchema = typeof pullPlanRequestZSchema;
+export interface PullPlanRequestZ extends PullPlanRequestZSchema {}
+/**
+ * PullPlanRequest asks what a pull of one unit does. A pull applies the files of a unit
+ * from the Git branch that the Core follows.
+ */
+export const pullPlanRequestZ: PullPlanRequestZ = pullPlanRequestZSchema;
+export interface PullPlanRequest extends z.infer<typeof pullPlanRequestZ> {}
 
 const importApplyParamsZSchema = importPlanParamsZ.extend({
   token: z.string().default(""),
@@ -753,3 +796,22 @@ type UnitApplyParamsZSchema = typeof unitApplyParamsZSchema;
 export interface UnitApplyParamsZ extends UnitApplyParamsZSchema {}
 export const unitApplyParamsZ: UnitApplyParamsZ = unitApplyParamsZSchema;
 export interface UnitApplyParams extends z.infer<typeof unitApplyParamsZ> {}
+
+const pullApplyRequestZSchema = pullPlanRequestZ.extend({
+  token: z.string().default(""),
+});
+type PullApplyRequestZSchema = typeof pullApplyRequestZSchema;
+export interface PullApplyRequestZ extends PullApplyRequestZSchema {}
+export const pullApplyRequestZ: PullApplyRequestZ = pullApplyRequestZSchema;
+export interface PullApplyRequest extends z.infer<typeof pullApplyRequestZ> {}
+
+const pullPlanZSchema = unitPlanZ.extend({
+  path: z.string(),
+  commit: z.string(),
+  baseCommit: z.string().optional(),
+  candidates: project.keyZ.array().default(() => []),
+});
+type PullPlanZSchema = typeof pullPlanZSchema;
+export interface PullPlanZ extends PullPlanZSchema {}
+export const pullPlanZ: PullPlanZ = pullPlanZSchema;
+export interface PullPlan extends z.infer<typeof pullPlanZ> {}

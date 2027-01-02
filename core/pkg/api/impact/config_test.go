@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -32,6 +33,7 @@ var _ = Describe("ServiceConfig", func() {
 			Resource: &resource.Service{},
 			ImEx:     &imex.Service{},
 			Applier:  &session.Applier{},
+			GitUnit:  &unit.Service{},
 		}
 	}
 
@@ -81,6 +83,11 @@ var _ = Describe("ServiceConfig", func() {
 				"applier",
 				func(c *apiimpact.ServiceConfig) { c.Applier = nil },
 				"applier: must be non-nil",
+			),
+			Entry(
+				"git unit",
+				func(c *apiimpact.ServiceConfig) { c.GitUnit = nil },
+				"git_unit: must be non-nil",
 			),
 		)
 	})

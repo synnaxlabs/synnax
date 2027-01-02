@@ -916,3 +916,79 @@ func (u UnitApplyParams) Validate() error {
 	v.Exec(u.UnitPlanParams.Validate)
 	return v.Error()
 }
+
+// PullPlanRequest asks what a pull of one unit does. A pull applies the files of a unit
+// from the Git branch that the Core follows.
+type PullPlanRequest struct {
+	// Project is the project to pull. With neither a project nor a path, the pull is of
+	// the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Path is the folder to pull in the tree on the branch, such as "projects/stand 3".
+	// Empty lets the Core find the folder of the project. With a path alone, the Core
+	// finds the project that the folder belongs to.
+	Path string `json:"path" msgpack:"path"`
+	// Commit is the hash of the commit to pull, which the branch must hold. Absent
+	// fetches the branch and takes its head.
+	Commit *string `json:"commit,omitzero" msgpack:"commit,omitempty"`
+	// NewProject makes a new project when the Core has none that the files belong to.
+	// Without it, the apply then refuses.
+	NewProject bool `json:"new_project" msgpack:"new_project"`
+	// NoBase pulls as if the unit never applied a commit: the plan deletes nothing, and
+	// each difference is a conflict.
+	NoBase bool `json:"no_base" msgpack:"no_base"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.UnitPick `json:"picks" msgpack:"picks"`
+	// HolderPicks maps the text form of a record that holds a deleted record to the
+	// pick for it.
+	HolderPicks map[string]serviceimpact.Effect `json:"holder_picks" msgpack:"holder_picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PullPlanRequest) Validate() error {
+	v := validate.New()
+	for i := range p.Picks {
+		v.Exec(func() error { return validate.PathedError(p.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// PullApplyRequest pulls one unit. With the commit of the plan, a later commit on the
+// branch does not change what it does.
+type PullApplyRequest struct {
+	PullPlanRequest
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PullApplyRequest) Validate() error {
+	v := validate.New()
+	v.Exec(p.PullPlanRequest.Validate)
+	return v.Error()
+}
+
+// PullPlan is what the pull of one unit does.
+type PullPlan struct {
+	serviceimpact.UnitPlan
+	// Path is the folder of the unit in the tree on the branch, or empty for the Global
+	// tier.
+	Path string `json:"path" msgpack:"path"`
+	// Commit is the hash of the commit that the pull applies.
+	Commit string `json:"commit" msgpack:"commit"`
+	// BaseCommit is the commit that the unit last applied, which tells what changed
+	// since. Absent for a unit that applied none, and with no_base.
+	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
+	// Candidates are the projects that the files may belong to, when the Core cannot
+	// tell. To pull into one of them, name it in the request.
+	Candidates []project.Key `json:"candidates" msgpack:"candidates"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PullPlan) Validate() error {
+	v := validate.New()
+	v.Exec(p.UnitPlan.Validate)
+	return v.Error()
+}

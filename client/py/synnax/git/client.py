@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,11 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from dataclasses import dataclass, field
+
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import project as project_
+from synnax import impact, project as project_
 from synnax.git import remote, unit
+from synnax.impact.client import _one_per_path, _wire_picks
 
 
 class _CommitRequest(BaseModel):
@@ -28,9 +31,40 @@ class _PushResponse(BaseModel):
     push: remote.Push
 
 
+@dataclass(frozen=True)
+class PullPlan:
+    """What the pull of one unit does. A unit is one project, or the Global tier.
+
+    Attributes:
+        path: Is the folder of the unit in the tree on the branch, such as
+            ``"projects/stand 3"``, or an empty string for the Global tier.
+        project: Is the key of the project. None for the Global tier, and when the Core
+            has no project that the files belong to.
+        candidates: Are the projects that the files may belong to, when the Core cannot
+            tell. To pull into one of them, plan again with its key.
+        commit: Is the hash of the commit whose files the pull applies.
+        base_commit: Is the hash of the commit that the unit applied last. None plans
+            with no base: the plan deletes nothing, and each difference is a conflict.
+        lines: Are the differences between the files and the Core, sorted by path. A
+            line with no choice needs a pick before a pull.
+        holders: Is the plan of the deletes, with the records that hold the deleted
+            ones.
+    """
+
+    path: str
+    project: project_.Key | None
+    candidates: list[project_.Key]
+    commit: str
+    base_commit: str | None
+    lines: list[impact.UnitLine]
+    holders: impact.Plan
+    _token: str = field(repr=False)
+    _request: impact.PullPlanRequest = field(repr=False)
+
+
 class Client:
-    """The clients of the Git resources in a Core, its commits, and the push to its Git
-    remote.
+    """The clients of the Git resources in a Core, its commits, and its pushes to and
+    pulls from its Git remote.
     """
 
     _no_read_timeout: UnaryClient
@@ -95,3 +129,85 @@ class Client:
         :raises AccessDenied: If the caller cannot update the Git remote.
         """
         return self._no_read_timeout.send("/git/push", Empty(), _PushResponse).push
+
+    def plan_pull(
+        self,
+        *,
+        project: project_.Key | None = None,
+        path: str = "",
+        commit: str | None = None,
+        new_project: bool = False,
+        no_base: bool = False,
+        picks: list[impact.UnitPick] | None = None,
+        holder_picks: list[impact.Pick] | None = None,
+    ) -> PullPlan:
+        """Returns what a pull of one unit does with the picks. Writes nothing. A pull
+        applies the files of the unit on the branch that the Core follows. With neither
+        a project nor a path, the unit is the Global tier.
+
+        :param project: The key of the project to pull.
+        :param path: The folder to pull in the tree on the branch, such as
+            ``"projects/stand 3"``. With none, the Core finds the folder of the project.
+            With a path alone, the Core finds the project that the folder belongs to.
+        :param commit: The hash of the commit to pull, which the branch must hold. When
+            None, the Core fetches the branch and takes its head. To plan again with
+            picks, give the commit of the plan before.
+        :param new_project: Whether the pull makes a new project when the Core has none
+            that the files belong to.
+        :param no_base: Whether to plan as if the unit never applied a commit: the plan
+            deletes nothing, and each difference is a conflict.
+        :param picks: The picks for the lines of the plan, at most one for each path.
+        :param holder_picks: The picks for the records that hold a deleted one.
+        :raises ValidationError: If a file cannot be applied, if the commit is not on
+            the branch, if the folder holds no project, or if two picks name one path or
+            record.
+        :raises PlanChangedError: If the unit applied or pushed a later commit of the
+            branch than commit, since a pull never goes back.
+        :raises NotFoundError: If the Core has no Git remote, if the project does not
+            exist, if the branch has no tree or no folder of the project, or if the Core
+            cannot get the commit that the unit applied last.
+        :raises AccessDenied: If the caller cannot write the commit of the unit, or
+            cannot retrieve a record of the plan.
+        """
+        req = impact.PullPlanRequest(
+            project=project,
+            path=path,
+            commit=commit,
+            new_project=new_project,
+            no_base=no_base,
+            picks=_one_per_path(picks),
+            holder_picks=_wire_picks(holder_picks),
+        )
+        return self._send_pull("/impact/pull/plan", req)
+
+    def pull(self, plan: PullPlan) -> PullPlan:
+        """Makes the records of the unit match the files of plan, with the picks that
+        the plan was made with, in one transaction. It deploys nothing: a running task
+        goes on with its old config. It stops a running task that it deletes. A later
+        commit on the branch does not change what it does.
+
+        :returns: The plan that was applied.
+        :raises PlanChangedError: If the plan is no longer the same, before any write.
+        :raises ValidationError: If a line of the plan needs a pick, if a record that
+            holds a deleted one refuses the delete, or if the plan has the folder of a
+            project and neither a project nor new_project.
+        :raises AccessDenied: If the caller cannot make each change.
+        """
+        req = impact.PullApplyRequest.model_validate(
+            {**dict(plan._request), "commit": plan.commit, "token": plan._token}
+        )
+        return self._send_pull("/impact/pull/apply", req)
+
+    def _send_pull(self, target: str, req: impact.PullPlanRequest) -> PullPlan:
+        res = self._no_read_timeout.send(target, req, impact.PullPlan)
+        return PullPlan(
+            path=res.path,
+            project=res.project,
+            candidates=res.candidates,
+            commit=res.commit,
+            base_commit=res.base_commit,
+            lines=res.lines,
+            holders=res.holders,
+            _token=res.token,
+            _request=req,
+        )

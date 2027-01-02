@@ -12,10 +12,14 @@ import * as z from "zod";
 
 import { gitRemote } from "@/git/remote";
 import { gitUnit } from "@/git/unit";
+import { impact } from "@/impact";
 import { project } from "@/project";
+import type { tree } from "@/tree";
 
 const COMMIT_ENDPOINT = "/git/commit";
 const PUSH_ENDPOINT = "/git/push";
+const PLAN_PULL_ENDPOINT = "/impact/pull/plan";
+const PULL_ENDPOINT = "/impact/pull/apply";
 
 const commitReqZ = z.object({
   project: project.keyZ.optional(),
@@ -37,18 +41,57 @@ export interface CommitOptions {
   paths?: string[];
 }
 
-/** Client groups the clients of the Git resources, commits, and pushes. */
+/**
+ * What a pull applies: the files of one unit on the branch that the Core follows. With
+ * neither a project nor a path, the unit is the Global tier.
+ */
+export interface Pull {
+  /** The key of the project to pull. */
+  project?: project.Key;
+  /**
+   * The folder to pull in the tree on the branch, such as "projects/stand 3". When
+   * absent, the Core finds the folder of the project. With a path alone, the Core finds
+   * the project that the folder belongs to.
+   */
+  path?: string;
+  /**
+   * The hash of the commit to pull, which the branch must hold. When absent, the Core
+   * fetches the branch and takes its head.
+   */
+  commit?: string;
+  /**
+   * Whether to make a new project when the Core has none that the files belong to. The
+   * plan of a new project needs no yes, and its candidates are the projects that the
+   * files may belong to.
+   */
+  newProject?: boolean;
+  /**
+   * Whether to pull as if the unit never applied a commit: the plan deletes nothing,
+   * and each difference is a conflict.
+   */
+  noBase?: boolean;
+}
+
+/** The inputs of a {@link Client}. */
+export interface ClientConfig extends gitRemote.ClientConfig {
+  /** unaryNoRetry sends a pull, which must make one attempt. */
+  unaryNoRetry: UnaryClient;
+}
+
+/** Client groups the clients of the Git resources, commits, pushes, and pulls. */
 export class Client {
   readonly changes: gitUnit.ChangesClient;
   readonly remotes: gitRemote.Client;
   readonly units: gitUnit.Client;
   private readonly unary: UnaryClient;
+  private readonly unaryNoRetry: UnaryClient;
 
-  constructor(cfg: gitRemote.ClientConfig) {
+  constructor(cfg: ClientConfig) {
     this.changes = new gitUnit.ChangesClient(cfg.unary);
     this.remotes = new gitRemote.Client(cfg);
     this.units = new gitUnit.Client(cfg);
     this.unary = cfg.unary;
+    this.unaryNoRetry = cfg.unaryNoRetry;
   }
 
   /**
@@ -91,5 +134,69 @@ export class Client {
       pushResZ,
     );
     return push;
+  }
+
+  /**
+   * Returns what a pull of one unit does with the picks of options. Writes nothing.
+   * @param pull - Names the unit. To plan again with picks, give the commit of the plan
+   * before, so that a later commit on the branch changes nothing.
+   * @throws {ValidationError} if a file cannot be applied, if the commit is not on the
+   * branch, if the folder holds no project, or if two picks name one path or record.
+   * @throws {PlanChangedError} if the unit applied or pushed a later commit of the
+   * branch than the one of the pull, since a pull never goes back.
+   * @throws {NotFoundError} if the Core has no Git remote, if the project does not
+   * exist, if the branch has no tree or no folder of the project, or if the Core cannot
+   * get the commit that the unit applied last.
+   * @throws {AccessDeniedError} if the caller cannot write the commit of the unit, or
+   * cannot retrieve a record of the plan.
+   */
+  async planPull(
+    pull: Pull = {},
+    { picks, holderPicks }: tree.PlanOptions = {},
+  ): Promise<impact.PullPlan> {
+    return await this.unary.send(
+      PLAN_PULL_ENDPOINT,
+      {
+        ...pull,
+        picks: impact.onePerPath(picks),
+        holderPicks: impact.wirePicks(holderPicks),
+      },
+      impact.pullPlanRequestZ,
+      impact.pullPlanZ,
+    );
+  }
+
+  /**
+   * Pulls one unit: makes its records match its files on the branch, with the picks of
+   * options, in one transaction, and returns the plan that it applied. It deploys
+   * nothing: a running task goes on with its old config. It stops a running task that
+   * it deletes. It makes one attempt, with no retry.
+   *
+   * The records that it changes reach the cache of this client through the change
+   * stream, so a read right after it can return a record as it was.
+   * @param pull - Names the unit, with the commit of the plan that the caller saw.
+   * @throws {PlanChangedError} if the plan is no longer the one that the token names,
+   * before any write.
+   * @throws {ValidationError} if a line of the plan needs a pick, if the Core has no
+   * project that the files belong to and newProject is not set, and in each case in
+   * which {@link planPull} throws it.
+   * @throws {NotFoundError} in each case in which {@link planPull} throws it.
+   * @throws {AccessDeniedError} if the caller cannot make each change.
+   */
+  async pull(
+    pull: Pull,
+    { token, picks, holderPicks }: tree.ApplyOptions,
+  ): Promise<impact.PullPlan> {
+    return await this.unaryNoRetry.send(
+      PULL_ENDPOINT,
+      {
+        ...pull,
+        token,
+        picks: impact.onePerPath(picks),
+        holderPicks: impact.wirePicks(holderPicks),
+      },
+      impact.pullApplyRequestZ,
+      impact.pullPlanZ,
+    );
   }
 }
