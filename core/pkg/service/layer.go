@@ -197,6 +197,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakPasswordHashes *bool
+	// ArcSyncDelay is how long the Arc service waits after an edit of an Arc before it
+	// updates the tasks of the Arc.
+	//
+	// [OPTIONAL] - Defaults to that of arc.ServiceConfig.TaskSyncDebounce.
+	ArcSyncDelay telem.TimeSpan
 	// SessionIdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to 7 days.
@@ -270,6 +275,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.WeakPasswordHashes,
 		other.WeakPasswordHashes,
 	)
+	c.ArcSyncDelay = override.Numeric(c.ArcSyncDelay, other.ArcSyncDelay)
 	c.SessionIdleTimeout = override.Numeric(
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
@@ -1965,6 +1971,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 					indexImport: imports, arcs: l.Arc,
 				}.retired(ctx, tx, a, opts)
 			},
+			TaskSyncDebounce: cfg.ArcSyncDelay,
 		},
 	); !ok(err, l.Arc) {
 		return nil, err
