@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import { type RefCallback, useState } from "react";
 
 import { CSS } from "@/platform/css";
 
-// The most of a long name, in rem, that keeps room from the labels.
+// The most of a long name, in rem, that keeps room from labels that need it.
 const NAME_CAP = 38;
 
 const width = (el: Element | null): number =>
@@ -23,16 +23,22 @@ const part = (item: Element, name: string): Element | null =>
 
 const ITEM = `.${CSS.B("range-item")}`;
 const NAME = `.${CSS.BE("range-item", "name")}`;
+const LABELS = `.${CSS.BE("range-item", "labels")}`;
+const EMPTY = `.${CSS.BEM("range-item", "labels", "empty")}`;
+const TAGS = `.${CSS.BE("range-item", "tags")}`;
+// The marks that a group of tags sets while its tags do not fit at full width.
+const STACKED = "data-stacked";
+const HIDDEN = "data-hidden";
 
 const holdsItem = (node: Node): boolean =>
   node instanceof Element && (node.matches(ITEM) || node.querySelector(ITEM) != null);
 
-// Whether a change adds or removes items or an item's cells, or changes a name or a
-// parent's path. Other text, such as the duration of a running range, leaves the room
-// as it was.
+// Whether a change adds or removes items or an item's cells, or changes a name, a
+// parent's path, or the labels. Other text, such as the duration of a running range,
+// leaves the room as it was.
 const changesRoom = (r: MutationRecord): boolean => {
   const el = r.target instanceof Element ? r.target : r.target.parentElement;
-  if (el?.closest(NAME) != null) return true;
+  if (el?.closest(NAME) != null || el?.closest(LABELS) != null) return true;
   if (r.type === "childList" && el?.matches(ITEM) === true) return true;
   return [...r.addedNodes, ...r.removedNodes].some(holdsItem);
 };
@@ -46,14 +52,38 @@ const content = (cell: Element | null): number => {
   return math.sum(parts.map((p) => p.scrollWidth)) + gap * (parts.length - 1);
 };
 
+// The width an item's labels take in full. Labels that run short do not tell, so they
+// ask for all the room they can get.
+const labelsWidth = (item: Element): number => {
+  const tags = item.querySelector(TAGS);
+  if (tags == null) return 0;
+  if (tags.matches(`[${STACKED}]`) || tags.querySelector(`[${HIDDEN}]`) != null)
+    return Infinity;
+  const cs = getComputedStyle(tags);
+  const parts = Array.from(tags.children).filter(
+    (c) => getComputedStyle(c).display !== "none",
+  );
+  const frame = [
+    cs.paddingLeft,
+    cs.paddingRight,
+    cs.borderLeftWidth,
+    cs.borderRightWidth,
+  ].map((v) => parseFloat(v) || 0);
+  const gaps = (parseFloat(cs.columnGap) || 0) * Math.max(0, parts.length - 1);
+  return Math.ceil(math.sum([...frame, ...parts.map(width)]) + gaps);
+};
+
 /**
- * Sets `--console-range-labels-room` on the list to the room its labels column can
- * take: what the items leave once every name has its full width, up to a cap. Refits
- * when the list resizes or its items or their names change.
+ * Sets `--console-range-labels-room` on the list to the width of its labels column.
+ * The column takes what the items with labels leave once every name has its full
+ * width. Labels that need more take it from the names longer than a cap.
  */
 const fit = (list: HTMLElement | null): void => {
   if (list == null) return;
-  const items = Array.from(list.querySelectorAll(ITEM));
+  // An item with no labels leaves its room to its name, so the column skips it.
+  const items = Array.from(list.querySelectorAll(ITEM)).filter(
+    (item) => item.querySelector(`:scope > ${LABELS}:not(${EMPTY})`) != null,
+  );
   if (items.length === 0) return;
   const [first] = items;
   const cs = getComputedStyle(first);
@@ -74,7 +104,10 @@ const fit = (list: HTMLElement | null): void => {
     ...items.map((item) => width(part(item, "indent")) + content(part(item, "name"))),
   );
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const room = Math.max(0, width(first) - rest - Math.min(names, NAME_CAP * rem));
+  const free = width(first) - rest;
+  const left = Math.max(0, free - names);
+  const most = Math.max(left, free - NAME_CAP * rem);
+  const room = Math.max(left, Math.min(most, Math.max(...items.map(labelsWidth))));
   // A change styles every item again, so set it only when it changes.
   const value = `${room}px`;
   if (list.style.getPropertyValue("--console-range-labels-room") !== value)
@@ -117,9 +150,22 @@ export const useLabelsRoom = (): RefCallback<HTMLElement> => {
       fit(list);
     });
     mutations.observe(list, { childList: true, subtree: true, characterData: true });
+    // Tags that fit again tell how much room they need. They can change while the
+    // browser delivers resizes, so the fit waits for the next frame.
+    let refit = 0;
+    const steps = new MutationObserver(() => {
+      if (refit !== 0) return;
+      refit = requestAnimationFrame(() => {
+        refit = 0;
+        fit(list);
+      });
+    });
+    steps.observe(list, { subtree: true, attributeFilter: [STACKED, HIDDEN] });
     observe();
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(refit);
+      steps.disconnect();
       resize.disconnect();
       mutations.disconnect();
     };

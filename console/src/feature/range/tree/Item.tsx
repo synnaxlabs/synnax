@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,6 +159,7 @@ const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
       className={CSS.cls(
         CSS.BE("range-item", "labels"),
         CSS.BEM("range-item", "labels", "editable"),
+        range.labels.length === 0 && CSS.BEM("range-item", "labels", "empty"),
       )}
     >
       <Label.SelectMultiple

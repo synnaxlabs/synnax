@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -57,9 +57,9 @@
     min-width: 0;
 }
 
-/* One labels column, as wide on every item. It takes the room the names leave, and its
-   tags sit at its right. When the item runs short, it shrinks in the same frame, before
-   any name passes its floor. */
+/* One labels column, as wide on every item that has labels. It takes the room the names
+   leave, and its tags sit at its right. When the item runs short, it shrinks in the same
+   frame, before any name passes its floor. */
 .console-range-item__labels {
     display: flex;
     flex: 0 1 auto;
@@ -67,8 +67,12 @@
     min-width: 0;
     overflow: hidden;
 
-    & .console-range-item__tags {
+    /* With no labels, the name takes the column, up to the button that adds the first. */
+    &:not(.console-range-item__labels--empty) .console-range-item__tags {
         width: var(--console-range-labels-room, 0);
+    }
+
+    & .console-range-item__tags {
         max-width: 100%;
     }
 }
