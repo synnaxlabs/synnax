@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
+	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	niversions "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -237,6 +238,49 @@ var _ = Describe("Applier with device files", func() {
 		Expect(stored.Key).To(Equal(s.Key))
 		Expect(stored.Connection.Variant).
 			To(HaveField("Address.Host", BeEquivalentTo("10.0.0.7")))
+	})
+
+	It("Should move a device out of its folders", func(ctx SpecContext) {
+		s := createModbus(ctx)
+		unit := applied(ctx)
+		was, is := standFolder+"/"+plcFile, standFolder+"/devices/plc.json"
+		unit.Files[is] = unit.Files[was]
+		delete(unit.Files, was)
+		l := only(MustSucceed(apply(ctx, unit, session.UnitOptions{})))
+		Expect(l.Change).To(Equal(impact.UnitChangeRename))
+
+		stored := modbusOf(ctx, proj.Key)
+		Expect(stored.Key).To(Equal(s.Key))
+		Expect(stored.Group).To(BeNil())
+		Expect(export(ctx, proj)).To(HaveKey(is))
+	})
+
+	It("Should update a device that a scan found from its file", func(
+		ctx SpecContext,
+	) {
+		d := defaults.Fill(ni.Device{
+			Rack: embeddedRack, Name: "Mod 1", Project: &proj.Key,
+			Serial: new("01A2B3C4"), ResourceName: "PXI1Slot2", Model: "PXI-6255",
+			Hardware: new(ni.Hardware{}), Identifier: new("M1"),
+		})
+		c.write(ctx, func(tx gorp.Tx) error {
+			return c.NI.Devices.NewWriter(tx).Create(ctx, &d)
+		})
+		unit := applied(ctx)
+		at := standFolder + "/devices/mod 1.json"
+		Expect(unit.Files[at]).To(ContainSubstring(`"M1"`))
+		unit.Files[at] = strings.Replace(unit.Files[at], `"M1"`, `"S3M1"`, 1)
+		l := only(MustSucceed(apply(ctx, unit, session.UnitOptions{})))
+		Expect(l.Change).To(Equal(impact.UnitChangeUpdate))
+
+		var stored ni.Device
+		Expect(c.NI.Devices.NewRetrieve().
+			Where(ni.MatchKeys(d.Key)).
+			Entry(&stored).
+			Exec(ctx, c.db)).To(Succeed())
+		Expect(stored.Identifier).To(HaveValue(Equal("S3M1")))
+		Expect(stored.Serial).To(Equal(d.Serial))
+		Expect(stored.ResourceName).To(Equal(d.ResourceName))
 	})
 
 	It("Should move a device to another folder and keep the shared one", func(
@@ -461,59 +505,59 @@ var _ = Describe("Applier with device files", func() {
 			Expect(passwordOf(ctx, stand4(ctx).Key)).To(BeNil())
 		})
 
-		It("Should link the secret at the next apply once the Core has it", func(
+		It(
+			"Should list the missing secret until the Core has it, and link it on a pick",
+			func(
+				ctx SpecContext,
+			) {
+				unit := copied(export(ctx, proj))
+				rename(unit)
+				MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+				next := session.Unit{
+					Path: unit.Path, Project: new(stand4(ctx).Key), Files: unit.Files,
+					Commit: secondCommit, Base: &unit.Commit, BaseFiles: unit.Files,
+				}
+				l := only(MustSucceed(plan(ctx, next)))
+				Expect(l.Path).To(Equal(apiFile))
+				Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+				Expect(l.Unmatched).To(unmatched)
+
+				other := secret.Secret{Variant: secret.StoredSecret{
+					Base: secret.Base{Name: "Other password"},
+				}}
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.Secret.NewWriter(tx).Create(ctx, &other, []byte("hunter3"))
+				})
+				l = only(MustSucceed(plan(ctx, next)))
+				Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+				Expect(l.Unmatched).To(BeEmpty())
+				MustSucceed(apply(ctx, next, session.UnitOptions{
+					Picks: []impact.UnitPick{{
+						Path: apiFile, Choice: new(impact.UnitChoiceApply),
+					}},
+				}))
+				Expect(passwordOf(ctx, stand4(ctx).Key)).
+					To(HaveValue(Equal(other.Base().Key)))
+			},
+		)
+
+		It("Should keep a link that a person cleared in the Core", func(
 			ctx SpecContext,
 		) {
-			unit := copied(export(ctx, proj))
-			rename(unit)
-			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
-			next := session.Unit{
-				Path: unit.Path, Project: new(stand4(ctx).Key), Files: unit.Files,
-				Commit: secondCommit, Base: &unit.Commit, BaseFiles: unit.Files,
-			}
-
-			l := only(MustSucceed(apply(ctx, next, session.UnitOptions{})))
-			Expect(l.Path).To(Equal(apiFile))
-			Expect(l.Side).To(Equal(impact.UnitSideFiles))
-			Expect(l.Unmatched).To(unmatched)
-
-			next.Base = &next.Commit
-			other := secret.Secret{Variant: secret.StoredSecret{
-				Base: secret.Base{Name: "Other password"},
-			}}
-			c.write(ctx, func(tx gorp.Tx) error {
-				return c.Secret.NewWriter(tx).Create(ctx, &other, []byte("hunter3"))
-			})
-			l = only(MustSucceed(apply(ctx, next, session.UnitOptions{})))
-			Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceApply)))
-			Expect(l.Unmatched).To(BeEmpty())
-			Expect(passwordOf(ctx, stand4(ctx).Key)).
-				To(HaveValue(Equal(other.Base().Key)))
-			Expect(MustSucceed(
-				plan(ctx, next),
-			).Lines).To(BeEmpty())
-		})
-
-		It("Should keep the address that the Core changed beside a missing link", func(
-			ctx SpecContext,
-		) {
-			unit := copied(export(ctx, proj))
-			rename(unit)
-			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
+			unit := applied(ctx)
 			c.write(ctx, func(tx gorp.Tx) error {
 				return c.HTTP.Servers.NewWriter(tx).Apply(ctx,
-					httpKey(ctx, c, stand4(ctx).Key),
+					httpKey(ctx, c, proj.Key),
 					httpserver.NewSetAction(httpserver.SetPayload{
-						Path: []string{"address", "host"}, Value: "core.example.com",
+						Path: []string{"auth", "password"}, Value: nil,
 					}),
 				)
 			})
-			l := only(MustSucceed(plan(ctx, session.Unit{
-				Path: unit.Path, Project: new(stand4(ctx).Key), Files: unit.Files,
-				Commit: secondCommit, Base: &unit.Commit, BaseFiles: unit.Files,
-			})))
+			l := only(MustSucceed(apply(ctx, unit, session.UnitOptions{})))
 			Expect(l.Side).To(Equal(impact.UnitSideCore))
 			Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceKeep)))
+			Expect(l.Unmatched).To(BeEmpty())
+			Expect(passwordOf(ctx, proj.Key)).To(BeNil())
 		})
 
 		It("Should refuse a device file that names a secret by its old name", func(

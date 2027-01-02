@@ -14,7 +14,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
-	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
@@ -124,13 +123,6 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		if !ok {
 			continue
 		}
-		lacks, err := w.lacksLinks(c)
-		if err != nil {
-			return err
-		}
-		if lacks {
-			l.Side, l.Choice = impact.UnitSideFiles, new(impact.UnitChoiceApply)
-		}
 		made[c] = l
 		if of := made[c.of]; of != nil && of.core == nil {
 			// A new channel or project brings its retention rule.
@@ -139,7 +131,7 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		if pick := w.picks[l.Path].Choice; pick != nil {
 			l.Choice = pick
 		}
-		err = w.pickRack(l)
+		err := w.pickRack(l)
 		if err == nil {
 			err = w.checkDelete(l)
 		}
@@ -167,56 +159,6 @@ func (w *unitApply) plan(m *matcher, rules []*match) error {
 		w.lines = append(w.lines, l)
 	}
 	return errors.Join(wrong...)
-}
-
-// lacksLinks reports whether the Core holds the device of the file of c as the file has
-// it, but without a secret or a certificate that the file names. An earlier apply left
-// that link out, so the Core has no change of its own to keep.
-func (w *unitApply) lacksLinks(c *match) (bool, error) {
-	t, s := c.target, c.core
-	if t == nil || s == nil || !resource.IsDevice(t.typ) {
-		return false, nil
-	}
-	format, err := w.services.ImEx.Format(t.env)
-	if err != nil {
-		return false, t.at(err)
-	}
-	links := slices.DeleteFunc(slices.Clone(format.Links), func(l imex.Link) bool {
-		return !canLeave(l.Type)
-	})
-	held := make(set.Set[string])
-	if _, err = s.env.MapLinks(links, func(
-		_ imex.Link,
-		at []string,
-		name imex.Name,
-	) (imex.Name, bool, error) {
-		held.Add(strings.Join(at, "."))
-		return name, true, nil
-	}); err != nil {
-		return false, err
-	}
-	lacks := false
-	env, err := t.env.MapLinks(links, func(
-		_ imex.Link,
-		at []string,
-		name imex.Name,
-	) (imex.Name, bool, error) {
-		has := held.Contains(strings.Join(at, "."))
-		lacks = lacks || !has
-		return name, has, nil
-	})
-	if err != nil || !lacks {
-		return false, err
-	}
-	text, err := env.Decode[jsontext.Value]()
-	if err != nil {
-		return false, err
-	}
-	rest := *t
-	if rest.content, err = contentOf(t.typ, string(text), nil); err != nil {
-		return false, err
-	}
-	return rest.same(s), nil
 }
 
 // lineOf returns the line of c with its default choice. ok is false when the files and

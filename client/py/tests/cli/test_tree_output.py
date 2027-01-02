@@ -263,7 +263,7 @@ class TestTreeOutput:
         _, out, _ = command("plan")
         assert (
             'the Core has no secret "API password", so the apply does not set '
-            "auth.password" in out
+            "auth.password. Once the Core has it: --take PATH" in out
         )
 
     def test_holders(self, core: Core, command: Command) -> None:

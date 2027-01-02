@@ -276,10 +276,15 @@ func (w *unitApply) writeType(m *matcher, t resource.Type, lines []*unitLine) er
 	}
 	var wrong []error
 	for _, l := range lines {
-		if l.target == nil || !l.applies() {
+		if l.target == nil {
 			continue
 		}
-		err := w.writeLine(l)
+		var err error
+		if l.applies() {
+			err = w.writeLine(l)
+		} else {
+			err = w.listUnmatched(l)
+		}
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return l.target.at(err)
 		}
@@ -314,6 +319,29 @@ func (w *unitApply) writeLine(l *unitLine) error {
 	w.opts.rack = l.rack
 	var err error
 	l.id, err = w.write(l.target.fileRecord, l.Record)
+	l.Unmatched = w.unmatched[l.target.file]
+	return err
+}
+
+// listUnmatched lists the links of the file of l, a device that stays as it is, which
+// an
+// apply of the file would leave out.
+func (w *unitApply) listUnmatched(l *unitLine) error {
+	if !resource.IsDevice(l.target.typ) {
+		return nil
+	}
+	format, err := w.services.ImEx.Format(l.target.env)
+	if err != nil {
+		return err
+	}
+	_, err = l.target.env.MapLinks(recordLinks(format), func(
+		link imex.Link,
+		at []string,
+		name imex.Name,
+	) (imex.Name, bool, error) {
+		_, err := w.leave(l.target.fileRecord, link.Type, at, name)
+		return name, true, err
+	})
 	l.Unmatched = w.unmatched[l.target.file]
 	return err
 }

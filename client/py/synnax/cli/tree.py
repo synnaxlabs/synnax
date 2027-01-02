@@ -416,7 +416,7 @@ def _notes(client: Synnax, line: tree.Line) -> str:
         notes.append(f"needs a rack: --rack PATH RACK, with {' or '.join(names)}")
     notes.extend(
         f'the Core has no {link.type} "{link.name}", so the apply does not set '
-        f"{link.field}"
+        f"{link.field}. Once the Core has it: --take PATH"
         for link in line.unmatched
     )
     if line.shortened > 0:

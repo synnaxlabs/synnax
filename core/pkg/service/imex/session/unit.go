@@ -286,12 +286,6 @@ func (w *unitApply) start(ctx context.Context, tx gorp.Tx) error {
 	return nil
 }
 
-// canLeave reports whether the apply of a device can leave out a link to a record of
-// type t.
-func canLeave(t resource.Type) bool {
-	return t == resource.TypeSecret || t == resource.TypeCertificate
-}
-
 // leave leaves out a link of a device to a secret or a certificate that the Core does
 // not have, and lists it. A person makes the two apart from the files, which hold no
 // value, so a device can come first.
@@ -301,7 +295,8 @@ func (w *unitApply) leave(
 	at []string,
 	name imex.Name,
 ) (bool, error) {
-	if !resource.IsDevice(rec.typ) || !canLeave(t) {
+	if !resource.IsDevice(rec.typ) ||
+		t != resource.TypeSecret && t != resource.TypeCertificate {
 		return false, nil
 	}
 	found, err := w.recs.named(t, name.Text)
