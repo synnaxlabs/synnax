@@ -18,6 +18,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Core } from "@/feature/core";
+import { CoreLink } from "@/platform/core-link";
 import { createBackup, deleteMade } from "@/platform/core-link/testutil";
 import { Modals } from "@/platform/modals";
 import {
@@ -115,7 +116,7 @@ describe("Core.Settings", () => {
       { wrapper },
     );
     await screen.findByText("Backups of other Cores");
-    await clickAndSettle(`Show all ${all.length}`);
+    await clickAndSettle(CoreLink.showBackupsLabel(all.length));
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(all.length));
   });
 

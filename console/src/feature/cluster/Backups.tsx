@@ -73,7 +73,7 @@ const ShowAll = ({ link: of }: Pick<HereActionsProps, "link">): ReactElement | n
       size="small"
       onClick={() => open({ of: { cluster, name: of.name } })}
     >
-      Show all {stored}
+      {CoreLink.showBackupsLabel(stored)}
     </Button.Button>
   );
 };

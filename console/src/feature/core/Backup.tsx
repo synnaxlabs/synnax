@@ -60,7 +60,7 @@ const OpenLinkedBackups = (): ReactElement | null => {
       description="This Core keeps them over its links. They stay when a link is deleted."
     >
       <Button.Button variant="outlined" onClick={() => open()}>
-        Show all {data.length}
+        {CoreLink.showBackupsLabel(data.length)}
       </Button.Button>
     </Settings.Entry>
   );

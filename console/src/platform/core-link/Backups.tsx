@@ -43,6 +43,10 @@ const {
 
 const ALL = {};
 
+/** The label of the button that opens the list of `count` backups. */
+export const showBackupsLabel = (count: number): string =>
+  count === 1 ? "Show" : `Show all ${count}`;
+
 /**
  * Reads the backups of every linked Core that this Core keeps, the newest first. No
  * signal tells of a backup, so each mount reads again.
