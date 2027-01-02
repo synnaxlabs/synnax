@@ -218,7 +218,7 @@ describe("channel/tree", () => {
       await renderChannelTree(hostChannels(ch));
       const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
       expect(within(row).getByText(ch.name)).toBeVisible();
-      expect(within(row).getByText("Timestamp")).not.toBeVisible();
+      expect(within(row).queryByText("Timestamp")).toBeNull();
     });
 
     it("renames a channel from the context menu", async () => {

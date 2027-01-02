@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
@@ -35,7 +36,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -262,9 +262,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	})
 
 	It("Should name the channel by its path in every member", func(ctx SpecContext) {
-		files := MustSucceed(
-			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
 		linked := 0
 		for p, data := range files {
 			var body map[string]any
@@ -284,9 +282,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	It("Should bind the channel of every member again on import", func(
 		ctx SpecContext,
 	) {
-		files := MustSucceed(
-			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
 		b := MustSucceed(l.Bundle.Decode(ctx, files, "Paths.zip", readAll, nil))
 		b.RenameIfTaken = true
 		tx := DeferClose(db.OpenTx())

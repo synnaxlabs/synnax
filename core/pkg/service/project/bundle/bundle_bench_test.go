@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -40,7 +41,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/notation"
@@ -386,8 +386,8 @@ func benchTab(id resource.ID) panel.Tab {
 
 // exportBundle exports the project of w as a bundle.
 func (w benchWorkspace) exportBundle(ctx context.Context) zip.Files {
-	return MustSucceed(
-		w.layer.Bundle.Export(ctx, w.db, w.project, xjson.Codec, readAll),
+	return Contents(
+		MustSucceed(w.layer.Bundle.Export(ctx, w.db, w.project, readAll)),
 	)
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -301,6 +301,18 @@ describe("units", () => {
       expect(about(await read(pressure, "stored"))).toEqual([[[1], "bar"]]);
       expect(about(await read(temperature, "stored"))).toEqual([[[20], "°C"]]);
       expect((await client.channels.retrieve(pressure.key)).unit).toBe("psi");
+    });
+
+    it("should refuse a copy in another unit until the caller names it", async () => {
+      const [source, target] = [await create("psi"), await create("psi")];
+      await write(source, 1, PSI_PER_BAR);
+      const data = await read(source, "kPa");
+      const time = [at(1)];
+      await expect(client.write(at(1), target.key, data, { time })).rejects.toThrow(
+        'pass unit: "kPa"',
+      );
+      await client.write(at(1), target.key, data, { time, unit: "kPa" });
+      expect(about(await read(target))).toEqual([[[PSI], "psi"]]);
     });
 
     it("should leave out channels with no numbers from one unit for all", async () => {

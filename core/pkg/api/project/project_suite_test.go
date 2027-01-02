@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -57,6 +58,7 @@ var (
 	channelSvc     *channel.Service
 	calculationSvc *calculation.Service
 	panelSvc       *panel.Service
+	rangerSvc      *ranger.Service
 	userSvc        *user.Service
 	apiSvc         *apiproject.Service
 	// create, dispatch, importBundle, retrieve, and export run their routes as
@@ -86,6 +88,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groupSvc, userSvc, rbacSvc = l.Group, l.User, l.RBAC
 	panelSvc, logSvc, projectSvc = l.Panel, l.Log, l.Project
 	channelSvc, calculationSvc = l.Channel, l.Calculation
+	rangerSvc = l.Ranger
 	apiSvc = MustSucceed(apiproject.NewService(apiproject.ServiceConfig{
 		Project: projectSvc,
 		Bundle:  l.Bundle,

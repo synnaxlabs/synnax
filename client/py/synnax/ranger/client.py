@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -6,7 +6,6 @@
 #  As of the Change Date specified in that file, in accordance with the Business Source
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
-
 
 from __future__ import annotations
 
@@ -441,11 +440,16 @@ class Range(Payload, _Clients):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     @overload
     def write(
-        self, channels: framer.CrudeFrame[K], *, arrival_timed: bool = False
+        self,
+        channels: framer.CrudeFrame[K],
+        *,
+        arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     @overload
@@ -454,6 +458,7 @@ class Range(Payload, _Clients):
         channels: Mapping[channel.Key | str, CrudeSeries],
         *,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     def write(
@@ -463,6 +468,7 @@ class Range(Payload, _Clients):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None:
         """Writes telemetry to the channels, starting at the start of the range. The
         parameters are those of Client.write.
@@ -478,12 +484,19 @@ class Range(Payload, _Clients):
                 raise ValidationError(
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
-            self._frame_client.write(start, channels, arrival_timed=arrival_timed)
+            self._frame_client.write(
+                start, channels, arrival_timed=arrival_timed, unit=unit
+            )
             return
         if series is None:
             raise ValidationError(f"No series provided for channels {channels}")
         self._frame_client.write(
-            start, channels, series, time=time, arrival_timed=arrival_timed
+            start,
+            channels,
+            series,
+            time=time,
+            arrival_timed=arrival_timed,
+            unit=unit,
         )
 
     def create_child_range(

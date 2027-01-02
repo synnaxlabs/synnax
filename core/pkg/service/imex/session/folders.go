@@ -153,7 +153,7 @@ func (w *unitApply) removeFolders(base, target []*unitRecord) error {
 		}
 		dirs := slices.Sorted(maps.Keys(f.dirs))
 		if err := w.removeFolder(id); err != nil {
-			return errors.Wrap(err, dirs[0])
+			return inFile(err, dirs[0])
 		}
 		delete(w.folders, at)
 		w.recs.forget(id.Type)

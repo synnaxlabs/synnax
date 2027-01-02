@@ -12,10 +12,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import override
 
+from alamos import NOOP
 from freighter import HTTPClient
 from freighter.url import URL
 from synnax import impact
 from synnax.exceptions import create_registry
+from synnax.transport import Transport
 from x.codec import JSONCodec
 
 
@@ -28,8 +30,7 @@ class HTTPCore:
         self.replies: list[tuple[int, str | bytes]] = []
         self.sent: list[tuple[str, bytes]] = []
         """The path of each request, with no query, and its body."""
-        self.delay = 0.0
-        """The seconds that each answer takes."""
+        self._delay = 0.0
         core = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -38,7 +39,7 @@ class HTTPCore:
                 core.sent.append((path, self._read_body()))
                 status, body = core.replies.pop(0)
                 data = body.encode() if isinstance(body, str) else body
-                time.sleep(core.delay)
+                time.sleep(core._delay)
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -69,6 +70,18 @@ class HTTPCore:
             url=self.url,
             codec=JSONCodec(),
             registry=create_registry(impact.EXCEPTION_PROVIDER),
+        )
+
+    def slow(self) -> Transport:
+        """Makes each answer take longer than the read timeout of the transport that it
+        returns. The transport may send each request again."""
+        self._delay = 0.3
+        return Transport(
+            url=self.url,
+            instrumentation=NOOP,
+            registry=create_registry(),
+            read_timeout=0.1,
+            replayable=lambda _target, _params: True,
         )
 
     def close(self) -> None:

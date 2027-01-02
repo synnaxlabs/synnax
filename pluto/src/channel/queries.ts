@@ -246,6 +246,50 @@ export const useResultCountLimited = (): Flux.Result<number> => {
   return useResultCountLimitedQuery({});
 };
 
+export type CountWithinQuery = { group: group.Key };
+
+const { useResult: useResultCountWithinQuery, useRefresh: useRefreshCountWithin } =
+  Flux.createRetrieve<CountWithinQuery, number>({
+    name: "channel count",
+    retrieve: async ({ client, query: { group } }) =>
+      await client.channels.countWithin(group),
+    retryUnreachable: true,
+  });
+
+const COUNT_WITHIN_REFRESH_INTERVAL = TimeSpan.seconds(1);
+
+/**
+ * @returns how many channels a folder holds, with the channels of every folder under
+ * it. Channel and folder changes fetch it again, at most once a second.
+ */
+export const useResultCountWithin = ({
+  group,
+}: CountWithinQuery): Flux.Result<number> => {
+  const client = Synnax.use();
+  const refresh = useRefreshCountWithin();
+  useEffect(() => {
+    if (client == null) return;
+    // The cache keeps the count of an earlier mount, which missed the changes since.
+    refresh({ group });
+    const throttled = scheduler.throttle(
+      () => refresh({ group }),
+      COUNT_WITHIN_REFRESH_INTERVAL,
+    );
+    const releaseChannels = client.channels.store.subscribeBatch((events) => {
+      if (events.some(query.isChange)) throttled();
+    });
+    const releaseGroups = client.groups.store.subscribeBatch((events) => {
+      if (events.some(query.isChange)) throttled();
+    });
+    return () => {
+      throttled.cancel();
+      releaseChannels();
+      releaseGroups();
+    };
+  }, [client, refresh, group]);
+  return useResultCountWithinQuery({ group });
+};
+
 const retrieveInitialFormValues = async ({
   query: { key },
   client,

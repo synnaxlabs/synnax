@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/synnaxlabs/x/zyn"
 )
 
 type (
@@ -56,12 +55,11 @@ var _ = Describe("Channel reference of a node input", Ordered, func() {
 	// NaN, the infinities, and complex values are not in the corpus: the JSON encoding
 	// of an Arc refuses them, so no node input holds them.
 	DescribeTable(
-		"Should reference the channel that the graph compiler's coerce reads from a "+
-			"node input",
+		"Should reference the channel that the graph compiler reads from a node input",
 		func(ctx SpecContext, input func(channel.Key) any) {
 			v := input(k)
-			var n uint32
-			ok := zyn.Uint32().Coerce().Parse(v, &n) == nil && n != 0
+			n, ok := graph.ChannelKey(v)
+			ok = ok && n != 0
 			read := channel.Key(n)
 			made++
 			a := newAutomation(arc.Base{
@@ -76,9 +74,7 @@ var _ = Describe("Channel reference of a node input", Ordered, func() {
 			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Create(ctx, &a)
 			}); err != nil {
-				Expect(
-					ok,
-				).To(BeTrue(), "coerce reads no key from %T(%v): %v", v, v, err)
+				Expect(ok).To(BeTrue(), "no key in %T(%v): %v", v, v, err)
 				Expect(err).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -93,8 +89,8 @@ var _ = Describe("Channel reference of a node input", Ordered, func() {
 					return svc.NewWriter(tx).Delete(ctx, key)
 				})).To(Succeed())
 			})
-			// Uses takes keys, so the keys that coerce reads and the keys that a wrong
-			// read of the corpus could give stand for every channel.
+			// Uses takes keys, so the key that the compiler reads and the keys that a
+			// wrong read of the corpus could give stand for every channel.
 			checked := []channel.Key{1, 42, k}
 			if ok {
 				checked = append(checked, read)

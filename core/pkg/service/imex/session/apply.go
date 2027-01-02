@@ -232,7 +232,7 @@ func (w *unitApply) writeAll(
 ) error {
 	for _, move := range moves {
 		if err := w.renameFolder(move); err != nil {
-			return errors.Wrap(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
+			return inFile(err, slices.Min(slices.Collect(maps.Keys(move.dirs))))
 		}
 	}
 	deletes := w.deletes()

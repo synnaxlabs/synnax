@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -233,7 +233,7 @@ class TestProjectExportImport:
         for log_name in log_names:
             _create_log(client, tmp_path, src, log_name)
         bundle = tmp_path / "bundle.zip"
-        client.projects.export(src.key, bundle)
+        assert client.projects.export(src.key, bundle) == []
         assert _log_names(bundle) == log_names
         imported = client.projects.import_(bundle, rename_if_taken=True)
         assert imported.key != src.key
@@ -242,6 +242,21 @@ class TestProjectExportImport:
         reexported = tmp_path / "reexported.zip"
         client.projects.export(imported.key, reexported)
         assert _log_names(reexported) == log_names
+
+    def test_export_same_bytes(self, client: sy.Synnax, tmp_path: Path) -> None:
+        """Should give the same bytes for a project that did not change, with no time in
+        them, and files that each person can read."""
+        proj = client.projects.create(name=f"Same Bytes {uuid4()}")
+        for i in range(8):
+            _create_log(client, tmp_path, proj, f"Log {i}")
+        first, second = tmp_path / "first.zip", tmp_path / "second.zip"
+        client.projects.export(proj.key, first)
+        client.projects.export(proj.key, second)
+        assert first.read_bytes() == second.read_bytes()
+        with zipfile.ZipFile(first) as archive:
+            entries = archive.infolist()
+        assert {entry.date_time for entry in entries} == {(1980, 1, 1, 0, 0, 0)}
+        assert {entry.external_attr >> 16 for entry in entries} == {0o644}
 
     def test_import_names_from_file(self, client: sy.Synnax, tmp_path: Path) -> None:
         """Should name the project after the file when an export of an older Core has

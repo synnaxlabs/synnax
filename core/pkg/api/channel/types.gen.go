@@ -148,6 +148,20 @@ func (u Use) Validate() error {
 	return v.Error()
 }
 
+// CountWithinRequest asks how many channels each of some groups holds.
+type CountWithinRequest struct {
+	// Within are the groups to count the channels of.
+	Within []group.Key `json:"within" msgpack:"within"`
+}
+
+// CountWithinResponse holds the count of the channels in each of some groups.
+type CountWithinResponse struct {
+	// Counts are how many channels each group of the request holds, in its order, with
+	// the channels of every group under it. Zero for a group that is missing or that
+	// the caller cannot retrieve.
+	Counts []uint32 `json:"counts" msgpack:"counts"`
+}
+
 // CountLimitedResponse holds the count of the channels that count against the license
 // channel limit (not built-in, not virtual).
 type CountLimitedResponse struct {

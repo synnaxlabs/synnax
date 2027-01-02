@@ -511,6 +511,34 @@ Use struct {
     @pb omit
 }
 
+CountWithinRequest struct {
+    within group.Key[] {
+        @doc value "are the groups to count the channels of."
+    }
+
+    @cpp omit
+    @doc value "asks how many channels each of some groups holds."
+    @go output "core/pkg/api/channel"
+    @pb omit
+    @py omit
+}
+
+CountWithinResponse struct {
+    counts uint32[] {
+        @doc value """
+            are how many channels each group of the request holds, in its order, with
+            the channels of every group under it. Zero for a group that is missing or
+            that the caller cannot retrieve.
+        """
+    }
+
+    @cpp omit
+    @doc value "holds the count of the channels in each of some groups."
+    @go output "core/pkg/api/channel"
+    @pb omit
+    @py omit
+}
+
 CountLimitedResponse struct {
     count uint32 {
         @doc value "is how many channels count against the license channel limit."
