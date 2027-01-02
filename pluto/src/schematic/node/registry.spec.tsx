@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -285,6 +285,54 @@ describe("Schematic.Node.itemsOf", () => {
     expect(itemsOf(input)).toEqual(expected);
   });
 
+  describe("a tank", () => {
+    const createTank = (input: object): schematic.TankNodeConfig =>
+      schematic.tankNodeConfigZ.parse({ variant: "tank", ...input });
+    const placed = (input: object): string[] =>
+      Node.itemsOf(createTank(input), context()).map(
+        ({ itemKey, location }) => `${itemKey} ${location}`,
+      );
+    const shown = { channel: 7, readoutVisible: true };
+
+    it.each([
+      ["in the center of a wide tank", 125, "readout center"],
+      ["in the center of a tank of 100 px", 100, "readout center"],
+      ["above a narrow tank", 99, "readout top"],
+    ])("should start the readout %s", (_, width, expected) => {
+      const dimensions = { width, height: 200 };
+      expect(placed({ ...shown, dimensions })).toEqual(["label top", expected]);
+    });
+
+    it.each([
+      ["that is off", { channel: 7 }],
+      ["with no channel", { readoutVisible: true }],
+      ["of a jacket", { ...shown, jacketCoverage: 60 }],
+    ])("should leave out a readout %s", (_, input) => {
+      expect(placed(input)).toEqual(["label top"]);
+    });
+
+    it.each([
+      [{ channel: 7, scaleVisible: true }, "right"],
+      [{ channel: 7, scaleVisible: true, scaleSide: "left" }, "left"],
+      [{ channel: 7, scaleSide: "left" }, undefined],
+      [{ scaleVisible: true }, undefined],
+      [{ channel: 7, scaleVisible: true, jacketCoverage: 60 }, undefined],
+    ])("should show the scale of %o on the side %s", (input, expected) => {
+      expect(Node.scaleSideOf(createTank(input))).toBe(expected);
+    });
+
+    it("should show no scale beside another symbol", () => {
+      expect(Node.scaleSideOf(Node.createConfig({ variant: "scale" }))).toBeUndefined();
+    });
+
+    it("should hold its name and its readout inside", () => {
+      expect(Node.insideOf(createTank({}))).toEqual({
+        starts: false,
+        holds: ["label", "readout"],
+      });
+    });
+  });
+
   it("should give the control icon once a command has a channel", () => {
     const keysOf = (input: object, overrides?: Partial<Node.ItemsContext>) => {
       const config = createSetpoint(input);
@@ -326,6 +374,43 @@ describe("Schematic.Node.itemsOf", () => {
       );
     },
   );
+});
+
+describe("Schematic.Node.iconRoomOf", () => {
+  const commandChannel = 9;
+
+  it.each([
+    ["a command", { commandChannel }, true],
+    ["no command", {}, false],
+    ["a hidden control icon", { commandChannel, control: { hidden: true } }, false],
+    ["no use of its command", { commandChannel, disabled: true }, false],
+  ])("should keep room for an icon that a node with %s draws", (_, input, draws) => {
+    const config = createSetpoint(input);
+    if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+    const context = { specOf: () => undefined, name: "", deleted: new Set<number>() };
+    const items = Node.itemsOf(config, context).map((i) => i.itemKey);
+    expect(items.includes("control")).toBe(draws);
+    expect(Node.iconRoomOf(config)).toBe(draws ? "bottom" : undefined);
+  });
+
+  it("should keep the room above a node with its label below", () => {
+    const config = createSetpoint({ commandChannel });
+    if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+    const places = Node.moveLabel(config, "bottom");
+    expect(Node.iconRoomOf({ ...config, places })).toBe("top");
+  });
+
+  it("should keep no room beside a readout", () => {
+    const states = [{ key: "active", source: { type: "channel", key: 7 } }];
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "valve" },
+      commands: [{ key: "active", channel: commandChannel }],
+      states,
+    });
+    expect(Node.iconRoomOf(config)).toBeUndefined();
+    expect(Node.iconRoomOf({ ...config, states: [] })).toBe("bottom");
+  });
 });
 
 describe("Schematic.Node.withReadoutShown", () => {
@@ -467,7 +552,7 @@ describe("Schematic.Node.channelsOf", () => {
     ).toEqual([12]);
   });
 
-  it.each(["gauge", "scale"] as const)(
+  it.each(["gauge", "scale", "tank"] as const)(
     "should return the target of a %s after its value",
     (variant) => {
       const channelsOf = (targetChannel: number) =>
@@ -597,6 +682,18 @@ describe("Schematic.Node.changeConfig", () => {
   it("should keep the size of a field that changes", () => {
     const input = Node.createConfig({ variant: "input", size: "large" });
     expect(Node.changeConfig(input, { variant: "button" }).size).toBe("large");
+  });
+
+  it.each([
+    ["without names", undefined, "psi"],
+    ["with names, which ignores them", uuid.create(), ""],
+  ])("should give a select the units of a readout %s", (_, enumeration, units) => {
+    const readout = Node.createConfig({
+      variant: "readout",
+      units: "psi",
+      enumeration,
+    });
+    expect(Node.changeConfig(readout, { variant: "select" }).units).toBe(units);
   });
 
   it("should keep each field the new variant accepts", () => {

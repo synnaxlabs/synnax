@@ -26,11 +26,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/jsonschema"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -55,12 +57,31 @@ var _ = Describe("ImEx", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
 	})
 
-	It("Should report that no file can update an Arc", func() {
-		Expect(svc.Format("arc")).To(Equal(imex.Format{
-			Type:    resource.TypeArc,
-			Version: versions.Latest,
-			Links:   versions.Links,
+	It("Should report that a tree keeps the text in a file of its own", func() {
+		Expect(svc.Format("arc-module")).To(Equal(imex.Format{
+			Type:       resource.TypeArc,
+			Version:    versions.Latest,
+			Definition: "arc.Arc.module",
+			Absent:     []string{"folder", "reads", "writes", "units"},
+			Added:      map[string]*jsonschema.Schema{"units": v3.FileUnitsSchema()},
+			Links:      versions.Links,
+			Text: imex.TextFile{
+				Extension: ".arc",
+				Path:      "source.text.raw",
+				Union:     "source.mode",
+				Variant:   "text",
+			},
 		}))
+	})
+
+	It("Should report that the file of an automation holds the task", func() {
+		format := svc.Format("arc-automation")
+		Expect(format.Definition).To(Equal("arc.Arc.automation"))
+		Expect(format.Added).To(SatisfyAll(HaveKey("task"), HaveKey("units")))
+	})
+
+	It("Should report no schema for the file type of v0.62", func() {
+		Expect(svc.Format("arc").Definition).To(BeEmpty())
 	})
 
 	Describe("Export", func() {

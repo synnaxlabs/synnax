@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,8 +23,8 @@ import { control } from "@/telem/control/aether";
 import { Command } from "@/vis/command";
 import { command } from "@/vis/command/aether";
 import { Options } from "@/vis/options";
+import { Readout } from "@/vis/readout";
 import { Setpoint } from "@/vis/setpoint";
-import { StateIndicator } from "@/vis/stateIndicator";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
@@ -37,37 +37,58 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
       stateChannel,
       stalenessTimeout,
       enumeration,
+      units,
       size,
       inlineSize,
       onClickDelay,
     },
   } = props;
   const [fill] = Color.useValues([fillColor]);
-  const { states: options, loading } = Options.use(enumeration);
-  const sink = control.setChannelValue({ channel: commandChannel });
-  const source = telem.streamChannelValue({ channel: commandChannel });
+  const { unit: recorded } = Readout.useUnit(commandChannel);
+  // Units that do not convert stay, so the command fails and sends no other quantity.
+  const unit = units || recorded;
+  const sink = control.setChannelValue({ channel: commandChannel, units: unit });
+  const source = telem.streamChannelValue({
+    channel: commandChannel,
+    units: unit,
+    shortest: unit !== "",
+  });
   const { set, value } = Setpoint.use({ aetherKey: nodeKey, sink, source });
   const {
-    key: readbackKey,
+    states: options,
+    ready,
+    entry: readback,
     stale,
     received,
-  } = StateIndicator.use({
+  } = Readout.useEntry({
     aetherKey: `${nodeKey}-readback`,
-    source: telem.streamChannelValue({ channel: stateChannel }),
-    options,
+    loading: false,
+    channel: stateChannel,
+    enumeration,
+    units: unit,
     stalenessTimeout,
   });
-  const readback = options.find((o) => o.key === readbackKey);
   const target = stateIndicator.optionOf(options, value)?.key ?? null;
-  const draft = Command.useDraft(target);
+  const part = Control.useCommand(props);
+  const { guard, disabled, lost } = part;
+  const draft = Command.useDraft(target, {
+    lost,
+    channels: [commandChannel, stateChannel],
+  });
   const reports = primitive.isNonZero(stateChannel);
-  const hasStrip = reports && options.some((o) => o.color != null);
+  const hasStrip = reports && Options.hasColors(options);
   Keepout.useRefit(nodeKey, hasStrip);
-  const { guard, disabled, ...field } = Control.useField(props, {
+  const wait = Command.useWait({
+    sent: draft.sent,
+    reports,
+    reported: readback?.key ?? null,
+  });
+  const field = Control.useField(props, part, {
     stale,
     received,
-    unmatched: !loading && received && readback == null,
+    unmatched: ready && received && readback == null,
     offNominal: readback?.abnormal,
+    wait,
   });
   return (
     <Control.Field {...props} {...field}>
@@ -77,6 +98,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
         fillColor={fill}
         orientation={orientation}
         disabled={disabled}
+        waiting={wait === "waiting"}
         options={options}
         size={size}
         inlineSize={inlineSize}
@@ -86,12 +108,7 @@ export const Symbol = (props: NodeProps<schematic.SelectNodeConfig>): ReactEleme
             <BasePrimitive.Readout
               size={size}
               value={readback == null ? "-" : Options.optionName(readback)}
-              agrees={
-                readback != null &&
-                !stale &&
-                draft.asked != null &&
-                command.agree(draft.asked.value, readback.key)
-              }
+              agrees={command.showsCheck(draft.asked?.value, readback?.key, stale)}
             />
           )
         }

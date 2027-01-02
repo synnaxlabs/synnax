@@ -153,6 +153,7 @@ describe("Import.useFileDrop", () => {
             createFile(".DS_Store", "\x00\x01"),
             fakeDirectoryEntry("nested", [
               createJSONFile("b.json", { type: "log" }),
+              createFile("b.arc", "x := 1"),
               createFile("notes.txt", "junk"),
             ]),
           ]),
@@ -161,7 +162,11 @@ describe("Import.useFileDrop", () => {
     );
     await waitFor(() => expect(importBundle).toHaveBeenCalledTimes(1));
     const entries = unzipSync(await bodyBytes(importBundle.mock.calls[0][1]));
-    expect(Object.keys(entries).toSorted()).toEqual(["a.json", "nested/b.json"]);
+    expect(Object.keys(entries).toSorted()).toEqual([
+      "a.json",
+      "nested/b.arc",
+      "nested/b.json",
+    ]);
   });
 
   it("hands a dropped zip archive to the importer untouched", async () => {

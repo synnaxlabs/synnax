@@ -19,7 +19,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// The keys of the built-in enumerations. A shipped key never changes.
+// The keys of the built-in enumerations. A shipped key never changes, and neither does
+// the name that an enumeration ships with: files name the enumeration by it.
 var (
 	ValveKey             = uuid.MustParse("0fdb5bf9-8929-4839-84f4-5bc0cda63344")
 	NormallyOpenValveKey = uuid.MustParse("18dd0627-e014-4c38-9fc8-cd077bdf3888")
@@ -79,6 +80,13 @@ func Builtins() []Enumeration {
 			},
 		},
 	}
+}
+
+// builtinsByName returns the key of each built-in enumeration by its shipped name.
+func builtinsByName() map[string]string {
+	return lo.SliceToMap(Builtins(), func(e Enumeration) (string, string) {
+		return e.Name, e.Key.String()
+	})
 }
 
 // createBuiltins creates each built-in enumeration that is missing, with its shipped

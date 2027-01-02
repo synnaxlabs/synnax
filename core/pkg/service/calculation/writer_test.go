@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -860,27 +860,30 @@ var _ = Describe("Writer", func() {
 				))
 			})
 
-			It("Should refuse a unit that the results do not convert to", func(
-				ctx SpecContext,
-			) {
-				c := outputInPSI(ctx, "refuses")
-				refusal := SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						`the calculation of channel "refuses" gives its results in `+
-							"psi, which does not convert to V",
-					)),
-					WithTransform(func(err error) []string {
-						return MustBeOK(errors.AsType[validate.PathError](err)).Path
-					}, Equal([]string{"unit"})),
-				)
-				Expect(move(ctx, c.Output, "psi", "V")).To(refusal)
-				By("Moving a calculation that already names its unit")
-				Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
-				Expect(move(ctx, c.Output, "bar", "V")).To(refusal)
-				By("Taking the unit away")
-				Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
-			})
+			DescribeTable("Should refuse a unit that the results do not convert to",
+				func(ctx SpecContext, unit string) {
+					c := outputInPSI(ctx, "refuses")
+					refusal := SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							`the calculation of channel "refuses" gives its results in `+
+								"psi, which does not convert to "+unit,
+						)),
+						WithTransform(func(err error) []string {
+							return MustBeOK(errors.AsType[validate.PathError](err)).Path
+						}, Equal([]string{"unit"})),
+					)
+					Expect(move(ctx, c.Output, "psi", unit)).To(refusal)
+					By("Moving a calculation that already names its unit")
+					Expect(move(ctx, c.Output, "psi", "bar")).To(Succeed())
+					Expect(move(ctx, c.Output, "bar", unit)).To(refusal)
+					By("Taking the unit away")
+					Expect(move(ctx, c.Output, "bar", "")).To(Succeed())
+				},
+				Entry("of another quantity", "V"),
+				Entry("that only a person knows", "widgets"),
+				Entry("with another zero", "psig"),
+			)
 
 			It("Should refuse a unit that gives whole numbers a fraction", func(
 				ctx SpecContext,
@@ -1171,14 +1174,22 @@ var _ = Describe("Writer", func() {
 					Message: `the calculation of channel "written" gives its results in ` +
 						"psi, which does not convert to V. Change the calculation, or " +
 						"correct the unit",
-					Refused: true,
+					Blocking: true,
 				}))
 				Expect(changesTo("bar")).To(ConsistOf(SatisfyAll(
 					HaveField("Message", ContainSubstring(
 						"gives whole numbers in psi, and in bar they have a fraction",
 					)),
-					HaveField("Refused", BeTrue()),
+					HaveField("Blocking", BeTrue()),
 				)))
+				By("Only stopping the calculation after a correction")
+				effects, _ := affected(ctx, true, MustSucceed(
+					channel.LabelUnitPayload{Key: out.Unit, Unit: "V"}.Handle(out),
+				))
+				Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(SatisfyAll(
+					HaveField("Refused", BeTrue()),
+					HaveField("Blocking", BeFalse()),
+				)))))
 				By("Leaving out a calculation whose results convert")
 				Expect(edit(ctx, c.Key, "return f64(whole + whole)")).To(Succeed())
 				Expect(retrieve.Entry(&out).Exec(ctx, node.DB)).To(Succeed())
@@ -1353,6 +1364,33 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
+		It("Should keep a channel in its first unit when another one gets a unit", func(
+			ctx SpecContext,
+		) {
+			second := createVirtual(ctx, "second")
+			c := MustSucceed(output(
+				ctx, "calc", "return in * 2.0 + second * 3.0 + 50psi",
+			))
+			label(ctx, in, "", "bar", nil)
+			Expect(move(ctx, in.Key(), "bar", "psi")).To(Succeed())
+			label(ctx, second, "", "psi", nil)
+			Expect(stored(ctx, c.Key).Units).To(ConsistOf(
+				channel.UnitUse{Channel: in.Key(), Unit: ignored},
+				channel.UnitUse{Channel: second.Key(), Unit: ignored},
+			))
+		})
+
+		It("Should keep a channel in its first unit when another number changes", func(
+			ctx SpecContext,
+		) {
+			c := MustSucceed(output(ctx, "calc", "return in + 50psi"))
+			label(ctx, in, "", "bar", nil)
+			Expect(move(ctx, in.Key(), "bar", "psi")).To(Succeed())
+			Expect(edit(ctx, c.Key, "return in + 60")).To(Succeed())
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: in.Key(), Unit: ignored}))
+		})
+
 		It("Should keep the results of a calculation whose output gets its first unit",
 			func(ctx SpecContext) {
 				label(ctx, in, "", "K", nil)
@@ -1391,7 +1429,7 @@ var _ = Describe("Writer", func() {
 
 		DescribeTable("Should change no calculation",
 			func(ctx SpecContext, old, text string, keep func(gorp.Target) bool) {
-				c := MustSucceed(output(ctx, "calc", "return in * 2.0"))
+				c := MustSucceed(output(ctx, "calc", "return in + 50psi"))
 				label(ctx, in, old, text, keep)
 				Expect(stored(ctx, c.Key).Units).To(BeEmpty())
 			},

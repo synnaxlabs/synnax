@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type channel,
+  channel,
   opcua,
   scale,
   type Synnax,
-  type task,
+  task,
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
@@ -145,6 +145,63 @@ describe("Scale.Section", () => {
       expect(opcua.readConfigZ.parse(config).channels[0].scale).toBeUndefined();
     });
     expect(await exists(s.key)).toBe(true);
+  });
+
+  describe("unit of the channel", () => {
+    const createChannel = async (unit: string): Promise<channel.Key> => {
+      const { key } = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: "float64",
+        virtual: true,
+        unit,
+      });
+      return key;
+    };
+
+    /** Renders an input with a scale and a channel in psi, and drops the scale. */
+    const dropScale = async (
+      options?: RenderOptions,
+    ): Promise<{ tsk: task.Task; key: channel.Key }> => {
+      const s = await createScale(client);
+      const key = await createChannel("psi");
+      const tsk = await createTask({ scale: s.key, channel: key });
+      await renderSection(tsk, options);
+      await awaitEditableForm();
+      await screen.findByLabelText("Scaled unit");
+      expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
+      await pickNoScale();
+      return { tsk, key };
+    };
+
+    it("should offer to remove the unit that a scale leaves behind", async () => {
+      const { key } = await dropScale();
+      fireEvent.click(await screen.findByRole("button", { name: "Remove unit" }));
+      await expect
+        .poll(async () => (await createTestClient().channels.retrieve(key)).unit)
+        .toBe("");
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
+      );
+    });
+
+    it("should not offer it for another channel", async () => {
+      const { tsk } = await dropScale();
+      await screen.findByRole("button", { name: "Remove unit" });
+      const other = await createChannel("bar");
+      await act(async () => {
+        const path = String(channels.input0.channel).split(".");
+        await client.tasks.dispatch(tsk.key, task.set({ path, value: other }));
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull(),
+      );
+    });
+
+    it("should leave the unit to a deploy when the port has one", async () => {
+      await dropScale({ unit: "V" });
+      await waitFor(() => expect(screen.queryByLabelText("Scaled unit")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Remove unit" })).toBeNull();
+    });
   });
 
   it("should name a new scale after the planned channel and start it at the range", async () => {
@@ -342,28 +399,42 @@ describe("Scale.Section", () => {
     ).toBeTruthy();
   });
 
-  it("should show the newest value in the unit of the scale while the task runs", async () => {
-    const s = await createScale(client);
-    const ch = await client.channels.create({
-      name: uniqueName("inlet"),
-      dataType: "float64",
-      virtual: true,
-    });
-    const tsk = await createTask({ scale: s.key, channel: ch.key });
-    await reportTaskRunning(client, tsk);
-    await renderSection(tsk);
-    await screen.findByLabelText("Scaled unit");
-    const writer = await client.openWriter([ch.key]);
-    try {
-      // The stream of the form can open after a write, so the value repeats.
-      await waitFor(async () => {
-        await writer.write({ [ch.key]: 412.34 });
-        expect(screen.getByLabelText("Value now").textContent).toBe("412.3 psi");
+  it.each([
+    ["widgets", "200.0 psi"],
+    ["bar", "13.79 bar"],
+  ])(
+    "should show the newest value in the unit of its sample once the channel is in %s",
+    async (unit, converted) => {
+      const ch = await client.channels.create({
+        name: uniqueName("inlet"),
+        dataType: "float64",
+        virtual: true,
+        unit: "psi",
       });
-    } finally {
-      await writer.close();
-    }
-  });
+      const tsk = await createTask({ channel: ch.key });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk);
+      await awaitEditableForm();
+      // This writer stays in psi, as that of a task that did not restart yet.
+      const writer = await client.openWriter([ch.key]);
+      // The stream of the form can open after a write, so the value repeats.
+      const awaitValue = async (value: number, text: string): Promise<void> =>
+        await waitFor(async () => {
+          await writer.write({ [ch.key]: value });
+          expect(screen.getByLabelText("Value now").textContent).toBe(text);
+        });
+      try {
+        await awaitValue(100, "100.0 psi");
+        await act(
+          async () => await client.channels.dispatch(ch.key, channel.setUnit({ unit })),
+        );
+        expect(screen.getByLabelText("Value now").textContent).toBe("100.0 psi");
+        await awaitValue(200, converted);
+      } finally {
+        await writer.close();
+      }
+    },
+  );
 
   describe("raw readings", () => {
     const rawPath = channels.input0.raw;
@@ -371,11 +442,13 @@ describe("Scale.Section", () => {
     /** Creates the channel of the values and the channel of the readings. */
     const createPair = async (
       virtual: boolean,
+      unit = "psi",
+      rawUnit = "V",
     ): Promise<[channel.Channel, channel.Channel]> => {
       const name = uniqueName("inlet");
       const [main, raw] = await client.channels.create([
-        { name, dataType: "float64", virtual },
-        { name: `${name}_raw`, dataType: "float64", virtual },
+        { name, dataType: "float64", virtual, unit },
+        { name: `${name}_raw`, dataType: "float64", virtual, unit: rawUnit },
       ]);
       return [main, raw];
     };
@@ -504,8 +577,27 @@ describe("Scale.Section", () => {
       },
     );
 
-    it("should show the reading in the raw unit of the scale when the input states none", async () => {
-      const s = await createScale(client, { rawUnit: "mA" });
+    it.each([
+      ["an input with no scale", "V", "V"],
+      ["an input with no unit, on a channel with one", "psi", ""],
+    ])("should show one number for %s", async (_, unit, rawUnit) => {
+      const pair = await createPair(true, unit, rawUnit);
+      const [main, raw] = pair;
+      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
+      await reportTaskRunning(client, tsk);
+      await renderSection(tsk, { rawPath, unit: rawUnit });
+      await awaitEditableForm();
+      await awaitLive(pair, [5, 5], {
+        "Raw reading now": undefined,
+        "Value now": `5.000 ${unit}`,
+      });
+    });
+
+    it.each([
+      ["V", "5.000 V after redeploy"],
+      ["", "5.000 psi after redeploy"],
+    ])('should show what a redeploy makes of a reading in "%s"', async (unit, kept) => {
+      const s = await createScale(client);
       const pair = await createPair(true);
       const [main, raw] = pair;
       const tsk = await createTask({
@@ -513,30 +605,20 @@ describe("Scale.Section", () => {
         channel: main.key,
         raw: { channel: raw.key },
       });
-      await reportTaskRunning(client, tsk);
-      await renderSection(tsk, { rawPath });
+      await reportTaskRunning(client, tsk, "stale");
+      await renderSection(tsk, { rawPath, unit });
       await screen.findByLabelText("Scaled unit");
-      await awaitLive(pair, [250, 5], {
-        "Raw reading now": "5.000 mA",
-        "Value now": "250.0 psi",
+      await awaitLive(pair, [200, 5], {
+        "Raw reading now": "5.000 V",
+        "Value now": "200.0 psi",
+        "Value after redeploy": "250.0 psi after redeploy",
       });
+      await pickNoScale();
+      await awaitLive(pair, [200, 5], { "Value after redeploy": kept });
     });
 
-    it("should show one number for an input with no scale", async () => {
-      const pair = await createPair(true);
-      const [main, raw] = pair;
-      const tsk = await createTask({ channel: main.key, raw: { channel: raw.key } });
-      await reportTaskRunning(client, tsk);
-      await renderSection(tsk, { rawPath, unit: "V" });
-      await awaitEditableForm();
-      await awaitLive(pair, [5, 5], {
-        "Raw reading now": undefined,
-        "Value now": "5.000 V",
-      });
-    });
-
-    it("should show what a redeploy makes of the reading", async () => {
-      const s = await createScale(client);
+    it("should show a value that a redeploy gives only another unit", async () => {
+      const s = await createScale(client, { scaledUnit: "BAR" });
       const pair = await createPair(true);
       const [main, raw] = pair;
       const tsk = await createTask({
@@ -547,20 +629,15 @@ describe("Scale.Section", () => {
       await reportTaskRunning(client, tsk, "stale");
       await renderSection(tsk, { rawPath, unit: "V" });
       await screen.findByLabelText("Scaled unit");
-      await awaitLive(pair, [200, 5], {
-        "Raw reading now": "5.000",
-        "Value now": "200.0",
-        "Value after redeploy": "250.0 psi after redeploy",
-      });
-      await pickNoScale();
-      await awaitLive(pair, [200, 5], {
-        "Value after redeploy": "5.000 V after redeploy",
+      await awaitLive(pair, [250, 5], {
+        "Value now": "250.0 psi",
+        "Value after redeploy": "250.0 bar after redeploy",
       });
     });
 
     it.each<[string, [number, number], Record<string, string | undefined>]>([
-      ["a value", [250, 5], { "Raw reading now": "5.000", "Value now": "250.0" }],
-      ["NaN", [NaN, NaN], { "Raw reading now": undefined, "Value now": "NaN" }],
+      ["a value", [250, 5], { "Value now": "250.0 psi" }],
+      ["NaN", [NaN, NaN], { "Value now": "NaN psi" }],
     ])("should not repeat %s that a redeploy keeps", async (_, samples, texts) => {
       const s = await createScale(client);
       const pair = await createPair(true);

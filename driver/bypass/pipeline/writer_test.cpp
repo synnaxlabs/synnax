@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 
@@ -23,9 +24,12 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/unit/unit.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bypass/pipeline/streamer.h"
 #include "driver/bypass/pipeline/writer.h"
+#include "driver/common/units.h"
 #include "driver/control/testutil.h"
 #include "driver/pipeline/acquisition.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -228,20 +232,133 @@ TEST(SegmentHeaderTest, NamesTheTypesOfTheWriter) {
 /// @brief it should give each channel the unit that the writer names, or the one that
 /// the channel has when the writer names none.
 TEST(SegmentHeaderTest, NamesTheUnitsOfTheWriter) {
-    std::vector<synnax::channel::Channel> channels(2);
+    std::vector<synnax::channel::Channel> channels(3);
     channels[0].key = 1;
     channels[0].unit_key = 4;
     channels[1].key = 2;
     channels[1].unit_key = 5;
+    channels[2].key = 3;
+    channels[2].unit_key = 6;
     const auto header = segment_header(
         {},
         channels,
         {},
         {},
         {},
-        {{2, {.key = 3, .text = "psi"}}}
+        {
+            {2, {.key = 3, .text = "psi"}},
+            {3, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+        }
     );
-    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3}));
+    ASSERT_EQ(header.unit_keys, (std::vector<std::uint16_t>{4, 3, x::unit::NAMED_KEY}));
+    ASSERT_EQ(header.unit_texts, (std::map<std::uint32_t, std::string>{{3, "bar"}}));
+}
+
+namespace {
+/// @brief the unit of a channel that was in psi first and is in bar now.
+const synnax::channel::Unit BAR{.key = 2, .text = "bar", .first_text = "psi"};
+
+/// @brief returns 50 from a task that opens its writer on ch, as a reader in BAR of the
+/// same Driver gets it.
+/// @param server the mock Core of the writer.
+/// @param configured ch as it was when the task was configured, if it was different.
+x::telem::Frame read_in_bar(
+    const synnax::channel::Channel &ch,
+    const std::shared_ptr<::driver::pipeline::testutil::WriterFactory> &server,
+    const std::optional<synnax::channel::Channel> &configured = std::nullopt
+) {
+    auto bus = std::make_shared<Bus>();
+    WriterFactory writers(
+        server,
+        bus,
+        std::make_shared<control::States>(),
+        0,
+        [ch](const auto &, const auto &) {
+            return std::pair{std::vector{ch}, x::errors::NIL};
+        }
+    );
+    StreamerFactory readers(
+        ::driver::pipeline::testutil::simple_streamer_factory(
+            {ch.key},
+            std::make_shared<std::vector<x::telem::Frame>>()
+        ),
+        bus,
+        {.name = "reader"},
+        {.base_interval = x::telem::MILLISECOND}
+    );
+    synnax::framer::WriterConfig cfg{.channels = {ch.key}, .subject = TASK};
+    common::name_units(cfg, {configured.value_or(ch)});
+    const auto writer = ASSERT_NIL_P(writers.open_writer(cfg, nullptr));
+    const auto reader = ASSERT_NIL_P(
+        readers.open_streamer({.channels = {ch.key}, .units = {{ch.key, BAR}}}, nullptr)
+    );
+    EXPECT_NIL(writer->write(x::telem::Frame(ch.key, x::telem::Series(50.0f))));
+    auto read = ASSERT_NIL_P(reader->read());
+    EXPECT_NIL(writer->close());
+    reader->close_send();
+    EXPECT_NIL(reader->close());
+    return read;
+}
+
+/// @brief returns channel 1 after it was in psi, then in bar, and then lost its unit.
+synnax::channel::Channel unit_lost() {
+    synnax::channel::Channel ch;
+    ch.key = 1;
+    ch.unit_key = 3;
+    ch.units = {{0, "psi"}, {2, "bar"}, {3, ""}};
+    return ch;
+}
+}
+
+/// @brief it should give a reader the samples of a channel that had lost its unit when
+/// the writer opened as they are, in a unit that nobody knows.
+TEST(WriterFactoryTest, GivesNoUnitToAChannelThatLostIt) {
+    const auto read = read_in_bar(
+        unit_lost(),
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>()
+    );
+    EXPECT_FLOAT_EQ(read.at<float>(1, 0), 50);
+    EXPECT_EQ(read.series->at(0).unit_key, x::unit::UNKNOWN_KEY);
+}
+
+/// @brief it should keep the samples of a channel that had no unit when the writer
+/// opened in its first unit, which a person can name later. An output in another unit
+/// then skips them.
+TEST(WriterFactoryTest, KeepsTheFirstUnitOfAChannelThatHadNone) {
+    synnax::channel::Channel ch;
+    ch.key = 1;
+    const auto read = read_in_bar(
+        ch,
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>()
+    );
+    EXPECT_EQ(read.series->at(0).unit_key, 0);
+    EXPECT_FALSE(common::is_in(BAR, read.series->at(0).unit_key));
+}
+
+/// @brief it should convert the samples of a channel that got its first unit between
+/// the configure of the task and the open of its writer.
+TEST(WriterFactoryTest, ConvertsFromAUnitThatTheChannelGotBeforeTheOpen) {
+    synnax::channel::Channel configured;
+    configured.key = 1;
+    auto opened = configured;
+    opened.unit = "psi";
+    opened.units = {{0, "psi"}};
+    const auto read = read_in_bar(
+        opened,
+        std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
+        configured
+    );
+    EXPECT_NEAR(read.at<float>(1, 0), 3.447, 0.001);
+    EXPECT_EQ(read.series->at(0).unit_key, BAR.key);
+}
+
+/// @brief it should name no unit to the Core for a channel that lost it, so that the
+/// Core refuses a new unit while the writer has the channel open.
+TEST(WriterFactoryTest, NamesNoUnitToTheCoreForAChannelThatLostIt) {
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    read_in_bar(unit_lost(), server);
+    EXPECT_EQ(server->writer_opens.load(), 1);
+    EXPECT_TRUE(server->last_config().units.empty());
 }
 
 /// @brief it should publish each frame to the bus once when the forwarder sends it

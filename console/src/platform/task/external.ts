@@ -13,8 +13,10 @@ export * from "@/platform/task/ChannelName";
 export * from "@/platform/task/ChannelNameField";
 export * from "@/platform/task/ChannelSelectButton";
 export {
+  type StatedUnit,
   useNewChannelCount,
   usePlannedChannelName,
+  useStatedUnit,
 } from "@/platform/task/channelSlots";
 export * from "@/platform/task/check";
 export * from "@/platform/task/controls";
@@ -23,12 +25,16 @@ export * from "@/platform/task/CreateMenuItem";
 export { useDeploys } from "@/platform/task/deploys";
 export * from "@/platform/task/EnabledCheckbox";
 export * from "@/platform/task/fields";
-export * from "@/platform/task/FolderField";
 export * from "@/platform/task/Form";
 export * from "@/platform/task/getChannelNameID";
 export * from "@/platform/task/integration";
 export * from "@/platform/task/MoveChannels";
-export { useInheritFolder } from "@/platform/task/nameFields";
+export {
+  channelIn,
+  type NamedEntry,
+  nameFieldsOf,
+  useInheritFolder,
+} from "@/platform/task/nameFields";
 export { NewChannelNameField } from "@/platform/task/NewChannelNameField";
 export * from "@/platform/task/payload";
 export * from "@/platform/task/plot";

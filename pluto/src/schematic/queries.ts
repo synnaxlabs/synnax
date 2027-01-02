@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,31 +89,47 @@ export const useParentOf = Scope.bindHook(
   createSelector(({ nodes }) => Group.buildParentOf(nodes), map.equal),
 );
 
-export const useCoilHosts = createSelector<Node.Coil.Hosts>(({ nodes }) => {
+export const useAccessoryHosts = createSelector<Node.Accessories.Hosts>(({ nodes }) => {
   const assemblies = new Set<string>();
   const tanks = new Map<string, string>();
   const coils = new Map<string, string>();
+  const jackets = new Set<string>();
   for (const node of nodes) {
     if (Node.GroupBox.isAssembly(node.config)) assemblies.add(node.key);
     if (node.parent == null) continue;
     if (Assembly.isHost(node)) tanks.set(node.parent, node.key);
-    else if (Assembly.kindOf(node) === "coil") coils.set(node.key, node.parent);
+    const kind = Assembly.kindOf(node);
+    if (kind === "coil") coils.set(node.key, node.parent);
+    if (kind === "jacket") jackets.add(node.parent);
   }
 
-  const hosts = new Set<string>();
+  const coiled = new Set<string>();
+  const jacketed = new Set<string>();
   const fitted = new Set<string>();
+  const tankIn = (parent: string): string | undefined =>
+    assemblies.has(parent) ? tanks.get(parent) : undefined;
   for (const [key, parent] of coils) {
-    const tank = tanks.get(parent);
-    if (tank == null || !assemblies.has(parent)) continue;
-    hosts.add(tank);
+    const tank = tankIn(parent);
+    if (tank == null) continue;
+    coiled.add(tank);
     fitted.add(key);
   }
-  return { hosts, fitted };
+  for (const parent of jackets) {
+    const tank = tankIn(parent);
+    if (tank != null) jacketed.add(tank);
+  }
+  return { coiled, jacketed, fitted };
 }, deep.equal);
 
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), deep.equal),
+);
+
+/** useSeen returns, for each group that fits its parts, whether it draws something of
+ * its own. */
+export const useSeen = Scope.bindHook(
+  createSelector(({ nodes }) => Group.seenOf(nodes), map.equal),
 );
 
 /** usePinned returns the keys of the pinned items. See {@link Group.pinnedOf}. */

@@ -234,30 +234,21 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	if req.IncludeUses {
-		if err = s.fillUses(ctx, snap, res.Certificates); err != nil {
+		if err = bind.FillUses(
+			ctx,
+			snap,
+			res.Certificates,
+			s.internal.Uses,
+			func(c *certificate.Certificate, uses []resource.ID) {
+				base := c.Base()
+				base.Uses = uses
+				c.SetBase(base)
+			},
+		); err != nil {
 			return RetrieveResponse{}, err
 		}
 	}
 	return res, nil
-}
-
-// fillUses sets the uses of each certificate, leaving out the resources the subject
-// cannot retrieve. A certificate with no readable uses gets empty uses.
-func (s *Service) fillUses(
-	ctx context.Context,
-	snap bind.Snapshot,
-	certs []certificate.Certificate,
-) error {
-	for i := range certs {
-		base := certs[i].Base()
-		uses, err := s.internal.Uses(ctx, snap, base.Key)
-		if err != nil {
-			return err
-		}
-		base.Uses = snap.Visible(uses)
-		certs[i].SetBase(base)
-	}
-	return nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single certificate.
@@ -288,8 +279,9 @@ type DeleteRequest struct {
 	Keys []certificate.Key `json:"keys"`
 }
 
-// Delete deletes the certificates, the secrets that hold their private keys, and their
-// expiry statuses.
+// Delete deletes the certificates, the secrets that Create made for their private keys,
+// and their expiry statuses. It keeps a secret that another record uses or that a
+// person named.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

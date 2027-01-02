@@ -103,8 +103,8 @@
   px/s at nominal and follow the square root of the fraction of nominal. Motion stops
   below 5% and caps at 150%. Ease changes over 250 ms. Data sends more packets at a
   higher rate. Packets already in flight finish their trip.
-- A stale reading freezes the marks at 40% opacity. Reduce motion holds the marks still.
-  A line has no glow.
+- A stale reading freezes the marks. Reduce motion holds the marks still. A line has no
+  glow.
 
 ## Default colors
 
@@ -254,7 +254,8 @@
   picture shows the one with the most items, and each change goes to them all. A drag
   moves only the dragged item of each symbol. No form has a position or a direction
   field for one item.
-- Items grow away from the body, so a long name or a live number never covers it.
+- Items grow away from the body, so a long name or a live number never covers it. Only a
+  name, and the readout of a tank, can sit inside the body.
 - The stale, unknown, and deleted badges sit beside the name, 4 px away, on the side
   away from the symbol: before the name, or after it when the name is on the right of
   the symbol. When another item is there, they take the free end of the name. They
@@ -272,9 +273,10 @@
 - A button, a setpoint, a select, an input, a gauge, or a scale with no channel shows a
   gray badge with the None icon in the same place, to the right of a button. A control
   with no channel is grayed out and takes no press, but keeps its look while a person
-  edits, so its colors show. Yellow says that data is lost, and gray says that a part
-  was never set up. A valve, a tank, a switch, or a fitting shows nothing, because many
-  drawings have parts with no channel on purpose, and a readout keeps its dashes.
+  edits, so its colors show. Yellow says that data is lost or that a command was not
+  applied, and gray says that a part was never set up. A valve, a tank, a switch, or a
+  fitting shows nothing, because many drawings have parts with no channel on purpose,
+  and a readout keeps its dashes.
 - Rejected for a part with no channel: a "No channel" text under it, a yellow, blue, or
   violet badge, and a plug icon, which is too complex at 12 px and means Disconnect in
   the account menu.
@@ -297,6 +299,12 @@
 - A line of the list names one cause and the number of symbols it touches. One failed
   task is one line, and so is one lost Driver. A click on a line opens what to fix.
 - Pointing at a line fades every symbol that its cause does not touch.
+- Old data never changes a color. A symbol, a readout, a gauge, and a table cell keep
+  the colors of the last value, and the stale badge says that it is old. Motion and
+  flashing stop, because they say that something happens now. A video picture still dims
+  (`plots.md`), because nobody picked its colors. Rejected: a fade to 40%, because it
+  changes a color that a person picked, and a limit that was passed then looks like one
+  that was not.
 - Data is stale after 30 s with no sample. A symbol and a table cell can set their own
   timeout. A line of a plot waits longer when its channel sends rarely (`plots.md`).
   Rejected: 5 s, which showed the clock on a healthy channel between two samples, and a
@@ -373,6 +381,12 @@
 - Set shows only while an edit waits. It takes its room from the field, so the symbol
   keeps its size and its lines stay in place. Only a field too narrow for both grows
   while a person types.
+- After Set, a field keeps what was sent, because the reported value and the check under
+  it are read against what was asked. A click on a setpoint selects the whole number, so
+  the next one replaces it. Enter keeps a typed value and sends nothing. Esc in a
+  setpoint, a text input, or a select drops the edit and shows the last command again.
+  While a select's list is open, the first Esc only closes the list. Rejected: an empty
+  field after Set, which also leaves a step with no number to start from.
 - With a **Step**, a button joins each side of the field, as tall as both values. A
   press changes the edit, and Set sends it. While a typed number waits, both are dimmed
   and take no press, because a step from it has no clear start. A change of unit
@@ -413,6 +427,37 @@
   command channel reports.
 - A sent value never shows as the state.
 
+## The wait for a device
+
+- After a person presses a control, a light goes round its outline until the device
+  responds. It starts after 0.2 seconds, so a fast device shows no light, and stops 5
+  seconds after the press. A second press gives it 5 seconds more, with no gap.
+- It shows only for a press by the person at this Console. A command of an automation or
+  of another person shows only the real state. It ends when another command follows on
+  the channel or when another takes control, because the device then answers another
+  command. It also ends when a person picks another channel for the control, because the
+  command never went there. A press is not kept: a schematic that a person opens again
+  shows no light for it.
+- The device has responded when the state agrees with what was sent ("What a control
+  shows"). The state of a button agrees when it is on. A release of a momentary button
+  ends the wait. A control with no state channel shows no light.
+- A yellow warning badge, "Not applied", shows after 5 seconds only when the value did
+  not move toward the target: a number that moved at most 5% of the asked change, or the
+  same entry or text as at the press. A number on its way shows nothing. A valve that
+  reports only Open and Closed and takes longer than 5 seconds shows the badge until it
+  arrives. The badge goes when the value arrives, or with the next command. It is not in
+  the list of lost data, because the data is there.
+- The light follows the line of the body: every arm of a valve, the track of a switch,
+  the button without its strip, the whole field of a setpoint, a select, or an input,
+  and the box of any other symbol. It is the color of the part. With no color, a symbol
+  that is a drawing, such as a valve, has a light in the color of its lines, and any
+  other control has one in the primary color. On a filled button it contrasts with the
+  fill. The outline of a valve or a switch and the lines of a colored field turn gray
+  under it, so the light stands out. Nothing moves and nothing changes size.
+- Only `stroke-dashoffset` moves. WebKit gives an element that animates its opacity or
+  its transform a drawing layer of its own, which blurs a schematic above 100% zoom.
+  With reduced motion, the light is a still line round the whole outline.
+
 ## Control cells of a table
 
 - Four cells send commands: Button, Switch, Setpoint, and Select.
@@ -424,9 +469,14 @@
   read as another number. A setpoint shows its state only where a typed number of six
   characters also fits whole beside Set, and its units only where that number fits whole
   beside them. Both widths follow the size of its text. Its step buttons go first, so a
-  new step never hides the state. A change of type widens a column that is too narrow.
+  new step never hides the state. A change of type, and an edit or a paste that makes a
+  cell need more room, such as a step or a larger size, widen a column that is too
+  narrow. A fill widens it at most to the width of the column that it repeats.
 - A select too narrow for the name of its state keeps its bar, so the color still shows.
 - Units step aside while a person types, so the number has the room.
+- The light of a wait goes round the control, as on a schematic, and "Not applied" shows
+  in the corner of the stale badge, beside it when both show. A setpoint too narrow for
+  its state still waits for it.
 - Set shows only while an edit waits, also an edit that repeats the last command, so a
   person can send it again. It sends the number that the person typed or saw at the
   press, and nothing when the text is not a number.
@@ -447,7 +497,7 @@
   edit and the same undo, so its color and level stay.
 - A number that does not convert shows in its own unit, with no level and no redline.
 - A converted number always shows its unit, also in a narrow cell and beside a
-  sparkline, where other numbers leave it out. This exception waits for a ruling.
+  sparkline, where other numbers leave it out.
 - The right-click menu shows Units only when the selected items convert to one another.
 - The unit of a plot axis: `plots.md`.
 
@@ -462,7 +512,10 @@
   always 16 px. A button, an input, a setpoint, and a select keep the five size steps.
 - The number, the word, and the text are gray l11, unless the readout has a text color.
 - With no data a readout shows two dashes, never a blank box. They are gray l9, or on a
-  fill the quiet color of its units. A setpoint and an input of a schematic stay blank.
+  fill the quiet color of its units. While no command is known, the field of a setpoint
+  and of a text input shows them as its placeholder. Empty text that was sent is a
+  value, so that field is blank. On a schematic, the reported value under either stays
+  blank with no data.
 - The color of a name's entry fills the strip under the box, and the person's fill,
   stroke, and text color always stay. An entry with no color leaves the strip empty. An
   enumeration with no colors has no strip. The box is as wide as the longest name, so it
@@ -513,8 +566,8 @@
   color.
 - A flashing band dims the strip to 25% over the box for the second half of each second,
   never the pointer or the number, and every flashing readout dims on one shared clock.
-  A stale value does not flash: its strip and pointer stay in place, faded to 40% over
-  the box.
+  A stale value does not flash: its strip and pointer stay in place and keep their
+  colors.
 - A table cell shows its bands the same way in a slim bar: 3 px tall with round ends, 4
   px above the bottom of the cell and 16 px in from each side, with gray l3 under the
   zones. The pointer stands out 2 px past both edges. The cell keeps its height, and the
@@ -522,12 +575,12 @@
   bar. A sparkline ends above the bar. The cell keeps the fill that a person picks.
   Rejected: a fill of the whole cell, because the number is hard to read on it, and the
   strip of a readout, because many of them in one table hide the values past a limit.
-- In a table cell, the color of a name's entry fills the slim bar from end to end, and a
-  stale value fades it to 40%. The name and the units stay level with a number until
-  they would touch the bar. A visible sparkline hides the units, because the number then
-  has no fixed place beside them. A cell has no unknown badge: a sample that matches no
-  entry shows as its number. With no data it shows the dashes of a readout, and so does
-  the state beside a setpoint or a select.
+- In a table cell, the color of a name's entry fills the slim bar from end to end. The
+  name and the units stay level with a number until they would touch the bar. A visible
+  sparkline hides the units, because the number then has no fixed place beside them. A
+  cell has no unknown badge: a sample that matches no entry shows as its number. With no
+  data it shows the dashes of a readout, and so does the state beside a setpoint or a
+  select.
 - A table cell shows the stale badge as a 14 px tab in its top left corner, on a solid
   background, and the text keeps its color and place. The badge moves to the top right
   corner in a cell whose reading starts at the left. It is smaller than the badge of a
@@ -562,10 +615,10 @@
 
 - A gauge and a scale are one instrument: a scale is the gauge laid out straight, and
   one form edits both. The ring covers 240° of a circle at first, and 180° or 270° when
-  a person picks it. There is no bezel and no needle hub. Put the name above. The number
-  is in the middle of a ring, or between the name and the bar of a scale.
-- The number tells the value, and the track tells how close it is to the limits. So a
-  new gauge has no color, and the number never takes the color of a band.
+  a person picks it. There is no bezel and no needle hub. Put the name above. The
+  readout is in the middle of a ring, or between the name and the bar of a scale.
+- The readout tells the value, and the track tells how close it is to the limits. So a
+  new gauge has no color, and the readout never takes the color of a band.
 - With only a redline, the zones show at 22% in the colors that the person picked, the
   good zone too. A pointer in gray l11 shows the value, with a gap of gray l1 on each
   side. Out of bounds the whole ring takes the color of the band, as in the strip of a
@@ -580,14 +633,13 @@
   is away from it, a 2.5 px line joins the two. The symbol keeps the room for it, so a
   target that a person adds moves nothing.
 - More than 2% past an end, the track stops short and an arrow takes the rest. The
-  number stays true.
-- With no data the track is empty and the number is two dashes. Old data fades to 40%,
-  the color too, because a full ring reads as a live one from across a room. Both have
-  the badge of every symbol beside the name.
+  readout stays true.
+- With no data the track is empty and the readout is two dashes. Old data keeps its
+  look. Both have the badge of every symbol beside the name.
 - When zero is not an end of the range, a tick and a `0` mark it.
 - The ends of a track are round by 45% of its width, at most 5 px. Breaks between zones
   are square.
-- There are five sizes. The size sets the number, the unit, the track, and the built-in
+- There are five sizes. The size sets the readout, the unit, the track, and the built-in
   text style of the name. A name with a style that a person picked keeps it. Each track
   has its own width field, which is Auto until a person types one.
 - A gauge shows the numbers of its two ends, and a scale shows all its numbers, right of
@@ -597,17 +649,37 @@
   limits on one track, a gray good zone, an empty gray track for a clear color, a clock
   icon of its own for old data, and the name in the gap of the ring.
 
+## The level of a tank
+
+- A tank can show its level on a scale, in a readout, or both. Each has its own switch,
+  both are off on a new tank, and one never moves the other. The tank keeps its look.
+- The scale belongs to the tank: it moves and resizes with it. A 3 px bar stands 5 px
+  outside the wall, as tall as the liquid, with its ticks and numbers away from the
+  tank. It is on the right, or on the left when a person picks that.
+- The bar shows the limits in their own colors. The target sits on the ends of the
+  ticks, on the side of the numbers, and its arrow points at the bar. It takes no added
+  room, and with no ticks it sits right beside the bar.
+- The scale leaves out a number that a pipe crosses. A person can turn all its numbers
+  off on a crowded schematic, which takes the scale from about 40 px to 15 px.
+- The readout is an item of the tank, in the same box as every readout. It starts in the
+  center, with the scale on or off, or above a tank that is less than 100 px wide. It
+  snaps as the readout of a symbol does, and also over and under the scale. With the
+  scale off, the limits show in a strip under it.
+- A jacket shows no scale and no readout.
+- The scale symbol stays, for a value that belongs to no tank.
+- Rejected: an arrow that rides the level, and a readout with no box.
+
 ## Lenses
 
 - The lens picker is three buttons, All, Active, and Controls, first in the controls at
   the top right. It hides while the schematic is edited, and no lens applies then.
 - Active keeps open and running symbols, moving lines, and readings that are off
   nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
-  a sensor whose readout hides included, and each symbol, button, and input that can
-  send a command and is not disabled.
-- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
-  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
-  part stays solid, so no line shows through it.
+  a sensor whose readout hides and a tank that shows its readout or its scale included,
+  and each symbol, button, and input that can send a command and is not disabled.
+- Everything else fades, other tanks included: to 25% over the canvas at a saturation of
+  0.45, over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A
+  faded part stays solid, so no line shows through it.
 - Stale, missing, and deleted data never fades, except while a person points at a line
   in the list of causes ("Why data is lost").
 - A part brightens at once, and fades only after one second at rest.
@@ -1078,6 +1150,11 @@
   others keep the parts in line with one gap, 12 px until a person sets it, and align
   them to the start, the center, or the end. A grid sets its columns, and starts about
   as wide as it is tall.
+- The bodies of the parts line up, not their names, so a pipe between two of them stays
+  straight. A name, a readout, or a placed control icon that reaches past a body gets
+  its own room, and the gap starts after it, so no name draws over the next part. A
+  group inside another lines up by its frame when it has a fill, a border, or a label,
+  and else by the parts in it, as nobody sees that frame.
 - The order of the parts comes from where they sit, so a drag changes it. A tee is part
   of its lines, so it takes no place and does not join a layout.
 - While a person drags a part, it stays under the pointer and the other parts make room.

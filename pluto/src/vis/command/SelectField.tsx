@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,7 +66,19 @@ export const SelectField = ({
           disabled={disabled}
           resourceName="option"
           className={CSS.BE("command-select", "frame")}
-          triggerProps={{ size, level, className: FIELD_CONTROL_CLASS }}
+          triggerProps={{
+            size,
+            level,
+            className: FIELD_CONTROL_CLASS,
+            // Esc drops a pick that waits, so the field shows the last command again. A
+            // closed list gives the focus here, so a held Esc that closed it repeats.
+            onKeyDown: (e) => {
+              if (e.key !== "Escape" || e.repeat || !draft.staged) return;
+              draft.edit(null);
+              e.stopPropagation();
+              e.preventDefault();
+            },
+          }}
           dialogProps={DIALOG_PROPS}
         >
           {options.map((o) => (

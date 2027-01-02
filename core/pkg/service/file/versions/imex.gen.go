@@ -28,9 +28,10 @@ const Latest = v0.Version
 // BrowserConfigLadder decodes BrowserConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var BrowserConfigLadder = imex.Ladder[BrowserConfig]{
-	First:  v0.Version,
-	Latest: Latest,
-	Decode: decodeBrowserConfig,
+	First:      v0.Version,
+	Latest:     Latest,
+	Definition: "file.BrowserConfig",
+	Decode:     decodeBrowserConfig,
 }
 
 func decodeBrowserConfig(

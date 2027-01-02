@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"encoding/json/v2"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
@@ -34,7 +36,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/telem"
@@ -188,7 +189,11 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 					Fields: []icd.JSONField{field},
 				}},
 			}
-			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{msg}}
+			ic := icd.ICD{
+				Name:     "Plant",
+				Project:  &proj.Key,
+				Messages: []icd.Message{msg},
+			}
 			if err := l.ICD.NewWriter(tx).Create(ctx, &ic); err != nil {
 				return err
 			}
@@ -238,6 +243,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			}
 			tabs := make([]panel.Tab, len(tasks))
 			for i := range tasks {
+				tasks[i].Project = &proj.Key
 				if err := l.Task.NewWriter(tx).Create(ctx, &tasks[i]); err != nil {
 					return err
 				}
@@ -256,28 +262,27 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 	})
 
 	It("Should name the channel by its path in every member", func(ctx SpecContext) {
-		files, _ := MustSucceed2(
-			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
-		Expect(files).To(HaveLen(10))
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
+		linked := 0
 		for p, data := range files {
 			var body map[string]any
 			Expect(json.Unmarshal(data, &body)).To(Succeed())
-			if body["type"] == "project" || body["type"] == "panel" {
+			switch body["type"] {
+			case nil, "project", "panel", "icd", "color":
 				continue
 			}
+			linked++
 			By(p)
 			Expect(string(data)).To(ContainSubstring(`"` + path + `"`))
 			Expect(numbers(body)).ToNot(ContainElement(BeNumerically("==", key)))
 		}
+		Expect(linked).To(Equal(5 + len(tasks)))
 	})
 
 	It("Should bind the channel of every member again on import", func(
 		ctx SpecContext,
 	) {
-		files, _ := MustSucceed2(
-			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
-		)
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
 		b := MustSucceed(l.Bundle.Decode(ctx, files, "Paths.zip", readAll, nil))
 		b.RenameIfTaken = true
 		tx := DeferClose(db.OpenTx())
@@ -329,6 +334,18 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 			return v.Project
 		}, imported).Channel).To(HaveValue(Equal(key)))
 
+		var icds []icd.ICD
+		Expect(l.ICD.NewRetrieve().Entries(&icds).Exec(ctx, tx)).To(Succeed())
+		owner := func(i icd.ICD) *project.Key { return i.Project }
+		original := inProject(icds, owner, proj.Key).Key.String()
+		copied := inProject(icds, owner, imported).Key.String()
+		// The config of a task holds the key of the task, and of an ICD of its project.
+		config := func(t task.Task) string {
+			GinkgoHelper()
+			delete(t.Config, "key")
+			raw := MustSucceed(json.Marshal(t.Config))
+			return strings.ReplaceAll(string(raw), copied, original)
+		}
 		for _, t := range tasks {
 			By(t.Type)
 			var all []task.Task
@@ -338,10 +355,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				Exec(ctx, tx)).To(Succeed())
 			Expect(all).To(HaveLen(2))
 			Expect(all[0].Key).ToNot(Equal(all[1].Key))
-			// The config of a task holds the key of the task.
-			delete(all[0].Config, "key")
-			delete(all[1].Config, "key")
-			Expect(all[0].Config).To(Equal(all[1].Config))
+			Expect(config(all[0])).To(MatchJSON(config(all[1])))
 		}
 	})
 })

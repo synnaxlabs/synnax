@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,10 +14,10 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import type { FC, ReactElement } from "react";
 
 import { Color } from "@/color";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import type { KindProps } from "@/schematic/node/general/readout/Frame";
 import { Name } from "@/schematic/node/general/readout/Name";
 import { Number } from "@/schematic/node/general/readout/Number";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { Text as TextKind } from "@/schematic/node/general/readout/Text";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Text as PText } from "@/text";

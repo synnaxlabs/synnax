@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,16 +20,22 @@ import { CSS } from "@/css";
 
 export interface Part {
   box: box.Box;
-  /** A pipe can meet its own drawing but must keep clear of names and supports. */
+  /** A pipe can meet its own drawing, a scale beside it included, but must keep clear
+   * of names and supports. */
   drawing: boolean;
 }
 
-/** Extent is what a node draws past its box, in diagram units. */
-export interface Extent {
-  /** above is how far its name, its readout, or its frame reaches above the box. */
+/** Reach is how far a node draws past each side of its box, with its name, its readout,
+ * its placed control icon, or its frame, in diagram units. */
+export interface Reach {
   above: number;
-  /** below is how far they reach below the box. */
   below: number;
+  left: number;
+  right: number;
+}
+
+/** Extent is what a node draws past its box, in diagram units. */
+export interface Extent extends Reach {
   /** label is the size of the label that a group draws inside its frame. */
   label?: dimensions.Dimensions;
   /** icon is the side that the node keeps free for a control icon that floats. */
@@ -40,8 +46,8 @@ export type IconRoom = "top" | "bottom";
 
 /**
  * Store holds, for each node, the boxes outside its body that lines keep clear of: its
- * name, a drawing that spills over it, and the supports of a tank. Each box is relative
- * to the node's top left, in diagram units.
+ * name, a drawing that spills over it, its scale, and the supports of a tank. Each box
+ * is relative to the node's top left, in diagram units.
  */
 export interface Store {
   subscribe: (onChange: () => void) => () => void;
@@ -90,13 +96,16 @@ const sameParts = (a: Part[], b: Part[]): boolean =>
   a.length === b.length &&
   a.every(({ box, drawing }, i) => drawing === b[i].drawing && sameBox(box, b[i].box));
 
-const DRAWING = ".pluto-custom-drawing__frame > svg";
+/** SCALE_CLASS marks the room of a scale that the canvas draws beside a body. */
+export const SCALE_CLASS = CSS.BE("grid", "scale");
+
+const DRAWING = `:is(.pluto-custom-drawing__frame > svg, .${SCALE_CLASS})`;
 
 /**
  * PART selects the name of a symbol, a drawing that its frame lets spill over the node,
- * as a line part drawn for a wide pipe does, and each support of a tank. Lines keep
- * clear of these only: status badges come and go with live data and control, and lines
- * must not move when they do.
+ * as a line part drawn for a wide pipe does, its scale, and each support of a tank.
+ * Lines keep clear of these only: status badges come and go with live data and control,
+ * and lines must not move when they do.
  */
 const PART = `.pluto-grid__item .pluto-symbol__label, ${DRAWING}, .pluto-tank__support`;
 
@@ -114,38 +123,72 @@ const ICON =
  * control icon. */
 const SLOT = `.${CSS.BE("grid", "item")}`;
 
+/** WIDE selects what widens a node. The badges beside a name do not, as they come and
+ * go with live data. */
+const WIDE = `${SLOT} .pluto-symbol__label, ${READOUT}, ${ICON}, .${SCALE_CLASS}`;
+
 /** FRAME_CLASS marks the frame that a group draws around its parts and its label. */
 export const FRAME_CLASS = CSS.BE("group-box", "frame");
 
 /** LABEL_CLASS marks the label inside the frame of a group. */
 export const LABEL_CLASS = CSS.BE("group-box", "label");
 
+/** NAME_CLASS marks the name that a container draws above its wall. */
+export const NAME_CLASS = CSS.BE("group-box", "name");
+
+/** unscale returns the box that el has without its own scale, which keeps the origin of
+ * its transform in place. */
+const unscale = (el: HTMLElement, b: box.Box): box.Box => {
+  const { offsetWidth: width, offsetHeight: height } = el;
+  const grown = box.width(b) / width - 1;
+  const [x, y] = getComputedStyle(el).transformOrigin.split(" ").map(parseFloat);
+  const { x: left, y: top } = box.topLeft(b);
+  return box.construct({ x: left + x * grown, y: top + y * grown }, { width, height });
+};
+
+/** boxIn returns the box of el from the top left of its node, in diagram units. A
+ * control icon has the box of a scale of one, which is the same at each zoom. */
+const boxIn = (node: DOMRect, el: Element, scale: number): box.Box => {
+  const r = el.getBoundingClientRect();
+  const b = box.construct(
+    { x: (r.left - node.left) / scale, y: (r.top - node.top) / scale },
+    { width: r.width / scale, height: r.height / scale },
+  );
+  return r.width > 0 && el.matches(ICON) ? unscale(el as HTMLElement, b) : b;
+};
+
 /**
- * reachOf reads how far the names, the readout, and the frame of a node reach above and
- * below its box now, in diagram units.
+ * reachOf reads how far the names, the readout, the placed control icon, and the frame
+ * of a node reach past its box now, in diagram units.
  * @param scale - The pixels on the screen in one diagram unit.
  */
-export const reachOf = (
-  nodeEl: HTMLElement,
-  scale: number,
-): Pick<Extent, "above" | "below"> => {
+export const reachOf = (nodeEl: HTMLElement, scale: number): Reach => {
   const rect = nodeEl.getBoundingClientRect();
-  let { top, bottom } = rect;
-  const join = (el: Element): void => {
-    const r = el.getBoundingClientRect();
-    top = Math.min(top, r.top);
-    bottom = Math.max(bottom, r.bottom);
-  };
-  for (const slot of nodeEl.querySelectorAll(SLOT)) {
-    // A selected symbol shows empty slots, which take space but draw nothing.
-    if (slot.childElementCount === 0) continue;
-    join(slot);
-    // A nudged item leaves its slot.
-    for (const item of slot.children) join(item);
+  const boxOf = (el: Element): box.Box => boxIn(rect, el, scale);
+  const body = boxOf(nodeEl);
+  const tall = [body];
+  const wide = [body];
+  for (const slot of nodeEl.querySelectorAll(SLOT))
+    // A selected symbol shows empty slots, which take space but draw nothing. A nudged
+    // item leaves its slot.
+    if (slot.childElementCount > 0) tall.push(...[slot, ...slot.children].map(boxOf));
+  for (const el of nodeEl.querySelectorAll(WIDE)) {
+    const b = boxOf(el);
+    if (box.width(b) > 0) wide.push(b);
   }
-  const frame = nodeEl.querySelector(`.${FRAME_CLASS}`);
-  if (frame != null) join(frame);
-  return { above: (rect.top - top) / scale, below: (bottom - rect.bottom) / scale };
+  const own = nodeEl.querySelector(`.${FRAME_CLASS}, .${NAME_CLASS}`);
+  if (own != null) {
+    const b = boxOf(own);
+    tall.push(b);
+    wide.push(b);
+  }
+  const [x, y] = [box.bound(wide), box.bound(tall)];
+  return {
+    above: box.top(body) - box.top(y),
+    below: box.bottom(y) - box.bottom(body),
+    left: box.left(body) - box.left(x),
+    right: box.right(x) - box.right(body),
+  };
 };
 
 /**
@@ -157,8 +200,13 @@ export const extentOf = (nodeEl: HTMLElement): Extent | null => {
   const { offsetWidth } = nodeEl;
   if (offsetWidth === 0) return null;
   const scale = nodeEl.getBoundingClientRect().width / offsetWidth;
-  const { above, below } = reachOf(nodeEl, scale);
-  const extent: Extent = { above: Math.round(above), below: Math.round(below) };
+  const { above, below, left, right } = reachOf(nodeEl, scale);
+  const extent: Extent = {
+    above: Math.round(above),
+    below: Math.round(below),
+    left: Math.round(left),
+    right: Math.round(right),
+  };
   const label = nodeEl.querySelector<HTMLElement>(`.${LABEL_CLASS}`);
   if (label != null)
     extent.label = { width: label.offsetWidth, height: label.offsetHeight };
@@ -174,16 +222,6 @@ interface Measured {
   icon?: box.Box;
 }
 
-/** unscale returns the box that el has without its own scale, which keeps the origin of
- * its transform in place. */
-const unscale = (el: HTMLElement, b: box.Box): box.Box => {
-  const { offsetWidth: width, offsetHeight: height } = el;
-  const grown = box.width(b) / width - 1;
-  const [x, y] = getComputedStyle(el).transformOrigin.split(" ").map(parseFloat);
-  const { x: left, y: top } = box.topLeft(b);
-  return box.construct({ x: left + x * grown, y: top + y * grown }, { width, height });
-};
-
 /** measure reads the box of each part of a node element, of its readout, and of its
  * placed icon, relative to the node's top left, in diagram units. */
 const measure = (nodeEl: HTMLElement): Measured => {
@@ -192,14 +230,10 @@ const measure = (nodeEl: HTMLElement): Measured => {
   const scale = nodeRect.width / nodeEl.offsetWidth;
   const out: Measured = { parts: [] };
   for (const el of nodeEl.querySelectorAll(`${PART}, ${READOUT}, ${ICON}`)) {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) continue;
-    const b = box.construct(
-      { x: (r.left - nodeRect.left) / scale, y: (r.top - nodeRect.top) / scale },
-      { width: r.width / scale, height: r.height / scale },
-    );
+    const b = boxIn(nodeRect, el, scale);
+    if (box.width(b) === 0 || box.height(b) === 0) continue;
     if (el.matches(READOUT)) out.readout = b;
-    else if (el.matches(ICON)) out.icon = unscale(el as HTMLElement, b);
+    else if (el.matches(ICON)) out.icon = b;
     else out.parts.push({ drawing: el.matches(DRAWING), box: b });
   }
   return out;

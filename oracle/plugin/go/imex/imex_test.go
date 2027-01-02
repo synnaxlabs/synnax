@@ -205,6 +205,9 @@ var _ = Describe("Go ImEx Plugin", func() {
 					"Where(MatchKeys(key))",
 					"Version: versions.Latest, Type: string(s.Type()), Name: v.Name,",
 					"env.Encode(v)",
+					"func (s *Service) Lift(\n\tctx context.Context,\n"+
+						"\tenv imex.Envelope,\n) (imex.Envelope, error)",
+					"versions.DecodeImExEnvelope(ctx, env)",
 				).ToBeValidGoSource()
 			},
 		)
@@ -1328,6 +1331,22 @@ Log struct {
 					"core/pkg/service/log/imex.gen.go",
 				))
 			})
+		})
+
+		It("Should emit nothing for a type with only a schema", func() {
+			const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key  uuid @key
+	name string
+	@go imex schema
+}
+`
+			resp := MustSucceed(p.Generate(chainRequest(
+				GinkgoT().TempDir(), live, map[int]string{0: logChain(false)},
+			)))
+			Expect(resp.Files).To(BeEmpty())
 		})
 
 		It("Should prepare the record of a type that asks for it", func() {

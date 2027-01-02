@@ -44,11 +44,14 @@ authenticode
 authorised
 autocapture
 autoclean
+autoenables
 automations
+autoresizing
 autosequence
 aveva
 awst
 azerty
+backchannel
 backplane
 backslashreplace
 backticked
@@ -209,6 +212,7 @@ emptyable
 endable
 endgroup
 enumerationv
+enumerationversions
 errchkjson
 errgroup
 errmatch
@@ -218,6 +222,7 @@ ethcat
 ethercat
 etimes
 excit
+execroot
 exhaustruct
 extfile
 failf
@@ -230,6 +235,7 @@ fctx
 feedthrough
 feff
 femtokelvins
+ffdhe
 ffdxq
 fflate
 fgrpc
@@ -300,6 +306,7 @@ gomega
 gomod
 gomoddirectives
 gomodguard
+gooidc
 gopls
 goproxy
 gopsutil
@@ -353,6 +360,7 @@ imagebuilder
 imager
 imds
 imex
+imexdomain
 impls
 importmap
 indexeddb
@@ -411,6 +419,7 @@ lifecycles
 lineplot
 lineplots
 lineplotversions
+lineterm
 linkobj
 linkopt
 linkopts
@@ -457,6 +466,7 @@ minh
 minisign
 missingperspec
 mjson
+mklink
 mldsa
 mlkem
 mmcss
@@ -554,6 +564,7 @@ omittable
 omitzero
 omron
 ondequeue
+onexc
 onln
 opcua
 opcuatls
@@ -687,6 +698,7 @@ safed
 safing
 samber
 samps
+santhosh
 sarif
 satteri
 sayf
@@ -734,6 +746,7 @@ spctl
 splitn
 spsc
 srcs
+ssim
 stageless
 startf
 startupinfoexw
@@ -755,8 +768,10 @@ structpb
 styletest
 subpackages
 subtabs
+subview
 suiteconfig
 superproject
+surrogateescape
 suspendable
 svcauth
 svcs
@@ -789,6 +804,7 @@ tdms
 teardowns
 tedsai
 tedsairtd
+tekuri
 temurin
 ternaryf
 tescom
@@ -805,9 +821,11 @@ thermowell
 thingpb
 thrmcpl
 thrmstr
+thttp
 timegroup
 timerslack
 timespan
+tlsext
 tlsoverlay
 tobytes
 tokenless
@@ -847,6 +865,7 @@ undrawn
 undurable
 unfavoriting
 unfetched
+unfiled
 unflushed
 ungated
 ungroup
@@ -903,6 +922,7 @@ vcan
 vcruntime
 vdisk
 versionless
+veryfast
 vhdx
 vlat
 vmsgpack
@@ -936,6 +956,7 @@ xcontrol
 xcrun
 xhttp
 xjson
+xjsonschema
 xmsgpack
 xstg
 xtce

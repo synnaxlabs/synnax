@@ -22,8 +22,8 @@ import { table as aetherTable } from "@/table/aether";
 import { Indicator } from "@/table/indicator";
 import { at, get, nextFrame, POINTER, scrollTo, view } from "@/table/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -70,7 +70,7 @@ const setup = async ({
   });
   const Synnax = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: { ...aetherTable.REGISTRY, ...value.REGISTRY },
+    additionalRegistry: { ...aetherTable.REGISTRY, ...readout.REGISTRY },
     renderContext: canvasTest.record(),
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();

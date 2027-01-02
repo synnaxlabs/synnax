@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,12 +107,14 @@ Device struct {
     serial     uint32        {
         @doc value         "is the serial number of the device."
         @filter
+        @go imex           omit
         @index lookup
         @patch
         @validate required
     }
     connection Connection    {
         @doc value "is the connection the scanner last found the device on."
+        @go imex   omit
         @patch
     }
     identifier string = "" {
@@ -131,6 +133,7 @@ Device struct {
     model      Model         {
         @doc value "is the model of the device. It selects the ports the device has."
         @filter
+        @go imex   omit
         @patch
     }
     group      group.Key?    {
@@ -173,6 +176,7 @@ Device struct {
 
     @create
     @doc value     "is a LabJack T-series device."
+    @go imex
     @go marshal
     @go migrate
     @resource type "labjack_device"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import { Merge } from "@/table/merge";
 import { Paste } from "@/table/paste";
 import { type Copy, place } from "@/table/place";
 import { useRead } from "@/table/queries";
+import { needsMoreRoom } from "@/table/room";
 import { Scope } from "@/table/scope";
 
 const MIME = `${Clipboard.MIME_PREFIX}table+json`;
@@ -220,6 +221,8 @@ const useClipboardBase = ({
     const merges = Merge.mergesOf(grown);
     const copies = at.flatMap(({ x, y, cell }, i): Copy[] => {
       const { config, borders } = cell;
+      const { config: old } = targets[i];
+      const keepsWidth = config.variant === old.variant && !needsMoreRoom(old, config);
       const linesAt = (place: xy.XY): table.Borders => ({
         ...outerLinesOf(grown, place),
         ...borders,
@@ -231,8 +234,7 @@ const useClipboardBase = ({
         ...lookOf(cell),
         borders: linesAt({ x, y }),
         merge: marks[i],
-        width:
-          config.variant === targets[i].config.variant ? 0 : Cell.minWidthOf(config),
+        width: keepsWidth ? 0 : Cell.minWidthOf(config),
       };
       const merged = merges.get(targets[i].key);
       if (cells.length > 1 || merged == null) return [copy];

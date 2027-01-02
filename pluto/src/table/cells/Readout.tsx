@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,9 +32,7 @@ import { BandStrip } from "@/vis/bandStrip";
 import { Options } from "@/vis/options";
 import { Problem } from "@/vis/problem";
 import { Readout as BaseReadout } from "@/vis/readout";
-import { StringValue } from "@/vis/stringValue";
-import { Value } from "@/vis/value";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 interface KindProps
   extends
@@ -190,7 +188,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     bottomInset = 0,
   } = props;
   const t = Theming.use();
-  const unitsProps = PText.usePageProps(value.unitsLook(look.size));
+  const unitsProps = PText.usePageProps(readout.unitsLook(look.size));
   const source = telem.streamChannelValue({ channel, rollingAverage, units });
   const { unit, mismatched } = BaseReadout.useUnit(channel, units);
   const hasRedline = redline.bands.length > 0;
@@ -200,7 +198,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
     groupWidth,
     width: unitsLeft,
     units: shown = unit,
-  } = Value.use({
+  } = BaseReadout.useNumeric({
     look,
     fill,
     aetherKey: cellKey,
@@ -219,7 +217,7 @@ const NumberReadout = ({ loading, ...props }: KindProps): ReactElement => {
         : { width: box.width(b), units: unit, optional: sparkline.visible },
     sparkline: sparkline.visible
       ? {
-          ...Value.sparklineSources({
+          ...BaseReadout.sparklineSources({
             channel,
             others: sparkline.channels,
             timeSpan: sparkline.timeSpan,
@@ -288,7 +286,7 @@ const TextReadout = (props: KindProps): ReactElement => {
   const height = box.height(b);
   const middle = middleOf(t, { place, height, size: look.size });
   const half = Math.min(middle, height - middle);
-  const { stale, received } = StringValue.use({
+  const { stale, received } = BaseReadout.useText({
     look: { ...look, color },
     fill,
     aetherKey: cellKey,
@@ -306,8 +304,8 @@ const TextReadout = (props: KindProps): ReactElement => {
 };
 
 // Unnamed draws the number of a channel that names no entry where its name would show.
-const Unnamed = (props: Value.UseProps): null => {
-  Value.use(props);
+const Unnamed = (props: BaseReadout.UseNumericProps): null => {
+  BaseReadout.useNumeric(props);
   return null;
 };
 
@@ -337,14 +335,14 @@ const NameReadout = ({ loading, ...props }: KindProps): ReactElement => {
   });
   const name = entry == null ? undefined : Options.optionName(entry);
   useShownText(cellKey, deleted ? undefined : ready ? name : null);
-  const hasBar = states.some((s) => s.color != null);
+  const hasBar = Options.hasColors(states);
   return (
     <Frame
       {...props}
       stale={stale}
       received={received}
       unmatched={ready && received && entry == null}
-      bar={hasBar ? <StateFill value={entry?.color} stale={stale} /> : undefined}
+      bar={hasBar ? <StateFill value={entry?.color} /> : undefined}
     >
       {entry != null && !deleted && (
         <Text.Text

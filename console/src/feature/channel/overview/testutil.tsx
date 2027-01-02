@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,12 +9,14 @@
 
 import { channel, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Code } from "@synnaxlabs/pluto";
-import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 
 import { Overview } from "@/feature/channel/overview";
+import { Device } from "@/feature/device";
 import { type RenderedResourceTab, renderResourceTab } from "@/platform/panel/testutil";
 import { Task } from "@/platform/task";
 import { createRegistry } from "@/platform/task/testutil";
@@ -25,13 +27,22 @@ const client = createTestClient();
 
 const TAB = Overview.TABS[channel.TYPE_RESOURCE_ID.type];
 
-const TASK_REGISTRY = createRegistry();
+const TASK_REGISTRY = createRegistry({
+  integrations: [
+    {
+      prefix: "labjack",
+      name: "LabJack",
+      icon: <Icon.Logo.LabJack />,
+      selectables: [],
+    },
+  ],
+});
 
 /** The parts that draw the newest value of the channel. */
 const AETHER_REGISTRY = {
   ...canvas.REGISTRY,
   ...latestSample.REGISTRY,
-  ...value.REGISTRY,
+  ...readout.REGISTRY,
 };
 
 export interface RenderOverviewOptions {
@@ -66,13 +77,15 @@ export const renderOverview = async (
       );
     return (
       <Task.RegistryProvider registry={TASK_REGISTRY}>
-        <Tree.Provider items={items}>
-          {languages == null ? (
-            page
-          ) : (
-            <Code.Provider languages={languages}>{page}</Code.Provider>
-          )}
-        </Tree.Provider>
+        <Device.ChangeSourceProvider>
+          <Tree.Provider items={items}>
+            {languages == null ? (
+              page
+            ) : (
+              <Code.Provider languages={languages}>{page}</Code.Provider>
+            )}
+          </Tree.Provider>
+        </Device.ChangeSourceProvider>
       </Task.RegistryProvider>
     );
   };

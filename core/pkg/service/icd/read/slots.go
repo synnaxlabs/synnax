@@ -174,6 +174,8 @@ func (rd SlotRead) slot(i int, b boundField, msg icd.Message) config.Slot {
 		Accepts:      accepts,
 		Entry:        entry,
 		Disabled:     rd.Disabled,
+		Scale:        b.binding.Scale,
+		Unit:         b.unit,
 	}
 }
 
@@ -193,7 +195,8 @@ func (t Tag) Slots(
 	s.Accepts = lo.Filter(codec.ChannelTypes(), func(dt telem.DataType, _ int) bool {
 		return takes(dt)
 	})
-	s = s.Input(t.Scale != nil)
+	s.Scale = t.Scale
+	s = s.Input()
 	if t.Raw == nil {
 		return []config.Slot{s}
 	}

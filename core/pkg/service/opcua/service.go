@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
@@ -301,7 +302,9 @@ func readServiceConfig(
 			if !ok {
 				return nil
 			}
-			return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
+			return report.Write(
+				ctx, tx, opts, cfg.Status, cfg.Instrumentation, warning,
+			)
 		},
 		ValidateEntry: validateReadConfig,
 		ValidateSave:  validateSavedRead,

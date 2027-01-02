@@ -20,6 +20,8 @@ func (cb *CommandBinding) Patch(c patch.Cursor) error {
 		return patch.Value(&cb.Key, c.Next())
 	case "channel":
 		return patch.Value(&cb.Channel, c.Next())
+	case "units":
+		return patch.OptionalValue(&cb.Units, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1389,39 +1391,39 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return gnc.GaugeSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage = def.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.GaugeConfig.NumericTelemConfig.Notation
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Notation, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Notation = def.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *GaugeNodeConfig) {
+			gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout = def.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.Bounds, c, func(def *GaugeNodeConfig) {
-				gnc.GaugeSymbolConfig.GaugeConfig.Bounds = def.GaugeSymbolConfig.GaugeConfig.Bounds
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds = def.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds
 			})
 		}
-		return gnc.GaugeSymbolConfig.GaugeConfig.Bounds.Patch(c)
+		return gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds.Patch(c)
 	case "units":
-		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.Units, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Units, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.Redline, c, func(def *GaugeNodeConfig) {
-				gnc.GaugeSymbolConfig.GaugeConfig.Redline = def.GaugeSymbolConfig.GaugeConfig.Redline
+			return patch.Defaulted(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline, c, func(def *GaugeNodeConfig) {
+				gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline = def.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline
 			})
 		}
-		return gnc.GaugeSymbolConfig.GaugeConfig.Redline.Patch(c)
+		return gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline.Patch(c)
 	case "target_channel":
-		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.TargetChannel, c.Next())
+		return patch.Value(&gnc.GaugeSymbolConfig.GaugeConfig.BoundedTelemConfig.TargetChannel, c.Next())
 	case "bar_color":
 		if c = c.Next(); c.Done() || gnc.GaugeSymbolConfig.GaugeConfig.BarColor == nil {
 			return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarColor, c)
@@ -1434,8 +1436,8 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "bar_width":
 		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.BarWidth, c.Next())
-	case "limits_width":
-		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.LimitsWidth, c.Next())
+	case "redline_width":
+		return patch.OptionalValue(&gnc.GaugeSymbolConfig.GaugeConfig.RedlineWidth, c.Next())
 	case "shape":
 		return patch.Defaulted(&gnc.GaugeSymbolConfig.Shape, c.Next(), func(def *GaugeNodeConfig) {
 			gnc.GaugeSymbolConfig.Shape = def.GaugeSymbolConfig.Shape
@@ -1705,6 +1707,8 @@ func (snc *SelectNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.SettableConfig.StateChannel, c.Next())
 	case "enumeration":
 		return patch.OptionalValue(&snc.SelectSymbolConfig.SelectConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&snc.SelectSymbolConfig.SelectConfig.Units, c.Next())
 	case "disabled":
 		return patch.Value(&snc.SelectSymbolConfig.Disabled, c.Next())
 	case "size":
@@ -1745,39 +1749,39 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		}
 		return snc.ScaleSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Channel, c.Next())
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage = def.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.RollingAverage
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage = def.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Precision, c.Next())
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation = def.ScaleSymbolConfig.GaugeConfig.NumericTelemConfig.Notation
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Notation, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Notation = def.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout = def.ScaleSymbolConfig.GaugeConfig.StalenessConfig.StalenessTimeout
+		return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ScaleNodeConfig) {
+			snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout = def.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.Bounds, c, func(def *ScaleNodeConfig) {
-				snc.ScaleSymbolConfig.GaugeConfig.Bounds = def.ScaleSymbolConfig.GaugeConfig.Bounds
+			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds = def.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds
 			})
 		}
-		return snc.ScaleSymbolConfig.GaugeConfig.Bounds.Patch(c)
+		return snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Bounds.Patch(c)
 	case "units":
-		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.Units, c.Next())
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Units, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.Redline, c, func(def *ScaleNodeConfig) {
-				snc.ScaleSymbolConfig.GaugeConfig.Redline = def.ScaleSymbolConfig.GaugeConfig.Redline
+			return patch.Defaulted(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline, c, func(def *ScaleNodeConfig) {
+				snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline = def.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline
 			})
 		}
-		return snc.ScaleSymbolConfig.GaugeConfig.Redline.Patch(c)
+		return snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.Redline.Patch(c)
 	case "target_channel":
-		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.TargetChannel, c.Next())
+		return patch.Value(&snc.ScaleSymbolConfig.GaugeConfig.BoundedTelemConfig.TargetChannel, c.Next())
 	case "bar_color":
 		if c = c.Next(); c.Done() || snc.ScaleSymbolConfig.GaugeConfig.BarColor == nil {
 			return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarColor, c)
@@ -1790,8 +1794,8 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		return nil
 	case "bar_width":
 		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.BarWidth, c.Next())
-	case "limits_width":
-		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.LimitsWidth, c.Next())
+	case "redline_width":
+		return patch.OptionalValue(&snc.ScaleSymbolConfig.GaugeConfig.RedlineWidth, c.Next())
 	case "orientation":
 		return patch.Defaulted(&snc.ScaleSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
 			snc.ScaleSymbolConfig.LabeledConfig.Orientation = def.ScaleSymbolConfig.LabeledConfig.Orientation
@@ -1806,8 +1810,8 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		})
 	case "scale_hidden":
 		return patch.Value(&snc.ScaleSymbolConfig.ScaleHidden, c.Next())
-	case "value_hidden":
-		return patch.Value(&snc.ScaleSymbolConfig.ValueHidden, c.Next())
+	case "readout_hidden":
+		return patch.Value(&snc.ScaleSymbolConfig.ReadoutHidden, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -2106,152 +2110,132 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "label":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&tnc.LabeledConfig.Label, c, func(def *TankNodeConfig) {
-				tnc.LabeledConfig.Label = def.LabeledConfig.Label
+			return patch.Defaulted(&tnc.TankSymbolConfig.LabeledConfig.Label, c, func(def *TankNodeConfig) {
+				tnc.TankSymbolConfig.LabeledConfig.Label = def.TankSymbolConfig.LabeledConfig.Label
 			})
 		}
-		return tnc.LabeledConfig.Label.Patch(c)
+		return tnc.TankSymbolConfig.LabeledConfig.Label.Patch(c)
 	case "orientation":
-		return patch.Defaulted(&tnc.LabeledConfig.Orientation, c.Next(), func(def *TankNodeConfig) {
-			tnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
+		return patch.Defaulted(&tnc.TankSymbolConfig.LabeledConfig.Orientation, c.Next(), func(def *TankNodeConfig) {
+			tnc.TankSymbolConfig.LabeledConfig.Orientation = def.TankSymbolConfig.LabeledConfig.Orientation
 		})
 	case "places":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&tnc.LabeledConfig.Places, c, func(def *TankNodeConfig) {
-				tnc.LabeledConfig.Places = def.LabeledConfig.Places
+			return patch.Defaulted(&tnc.TankSymbolConfig.LabeledConfig.Places, c, func(def *TankNodeConfig) {
+				tnc.TankSymbolConfig.LabeledConfig.Places = def.TankSymbolConfig.LabeledConfig.Places
 			})
 		}
-		return tnc.LabeledConfig.Places.Patch(c)
+		return tnc.TankSymbolConfig.LabeledConfig.Places.Patch(c)
 	case "channel":
-		return patch.Value(&tnc.Channel, c.Next())
+		return patch.Value(&tnc.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
-		return patch.Defaulted(&tnc.RollingAverage, c.Next(), func(def *TankNodeConfig) {
-			tnc.RollingAverage = def.RollingAverage
+		return patch.Defaulted(&tnc.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage, c.Next(), func(def *TankNodeConfig) {
+			tnc.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage = def.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.RollingAverage
 		})
 	case "precision":
-		return patch.OptionalValue(&tnc.Precision, c.Next())
+		return patch.OptionalValue(&tnc.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.Precision, c.Next())
 	case "notation":
-		return patch.Defaulted(&tnc.Notation, c.Next(), func(def *TankNodeConfig) {
-			tnc.Notation = def.Notation
+		return patch.Defaulted(&tnc.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.Notation, c.Next(), func(def *TankNodeConfig) {
+			tnc.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.Notation = def.TankSymbolConfig.BoundedTelemConfig.NumericTelemConfig.Notation
 		})
 	case "staleness_timeout":
-		return patch.Defaulted(&tnc.StalenessTimeout, c.Next(), func(def *TankNodeConfig) {
-			tnc.StalenessTimeout = def.StalenessTimeout
+		return patch.Defaulted(&tnc.TankSymbolConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *TankNodeConfig) {
+			tnc.TankSymbolConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout = def.TankSymbolConfig.BoundedTelemConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&tnc.Bounds, c, func(def *TankNodeConfig) {
-				tnc.Bounds = def.Bounds
+			return patch.Defaulted(&tnc.TankSymbolConfig.BoundedTelemConfig.Bounds, c, func(def *TankNodeConfig) {
+				tnc.TankSymbolConfig.BoundedTelemConfig.Bounds = def.TankSymbolConfig.BoundedTelemConfig.Bounds
 			})
 		}
-		return tnc.Bounds.Patch(c)
-	case "level_color":
-		if c = c.Next(); c.Done() || tnc.LevelColor == nil {
-			return patch.OptionalValue(&tnc.LevelColor, c)
-		}
-		next := *tnc.LevelColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		tnc.LevelColor = &next
-		return nil
-	case "axis_color":
-		if c = c.Next(); c.Done() || tnc.AxisColor == nil {
-			return patch.OptionalValue(&tnc.AxisColor, c)
-		}
-		next := *tnc.AxisColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		tnc.AxisColor = &next
-		return nil
-	case "text_color":
-		if c = c.Next(); c.Done() || tnc.TextColor == nil {
-			return patch.OptionalValue(&tnc.TextColor, c)
-		}
-		next := *tnc.TextColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		tnc.TextColor = &next
-		return nil
+		return tnc.TankSymbolConfig.BoundedTelemConfig.Bounds.Patch(c)
 	case "units":
-		return patch.Value(&tnc.Units, c.Next())
-	case "level_hidden":
-		return patch.Value(&tnc.LevelHidden, c.Next())
-	case "caret_side":
-		return patch.Defaulted(&tnc.CaretSide, c.Next(), func(def *TankNodeConfig) {
-			tnc.CaretSide = def.CaretSide
-		})
-	case "text_style":
+		return patch.Value(&tnc.TankSymbolConfig.BoundedTelemConfig.Units, c.Next())
+	case "redline":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&tnc.TextStyle, c, func(def *TankNodeConfig) {
-				tnc.TextStyle = def.TextStyle
+			return patch.Defaulted(&tnc.TankSymbolConfig.BoundedTelemConfig.Redline, c, func(def *TankNodeConfig) {
+				tnc.TankSymbolConfig.BoundedTelemConfig.Redline = def.TankSymbolConfig.BoundedTelemConfig.Redline
 			})
 		}
-		return tnc.TextStyle.Patch(c)
+		return tnc.TankSymbolConfig.BoundedTelemConfig.Redline.Patch(c)
+	case "target_channel":
+		return patch.Value(&tnc.TankSymbolConfig.BoundedTelemConfig.TargetChannel, c.Next())
 	case "stroke_color":
-		if c = c.Next(); c.Done() || tnc.StrokeColor == nil {
-			return patch.OptionalValue(&tnc.StrokeColor, c)
+		if c = c.Next(); c.Done() || tnc.TankSymbolConfig.StrokeColor == nil {
+			return patch.OptionalValue(&tnc.TankSymbolConfig.StrokeColor, c)
 		}
-		next := *tnc.StrokeColor
+		next := *tnc.TankSymbolConfig.StrokeColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		tnc.StrokeColor = &next
+		tnc.TankSymbolConfig.StrokeColor = &next
 		return nil
 	case "fill_color":
-		if c = c.Next(); c.Done() || tnc.FillColor == nil {
-			return patch.OptionalValue(&tnc.FillColor, c)
+		if c = c.Next(); c.Done() || tnc.TankSymbolConfig.FillColor == nil {
+			return patch.OptionalValue(&tnc.TankSymbolConfig.FillColor, c)
 		}
-		next := *tnc.FillColor
+		next := *tnc.TankSymbolConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		tnc.FillColor = &next
+		tnc.TankSymbolConfig.FillColor = &next
 		return nil
 	case "dimensions":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&tnc.Dimensions, c, func(def *TankNodeConfig) {
-				tnc.Dimensions = def.Dimensions
+			return patch.Defaulted(&tnc.TankSymbolConfig.Dimensions, c, func(def *TankNodeConfig) {
+				tnc.TankSymbolConfig.Dimensions = def.TankSymbolConfig.Dimensions
 			})
 		}
-		return tnc.Dimensions.Patch(c)
+		return tnc.TankSymbolConfig.Dimensions.Patch(c)
 	case "border_radius":
-		if c = c.Next(); c.Done() || tnc.BorderRadius == nil {
-			return patch.OptionalValue(&tnc.BorderRadius, c)
+		if c = c.Next(); c.Done() || tnc.TankSymbolConfig.BorderRadius == nil {
+			return patch.OptionalValue(&tnc.TankSymbolConfig.BorderRadius, c)
 		}
-		next := *tnc.BorderRadius
+		next := *tnc.TankSymbolConfig.BorderRadius
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		tnc.BorderRadius = &next
+		tnc.TankSymbolConfig.BorderRadius = &next
 		return nil
 	case "shape":
-		return patch.OptionalValue(&tnc.Shape, c.Next())
+		return patch.OptionalValue(&tnc.TankSymbolConfig.Shape, c.Next())
 	case "heads":
-		return patch.OptionalValue(&tnc.Heads, c.Next())
+		return patch.OptionalValue(&tnc.TankSymbolConfig.Heads, c.Next())
 	case "supports":
-		return patch.OptionalValue(&tnc.Supports, c.Next())
+		return patch.OptionalValue(&tnc.TankSymbolConfig.Supports, c.Next())
 	case "nozzles":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&tnc.Nozzles, c, func(def *TankNodeConfig) {
-				tnc.Nozzles = def.Nozzles
+			return patch.Defaulted(&tnc.TankSymbolConfig.Nozzles, c, func(def *TankNodeConfig) {
+				tnc.TankSymbolConfig.Nozzles = def.TankSymbolConfig.Nozzles
 			})
 		}
-		return patch.Map(&tnc.Nozzles, c)
-	case "caret_visible":
-		return patch.Value(&tnc.CaretVisible, c.Next())
-	case "scale_visible":
-		return patch.Value(&tnc.ScaleVisible, c.Next())
-	case "side":
-		return patch.Defaulted(&tnc.Side, c.Next(), func(def *TankNodeConfig) {
-			tnc.Side = def.Side
-		})
-	case "jacket_coverage":
-		return patch.OptionalValue(&tnc.JacketCoverage, c.Next())
+		return patch.Map(&tnc.TankSymbolConfig.Nozzles, c)
 	case "ends":
-		return patch.OptionalValue(&tnc.Ends, c.Next())
+		return patch.OptionalValue(&tnc.TankSymbolConfig.Ends, c.Next())
+	case "jacket_coverage":
+		return patch.OptionalValue(&tnc.TankSymbolConfig.JacketCoverage, c.Next())
+	case "level_color":
+		if c = c.Next(); c.Done() || tnc.TankSymbolConfig.LevelColor == nil {
+			return patch.OptionalValue(&tnc.TankSymbolConfig.LevelColor, c)
+		}
+		next := *tnc.TankSymbolConfig.LevelColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		tnc.TankSymbolConfig.LevelColor = &next
+		return nil
+	case "level_hidden":
+		return patch.Value(&tnc.TankSymbolConfig.LevelHidden, c.Next())
+	case "readout_visible":
+		return patch.Value(&tnc.TankSymbolConfig.ReadoutVisible, c.Next())
+	case "scale_visible":
+		return patch.Value(&tnc.TankSymbolConfig.ScaleVisible, c.Next())
+	case "scale_side":
+		return patch.Defaulted(&tnc.TankSymbolConfig.ScaleSide, c.Next(), func(def *TankNodeConfig) {
+			tnc.TankSymbolConfig.ScaleSide = def.TankSymbolConfig.ScaleSide
+		})
+	case "ticks_hidden":
+		return patch.Value(&tnc.TankSymbolConfig.TicksHidden, c.Next())
 	default:
 		return c.UnknownField()
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,9 @@ import (
 
 var _ = Describe("Units of channels", func() {
 	const (
-		psiKey uint32 = 100
-		barKey uint32 = 101
+		psiKey    uint32 = 100
+		barKey    uint32 = 101
+		outPSIKey uint32 = 102
 		// bar is 50 psi in bar.
 		bar = 3.4473786465841805
 	)
@@ -46,9 +47,14 @@ var _ = Describe("Units of channels", func() {
 						dt: units.In(types.F64(), "bar"),
 						id: int(barKey),
 					},
+					"out_psi": {
+						dt: units.In(types.F64(), "psi"),
+						id: int(outPSIKey),
+					},
 				}),
 				channels.Digest{Key: psiKey, DataType: telem.Float64T},
 				channels.Digest{Key: barKey, DataType: telem.Float64T},
+				channels.Digest{Key: outPSIKey, DataType: telem.Float64T},
 			)
 			defer h.Close(ctx)
 			h.Step(ctx, psiKey, telem.NewSeriesV(50.0))
@@ -64,6 +70,25 @@ var _ = Describe("Units of channels", func() {
 		Entry("from a channel", "p_psi -> out_bar", bar),
 		Entry("from a calculation", "p_psi * 2.0 -> out_bar", 2*bar),
 		Entry("from a literal", "p_psi -> 50psi -> out_bar", bar),
+		Entry("from a ratio of two literals, which has no unit",
+			"p_psi -> 3.0psi / 2.0psi -> out_bar", 1.5),
+		Entry("from a ratio of two literals through an average",
+			"import math\np_psi -> 3.0psi / 2.0psi -> math.avg() -> out_bar", 1.5),
+		Entry("from a ratio of two literals through a variable",
+			"sequence main() {\nv := 1.0bar\nstage s {\n"+
+				"p_psi -> 3.0psi / 2.0psi -> v\nv -> out_bar\n}\n}\np_psi => main()",
+			1.5),
+		Entry("from a ratio of two literals through a variable of a function body",
+			"func f(v f64 psi) {\nr := 3.0psi / 2.0psi\nout_bar = r\n}\n"+
+				"p_psi -> f(v=p_psi)", 1.5),
+		Entry("from a ratio of two literals in a variable of whole minutes",
+			"func f(v f64 psi) {\nr := 3h / 2h\nx i64 min := r\nout_bar = f64(x)\n}\n"+
+				"p_psi -> f(v=p_psi)", 1.0),
+		Entry("from a number with no unit that also goes to a channel in psi",
+			"sequence main() {\nlimit := 0.0\nstage s {\nf64(p_psi) -> limit\n"+
+				"limit -> out_psi\nlimit -> out_bar\n}\n}\np_psi => main()", 50.0),
+		Entry("from a sum that starts with a literal in the other unit",
+			"1bar + p_psi + p_psi -> out_bar", 1+2*bar),
 		Entry("from an average", "import math\np_psi -> math.avg() -> out_bar", bar),
 		Entry("from a function output",
 			"func f(v f64 psi) f64 psi { return v }\np_psi -> f(v=p_psi) -> out_bar",

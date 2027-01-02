@@ -10,3 +10,6 @@ section: minor
   [show the device state](/reference/visualize/schematics#show-the-device-state-on-a-control).
 - The **Set** button of a setpoint, a text input, and a select on a schematic now shows
   only while you have an edit to send, so these symbols are narrower.
+- A setpoint or a text input that nobody has sent a value to now shows `--`, where it
+  was blank. Press **Esc** in a setpoint, a text input, or a select to cancel an edit
+  that you did not send and go back to the last command.

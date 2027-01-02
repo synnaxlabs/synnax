@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import {
   type SendFieldProps,
   SetButton,
 } from "@/vis/command/Field";
+import { Readout } from "@/vis/readout";
 
 export interface NumberFieldProps extends SendFieldProps<number> {
   units?: string;
@@ -89,6 +90,11 @@ export const NumberField = ({
   const [stepped, setStepped] = useState(false);
   const typed = draft.typing || (draft.staged && !stepped);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Null drops the edit, and a press on Set that began on it then sends nothing.
+  const stage = (value: number | null): void => {
+    draft.edit(value);
+    setPress((prev) => (prev == null ? null : { value }));
+  };
   const stepButton = (by: number): ReactElement => (
     <StepButton
       step={by}
@@ -119,13 +125,16 @@ export const NumberField = ({
         value={shown ?? NaN}
         emptyValue={NaN}
         onChange={(v) => {
-          const next = Number.isNaN(v) ? null : v;
           setStepped(false);
-          draft.edit(next);
-          setPress((prev) => (prev == null ? null : { value: next }));
+          stage(Number.isNaN(v) ? null : v);
         }}
         onInput={() => draft.setTyping(true)}
         onBlur={() => draft.setTyping(false)}
+        // Esc drops an edit that waits, so the field shows the last command again.
+        onKeyDown={(e) => {
+          if (e.key === "Escape") stage(null);
+        }}
+        placeholder={Readout.PLACEHOLDER}
         showDragHandle={false}
         selectOnFocus
         // The units give their room to the Set button.

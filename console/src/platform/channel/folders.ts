@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,12 +46,19 @@ export const folderPath = (
 };
 
 /**
+ * @param isShown - Whether the caller shows the folders now. When false, they load for
+ * later, and a change to one does not render the caller.
  * @returns the paths of the folders that a channel of the project can go in, in order:
- * those of the project and the global ones. Undefined until they load.
+ * those of the project and the global ones. Undefined when not shown, and until they
+ * load.
  */
-export const useFolders = (projectKey?: project.Key): string[] | undefined => {
+export const useFolders = (
+  isShown: boolean,
+  projectKey?: project.Key,
+): string[] | undefined => {
   const client = Synnax.use();
-  const { data } = Group.useResultList({ where: FOLDERS });
+  Group.useResultListLoaded({ where: FOLDERS });
+  const { data } = Group.useResultList(isShown ? { where: FOLDERS } : null);
   if (client == null || data == null) return undefined;
   const paths = new Set(
     data
