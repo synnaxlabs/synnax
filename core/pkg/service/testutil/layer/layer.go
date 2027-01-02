@@ -57,7 +57,7 @@ func Open(
 		// A fixed key lets a test reopen a layer on the same node.
 		SecretsKey:         secret.EncryptionKey{1},
 		WeakPasswordHashes: new(true),
-		ArcSyncDelay:       5 * telem.Millisecond,
+		ArcSyncDebounce:    5 * telem.Millisecond,
 	}
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
