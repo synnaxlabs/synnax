@@ -1335,4 +1335,13 @@ var _ = Describe("InferIndexed", func() {
 		Entry("an index of an integer literal", "1[0]", []types.Type{types.I64()}),
 		Entry("a slice of a float literal", "2.5[0:1]", []types.Type{types.F64()}),
 	)
+
+	DescribeTable("Should infer the type of an index or slice of a channel",
+		func(bCtx SpecContext, expr string, expected types.Type) {
+			Expect(inferExprType(bCtx, resolver, expr)).To(Equal(expected))
+		},
+		Entry("an index", "c[0]", types.F32()),
+		Entry("a slice", "c[0:2]", types.Series(types.F32())),
+		Entry("an index of a slice", "c[0:2][1]", types.F32()),
+	)
 })
