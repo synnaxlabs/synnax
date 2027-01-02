@@ -3268,6 +3268,16 @@
           "type": "string",
           "default": ""
         },
+        "connect_timeout": {
+          "description": "connect_timeout is the longest wait for a connection to the server: the DNS lookup, the connect, and the TLS handshake. The timeout of a request still ends the wait when it is shorter.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "default": 5000000000,
+          "minimum": 10000000,
+          "maximum": 3600000000000
+        },
         "health_check": {
           "$ref": "#/$defs/http_server.HealthCheck",
           "description": "health_check is the request that the Driver checks the server with."
