@@ -27,9 +27,15 @@ limit := 50.0
 limit -> units_limit_psi
 limit -> units_limit_bar
 
+units_distance / 2h -> units_speed
+units_volts * units_amps -> units_power
+
 func body(v f64 psi) {
     units_body_bar = v
     units_body_channel_bar = units_in_psi
+    half := v
+    half *= 50pct
+    units_half_bar = half
 }
 units_in_psi -> body(v=units_in_psi)
 
@@ -63,6 +69,7 @@ OUTPUTS = {
     "units_average_bar": 1.0,
     "units_body_bar": 1.0,
     "units_body_channel_bar": 1.0,
+    "units_half_bar": 0.5,
 }
 """Each output in bar, and the factor that the program puts on its input."""
 
@@ -72,6 +79,17 @@ NUMBERS = {
     "units_limit_bar": ("bar", 50.0),
 }
 """The unit of each output that takes a number with no unit, and that number."""
+
+FACTORS = {
+    "units_distance": ("km", 10.0),
+    "units_volts": ("V", 200.0),
+    "units_amps": ("A", 5.0),
+}
+"""The unit of each input of a product or a quotient, and the number to write."""
+
+RESULTS = {"units_speed": ("m/s", 10_000 / 7200), "units_power": ("kW", 1.0)}
+"""The unit of each output that takes a product or a quotient of units, and its
+number."""
 
 
 class Units(ArcCase):
@@ -84,7 +102,9 @@ class Units(ArcCase):
     2. A number with no unit, which is a ratio of two literals or a variable, reaches
        a channel in any unit as it is.
     3. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
-    4. A program keeps the unit of a channel that moves to another one: its plain
+    4. A distance in km over a time in h reaches a channel in m/s, and V times A reaches
+       a channel in kW.
+    5. A program keeps the unit of a channel that moves to another one: its plain
        numbers stay in the old unit in a comparison, in a write, and for a channel of
        whole numbers.
     """
@@ -95,6 +115,7 @@ class Units(ArcCase):
     subscribe_channels = [
         *OUTPUTS,
         *NUMBERS,
+        *RESULTS,
         "units_above",
         "units_pace",
         "units_kept_out",
@@ -105,7 +126,8 @@ class Units(ArcCase):
     def setup(self) -> None:
         units = {"units_in_psi": "psi", "units_in_bar": "bar", "units_pace": "m/s"}
         units.update(dict.fromkeys(OUTPUTS, "bar"))
-        units.update({name: unit for name, (unit, _) in NUMBERS.items()})
+        for channels in (NUMBERS, FACTORS, RESULTS):
+            units.update({name: unit for name, (unit, _) in channels.items()})
         self.client.channels.create(
             [
                 sy.Channel(
@@ -161,7 +183,10 @@ class Units(ArcCase):
             self.writer.write("units_in_psi", psi)
             for name, factor in OUTPUTS.items():
                 self.wait_for_near(name, psi * factor * PSI, tolerance=1e-9)
-        for name, (_, number) in NUMBERS.items():
+        for name, (_, number) in FACTORS.items():
+            self.log(f"Writing {number} to {name}")
+            self.writer.write(name, number)
+        for name, (_, number) in (NUMBERS | RESULTS).items():
             self.wait_for_near(name, number, tolerance=1e-9)
         for bar, above in ((3.44, 0), (3.45, 1), (3.44, 0)):
             self.log(f"Writing {bar} bar")

@@ -802,6 +802,7 @@ func declareLocal[T antlr.ParserRuleContext](
 		AST:          ctx.AST,
 		SourceID:     sourceID,
 		DefaultValue: defaultValue,
+		Reading:      expression.IsReading(ctx, expr),
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -946,6 +947,7 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 		Type:         varType,
 		AST:          ctx.AST,
 		DefaultValue: defaultValue,
+		Reading:      expression.IsReading(ctx, expr),
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1090,10 +1092,11 @@ func analyzeForSingleIdent(
 	if exprType.Kind == types.KindSeries && exprType.Elem != nil {
 		elemType := *exprType.Elem
 		_, err := ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: name,
-			Kind: symbol.KindLoopVariable,
-			Type: elemType,
-			AST:  clause,
+			Name:    name,
+			Kind:    symbol.KindLoopVariable,
+			Type:    elemType,
+			AST:     clause,
+			Reading: expression.IsReading(ctx, expr),
 		})
 		if err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
@@ -1149,10 +1152,11 @@ func analyzeForTwoIdent(
 	}
 
 	_, err = ctx.Scope.Add(ctx, symbol.Symbol{
-		Name: elemName,
-		Kind: symbol.KindLoopVariable,
-		Type: elemType,
-		AST:  clause,
+		Name:    elemName,
+		Kind:    symbol.KindLoopVariable,
+		Type:    elemType,
+		AST:     clause,
+		Reading: expression.IsReading(ctx, expr),
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))

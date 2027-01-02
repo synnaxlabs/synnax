@@ -3642,9 +3642,7 @@ var _ = Describe("Unit checks", func() {
 		Entry("a cast with a larger unit", "i64 s(5)",
 			types.WithUnit(types.I64(), types.TimeSpan().Unit), telem.TimeSpan(5e9)),
 		Entry("a cast of a float with a larger unit", "f64 bar(2.5)",
-			types.WithUnit(types.F64(), &types.Unit{
-				Dimensions: types.DimPressure, Scale: 1e3, Name: "kPa",
-			}), float64(250)),
+			types.WithUnit(types.F64(), types.ReadUnit("kPa")), float64(250)),
 		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
 	)

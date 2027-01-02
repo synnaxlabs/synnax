@@ -55,12 +55,8 @@ var _ = Describe("Type Unification", func() {
 
 	Describe("Units", func() {
 		tv := types.Variable("T", nil)
-		inUnit := func(name string, scale float64) types.Type {
-			return types.WithUnit(types.F64(), &types.Unit{
-				Dimensions: types.DimPressure, Scale: scale, Name: name,
-			})
-		}
-		psi, bar := inUnit("psi", 6894.757), inUnit("bar", 1e5)
+		psi := types.WithUnit(types.F64(), types.ReadUnit("psi"))
+		bar := types.WithUnit(types.F64(), types.ReadUnit("bar"))
 
 		DescribeTable("Should give a variable the unit of one of its types",
 			func(first, second types.Type) {

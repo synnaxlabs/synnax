@@ -5110,9 +5110,7 @@ var _ = Describe("Compiler", func() {
 			ctx SpecContext,
 		) {
 			inter, i := analyzeScale(ctx, "d := 1min\nother := 120s")
-			inter.Functions[i].Outputs[0].Type.Unit = &types.Unit{
-				Dimensions: types.DimPressure, Scale: 1, Name: "Pa",
-			}
+			inter.Functions[i].Outputs[0].Type.Unit = types.ReadUnit("Pa")
 			Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(
 				ContainSubstring("cannot convert i64 s to i64 Pa"),
 			))

@@ -175,7 +175,7 @@ func unitsConvert(a, b *Unit) bool {
 
 // UnitsReciprocal reports whether from is a rate that converts to the time span to.
 func UnitsReciprocal(from, to *Unit) bool {
-	return from != nil && to != nil && from.Dimensions.Equal(DimFrequency) &&
+	return from != nil && to != nil && from.Dimensions.Equal(dimFrequency) &&
 		to.Dimensions.Equal(DimTime)
 }
 

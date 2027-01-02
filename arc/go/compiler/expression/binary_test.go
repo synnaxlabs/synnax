@@ -3077,8 +3077,8 @@ var _ = Describe("CompileOperand", func() {
 	var (
 		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
-		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
-		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+		pa  = types.ReadUnit("Pa")
+		psi = types.ReadUnit("psi")
 	)
 	in := func(unit *types.Unit) types.Type {
 		return types.WithUnit(types.I64(), unit)
@@ -3122,11 +3122,11 @@ var _ = Describe("CompileOperand", func() {
 			OpI64Const, int64(1000), OpCall, uint32(0), OpLocalGet, 0),
 		Entry("an integer series on the stack by a factor that is not whole",
 			types.Series(in(psi)), in(pa),
-			OpF64Const, float64(6894.76), OpCall, uint32(0), OpLocalGet, 0),
+			OpF64Const, psi.Scale, OpCall, uint32(0), OpLocalGet, 0),
 		Entry("a float series on the stack by a factor that is not whole",
 			types.Series(types.WithUnit(types.F64(), psi)),
 			types.WithUnit(types.F64(), pa),
-			OpF64Const, float64(6894.76), OpCall, uint32(0), OpLocalGet, 0),
+			OpF64Const, psi.Scale, OpCall, uint32(0), OpLocalGet, 0),
 		Entry("a series on the stack and a scalar in the same unit",
 			types.Series(in(s)), in(s), OpLocalGet, 0),
 		Entry("a series on the stack and a scalar in the larger unit",
