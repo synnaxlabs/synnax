@@ -172,8 +172,11 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			}
 		}
 		Expect(locked).To(Equal(set.New("locked")))
-		Expect(nodeConfig(sch, "locked").Variant).
-			To(Equal(versions.GroupBoxNodeConfig{}))
+		var box versions.GroupBoxNodeConfig
+		box.SetDefaults()
+		box.Label.Hidden = true
+		box.Padding = &versions.Padding{Top: 40, Right: 20, Bottom: 20, Left: 20}
+		Expect(nodeConfig(sch, "locked").Variant).To(Equal(box))
 	})
 
 	It("Should lift a v7 envelope, dropping measured", func(ctx SpecContext) {
@@ -190,7 +193,8 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			cfg, ok := nodeConfig(sch, "s1").Variant.(versions.ScaleNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(cfg.Orientation).To(BeEquivalentTo("top"))
-			Expect(cfg.Dimensions).To(Equal(spatial.Dimensions{Width: 34, Height: 160}))
+			Expect(cfg.BarWidth).To(HaveValue(BeEquivalentTo(34)))
+			Expect(cfg.Length).To(BeEquivalentTo(160))
 		},
 		Entry("server v7 export", "testdata/import_v7_scale.json"),
 		Entry("Console export", "testdata/import_console_scale.json"),

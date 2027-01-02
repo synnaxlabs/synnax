@@ -76,7 +76,9 @@ var _ = Describe("Arc folder upgrade", func() {
 			To(Succeed())
 		Expect(folders).To(ConsistOf(
 			arcfolder.Folder{Key: root.Key, Name: "Arcs"},
-			arcfolder.Folder{Key: lib.Key, Name: "lib", Parent: &root.Key},
+			arcfolder.Folder{
+				Key: lib.Key, Name: "lib", Handle: "lib", Parent: &root.Key,
+			},
 		))
 		Expect(rowsOf(ctx, n.DB, foldersV062)).To(BeEmpty())
 		var upgraded svcarc.Arc

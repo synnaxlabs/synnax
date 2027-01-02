@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type Dispatch, type PayloadAction } from "@reduxjs/toolkit";
-import { NotFoundError, panel, query } from "@synnaxlabs/client";
+import { NotFoundError, panel, query, resource } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { Panel, Synnax } from "@synnaxlabs/pluto";
 import { array, compare } from "@synnaxlabs/x";
@@ -41,6 +41,12 @@ const windowStateZ = z.object({
    * from persistence, and ended by a change of selection.
    */
   flashing: z.object({ tabKey: panel.tabKeyZ, count: z.number() }).optional(),
+  /**
+   * The resource whose tabs show a held mark, because the user points at it in another
+   * part of the window. Transient: excluded from persistence. Only its own clear ends
+   * it, so a change of selection keeps it.
+   */
+  marked: resource.idZ.optional(),
 });
 
 export interface WindowState extends z.output<typeof windowStateZ> {}
@@ -74,6 +80,10 @@ export interface TabAndPanelKeyPayload extends PanelKeyPayload {
 
 export interface FlashTabPayload extends Window.OptionalKeyParams {
   tabKey: panel.TabKey;
+}
+
+export interface MarkPayload extends Window.OptionalKeyParams {
+  id: resource.ID;
 }
 
 export interface RemovePayload {
@@ -193,6 +203,15 @@ const { actions, reducer } = createSlice({
     endFlash: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
       win.flashing = undefined;
     }),
+    mark: withWindowKey<MarkPayload, SliceState>((win, { payload: { id } }) => {
+      win.marked = id;
+    }),
+    // A leave can come after the enter of the next item, so it clears only its own
+    // mark.
+    clearMarked: withWindowKey<MarkPayload, SliceState>((win, { payload: { id } }) => {
+      if (win.marked != null && resource.idsEqual(win.marked, id))
+        win.marked = undefined;
+    }),
     startOverlaying: withWindowKey<Window.OptionalKeyParams, SliceState>((win) => {
       win.isOverlaid = true;
     }),
@@ -298,6 +317,8 @@ const {
   selectTab: internalSelectTab,
   flashTab,
   endFlash,
+  mark,
+  clearMarked,
   startOverlaying,
   stopOverlaying,
   reconcileOrder,
@@ -308,10 +329,12 @@ const {
 } = actions;
 
 export {
+  clearMarked,
   clearSelected,
   endFlash,
   flashTab,
   internalSelectTab,
+  mark,
   reconcileOrder,
   reconcileSelection,
   reducer,
@@ -332,6 +355,8 @@ export const MIDDLEWARE = [
     internalSelectTab,
     flashTab,
     endFlash,
+    mark,
+    clearMarked,
     startOverlaying,
     stopOverlaying,
     reconcileSelection,
@@ -349,6 +374,7 @@ const purgeSliceState = <S extends StoreState>(state: S): S => {
     // Stored JSON drops an undefined key. One left here never matches what is stored,
     // so each launch would write an idle partition again.
     delete win.flashing;
+    delete win.marked;
   }
   return state;
 };

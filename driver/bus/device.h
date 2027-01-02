@@ -11,11 +11,13 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "client/cpp/rack/key.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
 
 #include "driver/transport/connection.h"
 
@@ -66,6 +68,12 @@ public:
                 .report = report,
             }
         );
+    }
+
+    /// @returns the properties of the open transport of the device with key, as JSON,
+    /// or nothing when no task has one open.
+    std::optional<x::json::json> open_properties(const std::string &key) {
+        return this->connections.open_settings(key);
     }
 };
 }

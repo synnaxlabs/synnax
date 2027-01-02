@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
@@ -51,6 +52,8 @@ const (
 	ActionTypeForgetChars = "forget_chars"
 	// ActionTypeSetFolder is the Type of an Action that carries SetFolderPayload.
 	ActionTypeSetFolder = "set_folder"
+	// ActionTypeFollowUnit is the Type of an Action that carries FollowUnitPayload.
+	ActionTypeFollowUnit = "follow_unit"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -147,6 +150,12 @@ type SetFolderPayload struct {
 	Folder uuid.UUID `json:"folder" msgpack:"folder"`
 }
 
+// FollowUnitPayload takes the numbers of the Arc for the channel to be in the unit that
+// the channel has, in place of the one that units names.
+type FollowUnitPayload struct {
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
 // SetPayload replaces the Arc's name, or the value at a path in the graph's node
 // inputs.
 type SetPayload patch.Set
@@ -177,6 +186,7 @@ type Action struct {
 	DeleteChar      *DeleteCharPayload      `json:"delete_char,omitzero" msgpack:"delete_char,omitempty"`
 	ForgetChars     *ForgetCharsPayload     `json:"forget_chars,omitzero" msgpack:"forget_chars,omitempty"`
 	SetFolder       *SetFolderPayload       `json:"set_folder,omitzero" msgpack:"set_folder,omitempty"`
+	FollowUnit      *FollowUnitPayload      `json:"follow_unit,omitzero" msgpack:"follow_unit,omitempty"`
 	Set             *SetPayload             `json:"set,omitzero" msgpack:"set,omitempty"`
 	Remove          *RemovePayload          `json:"remove,omitzero" msgpack:"remove,omitempty"`
 	Insert          *InsertPayload          `json:"insert,omitzero" msgpack:"insert,omitempty"`
@@ -251,6 +261,11 @@ func Reduce(state Arc, actions ...Action) (Arc, error) {
 				return Arc{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetFolder.Handle(state)
+		case ActionTypeFollowUnit:
+			if a.FollowUnit == nil {
+				return Arc{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.FollowUnit.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Arc{}, union.MissingPayload(a.Type)
@@ -339,6 +354,11 @@ func NewForgetCharsAction(p ForgetCharsPayload) Action {
 // NewSetFolderAction wraps a SetFolderPayload in an Action envelope.
 func NewSetFolderAction(p SetFolderPayload) Action {
 	return Action{Type: ActionTypeSetFolder, SetFolder: &p}
+}
+
+// NewFollowUnitAction wraps a FollowUnitPayload in an Action envelope.
+func NewFollowUnitAction(p FollowUnitPayload) Action {
+	return Action{Type: ActionTypeFollowUnit, FollowUnit: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

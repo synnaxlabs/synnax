@@ -258,7 +258,8 @@ identifier cannot hold: `'Stand A.pt_01'`.
 A channel belongs to one [project](/reference/visualize/projects), or to Global, which
 every project can use. A channel in a folder is in the project of the folder. With no
 folder, a channel that you create in the Console goes in the open project. A channel
-that a task or a script creates is global, unless the script
+that a task creates goes in the folder that its name gives, and with no folder it is
+global. A channel that a script creates is global, unless the script
 [names a project](/reference/channels/create#in-a-project). You can
 [move a channel or a folder](#move-channels-to-global-or-to-a-project) between them.
 
@@ -315,6 +316,11 @@ icon or press **Alt+C** (**Option+C** on macOS).
   [path](#folders-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
+- The end of each line shows the device of the channel, its port, and its newest value.
+  A folder shows how many channels are in it. Click <Icon.Visible /> in the toolbar
+  header to show or hide the device, the port, or the value.
+- While a device has a problem, its name changes color, and each folder that holds one
+  of its channels shows a status dot. Hover over either to see the message.
 
 <Video
   id="client/channels/toolbar"
@@ -360,25 +366,50 @@ again. It also takes the new type when the Driver or Core that runs it restarts.
 integer channel becomes a float, the automation drops the fraction of each sample until
 then, and its status shows a warning.
 
+An automation or calculation can fail to compile with the new type. For example, an
+automation cannot write a float channel to an integer channel. It will not start again
+until you fix it, but one that runs now keeps running. The Console lists each one before
+you save the type, and before you deploy a task that changes the type of a channel.
+
 ### Can I change the unit of a channel?
 
-You can give a unit to a channel that has none, and correct a wrong unit. In the
-Console, right-click the channel, select **Open**, and enter the unit under **Details**.
-No number changes.
+Yes. In the Console, right-click the channel, select **Open**, and enter the unit under
+**Details**. No stored number changes. The Console asks which samples the unit is for:
 
-- **The first unit**: If the channel stores samples, the Console asks if they are in
-  that unit too.
-- **A wrong unit**: The correction covers every sample that the channel has in that
-  unit. The Console first lists the automations and calculations that it changes.
+- **New samples are in bar**: The sensor or the task now sends bar. The stored samples
+  stay in psi, and each read converts them to bar.
+- **It was always bar**: The old unit was wrong. The correction covers every sample that
+  the channel has in it.
 
-A symbol, a table cell, or a plot axis can already name another unit, such as bar on a
-channel that you label psi. Its text then changes to psi, so it shows the same number as
-before, and a setpoint sends the same command. You need the right to edit each
-schematic, table, and plot that the label changes.
+Before you save, the Console lists the automations, calculations, and tasks that need
+attention.
 
-You cannot give a channel that has a unit another one for its new samples. When a script
-writes samples in another unit of the same kind, name the unit in the
-[writer](/reference/client/write-data#writer-options), and each read converts them.
+When a task writes the channel, each deploy sets the unit of its
+[scale or its input](/reference/hardware/scales#units). The page then shows the unit
+with a link to that scale or task. Change the unit there and deploy the task. Synnax
+refuses a different unit from the page or a script, since the next deploy would change
+it back.
+
+After new samples get another unit, your numbers keep their meaning. An automation, a
+calculation, a symbol, a table cell, and a plot limit that you wrote in psi stay in psi,
+and Synnax converts each sample for them. For example, an abort at `p > 50` still trips
+at 50 psi. The editor of the automation or calculation says so, with a **Use bar**
+button. Click it once the numbers in the text are in bar.
+
+A script gets the new unit the next time that it opens a stream or reads. To keep the
+old one, [name the unit](/reference/client/read-data#read-in-another-unit) in the
+script.
+
+A correction can change what a screen shows. When a symbol, a table cell, or a plot axis
+names a unit that the channel no longer converts to, its text changes to the unit of the
+channel, so it shows the same number as before.
+
+Each change edits the records that hold your numbers, so you need the right to edit each
+automation, calculation, schematic, table, and plot that it changes. The message names
+the first one that you cannot edit.
+
+Synnax refuses a new unit that a task would get wrong. See
+[units](/reference/channels/reference#units) for each message and its fix.
 
 ### What happens when I rename a channel?
 

@@ -10,11 +10,14 @@
 import type { channel } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactNode } from "react";
 
 export interface MenuProps {
   /** The keys of the channels the menu acts on. */
   keys: channel.Key[];
+  /** Edits the name that the menu opened over. Absent where no name can be edited. */
+  editName?: Menu.EditName;
   /** Items the surface puts first, such as the actions of a plot on its line. */
   primaryMenuItems?: ReactNode;
   /** Downloads channels to a file of the name. Without it, the download form opens. */

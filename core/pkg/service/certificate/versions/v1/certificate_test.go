@@ -10,6 +10,7 @@
 package v1_test
 
 import (
+	"encoding/json/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -47,6 +48,27 @@ var _ = Describe("Certificate", func() {
 		})
 		It("Should return an empty source for a certificate with no variant", func() {
 			Expect(v1.Certificate{}.Source()).To(BeEmpty())
+		})
+	})
+
+	Describe("ExportBody", func() {
+		body := func(c v1.Certificate) string {
+			GinkgoHelper()
+			return string(MustSucceed(json.Marshal(c.ExportBody())))
+		}
+		It("Should hold the source and the fields of a stored certificate", func() {
+			Expect(body(stored)).To(SatisfyAll(
+				ContainSubstring(`"source":"stored"`), ContainSubstring(`"pem":""`),
+			))
+		})
+		It("Should hold the source and the path of a file certificate", func() {
+			Expect(body(file)).To(SatisfyAll(
+				ContainSubstring(`"source":"file"`),
+				ContainSubstring(`"path":"/c.pem"`),
+			))
+		})
+		It("Should be nil for a certificate with no variant", func() {
+			Expect(v1.Certificate{}.ExportBody()).To(BeNil())
 		})
 	})
 

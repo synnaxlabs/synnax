@@ -37,6 +37,7 @@ const SelectList = Device.createTypedList<
 // A bus holds its interface, so it is always configured.
 const SOURCE: Device.SelectSource = {
   List: SelectList,
+  resourceID: can.bus.resourceID,
   retrieve: async (client, key) => {
     const { rack } = await client.can.buses.retrieve({ key });
     return { rack, configured: true };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
 
 const BODY = { width: 90, height: 60 };
@@ -227,6 +228,35 @@ describe("Grid place drag", () => {
           }
         await unmount();
       });
+    });
+  });
+
+  describe.each(["left", "right"] as const)("beside a scale on the %s", (side) => {
+    const out = side === "left" ? -1 : 1;
+    it.each<[string, xy.XY, schematic.SideLayout[]]>([
+      ["past", { x: 123 * out, y: -50 }, []],
+      ["over", { x: 76 * out, y: -98 }, [{ side, direction: "y", align: "start" }]],
+      ["under", { x: 76 * out, y: -2 }, [{ side, direction: "y", align: "end" }]],
+    ])("should drop an item %s it, where the hint shows", async (_, by, sides) => {
+      const onChange = vi.fn();
+      const scale = { side, gap: 5, width: 36 };
+      await renderThemed(<Host scale={scale} onChange={onChange} />);
+      const drag = press("readout");
+      await drag.move(by);
+      const shown = hint("rect")?.getBoundingClientRect();
+      if (shown == null) throw new Error("no hint");
+      await drag.drop();
+      const landed = boxOf("readout");
+      const middle = box.center(box.construct(shown));
+      expect(xy.distance(box.center(landed), middle)).toBeLessThan(2);
+      expect(itemOf(lastOf(onChange), "readout")?.side).toBe(side);
+      expect(lastOf(onChange).sides).toEqual(sides);
+      const room = document.querySelector(`.${Keepout.SCALE_CLASS}`);
+      if (room == null) throw new Error("no room for the scale");
+      for (const other of [boxOf("body"), box.construct(room)]) {
+        const over = box.intersection(landed, other);
+        expect(Math.min(box.width(over), box.height(over))).toBeLessThan(0.5);
+      }
     });
   });
 

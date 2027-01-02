@@ -453,10 +453,11 @@ describe("Read", () => {
     };
     await screen.findByText("New channel");
     await expectRefused("New channel", /enter a name for the channel of node/i);
-    await rename("tank.level");
-    await expectRefused("tank.level", /must hold a visible character, and no '\.'/);
+    await rename("tank..level");
+    await expectRefused("level", /a folder in 'tank\.\.' has no name/i);
     const name = uniqueName("tank");
-    await rename(name);
+    // A name alone keeps the folder, so a full path replaces the refused one.
+    await rename(`plant.${name}`);
     await deployAndAwaitTask(client, container, draft.key);
     const [{ channel: key }] = await retrieveChannels(draft.key);
     expect((await client.channels.retrieve(key)).name).toBe(name);
@@ -765,7 +766,7 @@ describe("Read", () => {
 
   it("should add the variables under a dropped folder, named from their path", async () => {
     const folder = createFolder();
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const { scan, draft, statuses, device } = await renderWithNode(folder, [held]);
     const pressure = `${folder.nodeId}.Tank.Pressure`;
     const search = await answerNextCommand(client, scan, {
@@ -821,7 +822,7 @@ describe("Read", () => {
           channel: 0,
           disabled: false,
           dataType: "float64",
-          name: "",
+          name: "engine.",
         },
       ]),
     );
@@ -1195,9 +1196,9 @@ describe("Read malformed node IDs", () => {
 });
 
 describe("Read structure members", () => {
-  it("should add each dropped member of a node once", async () => {
+  it("should add each dropped member of a node once, in the same folder", async () => {
     const { scan, device } = await createScannedDevice(client);
-    const held = createReadChannel();
+    const held = createReadChannel({ name: "engine.speed" });
     const draft = await createDraft(client, createReadConfig(device.key, [held]));
     const motor = createVariableNode();
     const root = await answerNextCommand(client, scan, {
@@ -1225,10 +1226,12 @@ describe("Read structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.READ_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeId, field }) => ({ nodeId, field }))).toEqual([
-        { nodeId: held.nodeId, field: "" },
-        { nodeId: motor.nodeId, field: "Speed" },
-        { nodeId: motor.nodeId, field: "Torque" },
+      expect(
+        config.channels.map(({ nodeId, field, name }) => ({ nodeId, field, name })),
+      ).toEqual([
+        { nodeId: held.nodeId, field: "", name: "engine.speed" },
+        { nodeId: motor.nodeId, field: "Speed", name: "engine." },
+        { nodeId: motor.nodeId, field: "Torque", name: "engine." },
       ]);
     });
   });

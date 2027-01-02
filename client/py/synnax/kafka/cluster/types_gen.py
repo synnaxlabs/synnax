@@ -20,6 +20,7 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
     tls,
@@ -157,7 +158,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class NoneAuth(BaseModel):
@@ -239,7 +240,7 @@ class Cluster(BaseModel):
         max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
     )
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     brokers: list[net.Address] = Field(min_length=1)
     transport: Transport = Field(
         default_factory=lambda: PlaintextTransport(type="plaintext")

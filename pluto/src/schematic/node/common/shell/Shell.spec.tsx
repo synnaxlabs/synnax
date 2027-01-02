@@ -74,6 +74,7 @@ describe("Shell", () => {
     ["Unknown", { unmatched: [1] }],
     ["Unknown", { unreadable: [1] }],
     ["Deleted channel", { deleted: [1] }],
+    ["Not applied", { unapplied: true }],
   ])("should show the %s badge only while it applies", (name, props) => {
     const { queryByRole, rerender } = render(<Shelled />);
     expect(queryByRole("img", { name })).toBeNull();
