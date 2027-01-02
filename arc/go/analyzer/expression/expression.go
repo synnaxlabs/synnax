@@ -216,10 +216,7 @@ func validateType[T, N antlr.ParserRuleContext](
 		); !ok {
 			return
 		}
-		// A sum has no unit when its first operand has none.
-		if firstType.Unit != nil {
-			unit = basetypes.CommonUnit(unit, nextType.Unit)
-		}
+		unit = basetypes.CommonUnit(unit, nextType.Unit)
 		reportOperands(ctx, items[0], items[i], meets, nextType)
 	}
 	checkSeriesLengths(ctx)
