@@ -9,6 +9,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -27,6 +29,8 @@
 #endif
 #include "openssl/ssl.h"
 #include "openssl/tls1.h"
+#include "openssl/x509.h"
+#include "openssl/x509_vfy.h"
 
 #include "driver/curl/curl.h"
 #include "driver/version/version.h"
@@ -105,6 +109,39 @@ public:
         return this->last;
     }
 };
+
+/// @brief what a connection to a server with the certificate of CERT_PATH did.
+struct Attempt {
+    CURLcode code = CURLE_OK;
+    /// @brief the number of certificates that the connection trusted.
+    std::size_t trusted = 0;
+};
+
+CURLcode count_trusted(CURL *, void *ssl_ctx, void *trusted) {
+    auto *store = SSL_CTX_get_cert_store(static_cast<SSL_CTX *>(ssl_ctx));
+    auto *certs = X509_STORE_get1_all_certs(store);
+    if (certs == nullptr) return CURLE_OUT_OF_MEMORY;
+    *static_cast<std::size_t *>(trusted) = static_cast<std::size_t>(sk_X509_num(certs));
+    sk_X509_pop_free(certs, X509_free);
+    return CURLE_OK;
+}
+
+Attempt connect(const TLSConfig &tls) {
+    HelloServer server;
+    init();
+    Attempt attempt;
+    CURL *handle = curl_easy_init();
+    const auto url = server.url();
+    curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(handle, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(handle, CURLOPT_NOPROXY, "*");
+    curl_easy_setopt(handle, CURLOPT_SSL_CTX_FUNCTION, count_trusted);
+    curl_easy_setopt(handle, CURLOPT_SSL_CTX_DATA, &attempt.trusted);
+    set_tls(handle, tls);
+    attempt.code = curl_easy_perform(handle);
+    curl_easy_cleanup(handle);
+    return attempt;
+}
 }
 
 /// @brief it should offer TLS 1.2 and 1.3 and the default key exchange groups of
@@ -140,6 +177,27 @@ TEST(SetTLS, OffersDefaultVersionsAndGroups) {
             0x0101, // ffdhe3072
         })
     );
+}
+
+/// @brief it should trust the roots of the system when the user gives no certificate
+/// authority.
+TEST(SetTLS, TrustsSystemRoots) {
+    const auto [code, trusted] = connect({});
+    EXPECT_EQ(code, CURLE_PEER_FAILED_VERIFICATION) << curl_easy_strerror(code);
+    EXPECT_GT(trusted, 0U);
+}
+
+/// @brief it should load the certificate authority of the user in place of the roots of
+/// the system.
+TEST(SetTLS, LoadsOnlyCertificateAuthority) {
+    std::ifstream file(CERT_PATH);
+    const std::string pem{
+        std::istreambuf_iterator<char>(file),
+        std::istreambuf_iterator<char>()
+    };
+    const auto [code, trusted] = connect({.certificate_authority = pem});
+    EXPECT_EQ(code, CURLE_OK) << curl_easy_strerror(code);
+    EXPECT_EQ(trusted, 1U);
 }
 
 /// @brief it should join a host and a port, and leave out an absent port.

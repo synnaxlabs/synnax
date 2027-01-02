@@ -390,6 +390,7 @@ cc_library(
             'CURL_CA_BUNDLE=\\"/etc/ssl/cert.pem\\"',
             'CURL_CA_PATH=\\"/etc/ssl/certs\\"',
         ],
+        "@platforms//os:windows": ["CURL_CA_NATIVE"],
         "//conditions:default": [],
     }) + select({
         ":use_boringssl": [
