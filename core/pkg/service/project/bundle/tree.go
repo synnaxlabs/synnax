@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,19 +19,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/zip"
 )
 
-// readTree reads the tree of one project in files, with no read of the DB.
-func (s *Service) readTree(ctx context.Context, files zip.Files) (Bundle, error) {
+// readTree reads the tree of one project in files with picks, with no read of the DB.
+func (s *Service) readTree(
+	ctx context.Context,
+	files zip.Files,
+	picks []impact.CopyPick,
+) (Bundle, error) {
 	texts := make(map[string]string, len(files))
 	for path, content := range files {
 		texts[path] = string(content)
 	}
-	tree, err := s.copier.ReadProject(ctx, texts)
+	tree, err := s.copier.ReadProject(ctx, texts, picks)
 	if err != nil {
 		return Bundle{}, err
 	}
@@ -45,12 +50,11 @@ func (s *Service) importTree(
 	tx gorp.Tx,
 	b Bundle,
 ) (project.Project, error) {
-	made, err := s.copier.CreateProject(ctx, tx, *b.tree, session.CopyOptions{
-		RenameIfTaken: b.RenameIfTaken,
-		Retrievable:   b.readable,
-		Allows:        b.allows,
-	})
+	made, err := s.copier.CreateProject(ctx, tx, *b.tree, b.copyOptions())
 	if err != nil {
+		return project.Project{}, err
+	}
+	if err = b.checkToken(made.Lines); err != nil {
 		return project.Project{}, err
 	}
 	for _, st := range copyStatuses(made) {
@@ -69,8 +73,10 @@ func (s *Service) importTree(
 }
 
 // copyStatuses returns the statuses that tell what differs in made from its files: each
-// Arc to deploy, each empty link, each task with auto start in its file, each global
-// item that this Core has with other contents, and each retention rule left out.
+// Arc to deploy, each empty link, each device left out, each task with auto start in
+// its file, each global item that this Core has with other contents, and each retention
+// rule
+// left out.
 func copyStatuses(made session.Copy) []status.Status[any] {
 	var out []status.Status[any]
 	arcs, empty := lo.FilterReject(
@@ -102,6 +108,21 @@ func copyStatuses(made session.Copy) []status.Status[any] {
 					"empty. Set each one before you use it.",
 				empty,
 				unmatchedLine,
+			),
+		})
+	}
+	if devices := lo.Filter(made.Lines, func(l impact.UnitLine, _ int) bool {
+		return *l.Choice == impact.UnitChoiceKeep
+	}); len(devices) > 0 {
+		out = append(out, status.Status[any]{
+			Name:    made.Project.Name,
+			Variant: status.VariantWarning,
+			Message: "Imported without some devices",
+			Description: listed(
+				"The import left out the devices below. Set up each one that a task "+
+					"needs on this Core.",
+				devices,
+				func(l impact.UnitLine) string { return "- `" + l.Path + "`" },
 			),
 		})
 	}

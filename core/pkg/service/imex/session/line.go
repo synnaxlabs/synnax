@@ -252,15 +252,9 @@ func noChoiceError(l *unitLine) error {
 		))
 	}
 	if l.needsDevice() {
-		return l.target.at(errors.Wrap(
-			validate.ErrValidation,
-			"a scan finds this device, so a person must pick the device that it is, or "+
-				"leave the file out",
-		))
+		return l.target.at(errNoDevice)
 	}
-	return l.target.at(errors.Wrap(
-		validate.ErrValidation, "needs a rack, and more than one fits",
-	))
+	return l.target.at(errManyRacks)
 }
 
 // checkDelete returns a validation error when l deletes a built-in record. It takes the
@@ -302,37 +296,56 @@ func (w *unitApply) pickRack(l *unitLine) error {
 	if err != nil {
 		return err
 	}
-	if pick := w.picks[l.Path].Rack; pick != nil {
-		if !slices.ContainsFunc(all, func(r rack.Rack) bool { return r.Key == *pick }) {
-			return l.target.at(errors.Wrapf(
-				validate.ErrValidation, "cannot use rack %d", *pick,
-			))
-		}
-		l.rack = pick.ResourceID()
-		return nil
+	l.rack, l.Racks, err = chooseRack(l.Type, all, w.picks[l.Path].Rack)
+	if err != nil {
+		return l.target.at(err)
 	}
-	if len(all) == 0 {
-		if i, ok := hardware.IntegrationOf(l.Type); ok {
-			return l.target.at(errors.Wrapf(
-				validate.ErrValidation, "no rack runs the %s integration", i,
-			))
-		}
-		return nil
-	}
-	l.rack = all[0].ResourceID()
-	if len(all) > 1 {
+	if len(l.Racks) > 0 {
 		l.Choice = nil
-		for _, r := range all {
-			l.Racks = append(l.Racks, r.Key)
-		}
 	}
 	return nil
 }
 
+// chooseRack returns the rack of a new record of type t: pick, or else the first one of
+// all. fits holds all of them when a person must pick one. The rack is the zero ID when
+// all is empty and t can do without one. chooseRack returns a validation error when all
+// does not hold pick.
+func chooseRack(
+	t resource.Type,
+	all []rack.Rack,
+	pick *rack.Key,
+) (chosen resource.ID, fits []rack.Key, err error) {
+	if pick != nil {
+		if !slices.ContainsFunc(all, func(r rack.Rack) bool { return r.Key == *pick }) {
+			return resource.ID{}, nil, errors.Wrapf(
+				validate.ErrValidation, "cannot use rack %d", *pick,
+			)
+		}
+		return pick.ResourceID(), nil, nil
+	}
+	if len(all) == 0 {
+		if i, ok := hardware.IntegrationOf(t); ok {
+			return resource.ID{}, nil, errors.Wrapf(
+				validate.ErrValidation, "no rack runs the %s integration", i,
+			)
+		}
+		return resource.ID{}, nil, nil
+	}
+	return all[0].ResourceID(), rackKeys(all), nil
+}
+
+// rackKeys returns the racks that a person can pick of all: none when all holds one.
+func rackKeys(all []rack.Rack) []rack.Key {
+	if len(all) < 2 {
+		return nil
+	}
+	return lo.Map(all, func(r rack.Rack, _ int) rack.Key { return r.Key })
+}
+
 // racksFor returns the racks that the subject can read and that can hold a new record
 // of type t.
-func (w *unitApply) racksFor(t resource.Type) ([]rack.Rack, error) {
-	q := w.services.Rack.NewRetrieve()
+func (w *writer) racksFor(t resource.Type) ([]rack.Rack, error) {
+	q := w.cfg.Rack.NewRetrieve()
 	if t == resource.TypeArc {
 		q = q.Where(rack.MatchIntegration(rack.IntegrationArc))
 	} else if i, ok := hardware.IntegrationOf(t); ok {
@@ -531,16 +544,21 @@ func (w *unitApply) finish() (UnitResult, error) {
 	})
 	w.res.Lines = make([]impact.UnitLine, len(w.lines))
 	for i, l := range w.lines {
-		l.Fits = append([]string{}, l.Fits...)
-		l.Racks = append([]rack.Key{}, l.Racks...)
-		l.Devices = append([]resource.ID{}, l.Devices...)
-		l.WaitsFor = append([]string{}, l.WaitsFor...)
-		l.Unmatched = append([]impact.UnmatchedLink{}, l.Unmatched...)
-		w.res.Lines[i] = l.UnitLine
+		w.res.Lines[i] = withLists(l.UnitLine)
 	}
 	var err error
 	w.res.Token, err = w.token()
 	return w.res, err
+}
+
+// withLists returns l with an empty list in place of each nil one.
+func withLists(l impact.UnitLine) impact.UnitLine {
+	l.Fits = append([]string{}, l.Fits...)
+	l.Racks = append([]rack.Key{}, l.Racks...)
+	l.Devices = append([]resource.ID{}, l.Devices...)
+	l.WaitsFor = append([]string{}, l.WaitsFor...)
+	l.Unmatched = append([]impact.UnmatchedLink{}, l.Unmatched...)
+	return l
 }
 
 // token returns the token of the plan of w: a hash of the files, the picks, and what

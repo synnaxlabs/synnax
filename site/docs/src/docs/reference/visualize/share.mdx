@@ -154,6 +154,63 @@ the import adds a number to the name, such as `Engine test (1)`.
 
 </Client.Tabs>
 
+### Bring the devices of the project
+
+`import` makes no device, because a copy with the address of the first rig would talk to
+the hardware of that rig. To bring the devices, plan the copy, pick what each device
+becomes, and apply the plan. A plan writes nothing.
+
+<Client.Tabs unavailable={{ console: "Use the Python or the TypeScript client." }}>
+
+  <Fragment slot="python">
+
+```python
+import synnax as sy
+
+plan = client.tree.plan_copy("engine-test.zip", rename_if_taken=True)
+for line in plan.lines:
+    print(line.path, line.choice, line.devices)
+
+plc = "projects/engine test/devices/plc.json"
+plan = client.tree.plan_copy(
+    "engine-test.zip",
+    rename_if_taken=True,
+    picks=[sy.tree.CopyPick(path=plc, choice="apply")],
+)
+copy = client.tree.apply_copy(plan)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const options = { filename: file, renameIfTaken: true };
+const { lines } = await client.tree.planCopy(bundle, options);
+for (const { path, choice, devices } of lines) console.log(path, choice, devices);
+
+const plc = "projects/engine test/devices/plc.json";
+const picked = { ...options, picks: [{ path: plc, choice: "apply" as const }] };
+const { token } = await client.tree.planCopy(bundle, picked);
+const copy = await client.tree.applyCopy(bundle, { ...picked, token });
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+- **A device that you set up**, such as a Modbus server: pick `apply` to make it as the
+  file says. To change its connection first, give the changed text of its file as
+  `file`. When several Drivers run its integration, give the key of one in `rack`.
+- **A device that a scan finds**, such as an NI module: give the ID of a global device
+  of this Core as `device`. The line lists the ones that fit. The copy names the device
+  after the file and moves it into the project.
+- **A device with no pick** stays out. The links to it stay empty, unless this Core has
+  a global device with its name.
+
+A line also lists each secret and certificate that this Core does not have. The apply
+fails when the plan is no longer the same.
+
 To create the visualizations of a project from a script, see
 [visualizations in code](/reference/visualize/code).
 
@@ -173,11 +230,14 @@ The project gets its own channels and calculations, with no recorded data. The i
 fails when a global channel, Arc program, or folder of either has the same name as one
 at the top of the project.
 
-A device, a secret, or a certificate does not come with a project. The import links the
-one with the same name on this Core. When there is none, the link stays empty, and a
-status lists it. An imported Arc automation is not deployed, so it does not start by
-itself. A status lists each one that was deployed on the Core that made the file. Deploy
-those that this Core must run.
+The file holds each device of the project, but an import makes none of them, and a
+status lists the ones that it left out. The file names a secret or a certificate and
+never holds its value. The import links the device, secret, or certificate with the same
+name on this Core. When there is none, the link stays empty, and a status lists it. To
+bring the devices too, see
+[the devices of the project](#bring-the-devices-of-the-project). An imported Arc
+automation is not deployed, so it does not start by itself. A status lists each one that
+was deployed on the Core that made the file. Deploy those that this Core must run.
 
 An imported task keeps its auto start setting, so it can start the next time the Driver
 starts. When a task of this Core already starts on the same device, the import turns

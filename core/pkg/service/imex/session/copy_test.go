@@ -90,6 +90,7 @@ func copierOf(c core) *session.Copier {
 		Group:       c.Group,
 		Arc:         c.Arc,
 		Task:        c.Task,
+		Rack:        c.Rack,
 	}))
 }
 
@@ -109,7 +110,7 @@ var _ = Describe("Copier", func() {
 	) (session.Copy, error) {
 		GinkgoHelper()
 		copier := copierOf(to)
-		read := MustSucceed(copier.ReadProject(ctx, files))
+		read := MustSucceed(copier.ReadProject(ctx, files, nil))
 		var out session.Copy
 		err := to.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			out, err = copier.CreateProject(ctx, tx, read, opts)
@@ -1260,13 +1261,13 @@ var _ = Describe("Copier", func() {
 			files["README.md"] = "# Stand 3"
 			files["projects/stand 3/arc/NOTES.md"] = "Notes"
 			files[".github/workflows/plan.json"] = "{"
-			Expect(copierOf(c).ReadProject(ctx, files)).ToNot(BeZero())
+			Expect(copierOf(c).ReadProject(ctx, files, nil)).ToNot(BeZero())
 		})
 
 		DescribeTable("Should refuse",
 			func(ctx SpecContext, change func(), message string) {
 				change()
-				Expect(copierOf(c).ReadProject(ctx, files)).Error().To(SatisfyAll(
+				Expect(copierOf(c).ReadProject(ctx, files, nil)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(message)),
 				))
@@ -1311,9 +1312,6 @@ var _ = Describe("Copier", func() {
 			Entry("a folder that no tree has", func() {
 				files[root+"plots/pressure.json"] = files[plot]
 			}, "plots/pressure.json: a tree has no such file or folder"),
-			Entry("the file of a device, which no copy reads", func() {
-				files[root+"devices/mod1.json"] = `{"type":"ni_device","name":"Mod 1"}`
-			}, "devices/mod1.json: a copy holds no device, and this file is a ni_device"),
 			Entry("a name for the folder of a type", func() {
 				files[root+"lineplots/folder.json"] = `{"name":"Plots"}`
 			}, "only a folder of records can have a name"),
@@ -1337,7 +1335,7 @@ var _ = Describe("Copier", func() {
 		It("Should name each wrong file", func(ctx SpecContext) {
 			files[plot] = files[root+"project.json"]
 			files[root+"panels/operations.json"] = "{"
-			Expect(copierOf(c).ReadProject(ctx, files)).Error().To(
+			Expect(copierOf(c).ReadProject(ctx, files, nil)).Error().To(
 				WithTransform(overWire, SatisfyAll(
 					MatchError(ContainSubstring(plot+": type: no importer registered")),
 					MatchError(ContainSubstring(root+"panels/operations.json: ")),

@@ -27,7 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -75,15 +77,11 @@ var projectTypes = lo.Without(
 	resource.TypePolicy,
 )
 
-// copyTypes are those of projectTypes that a copy of a project holds. A copy holds no
-// device, since it names no rack for a new one.
-var copyTypes = lo.Without(projectTypes, resource.DeviceTypes()...)
-
 // carriedTypes are the types of the global records that a copy of a project holds when
-// a file of the copy names them, in the order of copyTypes. No file names a panel. A
+// a file of the copy names them, in the order of projectTypes. No file names a panel. A
 // copy holds no global channel, since a new channel has no samples and nothing writes
 // it.
-var carriedTypes = lo.Without(copyTypes, resource.TypePanel, resource.TypeChannel)
+var carriedTypes = lo.Without(projectTypes, resource.TypePanel, resource.TypeChannel)
 
 // CopierConfig is the configuration for creating a Copier.
 type CopierConfig struct {
@@ -123,6 +121,10 @@ type CopierConfig struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// Rack finds the racks for the new records that need one.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
 }
 
 var _ config.Config[CopierConfig] = CopierConfig{}
@@ -138,6 +140,7 @@ func (c CopierConfig) Override(other CopierConfig) CopierConfig {
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Arc = override.Nil(c.Arc, other.Arc)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.Rack = override.Nil(c.Rack, other.Rack)
 	return c
 }
 
@@ -153,6 +156,7 @@ func (c CopierConfig) Validate() error {
 	v.NotNil("group", c.Group)
 	v.NotNil("arc", c.Arc)
 	v.NotNil("task", c.Task)
+	v.NotNil("rack", c.Rack)
 	return v.Error()
 }
 
@@ -198,7 +202,7 @@ func (c *Copier) Export(
 		}
 		files = append(files, header)
 	}
-	inProject, err := proj.Files(copyTypes...)
+	inProject, err := proj.Files(projectTypes...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -304,22 +308,29 @@ type ProjectFiles struct {
 	folderRules []fileRecord
 	// coreRule is the retention rule of the whole Core, or nil. No copy makes it.
 	coreRule *fileRecord
+	// picks are the picks for the devices by their files.
+	picks map[string]impact.UnitPick
 }
 
 // ReadProject reads files, the files of a tree with one project, by their paths from
 // its root. The tree has no global record of another type than those that a copy
 // carries. ReadProject returns a validation error that names every file that it cannot
-// read. It does not look for the records that the links name.
+// read. It does not look for the records that the links name. picks are what a person
+// picked for the files of devices, at most one for each file. The copy leaves out a
+// device with no pick.
 func (c *Copier) ReadProject(
 	ctx context.Context,
 	files map[string]string,
+	picks []impact.CopyPick,
 ) (ProjectFiles, error) {
 	if _, ok := files[imex.FormatFilename]; !ok {
 		return ProjectFiles{}, errors.Wrapf(
 			validate.ErrValidation, "a tree needs a %s file", imex.FormatFilename,
 		)
 	}
-	units, err := readFiles(c.cfg.ImEx, files, newLifter(ctx, c.cfg.ImEx))
+	units, err := readFiles(
+		c.cfg.ImEx, withPicked(files, picks), newLifter(ctx, c.cfg.ImEx),
+	)
 	if err != nil {
 		return ProjectFiles{}, err
 	}
@@ -332,11 +343,11 @@ func (c *Copier) ReadProject(
 	}
 	global, proj := units[0], units[1]
 	if err = errors.Join(
-		checkTypes(global, carriedTypes), checkTypes(proj, copyTypes),
+		checkTypes(global, carriedTypes), checkTypes(proj, projectTypes),
 	); err != nil {
 		return ProjectFiles{}, err
 	}
-	return ProjectFiles{
+	read := ProjectFiles{
 		file:    path.Join(proj.folder, projectFilename),
 		name:    proj.name,
 		carried: global.records,
@@ -345,7 +356,11 @@ func (c *Copier) ReadProject(
 		rule:        proj.rule,
 		folderRules: proj.folderRules,
 		coreRule:    global.rule,
-	}, nil
+	}
+	if err = read.pickDevices(picks); err != nil {
+		return ProjectFiles{}, err
+	}
+	return read, nil
 }
 
 // checkTypes returns an error for each record of u whose type is not one of types.
@@ -354,9 +369,7 @@ func checkTypes(u unitFiles, types []resource.Type) error {
 	for _, rec := range u.records {
 		if !slices.Contains(types, rec.typ) {
 			message := "a copy holds no %s outside the project"
-			if resource.IsDevice(rec.typ) {
-				message = "a copy holds no device, and this file is a %s"
-			} else if u.folder != "" {
+			if u.folder != "" {
 				message = "a project holds no %s"
 			}
 			wrong = append(wrong, rec.at(errors.Wrapf(
@@ -382,6 +395,10 @@ type CopyOptions struct {
 
 // Copy is what CreateProject made.
 type Copy struct {
+	// Lines are the devices of the files, and each other record with a link to a record
+	// that this Core does not have, sorted by path. A file whose device this Core has
+	// outside every project, with the same name, has no line.
+	Lines []impact.UnitLine
 	// Project is the new project.
 	Project project.Project
 	// Records are the new records in the project.
@@ -447,10 +464,15 @@ type Unmatched struct {
 // when it has another name here. Any other becomes a record of the new project. A
 // record or a folder gets a free name when a global one holds its name, but an Arc, a
 // channel, and their folders do not, since the text of an Arc or of a calculation names
-// them. CreateProject returns a validation error that lists every channel link whose
+// them. CreateProject makes only the devices that a person picked. It writes the file
+// of
+// a found device to the global device that the person picked for it, and moves that
+// device into the project. CreateProject returns a validation error that lists every
+// channel link whose
 // path matches no channel of files or of this Core. A new channel has no samples. A
-// link to a record that no copy brings, such as a device or a secret, stays empty when
-// this Core has no such record, and the Copy lists it. A tab of a panel with such a
+// link to a secret, to a device that the copy leaves out, or to another record that no
+// copy brings stays empty when this Core has no such record, and the Copy lists it. A
+// tab of a panel with such a
 // link is left out. No new Arc has a task, so none can start before a person deploys
 // it, and the Copy lists each Arc whose file has one as a link to a rack. A new task
 // keeps auto start, unless a task that this Core had before starts on one of its
@@ -464,13 +486,41 @@ func (c *Copier) CreateProject(
 	files ProjectFiles,
 	opts CopyOptions,
 ) (Copy, error) {
+	return c.createProject(ctx, tx, files, opts, true)
+}
+
+// Plan returns what CreateProject would make of files. It writes what CreateProject
+// writes in tx, so it finds each error that only a write finds, and the caller must
+// roll tx back. It fails as CreateProject does, but a picked device that needs a pick
+// of its rack has a line with no choice.
+func (c *Copier) Plan(
+	ctx context.Context,
+	tx gorp.Tx,
+	files ProjectFiles,
+	opts CopyOptions,
+) (Copy, error) {
+	return c.createProject(ctx, tx, files, opts, false)
+}
+
+func (c *Copier) createProject(
+	ctx context.Context,
+	tx gorp.Tx,
+	files ProjectFiles,
+	opts CopyOptions,
+	strict bool,
+) (Copy, error) {
 	proj := project.Project{Name: files.name}
 	if err := c.cfg.Project.NewWriter(tx).
 		WithRenameIfTaken(opts.RenameIfTaken).
 		Create(ctx, &proj); err != nil {
 		return Copy{}, inFile(err, files.file)
 	}
-	w := &copyWriter{out: Copy{Project: proj}}
+	w := &copyWriter{
+		out:    Copy{Project: proj},
+		strict: strict,
+		picks:  files.picks,
+		used:   make(set.Set[resource.ID]),
+	}
 	w.writer = newWriter(ctx, tx, c.cfg, writerOptions{
 		project:     &proj.Key,
 		freeNames:   true,
@@ -484,9 +534,14 @@ func (c *Copier) CreateProject(
 		return Copy{}, err
 	}
 	recs := slices.Concat(missing, files.records)
-	for _, t := range copyTypes {
+	for _, t := range projectTypes {
 		ofType := lo.Filter(recs, func(r fileRecord, _ int) bool { return r.typ == t })
-		if err = w.create(ofType); err != nil {
+		if resource.IsDevice(t) {
+			err = w.createDevices(t, ofType)
+		} else {
+			err = w.create(ofType)
+		}
+		if err != nil {
 			return Copy{}, err
 		}
 		if err = w.complete(t); err != nil {
@@ -512,6 +567,7 @@ func (c *Copier) CreateProject(
 	if err = w.createRules(files); err != nil {
 		return Copy{}, err
 	}
+	w.sortLines()
 	return w.out, nil
 }
 
@@ -521,11 +577,18 @@ type copyWriter struct {
 	// starting holds the devices of the tasks that start with the Driver and that this
 	// Core had before the copy. It is nil until startingDevices reads them.
 	starting set.Set[resource.ID]
-	out      Copy
+	// strict refuses a picked device that needs a pick of its rack.
+	strict bool
+	// picks are the picks for the devices by their files.
+	picks map[string]impact.UnitPick
+	// used are the global devices of this Core that a file of the copy names.
+	used set.Set[resource.ID]
+	out  Copy
 }
 
 // leave leaves out a link that names no record of this Core, and lists it, unless a
-// copy carries the records of its type.
+// copy makes each record of its type. It does not list the link of a device to another
+// one, such as its chassis, since the scan of the device keeps it.
 func (w *copyWriter) leave(
 	rec fileRecord,
 	t resource.Type,
@@ -534,8 +597,15 @@ func (w *copyWriter) leave(
 ) (bool, error) {
 	// A new record of the project names no project, so it cannot keep a link that a
 	// global record has to a record of a project.
-	if name.Project == "" && slices.Contains(carriedTypes, t) {
+	if name.Project == "" && slices.Contains(carriedTypes, t) &&
+		!resource.IsDevice(t) {
 		return false, nil
+	}
+	if resource.IsDevice(rec.typ) && resource.IsDevice(t) {
+		return true, nil
+	}
+	if err := w.listUnmatched(rec, t, at, name); err != nil {
+		return false, err
 	}
 	w.out.Unmatched = append(w.out.Unmatched, Unmatched{
 		File: rec.file, Path: slices.Concat(rec.entry, at), Type: t, Name: name.Text,
@@ -566,7 +636,10 @@ func (w *copyWriter) missing(carried []fileRecord) ([]fileRecord, error) {
 			out = append(out, rec)
 			continue
 		}
-		w.recs.match(rec.path(), id, resource.ID{})
+		w.recs.match(rec.linkName(), id, resource.ID{})
+		if resource.IsDevice(rec.typ) {
+			w.used.Add(id)
+		}
 		same, err := stored.holds(id, rec)
 		if err != nil {
 			return nil, rec.at(err)
@@ -603,12 +676,13 @@ func (t *Tree) find(rec fileRecord) (id resource.ID, ok bool, err error) {
 		return resource.ID{}, false, err
 	}
 	for _, r := range all {
+		// A device can be in any folder, since its name is unique.
 		if r.readable && r.project == t.recs.project && r.Name == rec.env.Name &&
-			slices.EqualFunc(r.folders, rec.folders, func(
-				f resource.Resource, name string,
-			) bool {
-				return f.Name == name
-			}) {
+			(resource.IsDevice(r.ID.Type) || slices.EqualFunc(
+				r.folders, rec.folders, func(f resource.Resource, name string) bool {
+					return f.Name == name
+				},
+			)) {
 			return r.ID, true, nil
 		}
 	}
@@ -650,7 +724,7 @@ func (t *Tree) holds(id resource.ID, rec fileRecord) (bool, error) {
 func (w *copyWriter) create(recs []fileRecord) error {
 	var wrong []error
 	for _, rec := range recs {
-		id, err := w.write(rec, nil)
+		id, err := w.createOne(rec, nil)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return rec.at(err)
 		}
@@ -658,10 +732,23 @@ func (w *copyWriter) create(recs []fileRecord) error {
 			wrong = append(wrong, rec.at(err))
 			continue
 		}
-		w.recs.match(rec.path(), id, w.out.Project.ResourceID())
 		w.out.Records = append(w.out.Records, id)
 	}
 	return errors.Join(wrong...)
+}
+
+// createOne writes rec as a new record, or to the stored one, and makes the other files
+// name that record by rec.
+func (w *copyWriter) createOne(
+	rec fileRecord,
+	stored *resource.ID,
+) (resource.ID, error) {
+	id, err := w.write(rec, stored)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	w.recs.match(rec.linkName(), id, w.out.Project.ResourceID())
+	return id, nil
 }
 
 // autoStartField is the field of a task file that starts the task with the Driver.

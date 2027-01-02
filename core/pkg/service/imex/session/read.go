@@ -114,6 +114,24 @@ func (r fileRecord) path() string {
 	return strings.Join(append(slices.Clip(r.folders), r.env.Name), pathSeparator)
 }
 
+// linkName returns what the file of another record names the record by: its name alone
+// for a device, and its path for any other one.
+func (r fileRecord) linkName() string {
+	if resource.IsDevice(r.typ) {
+		return r.env.Name
+	}
+	return r.path()
+}
+
+// linePath returns the path of the line of the record: that of its file, and for a file
+// with a list, "#" and the name of the record.
+func (r fileRecord) linePath() string {
+	if r.entry == nil {
+		return r.file
+	}
+	return r.file + "#" + r.env.Name
+}
+
 // uniqueTypes are the types whose name is unique among all records of the type in a
 // unit, whatever their folder. The name of any other type is unique in its folder.
 var uniqueTypes = set.New(

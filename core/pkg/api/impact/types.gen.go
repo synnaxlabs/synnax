@@ -920,6 +920,59 @@ func (u UnitApplyParams) Validate() error {
 	return v.Error()
 }
 
+// CopyPlanParams are the params of the plan of a copy. The body is a zip with these
+// params in params.json, and the archive of the project in import.zip.
+type CopyPlanParams struct {
+	// Filename is the name of the archive, which names the project when its files do
+	// not.
+	Filename string `json:"filename" msgpack:"filename"`
+	// RenameIfTaken gives the project the first free number, such as "Stand 4 (1)",
+	// when another project holds its name. Without it, a taken name fails the copy.
+	RenameIfTaken bool `json:"rename_if_taken" msgpack:"rename_if_taken"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.CopyPick `json:"picks" msgpack:"picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CopyPlanParams) Validate() error {
+	v := validate.New()
+	for i := range c.Picks {
+		v.Exec(func() error { return validate.PathedError(c.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// CopyApplyParams are the params of the apply of a copy, whose body is that of its
+// plan.
+type CopyApplyParams struct {
+	CopyPlanParams
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CopyApplyParams) Validate() error {
+	v := validate.New()
+	v.Exec(c.CopyPlanParams.Validate)
+	return v.Error()
+}
+
+// CopyApplyResponse is the project that a copy made.
+type CopyApplyResponse struct {
+	// Project is the new project.
+	Project project.Project `json:"project" msgpack:"project"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CopyApplyResponse) Validate() error {
+	v := validate.New()
+	v.Exec(func() error { return validate.PathedError(c.Project.Validate(), "project") })
+	return v.Error()
+}
+
 // PullPlanRequest asks what a pull of one unit does. A pull applies the files of a unit
 // from the Git branch that the Core follows.
 type PullPlanRequest struct {

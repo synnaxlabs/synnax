@@ -193,6 +193,13 @@ type Transport struct {
 	ImpactUnitPlan freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
 	// ImpactUnitApply applies the files of its body with the caller's picks.
 	ImpactUnitApply freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
+	// ImpactCopyPlan returns what the copy of the project in its body would do.
+	ImpactCopyPlan freighter.UnaryServer[apiimpact.CopyFiles, impact.CopyPlan]
+	// ImpactCopyApply makes a project from its body with the caller's picks.
+	ImpactCopyApply freighter.UnaryServer[
+		apiimpact.CopyFiles,
+		apiimpact.CopyApplyResponse,
+	]
 	// ImpactPullPlan returns what a pull of a unit from Git would do.
 	ImpactPullPlan freighter.UnaryServer[apiimpact.PullPlanRequest, apiimpact.PullPlan]
 	// ImpactPullApply pulls a unit from Git with the caller's picks.
@@ -889,6 +896,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactUnitFind,
 		t.ImpactUnitPlan,
 		t.ImpactUnitApply,
+		t.ImpactCopyPlan,
+		t.ImpactCopyApply,
 		t.ImpactPullPlan,
 		t.ImpactPullApply,
 		t.ImpactRestorePlan,
@@ -1360,6 +1369,12 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.UnitPlanHandler(l.binder),
 	)
 	t.ImpactUnitApply.BindHandler(l.Impact.UnitApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactCopyPlan,
+		l.Impact.CopyPlanHandler(l.binder),
+	)
+	t.ImpactCopyApply.BindHandler(l.Impact.CopyApplyHandler(l.binder))
 	bind.RetrieveHandler(
 		l.binder,
 		t.ImpactPullPlan,
@@ -2038,6 +2053,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		ImEx:     cfg.Service.ImEx,
 		Applier:  cfg.Service.Applier,
 		GitUnit:  cfg.Service.GitUnit,
+		Bundle:   cfg.Service.Bundle,
+		DB:       cfg.Distribution.DB,
 	}); err != nil {
 		return nil, err
 	}

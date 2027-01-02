@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,7 +32,7 @@ export const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
  *
  * @internal
  */
-export const onePerPath = (picks: UnitPick[] = []): UnitPick[] => {
+export const onePerPath = <P extends UnitPick>(picks: P[] = []): P[] => {
   const paths = new Set<string>();
   for (const { path } of picks) {
     if (paths.has(path)) throw new ValidationError(`two picks for the path ${path}`);

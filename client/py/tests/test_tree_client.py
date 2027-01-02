@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -57,6 +57,17 @@ class Core(HTTPCore):
         holders = {"entries": [], "kept": 0, "token": "", "records": []}
         plan = {"project": PROJECT, "lines": [], "holders": holders, "token": "5e"}
         self.replies.append((200, json.dumps(plan)))
+
+    def reply_copy_plan(self, *lines: dict[str, object]) -> None:
+        """Answers a plan of a copy with lines."""
+        self.replies.append((200, json.dumps({"lines": lines, "token": "5e"})))
+
+    def params(self) -> dict[str, object]:
+        """The params that the last request uploaded."""
+        with zipfile.ZipFile(io.BytesIO(self.sent[-1][1])) as archive:
+            params = json.loads(archive.read("params.json"))
+        assert isinstance(params, dict)
+        return params
 
     @property
     def uploaded(self) -> set[str]:
@@ -318,3 +329,50 @@ class TestPlan:
         core.replies.append((413, ""))
         with pytest.raises(TooLargeError, match="refused the unit as too large"):
             core.tree.plan(root / UNIT)
+
+
+class TestCopy:
+    PLC = f"{UNIT}/devices/plc.json"
+
+    @pytest.fixture
+    def archive(self, tmp_path: Path) -> Path:
+        """An export of a project. The fake Core does not read it."""
+        path = tmp_path / "Stand 3.zip"
+        path.write_bytes(b"archive")
+        return path
+
+    def test_plan_and_apply(self, core: Core, archive: Path) -> None:
+        """Should apply the archive with the picks and the token of the plan."""
+        pick = sy.tree.CopyPick(path=self.PLC, choice="apply", file="{}")
+        core.reply_copy_plan()
+        plan = core.tree.plan_copy(archive, picks=[pick], rename_if_taken=True)
+        assert plan.lines == []
+        params = {
+            "filename": "Stand 3.zip",
+            "rename_if_taken": True,
+            "picks": [{"path": self.PLC, "choice": "apply", "file": "{}"}],
+        }
+        assert core.params() == params
+        core.replies.append(
+            (200, json.dumps({"project": {"key": PROJECT, "name": "Stand 3 (1)"}}))
+        )
+        assert core.tree.apply_copy(plan).name == "Stand 3 (1)"
+        assert core.params() == {**params, "token": "5e"}
+        assert core.uploaded == {"params.json", "import.zip"}
+        assert [path for path, _ in core.sent] == [
+            "/impact/copy/plan",
+            "/impact/copy/apply",
+        ]
+
+    def test_two_picks(self, core: Core, archive: Path) -> None:
+        """Should refuse two picks for one path before it sends the archive."""
+        pick = sy.tree.CopyPick(path=self.PLC, choice="keep")
+        with pytest.raises(sy.ValidationError, match=f"two picks .* {self.PLC}"):
+            core.tree.plan_copy(archive, picks=[pick, pick])
+        assert core.sent == []
+
+    def test_too_large(self, core: Core, archive: Path) -> None:
+        """Should say that the archive is too large."""
+        core.replies.append((413, ""))
+        with pytest.raises(TooLargeError, match="refused the file as too large"):
+            core.tree.plan_copy(archive)

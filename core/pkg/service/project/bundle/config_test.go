@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,6 +28,7 @@ var _ = Describe("Config", func() {
 			Calculation: calculationSvc,
 			Arc:         arcSvc,
 			Task:        taskSvc,
+			Rack:        rackSvc,
 			Status:      statusSvc,
 			DB:          db,
 		}
@@ -82,6 +83,7 @@ var _ = Describe("Config", func() {
 		),
 		Entry("arc", func(c *bundle.Config) { c.Arc = nil }, "arc: must be non-nil"),
 		Entry("task", func(c *bundle.Config) { c.Task = nil }, "task: must be non-nil"),
+		Entry("rack", func(c *bundle.Config) { c.Rack = nil }, "rack: must be non-nil"),
 		Entry(
 			"status",
 			func(c *bundle.Config) { c.Status = nil },

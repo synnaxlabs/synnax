@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -74,6 +75,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	GitUnit *unit.Service
+	// Bundle plans and applies the copy of a project.
+	//
+	// [REQUIRED]
+	Bundle *bundle.Service
+	// DB holds the policies that decide what a copy can name.
+	//
+	// [REQUIRED]
+	DB *gorp.DB
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -88,6 +97,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
 	c.Applier = override.Nil(c.Applier, other.Applier)
 	c.GitUnit = override.Nil(c.GitUnit, other.GitUnit)
+	c.Bundle = override.Nil(c.Bundle, other.Bundle)
+	c.DB = override.Nil(c.DB, other.DB)
 	return c
 }
 
@@ -102,6 +113,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("imex", c.ImEx)
 	v.NotNil("applier", c.Applier)
 	v.NotNil("git_unit", c.GitUnit)
+	v.NotNil("bundle", c.Bundle)
+	v.NotNil("db", c.DB)
 	return v.Error()
 }
 

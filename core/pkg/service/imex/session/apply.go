@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/commit"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/retention/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -53,10 +52,6 @@ type ApplierConfig struct {
 	//
 	// [REQUIRED]
 	Commit *commit.Service
-	// Rack finds the racks for the new records that need one.
-	//
-	// [REQUIRED]
-	Rack *rack.Service
 	// Status tells which tasks are running.
 	//
 	// [REQUIRED]
@@ -72,7 +67,6 @@ func (c ApplierConfig) Override(other ApplierConfig) ApplierConfig {
 	c.ChannelTree = override.Nil(c.ChannelTree, other.ChannelTree)
 	c.Impact = override.Nil(c.Impact, other.Impact)
 	c.Commit = override.Nil(c.Commit, other.Commit)
-	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Status = override.Nil(c.Status, other.Status)
 	return c
 }
@@ -85,7 +79,6 @@ func (c ApplierConfig) Validate() error {
 	v.NotNil("channel_tree", c.ChannelTree)
 	v.NotNil("impact", c.Impact)
 	v.NotNil("commit", c.Commit)
-	v.NotNil("rack", c.Rack)
 	v.NotNil("status", c.Status)
 	return v.Error()
 }

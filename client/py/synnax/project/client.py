@@ -205,8 +205,9 @@ class Client:
 
         The Core creates a new project and imports every file in one transaction, so a
         failure leaves nothing behind. The project uses each global item that the Core
-        already has, and gets its own copy of the others. A status lists each link that
-        the Core has no match for, such as a device.
+        already has, and gets its own copy of the others. It makes no device:
+        ``client.tree.apply_copy`` does. A status lists each device left out, and each
+        link that the Core has no match for.
 
         :param source: The path of the archive. It must have a ``.zip`` extension.
         :param rename_if_taken: Whether a project whose name is taken gets the first

@@ -14,11 +14,17 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
+from pydantic import BaseModel
+
 from freighter import Empty, HTTPClient, RequestTooLarge, UnaryClient
 from synnax import impact, project
 from synnax.exceptions import TooLargeError, ValidationError, _too_large
 from synnax.imex import ExportedFiles, UnnamedLink
 from synnax.impact import (
+    CopyApplyParams,
+    CopyApplyResponse,
+    CopyPick,
+    CopyPlanParams,
     TreeExportRequest,
     TreeSchemaResponse,
     UnitApplyParams,
@@ -90,6 +96,23 @@ class Plan:
     warnings: list[str]
     _token: str = field(repr=False)
     _upload: _Upload = field(repr=False)
+
+
+@dataclass(frozen=True)
+class CopyPlan:
+    """What the copy of a project from its archive does, as far as a person must know or
+    pick it.
+
+    Attributes:
+        lines: Are the devices of the archive, and each other record with a link that
+            the Core has no match for, sorted by path. The copy leaves out a device
+            whose choice is ``"keep"``. A line with no choice needs a pick of its rack.
+    """
+
+    lines: list[UnitLine]
+    _token: str = field(repr=False)
+    _source: Path = field(repr=False)
+    _params: CopyPlanParams = field(repr=False)
 
 
 class Client:
@@ -287,6 +310,71 @@ class Client:
         )
         upload = replace(plan._upload, params=params)
         return self._send("/impact/unit/apply", upload, plan.warnings)
+
+    def plan_copy(
+        self,
+        source: FilePath,
+        *,
+        picks: list[CopyPick] | None = None,
+        rename_if_taken: bool = False,
+    ) -> CopyPlan:
+        """Plans the copy of the project in a zip archive that ``projects.export``
+        wrote. It writes nothing.
+
+        :param source: The path of the archive.
+        :param picks: The picks for the devices of the archive, at most one for each
+            path. The copy leaves out a device with no pick.
+        :param rename_if_taken: Whether a project whose name is taken gets the first
+            free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a
+            ValidationError.
+        :returns: The plan, which ``apply_copy`` takes.
+        :raises TooLargeError: If the archive is too large for one request.
+        :raises ValidationError: If the archive is no export of a project, or if a file
+            or a pick cannot be applied.
+        """
+        source = Path(source)
+        params = CopyPlanParams(
+            filename=source.name,
+            rename_if_taken=rename_if_taken,
+            picks=_one_per_path(picks),
+        )
+        res = self._send_copy("/impact/copy/plan", source, params, impact.CopyPlan)
+        return CopyPlan(
+            lines=res.lines, _token=res.token, _source=source, _params=params
+        )
+
+    def apply_copy(self, plan: CopyPlan) -> project.Project:
+        """Makes a new project from the archive of plan, with the picks that the plan
+        was made with, in one transaction. ``projects.import_`` does the same with no
+        pick, so it makes no device.
+
+        :returns: The new project.
+        :raises PlanChangedError: If the plan is no longer the same, before any write.
+        :raises ValidationError: If a device needs a pick of its rack.
+        :raises AccessDenied: If the caller cannot make each record.
+        """
+        params = CopyApplyParams.model_validate(
+            {**dict(plan._params), "token": plan._token}
+        )
+        return self._send_copy(
+            "/impact/copy/apply", plan._source, params, CopyApplyResponse
+        ).project
+
+    def _send_copy[R: BaseModel](
+        self, target: str, source: Path, params: CopyPlanParams, response: type[R]
+    ) -> R:
+        with tempfile.TemporaryDirectory() as folder:
+            body = Path(folder) / "copy.zip"
+            with zipfile.ZipFile(body, "w") as archive:
+                archive.writestr(
+                    "params.json",
+                    params.model_dump_json(by_alias=True, exclude_none=True),
+                )
+                archive.write(source, "import.zip")
+            try:
+                return self._files.upload(target, body, response)
+            except RequestTooLarge as e:
+                raise TooLargeError(_too_large("file", e)) from e
 
     def _old_folders(
         self, root: Path, written: set[str], keys: list[project.Key]

@@ -8,12 +8,14 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.imex import UnnamedLink
-from synnax.impact import UnitLine as Line, UnitPick as Pick, UnmatchedLink
-from synnax.tree.client import Client, Export, Plan
+from synnax.impact import CopyPick, UnitLine as Line, UnitPick as Pick, UnmatchedLink
+from synnax.tree.client import Client, CopyPlan, Export, Plan
 from synnax.tree.errors import GitError, UnknownProjectError
 
 __all__ = [
     "Client",
+    "CopyPick",
+    "CopyPlan",
     "Export",
     "GitError",
     "Line",
