@@ -560,6 +560,9 @@ export class Client extends query.Retriever<
         ? p
         : this.sugarOne({ ...p.payload, configuration: range.configuration }),
     );
+    // A reread for the attach of another client can land before the answer, so the
+    // client reads the range once more.
+    if (this.store.has(key)) this.store.refetch([key]);
     return warnings;
   }
 

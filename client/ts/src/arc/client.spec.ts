@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -32,24 +32,25 @@ const createStreamedClient = async (send: Mock) => {
     lookUpProject: async () => "",
   });
   const statuses = new status.Client({ unary, cache });
+  const tasks = new task.Client({
+    unary,
+    framer: frames,
+    cache,
+    channels: cache.createTable({ name: "channels" }),
+    groups: cache.createTable({ name: "folders" }),
+    statuses,
+    lookUpChannels: async () => [],
+  });
   const arcs = new arc.Client({
     unary,
     stream,
-    tasks: new task.Client({
-      unary,
-      framer: frames,
-      cache,
-      channels: cache.createTable({ name: "channels" }),
-      groups: cache.createTable({ name: "folders" }),
-      statuses,
-      lookUpChannels: async () => [],
-    }),
+    tasks,
     cache,
     statuses,
     batch: new batch.Client(unary),
   });
   await cache.ensureStreaming();
-  return { arcs, push };
+  return { arcs, tasks, push };
 };
 
 /** An Arc whose graph holds one node at the given x position. */
@@ -102,6 +103,43 @@ describe("arc.Client", () => {
       land({ arcs: [createGraphArc(key, 0)], seq: 1 });
       await retrieved;
       await expect.poll(() => nodeX(expectLive(arcs.watch(key).getCached()))).toBe(5);
+    });
+  });
+
+  describe("updateTask", () => {
+    const TASK_KEY = "4e2b9d71-0c3a-4f58-8d6e-7a1b2c3d4e5f";
+
+    it("should keep a rename of the task that comes before the answer", async () => {
+      const payload = {
+        key: TASK_KEY,
+        handle: "",
+        name: "Cooldown",
+        type: "arc",
+        config: {},
+        configHash: "",
+        internal: false,
+        tares: [],
+      };
+      const send = vi.fn().mockResolvedValue({ tasks: [payload], seq: 1 });
+      const { arcs, tasks, push } = await createStreamedClient(send);
+      await tasks.retrieve(TASK_KEY);
+      send.mockImplementation(async () => {
+        await push(
+          new framer.Frame({
+            [task.ACTION_CHANNEL_NAME]: new Series([
+              {
+                key: TASK_KEY,
+                dispatchKey: "remote",
+                seq: 2,
+                actions: [task.set({ path: ["name"], value: "Renamed" })],
+              },
+            ]),
+          }),
+        );
+        return { task: payload };
+      });
+      await arcs.updateTask(uuid.create(), { rack: 1 });
+      expect(expectLive(tasks.watch(TASK_KEY).getCached()).name).toBe("Renamed");
     });
   });
 
