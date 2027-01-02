@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,34 @@
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::clib {
+/// @brief a C client of the test Core, open for the length of each spec.
+class ClibChannelTest : public ::testing::Test {
+protected:
+    SynnaxError err{};
+    SynnaxClient *client = nullptr;
+
+    void SetUp() override {
+        this->client = open_test_client(&this->err);
+        ASSERT_NE(this->client, nullptr) << this->err.message;
+    }
+
+    void TearDown() override {
+        if (this->client != nullptr) synnax_client_close(this->client);
+    }
+};
+
+/// @brief a C client beside a stored string channel and a stored channel of the
+/// default type.
+class ClibChannelRetrieveTest : public ClibChannelTest {
+protected:
+    synnax::Synnax cpp_client = new_test_client();
+    const synnax::channel::Channel text = create_stored_channel(
+        cpp_client,
+        x::telem::STRING_T
+    );
+    const synnax::channel::Channel data = create_stored_channel(cpp_client);
+};
+
 /// @brief it should reject a channel retrieve with a null client.
 TEST(ClibChannel, testRetrieveWithNullClientReturnsValidationError) {
     SynnaxError err;
@@ -29,31 +57,17 @@ TEST(ClibChannel, testRetrieveWithNullClientReturnsValidationError) {
 }
 
 /// @brief it should reject a retrieve whose name_count disagrees with the names string.
-TEST(ClibChannel, testRejectsNameCountMismatch) {
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelTest, testRejectsNameCountMismatch) {
     uint32_t keys[3] = {0, 0, 0};
     const int32_t
         code = synnax_channel_retrieve_keys(client, "a\nb", 3, keys, nullptr, 0, &err);
     EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "name_count"), nullptr);
-
-    synnax_client_close(client);
 }
 
 /// @brief it should resolve names to their keys and data types.
-TEST(ClibChannel, testResolvesKeysAndDataTypes) {
-    auto cpp_client = new_test_client();
-    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
-    const auto data = create_stored_channel(cpp_client);
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelRetrieveTest, testResolvesKeysAndDataTypes) {
     const std::string names = text.name + "\n" + data.name;
     uint32_t keys[2] = {0, 0};
     char dtypes[128] = {0};
@@ -72,22 +86,12 @@ TEST(ClibChannel, testResolvesKeysAndDataTypes) {
     const std::string expected_dtypes = text.data_type.name() + "\n" +
                                         data.data_type.name();
     EXPECT_STREQ(dtypes, expected_dtypes.c_str());
-
-    synnax_client_close(client);
 }
 
 /// @brief it should report a not-found error for a missing channel while keeping the
 /// data type slots aligned with the requested names.
-TEST(ClibChannel, testReportsMissingChannelWithAlignedDataTypes) {
-    auto cpp_client = new_test_client();
-    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
-    const auto data = create_stored_channel(cpp_client);
+TEST_F(ClibChannelRetrieveTest, testReportsMissingChannelWithAlignedDataTypes) {
     const std::string missing = make_unique_channel_name("missing");
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
     const std::string names = data.name + "\n" + missing + "\n" + text.name;
     uint32_t keys[3] = {9, 9, 9};
     char dtypes[128] = {0};
@@ -111,21 +115,11 @@ TEST(ClibChannel, testReportsMissingChannelWithAlignedDataTypes) {
     const std::string expected_dtypes = data.data_type.name() + "\n\n" +
                                         text.data_type.name();
     EXPECT_STREQ(dtypes, expected_dtypes.c_str());
-
-    synnax_client_close(client);
 }
 
 /// @brief it should reject a retrieve whose out_dtypes buffer cannot hold the joined
 /// data type names.
-TEST(ClibChannel, testRejectsOutDataTypesBufferTooSmall) {
-    auto cpp_client = new_test_client();
-    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
-    const auto data = create_stored_channel(cpp_client);
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelRetrieveTest, testRejectsOutDataTypesBufferTooSmall) {
     const std::string names = text.name + "\n" + data.name;
     uint32_t keys[2] = {0, 0};
     char dtypes[4] = {0};
@@ -141,20 +135,10 @@ TEST(ClibChannel, testRejectsOutDataTypesBufferTooSmall) {
     EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "out_dtypes too small"), nullptr);
-
-    synnax_client_close(client);
 }
 
 /// @brief it should resolve keys when the optional out_dtypes output is null.
-TEST(ClibChannel, testRetrievesWithNullOptionalOutput) {
-    auto cpp_client = new_test_client();
-    const auto text = create_stored_channel(cpp_client, x::telem::STRING_T);
-    const auto data = create_stored_channel(cpp_client);
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelRetrieveTest, testRetrievesWithNullOptionalOutput) {
     const std::string names = text.name + "\n" + data.name;
     uint32_t keys[2] = {0, 0};
     const int32_t code = synnax_channel_retrieve_keys(
@@ -169,8 +153,6 @@ TEST(ClibChannel, testRetrievesWithNullOptionalOutput) {
     ASSERT_EQ(code, OK) << err.message;
     EXPECT_EQ(keys[0], text.key);
     EXPECT_EQ(keys[1], data.key);
-
-    synnax_client_close(client);
 }
 
 /// @brief it should fill a raw 644-byte buffer, as LabVIEW passes it, so the code,
@@ -217,11 +199,7 @@ TEST(ClibChannel, testCreateWithNullClientReturnsValidationError) {
 }
 
 /// @brief it should reject a create whose count disagrees with the names string.
-TEST(ClibChannel, testCreateRejectsCountMismatch) {
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelTest, testCreateRejectsCountMismatch) {
     uint32_t keys[2] = {0, 0};
     const uint8_t is_virtual[2] = {0, 0};
     const int32_t code = synnax_channel_create(
@@ -235,17 +213,11 @@ TEST(ClibChannel, testCreateRejectsCountMismatch) {
     );
     EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
-
-    synnax_client_close(client);
 }
 
 /// @brief it should create channels that take one time, write that time and a sample to
 /// each, and store both.
-TEST(ClibChannel, testCreatesChannelsThatStoreTheTimeOfTheirGroup) {
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelTest, testCreatesChannelsThatStoreTheTimeOfTheirGroup) {
     const std::string names = make_unique_channel_name("a") + "\n" +
                               make_unique_channel_name("b");
     uint32_t keys[2] = {0, 0};
@@ -311,16 +283,10 @@ TEST(ClibChannel, testCreatesChannelsThatStoreTheTimeOfTheirGroup) {
         EXPECT_EQ(iter.value.at<float>(keys[i], 0), samples[i]);
         EXPECT_NIL(iter.close());
     }
-
-    synnax_client_close(client);
 }
 
 /// @brief it should create a virtual channel beside a stored one.
-TEST(ClibChannel, testCreatesVirtualChannelBesideStoredOne) {
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelTest, testCreatesVirtualChannelBesideStoredOne) {
     const std::string names = make_unique_channel_name("live") + "\n" +
                               make_unique_channel_name("stored");
     uint32_t keys[2] = {0, 0};
@@ -344,16 +310,10 @@ TEST(ClibChannel, testCreatesVirtualChannelBesideStoredOne) {
     ASSERT_EQ(created.size(), 2);
     for (const auto &ch: created)
         EXPECT_EQ(ch.is_virtual, ch.key == keys[0]);
-
-    synnax_client_close(client);
 }
 
 /// @brief it should reject a create with a count of zero.
-TEST(ClibChannel, testCreateRejectsZeroCount) {
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-
+TEST_F(ClibChannelTest, testCreateRejectsZeroCount) {
     uint32_t keys[1] = {0};
     const uint8_t is_virtual[1] = {0};
     const int32_t
@@ -361,7 +321,5 @@ TEST(ClibChannel, testCreateRejectsZeroCount) {
     EXPECT_EQ(code, SYNNAX_CODE_VALIDATION);
     EXPECT_STREQ(err.type, "sy.validation");
     EXPECT_NE(std::strstr(err.message, "at least one channel"), nullptr);
-
-    synnax_client_close(client);
 }
 }

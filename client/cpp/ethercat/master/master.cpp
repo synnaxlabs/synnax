@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,11 +43,7 @@ Client::create(std::vector<Master> &masters, const CreateOptions &options) const
 }
 
 x::errors::Error Client::create(Master &master, const CreateOptions &options) const {
-    std::vector list{master};
-    if (const auto err = this->create(list, options)) return err;
-    master.key = list[0].key;
-    master.name = list[0].name;
-    return x::errors::NIL;
+    return common::create_one(*this, master, options);
 }
 
 std::pair<Master, x::errors::Error>

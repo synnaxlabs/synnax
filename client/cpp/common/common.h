@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -60,6 +60,18 @@ x::errors::Error set_keys_and_names(
         records[i].key = key;
         records[i].name = c.name();
     }
+    return x::errors::NIL;
+}
+
+/// @brief creates record through the create of a list of records on client, and sets
+/// the key and name of record to those of the record the Core created.
+template<typename Client, typename Record, typename Options>
+x::errors::Error
+create_one(const Client &client, Record &record, const Options &options) {
+    std::vector records{record};
+    if (const auto err = client.create(records, options)) return err;
+    record.key = records[0].key;
+    record.name = records[0].name;
     return x::errors::NIL;
 }
 }
