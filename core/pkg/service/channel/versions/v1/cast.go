@@ -121,46 +121,18 @@ type Casts struct {
 	Modules func() symbol.ModuleResolver
 }
 
-// ModuleSource returns the text of the module at an import path, or an error when the
-// path holds none.
-type ModuleSource = func(ctx context.Context, path string) (string, error)
-
 // NewStoredCasts returns Casts for the texts that a v0.62 Core stored, whose modules
-// source reads. It rewrites the text of each module before it reads its members, since
-// the analysis refuses a module with a cast that Casts rewrites.
+// source reads.
 func NewStoredCasts(
 	renames *Renames,
 	ambient []*symbol.Symbol,
 	source ModuleSource,
 ) Casts {
-	c, rewritten := Casts{Renames: renames, Ambient: ambient}, map[string]string{}
-	load := func(ctx context.Context, path string) (text.Module, error) {
-		if _, ok := rewritten[path]; !ok {
-			raw, err := source(ctx, path)
-			if err != nil {
-				return text.Module{}, err
-			}
-			// A cycle of imports reads the stored text, and does not compile.
-			rewritten[path] = raw
-			res, err := c.rewrite(ctx, Source{Text: raw, Form: FormModule})
-			if err != nil {
-				return text.Module{}, err
-			}
-			rewritten[path] = res.Text
-		}
-		return text.Module{
-			Text:     text.Text{Raw: rewritten[path]},
-			Channels: names{renames: renames},
-		}, nil
+	return Casts{
+		Renames: renames,
+		Ambient: ambient,
+		Modules: storedModules(renames, ambient, source),
 	}
-	c.Modules = func() symbol.ModuleResolver {
-		return text.NewLoader(text.LoaderConfig{
-			Source:  load,
-			Ambient: func() []*symbol.Symbol { return ambient },
-			Config:  Rewriter{}.stored(),
-		})
-	}
-	return c
 }
 
 // fromStore reports whether s is the import of a module that is not a built-in one.
@@ -254,12 +226,9 @@ func joined(edits []text.Edit) []text.Edit {
 
 // castWriter writes the edits of the casts of one text.
 type castWriter struct {
-	src   string
-	runes []rune
-	// lines holds the offset in runes of the start of each line.
-	lines []int
-	// shift is how many characters stand before the first line in the parsed text.
-	shift   int
+	offsets
+	src     string
+	runes   []rune
 	sharing castSharing
 	// failedImport is true when the text imports a module that the analysis could not
 	// read, so a cast can have an operand of no known type.
@@ -267,19 +236,12 @@ type castWriter struct {
 }
 
 func newCastWriter(src string, shift int, sharing castSharing) castWriter {
-	w := castWriter{
+	return castWriter{
+		offsets: newOffsets(src, shift),
 		src:     src,
 		runes:   []rune(src),
-		lines:   []int{0},
-		shift:   shift,
 		sharing: sharing,
 	}
-	for i, r := range w.runes {
-		if r == '\n' {
-			w.lines = append(w.lines, i+1)
-		}
-	}
-	return w
 }
 
 // rewrite returns the edits that keep the v0.62 value of cast, and the warning about
@@ -593,20 +555,3 @@ func (w castWriter) within(c Cast, edits []text.Edit) string {
 	}
 	return text.Rewrite(c.Text, joined(own))
 }
-
-// span returns the offsets of the start and the end of node. A token of a placeholder
-// has its position in the source, but not its offset.
-func (w castWriter) span(node antlr.ParserRuleContext) (start, end int) {
-	at := func(t antlr.Token) int {
-		column := t.GetColumn()
-		if t.GetLine() == 1 {
-			column -= w.shift
-		}
-		return w.offset(t.GetLine(), column)
-	}
-	last := node.GetStop()
-	return at(node.GetStart()), at(last) + last.GetStop() - last.GetStart() + 1
-}
-
-// offset returns the offset of the character at line and column.
-func (w castWriter) offset(line, column int) int { return w.lines[line-1] + column }

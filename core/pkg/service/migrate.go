@@ -233,8 +233,49 @@ var dashedArcMigration = migrate.New(
 // after dashedArcMigration, so each '-' is an operator, and before every pass that
 // needs the text of an Arc to compile.
 func newCastMigration(service *arc.Service) gorp.Migration {
-	return migrate.New(
+	return newStoredMigration(
 		"v63_casts",
+		service,
+		func(
+			renames *channelv1.Renames,
+			ambient []*symbol.Symbol,
+			source channelv1.ModuleSource,
+		) channelv1.TextRewriter {
+			return channelv1.NewStoredCasts(renames, ambient, source)
+		},
+	)
+}
+
+// newNegationMigration returns the migration that writes each '-' on a value of an
+// unsigned type in an Arc as a subtraction from 0 (channelv1.Negations). It runs after
+// newCastMigration, and before every pass that needs the text of an Arc to compile.
+func newNegationMigration(service *arc.Service) gorp.Migration {
+	return newStoredMigration(
+		"v63_unsigned_negations",
+		service,
+		func(
+			renames *channelv1.Renames,
+			ambient []*symbol.Symbol,
+			source channelv1.ModuleSource,
+		) channelv1.TextRewriter {
+			return channelv1.NewStoredNegations(renames, ambient, source)
+		},
+	)
+}
+
+// newStoredMigration returns the migration name, which rewrites each Arc with the
+// rewriter of newRewriter. That rewriter reads the modules that service stores.
+func newStoredMigration(
+	name string,
+	service *arc.Service,
+	newRewriter func(
+		*channelv1.Renames,
+		[]*symbol.Symbol,
+		channelv1.ModuleSource,
+	) channelv1.TextRewriter,
+) gorp.Migration {
+	return migrate.New(
+		name,
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
 			channels, err := storedChannels(ctx, tx)
 			if err != nil {
@@ -248,9 +289,7 @@ func newCastMigration(service *arc.Service) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			w := channelv1.NewStoredCasts(
-				renames, storedArcSymbols(), service.StoredModules(tx),
-			)
+			w := newRewriter(renames, storedArcSymbols(), service.StoredModules(tx))
 			return rewriteArcs(ctx, tx, w, arcs)
 		},
 	)

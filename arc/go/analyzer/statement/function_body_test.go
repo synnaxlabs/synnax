@@ -12,6 +12,7 @@ package statement_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/parser"
@@ -436,6 +437,26 @@ var _ = Describe("AnalyzeFunctionBody", func() {
 				(*ctx.Diagnostics)[0].Message,
 			).To(ContainSubstring("undefined symbol"))
 		})
+
+		DescribeTable("should report one error for the negation of an unsigned value",
+			func(bCtx SpecContext, code string) {
+				block := MustSucceed(parser.ParseBlock(code))
+				ctx := createContextWithResolver(bCtx, block, []symbol.Symbol{{
+					Name: "count",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.U8()),
+					ID:   1,
+				}})
+				statement.AnalyzeFunctionBody(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.InvalidOperand.Code))
+			},
+			Entry("a channel", `{ return -count }`),
+			Entry("a variable", `{
+				x u8 := 5
+				return -x
+			}`),
+		)
 
 		It("should report type incompatibility clearly", func(bCtx SpecContext) {
 			block := MustSucceed(parser.ParseBlock(`{

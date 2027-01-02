@@ -258,8 +258,8 @@ func (e evaluator) unary(node parser.IUnaryExpressionContext) result {
 	if !inner.constant() || node.MINUS() == nil {
 		return result{}
 	}
-	// Analysis rejects the operator itself for an unsigned series.
-	if inner.series && inner.typ.IsUnsignedInteger() {
+	// Analysis rejects the operator itself for an unsigned type.
+	if inner.typ.IsUnsignedInteger() {
 		return propagated
 	}
 	negated := result{

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -97,7 +97,7 @@ func cast_f64_neg() {x f64} {
 }
 in_f64_neg -> cast_f64_neg()
 
-// ───────── Narrow integer types (u8, u16, i8, i16) ─────────
+// ───────── Integer width ─────────
 // A narrow type holds only values in its range. Each result widens to i64 in Arc,
 // because a narrow output channel cuts the value to its width when it stores it.
 func wrap_cast() {x i32} {
@@ -157,7 +157,7 @@ func wrap_u8() {x u8} {
     out_wrap_u8_sub = i64(x - 1)
     out_wrap_u8_add = i64(x + 255)
     out_wrap_u8_mul = i64(x * 100)
-    out_wrap_u8_neg = i64(-x)
+    out_wrap_u8_neg = i64(0 - x)
     y u8 := x
     y += 255
     out_wrap_u8_cmp = i64(y)
@@ -168,12 +168,50 @@ func wrap_u16() {x u16} {
     out_wrap_u16_sub = i64(x - 1)
     out_wrap_u16_add = i64(x + 65535)
     out_wrap_u16_mul = i64(x * 1000)
-    out_wrap_u16_neg = i64(-x)
+    out_wrap_u16_neg = i64(0 - x)
     y u16 := x
     y += 65535
     out_wrap_u16_cmp = i64(y)
 }
 in_wrap_u16 -> wrap_u16()
+
+func wrap_u32() {x u32} {
+    out_wrap_u32_neg  = i64(0 - x)
+    out_wrap_u32_half = i64((0 - x) / 2)
+}
+in_wrap_u32 -> wrap_u32()
+
+func wrap_u64() {x u64} {
+    out_wrap_u64_neg  = i64(0 - x)
+    out_wrap_u64_high = i64((0 - x) / 4294967296)
+    // x - 1 is the maximum when x is 0.
+    out_wrap_u64_last = i64(0 - (x - 1))
+}
+in_wrap_u64 -> wrap_u64()
+
+func neg_result() u16 s {
+    return (0 - 5000ms)
+}
+
+func neg_arg(x u16 s) i64 {
+    return i64(x)
+}
+
+func neg_unit() {x u8} {
+    same u16 s := (0 - 5s)
+    declared u16 s := (0 - u16 s(5000ms))
+    assigned u16 s := 1s
+    assigned = (0 - u16 s(5000ms))
+    elements series u16 s := [1s, (0 - u16 s(5000ms))]
+    result := neg_result()
+    out_neg_unit_same     = i64(same)
+    out_neg_unit_declared = i64(declared)
+    out_neg_unit_assigned = i64(assigned)
+    out_neg_unit_element  = i64(elements[1])
+    out_neg_unit_arg      = neg_arg((0 - u16 s(5000ms)))
+    out_neg_unit_result   = i64(result)
+}
+in_neg_unit -> neg_unit()
 
 func wrap_i8() {x i8} {
     d i8 := -1
@@ -640,6 +678,9 @@ INPUT_CHANNELS: list[tuple[str, sy.DataType]] = [
     ("in_sat_cast_f32", sy.DataType.FLOAT32),
     ("in_wrap_u8", sy.DataType.UINT8),
     ("in_wrap_u16", sy.DataType.UINT16),
+    ("in_wrap_u32", sy.DataType.UINT32),
+    ("in_wrap_u64", sy.DataType.UINT64),
+    ("in_neg_unit", sy.DataType.UINT8),
     ("in_wrap_i8", sy.DataType.INT8),
     ("in_wrap_i16", sy.DataType.INT16),
     ("in_spec_cast_neg", sy.DataType.INT32),
@@ -883,6 +924,61 @@ NARROW_CASES: list[NarrowCase] = [
             "out_wrap_u16_mul": 34464,
             "out_wrap_u16_neg": 65436,
             "out_wrap_u16_cmp": 99,
+        },
+    ),
+    NarrowCase(
+        input="in_wrap_u32",
+        value=0,
+        expected={
+            "out_wrap_u32_neg": 0,
+            "out_wrap_u32_half": 0,
+        },
+    ),
+    NarrowCase(
+        input="in_wrap_u32",
+        value=5,
+        expected={
+            "out_wrap_u32_neg": 4294967291,
+            "out_wrap_u32_half": 2147483645,
+        },
+    ),
+    NarrowCase(
+        input="in_wrap_u32",
+        value=4294967295,
+        expected={
+            "out_wrap_u32_neg": 1,
+            "out_wrap_u32_half": 0,
+        },
+    ),
+    NarrowCase(
+        input="in_wrap_u64",
+        value=0,
+        expected={
+            "out_wrap_u64_neg": 0,
+            "out_wrap_u64_high": 0,
+            "out_wrap_u64_last": 1,
+        },
+    ),
+    NarrowCase(
+        input="in_wrap_u64",
+        value=5,
+        expected={
+            "out_wrap_u64_neg": -5,
+            "out_wrap_u64_high": 4294967295,
+            "out_wrap_u64_last": -4,
+        },
+    ),
+    # A cast converts the literal before the subtraction. A result converts after it.
+    NarrowCase(
+        input="in_neg_unit",
+        value=1,
+        expected={
+            "out_neg_unit_same": 65531,
+            "out_neg_unit_declared": 65531,
+            "out_neg_unit_assigned": 65531,
+            "out_neg_unit_element": 65531,
+            "out_neg_unit_arg": 65531,
+            "out_neg_unit_result": 60,
         },
     ),
     NarrowCase(

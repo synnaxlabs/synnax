@@ -2129,6 +2129,7 @@ func AnalyzeFunctionBody(ctx context.Context[parser.IBlockContext]) types.Type {
 			}
 		}
 	}
+	expression.CheckNegations(ctx)
 	inferredType, err := unifyReturnTypes(collectedReturnTypes)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))

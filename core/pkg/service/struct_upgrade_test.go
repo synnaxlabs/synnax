@@ -160,6 +160,8 @@ var _ = Describe("Struct name upgrade", func() {
 		automation := storeArcV062(
 			ctx, n, "import struct.struct\nin -> struct.struct() -> out",
 		)
+		negation := storeArcV062(ctx, n, "import struct.struct\n"+
+			"func f() i64 { return i64(-struct.count()) }")
 		root := folderv0.Directory{Key: uuid.New(), Name: "root"}
 		folder := folderv0.Directory{
 			Key: uuid.New(), Name: "struct", Parent: &root.Key,
@@ -179,7 +181,8 @@ var _ = Describe("Struct name upgrade", func() {
 				Directory: &folder.Key,
 				Source: arcv4.Source{Variant: arcv4.TextSource{
 					Text: text.Text{Doc: text.Create(
-						"export func struct() {x f32} f32 {\n    return x * 2\n}",
+						"export func struct() {x f32} f32 {\n    return x * 2\n}\n" +
+							"export func count() u8 { return 5 }",
 					)},
 				}},
 			}},
@@ -187,10 +190,14 @@ var _ = Describe("Struct name upgrade", func() {
 		l := open(ctx, n)
 		Expect(arcOf(ctx, n, module).Base().Name).To(Equal("struct_1"))
 		Expect(sourceOf(ctx, n, module)).
-			To(Equal("export func struct_1() {x f32} f32 {\n    return x * 2\n}"))
+			To(Equal("export func struct_1() {x f32} f32 {\n    return x * 2\n}\n" +
+				"export func count() u8 { return 5 }"))
 		Expect(sourceOf(ctx, n, automation)).To(Equal(
 			"import struct_1.struct_1\nin -> struct_1.struct_1() -> out",
 		))
+		Expect(sourceOf(ctx, n, negation)).To(Equal("import struct_1.struct_1\n" +
+			"func f() i64 { return i64((0 - struct_1.count())) }"))
+		MustSucceed(l.Arc.CompileProgram(ctx, negation))
 		var after []arcfolder.Folder
 		Expect(l.Arc.NewFolderRetrieve().Entries(&after).Exec(ctx, n.DB)).
 			To(Succeed())

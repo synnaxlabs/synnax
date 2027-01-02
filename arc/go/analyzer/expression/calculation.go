@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,6 +96,7 @@ func CheckUnits[T antlr.ParserRuleContext](
 	if w.Expr != nil {
 		warnConvertedTwice(ctx, w.Expr, from, to)
 		TakeUnit(ctx, w.Expr, to)
+		ctx.Conversions[w.Expr] = w.Target
 	}
 	reportWrite(ctx, w)
 	if !w.Lowered && truncates(ctx, w, isLiteral) {

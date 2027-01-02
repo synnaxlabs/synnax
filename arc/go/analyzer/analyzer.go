@@ -60,7 +60,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		applyTypeSubstitutionsToSymbols(ctx, ctx.Scope)
 		substituteTypeMap(ctx)
 	}
-	expression.CheckSeriesNegations(ctx)
+	expression.CheckNegations(ctx)
 	constant.Check(ctx)
 	checkFieldValues(ctx)
 	checkComputedReads(ctx)

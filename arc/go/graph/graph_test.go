@@ -181,6 +181,8 @@ var _ = Describe("Graph", func() {
 				Expect((*diags)[0].Code).To(Equal(code))
 			},
 			Entry("overflow", "{\n x i8 := 100 + 100\n}", codes.ConstantOverflow.Code),
+			Entry("negation of an unsigned value",
+				"{\n a u8 := 1\n x := -a\n}", codes.InvalidOperand.Code),
 			Entry("negation of an unsigned series",
 				"{\n s series u8 := [1]\n x := -s\n}", codes.InvalidOperand.Code),
 			Entry("negation of an unsigned series literal",

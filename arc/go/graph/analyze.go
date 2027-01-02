@@ -96,7 +96,7 @@ func Analyze(
 	for node, typ := range aCtx.TypeMap {
 		aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(typ)
 	}
-	expression.CheckSeriesNegations(aCtx)
+	expression.CheckNegations(aCtx)
 	for _, fn := range g.Functions {
 		if fn.Body.Raw != "" {
 			constant.Check(aCtx.Child(fn.Body.AST))

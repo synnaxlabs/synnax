@@ -929,6 +929,8 @@ type Analysis struct {
 	Shift int
 	// Diagnostics is what the analysis reported.
 	Diagnostics *diagnostics.Diagnostics
+	// Negations is each '-' on a value of an unsigned type.
+	Negations []expression.Negation
 	// Casts is each cast of the text.
 	Casts []expression.Cast
 	// ctx holds the type of each node and the constraints.
@@ -953,6 +955,7 @@ func (w Rewriter) Analyze(
 		AST:         p.ctx.AST,
 		Shift:       p.shift,
 		Diagnostics: p.ctx.Diagnostics,
+		Negations:   expression.UnsignedNegations(p.ctx),
 		Casts:       expression.Casts(p.ctx),
 		ctx:         p.ctx,
 	}, true, nil
