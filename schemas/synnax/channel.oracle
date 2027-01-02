@@ -90,10 +90,7 @@ ProgramChange struct {
 
 AffectedProgram struct {
     record  resource.ID     {
-        @doc value """
-            is the Arc, the channel that the calculation writes, or the task that sends
-            out commands.
-        """
+        @doc value "is the Arc, the channel that the calculation writes, or the task."
     }
     name    string          {
         @doc value "is the name of the record."
