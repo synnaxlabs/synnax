@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/bounds"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	xslices "github.com/synnaxlabs/x/slices"
 	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/types"
@@ -262,16 +263,19 @@ func (s Series) SetValueAt[T FixedSample](i int, v T) {
 	data[i] = v
 }
 
-// Last returns a one-sample series holding the last sample of s. Panics when empty.
+// Last returns a one-sample series holding the last sample of s. It panics when s is
+// empty, or when the index of the sample does not fit in a uint32.
 func (s Series) Last() Series {
 	data := s.At(-1)
 	if s.DataType.IsVariable() {
 		data = NewSeriesV(string(data)).Data
 	}
 	return Series{
-		DataType:  s.DataType,
-		Data:      data,
-		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
+		DataType: s.DataType,
+		Data:     data,
+		Alignment: s.Alignment.AddSamples(
+			xmath.MustNarrow[uint32](s.Len()-1) * s.Multiple(),
+		),
 		TimeRange: s.TimeRange,
 		Clock:     s.Clock,
 		Unit:      s.Unit,
@@ -291,13 +295,14 @@ func CopyValue(dst, src Series, dstIdx, srcIdx int) {
 
 // AlignmentBounds returns the alignment bounds of the series. The lower bound is the
 // alignment of the first sample, and the upper bound is one alignment multiple past the
-// last sample. The lower bound is inclusive, while the upper bound is exclusive.
+// last sample. The lower bound is inclusive, while the upper bound is exclusive. It
+// panics when the number of samples does not fit in a uint32.
 func (s Series) AlignmentBounds() AlignmentBounds {
 	return AlignmentBounds{
 		Lower: s.Alignment,
 		Upper: NewAlignment(
 			s.Alignment.DomainIndex(),
-			s.Alignment.SampleIndex()+uint32(s.Len())*s.Multiple(),
+			s.Alignment.SampleIndex()+xmath.MustNarrow[uint32](s.Len())*s.Multiple(),
 		),
 	}
 }
@@ -333,7 +338,7 @@ func (s Series) Downsample(factor uint32) Series {
 		out  = Series{
 			TimeRange:         s.TimeRange,
 			DataType:          s.DataType,
-			Alignment:         s.Alignment.AddSamples(uint32(skip)),
+			Alignment:         s.Alignment.AddSamples(xmath.MustNarrow[uint32](skip)),
 			AlignmentMultiple: factor,
 			Clock:             s.Clock,
 			Unit:              s.Unit,

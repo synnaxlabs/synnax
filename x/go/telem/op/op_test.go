@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
 )
@@ -1356,6 +1357,16 @@ var _ = Describe("Vectorized Operations", func() {
 			Expect(op.AvgU64(telem.NewSeriesV[uint64](2), count, &mean, &output)).
 				To(BeEquivalentTo(1))
 			Expect(output.Unmarshal[uint64]()).To(Equal([]uint64{2}))
+		})
+
+		It("Should panic on a negative count", func() {
+			signed, unsigned := telem.NewSeriesV[int64](1), telem.NewSeriesV[uint64](1)
+			Expect(
+				func() { op.AvgI64(signed, -2, &op.Mean{}, &signed) },
+			).To(PanicWith(MatchError(xmath.ErrOverflow)))
+			Expect(
+				func() { op.AvgU64(unsigned, -2, &op.Mean{}, &unsigned) },
+			).To(PanicWith(MatchError(xmath.ErrOverflow)))
 		})
 	})
 })
