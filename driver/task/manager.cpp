@@ -987,7 +987,7 @@ void Manager::execute_op(
                 // fix.
                 if (auto failure = op.cancelled != nullptr ? op.cancelled->failure()
                                                            : std::nullopt;
-                    failure.has_value()) {
+                    failure.has_value() && !op.cmd.key.empty()) {
                     failure->time = x::telem::Timestamp::now();
                     failure->details.running = false;
                     operation.answer(std::move(*failure));

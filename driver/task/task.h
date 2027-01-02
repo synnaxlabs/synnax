@@ -496,7 +496,8 @@ public:
         auto joined = op->close(deployed_hash);
         std::lock_guard lock{this->operations_mu};
         if (op->cmd.key.empty()) {
-            this->silent.erase(synnax::task::resource_id(op->task));
+            const auto it = this->silent.find(synnax::task::resource_id(op->task));
+            if (it != this->silent.end() && it->second == op) this->silent.erase(it);
             return joined;
         }
         const auto it = this->operations.find(op->cmd.key);
