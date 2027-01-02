@@ -561,15 +561,17 @@ jobs:
             || jq --exit-status '.played != []' out/rehearsal.json
 
       - name: Find the scripts that broke
+        id: breaks
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/scripts/studio_breaks.py "$GITHUB_REPOSITORY" \
             "$GITHUB_RUN_ID" studio/out/rehearsal.json
 
-      # The next scheduled run compares with this.
+      # The next scheduled run compares with this. Without a comparison, tonight's breaks
+      # would pass as old ones, so the next run then compares with an earlier result.
       - name: Save the result
-        if: ${{ !cancelled() && steps.rehearse.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.breaks.outputs.compared == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: studio-rehearsal

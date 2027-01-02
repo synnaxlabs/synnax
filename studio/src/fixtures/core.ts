@@ -14,7 +14,7 @@ import { mkdir } from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 
-import { breaker, errors, sleep, TimeSpan } from "@synnaxlabs/x";
+import { breaker, type CrudeTimeSpan, errors, sleep, TimeSpan } from "@synnaxlabs/x";
 
 export interface CoreOptions {
   /** Path to the synnax core binary. Defaults to $SYNNAX_CORE_BIN, then the
@@ -29,6 +29,8 @@ export interface CoreOptions {
   driver?: boolean;
   /** The integrations the Driver enables. Every one when left out. */
   integrations?: string[];
+  /** How long the Core has to start listening. Defaults to 30 seconds. */
+  readyTimeout?: CrudeTimeSpan;
 }
 
 export interface Core {
@@ -36,8 +38,8 @@ export interface Core {
   stop: () => Promise<void>;
 }
 
-const READY_TIMEOUT_MS = 30_000;
-const POLL_MS = 200;
+const READY_TIMEOUT = TimeSpan.seconds(30);
+const POLL = TimeSpan.milliseconds(200);
 
 const findBinary = (): string => {
   const fromEnv = process.env.SYNNAX_CORE_BIN;
@@ -67,17 +69,23 @@ export const portInUse = async (port: number): Promise<boolean> =>
     socket.once("error", () => resolve(false));
   });
 
-const waitReady = async (port: number, proc: ChildProcess): Promise<void> => {
+const waitReady = async (
+  port: number,
+  proc: ChildProcess,
+  timeout: TimeSpan,
+): Promise<void> => {
   const ready = new breaker.Breaker({
-    baseInterval: TimeSpan.milliseconds(POLL_MS),
-    maxRetries: READY_TIMEOUT_MS / POLL_MS,
+    baseInterval: POLL,
+    maxRetries: Math.ceil(timeout.milliseconds / POLL.milliseconds),
   });
   do {
     if (proc.exitCode != null)
       throw new Error(`core exited with code ${proc.exitCode} before ready`);
     if (await portInUse(port)) return;
   } while (await ready.wait());
-  throw new Error(`core did not become ready on port ${port} within 30s`);
+  throw new Error(
+    `core did not become ready on port ${port} within ${timeout.toString()}`,
+  );
 };
 
 /**
@@ -95,6 +103,7 @@ export const startCore = async ({
   outDir,
   driver = false,
   integrations,
+  readyTimeout = READY_TIMEOUT,
 }: CoreOptions): Promise<Core> => {
   if (await portInUse(port))
     throw new Error(
@@ -125,7 +134,7 @@ export const startCore = async ({
     if (proc.exitCode == null) proc.kill("SIGKILL");
   };
   try {
-    await waitReady(port, proc);
+    await waitReady(port, proc, new TimeSpan(readyTimeout));
   } catch (err) {
     await stop();
     throw errors.fromUnknown(err);

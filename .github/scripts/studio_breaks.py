@@ -14,7 +14,8 @@ python3 studio_breaks.py <repository> <run id> <rehearsal file>
 Studio's `batch --rehearse` writes the rehearsal file: the ids that played, and those
 that failed. A script that failed in the last run too is no new break, so each break
 fails one run only. With no earlier run to compare with, this passes. The step summary
-lists every script that failed.
+lists every script that failed, and the step output `compared` is true once the verdict
+is in.
 """
 
 import json
@@ -51,6 +52,8 @@ def main(argv: list[str], api: Api = gh) -> int:
                     sep="\n",
                     file=summary,
                 )
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        print("compared=true", file=output)
     if not broke:
         return 0
     print(
