@@ -22,16 +22,16 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// NameRuleMigration renames each stored channel whose name a path cannot hold, or whose
-// name in NFC an earlier channel in the same group holds, and stages each rename
-// (StageRename). Built-ins come first and keep their names, then names in NFC, then the
-// rest, each from the highest key down, so the channel with the highest key keeps a
-// repeated name: a v0.62 Core read any one of them, in no fixed order, and the text
-// passes read that one. A new name is the old one with each '.' as '_' and each invalid
-// byte as U+FFFD, in NFC, or "channel_<key>" when that is empty, with the first suffix
-// (_2, _3) that no other channel holds. It writes each name of a user channel that it
-// keeps in NFC, with no staged rename. It runs after the step that names each unnamed
-// channel.
+// NameRuleMigration renames each stored channel whose name a path cannot hold, whose
+// name starts or ends with whitespace, or whose name in NFC an earlier channel in the
+// same group holds, and stages each rename (StageRename). Built-ins come first and keep
+// their names, then names in NFC, then the rest, each from the highest key down, so the
+// channel with the highest key keeps a repeated name: a v0.62 Core read any one of
+// them, in no fixed order, and the text passes read that one. A new name is the old one
+// with each '.' as '_' and each invalid byte as U+FFFD, in NFC, with no whitespace at
+// its ends, or "channel_<key>" when that is empty, with the first suffix (_2, _3) that
+// no other channel holds. It writes each name of a user channel that it keeps in NFC,
+// with no staged rename. It runs after the step that names each unnamed channel.
 var NameRuleMigration = migrate.New("v63_channel_name_rule", migrateNameRule)
 
 // sibling is a name in a group, or in no group when group is zero.
@@ -57,7 +57,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 			}
 			continue
 		}
-		base := sanitizeName(c.Name)
+		base := sanitizeChannelName(c.Name)
 		if base == "" {
 			base = "channel_" + c.Key().String()
 		}
@@ -68,7 +68,7 @@ func migrateNameRule(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) 
 			tx,
 			c.ResourceID(),
 			c.Name,
-			renameReason(c.Name),
+			channelRenameReason(c.Name),
 		); err != nil {
 			return err
 		}
@@ -106,7 +106,7 @@ func markMoves(channels []Channel) ([]bool, set.Set[string]) {
 		taken   = make(set.Set[string], len(channels))
 	)
 	for i, c := range channels {
-		if !c.Internal && needsRename(c.Name) {
+		if !c.Internal && (needsRename(c.Name) || hasOuterSpace(c.Name)) {
 			moves[i] = true
 			continue
 		}

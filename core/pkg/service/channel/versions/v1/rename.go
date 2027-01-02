@@ -35,7 +35,7 @@ const (
 	ReasonInvalidBytes Reason = iota + 1
 	// ReasonSeparator is a name that held a '.', which separates the folders of a path.
 	ReasonSeparator
-	// ReasonEmpty is an empty name.
+	// ReasonEmpty is an empty name, or a channel name of only whitespace.
 	ReasonEmpty
 	// ReasonRepeat is a name that another resource of the same kind beside it held.
 	ReasonRepeat
@@ -49,6 +49,8 @@ const (
 	// member of the module of that name, which a stored Arc reads. A path through the
 	// folder would also name the member.
 	ReasonModule
+	// ReasonOuterSpace is a channel name that started or ended with whitespace.
+	ReasonOuterSpace
 )
 
 // renameReason returns why a name pass renames a resource that holds name: what in name
@@ -63,6 +65,19 @@ func renameReason(name string) Reason {
 		return ReasonEmpty
 	}
 	return ReasonRepeat
+}
+
+// channelRenameReason returns why the name pass renames a channel that holds name: what
+// in name a channel cannot hold, or else ReasonRepeat.
+func channelRenameReason(name string) Reason {
+	reason := renameReason(name)
+	switch {
+	case reason != ReasonRepeat || !hasOuterSpace(name):
+		return reason
+	case strings.TrimSpace(name) == "":
+		return ReasonEmpty
+	}
+	return ReasonOuterSpace
 }
 
 // StagedRename is a stored resource that the upgrade renamed.

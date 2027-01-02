@@ -28,7 +28,8 @@ type UnitKey = v3.UnitKey
 type UnitUse = v3.UnitUse
 
 // Name is a human-readable name for a channel. It can hold any visible text, but no '.'
-// and no invisible character. A name is unique in its group.
+// and no invisible character, and it cannot start or end with a space. A name is unique
+// in its group.
 type Name = v3.Name
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -467,7 +467,8 @@ func (p planner) create(
 	st.change = changeCreate
 	st.channel = channel.Channel{DataType: st.slot.DataType, Virtual: st.slot.Virtual}
 	at := strings.LastIndex(st.slot.Name, string(channel.PathSeparator)) + 1
-	prefix, name := st.slot.Name[:at], cmp.Or(st.slot.Name[at:], st.slot.Default)
+	prefix := st.slot.Name[:at]
+	name := cmp.Or(strings.TrimSpace(st.slot.Name[at:]), st.slot.Default)
 	if input != nil {
 		st.err = input.err
 	} else if name == "" && st.err == nil && st.slot.Unnamed != nil {

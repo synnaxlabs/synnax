@@ -413,6 +413,20 @@ var _ = Describe("Service", func() {
 			Expect(t.Rack).To(Equal(new(racks.EmbeddedKey)))
 		})
 
+		It(
+			"Should trim the name that an entry gives its channel",
+			func(ctx SpecContext) {
+				id := newIdentifier()
+				t := readTask(
+					createDevice(ctx, id),
+					analog("a", "AIN0", entry{"name": " " + id + "_level "}),
+				)
+				Expect(create(ctx, &t)).To(Succeed())
+				Expect(retrieveChannel(ctx, keyAt(t, "a", "channel")).Name).
+					To(Equal(id + "_level"))
+			},
+		)
+
 		It("Should make nothing when one name is not valid", func(ctx SpecContext) {
 			id := newIdentifier()
 			t := readTask(
@@ -2101,6 +2115,18 @@ var _ = Describe("Service", func() {
 			Expect([]*group.Key{a.Group, b.Group}).
 				To(Equal([]*group.Key{folder, folder}))
 			Expect(a.Project).To(Equal(unit))
+		})
+
+		It("Should trim the name after the last folder", func(ctx SpecContext) {
+			t := inProject(readTask(
+				dev,
+				analog("a", "AIN0", entry{"name": "engine. level "}),
+				analog("b", "AIN2", entry{"name": "engine. "}),
+			))
+			Expect(create(ctx, &t)).To(Succeed())
+			Expect(path(ctx, keyAt(t, "a", "channel"))).To(Equal("engine.level"))
+			Expect(path(ctx, keyAt(t, "b", "channel"))).
+				To(Equal("engine." + id + "_AIN2"))
 		})
 
 		It("Should make each folder that is missing once, in the project", func(

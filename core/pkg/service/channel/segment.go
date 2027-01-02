@@ -51,6 +51,19 @@ func checkSegment(name string) error {
 	)
 }
 
+// checkName returns a validation error when a channel cannot take name: a path cannot
+// hold it, or it starts or ends with a space. It leaves an empty name to its caller.
+func checkName(name string) error {
+	if err := checkSegment(name); err != nil {
+		return err
+	}
+	// checkSegment refuses every other whitespace character.
+	if strings.HasPrefix(name, " ") || strings.HasSuffix(name, " ") {
+		return validate.Errorf("'%s' must not start or end with a space", name)
+	}
+	return nil
+}
+
 // reservedPath is the path that a write gives the time of its channels under.
 const reservedPath = "time"
 

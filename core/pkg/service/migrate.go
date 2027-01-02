@@ -676,7 +676,9 @@ func renameReason(r channelv1.StagedRename, noun string) (string, error) {
 	case channelv1.ReasonSeparator:
 		return "a '.' now separates the folders of a path, so a name cannot hold one", nil
 	case channelv1.ReasonEmpty:
-		return "the old name was empty", nil
+		return "the old name was blank", nil
+	case channelv1.ReasonOuterSpace:
+		return "a name cannot start or end with whitespace", nil
 	case channelv1.ReasonRepeat:
 		if noun == "folder" {
 			return "another folder beside it held the same name", nil

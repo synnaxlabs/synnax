@@ -186,13 +186,14 @@ Channel struct {
   `x/go/validate/identifier.go:18`). A name is valid UTF-8, is not empty after trimming,
   and holds no `.` and no character that shows as nothing or as a space other than
   U+0020: the categories `Cc`, `Cf`, `Zl`, `Zp`, and `Zs` except U+0020, the default
-  ignorable code points, and U+2800 (Braille pattern blank). Look-alike letters of two
-  scripts are out of scope. `PT-FU-01` and `Stand A` are legal. Group's folder writer
-  checks the rule on each create, rename, and move of a folder of scope `channel`,
-  through a check per scope that `layer.go` injects, so `group` imports nothing of
-  `channel`. Other folder types take no rule, as on `main`. _(Amended by RFC 0135 §4.2:
-  the characters of a handle replace this rule for channels and channel folders. A
-  handle is ASCII, so NFC applies only to the name.)_
+  ignorable code points, and U+2800 (Braille pattern blank). The name of a channel also
+  does not start or end with a space, and the upgrade trims a stored one. Look-alike
+  letters of two scripts are out of scope. `PT-FU-01` and `Stand A` are legal. Group's
+  folder writer checks the rule on each create, rename, and move of a folder of scope
+  `channel`, through a check per scope that `layer.go` injects, so `group` imports
+  nothing of `channel`. Other folder types take no rule, as on `main`. _(Amended by RFC
+  0135 §4.2: the characters of a handle replace this rule for channels and channel
+  folders. A handle is ASCII, so NFC applies only to the name.)_
 - **One form**: The Core stores a name in NFC: it normalizes a name on write and a
   lookup string on read (`x/go/go.mod:26`). Two names are the same when their bytes are.
 - **One rule for every Core**: Channel folder names take the rule from Phase 6, and
@@ -666,14 +667,14 @@ change:
   issued, as `core/v0.62.0` import kept raw keys and those fields had no reference.
 - **Phase 7: Names.** The pass writes every stored name in NFC, the stored form (§4.1),
   and renames a name only for what paths and uniqueness need: each `.` becomes `_`,
-  invalid bytes go, and an empty name becomes `channel_<key>`; a name of spaces only
-  stays as stored. Among holders of one name in one folder, the channel that
-  `core/v0.62.0` resolved, the last in Gorp's key order, keeps it, so stored text keeps
-  its channel, and each other takes the first free suffix (`_2`, `_3`). A renamed name
-  that is taken takes the first free suffix too; until Phase 31, "taken" means anywhere
-  in the Core. Every other stored name stays as stored, and the skip rule keeps it
-  writable (§4.1). A built-in is never renamed. The same pass runs on channel folders in
-  the channel chain, with a frozen copy of the rule, in key order, and other folders
+  invalid bytes go, a channel name loses the whitespace at its ends, and a blank channel
+  name becomes `channel_<key>`. Among holders of one name in one folder, the channel
+  that `core/v0.62.0` resolved, the last in Gorp's key order, keeps it, so stored text
+  keeps its channel, and each other takes the first free suffix (`_2`, `_3`). A renamed
+  name that is taken takes the first free suffix too; until Phase 31, "taken" means
+  anywhere in the Core. Every other stored name stays as stored, and the skip rule keeps
+  it writable (§4.1). A built-in is never renamed. The same pass runs on channel folders
+  in the channel chain, with a frozen copy of the rule, in key order, and other folders
   keep their names, as on `main`; after both tables open, in a clash of a folder and a
   sibling channel, the name that a pass rewrote takes a suffix, and the folder does when
   both or neither were rewritten. A folder that the Core makes by name (`Metrics`) never
@@ -1158,9 +1159,8 @@ another purpose heals by default, and only the dialog shows it.
 
 ## 7 Open questions
 
-1. Refuse leading and trailing spaces in a name. The lock bans three classes only.
-2. A cap on name length (none today), and the `description` cap of 1,024 characters.
-3. The place of the quotes group (Phases 5, 8, and 42) in the order.
+1. A cap on name length (none today), and the `description` cap of 1,024 characters.
+2. The place of the quotes group (Phases 5, 8, and 42) in the order.
 
 ## 8 What this RFC does not cover
 

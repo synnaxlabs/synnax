@@ -42,5 +42,13 @@ func sanitizeName(s string) string {
 	return normalizeName(b.String())
 }
 
+// hasOuterSpace reports whether s starts or ends with whitespace, which the name of a
+// channel cannot.
+func hasOuterSpace(s string) bool { return strings.TrimSpace(s) != s }
+
+// sanitizeChannelName returns s as sanitizeName does, with no whitespace at its ends.
+// It returns "" when nothing is left.
+func sanitizeChannelName(s string) string { return strings.TrimSpace(sanitizeName(s)) }
+
 // inNFC reports whether s is in Unicode Normalization Form C.
 func inNFC(s string) bool { return norm.NFC.IsNormalString(s) }

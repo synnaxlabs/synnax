@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -287,6 +287,16 @@ var _ = Describe("Paths", Ordered, func() {
 			)).To(Equal(composed + "_2"))
 		})
 
+		It("Should remove the spaces at the ends of the name", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Name: " " + name + " "}, nil,
+			)).To(Equal(name))
+			Expect(x.svc.FreeName(
+				ctx, x.db, nil, channel.Place{Name: name + " "}, set.New(name),
+			)).To(Equal(name + "_2"))
+		})
+
 		It("Should step over only the promised names in a folder that is missing",
 			func(ctx SpecContext) {
 				at := channel.Place{Missing: []string{"fuel"}, Name: top.Name}
@@ -294,6 +304,10 @@ var _ = Describe("Paths", Ordered, func() {
 				Expect(x.svc.FreeName(
 					ctx, x.db, nil, at, set.New(top.Name, top.Name+"_2"),
 				)).To(Equal(top.Name + "_3"))
+				at.Name = " " + top.Name + " "
+				Expect(x.svc.FreeName(
+					ctx, x.db, nil, at, set.New(top.Name),
+				)).To(Equal(top.Name + "_2"))
 			},
 		)
 
