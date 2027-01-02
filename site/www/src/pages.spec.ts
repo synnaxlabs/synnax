@@ -127,6 +127,29 @@ describe("pages", () => {
       });
     });
 
+    describe("customer quote", () => {
+      const quote = (): Element => doc.querySelector("figure.rigetti-quote")!;
+
+      it("should name its speaker", () => {
+        expect(quote().querySelector("figcaption")!.textContent).toBe(
+          "Carlos Orozco Gonzalez, Rigetti Computing",
+        );
+      });
+
+      it("should hold one link, to the announcement", () => {
+        const links = all<HTMLAnchorElement>(quote(), "a").map((a) => ({
+          name: a.textContent.trim(),
+          href: a.href,
+        }));
+        expect(links).toEqual([
+          {
+            name: "Read the announcement",
+            href: "/blog/rigetti",
+          },
+        ]);
+      });
+    });
+
     describe("videos", () => {
       it("should not download or play a video at load", () => {
         const videos = all<HTMLVideoElement>(doc, "video:not(noscript video)");
