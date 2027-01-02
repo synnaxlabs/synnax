@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,12 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
+import zipfile
 from typing import Any, Literal, overload
 
 from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
-from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
+from freighter import Empty, HTTPClient, RequestTooLarge, UnaryClient
 from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.project import actions_gen
@@ -28,7 +30,7 @@ from synnax.project.types_gen import (
 )
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
-from x.fs import FilePath
+from x.fs import FilePath, stream_to_file
 from x.lists import normalize
 
 
@@ -59,18 +61,24 @@ class Client:
     """
 
     _client: UnaryClient
-    _file_transport: FileTransport
+    _files: HTTPClient
     instrumentation: Instrumentation = NOOP
 
     def __init__(
         self,
         *,
         client: UnaryClient,
-        file_transport: FileTransport,
+        files: HTTPClient,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
+        """
+        :param client: Sends each request that moves no files.
+        :param files: Moves the files of a project. The Core can need long for a large
+            project, so it must have no read timeout.
+        :param instrumentation: Traces the calls.
+        """
         self._client = client
-        self._file_transport = file_transport
+        self._files = files
         self.instrumentation = instrumentation
 
     @overload
@@ -159,42 +167,60 @@ class Client:
 
     def export(
         self, key: Key, dest: FilePath, *, encoding: imex.Encoding = "JSON"
-    ) -> None:
-        """Exports a project and its contents as a bundle, streaming it into dest.
+    ) -> list[imex.UnnamedLink]:
+        """Exports a project to dest as a zip archive.
 
-        The bundle is a zip archive with one file per document and panel, group
-        children as directories, and a manifest.json that names the project.
+        The archive has one file per record, in a folder per type. It also holds each
+        global item that the project uses. Two exports of a project that did not change
+        give the same bytes.
 
         :param key: The key of the project to export.
-        :param dest: The path to write the bundle to. It must have a ``.zip``
-            extension. The write is atomic: a failure leaves an existing dest as it was.
-        :param encoding: The serialization of the member files.
+        :param dest: The path to write the archive to. ``import_`` takes it only with a
+            ``.zip`` extension. The write is atomic: a failure leaves an existing dest
+            as it was.
+        :param encoding: The serialization of the files.
+        :returns: The links that the files leave out, since no path names the record of
+            each, such as a tab with a range. An import gets none of them.
         :raises NotFoundError: If no project exists for key.
         """
-        self._file_transport.download(
-            "/project/export", _ExportRequest(key=key, encoding=encoding), dest=dest
+        res = self._files.send(
+            "/project/export",
+            _ExportRequest(key=key, encoding=encoding),
+            imex.ExportedFiles,
         )
+        body = io.BytesIO()
+        with zipfile.ZipFile(body, "w") as archive:
+            for path, text in sorted(res.files.items()):
+                # An entry made from a path alone holds the time of the call, and only
+                # its owner can read the file that it unpacks to.
+                entry = zipfile.ZipInfo(path)
+                entry.external_attr = 0o644 << 16
+                archive.writestr(entry, text, zipfile.ZIP_DEFLATED)
+        stream_to_file([body.getvalue()], dest)
+        return res.unnamed
 
     def import_(self, source: FilePath, *, rename_if_taken: bool = False) -> Project:
-        """Imports a project bundle from a zip archive, streamed from disk.
+        """Imports a zip archive that ``export`` or an older Console wrote, streamed
+        from disk.
 
-        The Core creates a new project and imports every member in one transaction,
-        so a failure leaves nothing behind. When the manifest has no name, the Core
-        names the project after the file, with the extension removed.
+        The Core creates a new project and imports every file in one transaction, so a
+        failure leaves nothing behind. The project uses each global item that the Core
+        already has, and gets its own copy of the others. A status lists each link that
+        the Core has no match for, such as a device.
 
-        :param source: The path of the bundle. It must have a ``.zip`` extension.
+        :param source: The path of the archive. It must have a ``.zip`` extension.
         :param rename_if_taken: Whether a project whose name is taken gets the first
             free number, such as ``"Stand 4 (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created project.
         :raises TooLargeError: If the client, the Core or a proxy refuses the file
             because of its size.
-        :raises ValidationError: If the manifest is missing, malformed, or of another
-            bundle kind, if two member names collide, or if a member cannot be
-            imported.
+        :raises ValidationError: If the archive is no export of a project, if a file
+            cannot be imported, or if a file names a channel that the Core does not
+            have.
         """
         try:
-            return self._file_transport.upload(
+            return self._files.upload(
                 "/project/import",
                 source,
                 _ImportResponse,

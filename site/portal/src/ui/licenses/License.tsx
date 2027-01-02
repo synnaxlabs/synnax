@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,6 +104,7 @@ export const License = ({
       .catch(console.error)
       .finally(() => setRenaming(false));
   };
+  const enterprise = lic.edition === "enterprise";
   const changed = lic.revokedAt == null ? "restored" : "revoked";
   const status = statusOf(lic, now);
   const held = activations.filter((a) => a.releasedAt == null);
@@ -132,7 +133,7 @@ export const License = ({
       }
       actions={
         <>
-          {admin && lic.edition === "enterprise" && (
+          {admin && enterprise && (
             <Button.Button
               variant="outlined"
               onClick={startRenaming}
@@ -149,7 +150,7 @@ export const License = ({
               back={parent?.href ?? "/admin/licenses"}
             />
           )}
-          {deny(lic, now) == null && (
+          {enterprise && deny(lic, now) == null && (
             <Button.Button variant="filled" href={activatePath(lic.key)}>
               <Icon.Add />
               Activate a machine
@@ -174,7 +175,11 @@ export const License = ({
           <Empty
             icon={<Icon.Computer />}
             message="No machines hold a seat"
-            description="Activate a machine to give a Core its license key."
+            description={
+              enterprise
+                ? "Activate a machine to give a Core its license key."
+                : "Its machine logged out. A new login issues a new license."
+            }
           />
         ) : (
           <Table
@@ -196,7 +201,11 @@ export const License = ({
                   justify="end"
                   className="portal-list__actions portal-list__actions--icons"
                 >
-                  <MachineMenu activation={a} label={lic.label} />
+                  <MachineMenu
+                    activation={a}
+                    label={lic.label}
+                    enterprise={enterprise}
+                  />
                 </Flex.Box>
               </Row>
             ))}

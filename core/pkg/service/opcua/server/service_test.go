@@ -586,6 +586,34 @@ var _ = Describe("Service", func() {
 		),
 	)
 
+	It("Should make a certificate that only pins use internal", func(ctx SpecContext) {
+		pin, shared, unused := createCertificate(ctx, false),
+			createCertificate(ctx, true),
+			createCertificate(ctx, false)
+		pinner := newServer()
+		pinner.Connection.Security = signed(pinned(pin))
+		both := newServer()
+		both.Name = "Both"
+		both.Connection.Security = signed(pinned(shared))
+		both.Connection.Auth = server.Auth{
+			Variant: server.CertificateAuth{Certificate: shared},
+		}
+		for _, s := range []*server.Server{&pinner, &both} {
+			Expect(e.svc.NewWriter(tx).Create(ctx, s)).To(Succeed())
+		}
+		Expect(e.certs.Resources().Placed(ctx, tx)).To(ConsistOf(
+			SatisfyAll(
+				HaveField("ID.Key", pin.String()), HaveField("Internal", true),
+			),
+			SatisfyAll(
+				HaveField("ID.Key", shared.String()), HaveField("Internal", false),
+			),
+			SatisfyAll(
+				HaveField("ID.Key", unused.String()), HaveField("Internal", false),
+			),
+		))
+	})
+
 	It("Should reject a password file of another rack", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}
 		Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())

@@ -11,13 +11,13 @@ package log
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -38,18 +38,21 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeLog,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		Updates: true,
+		Type:       resource.TypeLog,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      append(slices.Clip(versions.Links), channelLink),
 	}
 }
 
-// Decode decodes env into a Log that its Write creates under opts.Parent, which must be
-// a project. A group must be in the parent project. The key on the wire is discarded: a
-// new record gets a new key, and opts.Record keeps its own. The log drops each channel
-// that the Core never issued and each named color that it does not hold. An unknown
-// envelope version is a path-scoped validation error.
+// channelLink is the link of an exported log that channelsReference keeps.
+var channelLink = imex.Link{Path: "channels.*.channel", Type: resource.TypeChannel}
+
+// Decode decodes env into a Log that its Write creates in the project of its import
+// (project.ViewOwner). A group must be in the same project. The key on the wire is
+// discarded: a new record gets a new key, and opts.Record keeps its own. The log drops
+// each channel that the Core never issued and each named color that it does not hold.
+// An unknown envelope version is a path-scoped validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	l, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -60,9 +63,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		proj, err := project.KeyFromResourceID(opts.Parent)
+		proj, err := project.ViewOwner(opts.Parent, opts.Tree)
 		if err != nil {
-			return resource.ID{}, validate.PathedError(err, "parent")
+			return resource.ID{}, err
 		}
 		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeLog,
@@ -76,7 +79,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &l); err != nil {
 			return resource.ID{}, err
 		}
-		l.Group, l.Project = opts.Group, &proj
+		l.Group, l.Project = opts.Group, proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &l)

@@ -49,6 +49,8 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
 
 export const useName = Scope.bindHook(createSelector(({ name }) => name));
 
+export const useProject = Scope.bindHook(createSelector(({ project }) => project));
+
 export const useChannel = Scope.bindHook(createSelector(({ channel }) => channel));
 
 export const useRange = Scope.bindHook(createSelector(({ range }) => range));

@@ -62,6 +62,7 @@ Certificate union on source secret.Source extends Base {
         }
         details     Details     {
             @doc value "describes the leaf, as the Core read it from the PEM."
+            @go imex   omit
         }
 
         @doc value "is a certificate whose contents the Core stores."
@@ -78,6 +79,7 @@ Certificate union on source secret.Source extends Base {
         }
         details          Details? {
             @doc value "describes the leaf, as the file browser read it."
+            @go imex   omit
         }
 
         @doc value "is a certificate in files on the computer that uses it."

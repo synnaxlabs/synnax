@@ -105,6 +105,19 @@ var _ = Describe("Magnitude Safety", func() {
 			Entry("K to i16 pK", "K", types.KindI16, "pK"),
 		)
 
+		It("should warn for a series, as for its element", func() {
+			ctx := testCtx()
+			units.CheckAssignmentScaleSafety(
+				ctx,
+				types.Series(makeTyped(types.KindI8, "K")),
+				types.Series(makeTyped(types.KindI8, "pK")),
+				nil,
+			)
+			warnings := testutil.Warnings(ctx.Diagnostics)
+			Expect(warnings).To(HaveLen(1))
+			Expect(warnings[0].Message).To(ContainSubstring("may overflow"))
+		})
+
 		DescribeTable(
 			"should not warn for safe assignments",
 			func(srcKind types.Kind, srcUnit string, dstKind types.Kind, dstUnit string) {

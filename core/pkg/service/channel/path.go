@@ -11,6 +11,7 @@ package channel
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"uuid"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // MatchPaths returns a filter for the channels at paths. A path is the names of the
@@ -82,6 +84,49 @@ func MatchWithin(keys ...group.Key) Filter {
 			return r.groups.Within(ctx, ctx.Snapshot, r.access.allowed, keys...)
 		})
 	}
+}
+
+// CountWithin returns how many channels each group of keys holds, in the order of keys,
+// with the channels of every group under it. It counts only what allowed accepts. A key
+// counts zero when it has no group or allowed refuses its group, and the walk does not
+// go below a refused group. It reads no channel: the keys come from the index of
+// groups, which also gives the keys of a commit in flight, so call it with no
+// transaction open, as in DB.WithSnapshot.
+func (s *Service) CountWithin(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed func(resource.ID) bool,
+	keys ...group.Key,
+) ([]uint32, error) {
+	var (
+		counts = make([]uint32, len(keys))
+		// held maps each group to its own channels, since an open group and the groups
+		// above it all count them.
+		held = make(map[group.Key]uint32)
+	)
+	for i, key := range keys {
+		folders, err := s.cfg.Group.Within(ctx, snap, allowed, key)
+		if err != nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			count, ok := held[folder]
+			if !ok {
+				members, err := s.indexes.group.Get(ctx, snap, folder)
+				if err != nil {
+					return nil, err
+				}
+				for _, member := range members {
+					if allowed(ResourceID(member)) {
+						count++
+					}
+				}
+				held[folder] = count
+			}
+			counts[i] += count
+		}
+	}
+	return counts, nil
 }
 
 // placesAt returns each place that path names, as snap sees the units that r reads: the
@@ -247,7 +292,9 @@ func splitPath(path string) (parent, name string, nested bool) {
 // Place is a place among channels: a folder, nil for the top level, and a name in it.
 type Place struct {
 	Group *group.Key
-	Name  string
+	// Missing holds the names of the folders between Group and Name that do not exist.
+	Missing []string
+	Name    string
 }
 
 // VacantPlace returns the place of a new channel at path in the Core-wide part, with
@@ -258,27 +305,16 @@ func (s *Service) VacantPlace(
 	snap gorp.Snapshot,
 	path string,
 ) (Place, bool, error) {
-	parent, name, nested := splitPath(normalizeName(path))
-	at := group.Sibling{Name: name}
-	if nested {
-		folders, err := s.NewRetrieve().
-			InUnit(uuid.Nil()).
-			foldersAt(ctx, snap, parent, nil)
-		if err != nil || len(folders) == 0 {
-			return Place{}, false, err
-		}
-		at.Parent = folders[0]
+	p, err := s.PlaceAt(ctx, snap, uuid.Nil(), path)
+	if errors.Is(err, validate.ErrValidation) {
+		// PlaceAt refuses only the name of a folder that does not exist.
+		return Place{}, false, nil
 	}
-	held, err := s.placeHeld(ctx, snap, at)
-	if err == nil && held {
-		at.Name, err = s.freeName(ctx, snap, at, nil)
-	}
-	if err != nil {
+	if err != nil || len(p.Missing) > 0 {
 		return Place{}, false, err
 	}
-	p := Place{Name: at.Name}
-	if at.Parent != (group.Key{}) {
-		p.Group = &at.Parent
+	if p.Name, err = s.FreeName(ctx, snap, nil, p, nil); err != nil {
+		return Place{}, false, err
 	}
 	return p, true, nil
 }
@@ -295,6 +331,14 @@ func (s *Service) FreeName(
 	promised set.Set[string],
 ) (string, error) {
 	p.Name = normalizeName(p.Name)
+	if len(p.Missing) > 0 {
+		// Only promised can hold a name in a folder that does not exist.
+		name := p.Name
+		for i := 2; promised.Contains(name); i++ {
+			name = fmt.Sprintf("%s_%d", p.Name, i)
+		}
+		return name, nil
+	}
 	at := placeOf(Channel{Name: p.Name, Group: p.Group, Project: project})
 	if !promised.Contains(p.Name) {
 		held, err := s.placeHeld(ctx, snap, at)
@@ -303,6 +347,71 @@ func (s *Service) FreeName(
 		}
 	}
 	return s.freeName(ctx, snap, at, promised)
+}
+
+// PlaceAt returns the place of a new channel at path for a record of unit, a project or
+// zero for the Core-wide part. The folders of path that do not exist are in Missing. A
+// path that ends in a '.' gives a place with no name. PlaceAt returns a validation
+// error when a folder that does not exist has a name that no folder can have.
+func (s *Service) PlaceAt(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	unit uuid.UUID,
+	path string,
+) (Place, error) {
+	folder, name, nested := splitPath(normalizeName(path))
+	p := Place{Name: name}
+	r := s.NewRetrieve().InUnit(unit)
+	for nested {
+		folders, err := r.foldersAt(ctx, snap, folder, nil)
+		if err != nil {
+			return Place{}, err
+		}
+		if len(folders) > 0 {
+			p.Group = &folders[0]
+			break
+		}
+		folder, name, nested = splitPath(folder)
+		if name == "" {
+			return Place{}, validate.Errorf("a folder in '%s' has no name", path)
+		}
+		if err := checkSegment(name); err != nil {
+			return Place{}, err
+		}
+		p.Missing = append(p.Missing, name)
+	}
+	slices.Reverse(p.Missing)
+	return p, nil
+}
+
+// MakeFolders returns the folder of a new channel at path for a record of unit, a
+// project or zero for the Core-wide part. It creates the folders of path that do not
+// exist: each one below the folder before it, and the first at the top of unit when no
+// folder is above it.
+func (w Writer) MakeFolders(
+	ctx context.Context,
+	unit uuid.UUID,
+	path string,
+) (*group.Key, error) {
+	at, err := w.svc.PlaceAt(ctx, w.tx, unit, path)
+	if err != nil {
+		return nil, err
+	}
+	folders := w.svc.cfg.Group.NewWriter(w.tx)
+	for _, name := range at.Missing {
+		g := group.Group{Name: name, Scope: resource.TypeChannel}
+		switch {
+		case at.Group != nil:
+			g.Parent = new(group.ResourceID(*at.Group))
+		case unit != uuid.Nil():
+			g.Parent = &resource.ID{Type: resource.TypeProject, Key: unit.String()}
+		}
+		if err := folders.Create(ctx, &g); err != nil {
+			return nil, err
+		}
+		at.Group = &g.Key
+	}
+	return at.Group, nil
 }
 
 // Path is where a channel sits: the folders from the top down to its folder, then its

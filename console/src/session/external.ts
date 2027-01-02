@@ -9,6 +9,7 @@
 
 export * from "@/session/account";
 export * from "@/session/analytics";
+export * from "@/session/channel";
 export * from "@/session/color";
 export * from "@/session/Context";
 export * from "@/session/core";
