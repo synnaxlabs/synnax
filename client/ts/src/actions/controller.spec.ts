@@ -4554,7 +4554,6 @@ describe("actions.Controller", () => {
       const req = controller.request("/e", "k", [set("a", 1)], resZ);
       req.apply?.();
       controller.applyRemote("k", 1, req.payload.dispatchKey, [set("a", 1)]);
-      req.apply?.();
       req.applyResponse?.({ actions: [] });
       expect(controller.hasPending("k")).toBe(false);
       expect(docs.get("k")).toEqual({ values: { a: 1 } });
@@ -4582,7 +4581,6 @@ describe("actions.Controller", () => {
       const req = controller.request("/e", "k", [set("a", 1)], resZ);
       req.apply?.();
       prime(docs, "k", { a: 1 });
-      req.apply?.();
       req.applyResponse?.({ actions: [] });
       expect(controller.hasPending("k")).toBe(false);
       expect(docs.get("k")).toEqual({ values: { a: 1 } });

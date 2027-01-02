@@ -149,6 +149,27 @@ const CASES: Record<string, Case> = {
       };
     },
   },
+  "a group create in a batch": {
+    field: "group",
+    records: "groups",
+    channels: GROUP_CHANNELS,
+    record: GROUP,
+    answer: { responses: [{ groups: [GROUP] }] },
+    open: (transports) => {
+      const groups = createGroups(transports);
+      return {
+        create: async () =>
+          await transports.batch.send([
+            groups.createRequest({
+              key: KEY,
+              name: "created",
+              scope: "schematic_symbol",
+            }),
+          ]),
+        getCached: () => groups.watch(KEY).getCached(),
+      };
+    },
+  },
   "a symbol group import": {
     field: "group",
     records: "groups",
