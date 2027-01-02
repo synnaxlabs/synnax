@@ -105,7 +105,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
         </Text.Text>
       )}
       {ch != null && (
-        <Text.Text level="small" variant="code" color={9}>
+        <Text.Text level="small" color={9}>
           {ch.dataType.toString()}
         </Text.Text>
       )}
@@ -169,7 +169,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
           ch == null ? undefined : (
             <>
               {Channel.resolveKindName(ch.payload)}
-              <Text.Text el="span" level="small" variant="code" color={9}>
+              <Text.Text el="span" level="small" color={9}>
                 {ch.dataType.toString()}
               </Text.Text>
             </>
