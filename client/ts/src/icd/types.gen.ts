@@ -842,6 +842,12 @@ const readBindingZSchema = z.object({
   scale: zod.nullToUndefined(scale.keyZ),
   /** raw says where the task saves the readings, if it does. */
   raw: zod.nullToUndefined(scale.rawReadingsZ),
+  /**
+   * name is the path of the channel that a deploy creates for the field, such as
+   * engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+   * dot, gives the channel its default name.
+   */
+  name: z.string().default(""),
 });
 type ReadBindingZSchema = typeof readBindingZSchema;
 export interface ReadBindingZ extends ReadBindingZSchema {}
@@ -1023,6 +1029,12 @@ const channelWriteBindingZSchema = writeBaseBindingZ.extend({
    * for any other. The Core ignores it once the channel exists.
    */
   dataType: zod.nullToUndefined(z.string()),
+  /**
+   * name is the path of the command channel that a deploy creates for the field, such
+   * as engine.fuel.valve_cmd: its folders, then its name. Empty, or a path that ends in
+   * a dot, gives the channel its default name.
+   */
+  name: z.string().default(""),
 });
 type ChannelWriteBindingZSchema = typeof channelWriteBindingZSchema;
 export interface ChannelWriteBindingZ extends ChannelWriteBindingZSchema {}

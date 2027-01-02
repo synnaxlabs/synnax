@@ -246,6 +246,52 @@ describe("ChangeSource", () => {
     });
   });
 
+  describe("button", () => {
+    const renderButton = async (ch: channel.Channel, as: Synnax = client) => {
+      await renderMenuItem(
+        <Task.Context>
+          <Device.ChangeSourceButton keys={[ch.key]} />
+          <span>rendered</span>
+        </Task.Context>,
+        { client: as },
+      );
+      await screen.findByText("rendered");
+    };
+
+    it("should open the dialog of the channel", async () => {
+      const on = await createRack();
+      const [ch] = await createChannels(1);
+      await createRead(on, await createLabJack(on), { AIN0: ch });
+      await renderButton(ch);
+      fireEvent.click(await screen.findByRole("button", { name: "Change source" }));
+      expect(await screen.findByText(`Change source of ${ch.name}`)).toBeVisible();
+    });
+
+    it("should name the output of a command", async () => {
+      const on = await createRack();
+      const [cmd, state] = await createChannels(2);
+      await createWrite(on, await createLabJack(on), { DAC0: [cmd, state] });
+      await renderButton(cmd);
+      expect(
+        await screen.findByRole("button", { name: "Change output" }),
+      ).toBeVisible();
+    });
+
+    it("should show nothing for a channel that no device uses", async () => {
+      const [ch] = await createChannels(1);
+      await renderButton(ch);
+      expect(screen.queryByRole("button", { name: ITEM })).toBeNull();
+    });
+
+    it("should show nothing without permission to update the task", async () => {
+      const on = await createRack();
+      const [ch] = await createChannels(1);
+      await createRead(on, await createLabJack(on), { AIN0: ch });
+      await renderButton(ch, await roles.get("Viewer"));
+      expect(screen.queryByRole("button", { name: ITEM })).toBeNull();
+    });
+  });
+
   it("should change the source of a channel to another port of its device", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
@@ -517,6 +563,30 @@ describe("ChangeSource", () => {
     expect(notices()[0].description).toBeUndefined();
     const { dataType } = await client.channels.retrieve(input.key);
     expect(dataType.isFloat).toBe(true);
+  });
+
+  it("should correct the unit of the channel when the answer says so", async () => {
+    const on = await createRack();
+    onTestFinished(await startRackHeartbeat(client, on));
+    const ch = await client.channels.create({
+      name: uniqueName("inlet").replaceAll("-", "_"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+      unit: "psi",
+    });
+    const read = await createRead(on, await createLabJack(on), { AIN0: ch });
+    await setRunning(read);
+    const { dialog, pickPort, press } = await openDialog(ch);
+    await pickPort(ch.name, /^AIN3$/);
+    await press(/^Change and deploy$/);
+    const question = within(await screen.findByRole("dialog", { name: /unit/ }));
+    fireEvent.click(question.getByText("It was always V"));
+    const { answered } = await answerNextCommand(client, read, { type: "start" });
+    fireEvent.click(question.getByRole("button", { name: /^Deploy/ }));
+    await answered;
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    const { units } = await createTestClient().channels.retrieve(ch.key);
+    expect(Object.values(units ?? {})).toEqual(["V"]);
   });
 
   it("should start the task that takes the channel of a running one", async () => {

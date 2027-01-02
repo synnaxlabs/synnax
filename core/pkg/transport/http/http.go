@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -80,6 +80,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/video"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/api/websocket/server"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	svcretention "github.com/synnaxlabs/synnax/pkg/service/retention"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -89,6 +90,10 @@ import (
 // person edits. The undo of a large delete sends every deleted part back. The Core
 // needs several times this in memory while it applies one.
 const documentSizeLimit = 32 << 20
+
+// loginSizeLimit is the size in bytes of the largest request to a route that needs no
+// session. The Core reads these bodies before it knows the caller.
+const loginSizeLimit = 64 << 10
 
 // Bind registers an HTTP endpoint for every API service onto router and binds the API
 // layer's handlers and middleware to them. The frame codec resolves channel keys
@@ -100,15 +105,18 @@ func Bind(layer *api.Layer, router *http.Router) {
 	)
 	csvEncoder := framer.NewCSVEncoder()
 	documents := http.NewLargeRequests(documentSizeLimit)
+	noSession := http.WithRequestSizeLimit(loginSizeLimit)
 	layer.BindTo(api.Transport{
 		// AUTH
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
 			"/api/v1/auth/methods",
+			noSession,
 		),
 		AuthSessionCreate: unary[session.CreateRequest, session.CreateResponse](
 			router,
 			"/api/v1/auth/session/create",
+			noSession,
 		),
 		AuthSessionRenew: unary[struct{}, session.RenewResponse](
 			router,
@@ -165,11 +173,12 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthOIDCInviteRedeem: unary[oidc.RedeemInviteRequest, session.CreateResponse](
 			router,
 			"/api/v1/auth/oidc/invite/redeem",
+			noSession,
 		),
 		AuthOIDCInviteRedeemWithPassword: unary[
 			oidc.RedeemInviteWithPasswordRequest,
 			session.CreateResponse,
-		](router, "/api/v1/auth/oidc/invite/redeem-password"),
+		](router, "/api/v1/auth/oidc/invite/redeem-password", noSession),
 		AuthPasswordCreate: unary[password.CreateRequest, struct{}](
 			router,
 			"/api/v1/auth/password/create",
@@ -254,10 +263,55 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/impact/import/apply",
 			http.WithRequestDecoders(apiimpact.FileDecoder),
 		),
+		ImpactTreeExport: unary[
+			apiimpact.TreeExportRequest,
+			imex.ExportedFiles,
+		](
+			router,
+			"/api/v1/impact/tree/export",
+		),
+		ImpactTreeSchema: unary[struct{}, apiimpact.TreeSchemaResponse](
+			router,
+			"/api/v1/impact/tree/schema",
+		),
+		ImpactUnitFind: unary[apiimpact.UnitFindRequest, apiimpact.UnitFindResponse](
+			router,
+			"/api/v1/impact/unit/find",
+		),
+		ImpactUnitPlan: unary[apiimpact.UnitFiles, impact.UnitPlan](
+			router,
+			"/api/v1/impact/unit/plan",
+			http.WithRequestDecoders(zip.Codec),
+		),
+		ImpactUnitApply: unary[apiimpact.UnitFiles, impact.UnitPlan](
+			router,
+			"/api/v1/impact/unit/apply",
+			http.WithRequestDecoders(zip.Codec),
+		),
+		ImpactPullPlan: unary[apiimpact.PullPlanRequest, apiimpact.PullPlan](
+			router,
+			"/api/v1/impact/pull/plan",
+		),
+		ImpactPullApply: unary[apiimpact.PullApplyRequest, apiimpact.PullPlan](
+			router,
+			"/api/v1/impact/pull/apply",
+		),
+		ImpactRestorePlan: unary[apiimpact.RestorePlanRequest, apiimpact.RestorePlan](
+			router,
+			"/api/v1/impact/restore/plan",
+		),
+		ImpactRestoreApply: unary[apiimpact.RestoreApplyRequest, apiimpact.RestorePlan](
+			router,
+			"/api/v1/impact/restore/apply",
+		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,
 			channel.CountLimitedResponse,
 		](router, "/api/v1/channel/count-limited"),
+		ChannelCountWithin: unary[
+			channel.CountWithinRequest,
+			channel.CountWithinResponse,
+		](router, "/api/v1/channel/count-within"),
 		ChannelDispatch: unary[channel.DispatchRequest, channel.DispatchResponse](
 			router,
 			"/api/v1"+api.PathChannelDispatch,
@@ -267,6 +321,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ConnectivityCheck: unary[connectivity.CheckRequest, connectivity.CheckResponse](
 			router,
 			"/api/v1/connectivity/check",
+			noSession,
 		),
 
 		// LICENSE
@@ -463,7 +518,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ProjectExport: unary[project.ExportRequest, project.ExportResponse](
 			router,
 			"/api/v1/project/export",
-			http.WithResponseEncoders(http.NewEncoder(zip.Codec)),
 		),
 		ProjectImport: unary[project.ImportRequest, project.ImportResponse](
 			router,
@@ -1068,6 +1122,14 @@ func Bind(layer *api.Layer, router *http.Router) {
 		GitUnitRetrieve: unary[unit.RetrieveRequest, unit.RetrieveResponse](
 			router,
 			"/api/v1/git/unit/retrieve",
+		),
+		GitChangeRetrieve: unary[unit.ChangesRequest, unit.ChangesResponse](
+			router,
+			"/api/v1/git/change/retrieve",
+		),
+		GitCommit: unary[unit.CommitRequest, unit.CommitResponse](
+			router,
+			"/api/v1/git/commit",
 		),
 		GitPush: unary[unit.PushRequest, unit.PushResponse](
 			router,

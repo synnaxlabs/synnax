@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,14 +15,21 @@
 #include "x/cpp/thread/thread.h"
 
 namespace x::thread {
-TEST(XThreadTest, SetAndGetName) {
-    std::thread t([]() {
-        set_name("test-thread");
+namespace {
+/// @brief expects a new thread that sets its name to name to read back expected.
+void expect_named(const std::string &name, const std::string &expected) {
+    std::thread t([&] {
+        set_name(name);
         char buf[MAX_NAME_LEN];
         ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_STREQ(buf, "test-thread");
+        EXPECT_EQ(std::string(buf), expected);
     });
     t.join();
+}
+}
+
+TEST(XThreadTest, SetAndGetName) {
+    expect_named("test-thread", "test-thread");
 }
 
 TEST(XThreadTest, SetAndGetNameCurrentThread) {
@@ -34,37 +41,19 @@ TEST(XThreadTest, SetAndGetNameCurrentThread) {
 
 /// @brief it should keep only the first MAX_NAME_LEN - 1 bytes of a long name.
 TEST(XThreadTest, NameTruncation) {
-    std::thread t([]() {
-        const std::string name(MAX_NAME_LEN + 10, 'a');
-        set_name(name);
-        char buf[MAX_NAME_LEN];
-        ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_EQ(std::string(buf), std::string(MAX_NAME_LEN - 1, 'a'));
-    });
-    t.join();
+    const std::string name(MAX_NAME_LEN + 10, 'a');
+    expect_named(name, std::string(MAX_NAME_LEN - 1, 'a'));
 }
 
 /// @brief it should keep only the first MAX_NAME_LEN - 1 bytes of a very long name.
 TEST(XThreadTest, NameLongerThanEveryLimit) {
-    std::thread t([]() {
-        set_name(std::string(100, 'a'));
-        char buf[MAX_NAME_LEN];
-        ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_EQ(std::string(buf), std::string(MAX_NAME_LEN - 1, 'a'));
-    });
-    t.join();
+    expect_named(std::string(100, 'a'), std::string(MAX_NAME_LEN - 1, 'a'));
 }
 
 /// @brief it should keep a name that is exactly MAX_NAME_LEN - 1 bytes long.
 TEST(XThreadTest, NameAtLimit) {
-    std::thread t([]() {
-        const std::string name(MAX_NAME_LEN - 1, 'b');
-        set_name(name);
-        char buf[MAX_NAME_LEN];
-        ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_EQ(std::string(buf), name);
-    });
-    t.join();
+    const std::string name(MAX_NAME_LEN - 1, 'b');
+    expect_named(name, name);
 }
 
 /// @brief it should not split a UTF-8 character when it cuts a name.
@@ -77,35 +66,20 @@ TEST(XThreadTest, TruncateNameUTF8Boundary) {
 
 /// @brief it should cut the base of a name so that its suffix stays whole.
 TEST(XThreadTest, NameWithSuffixKeepsSuffix) {
-    std::thread t([]() {
-        const std::string base(MAX_NAME_LEN, 'c');
-        set_name(suffixed_name(base, ":sig"));
-        char buf[MAX_NAME_LEN];
-        ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_EQ(std::string(buf), std::string(MAX_NAME_LEN - 1 - 4, 'c') + ":sig");
-    });
-    t.join();
+    const std::string base(MAX_NAME_LEN, 'c');
+    expect_named(
+        suffixed_name(base, ":sig"),
+        std::string(MAX_NAME_LEN - 1 - 4, 'c') + ":sig"
+    );
 }
 
 /// @brief it should not cut a base and suffix that fit in the limit.
 TEST(XThreadTest, NameWithSuffixShort) {
-    std::thread t([]() {
-        set_name(suffixed_name("scan", ":sig"));
-        char buf[MAX_NAME_LEN];
-        ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_STREQ(buf, "scan:sig");
-    });
-    t.join();
+    expect_named(suffixed_name("scan", ":sig"), "scan:sig");
 }
 
 TEST(XThreadTest, EmptyName) {
-    std::thread t([]() {
-        set_name("");
-        char buf[MAX_NAME_LEN];
-        ASSERT_TRUE(get_name(buf, sizeof(buf)));
-        EXPECT_STREQ(buf, "");
-    });
-    t.join();
+    expect_named("", "");
 }
 
 TEST(XThreadTest, MultipleThreadsWithDifferentNames) {

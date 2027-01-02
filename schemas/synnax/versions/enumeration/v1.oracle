@@ -30,4 +30,6 @@ Enumeration struct extends v0.Enumeration {
     project project.Key?  {
         @doc value "is the project that holds the enumeration. Absent when global."
     }
+
+    @go imex
 }

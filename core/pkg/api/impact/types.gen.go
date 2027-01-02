@@ -14,6 +14,7 @@ package impact
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
+
+var validatePattern0 = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // ChangeType is the "type" value that selects a variant of Change.
 type ChangeType string
@@ -824,5 +827,249 @@ type ImportApplyParams struct {
 func (i ImportApplyParams) Validate() error {
 	v := validate.New()
 	v.Exec(i.ImportPlanParams.Validate)
+	return v.Error()
+}
+
+// TreeExportRequest names the units of a tree to export. With none, it exports every
+// unit.
+type TreeExportRequest struct {
+	// Projects are the projects to export, each as one unit.
+	Projects []project.Key `json:"projects" msgpack:"projects"`
+	// Global exports the records that are in no project.
+	Global bool `json:"global" msgpack:"global"`
+}
+
+// TreeSchemaResponse holds one JSON Schema for every JSON file of a tree.
+type TreeSchemaResponse struct {
+	// Text is the text of the JSON Schema.
+	Text string `json:"text" msgpack:"text"`
+}
+
+// UnitFindRequest asks which project the files of a unit belong to.
+type UnitFindRequest struct {
+	// Path is the folder of the unit in the tree, or empty for the Global tier.
+	Path string `json:"path" msgpack:"path"`
+	// Projects maps the folder of each project in the tree to the name in its
+	// project.json.
+	Projects map[string]string `json:"projects" msgpack:"projects"`
+	// Pick is the project that a person picked for the files. Absent lets the Core find
+	// it.
+	Pick *project.Key `json:"pick,omitzero" msgpack:"pick,omitempty"`
+}
+
+// UnitFindResponse names the project of a unit and the commit that it last applied.
+type UnitFindResponse struct {
+	// Project is the project that the files belong to. Absent for the Global tier, and
+	// when a person must pick one or make a new one.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Candidates are the projects that the files most likely belong to, when a person
+	// must pick one.
+	Candidates []project.Key `json:"candidates" msgpack:"candidates"`
+	// Commit is the hash of the commit that the unit last applied. Absent when it
+	// applied none.
+	Commit *string `json:"commit,omitzero" msgpack:"commit,omitempty"`
+	// CommitPath is the folder of the unit in the tree at that commit.
+	CommitPath *string `json:"commit_path,omitzero" msgpack:"commit_path,omitempty"`
+}
+
+// UnitPlanParams are the params of the plan of a unit. The body is a zip with these
+// params in params.json, the files of the unit in the folder files, and those of the
+// last apply in the folder base, each at its path from the root of the tree.
+type UnitPlanParams struct {
+	// Path is the folder of the unit in the tree, or empty for the Global tier.
+	Path string `json:"path" msgpack:"path"`
+	// Project is the project that the files belong to. Absent for the Global tier, and
+	// to make a new project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Commit is the hash of the commit that holds the files.
+	Commit string `json:"commit" msgpack:"commit"`
+	// BaseCommit is the commit that the unit last applied, whose files the body holds
+	// in the folder base. Absent applies with no base: the plan deletes nothing, and
+	// each difference is a conflict.
+	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.UnitPick `json:"picks" msgpack:"picks"`
+	// HolderPicks maps the text form of a record that holds a deleted record to the
+	// pick for it.
+	HolderPicks map[string]serviceimpact.Effect `json:"holder_picks" msgpack:"holder_picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitPlanParams) Validate() error {
+	v := validate.New()
+	for i := range u.Picks {
+		v.Exec(func() error { return validate.PathedError(u.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// UnitApplyParams are the params of the apply of a unit, whose body is that of its
+// plan.
+type UnitApplyParams struct {
+	UnitPlanParams
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnitApplyParams) Validate() error {
+	v := validate.New()
+	v.Exec(u.UnitPlanParams.Validate)
+	return v.Error()
+}
+
+// PullPlanRequest asks what a pull of one unit does. A pull applies the files of a unit
+// from the Git branch that the Core follows.
+type PullPlanRequest struct {
+	// Project is the project to pull. With neither a project nor a path, the pull is of
+	// the Global tier.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Path is the folder to pull in the tree on the branch, such as "projects/stand 3".
+	// Empty lets the Core find the folder of the project. With a path alone, the Core
+	// finds the project that the folder belongs to.
+	Path string `json:"path" msgpack:"path"`
+	// Commit is the hash of the commit to pull, which the branch must hold. Absent
+	// fetches the branch and takes its head.
+	Commit *string `json:"commit,omitzero" msgpack:"commit,omitempty"`
+	// NewProject makes a new project when the Core has none that the files belong to.
+	// Without it, the apply then refuses.
+	NewProject bool `json:"new_project" msgpack:"new_project"`
+	// NoBase pulls as if the unit never applied a commit: the plan deletes nothing, and
+	// each difference is a conflict.
+	NoBase bool `json:"no_base" msgpack:"no_base"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.UnitPick `json:"picks" msgpack:"picks"`
+	// HolderPicks maps the text form of a record that holds a deleted record to the
+	// pick for it.
+	HolderPicks map[string]serviceimpact.Effect `json:"holder_picks" msgpack:"holder_picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PullPlanRequest) Validate() error {
+	v := validate.New()
+	if p.Commit != nil {
+		v.Ternary("commit", !validatePattern0.MatchString(string(*p.Commit)), "must be a full commit hash")
+	}
+	for i := range p.Picks {
+		v.Exec(func() error { return validate.PathedError(p.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// PullApplyRequest pulls one unit. With the commit of the plan, a later commit on the
+// branch does not change what it does.
+type PullApplyRequest struct {
+	PullPlanRequest
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PullApplyRequest) Validate() error {
+	v := validate.New()
+	v.Exec(p.PullPlanRequest.Validate)
+	return v.Error()
+}
+
+// PullPlan is what the pull of one unit does.
+type PullPlan struct {
+	serviceimpact.UnitPlan
+	// Path is the folder of the unit in the tree on the branch, or empty for the Global
+	// tier.
+	Path string `json:"path" msgpack:"path"`
+	// Commit is the hash of the commit that the pull applies.
+	Commit string `json:"commit" msgpack:"commit"`
+	// BaseCommit is the commit that the unit last applied, which tells what changed
+	// since. Absent for a unit that applied none, and with no_base.
+	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
+	// Candidates are the projects that the files may belong to, when the Core cannot
+	// tell. To pull into one of them, name it in the request.
+	Candidates []project.Key `json:"candidates" msgpack:"candidates"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PullPlan) Validate() error {
+	v := validate.New()
+	v.Exec(p.UnitPlan.Validate)
+	return v.Error()
+}
+
+// RestorePlanRequest asks what a restore of one unit does. A restore takes the records
+// of a unit back to how a commit has them.
+type RestorePlanRequest struct {
+	// Project is the project to restore. Absent restores the Global tier, or with the
+	// folder of a project, makes a new project.
+	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	// Folder is the folder of the unit at the commit from the root of the repository,
+	// as the configuration of a range holds it. The Global tier can have an empty one.
+	// Absent lets the Core find the folder below the one that it follows.
+	Folder *string `json:"folder,omitzero" msgpack:"folder,omitempty"`
+	// Commit is the hash of the commit to restore. The branch does not need to hold it.
+	Commit string `json:"commit" msgpack:"commit"`
+	// NewProject makes a new project for the folder of a project when the request names
+	// none. Without it, the apply then refuses.
+	NewProject bool `json:"new_project" msgpack:"new_project"`
+	// Picks are the picks for the lines of the plan.
+	Picks []serviceimpact.UnitPick `json:"picks" msgpack:"picks"`
+	// HolderPicks maps the text form of a record that holds a deleted record to the
+	// pick for it.
+	HolderPicks map[string]serviceimpact.Effect `json:"holder_picks" msgpack:"holder_picks"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RestorePlanRequest) Validate() error {
+	v := validate.New()
+	v.Ternary("commit", !validatePattern0.MatchString(string(r.Commit)), "must be a full commit hash")
+	for i := range r.Picks {
+		v.Exec(func() error { return validate.PathedError(r.Picks[i].Validate(), "picks", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// RestoreApplyRequest restores one unit, and commits the files that change.
+type RestoreApplyRequest struct {
+	RestorePlanRequest
+	// Token is the token of the plan that the caller saw. Empty skips the check.
+	Token string `json:"token" msgpack:"token"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RestoreApplyRequest) Validate() error {
+	v := validate.New()
+	v.Exec(r.RestorePlanRequest.Validate)
+	return v.Error()
+}
+
+// RestorePlan is what the restore of one unit does.
+type RestorePlan struct {
+	serviceimpact.UnitPlan
+	// Folder is the folder that the Core read at the commit, from the root of the
+	// repository.
+	Folder string `json:"folder" msgpack:"folder"`
+	// Commit is the hash of the commit that the restore applies.
+	Commit string `json:"commit" msgpack:"commit"`
+	// BaseCommit is the commit that the unit last applied, which tells what changed
+	// since. Absent for a unit that applied none.
+	BaseCommit *string `json:"base_commit,omitzero" msgpack:"base_commit,omitempty"`
+	// LostEdits is how many lines take back an edit that no commit holds. To keep the
+	// edits in Git, commit them first.
+	LostEdits uint32 `json:"lost_edits" msgpack:"lost_edits"`
+	// Restored is the hash of the commit that the restore made. Absent in a plan, and
+	// when no file on the branch changed.
+	Restored *string `json:"restored,omitzero" msgpack:"restored,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RestorePlan) Validate() error {
+	v := validate.New()
+	v.Exec(r.UnitPlan.Validate)
 	return v.Error()
 }

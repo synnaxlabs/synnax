@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -599,12 +599,7 @@ func (n *edgeNode) endSession() {
 func (e *edgeSession) publishDeath(client *session) {
 	pub, err := e.death()
 	if err == nil {
-		// The session ends stateTimeout after its context, which also ends this
-		// publish.
-		token := client.Publish(
-			context.Background(), pub.Topic, pub.QoS, pub.Retained, pub.Payload,
-		)
-		err = waitTimeout(token, stateTimeout)
+		err = waitTimeout(client.publishLast(pub), stateTimeout)
 	}
 	if err != nil {
 		e.ins.L.Warn("failed to publish the NDEATH message", zap.Error(err))
@@ -682,12 +677,15 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if fr.Empty() {
 		return nil
 	}
+	units, unitKeys := task.UnitsOf(e.task, keys)
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name:   e.task.Name,
 			Source: framer.SubjectReference(e.task.ResourceID()),
 		},
 		Keys:              keys,
+		Units:             units,
+		UnitKeys:          unitKeys,
 		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),

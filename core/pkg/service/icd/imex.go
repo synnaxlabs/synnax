@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	enumerationversions "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -45,10 +46,14 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeICD,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		Updates: true,
+		Type:       resource.TypeICD,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links: append(slices.Clip(versions.Links), imex.Link{
+			Path: "messages.*.payload.fields.*.states.enumeration",
+			Type: resource.TypeEnumeration,
+		}),
+		Carried: []string{"enumeration_version", "enumerations"},
 	}
 }
 
@@ -79,7 +84,7 @@ func (s *Service) Export(
 	if err != nil {
 		return imex.Envelope{}, err
 	}
-	f := file{EnumerationVersion: enumerationversions.EnumerationLadder.Latest}
+	f := file{EnumerationVersion: enumerationversions.Latest}
 	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
 		Entry(&f.ICD).
@@ -95,6 +100,23 @@ func (s *Service) Export(
 	for i := range f.Enumerations {
 		f.Enumerations[i].Project, f.Enumerations[i].Handle = nil, ""
 	}
+	return s.envelopeOf(f)
+}
+
+// Lift implements imex.Importer. The returned envelope carries no enumerations, as a
+// file of a tree carries none.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	ic, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	return s.envelopeOf(file{ICD: ic})
+}
+
+func (s *Service) envelopeOf(f file) (imex.Envelope, error) {
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
 	}
@@ -112,69 +134,96 @@ func (s *Service) Export(
 // holds each entry that a word names with the same key and value, and either
 // opts.Record links it already, or it is global and opts.Retrievable allows it.
 // Otherwise the field links a new global copy of the enumeration that the file carries.
-// Each number and boolean field of a v0 file with enum values gets a new enumeration,
-// as at upgrade, shared with equal values of the same file. Decode returns a
-// path-scoped validation error when a field links an enumeration that the file does not
-// carry, or two carried enumerations share a key. The Write ignores opts.Group: an ICD
-// has no group.
+// A file of a tree carries none, and each field links the stored enumeration with its
+// key. Each number and boolean field of a v0 file with enum values gets a new
+// enumeration, as at upgrade, shared with equal values of the same file. Decode, or the
+// Write for a file with no list of enumerations, returns a path-scoped validation error
+// when a field links an enumeration that the file does not carry. Decode returns one
+// when two carried enumerations share a key. The Write ignores opts.Group: an ICD has
+// no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	ic, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
 		return nil, err
 	}
-	old, isOld, err := versions.DecodeV0(env)
-	if err != nil {
+	f := decodedFile{icd: ic}
+	if f.old, f.isOld, err = versions.DecodeV0(env); err != nil {
 		return nil, err
 	}
-	enumerations, err := decodeEnumerations(ctx, env)
-	if err != nil {
+	if f.enumerations, err = decodeEnumerations(ctx, env); err != nil {
 		return nil, err
 	}
-	if err := checkCarried(ic, enumerations); err != nil {
-		return nil, err
+	if f.enumerations != nil {
+		if err := checkCarried(ic, f.enumerations); err != nil {
+			return nil, err
+		}
 	}
 	return func(
 		ctx context.Context,
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
-		if err != nil {
+		return s.writeFile(ctx, tx, f, opts)
+	}, nil
+}
+
+// decodedFile is the content of a file of an ICD.
+type decodedFile struct {
+	icd ICD
+	// old is the ICD of a v0 file. It is set when isOld is true.
+	old   v0.ICD
+	isOld bool
+	// enumerations are the enumerations that the file carries. It is nil for a file
+	// with no list of them.
+	enumerations []enumeration.Enumeration
+}
+
+// writeFile is the Write of f.
+func (s *Service) writeFile(
+	ctx context.Context,
+	tx gorp.Tx,
+	f decodedFile,
+	opts imex.ImportOptions,
+) (resource.ID, error) {
+	ic := f.icd
+	var err error
+	if ic.Project, err = project.SharedOwner(opts.Parent, opts.Tree); err != nil {
+		return resource.ID{}, err
+	}
+	if f.enumerations == nil && !opts.Tree {
+		if err := checkCarried(ic, nil); err != nil {
 			return resource.ID{}, err
 		}
-		ic.Project = owner
-		mayLink, err := s.newLinkCheck(ctx, tx, opts)
-		if err != nil {
-			return resource.ID{}, err
-		}
-		if err := s.linkEnumerations(
-			ctx, tx, &ic, enumerations, mayLink,
+	}
+	mayLink, err := s.newLinkCheck(ctx, tx, opts)
+	if err != nil {
+		return resource.ID{}, err
+	}
+	if err := s.linkEnumerations(ctx, tx, &ic, f.enumerations, mayLink); err != nil {
+		return resource.ID{}, err
+	}
+	if f.isOld {
+		if err := v1.InternStates(
+			ctx,
+			&ic,
+			f.old,
+			nil,
+			s.enumerations.NewWriter(tx).NewInterner().Intern,
+			s.noteImport(ic.Name),
 		); err != nil {
 			return resource.ID{}, err
 		}
-		if isOld {
-			if err := v1.InternStates(
-				ctx,
-				&ic,
-				old,
-				nil,
-				s.enumerations.NewWriter(tx).NewInterner().Intern,
-				s.noteImport(ic.Name),
-			); err != nil {
-				return resource.ID{}, err
-			}
-		}
-		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
-		if opts.Record != nil {
-			err = w.replace(ctx, *opts.Record, &ic)
-		} else {
-			err = w.Create(ctx, &ic)
-		}
-		if err != nil {
-			return resource.ID{}, err
-		}
-		return ResourceID(ic.Key), nil
-	}, nil
+	}
+	w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
+	if opts.Record != nil {
+		err = w.replace(ctx, *opts.Record, &ic)
+	} else {
+		err = w.Create(ctx, &ic)
+	}
+	if err != nil {
+		return resource.ID{}, err
+	}
+	return ResourceID(ic.Key), nil
 }
 
 // noteImport returns the note for v1.InternStates that logs each change to a field of
@@ -191,28 +240,28 @@ func (s *Service) noteImport(name string) func(path, change string) {
 }
 
 // decodeEnumerations returns the enumerations that env carries, lifted to the current
-// shape, with clean names.
+// shape, with clean names. It returns nil when env has no list of enumerations.
 func decodeEnumerations(
 	ctx context.Context,
 	env imex.Envelope,
 ) ([]enumeration.Enumeration, error) {
 	c, err := env.Decode[carried]()
-	if err != nil {
+	if err != nil || c.Enumerations == nil {
 		return nil, err
 	}
-	ladder := enumerationversions.EnumerationLadder
-	if len(c.Enumerations) > 0 && c.EnumerationVersion > ladder.Latest {
+	latest := enumerationversions.Latest
+	if len(c.Enumerations) > 0 && c.EnumerationVersion > latest {
 		return nil, validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"this Core supports enumerations up to version %d, and the file has "+
 				"version %d",
-			ladder.Latest,
+			latest,
 			c.EnumerationVersion,
 		), "enumeration_version")
 	}
 	out := make([]enumeration.Enumeration, len(c.Enumerations))
 	for i, data := range c.Enumerations {
-		if out[i], err = ladder.Decode(
+		if out[i], err = enumerationversions.DecodeBody(
 			ctx, c.EnumerationVersion, data,
 		); err != nil {
 			return nil, validate.PathedError(err, "enumerations", strconv.Itoa(i))
@@ -280,12 +329,12 @@ func (s *Service) newLinkCheck(
 }
 
 // linkEnumerations moves each field of ic from the carried enumeration that it links to
-// a stored one: the enumeration with the same key when mayLink accepts it and it holds
-// each entry that a word of ic names with the key and value of the file, else a copy of
-// the carried one without the named colors that tx lacks. A copy keeps the carried key
-// when no record holds it, so a later import of the file reuses the copy. Fields that
-// link one enumeration share one copy. Errors from a copy are rooted at its carried
-// index.
+// a stored one, and does nothing when enumerations is nil. The stored one is the
+// enumeration with the same key when mayLink accepts it and it holds each entry that a
+// word of ic names with the key and value of the file, else a copy of the carried one
+// without the named colors that tx lacks. A copy keeps the carried key when no record
+// holds it, so a later import of the file reuses the copy. Fields that link one
+// enumeration share one copy. Errors from a copy are rooted at its carried index.
 func (s *Service) linkEnumerations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -293,6 +342,9 @@ func (s *Service) linkEnumerations(
 	enumerations []enumeration.Enumeration,
 	mayLink func(enumeration.Enumeration) bool,
 ) error {
+	if enumerations == nil {
+		return nil
+	}
 	fields := linkedFields(*ic)
 	read := newEnumerationReader(ctx, tx, s.enumerations)
 	to := make(map[enumeration.Key]enumeration.Key)

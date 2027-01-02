@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -388,7 +388,7 @@ func (r *routine) goRun(f func(context.Context) error) {
 				r.ctx.mu.Unlock()
 			}
 			// When a breaker-managed routine exits its retry loop and the context is
-			// cancelled, report the context error, whether the cancellation landed
+			// canceled, report the context error, whether the cancellation landed
 			// during the breaker wait or during a re-execution of f. An error that f
 			// returns is a failure, and stays.
 			if r.useBreaker && r.ctx.Err() != nil &&

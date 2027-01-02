@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -42,15 +41,15 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeTable,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		Updates: true,
+		Type:       resource.TypeTable,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
 	}
 }
 
-// Decode decodes env into a Table that its Write creates under opts.Parent, which must
-// be a project. A group must be in it. Without opts.Record, the key of env is discarded
+// Decode decodes env into a Table that its Write creates in project.ViewOwner. A group
+// must be in the same project. Without opts.Record, the key of env is discarded
 // so every import mints a new resource. The table clears each channel key the Core
 // never issued, and drops each named color and enumeration the Core does not hold. A
 // unit of a file older than v7 is only text, so a number keeps its value: it takes the
@@ -66,9 +65,9 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		proj, err := project.KeyFromResourceID(opts.Parent)
+		proj, err := project.ViewOwner(opts.Parent, opts.Tree)
 		if err != nil {
-			return resource.ID{}, validate.PathedError(err, "parent")
+			return resource.ID{}, err
 		}
 		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeTable,
@@ -85,7 +84,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err = s.prepareImport(ctx, tx, &t, env.Version >= v7.Version); err != nil {
 			return resource.ID{}, err
 		}
-		t.Group, t.Project = opts.Group, &proj
+		t.Group, t.Project = opts.Group, proj
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if opts.Record != nil {
 			err = w.replace(ctx, *opts.Record, &t)

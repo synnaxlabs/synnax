@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -166,26 +167,13 @@ func (w Writer) CreateOutput(
 	}
 	output.DataType = result.ChanDataType
 	if err = w.channelWriter().Create(ctx, &output); err != nil {
-		return nil, withoutPosition(err)
+		return nil, channel.WithoutPosition(err)
 	}
 	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
 	return []channel.Channel{output}, nil
-}
-
-// withoutPosition returns err, an error of a channel create of one output, without the
-// position 0 that starts its path.
-func withoutPosition(err error) error {
-	pe, ok := errors.AsType[validate.PathError](err)
-	if !ok || len(pe.Path) == 0 || pe.Path[0] != "0" {
-		return err
-	}
-	if len(pe.Path) == 1 {
-		return pe.Err
-	}
-	return validate.PathedError(pe.Err, pe.Path[1:]...)
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
@@ -290,22 +278,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if next.Expression != c.Expression {
 		w.svc.moveStamps(w.tx, c.Key)
 	}
-	var computed []Action
-	if !slices.Equal(next.Reads, c.Reads) {
-		computed = append(computed, NewSetAction(SetPayload{
-			Path:  []string{"reads"},
-			Value: next.Reads,
-		}))
-	}
-	if len(next.Units) != len(c.Units) {
-		computed = append(computed, NewSetAction(SetPayload{
-			Path:  []string{"units"},
-			Value: next.Units,
-		}))
-	}
-	if !samePrimary(next.Primary, reduced) {
-		computed = append(computed, primaryAction(next.Primary))
-	}
+	computed := computedActions(c, next, reduced)
 	// The broadcast holds the fields that acts changed, then computed, as the sender
 	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
@@ -341,6 +314,28 @@ func changes(c, next Calculation) []Action {
 		acts = append(acts, primaryAction(next.Primary))
 	}
 	return acts
+}
+
+// computedActions returns an action for each field that the compile of next changed:
+// reads and units that differ from stored, and a primary that differs from reduced.
+func computedActions(stored, next Calculation, reduced *channel.Key) []Action {
+	var computed []Action
+	if !slices.Equal(next.Reads, stored.Reads) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"reads"},
+			Value: next.Reads,
+		}))
+	}
+	if len(next.Units) != len(stored.Units) {
+		computed = append(computed, NewSetAction(SetPayload{
+			Path:  []string{"units"},
+			Value: next.Units,
+		}))
+	}
+	if !samePrimary(next.Primary, reduced) {
+		computed = append(computed, primaryAction(next.Primary))
+	}
+	return computed
 }
 
 // primaryAction returns the action that sets the primary input of a calculation to
@@ -430,8 +425,8 @@ func (w Writer) compileAnalyzed(
 }
 
 // settleUnits returns the units of c, which writes output. It leaves out the entries
-// that ignore the unit of a channel when c computes the same values without all of
-// them.
+// that ignore the unit of a channel when c reads and writes the same numbers without
+// all of them.
 func (w Writer) settleUnits(
 	ctx context.Context,
 	output channel.Channel,
@@ -461,7 +456,8 @@ func (w Writer) settleUnits(
 			return nil, err
 		}
 	}
-	if !mods[0].SameCode(mods[1]) {
+	if !mods[0].SameCode(mods[1]) ||
+		!maps.Equal(mods[0].Dependencies.Units, mods[1].Dependencies.Units) {
 		return c.Units, nil
 	}
 	return following.Units, nil

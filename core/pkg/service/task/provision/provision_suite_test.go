@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,6 +49,7 @@ var (
 	niSvc      *ni.Service
 	tasks      *task.Service
 	configs    config.Registry
+	statuses   *status.Service
 	svc        *provision.Service
 )
 
@@ -56,7 +57,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	racks = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 		DB:         db,
@@ -90,7 +91,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Configs: configs,
 	}))
 	svc = MustSucceed(provision.NewService(provision.ServiceConfig{
-		Task: tasks, Channel: channels, Configs: configs,
+		Task: tasks, Channel: channels, Scale: scales, Configs: configs,
+		Status: statuses,
 	}))
 })
 

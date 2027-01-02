@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -591,7 +591,8 @@ var _ = Describe("Torn records", func() {
 		),
 	)
 
-	DescribeTable("Should return a failed read of the index from any step of a repair",
+	DescribeTable(
+		"Should return a failed read of the index from any step of a repair",
 		func(r tornRoot) {
 			reads := 0
 			Expect(r.readFailing(-1, &reads)).To(Succeed())
@@ -626,6 +627,15 @@ var _ = Describe("Torn records", func() {
 			stamps: []telem.TimeStamp{10, 20, 50, 60},
 			values: []telem.TimeStamp{10, 20, 50, 60},
 		}),
+		Entry(
+			"a hole in the index after a data file that ends at a lost stamp",
+			tornRoot{
+				index:  []record{{10, 71, 0, 7}, {100, 111, 7, 2}},
+				data:   []record{{10, 111, 0, 4}},
+				stamps: []telem.TimeStamp{10, 20, 30, 0, 0, 60, 70, 100, 110},
+				values: every(10, 40),
+			},
+		),
 	)
 
 	Describe("Overlaps", func() {

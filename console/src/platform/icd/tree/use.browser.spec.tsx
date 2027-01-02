@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,12 +13,13 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type FC, useRef, useState } from "react";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
 import { ICD } from "@/platform/icd";
+import { moveToFolder } from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
 import {
   awaitTare,
@@ -43,13 +44,16 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => (
   <Task.Views.TreeGroupItem {...props} label={props.itemKey} />
 );
 
+/** The arguments of the read that the "Read fields" button starts. */
+const reading: { fields: icd.FieldKey[]; time?: icd.FieldKey } = { fields: [] };
+
 const Sources: FC = () => {
   const entries = PForm.useFieldValue(path.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => ICD.Tree.initialExpanded(entries));
   const made = useRef(new Set<string>());
   const treeRef = useRef<HTMLDivElement>(null);
-  const { tree, handleSelect, contextMenu, renderItem, setNewMessage } =
+  const { tree, handleSelect, contextMenu, renderItem, setNewMessage, readFields } =
     ICD.Tree.use<mqtt.ReadEntry>({
       sources: path.config.entries,
       sourceOf: (e) => (e.type === "plain" ? e : null),
@@ -86,6 +90,12 @@ const Sources: FC = () => {
           Create {format} message
         </button>
       ))}
+      <button
+        type="button"
+        onClick={() => readFields(entries[0].key, 0, reading.fields, reading.time)}
+      >
+        Read fields
+      </button>
     </>
   );
 };
@@ -271,6 +281,232 @@ describe("ICD.Tree.use", () => {
     });
   });
 
+  describe("folders", () => {
+    const client = createTestClient();
+
+    const time = icd.jsonFieldZ.parse({
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const [level, flow, spare] = ["level", "flow", "spare"].map((name) =>
+      icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: "float" }),
+    );
+
+    const createFolder = async () =>
+      await client.groups.create({ name: uniqueName("folder"), scope: "channel" });
+
+    const createChannel = async (group?: string) =>
+      await client.channels.create({
+        name: uniqueName("level"),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        group,
+      });
+
+    // Renders a source that reads level and flow, with time as its time field and spare
+    // switched off.
+    const renderBindings = async (
+      bindings: Partial<icd.ReadBinding>[],
+      disabledBindings: Partial<icd.ReadBinding>[] = [],
+    ) => {
+      const message: icd.Message = {
+        key: uuid.create(),
+        name: "Status",
+        payload: { format: "json", fields: [time, level, flow, spare] },
+        replies: [],
+      };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [message],
+      });
+      const config = mqtt.readConfigZ.parse({
+        entries: [
+          {
+            type: "plain",
+            key: "s0",
+            topic: "plant/oven",
+            icd: ic.key,
+            messages: [
+              { message: message.key, time: time.key, bindings, disabledBindings },
+            ],
+          },
+        ],
+      });
+      const { key } = await client.tasks.create({
+        name: uniqueName("tsk"),
+        type: "mqtt_read",
+        config,
+      });
+      await renderTaskFormTab(Renderer, { client, taskKey: key });
+      const reads = async (): Promise<icd.ReadMessage[]> =>
+        (await client.tasks.retrieve({ key, schemas })).config.entries.flatMap((e) =>
+          e.type === "plain" ? e.messages : [],
+        );
+      /** Waits until the names of the bindings of each source are the given ones. */
+      const awaitNames = async (...names: string[][]): Promise<void> =>
+        await waitFor(async () =>
+          expect(
+            (await reads()).map(({ bindings, disabledBindings }) =>
+              [...bindings, ...disabledBindings].map(({ name }) => name),
+            ),
+          ).toEqual(names),
+        );
+      return { awaitNames };
+    };
+
+    const findItem = async (name: string): Promise<HTMLElement> =>
+      await screen.findByRole("treeitem", { name: new RegExp(`^${name}`) });
+
+    it("should put the new channel of a field in the picked folder", async () => {
+      const { name } = await createFolder();
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "tank.flow" },
+      ]);
+      await moveToFolder(await findItem("level"), name);
+      await awaitNames([`${name}.main`, "tank.flow"]);
+    });
+
+    it("should put each new channel of a source in the picked folder", async () => {
+      const { name } = await createFolder();
+      const { awaitNames } = await renderBindings(
+        [
+          { field: time.key, name: "clock" },
+          { field: level.key, name: "tank.main" },
+          { field: flow.key },
+        ],
+        [{ field: spare.key, name: "spare" }],
+      );
+      await moveToFolder(await findItem("s0"), name);
+      await awaitNames([`${name}.clock`, `${name}.main`, `${name}.`, `${name}.spare`]);
+    });
+
+    it("should move the channels that exist of a source", async () => {
+      const { key: group, name } = await createFolder();
+      const existing = await createChannel();
+      const { awaitNames } = await renderBindings([
+        { field: level.key, channel: existing.key },
+        { field: flow.key, name: "flow" },
+      ]);
+      await moveToFolder(await findItem("s0"), name);
+      await awaitNames(["", `${name}.flow`]);
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(existing.key)).group).toBe(group),
+      );
+    });
+
+    it("should not offer Move to folder on a field that has no channel", async () => {
+      await renderBindings([{ field: level.key }]);
+      fireEvent.contextMenu(await findItem("flow"));
+      await screen.findByText("Duplicate");
+      expect(screen.queryByText("Move to folder")).toBeNull();
+    });
+
+    it("should keep only the folder in the name of a copied field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.contextMenu(await findItem("level"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "flow", "tank."]);
+      fireEvent.contextMenu(await findItem("flow"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "flow", "tank.", ""]);
+    });
+
+    it("should copy a field into the folder that its channel is in", async () => {
+      const { key: group, name } = await createFolder();
+      const existing = await createChannel(group);
+      const { awaitNames } = await renderBindings([
+        { field: level.key, channel: existing.key },
+      ]);
+      fireEvent.contextMenu(await findItem("level"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["", `${name}.`]);
+    });
+
+    it("should keep only the folders in the names of a copied source", async () => {
+      const { awaitNames } = await renderBindings(
+        [
+          { field: level.key, name: "tank.main" },
+          { field: flow.key, name: "flow" },
+        ],
+        [{ field: spare.key, name: "tank.spare" }],
+      );
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Duplicate"));
+      await awaitNames(["tank.main", "flow", "tank.spare"], ["tank.", "", "tank."]);
+    });
+
+    it("should add a field in the folder of the last field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "main" },
+        { field: flow.key, name: "tank.flow" },
+      ]);
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["main", "tank.flow", "tank."]);
+    });
+
+    it("should add a field in the folder of the selected field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.click(await findItem("level"));
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["tank.main", "flow", "tank."]);
+    });
+
+    it("should add a field in the folder of a selected field that is off", async () => {
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "main" }],
+        [{ field: spare.key, name: "tank.spare" }],
+      );
+      fireEvent.click(await findItem("spare"));
+      fireEvent.contextMenu(await findItem("s0"));
+      fireEvent.click(await screen.findByText("Add field"));
+      await awaitNames(["main", "tank.", "tank.spare"]);
+    });
+
+    const switchOn = async (name: string): Promise<void> => {
+      const item = within(await findItem(name));
+      fireEvent.click(item.getByRole("checkbox", { name: `Read ${name}` }));
+    };
+
+    it("should switch a field on in the folder of the last field that is on", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+      ]);
+      await switchOn("flow");
+      await awaitNames(["tank.main", "tank."]);
+    });
+
+    it("should switch a field on in the folder of the selected field", async () => {
+      const { awaitNames } = await renderBindings([
+        { field: level.key, name: "tank.main" },
+        { field: flow.key, name: "flow" },
+      ]);
+      fireEvent.click(await findItem("level"));
+      await switchOn("spare");
+      await awaitNames(["tank.main", "flow", "tank."]);
+    });
+
+    it("should keep the name of a field that is switched on again", async () => {
+      const { awaitNames } = await renderBindings(
+        [{ field: level.key, name: "tank.main" }],
+        [{ field: spare.key, name: "spare" }],
+      );
+      await switchOn("spare");
+      await switchOn("flow");
+      await awaitNames(["tank.main", "spare", ""]);
+    });
+  });
+
   describe("delete from ICD", () => {
     const client = createTestClient();
 
@@ -324,10 +560,11 @@ describe("ICD.Tree.use", () => {
     const findField = async (name: string): Promise<HTMLElement[]> =>
       await screen.findAllByRole("treeitem", { name: new RegExp(`^${name}`) });
 
+    const namesIn = ({ messages }: icd.ICD): string[] =>
+      messages.flatMap(({ payload }) => payload.fields.map(({ name }) => name));
+
     const fieldNames = async (key: icd.Key): Promise<string[]> =>
-      (await client.icds.retrieve({ key })).messages.flatMap(({ payload }) =>
-        payload.fields.map(({ name }) => name),
-      );
+      namesIn(await client.icds.retrieve({ key }));
 
     /** Edits the ICD through a client that the form does not use. */
     const dispatchElsewhere = async (
@@ -337,6 +574,50 @@ describe("ICD.Tree.use", () => {
       const other = createTestClient();
       await other.icds.retrieve({ key });
       expect(await other.icds.dispatch(key, action)).toBe(true);
+    };
+
+    /** The private parts of an ICD client that tell how far a change came. */
+    interface Internals {
+      cfg: { cache: { epoch: number; live: boolean; current: boolean } };
+      store: {
+        seqOf: (key: icd.Key) => number;
+        get: (key: icd.Key) => icd.ICD | undefined;
+      };
+      dispatcher: { hasPending: (key: icd.Key) => boolean };
+    }
+
+    const stateOf = ({ connection, icds }: Synnax, key: icd.Key) => {
+      const { cfg, store, dispatcher } = icds as unknown as Internals;
+      const { epoch, live, current } = cfg.cache;
+      const cached = store.get(key);
+      return {
+        connection: connection.status.variant,
+        stream: { epoch, live, current },
+        seq: store.seqOf(key),
+        pending: dispatcher.hasPending(key),
+        fields: cached == null ? null : namesIn(cached),
+      };
+    };
+
+    /**
+     * Waits until the tree shows no pressure field. A failure tells how far the change
+     * of the other client came: to the Core, to the cache of the form, or to the tree.
+     */
+    const waitForNoPressure = async (key: icd.Key): Promise<void> => {
+      const before = stateOf(client, key);
+      try {
+        await waitFor(() =>
+          expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
+        );
+      } catch (cause) {
+        const after = stateOf(client, key);
+        const reader = createTestClient();
+        const core = await reader.icds
+          .retrieve({ key })
+          .then(() => stateOf(reader, key), String);
+        const state = JSON.stringify({ before, after, core });
+        throw new Error(`the tree still shows pressure: ${state}`, { cause });
+      }
     };
 
     const clickDelete = async (): Promise<void> => {
@@ -433,9 +714,7 @@ describe("ICD.Tree.use", () => {
           key: status.payload.fields[1].key,
         }),
       );
-      await waitFor(() =>
-        expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
-      );
+      await waitForNoPressure(ic.key);
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
       await waitFor(async () => expect(await fieldNames(ic.key)).toEqual(["flow"]));
     });
@@ -450,9 +729,7 @@ describe("ICD.Tree.use", () => {
         [...message, "payload", "fields", status.payload.fields[1].key, "name"],
       ])
         await dispatchElsewhere(ic.key, icd.set({ path, value: " " }));
-      await waitFor(() =>
-        expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
-      );
+      await waitForNoPressure(ic.key);
       const items = screen.getAllByRole("treeitem");
       const [temperature] = await findField("temperature");
       await openMenu(items[items.indexOf(temperature) + 1]);
@@ -555,6 +832,71 @@ describe("ICD.Tree.use", () => {
           { name: "Message", payload: { format: "binary", fields: [] } },
         ]),
       );
+    });
+  });
+
+  describe("readFields", () => {
+    const client = createTestClient();
+
+    it("should drop the binding to no channel of the old time field", async () => {
+      const [clock, stamp] = ["clock", "stamp"].map((name) =>
+        icd.jsonFieldZ.parse({
+          name,
+          pointer: `/${name}`,
+          type: "timestamp",
+          timeFormat: "unix_ms",
+        }),
+      );
+      const flow = icd.jsonFieldZ.parse({
+        name: "flow",
+        pointer: "/flow",
+        type: "float",
+      });
+      const message: icd.Message = {
+        key: uuid.create(),
+        name: "Status",
+        payload: { format: "json", fields: [clock, stamp, flow] },
+        replies: [],
+      };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [message],
+      });
+      // A read that binds only its time field binds it to no channel.
+      const config = mqtt.readConfigZ.parse({
+        entries: [
+          {
+            type: "plain",
+            key: "s0",
+            topic: "plant/oven",
+            icd: ic.key,
+            messages: [
+              {
+                message: message.key,
+                time: clock.key,
+                bindings: [{ field: clock.key }],
+              },
+            ],
+          },
+        ],
+      });
+      const { key } = await client.tasks.create({
+        name: uniqueName("tsk"),
+        type: "mqtt_read",
+        config,
+      });
+      await renderTaskFormTab(Renderer, { client, taskKey: key });
+      reading.fields = [flow.key];
+      reading.time = stamp.key;
+      fireEvent.click(await screen.findByRole("button", { name: "Read fields" }));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({ key, schemas });
+        const [read] = config.entries.flatMap((e) =>
+          e.type === "plain" ? e.messages : [],
+        );
+        expect(read.time).toEqual(stamp.key);
+        expect(read.bindings.map(({ field }) => field)).toEqual([flow.key]);
+      });
     });
   });
 });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,20 +22,40 @@ import { Staleness } from "@/vis/staleness";
 interface WarningProps {
   label: string;
   icon: Icon.FC;
+  /** What the browser shows while a person points at the badge. */
+  title?: string;
 }
 
-/** Warning shows a problem that loses data. */
-const Warning = ({ label, icon: Glyph }: WarningProps): ReactElement => (
+/** Warning shows a problem in yellow. */
+const Warning = ({ label, icon: Glyph, title }: WarningProps): ReactElement => (
   <Badge.Badge
     status="warning"
     className={CSS.B("problem-badge")}
     role="img"
     aria-label={label}
+    title={title}
   >
     <Status.Indicator variant="warning">
       <Glyph className={CSS.BE("problem-badge", "icon")} />
     </Status.Indicator>
   </Badge.Badge>
+);
+
+/** Marks a part whose channel the Core deleted. */
+export const DeletedBadge = (): ReactElement => (
+  <Warning label="Deleted channel" icon={Icon.Close} />
+);
+
+/**
+ * Marks a control whose device did not respond to what a person sent from it. No data
+ * is lost, so a report of lost data leaves it out.
+ */
+export const UnappliedBadge = (): ReactElement => (
+  <Warning
+    label="Not applied"
+    title="The device did not report what was sent"
+    icon={Icon.Warning}
+  />
 );
 
 /** Unset shows a part that needs a channel and has none. Gray: no data is lost. */
@@ -54,6 +74,7 @@ export interface BadgesProps {
   deleted?: boolean;
   unknown?: boolean;
   unset?: boolean;
+  unapplied?: boolean;
 }
 
 /** Badges shows the badges of a part side by side. */
@@ -62,10 +83,12 @@ export const Badges = ({
   deleted = false,
   unknown = false,
   unset = false,
+  unapplied = false,
 }: BadgesProps): ReactElement => (
   <Flex.Box x align="center" gap="tiny">
     {unset && <Unset />}
-    {deleted && <Warning label="Deleted channel" icon={Icon.Close} />}
+    {unapplied && <UnappliedBadge />}
+    {deleted && <DeletedBadge />}
     {stale && <Staleness.Badge />}
     {unknown && <Warning label="Unknown" icon={Icon.QuestionMark} />}
   </Flex.Box>

@@ -1,0 +1,328 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v1
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"unicode/utf8"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/analyzer/constraints"
+	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	atypes "github.com/synnaxlabs/arc/analyzer/types"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/arc/types"
+)
+
+// dropUnit takes the unit off each product, quotient, and power of src that had none
+// in a v0.62 Core, so that it keeps its number when math gives a unit. It returns the
+// analysis of the new text, or false for a text that does not parse.
+func (c Casts) dropUnit(ctx context.Context, s Source) (Source, Analysis, bool, error) {
+	a, ok, err := c.analyze(ctx, s)
+	for _, write := range []func(*unitWriter) []text.Edit{
+		(*unitWriter).compounds, (*unitWriter).casts,
+	} {
+		if err != nil || !ok {
+			break
+		}
+		w := &unitWriter{Analysis: a}
+		w.castWriter = newCastWriter(s.Text, a.Shift, castSharing{})
+		if edits := write(w); len(edits) > 0 {
+			s.Text = text.Rewrite(s.Text, edits)
+			a, ok, err = c.analyze(ctx, s)
+		}
+	}
+	if err != nil {
+		return Source{}, Analysis{}, false, err
+	}
+	return s, a, ok, nil
+}
+
+func (c Casts) analyze(ctx context.Context, src Source) (Analysis, bool, error) {
+	r := Rewriter{Ambient: c.Ambient}
+	if c.Modules != nil {
+		r.Modules = c.Modules()
+	}
+	return r.Analyze(ctx, src, names{renames: c.Renames})
+}
+
+// unitWriter writes the edits that take a unit off in one text.
+type unitWriter struct {
+	castWriter
+	Analysis
+	// solved binds the type variables of the text by the rule of a v0.62 Core.
+	solved *constraints.System
+	// expr holds the types of the nodes of one value before solved binds them.
+	expr acontext.Context[parser.IExpressionContext]
+	// number is the type of a cast around only literals, which take it, or invalid.
+	number types.Type
+	wraps  []wrap
+}
+
+func (w *unitWriter) typeOf(node antlr.ParserRuleContext) types.Type {
+	return w.ctx.Constraints.ApplySubstitutions(w.ctx.TypeMap[node])
+}
+
+func (w *unitWriter) unit(node antlr.ParserRuleContext) *types.Unit {
+	return w.typeOf(node).Unwrap().Unit
+}
+
+// wrap writes open before the runes from start to end, and shut after them.
+type wrap struct {
+	start, end int
+	open, shut string
+}
+
+// hint is the type in which a v0.62 Core read the literals of a value.
+type hint struct {
+	unit *types.Unit
+	// typed is false for a value that took no type, such as a returned one.
+	typed bool
+	// cut means that a cast now takes the unit off, so the text must hold it.
+	cut bool
+	// bare means that a cast in the text takes the unit off the value.
+	bare bool
+}
+
+// casts returns the edits that take the unit off each operator that had none in a v0.62
+// Core.
+func (w *unitWriter) casts() []text.Edit {
+	// It knows no literals, so each takes the unit that it meets, as in a v0.62 Core.
+	w.solved = constraints.New()
+	for _, c := range w.ctx.Constraints.Constraints {
+		if w.solved.UnifyConstraint(c) != nil {
+			break // A v0.62 Core refused the text too.
+		}
+	}
+	for node := range w.ctx.TypeMap {
+		if value, ok := node.(parser.IExpressionContext); ok {
+			w.value(value)
+		}
+	}
+	// The outer of two wraps opens first. Around the same text, it was added last.
+	slices.Reverse(w.wraps)
+	slices.SortStableFunc(w.wraps, func(a, b wrap) int {
+		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
+	})
+	edits := make([]text.Edit, 0, 2*len(w.wraps))
+	for _, o := range w.wraps {
+		edits = append(edits,
+			text.Edit{Start: o.start, End: o.start, Text: o.open},
+			text.Edit{Start: o.end, End: o.end, Text: o.shut})
+	}
+	return joined(edits)
+}
+
+// value adds the wraps of node, unless it is a part of another value.
+func (w *unitWriter) value(node parser.IExpressionContext) {
+	start := node.GetStart()
+	scope := symbol.ScopeAt(w.Scope, start.GetLine(), start.GetColumn())
+	w.expr = acontext.NewRoot(w.ctx, node, scope).WithConfig(w.ctx.Config)
+	atypes.InferFromExpression(w.expr)
+	w.number = types.Type{}
+	in := hint{unit: w.taken(node, nil), typed: true}
+	switch p := node.GetParent().(type) {
+	case parser.IPrimaryExpressionContext, parser.IExpressionListContext:
+		return
+	case nil, parser.IReturnStatementContext, parser.IFlowNodeContext:
+		in = hint{}
+	case parser.IAssignmentContext:
+		_, to := w.compound(p)
+		in.unit = w.taken(node, to)
+	case interface{ Type_() parser.ITypeContext }:
+		to, err := atypes.InferFromTypeContext(p.Type_())
+		if err != nil || !to.IsValid() {
+			break
+		}
+		to = to.Unwrap()
+		_, cast := p.(parser.ITypeCastContext)
+		in.unit, in.bare = to.Unit, cast && to.Unit == nil
+		if to.IsNumeric() && !w.typeOf(node).IsBool() && onlyLiterals(node) {
+			w.number = to
+		}
+	}
+	before := len(w.wraps)
+	w.read(node, in)
+	statement, _ := node.GetParent().(parser.IReturnStatementContext)
+	if unit := w.ctx.TypeMap[statement].Unit; unit != nil && len(w.wraps) > before {
+		// A literal that a calculation returns has its unit. A cast now takes it off.
+		w.cast(node, node, unit)
+	}
+}
+
+// taken returns the unit that node had in the analysis of a v0.62 Core, or the unit in
+// which it met a value in left.
+func (w *unitWriter) taken(node antlr.ParserRuleContext, left *types.Unit) *types.Unit {
+	unit := w.solved.ApplySubstitutions(w.expr.TypeMap[node]).Unwrap().Unit
+	if types.UnitsIncompatible(left, unit) {
+		return left
+	}
+	return types.CommonUnit(left, unit)
+}
+
+// read adds the wraps of node, in the order in which a v0.62 Core compiled it.
+func (w *unitWriter) read(node antlr.ParserRuleContext, in hint) {
+	switch n := node.(type) {
+	case parser.IMultiplicativeExpressionContext, parser.IAdditiveExpressionContext,
+		parser.IRelationalExpressionContext, parser.IEqualityExpressionContext:
+		if n.GetChildCount() > 1 {
+			w.chain(node, in)
+			return
+		}
+	case parser.IUnaryExpressionContext:
+		if power := n.PowerExpression(); power != nil && power.CARET() != nil {
+			base := atypes.InferPostfix(w.expr.Child(power.PostfixExpression()))
+			base = w.ctx.Constraints.ApplySubstitutions(base)
+			if base.Unwrap().Unit != nil && !in.bare {
+				w.cast(n, n, nil)
+			}
+			in.cut, in.bare = true, false
+		}
+	case parser.ILiteralContext:
+		if in.cut && n.NumericLiteral() != nil &&
+			types.UnitsConvertible(w.unit(n), in.unit) {
+			w.cast(n, n, in.unit)
+		}
+	case parser.ITypeCastContext, parser.IFunctionCallSuffixContext,
+		parser.IIndexOrSliceContext:
+		// Each value in it has a hint of its own.
+		return
+	}
+	for _, child := range children[antlr.ParserRuleContext](node) {
+		w.read(child, in)
+	}
+}
+
+// children returns each child of node that is a T.
+func children[T any](node antlr.Tree) []T {
+	return lo.FilterMap(node.GetChildren(), func(c antlr.Tree, _ int) (T, bool) {
+		t, ok := c.(T)
+		return t, ok
+	})
+}
+
+// chain adds a wrap for each operator of n that had no unit in a v0.62 Core. A literal
+// that starts n had the unit of n, which a cast takes away: for `2ft * w * h` with w
+// and h in m, 2ft was 0.6096m.
+func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
+	operands := children[antlr.ParserRuleContext](n)
+	first, start := operands[0], hint{}
+	if w.typeOf(n).Unwrap().Kind != types.KindBool && (in.typed || !onlyLiterals(n)) {
+		start = hint{unit: w.taken(n, nil), typed: true}
+	}
+	left, series := w.unit(first), w.typeOf(first).Kind == types.KindSeries
+	if parser.GetLiteralNode(first) != nil && types.UnitsConvertible(left, start.unit) {
+		left = start.unit
+	}
+	for i, operator := range children[antlr.TerminalNode](n) {
+		op, operand := operator.GetText(), operands[i+1]
+		next := hint{unit: w.taken(operand, left), typed: true}
+		w.read(operand, next)
+		product, sum := op == "*" || op == "/", op == "+" || op == "-"
+		a, b := left, w.unit(operand)
+		if sum && !series && b == nil && in.unit != nil &&
+			types.UnitsConvertible(left, next.unit) && next.unit.Equal(*in.unit) {
+			// An operand with no unit still gave the sum the unit that they met in.
+			w.cast(n, operands[i], next.unit)
+			a = next.unit
+		}
+		series = series || w.typeOf(operand).Kind == types.KindSeries
+		if !product || b == nil || a == nil && op == "*" {
+			// A whole number that starts n lost its fraction in the unit of operand.
+			start.cut = start.cut || a == nil && b != nil &&
+				types.Concrete(w.typeOf(n).Unwrap()).IsInteger()
+			left = types.CommonUnit(a, b)
+			continue
+		}
+		left = nil
+		same := a != nil && !types.UnitsIncompatible(a, b)
+		if op == "/" && same || !series && in.bare && i == len(operands)-2 {
+			continue
+		}
+		start.cut = true
+		if !series {
+			w.cast(n, operand, nil)
+			continue
+		}
+		// A series has no cast, so each operand is divided by 1 in its unit.
+		if same {
+			a, b = next.unit, next.unit
+		}
+		if a != nil {
+			_, end := w.span(operands[i])
+			w.wraps = append(w.wraps, wrap{end, end, " / 1" + a.Name, ""})
+		}
+		from, to := w.span(operand)
+		w.wraps = append(w.wraps, wrap{from, to, "(", " / 1" + b.Name + ")"})
+	}
+	w.read(first, start)
+}
+
+// cast adds the wrap that casts node, up to the end of its operand last, to unit, or to
+// no unit for nil.
+func (w *unitWriter) cast(node, last antlr.ParserRuleContext, unit *types.Unit) {
+	number := w.number
+	if !number.IsValid() {
+		number = types.Concrete(w.typeOf(node).Unwrap())
+	}
+	start, _ := w.span(node)
+	_, end := w.span(last)
+	open := types.WithUnit(number, unit).String() + "("
+	w.wraps = append(w.wraps, wrap{start, end, open, ")"})
+}
+
+// compound returns the operator of a compound assignment and the unit of its target. It
+// returns no operator for another assignment, or for a target that is no identifier,
+// which a v0.62 Core refused.
+func (w *unitWriter) compound(a parser.IAssignmentContext) (string, *types.Unit) {
+	if a.CompoundOp() == nil || a.IDENTIFIER() == nil {
+		return "", nil
+	}
+	scope := symbol.ScopeAt(w.Scope, a.GetStart().GetLine(), a.GetStart().GetColumn())
+	target, err := scope.Resolve(w.ctx, a.IDENTIFIER().GetText())
+	if err != nil {
+		return "", nil
+	}
+	return a.CompoundOp().GetText(), target.Type.Unwrap().Unit
+}
+
+// compounds writes `a *= b` as `a = a * b` where a cast has to go around the product. A
+// cast of b alone would stop its conversion to the unit of a.
+func (w *unitWriter) compounds() []text.Edit {
+	var edits []text.Edit
+	for node := range w.ctx.TypeMap {
+		a, ok := node.GetParent().(parser.IAssignmentContext)
+		if !ok || w.unit(node) == nil {
+			continue
+		}
+		op, to := w.compound(a)
+		ratio := to != nil && !types.UnitsIncompatible(to, w.unit(node))
+		if (op != "*=" || to == nil) && (op != "/=" || ratio) {
+			continue
+		}
+		start, _ := w.span(a)
+		end := start + utf8.RuneCountInString(a.IDENTIFIER().GetText())
+		if index := a.IndexOrSlice(); index != nil {
+			_, end = w.span(index)
+		}
+		at, from := w.span(a.CompoundOp())
+		operator := "= " + string(w.runes[start:end]) + " " + op[:1]
+		edits = append(edits, text.Edit{Start: at, End: from, Text: operator})
+		if parser.GetPrimaryExpression(a.Expression()) == nil {
+			edits = append(edits, w.wrap(node, "")...)
+		}
+	}
+	return edits
+}

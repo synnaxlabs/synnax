@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -781,6 +781,12 @@ var _ = Describe("EmitCast", func() {
 		Entry("a narrow series by a divisor that its type cannot hold",
 			types.Series(in(types.I8(), ms)), types.Series(in(types.I8(), s)),
 			OpF64Const, float64(0.001), OpCall, uint32(0)),
+		Entry("a 32-bit series by a factor that does not fit",
+			types.Series(in(types.I32(), h)), types.Series(in(types.I32(), ns)),
+			OpI32Const, int32(int64(3600e9)%(1<<32)), OpCall, uint32(0)),
+		Entry("a 32-bit series by a divisor that does not fit",
+			types.Series(in(types.I32(), ns)), types.Series(in(types.I32(), h)),
+			OpF64Const, types.UnitFactor(ns, h), OpCall, uint32(0)),
 	)
 })
 

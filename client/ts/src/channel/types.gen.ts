@@ -63,11 +63,10 @@ const programChangeZSchema = z.object({
   line: z.uint32().default(0),
   /** message is what changes, such as that 50psi is 3.44738 bar. */
   message: z.string(),
-  /**
-   * refused is true when the program does not compile with the change, or when the Core
-   * refuses the change because of the program.
-   */
+  /** refused is true when the program does not compile with the change. */
   refused: z.boolean().default(false),
+  /** blocking is true when the Core refuses the change because of the program. */
+  blocking: z.boolean().default(false),
 });
 type ProgramChangeZSchema = typeof programChangeZSchema;
 export interface ProgramChangeZ extends ProgramChangeZSchema {}
@@ -96,6 +95,31 @@ export interface PointZ extends PointZSchema {}
 /** Point is a place where a task reads or writes a channel. */
 export const pointZ: PointZ = pointZSchema;
 export interface Point extends z.infer<typeof pointZ> {}
+const countWithinRequestZSchema = z.object({
+  /** within are the groups to count the channels of. */
+  within: group.keyZ.array().default(() => []),
+});
+type CountWithinRequestZSchema = typeof countWithinRequestZSchema;
+export interface CountWithinRequestZ extends CountWithinRequestZSchema {}
+/** CountWithinRequest asks how many channels each of some groups holds. */
+export const countWithinRequestZ: CountWithinRequestZ = countWithinRequestZSchema;
+export interface CountWithinRequest extends z.infer<typeof countWithinRequestZ> {}
+const countWithinResponseZSchema = z.object({
+  /**
+   * counts are how many channels each group of the request holds, in its order, with
+   * the channels of every group under it. Zero for a group that is missing or that the
+   * caller cannot retrieve.
+   */
+  counts: z
+    .uint32()
+    .array()
+    .default(() => []),
+});
+type CountWithinResponseZSchema = typeof countWithinResponseZSchema;
+export interface CountWithinResponseZ extends CountWithinResponseZSchema {}
+/** CountWithinResponse holds the count of the channels in each of some groups. */
+export const countWithinResponseZ: CountWithinResponseZ = countWithinResponseZSchema;
+export interface CountWithinResponse extends z.infer<typeof countWithinResponseZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),
@@ -197,7 +221,7 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
 const affectedProgramZSchema = z.object({
-  /** record is the Arc, or the channel that the calculation writes. */
+  /** record is the Arc, the channel that the calculation writes, or the task. */
   record: resource.idZ,
   /** name is the name of the record. */
   name: z.string(),
@@ -207,8 +231,8 @@ const affectedProgramZSchema = z.object({
 type AffectedProgramZSchema = typeof affectedProgramZSchema;
 export interface AffectedProgramZ extends AffectedProgramZSchema {}
 /**
- * AffectedProgram is a record whose program takes other numbers, loses samples, or does
- * not compile, after a change of a channel.
+ * AffectedProgram is a record that takes other numbers, loses samples or commands, or
+ * does not compile, after a change of a channel.
  */
 export const affectedProgramZ: AffectedProgramZ = affectedProgramZSchema;
 export interface AffectedProgram extends z.infer<typeof affectedProgramZ> {}

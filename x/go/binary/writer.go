@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,7 +47,7 @@ func (w *Writer) Uint8(value uint8) int {
 		return 0
 	}
 	w.buf[w.offset] = value
-	w.offset += 1
+	w.offset++
 	return 1
 }
 

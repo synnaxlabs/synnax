@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,3 +24,9 @@ declare module "vitest/browser" {
     emulateReducedMotion: (reduced: boolean) => Promise<void>;
   }
 }
+
+// Testing Library unmounts each spec in an afterEach hook, which must run before the
+// pointer reset of setupBrowser. Hooks run last-in first-out, so it loads after.
+const { configure } = await import("@testing-library/react");
+// Waits allow 5 s, as in the jsdom setup.
+configure({ asyncUtilTimeout: 5000 });

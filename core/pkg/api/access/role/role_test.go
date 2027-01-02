@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -125,15 +124,12 @@ var _ = Describe("Create", func() {
 		func(ctx SpecContext) {
 			u := CreateUser(ctx, db, svc)
 			grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
-			rec := &Recorder[role.Key, role.Action]{}
-			DeferCleanup(svc.RBAC.Role.Actions().OnChange(rec.Record))
-			MustSucceed(create(AuthedCtx(ctx, u), apirole.CreateRequest{
+			next := StreamDispatchKeys(ctx, db, svc, "sy_role_action_set")
+			res := MustSucceed(create(AuthedCtx(ctx, u), apirole.CreateRequest{
 				Roles:       []role.Role{newRole()},
 				DispatchKey: "dk-create",
 			}))
-			frames := rec.Snapshot()
-			Expect(frames).To(HaveLen(1))
-			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+			Expect(next(res.Roles[0].Key)).To(Equal("dk-create"))
 		},
 	)
 

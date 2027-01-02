@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -90,6 +90,7 @@ import { createMismatchFinder } from "@/task/hold";
 import { tcp } from "@/tcp";
 import { text } from "@/text";
 import { Transport } from "@/transport";
+import { tree } from "@/tree";
 import { udp } from "@/udp";
 import { user } from "@/user";
 import { video } from "@/video";
@@ -428,6 +429,8 @@ export default class Synnax extends framer.Client {
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
   readonly impact: impact.Client;
+  /** Reads and writes the files of the records of the Core, to keep them in Git. */
+  readonly tree: tree.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
   readonly retentionRules: retention.Client;
@@ -785,6 +788,7 @@ export default class Synnax extends framer.Client {
       framer: this,
       cache,
       channels: this.channels.store,
+      groups: this.groups.store,
       statuses: this.statuses,
       lookUpChannels: async (lookups, project) =>
         await this.channels.lookUp(lookups, { project }),
@@ -803,6 +807,7 @@ export default class Synnax extends framer.Client {
       file: this.transport.file,
       cached: { channels: this.channels, groups: this.groups, tasks: this.tasks },
     });
+    this.tree = new tree.Client({ unary, file: this.transport.file });
     this.racks = new rack.Client({
       unary,
       tasks: this.tasks,
@@ -876,7 +881,11 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.certificates = new certificate.Client({ unary, cache });
-    this.git = new git.Client({ unary, cache });
+    this.git = new git.Client({
+      unary,
+      unaryNoRetry: this.transport.unaryNoRetry,
+      cache,
+    });
     this.icds = new icd.Client({ unary, cache });
     this.schematics = new schematic.Client({
       unary,

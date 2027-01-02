@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 
 import { Symbol } from "@/feature/schematic/symbol";
 import {
-  useChangeableSymbols,
+  useSelectedSymbols,
   useSymbolName,
 } from "@/feature/schematic/toolbar/selection";
 import type { SymbolsChangeProps } from "@/feature/schematic/toolbar/SymbolGrid";
@@ -34,7 +34,7 @@ const useSetChanging = (): ((changing: boolean) => void) => {
  * them. Renders nothing when no selected symbol can change.
  */
 export const SymbolSummary = (): ReactElement | null => {
-  const changeable = useChangeableSymbols(Session.Schematic.useSelectSelected());
+  const changeable = useSelectedSymbols();
   const { name, custom } = useSymbolName(changeable);
   const changing = Session.Schematic.useSelectChanging();
   const setChanging = useSetChanging();
@@ -68,7 +68,7 @@ export const SymbolSummary = (): ReactElement | null => {
  * or undefined while no change is on.
  */
 export const useSymbolChange = (): SymbolsChangeProps | undefined => {
-  const changeable = useChangeableSymbols(Session.Schematic.useSelectSelected());
+  const changeable = useSelectedSymbols();
   // Another client can edit the configs while the confirm asks, so it reads them again.
   const changeableRef = useSyncedRef(changeable);
   const { symbol } = useSymbolName(changeable);

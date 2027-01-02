@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,11 +39,21 @@ func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	return key, c.Units[key]
 }
 
-// IsFirstUnit reports whether key is the first unit of c, or UnlabeledUnit when c has
-// none. A program that reads c in its first unit gets the numbers that it got when c
-// had no unit.
+// IsFirstUnit reports whether key is the first unit of c, or UnlabeledUnit while that
+// has no other text than the first unit. A program that reads c in its first unit gets
+// the numbers that it got when c had no unit. A label moves no unit to another place. A
+// channel whose units all lost their text gets its first unit again.
 func IsFirstUnit(c Channel, key UnitKey) bool {
-	return key == channel.FirstUnit(c.Units)
+	if key != UnlabeledUnit {
+		return key < minLaterUnit || key == channel.FirstUnit(c.Units)
+	}
+	text := c.Units[key]
+	for other, first := range c.Units {
+		if other < minLaterUnit && text != "" && first != "" && first != text {
+			return false
+		}
+	}
+	return true
 }
 
 // DataTypeIn returns the data type that a program reads and writes c in when it takes c
@@ -105,21 +115,20 @@ func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
 	return first
 }
 
-// IgnoreUnits returns uses with an unknown unit for each channel of used that is in
-// first and that uses do not name. A program with these uses reads the numbers of the
-// channel as it did before the channel had a unit.
+// IgnoreUnits returns uses with ignoredUnit for each channel of used that is in first
+// and that uses do not name.
 func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
 	for _, k := range used {
 		if _, ok := first[k]; ok {
-			uses = PinUnit(uses, k, UnitKey(telem.UnknownUnit))
+			uses = pinUnit(uses, k, ignoredUnit)
 		}
 	}
 	return uses
 }
 
-// PinUnit returns uses with an entry that takes the channel with key in unit, unless
+// pinUnit returns uses with an entry that takes the channel with key in unit, unless
 // uses name the channel.
-func PinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
+func pinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
 	if slices.ContainsFunc(uses, func(u UnitUse) bool { return u.Channel == key }) {
 		return uses
 	}
@@ -130,7 +139,7 @@ func PinUnit(uses []UnitUse, key Key, unit UnitKey) []UnitUse {
 // program with these uses reads each of those channels in the unit that it has.
 func FollowUnits(uses []UnitUse) []UnitUse {
 	return slices.DeleteFunc(slices.Clone(uses), func(u UnitUse) bool {
-		return u.Unit == UnitKey(telem.UnknownUnit)
+		return u.Unit == ignoredUnit
 	})
 }
 

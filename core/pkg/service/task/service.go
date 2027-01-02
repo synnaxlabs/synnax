@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -54,8 +54,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel creates the channels that tasks use, and gives the data types that the
-	// config hash of a task covers. With none, the hash covers no data types.
+	// Channel creates the channels that tasks use, and gives the data types and the
+	// units that the config hash of a task covers. With none, the hash covers neither.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
@@ -154,6 +154,29 @@ func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, *Task]] {
 	return s.table.Observe()
 }
 
+// configHooks returns the hooks of each config store. A detach or retarget changes a
+// config, and a write to a record that a config hashes can change its hash, so the task
+// stores the new hash in the same transaction. The write never fails because the config
+// no longer fits the record: the task status reports it.
+func (s *Service) configHooks() config.Hooks {
+	return config.Hooks{
+		OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+			return s.NewWriter(tx).syncConfig(ctx, key)
+		},
+		OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+			// SyncConfigs does this for every task after the migrations, and says
+			// on a status what it removed.
+			if gorp.IsMigrating(tx) {
+				return nil
+			}
+			return gorp.Derive(tx, func() error {
+				_, err := s.NewWriter(tx).targetSet(ctx, key)
+				return err
+			})
+		},
+	}
+}
+
 func OpenService(
 	ctx context.Context,
 	configs ...ServiceConfig,
@@ -193,28 +216,9 @@ func OpenService(
 	}
 	disconnect := cfg.Rack.OnSuspect(s.onSuspectRack)
 	ok(nil, xio.NoFailCloserFunc(disconnect))
-	// A detach or retarget changes a config, and a write to a record that a config
-	// hashes can change its hash, so the task stores the new hash in the same
-	// transaction. The write never fails because the config no longer fits the record:
-	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
-		store.SetHooks(config.Hooks{
-			OnRewrite: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				return s.NewWriter(tx).syncConfig(ctx, key)
-			},
-			OnTargetSet: func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-				// SyncConfigs does this for every task after the migrations, and says
-				// on a status what it removed.
-				if gorp.IsMigrating(tx) {
-					return nil
-				}
-				return gorp.Derive(tx, func() error {
-					_, err := s.NewWriter(tx).targetSet(ctx, key)
-					return err
-				})
-			},
-		})
+		store.SetHooks(s.configHooks())
 	}
 	if cfg.Signals != nil {
 		if err = s.publishSignals(ctx); !ok(err, nil) {
@@ -224,17 +228,10 @@ func OpenService(
 	return s, nil
 }
 
-// sendRewrite attaches to tx the fields of t that the delete of a folder or a channel
-// can change, because that delete rewrites t outside any task write.
+// sendRewrite attaches to tx the tares of t, because the delete of a channel rewrites
+// them outside any task write.
 func (s *Service) sendRewrite(_ context.Context, tx gorp.Tx, t *Task) error {
-	folder := NewRemoveAction(RemovePayload{Key: "channel_group"})
-	if t.ChannelGroup != nil {
-		folder = NewSetAction(SetPayload{
-			Path:  []string{"channel_group"},
-			Value: *t.ChannelGroup,
-		})
-	}
-	s.state.Dispatcher().Attach(tx, t.Key, folder, NewSetAction(
+	s.state.Dispatcher().Attach(tx, t.Key, NewSetAction(
 		SetPayload{Path: []string{"tares"}, Value: t.Tares},
 	))
 	return nil

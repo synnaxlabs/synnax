@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -278,16 +278,11 @@ var _ = Describe("MigrateNodeConfig", func() {
 				StrokeColor: shade(1),
 				FillColor:   shade(2),
 				LevelColor:  shade(3),
-				AxisColor:   shade(4),
-				TextColor:   shade(5),
 			},
 			"StrokeColor",
 			"FillColor",
 			"LevelColor",
-			"AxisColor",
-			"TextColor",
 		),
-		Entry("a gauge", v13.GaugeNodeConfig{StrokeColor: shade(1)}, "StrokeColor"),
 		Entry(
 			"a string display",
 			v13.StringDisplayNodeConfig{StrokeColor: shade(1), TextColor: shade(2)},
@@ -305,17 +300,6 @@ var _ = Describe("MigrateNodeConfig", func() {
 			"TextColor",
 			"FillColor",
 		),
-		Entry(
-			"a scale",
-			v13.ScaleNodeConfig{
-				LevelColor: shade(1),
-				AxisColor:  shade(2),
-				TextColor:  shade(3),
-			},
-			"LevelColor",
-			"AxisColor",
-			"TextColor",
-		),
 	)
 
 	DescribeTable(
@@ -327,14 +311,6 @@ var _ = Describe("MigrateNodeConfig", func() {
 		Entry("a text box", v13.TextBoxNodeConfig{Level: text.LevelH5}, 14, 450),
 		Entry("a text box with a level that is not valid",
 			v13.TextBoxNodeConfig{Level: "h9"}, 13, 400),
-		Entry(
-			"a tank, on the canvas",
-			v13.TankNodeConfig{Level: text.LevelH5},
-			14,
-			400,
-		),
-		Entry("a scale, on the canvas",
-			v13.ScaleNodeConfig{Level: text.LevelH5}, 14, 400),
 	)
 
 	DescribeTable("Should keep the settings that a node shares with a table cell",
@@ -404,30 +380,8 @@ var _ = Describe("MigrateNodeConfig", func() {
 			"Units", "Disabled", "InlineSize", "OnClickDelay",
 		),
 		Entry(
-			"a gauge",
-			v13.GaugeNodeConfig{
-				NumericTelemConfig: numeric,
-				StalenessTimeout:   3 * telem.Second,
-				BarWidth:           12,
-				Units:              "psi",
-				Level:              text.LevelH2,
-			},
-			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
-			"BarWidth", "Units", "Level",
-		),
-		Entry(
 			"a value",
 			v13.ValueNodeConfig{
-				NumericTelemConfig: numeric,
-				StalenessTimeout:   3 * telem.Second,
-				Units:              "psi",
-			},
-			"Channel", "RollingAverage", "Precision", "Notation", "StalenessTimeout",
-			"Units",
-		),
-		Entry(
-			"a scale",
-			v13.ScaleNodeConfig{
 				NumericTelemConfig: numeric,
 				StalenessTimeout:   3 * telem.Second,
 				Units:              "psi",
@@ -634,50 +588,6 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 	})
 })
 
-var _ = Describe("MigrateScaleIndicatorConfig", func() {
-	It("Should store the level, axis, and text colors as fixed colors",
-		func(ctx SpecContext) {
-			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
-				ctx,
-				v13.ScaleIndicatorConfig{
-					LevelColor: shade(1),
-					AxisColor:  shade(2),
-					TextColor:  shade(3),
-				},
-			))
-			Expect(out.LevelColor).To(Equal(fixed(1)))
-			Expect(out.AxisColor).To(Equal(fixed(2)))
-			Expect(out.TextColor).To(Equal(fixed(3)))
-		},
-	)
-
-	DescribeTable("Should keep the size of its text at weight 400",
-		func(ctx SpecContext, level text.Level, px int) {
-			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
-				ctx,
-				v13.ScaleIndicatorConfig{Level: level},
-			))
-			Expect(out.TextStyle).To(Equal(fixedText(px, 400)))
-		},
-		Entry("h3", text.LevelH3, 21),
-		Entry("small", text.LevelSmall, 12),
-		Entry("a level that is not valid", text.Level("h9"), 13),
-	)
-
-	DescribeTable("Should keep the ends of the bounds",
-		func(ctx SpecContext, old spatial.Bounds) {
-			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
-				ctx,
-				v13.ScaleIndicatorConfig{Bounds: old},
-			))
-			Expect(out.Bounds).To(Equal(spatial.Endpoints(old)))
-		},
-		Entry("in order", spatial.Bounds{Lower: 1, Upper: 9}),
-		Entry("reversed", spatial.Bounds{Lower: 9, Upper: 1}),
-		Entry("equal", spatial.Bounds{Lower: 4, Upper: 4}),
-	)
-})
-
 var _ = Describe("MigrateNode", func() {
 	It("Should keep the node and store its colors as fixed colors",
 		func(ctx SpecContext) {
@@ -707,11 +617,32 @@ var _ = Describe("MigrateNode", func() {
 			}))
 			Expect(out.Locked).To(Equal(locked))
 			Expect(out.ZIndex).To(BeEquivalentTo(-1))
-			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
 		},
 		Entry("locked", true),
 		Entry("unlocked", false),
 	)
+	It("Should keep the outline of a group box and hide its label", func(
+		ctx SpecContext,
+	) {
+		out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+			Key:      "g",
+			Position: spatial.XY{X: 30, Y: -15},
+			Config:   v13.NodeConfig{Variant: v13.GroupBoxNodeConfig{}},
+		}))
+		Expect(out.Position).To(Equal(spatial.XY{X: 30, Y: -15}))
+		Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{
+			Label: v14.LabelConfig{
+				Hidden: true,
+				TextStyle: servicetext.Ref{Variant: servicetext.NamedRef{
+					Key: uuid.MustParse("d0db7361-03b0-458d-9949-a09db6eee12a"),
+				}},
+				Direction:     spatial.DirectionX,
+				MaxInlineSize: 400,
+				Align:         v14.FlexAlignmentStart,
+			},
+			Padding: &v14.Padding{Top: 40, Right: 20, Bottom: 20, Left: 20},
+		}))
+	})
 
 	label := func(text string) v13.LabeledConfig {
 		l := defaults.Fill(v13.LabeledConfig{})
