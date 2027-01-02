@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -184,7 +184,10 @@ var _ = Describe("Channel", func() {
 				Unit:  unit,
 				Units: map[uint16]string{0: "bar", 1: "psi", 2: "bar", 3: "V", 4: ""},
 			}
-			got, ok := c.FindUnit(text)
+			got, ok := channel.FindUnit(c.Units, c.Unit, text)
+			Expect(ok).To(Equal(found))
+			Expect(got).To(Equal(key))
+			got, ok = c.FindUnit(text)
 			Expect(ok).To(Equal(found))
 			Expect(got).To(Equal(key))
 		},

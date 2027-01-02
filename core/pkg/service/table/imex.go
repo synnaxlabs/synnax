@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -81,7 +81,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err = s.table.DropDangling(ctx, tx, &t); err != nil {
 			return resource.ID{}, err
 		}
-		if err = s.prepareImport(ctx, tx, &t, env.Version >= v7.Version); err != nil {
+		if err = s.units().Import(ctx, tx, &t, env.Version >= v7.Version); err != nil {
 			return resource.ID{}, err
 		}
 		t.Group, t.Project = opts.Group, proj

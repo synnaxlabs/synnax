@@ -188,10 +188,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	return computed, w.unitsEdited(ctx, prev, next, acts)
 }
 
-// unitsEdited runs unitsChanged for each of acts, the edits that made prev into next,
-// that changes the units. The hooks read the channel in the transaction, so each step
-// of several is stored before its hooks run. A label that a later edit leaves then
-// still reaches the numbers that it names.
+// unitsEdited runs the UnitsChanged hook for each of acts, the edits that made prev
+// into next, that changes the units. The hook reads the channel in the transaction, so
+// each step of several is stored before its hook runs. A label that a later edit leaves
+// then still reaches the numbers that it names.
 func (w Writer) unitsEdited(
 	ctx context.Context,
 	prev, next Channel,
@@ -213,8 +213,11 @@ func (w Writer) unitsEdited(
 				return err
 			}
 		}
-		if err = w.unitsChanged(ctx, prev, step); err != nil {
-			return err
+		if change, ok := unitChangeOf(prev, step); ok {
+			changes := map[Key]UnitChange{next.Key(): change}
+			if err = w.unitsChanged(ctx, changes, nil); err != nil {
+				return err
+			}
 		}
 		prev = step
 	}

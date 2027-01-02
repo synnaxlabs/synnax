@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,13 +18,13 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -54,11 +54,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
-	// Units gives the units of channels. An export names the unit of each number with
-	// it, and an import and Service.AdoptUnits keep the numbers as they are.
+	// Channel holds the channels whose units the numbers of each table are in.
 	//
-	// [OPTIONAL] - Defaults to no channel having a unit.
-	Units vis.Units
+	// [REQUIRED]
+	Channel *channel.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -69,7 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
-	c.Units = override.Nil(c.Units, other.Units)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	return c
 }
 
@@ -78,6 +77,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 

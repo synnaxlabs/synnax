@@ -819,29 +819,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		// No writer with units, no heal, and no API call runs before the schematics,
 		// the tables, the line plots, the calculations, and the Arcs are open.
-		UnitsLabeled: func(
+		UnitsChanged: func(
 			ctx context.Context,
 			tx gorp.Tx,
-			labels map[channel.Key]channel.UnitLabel,
+			changes map[channel.Key]channel.UnitChange,
 			keep func(holder gorp.Target) bool,
 		) error {
 			return gorp.Derive(tx, func() error {
-				return adoptUnits(
-					ctx, tx, labels, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
-					l.Calculation,
-				)
-			})
-		},
-		UnitMoved: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key channel.Key,
-			move channel.UnitMove,
-			keep func(holder gorp.Target) bool,
-		) error {
-			return gorp.Derive(tx, func() error {
-				return keepUnits(
-					ctx, tx, key, move, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
+				return changeUnits(
+					ctx, tx, changes, keep, l.Schematic, l.Table, l.LinePlot, l.Arc,
 					l.Calculation,
 				)
 			})
@@ -1416,7 +1402,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
 		Enumeration:     l.Enumeration,
-		Units:           l.Channel,
+		Channel:         l.Channel,
 	}); !ok(err, l.Schematic) {
 		return nil, err
 	}
@@ -1498,7 +1484,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
-		Units:           l.Channel,
+		Channel:         l.Channel,
 	}); !ok(err, l.Table) {
 		return nil, err
 	}

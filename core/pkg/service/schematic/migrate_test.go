@@ -134,6 +134,7 @@ func openService(ctx SpecContext, db *gorp.DB) *schematic.Service {
 		DB:          db,
 		Group:       groups,
 		ImEx:        imex.NewService(),
+		Channel:     channelSvc,
 		Enumeration: enums,
 	}))
 }
@@ -1525,6 +1526,7 @@ var _ = Describe("Stored v13 selects", func() {
 			DB:          db,
 			Group:       groups,
 			ImEx:        imex.NewService(),
+			Channel:     channelSvc,
 			Enumeration: enums,
 		}))
 		var got schematic.Schematic
@@ -1570,14 +1572,14 @@ var _ = Describe("Stored v13 selects", func() {
 		}
 		expectUnits("")
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+			return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
 				command: {New: "psi"},
 			}, nil)
 		})).To(Succeed())
 		expectUnits("")
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.KeepUnits(ctx, tx, command, channel.UnitMove{
-				Old: "psi", New: "bar",
+			return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+				command: {Moved: true, Old: "psi", New: "bar"},
 			}, nil)
 		})).To(Succeed())
 		expectUnits("psi")

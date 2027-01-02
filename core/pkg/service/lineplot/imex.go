@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,7 +99,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		// A link that the import drops decodes as 0, which the channels reference
 		// does not target.
 		detachChannel(&lp, 0)
-		if err = s.prepareImport(ctx, tx, &lp); err != nil {
+		if err = s.units().Import(ctx, tx, &lp, true); err != nil {
 			return resource.ID{}, err
 		}
 		lp.Group, lp.Project = opts.Group, proj

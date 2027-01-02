@@ -46,21 +46,24 @@ const (
 	moduleChange = "the module converts other numbers, or exports one in another unit"
 )
 
-// AdoptUnits makes each Arc that uses a channel of labels which gets its first unit
-// ignore that unit. The Arc has numbers from before the unit, so a unit in its text,
-// such as 50psi beside a channel in bar, would change what it does. An Arc that keep
-// accepts does not change, and nil keep accepts none.
-func (s *Service) AdoptUnits(
+// ChangeUnits makes each number in the Arcs mean what it did through changes of the
+// units of channels. An Arc that uses a channel which gets its first unit ignores that
+// unit: a unit in its text, such as 50psi beside a channel in bar, would change what it
+// does. One that names no unit for a channel keeps the unit that a move leaves. An Arc
+// that keep accepts does not change, and nil keep accepts none.
+func (s *Service) ChangeUnits(
 	ctx context.Context,
 	tx gorp.Tx,
-	labels map[channel.Key]channel.UnitLabel,
+	changes map[channel.Key]channel.UnitChange,
 	keep func(holder gorp.Target) bool,
 ) error {
-	first := channel.FirstUnits(labels)
-	if len(first) == 0 {
+	changes = lo.PickBy(changes, func(_ channel.Key, c channel.UnitChange) bool {
+		return c.Moved || c.First()
+	})
+	if len(changes) == 0 {
 		return nil
 	}
-	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(first))...)
+	users, err := s.unitUsers(ctx, tx, slices.Collect(maps.Keys(changes))...)
 	if err != nil {
 		return err
 	}
@@ -70,35 +73,7 @@ func (s *Service) AdoptUnits(
 		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
 			continue
 		}
-		units := channel.IgnoreUnits(b.Units, u.channels, first)
-		if err := w.storeUnits(ctx, b, units); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// KeepUnits makes each Arc that uses the channel with key, and that names no unit for
-// it, keep the unit that move leaves. So each number in the Arc still means what it
-// did. An Arc that keep accepts does not change, and nil keep accepts none.
-func (s *Service) KeepUnits(
-	ctx context.Context,
-	tx gorp.Tx,
-	key channel.Key,
-	move channel.UnitMove,
-	keep func(holder gorp.Target) bool,
-) error {
-	users, err := s.unitUsers(ctx, tx, key)
-	if err != nil {
-		return err
-	}
-	w := s.NewWriter(tx)
-	for _, u := range users {
-		b := u.arc.Base()
-		if keep != nil && keep(gorp.NewTarget(string(resource.TypeArc), b.Key)) {
-			continue
-		}
-		units := move.Uses(b.Units, key)
+		units := channel.UsesAfter(changes, b.Units, u.channels)
 		if err := w.storeUnits(ctx, b, units); err != nil {
 			return err
 		}
@@ -161,12 +136,15 @@ func (s *Service) settle(ctx context.Context, snap gorp.Snapshot, b *Build) erro
 	return nil
 }
 
-// unitView is how an analysis reads the units of channels.
+// unitView is how an analysis reads the units of channels, and what it reports.
 type unitView struct {
 	// changes are changes of channels that the store does not have.
 	changes channel.Changes
 	// reported is true when the analysis reports each conversion between units.
 	reported bool
+	// refusals is true to report only why an Arc that compiles now would not compile,
+	// and not the numbers that it takes another way.
+	refusals bool
 }
 
 // compileUnits compiles a as if base were its base, with the units of view, and a
@@ -416,58 +394,18 @@ func (s *Service) channelChanges(
 	}
 	// A program that keeps its units compiles to the same code, unless a channel now
 	// gives it another data type.
-	var changed []channel.ProgramChange
-	if corrected {
-		var program channel.AffectedProgram
-		program, err = s.changesOf(ctx, base.Key, view)
-		changed = program.Changes
-	} else if retyped {
-		changed, err = s.refusals(ctx, base.Key, view)
+	view.refusals = !corrected
+	if corrected || retyped {
+		program, err := s.changesOf(ctx, base.Key, view)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, program.Changes...)
 	}
-	if err != nil {
-		return nil, err
-	}
-	found = append(found, changed...)
 	if rounded && len(found) == 0 && a.Type() == TypeAutomation {
 		found = []channel.ProgramChange{{Message: decimalsChange}}
 	}
 	return found, nil
-}
-
-// refusals returns each reason why the Arc with key does not compile with view, and
-// none when it does not compile without it.
-func (s *Service) refusals(
-	ctx context.Context,
-	key Key,
-	view unitView,
-) ([]channel.ProgramChange, error) {
-	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
-		snap gorp.Snapshot,
-		lookups *resolver.Lookups,
-	) ([]channel.ProgramChange, error) {
-		a, hash, err := s.retrieveHashed(ctx, snap, key)
-		if err != nil {
-			return nil, err
-		}
-		base := a.Base()
-		s.recordArc(lookups, key, hash, base)
-		_, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, unitView{})
-		if err != nil || !compiled {
-			return nil, err
-		}
-		if _, compiled, err = s.compileUnits(
-			ctx, snap, lookups, a, base, view,
-		); err != nil || compiled {
-			return nil, err
-		}
-		changes, err := s.compareUnits(ctx, snap, lookups, a, base, view)
-		if err != nil {
-			return nil, err
-		}
-		return lo.Filter(changes, func(c channel.ProgramChange, _ int) bool {
-			return c.Refused
-		}), nil
-	})
 }
 
 // users returns the Arcs that read or write a channel of keys.
@@ -557,17 +495,48 @@ func (s *Service) compareUnits(
 	next Base,
 	view unitView,
 ) ([]channel.ProgramChange, error) {
-	before, err := s.analyzeUnits(ctx, snap, lookups, a, a.Base(), unitView{})
+	before, worked, err := s.compileUnits(
+		ctx, snap, lookups, a, a.Base(), unitView{},
+	)
 	if err != nil {
 		return nil, err
 	}
-	after, err := s.analyzeUnits(ctx, snap, lookups, a, next, view)
+	after, works, err := s.compileUnits(ctx, snap, lookups, a, next, view)
+	if err != nil || view.refusals && (works || !worked) {
+		return nil, err
+	}
+	if worked && works {
+		same, err := sameProgram(before, after)
+		if a.Type() == TypeModule {
+			same = same && symbol.SameExports(before.Symbols, after.Symbols)
+		}
+		if err != nil || same {
+			return nil, err
+		}
+	}
+	was, err := s.analyzeUnits(ctx, snap, lookups, a, a.Base(), unitView{})
 	if err != nil {
 		return nil, err
 	}
-	changes := unitChanges(before, after)
-	if len(changes) == 0 {
-		return s.programChanges(ctx, snap, lookups, a, next, view)
+	now, err := s.analyzeUnits(ctx, snap, lookups, a, next, view)
+	if err != nil {
+		return nil, err
+	}
+	changes := unitChanges(was, now)
+	// The analysis does not report a change in a module that a imports.
+	if len(changes) == 0 && worked {
+		message := programChange
+		if !works {
+			message = programRefusal
+		} else if a.Type() == TypeModule {
+			message = moduleChange
+		}
+		return []channel.ProgramChange{{Message: message, Refused: !works}}, nil
+	}
+	if view.refusals {
+		changes = lo.Filter(changes, func(c channel.ProgramChange, _ int) bool {
+			return c.Refused
+		})
 	}
 	if _, isGraph := next.Source.Variant.(GraphSource); isGraph {
 		for i := range changes {
@@ -575,42 +544,4 @@ func (s *Service) compareUnits(
 		}
 	}
 	return lo.Uniq(changes), nil
-}
-
-// programChanges returns one change when a does something else with base and view, such
-// as a change in a module that it imports. The analysis of a does not report those.
-func (s *Service) programChanges(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	lookups *resolver.Lookups,
-	a Arc,
-	base Base,
-	view unitView,
-) ([]channel.ProgramChange, error) {
-	before, compiled, err := s.compileUnits(
-		ctx, snap, lookups, a, a.Base(), unitView{},
-	)
-	if err != nil || !compiled {
-		return nil, err
-	}
-	after, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, view)
-	if err != nil {
-		return nil, err
-	}
-	if !compiled {
-		return []channel.ProgramChange{{Message: programRefusal, Refused: true}}, nil
-	}
-	same, err := sameProgram(before, after)
-	if err != nil {
-		return nil, err
-	}
-	message := programChange
-	if a.Type() == TypeModule {
-		message = moduleChange
-		same = same && symbol.SameExports(before.Symbols, after.Symbols)
-	}
-	if same {
-		return nil, nil
-	}
-	return []channel.ProgramChange{{Message: message}}, nil
 }

@@ -101,31 +101,17 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
 	DataTypeChanged func(ctx context.Context, tx gorp.Tx, key Key, dt telem.DataType) error
-	// UnitsLabeled runs in tx after the units of channels get other labels through
-	// Apply or AddUnits, so the records that show a unit beside a number of a channel
-	// change with it to keep the number. A heal also runs it, before it moves the links
-	// of deleted channels with no unit to channels with one. A holder that keep accepts
-	// does not change. Nil keep accepts none.
+	// UnitsChanged runs in tx after the units of channels change through Apply or
+	// AddUnits, so the records that show or read a number of a channel change with it
+	// to keep the number. A heal also runs it, before it moves the links of the deleted
+	// channels of changes. A holder that keep accepts does not change. Nil keep accepts
+	// none.
 	//
 	// [OPTIONAL] - Defaults to doing nothing.
-	UnitsLabeled func(
+	UnitsChanged func(
 		ctx context.Context,
 		tx gorp.Tx,
-		labels map[Key]UnitLabel,
-		keep func(holder gorp.Target) bool,
-	) error
-	// UnitMoved runs in tx after Apply moves the numbers beside the channel with the
-	// given key into another unit, so each record with such a number and no unit of its
-	// own gets the one that the channel had. A heal also runs it, before it moves the
-	// links of a deleted channel that had a unit. A holder that keep accepts does not
-	// change. Nil keep accepts none.
-	//
-	// [OPTIONAL] - Defaults to doing nothing.
-	UnitMoved func(
-		ctx context.Context,
-		tx gorp.Tx,
-		key Key,
-		move UnitMove,
+		changes map[Key]UnitChange,
 		keep func(holder gorp.Target) bool,
 	) error
 	// CheckUnit runs in tx after Apply makes c, a change of units. An error refuses c.
@@ -182,8 +168,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Computes = override.Nil(c.Computes, other.Computes)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	c.DataTypeChanged = override.Nil(c.DataTypeChanged, other.DataTypeChanged)
-	c.UnitsLabeled = override.Nil(c.UnitsLabeled, other.UnitsLabeled)
-	c.UnitMoved = override.Nil(c.UnitMoved, other.UnitMoved)
+	c.UnitsChanged = override.Nil(c.UnitsChanged, other.UnitsChanged)
 	c.CheckUnit = override.Nil(c.CheckUnit, other.CheckUnit)
 	c.Outputs = override.Nil(c.Outputs, other.Outputs)
 	c.Internal = override.Nil(c.Internal, other.Internal)

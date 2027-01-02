@@ -101,15 +101,20 @@ func (w Writer) fileUses(
 	ctx context.Context,
 	texts map[Key]string,
 ) ([]UnitUse, error) {
-	has, err := w.svc.UnitTexts(ctx, w.tx, slices.Collect(maps.Keys(texts))...)
+	channels, err := w.svc.retrieveHeld(ctx, w.tx, slices.Collect(maps.Keys(texts)))
 	if err != nil {
 		return nil, err
 	}
-	texts = lo.PickBy(texts, func(key Key, _ string) bool { return has[key] != "" })
+	texts = lo.PickByKeys(
+		texts,
+		lo.FilterMap(channels, func(c Channel, _ int) (Key, bool) {
+			return c.Key(), unitText(c) != ""
+		}),
+	)
 	if err = w.AddUnits(ctx, texts); err != nil {
 		return nil, validate.PathedError(err, v3.UnitsField)
 	}
-	channels, err := w.svc.retrieveHeld(ctx, w.tx, slices.Collect(maps.Keys(texts)))
+	channels, err = w.svc.retrieveHeld(ctx, w.tx, slices.Collect(maps.Keys(texts)))
 	if err != nil {
 		return nil, err
 	}
@@ -120,8 +125,7 @@ func (w Writer) fileUses(
 			uses = pinUnit(uses, c.Key(), ignoredUnit)
 			continue
 		}
-		found, ok := c.Distribution().FindUnit(text)
-		if key := UnitKey(found); ok && key != c.Unit {
+		if key, ok := c.FindUnit(text); ok && key != c.Unit {
 			uses = pinUnit(uses, c.Key(), key)
 		}
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,9 +13,14 @@ package vis
 
 import (
 	"context"
+	"maps"
+	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/unit"
 )
@@ -24,269 +29,272 @@ import (
 type UnitText struct {
 	// At holds the path and the guards of the text in its document.
 	At patch.Set
-	// Text is the unit that a person typed, which can be any text, or empty for none.
+	// Text is the unit beside the number, which can be any text, or empty for none.
 	Text string
 	// Channels are the channels whose numbers the text names, or 0 for none. The text
 	// goes with the first one whose numbers it can show, so a control names its command
 	// channel first: a wrong number on a screen is safer than a wrong command.
 	Channels []channel.Key
+	// Given is whether a channel gives the text until a person picks another, as on an
+	// axis. An empty one then becomes the first unit of its channel, and one that names
+	// the unit of its channel goes once nobody knows that unit.
+	Given bool
 }
 
-// Units gives the units of channels, as a channel.Service does.
-type Units interface {
-	// UnitTexts returns the text of the unit of each channel of keys, as snap holds
-	// them, without the channels that have no unit.
-	UnitTexts(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		keys ...channel.Key,
-	) (map[channel.Key]string, error)
-	// UnitMoves returns the move of each channel of keys from its first unit to the one
-	// that UnitTexts returns, without the channels where both are the same.
-	UnitMoves(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		keys ...channel.Key,
-	) (map[channel.Key]channel.UnitMove, error)
+// UnitsConfig says where the documents of one type hold the units of channels.
+type UnitsConfig[K gorp.Key, E gorp.Entry[K], A any] struct {
+	// Type is the resource type of the documents.
+	//
+	// [REQUIRED]
+	Type resource.Type
+	// Channel holds the channels.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
+	// Table holds the documents.
+	//
+	// [REQUIRED]
+	Table *gorp.Table[K, E]
+	// Actions sends the actions that change a document.
+	//
+	// [REQUIRED]
+	Actions *actions.State[K, A]
+	// Using returns a filter for the documents that use a channel of keys.
+	//
+	// [REQUIRED]
+	Using func(keys ...channel.Key) gorp.Filter[K, E]
+	// Texts returns the place of each unit in e.
+	//
+	// [REQUIRED]
+	Texts func(e E) []UnitText
+	// Set returns the action that puts text at a place.
+	//
+	// [REQUIRED]
+	Set func(at patch.Set, text string) A
+	// Reduce applies acts to e.
+	//
+	// [REQUIRED]
+	Reduce func(e E, acts ...A) error
 }
 
-// AdoptUnits returns the sets that keep each number, limit, and command of a document
-// with texts as it is while the units of channels get labels. Each text that Follows
-// the label of its channel becomes the new one. units returns the units of the channels
-// that labels does not hold. A label with no text sets nothing, because no text changes
-// a number whose unit nobody knows.
-func AdoptUnits(
+// Change keeps each number, limit, and command of the documents as it is through
+// changes of the units of channels. A text that goes with the unit of its channel
+// becomes the new text of the unit. One that names no unit becomes the unit that a move
+// leaves. A document that keep accepts does not change, and nil keep accepts none.
+// Change checks nothing else in a document, so one that an older rule allowed still
+// changes.
+func (c UnitsConfig[K, E, A]) Change(
 	ctx context.Context,
-	snap gorp.Snapshot,
-	texts []UnitText,
-	labels map[channel.Key]channel.UnitLabel,
-	units Units,
-) ([]patch.Set, error) {
-	others, err := otherUnits(
-		ctx,
-		snap,
-		texts,
-		func(key channel.Key) bool { _, ok := labels[key]; return ok },
-		units,
-	)
-	if err != nil {
-		return nil, err
+	tx gorp.Tx,
+	changes map[channel.Key]channel.UnitChange,
+	keep func(holder gorp.Target) bool,
+) error {
+	var using []E
+	if err := c.Table.NewRetrieve().
+		Where(c.Using(slices.Collect(maps.Keys(changes))...)).
+		Entries(&using).
+		Exec(ctx, tx); err != nil {
+		return err
 	}
-	return setTexts(texts, func(t UnitText) (string, bool) {
-		return adopted(t, labels, others)
-	}), nil
-}
-
-// KeepUnits returns the sets that keep each number, limit, and command of a document
-// with texts as it is while channels move to other units. Each text that names no unit
-// for a channel of moves becomes the unit that its move leaves. units returns the units
-// of the other channels.
-func KeepUnits(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	texts []UnitText,
-	moves map[channel.Key]channel.UnitMove,
-	units Units,
-) ([]patch.Set, error) {
-	others, err := otherUnits(
-		ctx,
-		snap,
-		texts,
-		func(key channel.Key) bool { _, ok := moves[key]; return ok },
-		units,
-	)
+	using = slices.DeleteFunc(using, func(e E) bool {
+		return keep != nil && keep(gorp.NewTarget(string(c.Type), e.GorpKey()))
+	})
+	texts := lo.Map(using, func(e E, _ int) []UnitText {
+		return lo.Filter(c.Texts(e), func(t UnitText, _ int) bool {
+			return lo.SomeBy(t.Channels, func(key channel.Key) bool {
+				return lo.HasKey(changes, key)
+			})
+		})
+	})
+	channels, err := c.channelsOf(ctx, tx, slices.Concat(texts...))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return setTexts(texts, func(t UnitText) (string, bool) {
-		return kept(t, moves, others)
-	}), nil
-}
-
-// setTexts returns a set of each of texts that change gives another text.
-func setTexts(texts []UnitText, change func(UnitText) (string, bool)) []patch.Set {
-	var sets []patch.Set
-	for _, t := range texts {
-		if text, ok := change(t); ok {
-			t.At.Value = text
-			sets = append(sets, t.At)
+	for i, e := range using {
+		acts, err := c.set(e, texts[i], func(t UnitText) (string, bool) {
+			return t.after(changes, channels)
+		})
+		if err != nil {
+			return err
 		}
+		if len(acts) == 0 {
+			continue
+		}
+		if err = c.Table.NewCreate().Entry(e).Exec(ctx, tx); err != nil {
+			return err
+		}
+		c.Actions.Dispatcher().Attach(tx, e.GorpKey(), acts...)
 	}
-	return sets
+	return nil
 }
 
-// ExportUnits returns the sets that name the unit of each number, limit, and command of
-// a document with texts, for a file. Each empty text becomes the unit of its channel,
-// so the file means the same after the channel moves to another unit. So does a text
-// that names no unit once the channel has left its first one, because ImportUnits takes
-// the numbers beside such a text to be in the first unit.
-func ExportUnits(
+// Export names the unit of each number, limit, and command of e, for a file. Each empty
+// text becomes the unit of its channel, so the file means the same after the channel
+// moves to another unit. So does a text that names no unit once the channel has left
+// its first one, because Import takes the numbers beside such a text to be in the first
+// unit.
+func (c UnitsConfig[K, E, A]) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	texts []UnitText,
-	units Units,
-) ([]patch.Set, error) {
-	keys := channelsOf(texts)
-	if units == nil || len(keys) == 0 {
-		return nil, nil
-	}
-	has, err := units.UnitTexts(ctx, snap, keys...)
+	e E,
+) error {
+	texts := c.Texts(e)
+	channels, err := c.channelsOf(ctx, snap, texts)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	moves, err := units.UnitMoves(ctx, snap, keys...)
-	if err != nil {
-		return nil, err
-	}
-	return setTexts(texts, func(t UnitText) (string, bool) {
+	_, err = c.set(e, texts, func(t UnitText) (string, bool) {
 		for _, key := range t.Channels {
-			now := has[key]
+			now := t.unitOf(channels[key])
 			if fits, _ := show(now, t.Text); now == "" || !fits {
 				continue
 			}
-			_, moved := moves[key]
+			_, moved := channel.MoveFromFirst(channels[key])
 			return now, t.Text == "" || moved && !unit.Converts(now, t.Text)
 		}
 		return "", false
-	}), nil
+	})
+	return err
 }
 
-// ImportUnits returns the sets that keep each number, limit, and command of a document
-// from a file with texts as it was in the file. A text that names no unit for its
-// channel stands for the first unit of the channel, because every older file leaves the
-// unit out. converts is false for a file from before its texts converted numbers: a
-// text that would now convert or refuse them becomes that first unit too.
-func ImportUnits(
+// Import keeps each number, limit, and command of e, from a file, as it was in the
+// file. A text that names no unit for its channel stands for the first unit of the
+// channel, because every older file leaves the unit out. converts is false for a file
+// from before its texts converted numbers: a text that would now convert or refuse them
+// becomes that first unit too.
+func (c UnitsConfig[K, E, A]) Import(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	texts []UnitText,
+	e E,
 	converts bool,
-	units Units,
-) ([]patch.Set, error) {
-	keys := channelsOf(texts)
-	if units == nil || len(keys) == 0 {
-		return nil, nil
-	}
-	has, err := units.UnitTexts(ctx, snap, keys...)
+) error {
+	texts := c.Texts(e)
+	channels, err := c.channelsOf(ctx, snap, texts)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	moves, err := units.UnitMoves(ctx, snap, keys...)
-	if err != nil {
-		return nil, err
+	labels := make(map[channel.Key]channel.UnitChange, len(channels))
+	moves := make(map[channel.Key]channel.UnitChange)
+	for key, ch := range channels {
+		move, moved := channel.MoveFromFirst(ch)
+		labels[key] = channel.UnitChange{New: move.Old}
+		if moved {
+			moves[key] = move
+		}
 	}
-	labels := make(map[channel.Key]channel.UnitLabel, len(has))
-	for key, text := range has {
-		labels[key] = channel.UnitLabel{New: text}
-	}
-	for key, move := range moves {
-		labels[key] = channel.UnitLabel{New: move.Old}
-	}
-	return setTexts(texts, func(t UnitText) (string, bool) {
+	_, err = c.set(e, texts, func(t UnitText) (string, bool) {
 		changed := false
 		if !converts {
 			var text string
-			if text, changed = adopted(t, labels, nil); changed {
+			if text, changed = t.after(labels, nil); changed {
 				t.Text = text
 			}
 		}
-		if text, ok := kept(t, moves, has); ok {
+		if text, ok := t.after(moves, channels); ok {
 			return text, true
 		}
 		return t.Text, changed
-	}), nil
+	})
+	return err
 }
 
-// channelsOf returns the channels of texts.
-func channelsOf(texts []UnitText) []channel.Key {
-	var keys []channel.Key
+// set gives each of texts, which e holds, the text that change returns for it, and
+// returns the actions that did so.
+func (c UnitsConfig[K, E, A]) set(
+	e E,
+	texts []UnitText,
+	change func(UnitText) (string, bool),
+) ([]A, error) {
+	var acts []A
 	for _, t := range texts {
-		keys = append(keys, t.Channels...)
+		if text, ok := change(t); ok {
+			acts = append(acts, c.Set(t.At, text))
+		}
 	}
-	return keys
+	return acts, c.Reduce(e, acts...)
 }
 
-// Follows reports whether text, a unit that shows beside the numbers of a channel, must
-// become label.New to keep them as they are. It must when text left the numbers as they
-// were, and would now convert or refuse them, or still names the old unit. A text that
-// converted the numbers names a unit of its own, so it stays.
-func Follows(text string, label channel.UnitLabel) bool {
-	if _, plain := show(label.Old, text); !plain {
-		return false
-	}
-	_, plain := show(label.New, text)
-	return !plain || label.Old != "" && unit.Normalize(text) == label.Old
-}
-
-// otherUnits returns the units of the channels that share a text with a channel that
-// changed accepts.
-func otherUnits(
+// channelsOf returns the channels of texts that snap holds.
+func (c UnitsConfig[K, E, A]) channelsOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	texts []UnitText,
-	changed func(channel.Key) bool,
-	units Units,
-) (map[channel.Key]string, error) {
-	var keys []channel.Key
+) (map[channel.Key]channel.Channel, error) {
+	var (
+		keys  []channel.Key
+		found []channel.Channel
+	)
 	for _, t := range texts {
-		if len(t.Channels) < 2 {
-			continue
-		}
-		for _, key := range t.Channels {
-			if key != 0 && !changed(key) {
-				keys = append(keys, key)
-			}
-		}
+		keys = append(keys, t.Channels...)
 	}
-	if units == nil || len(keys) == 0 {
-		return nil, nil
-	}
-	return units.UnitTexts(ctx, snap, keys...)
+	err := c.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, snap)
+	return lo.KeyBy(found, channel.Channel.Key), err
 }
 
-// adopted returns the unit that t must have, and false when t keeps its text.
-func adopted(
-	t UnitText,
-	labels map[channel.Key]channel.UnitLabel,
-	others map[channel.Key]string,
+// unitOf returns the unit of the numbers of c beside t, or empty text for none. A unit
+// that only older samples have gives t no text.
+func (t UnitText) unitOf(c channel.Channel) string {
+	if !t.Given {
+		_, text := channel.UnitOf(c, nil)
+		return text
+	}
+	if !unit.Measures(c.DataType) {
+		return ""
+	}
+	return c.UnitText()
+}
+
+// after returns the unit that t must have to keep its numbers through changes, and
+// false when t keeps its text. channels holds the channels of t that exist. A heal also
+// changes the unit of one that does not.
+func (t UnitText) after(
+	changes map[channel.Key]channel.UnitChange,
+	channels map[channel.Key]channel.Channel,
 ) (string, bool) {
 	for _, key := range t.Channels {
-		has := others[key]
-		if label, ok := labels[key]; ok {
-			has = label.New
-			if has != "" && Follows(t.Text, label) {
+		c, exists := channels[key]
+		if t.Given && exists && !unit.Measures(c.DataType) {
+			continue
+		}
+		has := t.unitOf(c)
+		change, changed := changes[key]
+		if changed && change.Moved {
+			has = change.Old
+		} else if changed && (!t.Given || !exists || has == change.New) {
+			has = change.New
+			if t.follows(change) {
 				return has, true
 			}
 		}
 		// The numbers of this channel depend on the text, so no later one changes it.
 		if fits, _ := show(has, t.Text); has != "" && fits {
-			return "", false
+			// A number beside a text that its unit converts to shows in the unit of the
+			// text, whatever unit it comes in.
+			return has, change.Moved && change.Old != change.New &&
+				!unit.Converts(has, t.Text)
 		}
 	}
 	return "", false
 }
 
-// kept returns the unit that t must have to keep its numbers through moves, and false
-// when t keeps its text. others holds the units of the channels that do not move.
-func kept(
-	t UnitText,
-	moves map[channel.Key]channel.UnitMove,
-	others map[channel.Key]string,
-) (string, bool) {
-	for _, key := range t.Channels {
-		move, moved := moves[key]
-		has := others[key]
-		if moved {
-			has = move.Old
-		}
-		// The numbers of the first channel that the text fits depend on it.
-		if fits, _ := show(has, t.Text); has != "" && fits {
-			// A number beside a text that its unit converts to shows in the unit of the
-			// text, whatever unit it comes in.
-			return has, moved && !unit.Converts(has, t.Text)
-		}
+// follows reports whether t must become label.New to keep its numbers as they are. It
+// must when its text left the numbers as they were, and would now convert or refuse
+// them, or still names the old unit. A text that converted the numbers names a unit of
+// its own, so it stays. So does a given text at the first unit of a channel, since
+// another channel gave it.
+func (t UnitText) follows(label channel.UnitChange) bool {
+	if t.Given && label.Old == "" {
+		return t.Text == ""
 	}
-	return "", false
+	if _, plain := show(label.Old, t.Text); !plain || label.New == "" && !t.Given {
+		return false
+	}
+	_, plain := show(label.New, t.Text)
+	return !plain || label.Old != "" && unit.Normalize(t.Text) == label.Old
 }
 
 // show returns whether a number in the unit has can show beside text, and whether it
@@ -302,8 +310,7 @@ func show(has, text string) (fits, plain bool) {
 		return false, false
 	}
 	if c, ok := unit.NewConversion(from, to); ok {
-		same, _ := unit.NewConversion(to, to)
-		return true, c == same
+		return true, c.Identity()
 	}
 	plain = !unit.Differ(has, text)
 	return plain, plain

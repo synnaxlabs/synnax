@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,13 @@ func (c Channel) Concurrency() control.Concurrency {
 
 // UnitText returns the unit of new samples and of reads, or empty text for none.
 func (c Channel) UnitText() string { return c.Units[c.Unit] }
+
+// FindUnit returns the key of the unit that text names: the unit of new samples when
+// that has the text, and otherwise the highest key that does. It returns false when the
+// channel never had the unit.
+func (c Channel) FindUnit(text string) (UnitKey, bool) {
+	return channel.FindUnit(c.Units, c.Unit, text)
+}
 
 // Distribution returns the minimal distribution-layer representation of the channel,
 // carrying only the storage and routing metadata the distribution layer needs.

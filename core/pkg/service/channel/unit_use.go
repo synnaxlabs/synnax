@@ -11,19 +11,20 @@ package channel
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unit"
 )
 
 // UnitOf returns the key and the text of the unit that a program reads and writes c in:
-// the unit that uses names for it, or else the unit of c, as UnitTexts gives it. A
-// program from before c had a unit ignores the unit, so it gets no text, and the key of
-// the first unit, which says what the numbers already were. A channel with no unit
-// gives UnlabeledUnit and no text. A unit that lost its text keeps its key.
+// the unit that uses names for it, or else the unit of c. A c with no unit for its new
+// samples gives its first unit. A program from before c had a unit ignores the unit, so
+// it gets no text, and the key of the first unit, which says what the numbers already
+// were. A channel with no unit gives UnlabeledUnit and no text. A unit that lost its
+// text keeps its key.
 func UnitOf(c Channel, uses []UnitUse) (UnitKey, string) {
 	for _, u := range uses {
 		if u.Channel != c.Key() {
@@ -79,13 +80,8 @@ func TypeOf(c Channel, uses []UnitUse) telem.DataType {
 // and false when the program takes them as they are or skips them.
 func conversionOf(c Channel, uses []UnitUse) (unit.Conversion, bool) {
 	key, _ := UnitOf(c, uses)
-	from, okFrom := unit.Find(c.UnitText())
-	to, okTo := unit.Find(c.Units[key])
-	if !okFrom || !okTo {
-		return unit.Conversion{}, false
-	}
-	conversion, ok := unit.NewConversion(from, to)
-	if same, _ := unit.NewConversion(to, to); !ok || conversion == same {
+	conversion, ok := unit.Between(c.UnitText(), c.Units[key])
+	if !ok || conversion.Identity() {
 		return unit.Conversion{}, false
 	}
 	return conversion, true
@@ -106,22 +102,15 @@ func skipped(c Channel, uses []UnitUse) (gives, takes string, ok bool) {
 	return gives, takes, gives != "" && takes != "" && !unit.Converts(gives, takes)
 }
 
-// FirstUnits returns the entries of labels that give a channel its first unit.
-func FirstUnits(labels map[Key]UnitLabel) map[Key]UnitLabel {
-	first := maps.Clone(labels)
-	maps.DeleteFunc(first, func(_ Key, l UnitLabel) bool {
-		return l.Old != "" || l.New == ""
-	})
-	return first
-}
-
-// IgnoreUnits returns uses with ignoredUnit for each channel of used that is in first
-// and that uses do not name.
-func IgnoreUnits(uses []UnitUse, used []Key, first map[Key]UnitLabel) []UnitUse {
-	for _, k := range used {
-		if _, ok := first[k]; ok {
-			uses = pinUnit(uses, k, ignoredUnit)
-		}
+// UsesAfter returns uses as a program that has them, and that reads and writes the
+// channels of used, needs them after changes.
+func UsesAfter(
+	changes map[Key]UnitChange,
+	uses []UnitUse,
+	used []Key,
+) []UnitUse {
+	for _, key := range lo.Uniq(used) {
+		uses = changes[key].uses(uses, key)
 	}
 	return uses
 }

@@ -574,53 +574,71 @@ var _ = Describe("Unit", func() {
 	Describe("Labels", Ordered, func() {
 		type (
 			texts  = map[channel.Key]string
-			labels = map[channel.Key]channel.UnitLabel
+			labels = map[channel.Key]channel.UnitChange
 		)
 		var (
 			db      *gorp.DB
 			svc     *channel.Service
 			seen    []labels
-			moved   []channel.UnitMove
+			moved   []channel.UnitChange
 			hookErr error
 		)
+		stored := func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			keys ...channel.Key,
+		) (channels []channel.Channel, err error) {
+			return channels, svc.NewRetrieve().
+				Where(channel.MatchKeys(keys...)).
+				SkipMissingKeys().
+				Entries(&channels).
+				Exec(ctx, snap)
+		}
+		// beside returns the unit of the numbers beside each channel of keys with one.
+		beside := func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			keys ...channel.Key,
+		) (texts, error) {
+			channels, err := stored(ctx, snap, keys...)
+			units := make(texts)
+			for _, c := range channels {
+				if _, text := channel.UnitOf(c, nil); text != "" {
+					units[c.Key()] = text
+				}
+			}
+			return units, err
+		}
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
 			svc = openService(ctx, node, channel.ServiceConfig{
-				UnitsLabeled: func(
+				UnitsChanged: func(
 					ctx context.Context,
 					tx gorp.Tx,
-					given labels,
+					given map[channel.Key]channel.UnitChange,
 					keep func(holder gorp.Target) bool,
 				) error {
 					Expect(keep).To(BeNil())
 					keys := slices.Collect(maps.Keys(given))
-					stored, err := svc.UnitTexts(ctx, tx, keys...)
+					stored, err := beside(ctx, tx, keys...)
 					if err != nil {
 						return err
 					}
-					// The hook sees the label in the transaction that sets it.
-					for key, label := range given {
-						Expect(stored[key]).To(Equal(label.New))
+					named := make(labels)
+					for key, change := range given {
+						// The hook sees the change in the transaction that makes it.
+						Expect(stored[key]).To(Equal(change.New))
+						if change.Moved {
+							moved = append(moved, change)
+						} else {
+							named[key] = change
+						}
 					}
-					seen = append(seen, given)
-					return hookErr
-				},
-				UnitMoved: func(
-					ctx context.Context,
-					tx gorp.Tx,
-					key channel.Key,
-					move channel.UnitMove,
-					_ func(gorp.Target) bool,
-				) error {
-					stored, err := svc.UnitTexts(ctx, tx, key)
-					if err != nil {
-						return err
+					if len(named) > 0 {
+						seen = append(seen, named)
 					}
-					// The hook sees the change in the transaction that makes it.
-					Expect(stored[key]).To(Equal(move.New))
-					moved = append(moved, move)
 					return hookErr
 				},
 			})
@@ -669,7 +687,7 @@ var _ = Describe("Unit", func() {
 				ctx SpecContext,
 				has units,
 				acts []channel.Action,
-				expected []channel.UnitMove,
+				expected []channel.UnitChange,
 				labeled int,
 			) {
 				key := create(ctx, has)
@@ -679,17 +697,17 @@ var _ = Describe("Unit", func() {
 			},
 			Entry("to another unit",
 				units{0: "psi"}, []channel.Action{set("bar")},
-				[]channel.UnitMove{{Key: 0, Old: "psi", New: "bar"}}, 0),
+				[]channel.UnitChange{{Moved: true, Key: 0, Old: "psi", New: "bar"}}, 0),
 			Entry("to another unit and back",
 				units{0: "psi"}, []channel.Action{set("bar"), set("psi")},
-				[]channel.UnitMove{
-					{Key: 0, Old: "psi", New: "bar"},
-					{Key: laterBar, Old: "bar", New: "psi"},
+				[]channel.UnitChange{
+					{Moved: true, Key: 0, Old: "psi", New: "bar"},
+					{Moved: true, Key: laterBar, Old: "bar", New: "psi"},
 				}, 0),
 			Entry("to another unit after a label fix",
 				units{0: "psi"},
 				[]channel.Action{labelOf(0, "kPa"), set("bar")},
-				[]channel.UnitMove{{Key: 0, Old: "kPa", New: "bar"}}, 1),
+				[]channel.UnitChange{{Moved: true, Key: 0, Old: "kPa", New: "bar"}}, 1),
 			Entry("but not to its own unit",
 				units{0: "psi"}, []channel.Action{set("psi")}, nil, 0),
 			Entry("but not to its first unit",
@@ -698,7 +716,7 @@ var _ = Describe("Unit", func() {
 				units{0: "psi"}, []channel.Action{set("")}, nil, 0),
 			Entry("to a second unit after none",
 				units{0: "psi"}, []channel.Action{set(""), set("bar")},
-				[]channel.UnitMove{{Key: 0, Old: "psi", New: "bar"}}, 0),
+				[]channel.UnitChange{{Moved: true, Key: 0, Old: "psi", New: "bar"}}, 0),
 			Entry("but not to none and then always psi",
 				nil, []channel.Action{
 					set("psi"), set(""), label("psi"), labelOf(laterNone, "psi"),
@@ -830,7 +848,7 @@ var _ = Describe("Unit", func() {
 				missing := channel.Key(1<<20 | 999_999)
 				expected := texts{old: "psi", written: "bar", both: "V"}
 				Expect(
-					svc.UnitTexts(ctx, db, none, old, written, cleared, both, missing),
+					beside(ctx, db, none, old, written, cleared, both, missing),
 				).
 					To(Equal(expected))
 			},
@@ -842,7 +860,7 @@ var _ = Describe("Unit", func() {
 			// A person emptied the label of the first unit.
 			key := create(ctx, units{0: "", laterBar: "bar"})
 			Expect(add(ctx, texts{key: "kPa"})).To(Succeed())
-			Expect(svc.UnitTexts(ctx, db, key)).To(Equal(texts{key: "bar"}))
+			Expect(beside(ctx, db, key)).To(Equal(texts{key: "bar"}))
 		})
 
 		It("Should return each move from the first unit", func(ctx SpecContext) {
@@ -858,16 +876,21 @@ var _ = Describe("Unit", func() {
 			// A person labeled the samples from before the first unit.
 			labeled := create(ctx, nil)
 			Expect(apply(ctx, labeled, set("psi"), label("psi"))).To(Succeed())
-			missing := channel.Key(1<<20 | 999_999)
-			Expect(svc.UnitMoves(
-				ctx, db, none, first, later, moved, cleared, labeled, missing,
-			)).To(Equal(map[channel.Key]channel.UnitMove{
-				moved: {Key: 0, Old: "psi", New: "bar"},
+			moves := make(map[channel.Key]channel.UnitChange)
+			for _, c := range MustSucceed(
+				stored(ctx, db, none, first, later, moved, cleared, labeled),
+			) {
+				if move, ok := channel.MoveFromFirst(c); ok {
+					moves[c.Key()] = move
+				}
+			}
+			Expect(moves).To(Equal(map[channel.Key]channel.UnitChange{
+				moved: {Moved: true, Key: 0, Old: "psi", New: "bar"},
 			}))
 		})
 	})
 
-	Describe("UnitMove", func() {
+	Describe("UnitChange", func() {
 		const (
 			a, b    = channel.Key(1), channel.Key(2)
 			ignored = channel.UnitKey(telem.UnknownUnit)
@@ -875,36 +898,47 @@ var _ = Describe("Unit", func() {
 		type uses = []channel.UnitUse
 		heal := map[channel.UnitKey]channel.UnitKey{0: 9, 7: ignored}
 
-		DescribeTable("Uses", func(move channel.UnitMove, before, after uses) {
+		DescribeTable("UsesAfter", func(move channel.UnitChange, before, after uses) {
 			given := slices.Clone(before)
-			Expect(move.Uses(before, a)).To(Equal(after))
+			changes := map[channel.Key]channel.UnitChange{a: move}
+			Expect(channel.UsesAfter(changes, before, []channel.Key{a})).
+				To(Equal(after))
 			Expect(before).To(Equal(given))
 		},
 			Entry("should name the unit that the move leaves",
-				channel.UnitMove{Key: 3, Old: "psi", New: "bar"},
+				channel.UnitChange{Moved: true, Key: 3, Old: "psi", New: "bar"},
 				uses{{Channel: b, Unit: 1}},
 				uses{{Channel: b, Unit: 1}, {Channel: a, Unit: 3}}),
 			Entry("should keep a unit that the program names",
-				channel.UnitMove{Key: 3, Old: "psi", New: "bar"},
+				channel.UnitChange{Moved: true, Key: 3, Old: "psi", New: "bar"},
 				uses{{Channel: a, Unit: 1}}, uses{{Channel: a, Unit: 1}}),
 			Entry("should name the same unit of the other channel after a heal",
-				channel.UnitMove{Healed: heal},
+				channel.UnitChange{Moved: true, Healed: heal},
 				uses{{Channel: b}, {Channel: a}},
 				uses{{Channel: b}, {Channel: a, Unit: 9}}),
 			Entry("should ignore units when nobody knows the one of the other channel",
-				channel.UnitMove{Healed: heal},
+				channel.UnitChange{Moved: true, Healed: heal},
 				uses{{Channel: a, Unit: 7}}, uses{{Channel: a, Unit: ignored}}),
 			Entry("should ignore units for a unit that the deleted channel never had",
-				channel.UnitMove{Healed: heal},
+				channel.UnitChange{Moved: true, Healed: heal},
 				uses{{Channel: a, Unit: 5}}, uses{{Channel: a, Unit: ignored}}),
 			Entry("should keep ignoring units after a heal",
-				channel.UnitMove{Healed: heal},
+				channel.UnitChange{Moved: true, Healed: heal},
 				uses{{Channel: a, Unit: ignored}}, uses{{Channel: a, Unit: ignored}}),
 			Entry("should follow the other channel when no number moves",
-				channel.UnitMove{Healed: heal}, uses{}, uses{}),
-			Entry("should name the unit of the deleted channel when numbers move",
-				channel.UnitMove{Key: 9, Old: "psi", New: "bar", Healed: heal},
-				nil, uses{{Channel: a, Unit: 9}}),
+				channel.UnitChange{Moved: true, Healed: heal}, uses{}, uses{}),
+			Entry(
+				"should name the unit of the deleted channel when numbers move",
+				channel.UnitChange{
+					Moved:  true,
+					Key:    9,
+					Old:    "psi",
+					New:    "bar",
+					Healed: heal,
+				},
+				nil,
+				uses{{Channel: a, Unit: 9}},
+			),
 		)
 	})
 })

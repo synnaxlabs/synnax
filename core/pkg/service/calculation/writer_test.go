@@ -736,7 +736,7 @@ var _ = Describe("Writer", func() {
 				); err != nil {
 					return err
 				}
-				return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
 					ch.Key(): {Old: old, New: text},
 				}, keep)
 			})).To(Succeed())
@@ -783,13 +783,13 @@ var _ = Describe("Writer", func() {
 				); err != nil {
 					return err
 				}
-				return svc.KeepUnits(ctx, tx, ch, channel.UnitMove{
-					Old: old, New: text,
+				return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+					ch: {Moved: true, Old: old, New: text},
 				}, nil)
 			})
 		}
 
-		Describe("KeepUnits", func() {
+		Describe("ChangeUnits for a move", func() {
 			// outputInPSI creates a calculation that gives in to a new channel in psi.
 			outputInPSI := func(ctx SpecContext, name string) calculation.Calculation {
 				GinkgoHelper()
@@ -840,8 +840,8 @@ var _ = Describe("Writer", func() {
 				label(ctx, in, "", "psi", nil)
 				c := MustSucceed(output(ctx, "left", "return in"))
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KeepUnits(ctx, tx, in.Key(), channel.UnitMove{
-						Old: "psi", New: "bar",
+					return svc.ChangeUnits(ctx, tx, map[channel.Key]channel.UnitChange{
+						in.Key(): {Moved: true, Old: "psi", New: "bar"},
 					}, func(holder gorp.Target) bool {
 						return holder ==
 							gorp.NewTarget(string(resource.TypeCalculation), c.Key)
@@ -1150,9 +1150,14 @@ var _ = Describe("Writer", func() {
 					})
 					MustSucceed(output(ctx, "kept", "return back"))
 					Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.KeepUnits(ctx, tx, back.Key(), channel.UnitMove{
-							Key: 1, Old: "V",
-						}, nil)
+						return svc.ChangeUnits(
+							ctx,
+							tx,
+							map[channel.Key]channel.UnitChange{
+								back.Key(): {Moved: true, Key: 1, Old: "V"},
+							},
+							nil,
+						)
 					})).To(Succeed())
 					effects, _ := affected(ctx, true, to(back, "psi"))
 					Expect(effects).To(ConsistOf(HaveField("Changes", ConsistOf(

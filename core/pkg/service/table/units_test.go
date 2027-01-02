@@ -33,7 +33,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	type labels = map[channel.Key]channel.UnitLabel
+	type labels = map[channel.Key]channel.UnitChange
 
 	createChannel := func(ctx context.Context, unit string) channel.Key {
 		GinkgoHelper()
@@ -93,8 +93,20 @@ var _ = Describe("Units", func() {
 	}
 	adopt := func(ctx context.Context, given labels) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, given, nil)
+			return svc.ChangeUnits(ctx, tx, given, nil)
 		})
+	}
+	// move moves the channel with key from psi to bar.
+	move := func(ctx context.Context, key channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.ChangeUnits(
+				ctx,
+				tx,
+				labels{key: {Moved: true, Old: "psi", New: "bar"}},
+				nil,
+			)
+		})).To(Succeed())
 	}
 
 	It("Should give each cell that shows the channel its unit", func(ctx SpecContext) {
@@ -127,15 +139,57 @@ var _ = Describe("Units", func() {
 		func(ctx SpecContext, unit, expected string) {
 			key := createChannel(ctx, "bar")
 			t := create(ctx, showing(key, 0, unit))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-					Old: "psi", New: "bar",
-				}, nil)
-			})).To(Succeed())
+			move(ctx, key)
 			Expect(stored(ctx, t.Key).Rows).To(Equal(showing(key, 0, expected).Rows))
 		},
 		Entry("with the old unit in place of no text", "", "psi"),
 		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
+
+	DescribeTable(
+		"Should keep the number of a cell that names the channel in one place",
+		func(ctx SpecContext, place string) {
+			key := createChannel(ctx, "bar")
+			cell := func(unit string) table.Table {
+				GinkgoHelper()
+				var t table.Table
+				Expect(json.Unmarshal([]byte(fmt.Sprintf(
+					`{"columns":[{"key":"c0","size":80}],"rows":[
+						{"key":"r0","size":30,"cells":[{"key":"cell","config":{
+							`+place+`,"units":%q
+						}}]}
+					]}`, key, unit,
+				)), &t)).To(Succeed())
+				t.Project, t.Name = &proj.Key, uuid.New().String()
+				return t
+			}
+			t := create(ctx, cell(""))
+			move(ctx, key)
+			Expect(stored(ctx, t.Key).Rows).To(Equal(cell("psi").Rows))
+		},
+		Entry("as the channel of a readout", `"variant":"readout","channel":%d`),
+		Entry("as the command of a setpoint",
+			`"variant":"setpoint","command_channel":%d`),
+		Entry("as the state of a setpoint",
+			`"variant":"setpoint","state_channel":%d`),
+	)
+
+	It(
+		"Should leave a setpoint whose command gives it a unit when its state moves",
+		func(
+			ctx SpecContext,
+		) {
+			key, command := createChannel(ctx, "bar"), createChannel(ctx, "kPa")
+			t := create(ctx, showing(key, command, ""))
+			move(ctx, key)
+			cells, expected := stored(ctx, t.Key).Rows[0].Cells, showing(
+				key,
+				command,
+				"psi",
+			)
+			Expect(cells[1]).To(Equal(expected.Rows[0].Cells[1]))
+			Expect(cells[2]).To(Equal(t.Rows[0].Cells[2]))
+		},
 	)
 
 	DescribeTable("Should keep a unit that changes no number", func(
@@ -192,7 +246,7 @@ var _ = Describe("Units", func() {
 		kept := create(ctx, showing(key, 0, "bar"))
 		other := create(ctx, showing(key, 0, "bar"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(
+			return svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {New: "psi"}},
@@ -211,7 +265,7 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[table.Key, table.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(
+			if err := svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {New: "psi"}},

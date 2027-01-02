@@ -33,7 +33,7 @@ import (
 )
 
 var _ = Describe("Units", func() {
-	type labels = map[channel.Key]channel.UnitLabel
+	type labels = map[channel.Key]channel.UnitChange
 
 	createChannel := func(ctx context.Context, unit string) channel.Key {
 		GinkgoHelper()
@@ -109,16 +109,19 @@ var _ = Describe("Units", func() {
 	}
 	adopt := func(ctx context.Context, given labels) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(ctx, tx, given, nil)
+			return svc.ChangeUnits(ctx, tx, given, nil)
 		})
 	}
 	// keep moves the channel with key from psi to bar.
 	keep := func(ctx context.Context, key channel.Key) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.KeepUnits(ctx, tx, key, channel.UnitMove{
-				Old: "psi", New: "bar",
-			}, nil)
+			return svc.ChangeUnits(
+				ctx,
+				tx,
+				labels{key: {Moved: true, Old: "psi", New: "bar"}},
+				nil,
+			)
 		})).To(Succeed())
 	}
 
@@ -149,6 +152,51 @@ var _ = Describe("Units", func() {
 		},
 		Entry("with the old unit in place of no text", "", "psi"),
 		Entry("with the unit that already converted them", "kPa", "kPa"),
+	)
+
+	DescribeTable(
+		"Should keep the number of an item that names the channel in one place",
+		func(ctx SpecContext, item string) {
+			key := createChannel(ctx, "bar")
+			s := create(ctx, decode(fmt.Sprintf(item, key, "")))
+			keep(ctx, key)
+			res, after := stored(ctx, s.Key), decode(fmt.Sprintf(item, key, "psi"))
+			Expect(res.Nodes).To(Equal(after.Nodes))
+			Expect(res.Edges).To(Equal(after.Edges))
+		},
+		Entry("as the channel of a readout", `{"nodes":[{"key":"n","config":{
+			"variant":"readout","channel":%d,"units":%q
+		}}]}`),
+		Entry("as the target of a gauge", `{"nodes":[{"key":"n","config":{
+			"variant":"gauge","target_channel":%d,"units":%q
+		}}]}`),
+		Entry("as the command of a setpoint", `{"nodes":[{"key":"n","config":{
+			"variant":"setpoint","command_channel":%d,"units":%q
+		}}]}`),
+		Entry("as the state of a setpoint", `{"nodes":[{"key":"n","config":{
+			"variant":"setpoint","state_channel":%d,"units":%q
+		}}]}`),
+		Entry("as the source of a state of a symbol", `{"nodes":[{"key":"n","config":{
+			"variant":"symbol","spec":{"type":"builtin","name":"pump"},"states":[{
+				"key":"rate","source":{"type":"channel","key":%d},"units":%q
+			}]
+		}}]}`),
+		Entry("as the command of a state of a symbol", `{"nodes":[{"key":"n","config":{
+			"variant":"symbol","spec":{"type":"builtin","name":"pump"},"states":[{
+				"key":"rate","source":{"type":"channel","command":%d},"units":%q
+			}]
+		}}]}`),
+		Entry("as the source of a state of a line", `{"nodes":[
+			{"key":"a","config":{"variant":"tank"}},
+			{"key":"b","config":{"variant":"tank"}}
+		],"edges":[{
+			"key":"e",
+			"source":{"node":"a","param":"right"},
+			"target":{"node":"b","param":"left"},
+			"config":{"variant":"pipe","states":[{
+				"key":"flow","source":{"type":"channel","key":%d},"units":%q
+			}]}
+		}]}`),
 	)
 
 	// commanding returns a stored schematic with one fixed command of key in unit, and
@@ -279,7 +327,7 @@ var _ = Describe("Units", func() {
 		kept := create(ctx, showing(key, "bar"))
 		other := create(ctx, showing(key, "bar"))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.AdoptUnits(
+			return svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {New: "psi"}},
@@ -360,6 +408,15 @@ var _ = Describe("Units", func() {
 			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
 
+		It("Should stay as it is when the second moves and the first has a unit", func(
+			ctx SpecContext,
+		) {
+			first, second := createChannel(ctx, "kPa"), createChannel(ctx, "bar")
+			s := create(ctx, item(first, second, ""))
+			keep(ctx, second)
+			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
+		})
+
 		It("Should take the unit of the first after that of the second", func(
 			ctx SpecContext,
 		) {
@@ -402,7 +459,7 @@ var _ = Describe("Units", func() {
 		rec := &Recorder[schematic.Key, schematic.Action]{}
 		DeferCleanup(svc.OnAction(rec.Record))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.AdoptUnits(
+			if err := svc.ChangeUnits(
 				ctx,
 				tx,
 				labels{key: {New: "psi"}},

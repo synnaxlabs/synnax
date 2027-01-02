@@ -188,7 +188,13 @@ var _ = Describe("Units and tasks", func() {
 	// unit returns the text of the unit of the channel with key.
 	unit := func(ctx context.Context, key channel.Key) string {
 		GinkgoHelper()
-		return MustSucceed(l.Channel.UnitTexts(ctx, node.DB, key))[key]
+		var ch channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchKeys(key)).
+			Entry(&ch).
+			Exec(ctx, node.DB)).To(Succeed())
+		_, text := channel.UnitOf(ch, nil)
+		return text
 	}
 	// refusal returns the tasks that refuse to give the channel with key the unit bar.
 	refusal := func(ctx context.Context, key channel.Key) provision.UnitTasksError {

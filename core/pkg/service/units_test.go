@@ -18,10 +18,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -42,6 +44,25 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// unitsSet returns the units that each batch of rec sets, in order. unitOf returns
+// false for an action that sets none. It leaves out a batch with no unit, such as the
+// one of a heal, which sends the whole record with its new channels.
+func unitsSet[K comparable, A any](
+	rec *Recorder[K, A],
+	unitOf func(A) (any, bool),
+) [][]any {
+	var batches [][]any
+	for _, batch := range rec.Snapshot() {
+		units := lo.FilterMap(batch.Actions, func(a A, _ int) (any, bool) {
+			return unitOf(a)
+		})
+		if len(units) > 0 {
+			batches = append(batches, units)
+		}
+	}
+	return batches
+}
 
 var _ = Describe("Units on screens", func() {
 	var (
@@ -217,7 +238,15 @@ var _ = Describe("Units on screens", func() {
 	}
 	units := func(ctx context.Context) map[channel.Key]string {
 		GinkgoHelper()
-		return MustSucceed(l.Channel.UnitTexts(ctx, node.DB, key))
+		var ch channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchKeys(key)).
+			Entry(&ch).
+			Exec(ctx, node.DB)).To(Succeed())
+		if _, text := channel.UnitOf(ch, nil); text != "" {
+			return map[channel.Key]string{key: text}
+		}
+		return nil
 	}
 	dispatchIn := func(
 		ctx context.Context,
@@ -475,21 +504,24 @@ var _ = Describe("Units on screens", func() {
 		expectAxis(ctx, "kPa")
 	})
 
-	It("Should change the plot as a derived write of a corrected label", func(
-		ctx SpecContext,
-	) {
-		Expect(dispatch(ctx, label("psi"))).To(Succeed())
-		inTx(ctx, func(tx gorp.Tx) error {
-			if err := dispatchIn(ctx, tx, label("kPa")); err != nil {
-				return err
-			}
-			Expect(gorp.ChangesOf(tx)).To(ContainElement(SatisfyAll(
-				HaveField("Record.Table", "lineplot"),
-				HaveField("Derived", true),
-			)))
-			return nil
-		})
-	})
+	DescribeTable("Should change the plot as a derived write of",
+		func(ctx SpecContext, picked string, act channel.Action) {
+			Expect(dispatch(ctx, label("psi"))).To(Succeed())
+			setAxisUnits(ctx, picked)
+			inTx(ctx, func(tx gorp.Tx) error {
+				if err := dispatchIn(ctx, tx, act); err != nil {
+					return err
+				}
+				Expect(gorp.ChangesOf(tx)).To(ContainElement(SatisfyAll(
+					HaveField("Record.Table", "lineplot"),
+					HaveField("Derived", true),
+				)))
+				return nil
+			})
+		},
+		Entry("a corrected label", "psi", label("kPa")),
+		Entry("a move to another unit", "", set("bar")),
+	)
 
 	DescribeTable("Should keep each number when a channel with a unit takes the path "+
 		"of a deleted one",
@@ -521,6 +553,86 @@ var _ = Describe("Units on screens", func() {
 		Entry("whose number a typed unit converted", "kPa", "bar", "kPa"),
 		Entry("whose number showed in its own unit", "kPa", "kPa", "kPa"),
 	)
+
+	It("Should change each screen once when two channels are made again", func(
+		ctx SpecContext,
+	) {
+		Expect(dispatch(ctx, label("psi"))).To(Succeed())
+		channelIn := func(name, unit string) channel.Channel {
+			return channel.Channel{
+				Name:     name,
+				DataType: telem.Float64T,
+				Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: unit},
+			}
+		}
+		inBar := channelIn(UniqueChannelName(), "bar")
+		Create(ctx, node.DB, l.Channel, &inBar)
+		readouts := fmt.Sprintf(`[
+			{"key":"a","config":{"variant":"readout","channel":%d}},
+			{"key":"b","config":{"variant":"readout","channel":%d}}
+		]`, inBar.Key(), key)
+		Expect(json.Unmarshal(
+			fmt.Appendf(nil, `{"nodes":%s}`, readouts), &sch,
+		)).To(Succeed())
+		Expect(json.Unmarshal(fmt.Appendf(
+			nil, `{"rows":[{"key":"r","size":30,"cells":%s}]}`, readouts,
+		), &tbl)).To(Succeed())
+		// The first channel of an axis gives it its unit, not the one that is older.
+		plot.Channels = lineplot.Channels{
+			Y1: []channel.Key{inBar.Key(), key}, Y2: []channel.Key{key},
+		}
+		plot.Axes.Y2.ManualBounds = lineplot.ManualBounds{Upper: true}
+		sch.Key, tbl.Key, plot.Key = uuid.New(), uuid.New(), uuid.New()
+		sch.Name, tbl.Name, plot.Name = "two", "two", "two"
+		sch.Handle, tbl.Handle, plot.Handle = "", "", ""
+		inTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
+				return err
+			}
+			if err := l.Table.NewWriter(tx).Create(ctx, &tbl); err != nil {
+				return err
+			}
+			return l.LinePlot.NewWriter(tx).Create(ctx, &plot)
+		})
+		var (
+			schematics Recorder[schematic.Key, schematic.Action]
+			tables     Recorder[table.Key, table.Action]
+			plots      Recorder[lineplot.Key, lineplot.Action]
+		)
+		DeferCleanup(l.Schematic.OnAction(schematics.Record))
+		DeferCleanup(l.Table.OnAction(tables.Record))
+		DeferCleanup(l.LinePlot.OnAction(plots.Record))
+		inTx(ctx, func(tx gorp.Tx) error {
+			w := l.Channel.NewWriter(tx)
+			for _, k := range []channel.Key{inBar.Key(), key} {
+				if err := w.Delete(ctx, k, false); err != nil {
+					return err
+				}
+			}
+			return w.CreateMany(ctx, &[]channel.Channel{
+				channelIn(inBar.Name, "kPa"), channelIn(name, "kPa"),
+			})
+		})
+		once := Equal([][]any{{"bar", "psi"}})
+		Expect(unitsSet(&schematics, func(a schematic.Action) (any, bool) {
+			if a.Set == nil {
+				return nil, false
+			}
+			return a.Set.Value, true
+		})).To(once)
+		Expect(unitsSet(&tables, func(a table.Action) (any, bool) {
+			if a.Set == nil {
+				return nil, false
+			}
+			return a.Set.Value, true
+		})).To(once)
+		Expect(unitsSet(&plots, func(a lineplot.Action) (any, bool) {
+			if a.SetAxisUnits == nil {
+				return nil, false
+			}
+			return a.SetAxisUnits.Units, true
+		})).To(once)
+	})
 
 	It("Should keep the unit of each program when a channel in another unit takes the "+
 		"path of its deleted one",
