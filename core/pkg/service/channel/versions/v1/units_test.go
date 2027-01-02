@@ -12,10 +12,14 @@ package v1_test
 import (
 	"context"
 	"math"
+	stdstrings "strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
+	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
@@ -38,6 +42,9 @@ import (
 var _ = Describe("Units in Casts", func() {
 	const module = "export limit := 3.0psi\n" +
 		"export func gap(v f64 V, i f64 A) f64 m { return f64 m(v * i) }"
+	sensor := symboltest.StaticResolver{{
+		Name: "sensor", Kind: symbol.KindChannel, ID: 1, Type: types.Chan(types.F32()),
+	}}
 
 	rewriteAs := func(ctx SpecContext, src v1.Source) string {
 		GinkgoHelper()
@@ -73,10 +80,7 @@ var _ = Describe("Units in Casts", func() {
 			},
 			Ambient: stl.NewSymbols,
 		})
-		root := symbol.NewRoot(symboltest.StaticResolver{{
-			Name: "sensor", Kind: symbol.KindChannel, ID: 1,
-			Type: types.Chan(types.F32()),
-		}}, stl.NewSymbols(), symbol.WithModules(loader))
+		root := symbol.NewRoot(sensor, stl.NewSymbols(), symbol.WithModules(loader))
 		program := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: raw}, root))
 		r := wazero.NewRuntime(ctx)
 		defer func() { Expect(r.Close(ctx)).To(Succeed()) }()
@@ -322,9 +326,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a compound product that converts",
 			"p_bar *= p\n    return f64(p_bar)",
 			"p_bar = f64(p_bar * p)\n    return f64(p_bar)", 304.5791296578851),
-		Entry("a compound ratio",
-			"p /= 1bar\n    return f64(p)", "p = p / 1bar\n    return f64(p)",
-			0.4826332),
+		Entry("a compound quotient of a plain variable",
+			"y := x\n    y /= 2s\n    return y",
+			"y := x\n    y = f64(y / 2s)\n    return y", 3.5),
 		Entry("a compound product with a sum",
 			"p *= 2s + 1s\n    return f64(p)",
 			"p = f64(p * (2s + 1s))\n    return f64(p)", 21.0),
@@ -376,6 +380,14 @@ var _ = Describe("Units in Casts", func() {
 		Entry("no unit", "y := x * 2 / 3 ^ 2 // a * b\n    y *= 2\n    return y"),
 		Entry("a ratio", "return 3h / 2h"),
 		Entry("a ratio that converts", "return p / 2bar * 100"),
+		Entry("a compound ratio", "p /= 1psi\n    p /= 1bar\n    return f64(p)"),
+		// A v0.62 Core refused each of the next three, and could still store it.
+		Entry("a compound product of a plain variable",
+			"y := x\n    y *= 2s\n    return y"),
+		Entry("a compound product and quotient of a module member",
+			"m.limit *= 2s\n    m.limit /= 2s\n    return x"),
+		Entry("a compound product and quotient of a channel path",
+			"'sensor' *= 2s\n    'sensor' /= 2s\n    return x"),
 		// A v0.62 Core gave 60, a wrong number that the upgrade does not keep.
 		Entry("a ratio of literals that a variable with a unit takes",
 			"ratio := 3h / 2h\n    late i64 min := ratio\n    return f64(late)"),
@@ -418,6 +430,11 @@ var _ = Describe("Units in Casts", func() {
 		func(ctx SpecContext, raw, expected, t string, number float64) {
 			res := rewriteAs(ctx, v1.Source{Text: raw, Form: v1.FormCalculation})
 			Expect(res).To(Equal(expected))
+			Expect(rewriteAs(ctx, v1.Source{Text: res, Form: v1.FormCalculation})).
+				To(Equal(res))
+			block := MustSucceed(parser.ParseBlock("{" + res + "}"))
+			aCtx := acontext.NewRoot(ctx, block, symbol.NewRoot(sensor, nil))
+			Expect(statement.AnalyzeFunctionBody(aCtx).String()).To(Equal(t))
 			Expect(call(
 				ctx,
 				"func f(x f64) f64 { return f64(calc(f32(x))) }\n"+
@@ -437,6 +454,31 @@ var _ = Describe("Units in Casts", func() {
 		Entry("the type of a literal",
 			"if sensor > 9 { return 2.5 } else { return (3 / 2s) }",
 			"if sensor > 9 { return 2.5 } else { return (f64(3 / 2s)) }", "f64", 1.5),
+		Entry("the unit of a return after the literal",
+			"if sensor > 1 { return 2.5 / 2s }\nreturn 10 * f64 psi(sensor)",
+			"if sensor > 1 { return f64 psi(f64(2.5 / 2s)) }\n"+
+				"return 10 * f64 psi(sensor)", "f64 psi", 1.25),
+		Entry("the unit of a return after many literals",
+			stdstrings.Repeat("if sensor > 1 { return 2.5 / 2s }\n", 20)+
+				"return f64 psi(sensor)",
+			stdstrings.Repeat("if sensor > 1 { return f64 psi(f64(2.5 / 2s)) }\n", 20)+
+				"return f64 psi(sensor)", "f64 psi", 1.25),
+		Entry("the unit of a return before a whole number",
+			"if sensor > 9 { return f64 psi(sensor) }\nreturn 7 / 2s",
+			"if sensor > 9 { return f64 psi(sensor) }\nreturn f64 psi(f64(7 / 2s))",
+			"f64 psi", 3.5),
+		Entry("the unit of a return of a whole number",
+			"if sensor > 9 { return i32 psi(sensor) }\nreturn 5.0 / 2s",
+			"if sensor > 9 { return i32 psi(sensor) }\nreturn i32 psi(i32(5.0 / 2s))",
+			"i32 psi", 2.0),
+		Entry("the unit of a return in the other branch",
+			"if sensor > 9 { return f64 V(sensor) } else { return 1 - 5 / 2s }",
+			"if sensor > 9 { return f64 V(sensor) } else { "+
+				"return f64 V(1 - f64(5 / 2s)) }", "f64 V", -1.5),
+		Entry("the unit of a return in another unit than the literal",
+			"if sensor > 9 { return f64 m(sensor) }\nreturn 2km * (3 / 2s)",
+			"if sensor > 9 { return f64 m(sensor) }\nreturn f64 m(2km * (f64(3 / 2s)))",
+			"f64 m", 3000.0),
 	)
 
 	It("Should cast a literal that a graph function returns", func(ctx SpecContext) {

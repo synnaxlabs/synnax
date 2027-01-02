@@ -108,8 +108,10 @@ func (w *unitWriter) casts() []text.Edit {
 			w.value(value)
 		}
 	}
-	// A wrap can hold others. The outer one opens first.
-	slices.SortFunc(w.wraps, func(a, b wrap) int {
+	// A wrap can hold others. The outer one opens first. Of two around the same text,
+	// it was added last.
+	slices.Reverse(w.wraps)
+	slices.SortStableFunc(w.wraps, func(a, b wrap) int {
 		return cmp.Or(cmp.Compare(a.start, b.start), cmp.Compare(b.end, a.end))
 	})
 	edits := make([]text.Edit, 0, 2*len(w.wraps))
@@ -146,7 +148,14 @@ func (w *unitWriter) value(node parser.IExpressionContext) {
 			w.number = to
 		}
 	}
+	before := len(w.wraps)
 	w.read(node, in)
+	statement, _ := node.GetParent().(parser.IReturnStatementContext)
+	if unit := w.ctx.TypeMap[statement].Unit; unit != nil && len(w.wraps) > before {
+		// A literal that a calculation returns has its unit, which a cast now takes
+		// off.
+		w.cast(node, node, unit)
+	}
 }
 
 // taken returns the unit that node had in the analysis of a v0.62 Core, or the unit in
@@ -270,21 +279,30 @@ func (w *unitWriter) cast(node, last antlr.ParserRuleContext, unit *types.Unit) 
 	w.wraps = append(w.wraps, wrap{start, end, open, ")"})
 }
 
-// compounds writes `a *= b` as `a = a * b`, which has a place for the cast. A cast of b
-// alone would stop its conversion to the unit of a.
+// compounds writes `a *= b` as `a = a * b` where the product had no unit, so that it
+// has
+// a place for the cast. A cast of b alone would stop its conversion to the unit of a.
 func (w *unitWriter) compounds() []text.Edit {
 	var edits []text.Edit
 	for node := range w.ctx.TypeMap {
 		a, ok := node.GetParent().(parser.IAssignmentContext)
-		if !ok || a.CompoundOp() == nil || w.unit(node) == nil {
+		// A v0.62 Core refused a target that is no identifier.
+		if !ok || a.CompoundOp() == nil || a.IDENTIFIER() == nil {
 			continue
 		}
-		op := a.CompoundOp().GetText()
-		if op != "*=" && op != "/=" {
+		name, first := a.IDENTIFIER().GetText(), a.GetStart()
+		scope := symbol.ScopeAt(w.Scope, first.GetLine(), first.GetColumn())
+		target, err := scope.Resolve(w.ctx, name)
+		if err != nil || w.unit(node) == nil {
+			continue
+		}
+		op, to := a.CompoundOp().GetText(), target.Type.Unwrap().Unit
+		ratio := to != nil && !types.UnitsIncompatible(to, w.unit(node))
+		if (op != "*=" || to == nil) && (op != "/=" || ratio) {
 			continue
 		}
 		start, _ := w.span(a)
-		end := start + utf8.RuneCountInString(a.IDENTIFIER().GetText())
+		end := start + utf8.RuneCountInString(name)
 		if index := a.IndexOrSlice(); index != nil {
 			_, end = w.span(index)
 		}
