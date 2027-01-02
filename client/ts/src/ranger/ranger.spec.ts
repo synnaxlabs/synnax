@@ -18,8 +18,10 @@ import {
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, expectTypeOf, it, vi } from "vitest";
 
+import type { channel } from "@/channel";
+import type { framer } from "@/framer";
 import {
   NotCachedError,
   NotFoundError,
@@ -427,6 +429,15 @@ describe("range", () => {
       );
       const series = await r.read(data.key);
       expect(Array.from(series)).toEqual([3, 4]);
+    });
+    it("should type a read of one channel or a list as a MultiSeries or a Frame", async () => {
+      const r = await client.ranges.create({
+        name: "read-params",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(10)),
+      });
+      const read = await r.read((await newStoredChannel(client)) as channel.Params);
+      expectTypeOf(read).toEqualTypeOf<MultiSeries | framer.Frame>();
+      expect(read).toBeInstanceOf(MultiSeries);
     });
     it("should write a list of channels at the start of the range", async () => {
       const data = await newStoredChannel(client, DataType.FLOAT32);
