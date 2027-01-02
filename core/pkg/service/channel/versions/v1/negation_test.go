@@ -32,7 +32,8 @@ var _ = Describe("Negations", func() {
 		"negated":  "export func total(x u8) u8 { return -x }",
 		"importer": "import lib\nexport func total() u8 { return -lib.total() }",
 		"cycle":    "import cycle\nexport func total() u8 { return 5 }",
-		"casts":    "export func wait(x u32 hz) u32 ms { return -u32 ms(x) }",
+		"casts": "export func rate(x u32 hz) u32 hz {\n" +
+			"    y := u32 ms(x)\n    return -x\n}",
 	}
 	source := func(_ context.Context, path string) (string, error) {
 		raw, ok := modules[path]
@@ -161,9 +162,9 @@ var _ = Describe("Negations", func() {
 				"    return (0 - u64(raw[0]))\n}"),
 		Entry("a member of a module that needs both",
 			"import casts\nfunc f(r u32 hz) i64 {\n"+
-				"    return i64(i64 hz(-casts.wait(r)))\n}",
+				"    return i64(i64 ms(-casts.rate(r)))\n}",
 			"import casts\nfunc f(r u32 hz) i64 {\n"+
-				"    return i64(i64 hz(i64((0 - casts.wait(r)))))\n}"),
+				"    return i64(i64 ms(i64((0 - casts.rate(r)))))\n}"),
 	)
 
 	DescribeTable("Should keep the negation of a member of unknown type",

@@ -86,11 +86,12 @@ var _ = Describe("Unsigned negation upgrade", func() {
 
 	Describe("An Arc and a module that also need a cast", func() {
 		const (
-			module   = "export func wait(x u32 hz) u32 ms { return -u32 ms(x) }"
+			module = "export func rate(x u32 hz) u32 hz {\n" +
+				"    y := u32 ms(x)\n    return -x\n}"
 			importer = "import m\nfunc f(r u32 hz) i64 { " +
-				"return i64(i64 hz(-m.wait(r))) }"
+				"return i64(i64 ms(-m.rate(r))) }"
 			expected = "import m\nfunc f(r u32 hz) i64 { " +
-				"return i64(i64 hz(i64((0 - m.wait(r))))) }"
+				"return i64(i64 ms(i64((0 - m.rate(r))))) }"
 		)
 
 		It("Should rewrite both in a stored Arc", func(ctx SpecContext) {
@@ -100,7 +101,8 @@ var _ = Describe("Unsigned negation upgrade", func() {
 			arcs := storeArcs(ctx, n, []string{importer}, nil)
 			l := MustOpenContext(layer.Open(ctx, n))
 			Expect(sourceOf(ctx, n, stored)).To(Equal(
-				"export func wait(x u32 hz) u32 ms { return (0 - u32 ms(u32(x))) }",
+				"export func rate(x u32 hz) u32 hz {\n" +
+					"    y := u32 ms(u32(x))\n    return (0 - x)\n}",
 			))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal(expected))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
