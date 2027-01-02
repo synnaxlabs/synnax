@@ -17,7 +17,7 @@ import (
 
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
-	v1 "github.com/synnaxlabs/freighter/grpc/v1"
+	v1 "github.com/synnaxlabs/freighter/grpc/testutil/v1"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xtime "github.com/synnaxlabs/x/time"
