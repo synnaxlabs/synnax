@@ -76,7 +76,17 @@ Bytes const uint8[] = [1, 2]
 
 Signed const int32[] = [-1, 2]
 
+Offsets const int8[] = [-1]
+
+Steps const int16[] = [-300]
+
+Ports const uint16[] = [502]
+
+Sizes const uint32[] = [4294967295]
+
 Ratios const float32[] = [0.5]
+
+Factors const float64[] = [0.1]
 
 Flags const bool[] = [true, false]
 

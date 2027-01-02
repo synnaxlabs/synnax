@@ -42,10 +42,45 @@ inline const std::vector<std::int32_t> &signed_() {
     };
     return VALUES;
 }
+/// @brief offsets is a constant of the schema.
+inline const std::vector<std::int8_t> &offsets() {
+    static const std::vector<std::int8_t> VALUES = {
+        -1,
+    };
+    return VALUES;
+}
+/// @brief steps is a constant of the schema.
+inline const std::vector<std::int16_t> &steps() {
+    static const std::vector<std::int16_t> VALUES = {
+        -300,
+    };
+    return VALUES;
+}
+/// @brief ports is a constant of the schema.
+inline const std::vector<std::uint16_t> &ports() {
+    static const std::vector<std::uint16_t> VALUES = {
+        502,
+    };
+    return VALUES;
+}
+/// @brief sizes is a constant of the schema.
+inline const std::vector<std::uint32_t> &sizes() {
+    static const std::vector<std::uint32_t> VALUES = {
+        4294967295,
+    };
+    return VALUES;
+}
 /// @brief ratios is a constant of the schema.
 inline const std::vector<float> &ratios() {
     static const std::vector<float> VALUES = {
         0.500000,
+    };
+    return VALUES;
+}
+/// @brief factors is a constant of the schema.
+inline const std::vector<double> &factors() {
+    static const std::vector<double> VALUES = {
+        0.100000,
     };
     return VALUES;
 }
