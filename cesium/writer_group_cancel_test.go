@@ -63,8 +63,8 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 
 		cfg := cesium.WriterConfig{
 			Groups: []cesium.Group{
-				{Keys: []cesium.ChannelKey{free}},
-				{Keys: []cesium.ChannelKey{waits}},
+				{Clock: 4, Keys: []cesium.ChannelKey{free}},
+				{Clock: 5, Keys: []cesium.ChannelKey{waits}},
 			},
 			Types: types,
 			Start: 11 * telem.SecondTS,
@@ -81,7 +81,10 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 		synctest.Wait()
 		g.Expect(opened).To(Receive(MatchError(context.Canceled)))
 
-		cfg.Groups = cfg.Groups[:1]
+		// A writer of free that stayed open would claim the time from 11 s, and a
+		// bounded
+		// writer cannot start inside that claim.
+		cfg.Groups, cfg.Bounded, cfg.Start = cfg.Groups[:1], true, 12*telem.SecondTS
 		w, err := db.OpenWriter(ctx, cfg)
 		g.Expect(err).NotTo(HaveOccurred())
 		g.Expect(w.Close(ctx)).To(Succeed())
