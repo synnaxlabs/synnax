@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -227,15 +227,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
    */
   async create(params: CreateParams): Promise<Folder> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const {
-      folders: [folder],
-    } = await query.optimistic({
+    return await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
-        await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),
+        await this.store.track(async (since) => {
+          const {
+            folders: [folder],
+          } = await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ);
+          this.store.set(folder, { since });
+          return folder;
+        }),
     });
-    this.store.set(folder);
-    return folder;
   }
 
   /**

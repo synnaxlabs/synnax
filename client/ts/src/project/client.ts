@@ -292,18 +292,20 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
    * cannot be imported, or if a file names a channel that the Core does not have.
    */
   async import(data: UploadBody, options: ImportOptions): Promise<Project> {
-    const res = await sizeChecked(
-      async () =>
-        await this.cfg.file.upload(
-          "/project/import",
-          data,
-          { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
-          importResZ,
-        ),
-      "file",
-    );
-    this.store.set(res.project);
-    return res.project;
+    return await this.store.track(async (since) => {
+      const { project } = await sizeChecked(
+        async () =>
+          await this.cfg.file.upload(
+            "/project/import",
+            data,
+            { encoding: "ZIP", params: options, paramsSchema: importParamsZ },
+            importResZ,
+          ),
+        "file",
+      );
+      this.store.set(project, { since });
+      return project;
+    });
   }
 
   /** Subscribes to every project delete delivered to the cache. */

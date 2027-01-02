@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -620,10 +620,17 @@ export class Client extends query.Retriever<
   ): Promise<Channel | Channel[]> {
     const { retrieveIfNameExists = false } = options;
     const single = !Array.isArray(channels);
-    const created = this.sugar(
-      await this.writer.create(array.toArray(channels), retrieveIfNameExists),
-    );
-    this.store.set(created.map((ch) => this.sugar(stripComposed(ch.payload))));
+    const created = await this.store.track(async (since) => {
+      const answer = this.sugar(
+        await this.writer.create(array.toArray(channels), retrieveIfNameExists),
+      );
+      const stored = answer.map((ch) => this.sugar(stripComposed(ch.payload)));
+      // An existing channel can lack a change that streamed in while the cache did not
+      // hold it. The ingest then fetches the channel again.
+      if (retrieveIfNameExists) this.store.ingest(stored, { since, changed: true });
+      else this.store.set(stored, { since });
+      return answer;
+    });
     return single ? created[0] : created;
   }
 
