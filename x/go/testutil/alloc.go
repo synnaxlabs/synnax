@@ -16,13 +16,18 @@ import (
 	"github.com/onsi/gomega"
 )
 
-// ExpectNoAllocs asserts that a call of f allocates no memory. f runs many times, and
-// its first call may allocate.
+// ExpectNoAllocs asserts that a call of f allocates no memory. It counts the
+// allocations of ten calls at most three times, and one count of zero passes.
 func ExpectNoAllocs(f func()) {
 	ginkgo.GinkgoHelper()
 	// AllocsPerRun counts the allocations of the whole process, so another goroutine
 	// can add to one count. An f that allocates adds to every count.
-	gomega.Eventually(testing.AllocsPerRun).
-		WithArguments(10, f).
-		Should(gomega.BeZero())
+	allocs := testing.AllocsPerRun(10, f)
+	for range 2 {
+		if allocs == 0 {
+			break
+		}
+		allocs = testing.AllocsPerRun(10, f)
+	}
+	gomega.Expect(allocs).To(gomega.BeZero())
 }

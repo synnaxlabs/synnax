@@ -34,9 +34,15 @@ var _ = Describe("ExpectNoAllocs", func() {
 		Expect(calls).To(BeNumerically(">", 11))
 	})
 
-	It("should fail for a function that allocates on every call", func() {
+	It("should fail after three counts for a function that allocates", func() {
+		calls := 0
 		Expect(InterceptGomegaFailures(func() {
-			ExpectNoAllocs(func() { sink = make([]byte, 64) })
-		})).ToNot(BeEmpty())
+			ExpectNoAllocs(func() {
+				calls++
+				sink = make([]byte, 64)
+			})
+		})).To(HaveExactElements(ContainSubstring("to be zero-valued")))
+		// Each count makes one call before the ten that it counts.
+		Expect(calls).To(Equal(33))
 	})
 })
