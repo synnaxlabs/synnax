@@ -734,6 +734,7 @@ jobs:
       module: core
       repository: ghcr.io/synnaxlabs/synnax
       unused_by_forks: true
+      artifact: true
       prebuilt: true
       # The binary build sits on the merge-queue critical path, so merge groups use a
       # build bot. Pull requests keep the free hosted runner.
@@ -1382,6 +1383,7 @@ jobs:
     with:
       module: freighter/integration
       repository: ghcr.io/synnaxlabs/freighter-go-integration
+      artifact: true
 
   freighter-integration:
     name: Freighter (integration)

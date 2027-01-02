@@ -8,12 +8,13 @@
 # included in the file licenses/APL.txt.
 
 # Starts a container by digest, publishes its port, and waits for its health check, if
-# it has one. An image tagged `src-<hash>` with no digest is one that a fork's run
-# built, and the action loads it from the artifact that Build - Docker uploaded. A
-# workflow calls this instead of using `services`, because a service image cannot be
-# both pinned and optional. Pass the container's variables in the env of the calling
-# step and name them in `variables`. The caller removes the container: build bots
-# outlive the job.
+# it has one. When the registry does not give the image, the action loads it from the
+# artifact that Build - Docker uploaded in the same run, which the tag `src-<hash>`
+# names. An image with that tag and no digest is one that a fork's run built, and it
+# exists only as the artifact. A workflow calls this instead of using `services`,
+# because a service image cannot be both pinned and optional. Pass the container's
+# variables in the env of the calling step and name them in `variables`. The caller
+# removes the container: build bots outlive the job.
 
 name: Start service
 description: Start a container from a pinned image
@@ -23,7 +24,9 @@ inputs:
     description: Container name
     required: true
   image:
-    description: Image reference, pinned by digest, or the tag of a fork's image
+    description:
+      Image reference, as <repository>:src-<hash>@<digest>, or with no digest for a
+      fork's image
     required: true
   port:
     description: Port to publish on the host
@@ -36,54 +39,76 @@ inputs:
     required: false
     default: ""
 
+outputs:
+  image:
+    description: The reference that Docker on this host knows the image by
+    value: ${{ steps.load.outputs.image || steps.pull.outputs.image }}
+
 runs:
   using: composite
   steps:
-    - name: Name the artifact of the image
-      id: artifact
+    # The registry can fail on one runner for minutes while others pull the image, so
+    # after a few tries the image comes from the artifact of the run.
+    - name: Pull the image
+      id: pull
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
+        TOKEN: ${{ inputs.token }}
       run: |
-        if [[ $IMAGE != *@* && ${IMAGE##*:} == src-* ]]; then
-          echo "name=image-${IMAGE##*:}" >> "$GITHUB_OUTPUT"
+        if [[ $IMAGE == *@* ]] && "$GITHUB_ACTION_PATH/pull.sh" 10 30; then
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          exit 0
         fi
+        image=${IMAGE%@*}
+        if [[ ${image##*:} != src-* ]]; then
+          echo "::error::Could not pull $IMAGE, and it has no tag that names an artifact."
+          exit 1
+        fi
+        echo "image=$image" >> "$GITHUB_OUTPUT"
+        echo "artifact=image-${image##*:}" >> "$GITHUB_OUTPUT"
 
     - name: Download the image
-      if: steps.artifact.outputs.name != ''
+      id: download
+      if: steps.pull.outputs.artifact != ''
+      continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
-        name: ${{ steps.artifact.outputs.name }}
-        path: ${{ runner.temp }}/${{ steps.artifact.outputs.name }}
+        name: ${{ steps.pull.outputs.artifact }}
+        path: ${{ runner.temp }}/${{ steps.pull.outputs.artifact }}
+
+    # A run has no artifact of an image that another run built, and a late rerun finds
+    # its artifact expired. Then only the registry has the image.
+    - name: Load the image
+      id: load
+      if: steps.pull.outputs.artifact != ''
+      shell: bash
+      env:
+        ARTIFACT: ${{ steps.pull.outputs.artifact }}
+        DOWNLOAD: ${{ steps.download.outcome }}
+        IMAGE: ${{ inputs.image }}
+        LOADED: ${{ steps.pull.outputs.image }}
+        TOKEN: ${{ inputs.token }}
+      run: |
+        if [ "$DOWNLOAD" = success ]; then
+          docker load --input "$RUNNER_TEMP/$ARTIFACT/image.tar"
+          echo "image=$LOADED" >> "$GITHUB_OUTPUT"
+        elif [[ $IMAGE == *@* ]] && "$GITHUB_ACTION_PATH/pull.sh" 45 60 75; then
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+        else
+          echo "::error::Could not get $IMAGE from the registry or from $ARTIFACT."
+          exit 1
+        fi
 
     - name: Start the container
       shell: bash
       env:
-        IMAGE: ${{ inputs.image }}
+        IMAGE: ${{ steps.load.outputs.image || steps.pull.outputs.image }}
         NAME: ${{ inputs.name }}
         PORT: ${{ inputs.port }}
-        TOKEN: ${{ inputs.token }}
         VARIABLES: ${{ inputs.variables }}
-        ARTIFACT: ${{ steps.artifact.outputs.name }}
       run: |
         docker rm --force "$NAME" 2> /dev/null || true
-        if [ -n "$ARTIFACT" ]; then
-          docker load --input "$RUNNER_TEMP/$ARTIFACT/image.tar"
-        else
-          # GitHub Container Registry drops logins and pulls, and can report an image
-          # as not found, for a few minutes at a time.
-          for attempt in 1 2 3 4 5 6; do
-            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
-              <<< "$TOKEN" && docker pull --quiet "$IMAGE"; then
-              break
-            fi
-            if [ "$attempt" = 6 ]; then
-              echo "Could not pull $IMAGE after 6 attempts" >&2
-              exit 1
-            fi
-            sleep $((attempt * 15))
-          done
-        fi
         args=()
         for variable in $VARIABLES; do args+=(--env "$variable"); done
         docker run --detach --name "$NAME" --publish "$PORT:$PORT" "${args[@]}" "$IMAGE"
