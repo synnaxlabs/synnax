@@ -2220,12 +2220,18 @@ var _ = Describe("Copy", func() {
 				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return here.Group.NewWriter(tx).Create(ctx, &tanks)
 				})).To(Succeed())
-				here.channels(ctx, &tanks.Key, names...)
+				keys := here.channels(ctx, &tanks.Key, names...)
 				here.apply(ctx, only(line, group.ResourceID(tanks.Key)))
 				Eventually(here.statusOf).WithArguments(ctx, line).
 					WithTimeout(10 * time.Second).
 					Should(HaveField("Variant", status.VariantSuccess))
 				Expect(here.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					for _, key := range keys {
+						if err := here.Channel.NewWriter(tx).
+							Delete(ctx, key, false); err != nil {
+							return err
+						}
+					}
 					return here.Group.NewWriter(tx).Delete(ctx, tanks.Key)
 				})).To(Succeed())
 				Eventually(here.statusOf).WithArguments(ctx, line).

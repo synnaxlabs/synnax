@@ -93,6 +93,18 @@ func store(ctx context.Context, l link.Key, target resource.ID) replication.Rule
 	return r
 }
 
+// storeEmptied stores a rule that has lost its last target.
+func storeEmptied(ctx context.Context, l link.Key) replication.Rule {
+	GinkgoHelper()
+	key := createChannel(ctx)
+	r := store(ctx, l, channel.ResourceID(key))
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Channel.NewWriter(tx).Delete(ctx, key, false)
+	})).To(Succeed())
+	Expect(rulesOf(ctx, l)).To(HaveExactElements(HaveField("Targets", BeEmpty())))
+	return r
+}
+
 func rulesOf(ctx context.Context, l link.Key) []replication.Rule {
 	GinkgoHelper()
 	var rules []replication.Rule
@@ -330,6 +342,54 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should need update on a rule that has lost its last target", func(
+			ctx SpecContext,
+		) {
+			r := storeEmptied(ctx, line)
+			Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
+				Key: r.Key,
+				Actions: []replication.Action{replication.NewSetAction(
+					replication.SetPayload{
+						Path: []string{"samples"},
+						Value: replication.Samples{Variant: replication.ReducedSamples{
+							Every: 10, Aggregation: telem.AggregationAverage,
+						}},
+					},
+				)},
+			})).Error().To(Denied(u, access.ActionUpdate, r.ResourceID()))
+			Expect(rulesOf(ctx, line)).
+				To(HaveExactElements(HaveField("Samples", r.Samples)))
+		})
+
+		DescribeTable(
+			"Should refuse a user who cannot retrieve the samples that a rule gets "+
+				"after it lost its last target",
+			func(ctx SpecContext, path string, isAll bool) {
+				r := storeEmptied(ctx, line)
+				target := channel.ResourceID(createChannel(ctx))
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				grant(ctx, access.ActionRetrieve, u.ResourceID(), target)
+				var (
+					value  any = []resource.ID{target}
+					denied     = samplesOf(target)
+				)
+				if isAll {
+					value, denied = true, allSamples
+				}
+				Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
+					Key: r.Key,
+					Actions: []replication.Action{replication.NewSetAction(
+						replication.SetPayload{Path: []string{path}, Value: value},
+					)},
+				})).Error().To(Denied(u, access.ActionRetrieve, denied))
+				Expect(rulesOf(ctx, line)).To(HaveExactElements(SatisfyAll(
+					HaveField("Targets", BeEmpty()), HaveField("Everything", BeFalse()),
+				)))
+			},
+			Entry("with a channel", "targets", false),
+			Entry("with everything", "everything", true),
+		)
+
 		It("Should refuse a rule that does not exist", func(ctx SpecContext) {
 			Expect(dispatch(AuthedCtx(ctx, u), apireplication.DispatchRequest{
 				Key: uuid.New(), Actions: leaveOut(folder),
@@ -411,14 +471,20 @@ var _ = Describe("Service", func() {
 			Expect(rulesOf(ctx, line)).To(BeEmpty())
 		})
 
+		It("Should need delete on a rule that has lost its last target", func(
+			ctx SpecContext,
+		) {
+			r := storeEmptied(ctx, line)
+			Expect(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
+				Keys: []replication.Key{r.Key},
+			})).Error().To(Denied(u, access.ActionDelete, r.ResourceID()))
+			Expect(rulesOf(ctx, line)).To(HaveLen(1))
+		})
+
 		It("Should need no samples for a rule that has lost its last target", func(
 			ctx SpecContext,
 		) {
-			key := createChannel(ctx)
-			r := store(ctx, line, channel.ResourceID(key))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Channel.NewWriter(tx).Delete(ctx, key, false)
-			})).To(Succeed())
+			r := storeEmptied(ctx, line)
 			grant(ctx, access.ActionDelete, u.ResourceID(), r.ResourceID())
 			MustSucceed(del(AuthedCtx(ctx, u), apireplication.DeleteRequest{
 				Keys: []replication.Key{r.Key},
