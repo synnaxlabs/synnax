@@ -453,6 +453,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("a negative literal",
 			"p_bar > -50psi -> out_bool", "-50psi is -3.44738 bar",
 			"p_bar > -50bar -> out_bool", "p_bar > -3.44738bar -> out_bool"),
+		Entry("a doubly negated literal",
+			"p_bar > --50psi -> out_bool", "--50psi is 3.44738 bar",
+			"p_bar > --50bar -> out_bool", "p_bar > 3.44738bar -> out_bool"),
 		Entry("a literal that a whole number cannot hold in the new unit",
 			"whole_bar > 50psi -> out_bool", "50psi is 3.44738 bar",
 			"whole_bar > 50bar -> out_bool"),
@@ -507,6 +510,45 @@ var _ = Describe("Units of channels", func() {
 		Entry("the result of a compound product",
 			"func f() {\n    v f64 psi $= 1psi\n    v *= 50pct\n}\nplain -> f()",
 			"the value for 'v' converts from psi·% to psi"),
+	)
+
+	DescribeTable(
+		"Should warn when a write to a channel removes a unit that converts",
+		func(ctx SpecContext, raw, message string, fixes ...string) {
+			diag := diagnose(ctx, raw)
+			Expect(*diag).To(HaveExactElements(SatisfyAll(
+				HaveField("Code", codes.UnitDropped.Code),
+				HaveField("Message", ContainSubstring(message)),
+				WithTransform(func(d diagnostics.Diagnostic) []string {
+					return fixed(raw, d)
+				}, HaveExactElements(lo.ToAnySlice(fixes)...)),
+			)))
+		},
+		Entry("in a function", "func f() { out_psi = f64(p_bar) }\nplain -> f()",
+			"removes the unit bar, so 'out_psi' takes the number in psi",
+			"func f() { out_psi = f64 psi(p_bar) }"),
+		Entry("in a flow", "f64(p_bar) -> out_psi",
+			"removes the unit bar, so 'out_psi' takes the number in psi",
+			"f64 psi(p_bar) -> out_psi"),
+		Entry("in a flow of a literal", "f64(5bar) -> out_psi",
+			"removes the unit bar, so 'out_psi' takes the number in psi",
+			"5bar -> out_psi", "5psi -> out_psi"),
+	)
+
+	DescribeTable("Should not warn about a write to a channel of",
+		func(ctx SpecContext, raw string) {
+			Expect(diagnose(ctx, raw)).To(HaveNoDiagnostics())
+		},
+		Entry("a cast that removes a unit that does not convert",
+			"f64(temp) -> out_psi"),
+		Entry("a cast that removes a unit that does not convert, in a function",
+			"func f() { out_psi = f64(temp) }\nplain -> f()"),
+		Entry("a cast that removes the unit of the channel", "f64(p_psi) -> out_psi"),
+		Entry("a cast that removes a unit to no unit", "f64(p_bar) -> out"),
+		Entry("a cast of a number with no unit", "f64(plain) -> out_psi"),
+		Entry("a plain number", "5.0 -> out_psi"),
+		Entry("a plain number in a function",
+			"func f() { out_psi = 5.0 }\nplain -> f()"),
 	)
 
 	DescribeTable("Should report no conversion of",

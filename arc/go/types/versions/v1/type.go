@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,34 +47,6 @@ func (t Type) IntegerMaxValue() int64 {
 		panic(
 			fmt.Sprintf(
 				"[type.IntegerMaxValue] attempted to call on non-integer %s",
-				t,
-			),
-		)
-	}
-}
-
-// IntegerMinValue returns the minimum value representable by this integer type. Panics
-// if the type is not an integer type. Returns 0 for unsigned integer types.
-func (t Type) IntegerMinValue() int64 {
-	switch t.Kind {
-	case KindI8:
-		return math.MinInt8
-	case KindI16:
-		return math.MinInt16
-	case KindI32:
-		return math.MinInt32
-	case KindI64, KindIntegerConstant:
-		return math.MinInt64
-	case KindU8, KindU16, KindU32, KindU64:
-		return 0
-	case KindInvalid, KindF32, KindF64, KindString, KindChan, KindSeries, KindVariable,
-		KindNumericConstant, KindFloatConstant, KindExactIntegerFloatConstant,
-		KindFunction, KindSequence, KindStage, KindVarRef, KindBool, KindStruct:
-		fallthrough
-	default:
-		panic(
-			fmt.Sprintf(
-				"[types.IntegerMinValue] attempted to call on non-integer %s",
 				t,
 			),
 		)

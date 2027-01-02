@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -675,8 +675,8 @@ func checkFlowUnits(
 ) (converts, ok bool) {
 	target := sym.Type.Unwrap()
 	isVariable := sym.IsValueVariable()
-	// A channel and its value go together when one of them has no unit.
-	if !isVariable && (source.Unwrap().Unit == nil || target.Unit == nil) {
+	// A channel with no unit takes a value in any unit.
+	if !isVariable && target.Unit == nil {
 		return false, true
 	}
 	write := expression.Write{
