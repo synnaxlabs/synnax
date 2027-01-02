@@ -1,0 +1,161 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/channel"
+import "schemas/rack"
+
+@go output "core/pkg/service/modbus"
+
+Base struct {
+    key     uuid {
+        @key
+    }
+    channel channel.Key = 0 {
+        @ref on_delete restrict
+        @ref kind use
+    }
+}
+
+Channel union on type extends Base {
+    coil {}
+    register {
+        address uint16
+        rack    rack.Key {
+            @ref on_delete restrict
+            @ref kind use
+        }
+    }
+
+    @retrieve references
+}
+
+// ChannelConfig holds unions in an array, a map, and an optional field.
+ChannelConfig struct {
+    key      uuid {
+        @key
+    }
+    list     Channel[]
+    by_port  map<uint16, Channel> = {}
+    optional Channel?
+
+    @retrieve references
+}
+
+Pair struct {
+    command channel.Key {
+        @ref on_delete restrict
+        @ref kind use
+    }
+}
+
+Ports union on model {
+    small {
+        outputs map<uint8, Pair> = {}
+        inputs  Pair[]
+    }
+    large {
+        outputs map<uint16, Pair> = {}
+        inputs  Pair[]
+    }
+}
+
+// PortConfig holds elements that a detach drops in each variant.
+PortConfig struct {
+    key   uuid {
+        @key
+    }
+    ports Ports
+
+    @retrieve references
+}
+
+Command union on type {
+    none {}
+    channel {
+        channel channel.Key {
+            @ref on_delete restrict
+            @ref kind use
+        }
+    }
+    channels {
+        pairs Pair[]
+    }
+}
+
+Full union on type {
+    none {
+        reason string = ""
+    }
+    channel {
+        channel channel.Key {
+            @ref on_delete restrict
+            @ref kind use
+        }
+    }
+}
+
+Tag struct {
+    command Command = none
+}
+
+Strict struct {
+    required Command
+    optional Command?
+    full     Full = none
+}
+
+Entry union on type {
+    kept {
+        command Command = none
+    }
+    strict {
+        command Command
+    }
+}
+
+// CommandConfig holds unions that a detach resets, and ones whose element it drops.
+CommandConfig struct {
+    key     uuid {
+        @key
+    }
+    command Command = none
+    tags    Tag[]
+    by_name map<string, Tag> = {}
+    strict  Strict[]
+    entries Entry[]
+
+    @retrieve references
+}
+
+Port union on type {
+    input {
+        channel channel.Key = 0 {
+            @ref on_delete weak
+            @ref kind use
+            @ref direction read
+        }
+    }
+    output {
+        channel channel.Key = 0 {
+            @ref on_delete weak
+            @ref kind use
+            @ref direction write
+        }
+    }
+}
+
+// DirectionConfig holds one field that each variant gives a different direction.
+DirectionConfig struct {
+    key   uuid {
+        @key
+    }
+    ports Port[]
+
+    @retrieve references
+}

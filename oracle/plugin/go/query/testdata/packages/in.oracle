@@ -1,0 +1,41 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/bus"
+import "schemas/can_bus"
+import "schemas/frames"
+import "schemas/kinds"
+import "schemas/nets"
+
+@go output "core/pkg/service/node"
+
+Node struct {
+    key    uint12 {
+        @key
+    }
+    kind   kinds.Kind {
+        @filter
+    }
+    frame  frames.Kind {
+        @filter
+    }
+    net    nets.Kind {
+        @filter
+    }
+    shared bus.Key {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    can    can_bus.Key {
+        @ref on_delete restrict
+        @ref kind use
+    }
+
+    @retrieve
+}

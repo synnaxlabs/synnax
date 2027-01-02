@@ -1,0 +1,87 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/label"
+import "schemas/rack"
+import "schemas/resource"
+import "schemas/x/filter"
+
+@go output "core/pkg/service/device"
+
+Key = string
+
+Type enum {
+    physical = "physical"
+    virtual  = "virtual"
+}
+
+Message struct {
+    text string {
+        @search
+    }
+}
+
+Base struct {
+    key      Key {
+        @key
+    }
+    name     string {
+        @filter
+        @index sorted
+        @search
+    }
+    note     string {
+        @search secondary
+    }
+    serial   string? {
+        @filter
+        @index unique
+    }
+    ports    string[4] {
+        @filter
+    }
+    messages Message[]
+    home     rack.Key {
+        @ref on_delete restrict
+        @ref kind place
+        @go name "HomeKey"
+    }
+    label    label.Key? {
+        @ref on_delete cascade
+        @ref kind use
+    }
+    owner    resource.ID? {
+        @ref on_delete cascade
+        @ref types device rack
+        @ref kind use
+    }
+}
+
+Device union on type Type extends Base {
+    physical {
+        rack rack.Key? {
+            @ref on_delete restrict
+            @ref kind use
+        }
+        tag  label.Key? {
+            @ref on_delete detach
+            @ref kind use
+        }
+    }
+    virtual {}
+
+    @resource type "device"
+    @retrieve
+}
+
+Where filter Device {
+    type
+
+    @go output "core/pkg/api/device"
+}

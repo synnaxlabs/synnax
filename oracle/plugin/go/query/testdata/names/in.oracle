@@ -1,0 +1,147 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/channel"
+import "schemas/group"
+import "schemas/project"
+import "schemas/rack"
+import "schemas/secret"
+
+@go output "core/pkg/service/device"
+
+// Each parent has the name of its own field, so its type name hides the field.
+Name struct {
+    name string {
+        @filter
+        @index sorted
+        @index sibling group project
+        @index exempt title "Draft"
+        @search
+    }
+}
+
+Handle struct {
+    handle string = "" {
+        @index sibling
+    }
+}
+
+Title struct {
+    title string
+}
+
+Group struct {
+    group group.Key?
+}
+
+Project struct {
+    project project.Key?
+}
+
+Serial struct {
+    serial string? {
+        @filter
+        @index unique
+    }
+}
+
+Ports struct {
+    ports string[] {
+        @filter
+    }
+}
+
+Rack struct {
+    rack rack.Key
+}
+
+Shelf struct {
+    shelf rack.Key? {
+        @ref on_delete detach
+        @ref kind use
+    }
+}
+
+Spares struct {
+    spares rack.Key[] {
+        @ref on_delete detach
+        @ref kind use
+    }
+}
+
+Start struct {
+    start int64
+}
+
+Span struct extends Start {
+    end int64
+}
+
+Text struct {
+    text string {
+        @search
+    }
+}
+
+Message struct extends Text {
+    size int32
+}
+
+Channel struct {
+    channel channel.Key = 0 {
+        @ref on_delete restrict
+        @ref kind use
+    }
+}
+
+Port struct extends Channel {
+    address uint16
+}
+
+Messages struct {
+    messages Message[]
+}
+
+List struct {
+    list Port[]
+}
+
+Base struct extends Name, Handle, Title, Group, Project {
+    key uuid {
+        @key
+    }
+}
+
+Parts struct extends Shelf, Spares, Messages, List {}
+
+Device struct extends Base, Serial, Ports, Rack, Parts {
+    span   Span {
+        @index sorted start
+    }
+    secret secret.Key? {
+        @ref on_delete restrict
+        @ref kind use
+        @ref same rack
+    }
+
+    @resource type "device"
+    @retrieve
+}
+
+// Source is a union, whose variants embed a base and a payload.
+Source union on type extends Base {
+    channel Channel
+    other {
+        size int32
+    }
+
+    @go output "core/pkg/service/source"
+    @resource type "source"
+    @retrieve
+}

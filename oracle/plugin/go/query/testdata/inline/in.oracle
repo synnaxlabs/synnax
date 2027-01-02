@@ -1,0 +1,53 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/swatch"
+
+@go output "core/pkg/service/look"
+
+Label struct {
+    fill   swatch.Ref = { type = "fixed", value = "red" }
+    border swatch.Ref = { type = "fixed", value = "blue" }
+}
+
+Marker union on type {
+    spot {
+        fill  swatch.Ref?
+        label Label
+    }
+    plain {}
+}
+
+// Look resets each missing fill to its default or to none.
+Look struct {
+    key     uuid {
+        @key
+    }
+    fill    swatch.Ref?
+    label   Label
+    title   Label = { fill = { type = "fixed", value = "green" } }
+    extra   Label?
+    labels  Label[]
+    by_name map<string, Label>
+    marker  Marker
+    markers Marker[]
+
+    @retrieve indexes
+}
+
+// Strict has a fill with no default, so its reference has no Detach.
+Strict struct {
+    key   uuid {
+        @key
+    }
+    fill  swatch.Ref
+    fills swatch.Ref[]
+
+    @retrieve references
+}

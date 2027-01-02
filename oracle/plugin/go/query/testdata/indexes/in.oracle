@@ -1,0 +1,75 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@go output "core/pkg/service/event"
+
+Level enum {
+    low  = "low"
+    high = "high"
+}
+
+Span struct {
+    start int64
+    end   int64
+    label string
+}
+
+Event struct {
+    key        uuid {
+        @key
+    }
+    username   string {
+        @filter
+        @index lookup
+    }
+    internal   bool {
+        @filter
+        @index lookup
+    }
+    author     uuid {
+        @filter scalar
+        @index lookup
+    }
+    source     string {
+        @index
+    }
+    name       string {
+        @filter
+        @index sorted
+    }
+    title      string {
+        @filter scalar
+        @index sorted
+    }
+    created_at int64 {
+        @filter scalar
+        @index sorted
+    }
+    level      Level {
+        @filter scalar
+        @index {
+            sorted high low
+            then name
+        }
+    }
+    span       Span {
+        @filter scalar
+        @index sorted start end label
+    }
+    serial     string? {
+        @filter
+        @index unique
+    }
+    kind       Level {
+        @index unique
+    }
+
+    @resource type "event"
+    @retrieve
+}

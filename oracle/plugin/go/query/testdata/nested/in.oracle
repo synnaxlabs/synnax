@@ -1,0 +1,132 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/channel"
+import "schemas/entry"
+import "schemas/label"
+import "schemas/rack"
+import "schemas/resource"
+
+@go output "core/pkg/service/modbus"
+
+Node struct {
+    children Node[]
+}
+
+Inner struct {
+    channel channel.Key = 0 {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    owner   resource.ID? {
+        @ref on_delete detach
+        @ref kind use
+        @ref types rack
+    }
+    y1      channel.Key[] {
+        @ref on_delete detach
+        @ref kind use
+    }
+    ports   map<uint16, channel.Key> = {} {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    owners  map<uint8, resource.ID> = {} {
+        @ref on_delete detach
+        @ref kind use
+        @ref types rack
+    }
+}
+
+// FieldConfig holds references in fields alone.
+FieldConfig struct {
+    key    uuid {
+        @key
+    }
+    rack   rack.Key {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    spare  rack.Key = 0 {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    entry  entry.Key = "" {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    tag    label.Key = 0 {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    lines  channel.Key[] {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    inner  Inner
+    extra  Inner?
+    staged Inner? {
+        @go marshal omit
+    }
+    tree   Node
+
+    @retrieve references
+}
+
+Alert struct {
+    tag     label.Key {
+        @ref on_delete detach
+        @ref kind use
+    }
+    rack    rack.Key {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    channel channel.Key? {
+        @ref on_delete restrict
+        @ref kind use
+    }
+    spare   channel.Key = 0 {
+        @ref on_delete detach
+        @ref kind use
+    }
+    holders resource.ID[] {
+        @ref on_delete detach
+        @ref kind use
+        @ref types rack
+    }
+    weak    channel.Key {
+        @ref on_delete weak
+        @ref kind use
+    }
+    state   channel.Key = 0 {
+        @ref on_delete weak
+        @ref kind use
+        @ref direction write
+    }
+}
+
+Slot struct {
+    channel channel.Key? {
+        @ref on_delete detach
+        @ref kind use
+    }
+}
+
+// ElemConfig holds references in the elements of arrays and the values of maps.
+ElemConfig struct {
+    key    uuid {
+        @key
+    }
+    alerts Alert[]
+    slots  Slot[4]?
+    lines  map<uint8, Alert> = {}
+
+    @retrieve references
+}

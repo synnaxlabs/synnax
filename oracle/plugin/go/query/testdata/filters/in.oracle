@@ -1,0 +1,91 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/rack"
+import "schemas/x/filter"
+
+@go output "core/pkg/service/device"
+
+Key = string
+
+Flag bool
+
+Kind enum {
+    relay = "relay"
+    valve = "valve"
+}
+
+Named struct {
+    key  Key {
+        @key
+    }
+    name string {
+        @filter
+    }
+}
+
+Device struct extends Named {
+    metadata     string {
+        @filter
+    }
+    author       uuid {
+        @filter scalar
+    }
+    kind         Kind {
+        @filter
+    }
+    rack         rack.Key {
+        @filter
+    }
+    internal     bool {
+        @filter
+    }
+    flag         Flag {
+        @filter
+    }
+    serial       string? {
+        @filter
+    }
+    spare        bool? {
+        @filter
+    }
+    owner        uuid? {
+        @filter scalar
+    }
+    integrations string[] {
+        @filter
+    }
+    tags         string[]? {
+        @filter
+    }
+    ports        string[4] {
+        @filter
+    }
+    backups      string[2]? {
+        @filter
+    }
+    model        string {
+        @filter
+    }
+    location     string
+    embedded     bool
+    notes        string
+
+    @resource type "device"
+    @retrieve
+}
+
+Where filter Device {
+    key
+    model
+    location
+    embedded
+
+    @go output "core/pkg/api/device"
+}

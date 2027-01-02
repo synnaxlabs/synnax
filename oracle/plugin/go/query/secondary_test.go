@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -79,54 +79,4 @@ var _ = Describe("Search secondary", func() {
 		Entry("number", "text int32"),
 		Entry("array", "text string[]"),
 	)
-
-	It("Should weigh an inherited primary field above a secondary field", func() {
-		source := `
-			@go output "core/pkg/service/foo"
-
-			Base struct {
-				key uuid @key
-				name string @search
-			}
-
-			Foo struct extends Base {
-				note string {
-					@search secondary
-				}
-				@resource type "foo"
-				@retrieve
-			}
-		`
-		resp := MustGenerate(source, "foo", loader, p)
-		ExpectContent(resp, "retrieve.gen.go").
-			ToContain("return []string{e.Name}").
-			ToContain(`if e.Note == "" {`).
-			ToContain("return []string{e.Note}")
-	})
-
-	It("Should read a shared secondary field through the base method", func() {
-		source := `
-			@go output "core/pkg/service/view"
-
-			Base struct {
-				key uuid @key
-				name string @search
-				note string {
-					@search secondary
-				}
-			}
-
-			View union on type extends Base {
-				first {
-					size int32
-				}
-				@retrieve
-			}
-		`
-		resp := MustGenerate(source, "view", loader, p)
-		ExpectContent(resp, "retrieve.gen.go").
-			ToContain("return []string{e.Base().Name}").
-			ToContain(`if e.Base().Note == "" {`).
-			ToContain("return []string{e.Base().Note}")
-	})
 })

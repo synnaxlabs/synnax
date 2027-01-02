@@ -1,0 +1,92 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/group"
+import "schemas/project"
+
+@go output "core/pkg/service/siblings"
+
+Text = string
+
+Name = Text
+
+Handle = string
+
+// Schematic sits in a group or a project, and can share its name and its handle.
+Schematic struct {
+    key      uuid {
+        @key
+    }
+    name     string {
+        @index sorted
+        @index sibling group project
+        @index exempt internal title "Draft" owner
+    }
+    handle   Handle = "" {
+        @index sibling project
+        @index space "view"
+        @index exempt internal
+    }
+    internal bool = false
+    owner    string?
+    title    string
+    group    group.Key? {
+        @group scope project
+    }
+    project  project.Key?
+
+    @go output "core/pkg/service/schematic"
+    @resource type "schematic"
+    @retrieve
+}
+
+// Table has a name in the Core and a handle in a group.
+Table struct {
+    key    uuid {
+        @key
+    }
+    name   Name {
+        @index sibling
+        @index space "view"
+    }
+    handle Handle = "" {
+        @index sibling group
+    }
+    group  group.Key?
+
+    @go output "core/pkg/service/table"
+    @resource type "table"
+    @retrieve
+}
+
+Base struct {
+    key    uuid {
+        @key
+    }
+    name   string {
+        @index sibling
+    }
+    handle Handle = "" {
+        @index sibling
+    }
+}
+
+// Secret is a union, so its name and its handle sit on its base.
+Secret union on source extends Base {
+    stored {
+        value string
+    }
+    file {
+        filename string
+    }
+
+    @go output "core/pkg/service/secret"
+    @resource type "secret"
+    @retrieve
+}
