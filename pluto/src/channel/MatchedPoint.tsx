@@ -16,7 +16,8 @@ import { useResult } from "@/channel/queries";
 import { Resource } from "@/resource";
 
 const countMatched = (text: string, term: string): number =>
-  search.words(text, term).filter(({ matched }) => matched > 0).length;
+  search.words(text, term, { typos: false }).filter(({ matched }) => matched > 0)
+    .length;
 
 // The Core also takes the other names of a port, so a text can match in part.
 const findClosest = (texts: string[], term: string): string | undefined => {

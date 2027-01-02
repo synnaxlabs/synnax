@@ -51,11 +51,11 @@ describe("Channel.MatchedPoint", () => {
       type: "labjack_read",
       config: {
         device: device.key,
-        channels: [{ type: "analog", key: "0", channel: channel.key, port: "AIN7" }],
+        channels: [{ type: "analog", key: "0", channel: channel.key, port: "AIN3" }],
       },
     });
-    await renderPoint(channel, `${device.name} ain7`);
-    await screen.findByText(`${device.name} AIN7`);
+    await renderPoint(channel, `${device.name} ain3`);
+    await screen.findByText(`${device.name} AIN3`);
   });
 
   it.each([

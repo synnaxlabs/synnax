@@ -204,6 +204,9 @@ type Query[K comparable] struct {
 	Except func(K) bool
 	// Limit is the maximum number of keys to return. Zero returns every key.
 	Limit int
+	// NoTypos is true when a word matches only a whole word or the start of one, never
+	// a word within one edit.
+	NoTypos bool
 }
 
 // Search returns the entries that match every word of q.Term in their primary or
@@ -219,7 +222,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	if idx.secondary > 0 {
 		return idx.searchWeighted(q, words)
 	}
-	s := idx.matchWords(words)
+	s := idx.matchWords(words, q.NoTypos)
 	complete := false
 	for _, m := range s.matches {
 		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
@@ -250,7 +253,7 @@ func Matches(term string, text ...string) bool {
 	}
 	idx := New[struct{}]()
 	idx.Set(struct{}{}, text...)
-	matches := idx.matchWords(words).matches
+	matches := idx.matchWords(words, false).matches
 	return len(matches) > 0 && int(matches[0].matched) == len(words)
 }
 
@@ -265,7 +268,7 @@ func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 	}
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
-	s := idx.matchWords(words)
+	s := idx.matchWords(words, false)
 	defer idx.release(s)
 	n, weighted, complete := len(words), idx.secondary > 0, false
 	for _, m := range s.matches {
@@ -304,7 +307,7 @@ func (idx *Index[K]) matchRest(
 ) Result[K] {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
-	s := idx.matchWords(words)
+	s := idx.matchWords(words, false)
 	defer idx.release(s)
 	return idx.restOf(s, refused, except)
 }
@@ -326,18 +329,19 @@ func (idx *Index[K]) restOf(
 }
 
 // matchWords returns a scratch that holds the matches of each word, weighted when the
-// index holds secondary text. The caller holds idx.mu and passes the scratch to
-// release.
-func (idx *Index[K]) matchWords(words []string) *scratch {
+// index holds secondary text. A word matches no word within one edit when noTypos is
+// true. The caller holds idx.mu and passes the scratch to release.
+func (idx *Index[K]) matchWords(words []string, noTypos bool) *scratch {
 	s := idx.scratch()
 	if n := len(idx.entries) - len(s.slots); n > 0 {
 		s.slots = append(s.slots, make([]uint32, n)...)
 	}
 	for i, word := range words {
+		fuzzy := !noTypos && utf8.RuneCountInString(word) >= minFuzzyRunes
 		if idx.secondary > 0 {
-			s.matchWeighted(&idx.trie, word, uint16(i+1))
+			s.matchWeighted(&idx.trie, word, uint16(i+1), fuzzy)
 		} else {
-			s.match(&idx.trie, word, uint16(i+1))
+			s.match(&idx.trie, word, uint16(i+1), fuzzy)
 		}
 	}
 	return s
@@ -369,7 +373,7 @@ func (idx *Index[K]) release(s *scratch) {
 // read and the read lock held. Search keeps the plain loop, so that an index with no
 // secondary text pays nothing for weighting.
 func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
-	s := idx.matchWords(words)
+	s := idx.matchWords(words, q.NoTypos)
 	defer idx.release(s)
 	complete, full := false, 0
 	for _, m := range s.matches {
@@ -471,8 +475,8 @@ func isSecondary(t term) bool { return t.pos&secondaryBit != 0 }
 
 // match adds the entries that match word, the word at index w-1 of the query. It adds
 // exact matches before prefixes, and prefixes before fuzzy matches, so the first match
-// of an entry for a word is its best.
-func (s *scratch) match(t *trie, word string, w uint16) {
+// of an entry for a word is its best. It adds fuzzy matches only when fuzzy is true.
+func (s *scratch) match(t *trie, word string, w uint16, fuzzy bool) {
 	exact := t.find(root, word)
 	if exact != none {
 		s.add(t, exact, exactWeight, w)
@@ -480,7 +484,7 @@ func (s *scratch) match(t *trie, word string, w uint16) {
 			s.addTree(t, e.node, w)
 		}
 	}
-	if utf8.RuneCountInString(word) < minFuzzyRunes {
+	if !fuzzy {
 		return
 	}
 	s.fuzzy = t.fuzzy(root, word, s.fuzzy[:0])
@@ -519,10 +523,10 @@ func (s *scratch) add(t *trie, n uint32, weight int32, w uint16) {
 // descending score: exact primary, then exact secondary and prefix primary, then prefix
 // secondary and fuzzy primary, then fuzzy secondary. The first visit of an entry for a
 // word is then its best.
-func (s *scratch) matchWeighted(t *trie, word string, w uint16) {
+func (s *scratch) matchWeighted(t *trie, word string, w uint16, fuzzy bool) {
 	exact := t.find(root, word)
 	s.fuzzy = s.fuzzy[:0]
-	if utf8.RuneCountInString(word) >= minFuzzyRunes {
+	if fuzzy {
 		s.fuzzy = slices.DeleteFunc(t.fuzzy(root, word, s.fuzzy), func(n uint32) bool {
 			return exact != none && (n == exact || t.node(n).parent == exact)
 		})

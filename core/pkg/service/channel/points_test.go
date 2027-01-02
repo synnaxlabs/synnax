@@ -265,6 +265,7 @@ var _ = Describe("Search by point", func() {
 		Entry("words joined by dots", "daq_right.ain2", []string{"tank"}),
 		Entry("the other name of an address", "left eio0", []string{"pump"}),
 		Entry("the start of an address", "left dio", []string{"pump"}),
+		Entry("an address one digit off", "right ain3", []string{"daq_left_ain2"}),
 		Entry("the name of a device alone", "daq right", []string{"daq_left_ain2"}),
 		Entry("an address alone", "dio8", []string{}),
 		Entry("the name of a channel alone", "tank", []string{"tank"}),

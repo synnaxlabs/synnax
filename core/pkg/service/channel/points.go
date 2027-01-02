@@ -83,7 +83,8 @@ func MatchDevices(devices ...resource.ID) Filter {
 
 // ByPoint makes MatchSearch also match the channels that a task reads or writes at a
 // point that the term names: each word matches the name of the device or the address,
-// and the name of the device alone does not match every word. So "daq left ain2" finds
+// with no typos, and the name of the device alone does not match every word. So "daq
+// left ain2" finds
 // the channel at AIN2 of the device "DAQ left", while "daq left" finds only names. A
 // name that matches as well comes first. The query matches by no device and no task
 // that Allow refuses. Call ByPoint before Where. A search fails when the Service has no
@@ -158,7 +159,8 @@ func (s pointSource) search(
 		})
 	}
 	return search.MapKeys(
-		idx.Search(search.Query[int]{Term: term}),
+		// A port one digit off is the port of another sensor.
+		idx.Search(search.Query[int]{Term: term, NoTypos: true}),
 		func(i int) Key { return points[i].Channel },
 	), nil
 }

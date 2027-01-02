@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -202,6 +202,12 @@ describe("search", () => {
 
     it("should give the whole word for a match within one edit", () => {
       expect(marked("inlet pressure", "presure")).toEqual(["", "pressure"]);
+    });
+
+    it("should give nothing for a match within one edit when typos do not count", () => {
+      const matched = (text: string): number[] =>
+        search.words(text, "ain2", { typos: false }).map((w) => w.matched);
+      expect(matched("AIN2 AIN20 AIN3")).toEqual([4, 4, 0]);
     });
 
     it("should give the longest start that a word of the term matches", () => {

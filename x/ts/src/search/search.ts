@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -204,7 +204,11 @@ export interface Word {
  * Splits text into words by the rules of {@link Index}, and gives how much of each word
  * the term matches, so a caller can mark the words that made an entry match.
  */
-export const words = (text: string, term: string): Word[] => {
+export const words = (
+  text: string,
+  term: string,
+  { typos = true }: MatchOptions = {},
+): Word[] => {
   const query = queryWords(term).map((word) => ({ word, runes: Array.from(word) }));
   return Array.from(text.matchAll(WORD), ({ 0: word, index }) => {
     const runes = Array.from(word);
@@ -212,7 +216,7 @@ export const words = (text: string, term: string): Word[] => {
     let matched = 0;
     for (const q of query) {
       const w = weight(q.word, q.runes, token);
-      if (w === 0) continue;
+      if (w === 0 || (!typos && w === FUZZY_WEIGHT)) continue;
       // lower keeps one rune for each rune, so a prefix of the token is as many
       // runes of the word.
       const length =

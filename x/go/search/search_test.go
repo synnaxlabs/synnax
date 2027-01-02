@@ -612,6 +612,31 @@ var _ = Describe("Index", func() {
 		},
 	)
 
+	Describe("NoTypos", func() {
+		DescribeTable("Should match a whole word or the start of one, and no near word",
+			func(set func(*search.Index[string])) {
+				idx := search.New[string]()
+				set(idx)
+				Expect(idx.Search(search.Query[string]{Term: "ain2"}).Keys).
+					To(Equal([]string{"whole", "start", "near"}))
+				Expect(idx.Search(search.Query[string]{
+					Term:    "ain2",
+					NoTypos: true,
+				}).Keys).To(Equal([]string{"whole", "start"}))
+			},
+			Entry("of primary text", func(idx *search.Index[string]) {
+				idx.Set("whole", "AIN2")
+				idx.Set("start", "AIN20")
+				idx.Set("near", "AIN3")
+			}),
+			Entry("of secondary text", func(idx *search.Index[string]) {
+				idx.SetText("whole", search.Text{Secondary: []string{"AIN2"}})
+				idx.SetText("start", search.Text{Secondary: []string{"AIN20"}})
+				idx.SetText("near", search.Text{Secondary: []string{"AIN3"}})
+			}),
+		)
+	})
+
 	Describe("Except", func() {
 		It("Should leave out the keys that except returns true for", func() {
 			idx.Set(1, "alpha")
