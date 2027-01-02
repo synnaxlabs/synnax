@@ -50,6 +50,7 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const store = cfg.cache.createTable<channel.Key, KeyedState>({
       name: "channel control",
+      revivable: true, // A channel that was free can have a holder again.
       fetch: async (keys) => await this.execRetrieve({ keys }),
       listen: [transferListener()],
     });
@@ -89,13 +90,10 @@ const transferListener = (): query.ListenerSpec<channel.Key, KeyedState> => ({
     records: table.name,
     schema: updateZ,
     onChange: (updates) =>
-      table.batch(() =>
-        updates
-          .flatMap((u) => u.transfers)
-          .forEach(({ from, to }) => {
-            if (to == null) table.mirrorDelete([from.resource]);
-            else table.mirrorSet(to.resource, { key: to.resource, ...to });
-          }),
-      ),
+      table.batch(() => {
+        for (const { from, to } of updates.flatMap((u) => u.transfers))
+          if (to == null) table.mirrorDelete([from.resource]);
+          else table.mirrorSet(to.resource, { key: to.resource, ...to });
+      }),
   }),
 });

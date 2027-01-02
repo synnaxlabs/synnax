@@ -15,7 +15,8 @@ import { useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import type { Channel } from "@/platform/task/types";
+import { useInheritFolder } from "@/platform/task/nameFields";
+import { type Channel, channelToCopy } from "@/platform/task/types";
 import { useIsPreview } from "@/platform/task/useIsPreview";
 import {
   ChannelList,
@@ -55,11 +56,13 @@ export const ListAndDetails = <C extends Channel>({
   const { path } = rest;
   const [selected, setSelected] = useState<string[]>([]);
   const [view, setView] = useState<View>("list");
+  const inheritFolder = useInheritFolder();
   const handleDuplicateChannels = (allChannels: C[], keys: string[]) => {
     const newlyMade: C[] = [];
     keys.forEach((key) => {
-      const newlyMadeChannel = createChannel([...allChannels, ...newlyMade], key);
-      if (newlyMadeChannel != null) newlyMade.push(newlyMadeChannel);
+      const made = createChannel([...allChannels, ...newlyMade], key);
+      if (made != null)
+        newlyMade.push(inheritFolder(made, channelToCopy(allChannels, key)));
     });
     return newlyMade;
   };

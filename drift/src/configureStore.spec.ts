@@ -21,7 +21,7 @@ import {
   type WindowState,
   ZERO_SLICE_STATE,
 } from "@/index";
-import { createWindowState, MockRuntime, STORE_CHECKS } from "@/testutil";
+import { createWindowState, MockRuntime, mustWindow, STORE_CHECKS } from "@/testutil";
 
 const stored = (props: Partial<WindowState> = {}): StoreState => ({
   drift: {
@@ -62,12 +62,12 @@ const configure = async (
   });
 
 const restored = async (props: Partial<WindowState> = {}): Promise<WindowState> =>
-  (await configure(stored(props))).getState().drift.windows[MAIN_WINDOW];
+  mustWindow((await configure(stored(props))).getState().drift, MAIN_WINDOW);
 
 describe("configureStore", () => {
   it("should reset transient state of the preloaded windows", async () => {
     const store = await configure(stored({ minimized: true }));
-    const win = store.getState().drift.windows[MAIN_WINDOW];
+    const win = mustWindow(store.getState().drift, MAIN_WINDOW);
     expect(win.minimized).toBeUndefined();
   });
 
@@ -121,7 +121,7 @@ describe("preloaded state", () => {
     const store = await configure(stored({ visible: false }), undefined, {
       visible: true,
     });
-    expect(store.getState().drift.windows[MAIN_WINDOW].visible).toEqual(true);
+    expect(store.getState().drift.windows[MAIN_WINDOW]?.visible).toEqual(true);
   });
 
   it("should drop windows that were never reserved", async () => {

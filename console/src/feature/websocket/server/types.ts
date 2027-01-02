@@ -13,3 +13,6 @@ export const MAKE = "websocket";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = rack.integrationZ.enum.websocket;
+
+/** The type of the task that tests the connection to a WebSocket server. */
+export const SCAN_TYPE = "websocket_scan";

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -64,6 +64,7 @@ import type { ranger } from "@/ranger";
 // sends a cleared group or project as null.
 const documentZ = z.object({
   name: z.string(),
+  handle: z.string(),
   group: zod.nullToUndefined(group.keyZ),
   project: zod.nullToUndefined(project.keyZ),
 });
@@ -135,9 +136,11 @@ const setX = (
         bounds: actions.snapshotDraft(axis.bounds),
         manualBounds: actions.snapshotDraft(axis.manualBounds),
       }),
+      setAxisUnits({ key: "x1", units: axis.units }),
     );
     delete axis.bounds;
     axis.manualBounds = { lower: false, upper: false };
+    if (kind.type === "time") axis.units = "";
   }
   if (channel == null) delete state.channels.x1;
   else state.channels.x1 = channel;
@@ -301,7 +304,7 @@ const handlers: Handlers = {
 
   // setXChannel sets the x1 channel and kind. Reconciliation rekeys every line. A
   // change of channel or kind returns the x1 bounds to auto. Undo restores the
-  // previous channel, kind, and bounds.
+  // previous channel, kind, bounds, and unit.
   setXChannel: (state, payload) => {
     if (
       state.channels.x1 === payload.channel &&

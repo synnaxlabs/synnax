@@ -174,8 +174,8 @@ All shots require channels with data (live streaming for the rolling-range ones)
 ## console/schematics
 
 - `console/schematics/value` (reference/visualize/schematics.mdx) -> in edit mode,
-  select a value symbol -> in the Telemetry tab of the Visualization Toolbar, pick an
-  input channel and set precision/averaging -> the symbol starts displaying the
+  select a readout symbol -> in the Telemetry tab of the Visualization Toolbar, pick an
+  input channel and set precision/averaging -> the readout starts displaying the
   channel's live value -> requires a channel with live data.
 - `console/schematics/connections` (reference/visualize/schematics.mdx) -> in edit mode,
   hover a symbol so its attachment points appear -> click an attachment point and drag a

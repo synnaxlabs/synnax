@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -161,12 +161,15 @@ class Client:
         :param name: The name of the writer used in its control subject. Defaults to
         "<owner> (<qualifier>)": the user or rack that logged in, and its API key name
         or username.
+        :param group: A number that streamers can list in exclude_groups to leave out
+        the frames of this writer. It has no effect on control. Defaults to 0, which is
+        no group.
         :param strict: Sets whether the writer will fail to write if the data for a
         particular channel does not exactly match this data type. When False, the
         default, the writer will automatically convert the data to the correct type if
         possible.
-        :param suppress_warnings: Suppress various print warnings that may be emitted by
-        the writer.
+        :param suppress_warnings: When False, the writer issues a Python warning when it
+        converts samples to the data type of their channel. Defaults to True.
         :param mode: sets the persistence and streaming mode of the writer. The default
         mode is WriterMode.PERSIST_STREAM. See the WriterMode documentation for more.
         :param err_on_unauthorized: sets whether the writer fails to open when another
@@ -174,11 +177,13 @@ class Client:
         drops its writes to the channels that it does not control.
         :param enable_auto_commit: determines whether the writer will automatically
         commit. If enable_auto_commit is true, then the writer will commit after each
-        write, and will flush that commit to index after the specified
-        auto_index_persist_interval.
-        :param auto_index_persist_interval: interval at which commits to the index will
-        be persisted. To persist every commit to guarantee minimal loss of data, set
-        auto_index_persist_interval to TimeSpan(-1).
+        write, and the Core saves those commits to disk as auto_index_persist_interval
+        says.
+        :param auto_index_persist_interval: The least time between two saves of auto
+        commits to the disk of the Core. When the Core stops without warning, it can
+        lose the samples of the last interval. To save every auto commit, set it to
+        TimeSpan(-1). Zero gives the default of 1 second. The interval has no effect
+        when enable_auto_commit is False.
         :param time_groups: The channels that share their times, as a list of groups.
         Each data channel is in one group, and a write holds all or none of the channels
         of a group. Without `time_groups`, all the channels of the writer share one
@@ -197,8 +202,13 @@ class Client:
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
-        unit. A channel that it does not name takes samples in its own unit. The unit of
-        a channel stays as it is.
+        unit. It wins over the unit of a series. A channel that it does not name takes
+        samples in its own unit, and a write of a series in another unit fails. The unit
+        of a channel stays as it is.
+        :param err_on_extra_chans: When True, the default, a write that holds a channel
+        that the writer is not open on raises a ValidationError. When False, a write of
+        a Frame or a DataFrame leaves out a channel name that the writer is not open on.
+        Other writes still raise.
         :raises ValidationError: If channels or time_groups names "time", which holds
         the time of a write. Open the writer on the key of a channel named "time".
         """
@@ -482,8 +492,9 @@ class Client:
         Without it, a name that several projects hold fails with a MultipleFoundError. A
         channel key needs no project.
         :param unit: The unit of the samples, such as "psi", or a mapping of channel to
-        unit. A channel that it does not name takes samples in its own unit. The unit of
-        a channel stays as it is.
+        unit. It wins over the unit of a series. A channel that it does not name takes
+        samples in its own unit, and a write of a series in another unit fails. The unit
+        of a channel stays as it is.
         :raises ValidationError: If time is given for a write of more than one channel,
         or if "time" is the time of no channel in the write, or if a label reads as
         a key and is also the name of a top-level channel with another key.

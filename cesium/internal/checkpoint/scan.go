@@ -56,9 +56,7 @@ func (c *Cache) scan(
 			}
 			for ; a < b; a++ {
 				i := lo + uint64(a)
-				if ch+1 < len(l.keys) && i == uint64(l.firsts[ch+1]) {
-					ch++
-				}
+				ch = l.next(ch, i)
 				yield(int(i), l.keys[ch], segs[a])
 				segs[a].Pointers = state.Pointers{}
 			}

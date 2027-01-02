@@ -23,19 +23,12 @@ import { CSS } from "@/platform/css";
 import { ChannelName, type ChannelNameProps } from "@/platform/task/ChannelName";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
+import type { NamedEntry } from "@/platform/task/nameFields";
 import { TareButton } from "@/platform/task/TareButton";
 import type { Channel } from "@/platform/task/types";
 import { WriteChannelNames } from "@/platform/task/WriteChannelNames";
 
-/** A read channel carries a name. A write channel carries two names. */
-interface ItemChannel extends Channel {
-  channel?: channel.Key;
-  name?: string;
-  cmdChannel?: channel.Key;
-  cmdChannelName?: string;
-  stateChannel?: channel.Key;
-  stateChannelName?: string;
-}
+interface ItemChannel extends Channel, Omit<NamedEntry, "key"> {}
 
 export interface ListAndDetailsIconProps {
   icon: JSX.Element;

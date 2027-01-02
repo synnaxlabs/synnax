@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -93,15 +93,16 @@ class TestView:
         assert updated.icon == "star"
 
     def test_channel_view(self, client: sy.Synnax) -> None:
-        """Should store the where and the grouping of a channel view."""
+        """Should store the where, the sort, and the grouping of a channel view."""
         group = client.groups.create(str(uuid4()), scope="channel")
         where = channel.Where(within=[group.key])
         v = client.views.create(
-            ChannelView(name="Channels", where=where, grouping="device")
+            ChannelView(name="Channels", where=where, sort="largest", grouping="device")
         )
         retrieved = client.views.retrieve(key=v.key)
         assert isinstance(retrieved, ChannelView)
         assert retrieved.where == where
+        assert retrieved.sort == "largest"
         assert retrieved.grouping == "device"
 
     def test_create_multiple(self, client: sy.Synnax) -> None:

@@ -19,7 +19,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the Video table for references. Pass it as
@@ -38,13 +41,14 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name     *gorp.SortedIndex[Key, *Video, string]
-	channel  *gorp.KeyReference[Key, *Video, channel.Key]
-	rangeVal *gorp.KeyReference[Key, *Video, ranger.Key]
-	group    *gorp.KeyReference[Key, *Video, group.Key]
-	project  *gorp.KeyReference[Key, *Video, project.Key]
-	search   *gorp.SearchIndex[Key, *Video]
-	sibling  *gorp.UniqueIndex[Key, *Video, group.Sibling]
+	name          *gorp.SortedIndex[Key, *Video, string]
+	channel       *gorp.KeyReference[Key, *Video, channel.Key]
+	rangeVal      *gorp.KeyReference[Key, *Video, ranger.Key]
+	group         *gorp.KeyReference[Key, *Video, group.Key]
+	project       *gorp.KeyReference[Key, *Video, project.Key]
+	search        *gorp.SearchIndex[Key, *Video]
+	sibling       *gorp.UniqueIndex[Key, *Video, group.Sibling]
+	handleSibling *gorp.UniqueIndex[Key, *Video, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -164,10 +168,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Video](
 			"search",
 			func(e *Video) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), string(e.Name)}
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -196,6 +201,33 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Video
+// records.
+func handleSiblingOf(e *Video) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Video],
+) group.HandledTable[Key, *Video] {
+	return group.HandledTable[Key, *Video]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Video) string { return e.Name },
+		SetHandle: func(e *Video, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Video] {
@@ -203,6 +235,7 @@ func (i indexes) all() []gorp.Index[Key, *Video] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -245,7 +278,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Video] {
@@ -305,6 +338,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Video] {
 		return gorp.MatchKeys[Key, *Video](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// videos whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Video] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Video) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

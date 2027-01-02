@@ -48,6 +48,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	StopTimeout time.Duration
+	// Stop closes when the service manager asks for a stop.
+	//
+	// [OPTIONAL] - Defaults to nil. The Core then runs until it fails or restarts.
+	Stop <-chan struct{}
 	// Starting is called before the Core starts. Its error is a warning in the log.
 	//
 	// [REQUIRED]
@@ -88,11 +92,11 @@ type Config struct {
 	Updater *installation.Updater
 }
 
-// Run runs the Core until it fails, or until ctx ends, which is the request of the
-// service manager to stop it. It returns what the service manager must see: it starts
-// the Core again after an error, and leaves it stopped after nil. So Run returns nil
-// after each stop that the service manager asked for, and for an error that a new start
-// cannot fix.
+// Run runs the Core until it fails, or until the service manager asks for a stop with
+// cfg.Stop. The Core stays live on ctx while it stops, so do not end ctx to stop it.
+// Run returns what the service manager must see: it starts the Core again after an
+// error, and leaves it stopped after nil. So Run returns nil after each stop that the
+// service manager asked for, and for an error that a new start cannot fix.
 func Run(ctx context.Context, cfg Config) error {
 	var copies installation.Copies
 	ins, closeLog, data, configErr := readConfig(cfg.Path, &copies)
@@ -114,7 +118,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err = cfg.Starting(); err != nil {
 		ins.L.Warn("failed to prepare the service", zap.Error(err))
 	}
-	reportGoBack := func() {
+	reportGoBack := func(ctx context.Context) {
 		if data == "" {
 			return
 		}
@@ -137,8 +141,10 @@ func Run(ctx context.Context, cfg Config) error {
 	} else if err != nil {
 		ins.L.Error("service failed", zap.Error(err))
 	}
-	if ctx.Err() != nil {
+	select {
+	case <-cfg.Stop:
 		err = nil
+	default:
 	}
 	if restart {
 		reporter.Close(nil)
@@ -146,7 +152,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	// The start of a new version can fail before the Core serves.
 	if err != nil {
-		reportGoBack()
+		reportGoBack(ctx)
 	}
 	reporter.Close(exit.Cause(err))
 	if code := exit.Code(err); code == exit.DataRefused || code == exit.Config {
@@ -250,7 +256,7 @@ func run(
 	cfg Config,
 	ins alamos.Instrumentation,
 	reporter *installation.Reporter,
-	reportGoBack func(),
+	reportGoBack func(context.Context),
 ) error {
 	if path := crashLogPath(); path != "" {
 		if err := installation.OpenCrashLog(path); err != nil {
@@ -263,24 +269,26 @@ func run(
 		return err
 	}
 	result := make(chan error, 1)
-	// A canceled context does not let the Core stop cleanly.
-	go func() { result <- core.Run(context.WithoutCancel(ctx)) }()
+	// The Core needs a live context to stop cleanly, so it does not run on live.
+	go func() { result <- core.Run(ctx) }()
+	live, end := untilStop(ctx, cfg.Stop)
+	defer end()
 	select {
 	case err = <-result:
 		return err
-	case <-ctx.Done():
+	case <-live.Done():
 	case <-core.Ready():
-		if err = cfg.Ready(ctx); err != nil {
+		if err = cfg.Ready(live); err != nil {
 			ins.L.Warn("failed to set up the service", zap.Error(err))
 		}
-		reportGoBack()
-		defer watch(ctx, cfg, ins, reporter)()
+		reportGoBack(live)
+		defer watch(live, cfg, ins, reporter)()
 	}
 	var stopped error
 	select {
 	case err = <-result:
 		return err
-	case <-ctx.Done():
+	case <-live.Done():
 	case <-restarts:
 		stopped = start.ErrRestart
 	}
@@ -294,6 +302,23 @@ func run(
 	case <-time.After(cfg.StopTimeout):
 		return errors.Newf("the Core did not stop within %s", cfg.StopTimeout)
 	}
+}
+
+// untilStop returns a child of ctx that also ends once stop closes, and the function
+// that releases it.
+func untilStop(
+	ctx context.Context,
+	stop <-chan struct{},
+) (context.Context, context.CancelFunc) {
+	ctx, end := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-stop:
+			end()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, end
 }
 
 // newCore returns the Core that the config at cfg.Path describes, with the service that

@@ -181,6 +181,7 @@ func (f *factory) ConfigureTask(
 		f.cfg.DB,
 		f.cfg.Channel,
 		*prog.Program,
+		prog.ProgramUnits...,
 	)
 	if err != nil {
 		f.reporter.Report(ctx, t, cmdKey, err)

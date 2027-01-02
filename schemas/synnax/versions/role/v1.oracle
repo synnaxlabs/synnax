@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/handle/v0"
 
 Key = v0.Key
@@ -18,4 +19,12 @@ Role struct extends v0.Role {
             names the role in files, links, and scripts. It is unique in the Core.
         """
     }
+    name   resource.Name {
+        @doc value           """
+            is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
+        """
+        @validate min_length 1
+    }
+
+    @go imex
 }

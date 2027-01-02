@@ -20,7 +20,13 @@ type Content =
 /** A piece of a phrase, with its place in the text. */
 export type Token = Content & { from: number; to: number };
 
-const readClock = ([, hour, minute, second, fraction]: string[]): Content | null => {
+const readClock = ([
+  ,
+  hour = "",
+  minute,
+  second,
+  fraction,
+]: string[]): Content | null => {
   if (Number(hour) > 23 || Number(minute) > 59 || Number(second ?? 0) > 59) return null;
   const seconds = Number(second ?? 0) * 1000 + Number((fraction ?? "").padEnd(3, "0"));
   const value = Number(hour) * HOUR_MS + Number(minute) * MINUTE_MS + seconds;
@@ -36,13 +42,13 @@ const readShortDate = ([, a, , b, year]: string[]): Content | null => {
 };
 
 // `Ms` is megaseconds, so it keeps its case and matches no unit of the phrases.
-const readWord = ([text]: string[]): Content => ({
+const readWord = ([text]: RegExpExecArray): Content => ({
   kind: "word",
   text: text === "Ms" ? text : text.toLowerCase(),
 });
 
 // The first one that reads the text at a place takes it.
-const LEXEMES: [RegExp, (match: string[]) => Content | null][] = [
+const LEXEMES: [RegExp, (match: RegExpExecArray) => Content | null][] = [
   [
     /[a-z]+(?:\/[a-z]+(?:[_-][a-z]+)*)+(?:[+-]\d{1,2})?/iy,
     ([text]) => ({ kind: "zone", text: text.toLowerCase() }),
@@ -66,7 +72,10 @@ const LEXEMES: [RegExp, (match: string[]) => Content | null][] = [
       ordinal: suffix != null,
     }),
   ],
-  [/([ap])\.m\.?/iy, ([, half]) => ({ kind: "word", text: `${half.toLowerCase()}m` })],
+  [
+    /([ap])\.m\.?/iy,
+    ([, half = ""]) => ({ kind: "word", text: `${half.toLowerCase()}m` }),
+  ],
   [/[a-z][a-z']*/iy, readWord],
   [/\S/y, ([text]) => ({ kind: "mark", text })],
 ];
@@ -147,7 +156,7 @@ export class Cursor {
     const token = this.tokens[this.index];
     if (token?.kind !== "word" || !Object.hasOwn(table, token.text)) return null;
     this.index++;
-    return table[token.text];
+    return table[token.text] ?? null;
   }
 
   /** Takes a whole number between the bounds, such as `17`. */

@@ -29,6 +29,8 @@ type Calculation struct {
 	Operations []calculation.Operation
 	// Primary is the input that times the calculation, or nil for none.
 	Primary *channel.Key
+	// Units are the units that the calculation names for its channels.
+	Units []channel.UnitUse
 	// DataType is not read: the data type of Expression types the output.
 	DataType telem.DataType
 }
@@ -69,6 +71,7 @@ func (c Creator) CreateMany(
 				Expression: calc.Expression,
 				Operations: calc.Operations,
 				Primary:    calc.Primary,
+				Units:      calc.Units,
 			}
 			created, err := w.CreateOutput(
 				ctx,

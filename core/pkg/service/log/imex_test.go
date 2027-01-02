@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // envelope unmarshals the wire-format envelope in raw.
@@ -71,6 +72,12 @@ var _ = Describe("ImEx", func() {
 
 	It("Should not require its channel links", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
+	It("Should name the channel of each entry as a link", func() {
+		Expect(svc.Format("log").Links).To(ContainElement(imex.Link{
+			Path: "channels.*.channel", Type: resource.TypeChannel,
+		}))
 	})
 
 	Describe("Export", func() {
@@ -327,6 +334,21 @@ var _ = Describe("ImEx", func() {
 			))
 		})
 
+		It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(
+					ctx,
+					tx,
+					LoadEnvelope(v2Fixture),
+					imex.ImportOptions{},
+				)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: must be a project")),
+			))
+		})
+
 		It("Should reject a parent that is not a project", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := imexSvc.Import(ctx, tx, LoadEnvelope(v2Fixture),
@@ -454,11 +476,13 @@ var _ = Describe("ImEx", func() {
 						Exec(ctx, db),
 				).
 					To(Succeed())
-				// Import mints a fresh key and numbers the taken name. All else must
-				// round-trip intact.
+				// Import mints a fresh key and numbers the taken name and handle. All
+				// else must round-trip intact.
 				Expect(res.Key).ToNot(Equal(original.Key))
 				Expect(res.Name).To(Equal("round-trip (1)"))
+				Expect(res.Handle).To(Equal("round_trip_2"))
 				original.Key, original.Name = res.Key, res.Name
+				original.Handle = res.Handle
 				Expect(res).To(Equal(original))
 			},
 		)

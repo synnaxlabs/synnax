@@ -41,8 +41,8 @@
 
 namespace driver::arc::ranges {
 // Reporter text. Keep in sync with core/pkg/service/arc/ranges/ranges.go.
-const std::string CREATE_FAILURE_MSG = "Failed to create range";
-const std::string END_FAILURE_MSG = "Failed to end range";
+inline const std::string CREATE_FAILURE_MSG = "Failed to create range";
+inline const std::string END_FAILURE_MSG = "Failed to end range";
 
 /// @brief the shared state of the ranges module. The outbox holds it only weakly, so
 /// reports stop once the module closes it. Safe for concurrent use.

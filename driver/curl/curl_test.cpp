@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@
 #include "openssl/tls1.h"
 
 #include "driver/curl/curl.h"
+#include "driver/version/version.h"
 
 namespace driver::curl {
 namespace {
@@ -239,5 +240,10 @@ TEST(EncodeSegment, KeepsSegmentCharacters) {
 TEST(EncodeSegment, SurvivesEncodePath) {
     const auto segment = encode_segment("a/b c%d");
     EXPECT_EQ(encode_path(segment), segment);
+}
+
+/// @brief it should name the Driver and its version.
+TEST(UserAgent, NamesDriverAndVersion) {
+    EXPECT_EQ(user_agent(), std::string("synnax-driver/") + version::get());
 }
 }

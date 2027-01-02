@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { OUT_ROOT, ROOT, run } from "@/cli/common";
+import { OUT_ROOT, parsePositive, ROOT, run } from "@/cli/common";
 import { loadTimeline, runCapture, runFilmRender, runFilmStills } from "@/cli/pipeline";
 import { DSF, edit as parseEdit, formatZ, overlays as parseOverlays } from "@/film";
 import type { Timeline } from "@/timeline";
@@ -18,7 +18,8 @@ import type { Timeline } from "@/timeline";
 const usage = `usage: pnpm film <id> [options]
   <id>              film file at films/<id>.ts (default export: the capture script,
                     edit: the shot list)
-  --url <url>       Console URL (default http://localhost:5173)
+  --url <url>       Console URL, such as a dev server (default: the Console that the
+                    capture's Core serves)
   --core-bin <path> synnax binary for the ephemeral core
   --port <n>        core port (default 9095)
   --headed          run the capture browser headed
@@ -32,7 +33,7 @@ const main = async (): Promise<void> => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      url: { type: "string", default: "http://localhost:5173" },
+      url: { type: "string" },
       "core-bin": { type: "string" },
       port: { type: "string" },
       headed: { type: "boolean", default: false },
@@ -72,7 +73,7 @@ const main = async (): Promise<void> => {
       core: "ephemeral",
       coreBin: values["core-bin"],
       headed: values.headed,
-      ...(values.port != null && { port: Number(values.port) }),
+      ...(values.port != null && { port: parsePositive("--port", values.port) }),
     });
     console.log(`captured ${timeline.meta.frames} frames`);
   }

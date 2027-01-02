@@ -14,8 +14,7 @@ package v5
 import (
 	"encoding/json/v2"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -60,6 +59,7 @@ func (t *Tare) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (t Task) EncodeOrc(w *orc.Writer) error {
 	w.Write(t.Key[:])
+	w.String(t.Handle)
 	if t.Rack != nil {
 		w.Bool(true)
 		w.Uint32(uint32(*t.Rack))
@@ -92,12 +92,6 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	if t.ChannelGroup != nil {
-		w.Bool(true)
-		w.Write((*t.ChannelGroup)[:])
-	} else {
-		w.Bool(false)
-	}
 	return nil
 }
 
@@ -105,6 +99,9 @@ func (t Task) EncodeOrc(w *orc.Writer) error {
 func (t *Task) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if _, err := r.Read(t.Key[:]); err != nil {
+		return err
+	}
+	if t.Handle, err = r.String(); err != nil {
 		return err
 	}
 	{
@@ -174,19 +171,6 @@ func (t *Task) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			t.Project = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv group.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			t.ChannelGroup = &hv
 		}
 	}
 	return nil

@@ -150,6 +150,30 @@ var _ = Describe("Index", func() {
 							To(Equal([]int{6, 2, 4, 1, 5, 3}))
 					}
 				})
+
+				It("Should delete a key that was set before the load", func() {
+					e := newEngine()
+					e.Stage(nil, 1, "a")
+					insert, finish := e.Populate()
+					insert(2, "b")
+					finish(nil)
+					Expect(e.Get(nil, "a")).To(ConsistOf(1))
+					e.StageDelete(nil, 1)
+					Expect(e.Get(nil, "a")).To(BeEmpty())
+				})
+
+				It("Should move a key that a scope committed before the load", func() {
+					e := newEngine()
+					s := &scope{}
+					e.Stage(s, 1, "a")
+					s.end(true)
+					insert, finish := e.Populate()
+					insert(2, "b")
+					finish(nil)
+					e.Stage(nil, 1, "c")
+					Expect(e.Get(nil, "a")).To(BeEmpty())
+					Expect(e.Get(nil, "c")).To(ConsistOf(1))
+				})
 			})
 
 			Describe("Committed writes", func() {
