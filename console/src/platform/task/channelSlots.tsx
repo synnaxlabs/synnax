@@ -58,13 +58,11 @@ const placed = (config: unknown, path: string[]): unknown[] =>
   });
 
 /**
- * Reads a part of the last answer of the Core for the task with the key. Renders only
+ * Reads a part of the last answer of the Core for the task of the form. Renders only
  * when that part changes.
  */
-const useAnswerFor = <T,>(
-  key: task.Key | null | undefined,
-  select: (answer?: task.ChannelSlots | null) => T,
-): T => {
+const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T => {
+  const key = useKey();
   const slots = Synnax.use()?.tasks.channelSlots;
   const live = key == null ? undefined : slots?.watch(key);
   return useSyncExternalStoreWithSelector(
@@ -74,10 +72,6 @@ const useAnswerFor = <T,>(
     deep.equal,
   );
 };
-
-/** Reads a part of the last answer of the Core for the task of the form. */
-const useAnswer = <T,>(select: (answer?: task.ChannelSlots | null) => T): T =>
-  useAnswerFor(useKey(), select);
 
 /** Reads the channel slots of tasks, which the client keeps current from then on. */
 const useRetrieve = (taskKeys: readonly task.Key[]): void => {

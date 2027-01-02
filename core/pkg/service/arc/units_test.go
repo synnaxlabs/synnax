@@ -1120,8 +1120,23 @@ var _ = Describe("Units", func() {
 			}`, versions.Latest, t, raw, units), &env)).To(Succeed())
 			return env
 		}
+		// oldFile returns file as v0.62.2 wrote it, with no units.
+		oldFile := func(t arc.Type, raw string) imex.Envelope {
+			GinkgoHelper()
+			typ := "arc"
+			if t == arc.TypeModule {
+				typ = "arc-module"
+			}
+			var env imex.Envelope
+			Expect(json.Unmarshal(fmt.Appendf(nil, `{
+				"version": 4, "type": %q, "name": "au_file_program",
+				"key": "11111111-2222-3333-4444-555555555555",
+				"source": {"mode": "text", "text": {"raw": %q}}
+			}`, typ, raw), &env)).To(Succeed())
+			return env
+		}
 
-		It("Should name the unit of each channel that has one", func(ctx SpecContext) {
+		It("Should name the unit of each channel of numbers", func(ctx SpecContext) {
 			ch := late(ctx, "au_file")
 			key := create(
 				ctx,
@@ -1134,6 +1149,8 @@ var _ = Describe("Units", func() {
 			Expect(fileUnits(ctx, key)).To(ConsistOf(
 				channelversions.FileUnit{Channel: bar.Key(), Unit: "bar"},
 				channelversions.FileUnit{Channel: kelvin.Key(), Unit: "K"},
+				channelversions.FileUnit{Channel: plain.Key()},
+				channelversions.FileUnit{Channel: ch.Key()},
 			))
 			By("Naming a unit that the program is older than as no text")
 			label(ctx, &ch, "psi")
@@ -1177,6 +1194,31 @@ var _ = Describe("Units", func() {
 				Expect(after.ProgramUnits).To(Equal(before.ProgramUnits))
 			})
 
+		It(
+			"Should compile a file from before a channel got its first unit the same way",
+			func(ctx SpecContext) {
+				ch := late(ctx, "au_file")
+				key := create(
+					ctx,
+					arc.TypeAutomation,
+					"au_file_program",
+					"au_file > 50psi -> au_out",
+				)
+				used(ctx, key, ch.Key())
+				before := MustSucceed(svc.CompileProgram(ctx, key))
+				env := export(ctx, key)
+				Expect(write(ctx, func(w arc.Writer) error {
+					return w.Delete(ctx, key)
+				})).To(Succeed())
+				label(ctx, &ch, "bar")
+				imported := MustSucceed(importFile(ctx, env))
+				Expect(units(ctx, imported)).
+					To(ConsistOf(channel.UnitUse{Channel: ch.Key(), Unit: ignored}))
+				after := MustSucceed(svc.CompileProgram(ctx, imported))
+				Expect(after.Program.WASM).To(Equal(before.Program.WASM))
+			},
+		)
+
 		DescribeTable("Should read the unit of a file",
 			func(ctx SpecContext, had []string, unit, expected string) {
 				ch := late(ctx, "au_file")
@@ -1219,9 +1261,10 @@ var _ = Describe("Units", func() {
 			Entry("of a channel that has none here", nil, "psi", ""),
 			Entry("that the program is older than",
 				[]string{"psi", "bar"}, "", "ignored"),
-			Entry("with no unit for a channel that moved",
-				[]string{"psi", "bar", "kPa"}, "none", "psi"),
-			Entry("with no unit for a channel that did not move",
+			Entry("with no text for a channel that has no unit here", nil, "", ""),
+			Entry("with no line for a channel that moved",
+				[]string{"psi", "bar", "kPa"}, "none", ""),
+			Entry("with no line for a channel that did not move",
 				[]string{"psi"}, "none", ""),
 		)
 
@@ -1229,9 +1272,9 @@ var _ = Describe("Units", func() {
 			func(ctx SpecContext, t arc.Type, raw string) {
 				create(ctx, arc.TypeModule, "au_names", "export limit := au_bar")
 				move(ctx, bar, "K")
-				key := MustSucceed(importFile(ctx, file(t, raw, "[]")))
+				key := MustSucceed(importFile(ctx, oldFile(t, raw)))
 				Expect(units(ctx, key)).
-					To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: 0}))
+					To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: ignored}))
 			},
 			Entry("of a module",
 				arc.TypeModule, "export func over() bool { return au_bar > 50 }"),
@@ -1244,6 +1287,15 @@ var _ = Describe("Units", func() {
 			Entry("whose program writes the channel",
 				arc.TypeAutomation, "au_plain -> au_bar"),
 		)
+
+		It("Should keep the numbers of an older file of a channel that did not move",
+			func(ctx SpecContext) {
+				key := MustSucceed(importFile(ctx, oldFile(
+					arc.TypeAutomation, "au_bar > 50psi -> au_out",
+				)))
+				Expect(units(ctx, key)).
+					To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: ignored}))
+			})
 
 		It("Should keep the numbers of an older file of a graph", func(
 			ctx SpecContext,
@@ -1259,12 +1311,13 @@ var _ = Describe("Units", func() {
 			)).To(Succeed())
 			Expect(body).To(HaveKey("units"))
 			delete(body, "units")
+			body["version"], body["type"] = 4, "arc"
 			body["name"] = "au_graph_file"
 			var old imex.Envelope
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &old)).To(Succeed())
 			move(ctx, bar, "kPa")
 			Expect(units(ctx, MustSucceed(importFile(ctx, old)))).
-				To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: 0}))
+				To(ConsistOf(channel.UnitUse{Channel: bar.Key(), Unit: ignored}))
 		})
 
 		It("Should refuse a unit of two lines", func(ctx SpecContext) {
@@ -1602,6 +1655,23 @@ var _ = Describe("Units", func() {
 				)),
 			)))
 		})
+
+		DescribeTable("Should name a channel that it then takes in another unit",
+			func(
+				ctx SpecContext, name, source string, changes ...channel.ProgramChange,
+			) {
+				key, ch := ignoring(ctx, arc.TypeAutomation, name, source)
+				move(ctx, ch, "psi")
+				Expect(svc.UnitChanges(ctx, key)).
+					To(ConsistOf(HaveField("Changes", ConsistOf(changes))))
+			},
+			Entry("with a number in that unit", "uc_moved", "%s > 50psi -> au_out",
+				channel.ProgramChange{Message: "takes uc_moved in psi, not in bar"}),
+			Entry("with a number in another unit",
+				"uc_moved_kpa", "%s > 50kPa -> au_out",
+				channel.ProgramChange{Message: "takes uc_moved_kpa in psi, not in bar"},
+				channel.ProgramChange{Line: 1, Message: "50kPa is 7.25189 psi"}),
+		)
 
 		It("Should return nothing for an Arc that ignores no unit", func(
 			ctx SpecContext,

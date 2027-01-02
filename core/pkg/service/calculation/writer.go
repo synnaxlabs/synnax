@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -418,8 +419,8 @@ func (w Writer) compileAnalyzed(
 }
 
 // settleUnits returns the units of c, which writes output. It leaves out the entries
-// that ignore the unit of a channel when c computes the same values without all of
-// them.
+// that ignore the unit of a channel when c reads and writes the same numbers without
+// all of them.
 func (w Writer) settleUnits(
 	ctx context.Context,
 	output channel.Channel,
@@ -449,7 +450,8 @@ func (w Writer) settleUnits(
 			return nil, err
 		}
 	}
-	if !mods[0].SameCode(mods[1]) {
+	if !mods[0].SameCode(mods[1]) ||
+		!maps.Equal(mods[0].Dependencies.Units, mods[1].Dependencies.Units) {
 		return c.Units, nil
 	}
 	return following.Units, nil

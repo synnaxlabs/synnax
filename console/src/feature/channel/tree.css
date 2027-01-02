@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -17,15 +17,15 @@
     container: channel-tree-item / inline-size;
 }
 
-/* A narrow line keeps the name and gives up the value. */
+/* A narrow line keeps the name and gives up the readout. */
 @container channel-tree-item (width < 34rem) {
-    .console-channel-tree-item__value {
+    .console-channel-tree-item__readout {
         display: none;
     }
 }
 
 /* A channel with no samples, such as a command, gives that room to its name. */
-.console-channel-tree-item__value.console-channel-value--empty {
+.console-channel-tree-item__readout.console-channel-readout--empty {
     display: none;
 }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,7 +159,7 @@ export const StyleTab = ({ configs, total }: TabProps): ReactElement => {
       (c.variant === "tank" || c.variant === "symbol") && Schematic.Node.takesEnds(c),
   );
   const ends = joined.values("ends");
-  const fitted = Schematic.Node.Coil.useFitted();
+  const fitted = Schematic.Node.Accessories.useFitted();
   const scalable = [...configs].flatMap(([key, base]) =>
     "scale" in base && Schematic.takesStyle(base, "scale", fitted.has(key))
       ? [{ key, base }]

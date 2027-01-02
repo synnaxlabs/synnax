@@ -285,6 +285,54 @@ describe("Schematic.Node.itemsOf", () => {
     expect(itemsOf(input)).toEqual(expected);
   });
 
+  describe("a tank", () => {
+    const createTank = (input: object): schematic.TankNodeConfig =>
+      schematic.tankNodeConfigZ.parse({ variant: "tank", ...input });
+    const placed = (input: object): string[] =>
+      Node.itemsOf(createTank(input), context()).map(
+        ({ itemKey, location }) => `${itemKey} ${location}`,
+      );
+    const shown = { channel: 7, readoutVisible: true };
+
+    it.each([
+      ["in the center of a wide tank", 125, "readout center"],
+      ["in the center of a tank of 100 px", 100, "readout center"],
+      ["above a narrow tank", 99, "readout top"],
+    ])("should start the readout %s", (_, width, expected) => {
+      const dimensions = { width, height: 200 };
+      expect(placed({ ...shown, dimensions })).toEqual(["label top", expected]);
+    });
+
+    it.each([
+      ["that is off", { channel: 7 }],
+      ["with no channel", { readoutVisible: true }],
+      ["of a jacket", { ...shown, jacketCoverage: 60 }],
+    ])("should leave out a readout %s", (_, input) => {
+      expect(placed(input)).toEqual(["label top"]);
+    });
+
+    it.each([
+      [{ channel: 7, scaleVisible: true }, "right"],
+      [{ channel: 7, scaleVisible: true, scaleSide: "left" }, "left"],
+      [{ channel: 7, scaleSide: "left" }, undefined],
+      [{ scaleVisible: true }, undefined],
+      [{ channel: 7, scaleVisible: true, jacketCoverage: 60 }, undefined],
+    ])("should show the scale of %o on the side %s", (input, expected) => {
+      expect(Node.scaleSideOf(createTank(input))).toBe(expected);
+    });
+
+    it("should show no scale beside another symbol", () => {
+      expect(Node.scaleSideOf(Node.createConfig({ variant: "scale" }))).toBeUndefined();
+    });
+
+    it("should hold its name and its readout inside", () => {
+      expect(Node.insideOf(createTank({}))).toEqual({
+        starts: false,
+        holds: ["label", "readout"],
+      });
+    });
+  });
+
   it("should give the control icon once a command has a channel", () => {
     const keysOf = (input: object, overrides?: Partial<Node.ItemsContext>) => {
       const config = createSetpoint(input);
@@ -504,7 +552,7 @@ describe("Schematic.Node.channelsOf", () => {
     ).toEqual([12]);
   });
 
-  it.each(["gauge", "scale"] as const)(
+  it.each(["gauge", "scale", "tank"] as const)(
     "should return the target of a %s after its value",
     (variant) => {
       const channelsOf = (targetChannel: number) =>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,12 +41,12 @@ import { button } from "@/vis/button/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -170,7 +170,7 @@ const STUB_SAMPLE_REGISTRY: aether.ComponentRegistry = {
 
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
   ...STUB_SAMPLE_REGISTRY,
 };
 

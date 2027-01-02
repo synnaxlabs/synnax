@@ -256,10 +256,6 @@ type SymbolNodeConfig = v14.SymbolNodeConfig
 // handles, and dynamic state visualization.
 type Schematic = v14.Schematic
 
-// ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
-// symbols that show a level against a numeric range.
-type ScaleIndicatorConfig = v14.ScaleIndicatorConfig
-
 // PageType names the kinds of page an off-page reference can link to.
 type PageType = v14.PageType
 
@@ -500,3 +496,6 @@ const (
 
 // ScaleSymbolConfig is a straight gauge on a schematic.
 type ScaleSymbolConfig = v14.ScaleSymbolConfig
+
+// TankSymbolConfig is a tank on a schematic.
+type TankSymbolConfig = v14.TankSymbolConfig

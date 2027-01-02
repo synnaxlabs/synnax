@@ -74,7 +74,7 @@ func (s *Service) importsOf(a Arc) []string {
 	if !ok {
 		return nil
 	}
-	raw := src.Text.Materialize().Raw
+	raw := withDocument(src).Text.Materialize().Raw
 	if !strings.Contains(raw, parser.LiteralIMPORT) {
 		return nil
 	}

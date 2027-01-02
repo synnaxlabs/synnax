@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,7 +136,8 @@ export interface GridProps extends PropsWithChildren<{}> {
   /** places is where a person moved the items. */
   places?: schematic.Places;
   onPlacesChange?: (next: { places: schematic.Places }) => void;
-  allowCenter?: boolean;
+  /** inside lists the items that the body can hold inside its drawing. */
+  inside?: Places.Inside;
   /** allowRotate is false for a body that stays still, whose items keep to the sides of
    * the screen. */
   allowRotate?: boolean;
@@ -162,6 +163,9 @@ export interface GridProps extends PropsWithChildren<{}> {
    * beside the body center on the body above it, and items below sit under it.
    */
   foot?: number;
+  /** scale is the room of a scale drawn beside the body. The items on its side make
+   * room for it, and lines and frames count it as a part of the symbol. */
+  scale?: Places.Scale;
 }
 
 // useScaleResize returns Grid resize props that resize a symbol by its scale, using the
@@ -243,6 +247,10 @@ const INSET_RIGHT = CSS.variable("grid-inset-right");
 const INSET_BOTTOM = CSS.variable("grid-inset-bottom");
 const INSET_LEFT = CSS.variable("grid-inset-left");
 const FOOT = CSS.variable("grid-foot");
+// The room of a scale beside the body, which places the items on its side.
+const SCALE_GAP = CSS.variable("grid-scale-gap");
+const SCALE_WIDTH = CSS.variable("grid-scale-width");
+const SCALE_END = CSS.variable("grid-scale-end");
 
 /** SlotValue is where an item draws. */
 export interface SlotValue {
@@ -271,6 +279,8 @@ type StartDrag = (e: PointerEvent<HTMLElement>, itemKey: string) => void;
 interface SlotProps {
   side: Side;
   layout: string;
+  /** scaled is true for the side that a scale stands on. */
+  scaled: boolean;
   /** onDrag starts a drag of an item. Undefined while the items stay in place. */
   onDrag?: StartDrag;
   /** held is the key of the item that a person drags. */
@@ -299,6 +309,8 @@ interface PlacedItemProps
   extends xy.XY, Pick<ItemProps, "itemKey">, Pick<SlotProps, "onDrag"> {
   children: ItemElement;
   held: boolean;
+  /** handle makes a drag on the item move the symbol while the item stays in place. */
+  handle: boolean;
 }
 
 // PlacedItem keeps its element while its props stay the same, so a live value does not
@@ -310,6 +322,7 @@ const PlacedItem = ({
   itemKey,
   held,
   onDrag,
+  handle,
   children,
 }: PlacedItemProps): ReactElement => {
   const props: ElementProps = {
@@ -326,13 +339,15 @@ const PlacedItem = ({
     );
     props[ITEM_ATTRIBUTE] = itemKey;
     props.onPointerDown = (e) => onDrag(e, itemKey);
-  }
+  } else if (handle)
+    props.className = CSS.cls(children.props.className, DRAG_HANDLE_CLASS);
   return <>{cloneElement(children, props)}</>;
 };
 
 const Slot = ({
   side,
   layout,
+  scaled,
   onDrag,
   held,
   style,
@@ -347,6 +362,7 @@ const Slot = ({
           CSS.loc(side.side),
           Places.isLaidOut(side) && CSS.BEM("grid", "item", "laid-out"),
           side.align !== "center" && CSS.BEM("grid", "item", side.align),
+          scaled && CSS.BEM("grid", "item", "scaled"),
         )}
         gap="tiny"
         style={style}
@@ -360,6 +376,7 @@ const Slot = ({
             y={nudge.y}
             held={held === itemKey}
             onDrag={onDrag}
+            handle={side.side === "center"}
           >
             {children}
           </PlacedItem>
@@ -380,14 +397,22 @@ const Float = ({ item, layout, onDrag, held, offset }: FloatProps): ReactElement
   const { x, y } = isHeld ? offset : xy.ZERO;
   return (
     <SlotContext value={{ side, layout, floating: true }}>
-      <PlacedItem itemKey={itemKey} x={x} y={y} held={isHeld} onDrag={onDrag}>
+      <PlacedItem
+        itemKey={itemKey}
+        x={x}
+        y={y}
+        held={isHeld}
+        onDrag={onDrag}
+        handle={false}
+      >
         {children}
       </PlacedItem>
     </SlotContext>
   );
 };
 
-const SIDES: location.Outer[] = ["top", "bottom", "left", "right"];
+const SIDES: location.Location[] = ["top", "bottom", "left", "right", "center"];
+const NOTHING: Places.Inside = [];
 const NO_PLACES: schematic.Places = { items: [], sides: [] };
 
 interface Framed extends Custom.Placement {
@@ -587,7 +612,7 @@ export const Grid: FC<GridProps> = ({
   editable,
   allowRotate = true,
   children,
-  allowCenter = false,
+  inside = NOTHING,
   onRotate,
   onResize,
   onResizeStart,
@@ -602,6 +627,7 @@ export const Grid: FC<GridProps> = ({
   onPlacesChange,
   place,
   foot,
+  scale,
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
   // Position keys keep the body mounted while items come and go.
@@ -614,11 +640,11 @@ export const Grid: FC<GridProps> = ({
   const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
   const body = all.filter((child) => !placed.has(child));
   const frame = allowRotate ? { orientation, mirrored } : Places.UPRIGHT;
-  const stored = Places.arrange(items, places, frame, allowCenter);
+  const stored = Places.arrange(items, places, frame, inside);
   const placement = place?.(1);
   const inset = placement?.inset;
   const bodyStyle: CSSProperties | undefined =
-    inset == null && foot == null
+    inset == null && foot == null && scale == null
       ? undefined
       : {
           ...(inset == null
@@ -630,11 +656,19 @@ export const Grid: FC<GridProps> = ({
                 [INSET_LEFT]: `${inset.left}px`,
               }),
           ...(foot == null ? {} : { [FOOT]: `${foot}px` }),
+          ...(scale == null
+            ? {}
+            : {
+                [SCALE_GAP]: `${scale.gap}px`,
+                [SCALE_WIDTH]: `${scale.width}px`,
+                [SCALE_END]: `${Places.SCALE_END}px`,
+              }),
         };
   const style = placement?.effects ? undefined : bodyStyle;
   const insets =
     inset == null ? "" : `${inset.top} ${inset.right} ${inset.bottom} ${inset.left}`;
-  const bodyLayout = `${orientation}|${insets}|${foot ?? 0}`;
+  const scaled = scale == null ? "" : `${scale.side} ${scale.gap} ${scale.width}`;
+  const bodyLayout = `${orientation}|${insets}|${foot ?? 0}|${scaled}`;
   const { sides, hints, held, offset, startDrag } = usePlaceDrag({
     nodeKey,
     bodyRef,
@@ -642,12 +676,13 @@ export const Grid: FC<GridProps> = ({
     sides: stored,
     places,
     frame,
-    allowCenter,
+    inside,
     inset,
     foot,
+    scale,
     onChange: (next) => onPlacesChange?.({ places: next }),
   });
-  const slots = Places.layoutKey(sides);
+  const slots = `${bodyLayout}|${Places.layoutKey(sides)}`;
   const floats = items.filter(
     ({ floating, itemKey }) => floating === true && !Places.holds(sides, itemKey),
   );
@@ -677,11 +712,12 @@ export const Grid: FC<GridProps> = ({
   const onDrag = editable && !locked && onPlacesChange != null ? startDrag : undefined;
   return (
     <>
-      {[...SIDES, ...(allowCenter ? ["center" as const] : [])].map((side) => (
+      {SIDES.map((side) => (
         <Slot
           key={side}
           side={sides[side]}
           layout={slots}
+          scaled={scale?.side === side}
           onDrag={onDrag}
           held={held}
           style={style}
@@ -722,6 +758,9 @@ export const Grid: FC<GridProps> = ({
           </div>
         )}
         {body}
+        {scale != null && (
+          <div className={CSS.cls(Keepout.SCALE_CLASS, CSS.loc(scale.side))} />
+        )}
       </div>
     </>
   );

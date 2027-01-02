@@ -230,13 +230,14 @@ describe("channel/tree", () => {
         expect(stored.name).toBe(renamed);
         expect(stored.handle).toBe(renamed.toLowerCase());
       });
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     });
 
     it("asks before a rename moves the handle that a program names", async () => {
       const ch = await createVirtualChannel(client);
       const program = await createProgram(client, ch.handle);
-      await renderChannelTree(hostChannels(ch));
+      const handleStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+      await renderChannelTree(hostChannels(ch), handleStatuses);
       const renamed = await renameRow(ch.name);
       const dialog = await screen.findByRole("dialog", {
         name: `Rename channel ${ch.name} to ${renamed}`,
@@ -253,6 +254,11 @@ describe("channel/tree", () => {
         expect(stored).toMatchObject({ name: renamed, handle });
         expect(await readProgram(client, program)).toBe(programText(handle));
       });
+      // The status comes only after the dialog closes.
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+      );
+      expect(handleStatuses.mock.lastCall?.[0] ?? []).toEqual([]);
     });
 
     it("shows the old name again when the user cancels the rename", async () => {
@@ -280,8 +286,47 @@ describe("channel/tree", () => {
           handle: ch.handle,
         }),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
+    });
+
+    it("says that the handle moved when no dialog showed it", async () => {
+      const ch = await createChannel({ name: "", handle: uniqueName("pt") });
+      const handleStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+      await renderChannelTree(hostChannels(ch), handleStatuses);
+      const renamed = await renameRow(ch.handle);
+      const handle = renamed.toLowerCase();
+      await waitFor(() =>
+        expect(handleStatuses).toHaveBeenLastCalledWith([
+          expect.objectContaining({
+            variant: "info",
+            name: renamed,
+            message: `The handle is now ${handle}`,
+            description: expect.stringContaining(
+              `Files and scripts that use ${ch.handle} stop working.`,
+            ),
+          }),
+        ]),
+      );
+      expect((await client.channels.retrieve(ch.key)).handle).toBe(handle);
+    });
+
+    it("says nothing of the handle when a rename keeps it", async () => {
+      const ch = await createVirtualChannel(client);
+      const handleStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+      await renderChannelTree(hostChannels(ch), handleStatuses);
+      const renamed = await renameRow(ch.name, ch.name.toUpperCase());
+      await waitFor(async () =>
+        expect(await client.channels.retrieve(ch.key)).toMatchObject({
+          name: renamed,
+          handle: ch.handle,
+        }),
+      );
+      // The status comes only after the dialog closes.
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+      );
+      expect(handleStatuses.mock.lastCall?.[0] ?? []).toEqual([]);
     });
 
     it("says that the handle stays when another channel has the new one", async () => {
@@ -305,7 +350,7 @@ describe("channel/tree", () => {
           }),
         ]),
       );
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(await readProgram(client, program)).toBe(programText(ch.handle));
     });
 

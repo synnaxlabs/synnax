@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,8 +31,9 @@ const stateZ = z.object({
   position: positionZ.default("center"),
   /** The tab that the toolbar shows. */
   toolbarTab: toolbarTabZ.default("cells"),
-  /** The last tab selected in a cell's properties form. */
-  propertiesTab: Properties.tabKeyZ.optional(),
+  /** The last tab selected in a cell's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
+  propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   controlStatus: control.statusZ.default("released"),
 });
 export interface State extends z.infer<typeof stateZ> {}

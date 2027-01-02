@@ -69,13 +69,15 @@ await client.channels.rename(
 The [handle](/reference/channels#handles-and-names) follows the name. When you rename
 "Tank pressure" to "Ox tank pressure", the handle `tank_pressure` becomes
 `ox_tank_pressure`, with all that [a new handle changes](#what-a-new-handle-changes). A
-channel with no name, whose handle is its only text, gets a new handle in the same way.
-The data stays the same. In the Console, a dialog first lists the other records that the
-rename changes.
+channel with no name, whose handle is its only text, takes the handle of its first name,
+even when you set the old handle yourself. The data stays the same. In the Console, a
+dialog first lists the other records that the rename of a channel changes. When it
+changes none, a message gives the new handle.
 
 The handle stays when:
 
-- You set it yourself, and it differs from the handle that the old name gives.
+- The channel has a name, and you set a handle that differs from the one that the name
+  gives.
 - Another channel or folder in the folder has the new handle. The Console tells you
   which one.
 - The new name has no letter or digit that a handle can hold.
@@ -88,9 +90,10 @@ free number when its new handle is taken, such as `stand_a_2`.
 ## Change a handle
 
 We recommend that you [rename the channel](#what-a-new-name-changes) instead. Files,
-scripts, and Arc automations refer to a channel by its handle. A handle you set no
-longer follows the name, and files and scripts that use the old handle stop working. The
-handle follows the name again when you set it back to the handle that the name gives.
+scripts, and Arc automations refer to a channel by its handle. Files and scripts that
+use the old handle stop working. When the channel has a name, a handle you set no longer
+follows it. The handle follows the name again when you set it back to the handle that
+the name gives.
 
 <Client.Tabs>
 

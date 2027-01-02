@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,15 +33,16 @@ export const createArc = async (c: Synnax = client): Promise<arc.Arc> =>
     source: { mode: "text" },
   });
 
-/** Creates an Arc and binds it to a new rack, which gives the Arc a task. */
+/** Binds source, or a new Arc, to a new rack, which gives the Arc a task. */
 export const createBoundArc = async (
   c: Synnax = client,
+  source?: arc.Arc,
 ): Promise<{ arc: arc.Arc; task: task.Task }> => {
   const rck = await c.racks.create({
     name: uniqueName("rack"),
     integrations: [rack.integrationZ.enum.arc],
   });
-  const a = await createArc(c);
+  const a = source ?? (await createArc(c));
   const tsk = await c.arcs.updateTask(a.key, { rack: rck.key });
   if (tsk == null) throw new Error("expected a deployment task");
   return { arc: a, task: tsk };
@@ -66,17 +67,12 @@ export const createArcBeforeUnits = async (
       text: { raw: `${input.handle} > 50psi -> ${output.handle}` },
     },
   });
-  const rck = await client.racks.create({
-    name: uniqueName("rack"),
-    integrations: [rack.integrationZ.enum.arc],
-  });
-  const tsk = await client.arcs.updateTask(created.key, { rack: rck.key });
-  if (tsk == null) throw new Error("expected a deployment task");
+  const bound = await createBoundArc(client, created);
   await client.channels.dispatch(
     input.key,
     channel.labelUnit({ key: channel.UNLABELED_UNIT, unit }),
   );
-  return { arc: created, task: tsk };
+  return bound;
 };
 
 /**

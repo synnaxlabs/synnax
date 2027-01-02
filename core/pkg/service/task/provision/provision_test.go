@@ -1382,6 +1382,17 @@ var _ = Describe("Service", func() {
 				To(Equal("V"))
 		})
 
+		It("Should make a channel whose first samples are in its unit", func(
+			ctx SpecContext,
+		) {
+			t := readTask(dev, analog("a", "AIN0"))
+			Expect(create(ctx, &t)).To(Succeed())
+			made := retrieveChannel(ctx, keyAt(t, "a", "channel"))
+			Expect(made.Unit).To(Equal(channel.UnlabeledUnit))
+			Expect(made.Units).
+				To(Equal(map[channel.UnitKey]string{channel.UnlabeledUnit: "V"}))
+		})
+
 		It("Should state the unit of the port for raw readings", func(ctx SpecContext) {
 			sc := pressure(ctx, "bar")
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
