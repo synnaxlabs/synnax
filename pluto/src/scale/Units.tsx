@@ -18,6 +18,6 @@ export interface UnitsProps {
 /** The units that a scale turns into each other, as "V → psi", or the one it has. */
 export const Units = ({ scale: { rawUnit, scaledUnit } }: UnitsProps): ReactElement => (
   <Text.Text el="span" level="small" color={9} overflow="nowrap">
-    {[rawUnit, scaledUnit].filter((unit) => unit !== "").join(" → ")}
+    {[rawUnit, scaledUnit].filter((unit) => unit.trim() !== "").join(" → ")}
   </Text.Text>
 );

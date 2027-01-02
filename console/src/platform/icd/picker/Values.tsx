@@ -255,8 +255,14 @@ const Cells = ({ value }: { value: Value }) => {
           </Text.Text>
         )}
       </Flex.Box>
-      <Text.Text level="small" color={9} overflow="fade" variant="numeric">
-        {sample ?? "–"}
+      <Text.Text
+        level="small"
+        color={9}
+        overflow="fade"
+        variant="numeric"
+        square={false}
+      >
+        {sample ?? "-"}
       </Text.Text>
       <Text.Text level="small" color={9} overflow="fade">
         {lock?.label ?? dataType}

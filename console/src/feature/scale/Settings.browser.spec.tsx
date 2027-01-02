@@ -170,6 +170,40 @@ describe("Scale.Settings", () => {
     await search(s.name);
     expect(line(s.name).textContent).toContain("V → psi");
     expect(line(s.name).textContent).toContain(s.serialNumber);
+    expect(within(line(s.name)).queryByTitle(/^No (units|serial number)$/)).toBeNull();
+  });
+
+  it("should show a hyphen for each detail that a scale does not have", async () => {
+    const bare = await createScale({ rawUnit: "", scaledUnit: "" });
+    await renderScales();
+    await search(bare.name);
+    const cells = within(line(bare.name));
+    ["No units", "No serial number", "No due date"].forEach((title) =>
+      expect(cells.getByTitle(title).textContent).toBe("-"),
+    );
+  });
+
+  it("should show a hyphen for a detail that holds only spaces", async () => {
+    const blank = await createScale({
+      rawUnit: " ",
+      scaledUnit: " ",
+      serialNumber: " ",
+    });
+    await renderScales();
+    await search(blank.name);
+    const cells = within(line(blank.name));
+    ["No units", "No serial number"].forEach((title) =>
+      expect(cells.getByTitle(title).textContent).toBe("-"),
+    );
+  });
+
+  it("should leave out a unit that holds only spaces", async () => {
+    const s = await createScale({ rawUnit: " ", scaledUnit: "psi" });
+    await renderScales();
+    await search(s.name);
+    const cells = within(line(s.name));
+    expect(cells.getByText("psi").textContent).toBe("psi");
+    expect(cells.queryByTitle("No units")).toBeNull();
   });
 
   it("should find a scale by its serial number", async () => {
