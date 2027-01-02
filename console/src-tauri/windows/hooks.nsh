@@ -37,9 +37,9 @@ FunctionEnd
 
 ; Windows itself can hold a program for a moment after an install, such as to read its
 ; icon. The template then finds a holder that it cannot stop, and aborts. This waits for
-; up to 10 seconds, and only for such a holder: the template can stop an open Console.
+; up to 5 seconds, and only for such a holder: the template can stop an open Console.
 !macro WaitForWindows folder
-  ${For} $R9 1 100
+  ${For} $R9 1 50
     StrCpy $3 0
     !insertmacro RestartManager_StartSession $R0
     ${If} $R0 != ""
