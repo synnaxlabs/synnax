@@ -878,6 +878,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			term string,
 			allowed func(resource.ID) bool,
 		) ([]resource.Resource, error) {
+			// The default limit bounds the reads for a word that many devices share.
 			q := resource.SearchQuery{Term: term, Types: resource.DeviceTypes()}
 			if allowed != nil {
 				q.Except = func(id resource.ID) bool { return !allowed(id) }

@@ -299,6 +299,24 @@ var _ = Describe("Search by point", func() {
 		Expect(asked).To(Equal([][]resource.ID{{left}}))
 	})
 
+	It("Should skip each device whose name alone matches every word", func(
+		ctx SpecContext,
+	) {
+		open(ctx, channel.ServiceConfig{
+			DevicePoints: devicePoints,
+			// The handle of right still holds its old name, "DAQ left".
+			SearchDevices: func(
+				context.Context, gorp.Snapshot, string, func(resource.ID) bool,
+			) ([]resource.Resource, error) {
+				return []resource.Resource{
+					{ID: right, Name: "Bay 3"}, {ID: left, Name: "DAQ left"},
+				}, nil
+			},
+		})
+		Expect(retrieve(ctx, "daq left", every)).To(Equal([]string{"daq_left_ain2"}))
+		Expect(asked).To(Equal([][]resource.ID{{right}}))
+	})
+
 	It("Should match names alone without ByPoint", func(ctx SpecContext) {
 		open(ctx, full)
 		var res []channel.Channel

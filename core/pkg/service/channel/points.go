@@ -44,10 +44,9 @@ type DevicePointsFunc func(
 	allowed func(resource.ID) bool,
 ) ([]Point, error)
 
-// SearchDevicesFunc returns the devices that allowed accepts and whose names match
-// term,
-// as snap holds them and closest match first. Either each name matches every word of
-// term, or none does. A nil allowed accepts every device.
+// SearchDevicesFunc returns the devices that allowed accepts and that match a word of
+// term, as snap holds them and closest match first. A device can match by text other
+// than its name, such as its handle. A nil allowed accepts every device.
 type SearchDevicesFunc func(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -92,13 +91,7 @@ func MatchDevices(devices ...resource.ID) Filter {
 // device and no task that Allow refuses. Call ByPoint before Where. A search fails when
 // the Service has no DevicePoints or no SearchDevices.
 func (r Retrieve) ByPoint() Retrieve {
-	r.indexes.search = r.indexes.search.Extend(func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		term string,
-	) (search.Result[Key], error) {
-		return r.points.search(ctx, snap, term, r.access.allowed)
-	})
+	r.indexes.search = r.points.extend(r.indexes.search, r.access)
 	return r
 }
 
@@ -110,23 +103,32 @@ func (s *Service) SearchByPoint(
 	snap gorp.Snapshot,
 	q search.Query[resource.ID],
 ) (search.Result[resource.ID], error) {
-	var allowed func(resource.ID) bool
+	var a access
 	if q.Except != nil {
-		allowed = func(id resource.ID) bool { return !q.Except(id) }
+		a.allowed = func(id resource.ID) bool { return !q.Except(id) }
 	}
-	return s.provider(s.indexes.search.Extend(func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		term string,
-	) (search.Result[Key], error) {
-		return s.points.search(ctx, snap, term, allowed)
-	})).Search(ctx, snap, q)
+	return s.provider(s.points.extend(s.indexes.search, &a)).Search(ctx, snap, q)
 }
 
 // pointSource reads where tasks use channels on devices.
 type pointSource struct {
 	devicePoints  DevicePointsFunc
 	searchDevices SearchDevicesFunc
+}
+
+// extend returns a view of index that also finds the channels at the points that a term
+// names. It reads a when it searches.
+func (s pointSource) extend(
+	index *gorp.SearchIndex[Key, *Channel],
+	a *access,
+) *gorp.SearchIndex[Key, *Channel] {
+	return index.Extend(func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		term string,
+	) (search.Result[Key], error) {
+		return s.search(ctx, snap, term, a.allowed)
+	})
 }
 
 // search returns the channels at the points that term names.
@@ -140,9 +142,15 @@ func (s pointSource) search(
 		return search.Result[Key]{}, errNoDevicePoints
 	}
 	devices, err := s.searchDevices(ctx, snap, term, allowed)
-	// A name that matches every word would find each channel of its device.
-	if err != nil || len(devices) == 0 || search.Matches(term, devices[0].Name) {
+	if err != nil {
 		return search.Result[Key]{}, err
+	}
+	// A name that matches every word would find each channel of its device.
+	devices = lo.Reject(devices, func(d resource.Resource, _ int) bool {
+		return search.Matches(term, d.Name)
+	})
+	if len(devices) == 0 {
+		return search.Result[Key]{}, nil
 	}
 	places := make(map[resource.ID]int, len(devices))
 	ids := make([]resource.ID, len(devices))

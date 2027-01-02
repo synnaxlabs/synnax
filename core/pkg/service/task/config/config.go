@@ -1197,8 +1197,7 @@ func (r Registry) Points(
 }
 
 // pointsOf returns the points of the task whose config record holder is, in the order
-// of
-// the config, or nil when holder is not a config record.
+// of the config, or nil when holder is not a config record.
 func (r Registry) pointsOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
