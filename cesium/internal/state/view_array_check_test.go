@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,8 +10,6 @@
 package state_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -31,13 +29,13 @@ var _ = Describe("Check: the arrays of the views of a segment", func() {
 		w         *state.Writer
 		clk, data uint64
 	)
-	BeforeEach(func() {
+	BeforeEach(func(ctx SpecContext) {
 		a = &appended{}
 		s = MustSucceed(state.Open(config(a), head(5, 3)))
 		a.s = s
 		run(s)
 		w = MustSucceed(s.OpenWriter(
-			context.Background(),
+			ctx,
 			clockWriter(100, false, 5, 6),
 		))
 		clk, data = MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
