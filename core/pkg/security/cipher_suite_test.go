@@ -63,12 +63,13 @@ var _ = Describe("Cipher suite", func() {
 		return strings.TrimSpace(line)
 	}
 
-	// negotiate dials addr with the default config of a Go client and returns the
-	// cipher suite of the connection.
+	// negotiate dials addr with a Go client that offers a group for each mode, and
+	// returns the cipher suite of the connection.
 	negotiate := func(addr string) (uint16, error) {
 		conn, err := tls.Dial("tcp", addr, &tls.Config{
-			RootCAs:    roots,
-			ServerName: "localhost",
+			RootCAs:          roots,
+			ServerName:       "localhost",
+			CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.MLKEM1024},
 		})
 		if err != nil {
 			return 0, err

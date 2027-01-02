@@ -40,6 +40,19 @@ const (
 	maxResponse = 1 << 20
 )
 
+// keyExchangeGroups are the default groups of the Go runtime, and MLKEM1024, the only
+// group that a Core with --key-exchange=cnsa2 accepts.
+var keyExchangeGroups = []tls.CurveID{
+	tls.X25519MLKEM768,
+	tls.SecP256r1MLKEM768,
+	tls.SecP384r1MLKEM1024,
+	tls.X25519,
+	tls.CurveP256,
+	tls.CurveP384,
+	tls.CurveP521,
+	tls.MLKEM1024,
+}
+
 // client calls the API of the Core on this computer.
 type client struct {
 	http   *http.Client
@@ -91,9 +104,10 @@ func connect(ctx context.Context, cfg Config) (client, error) {
 			return client{}, err
 		}
 		transport.TLSClientConfig = &tls.Config{
-			RootCAs:    roots,
-			ServerName: host,
-			MinVersion: tls.VersionTLS12,
+			RootCAs:          roots,
+			ServerName:       host,
+			MinVersion:       tls.VersionTLS12,
+			CurvePreferences: keyExchangeGroups,
 		}
 	}
 	c.http = &http.Client{

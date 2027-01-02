@@ -80,10 +80,9 @@ administrator must set such a password again.
 <Field.Item name="--key-exchange" type="string" default='"any"' env="SYNNAX_KEY_EXCHANGE">
 
 Sets the TLS key exchange groups that the Core accepts. `any` accepts the Go defaults.
-`hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the ML-KEM-1024 groups,
-SecP384r1MLKEM1024 and MLKEM1024, and only the TLS_AES_256_GCM_SHA384 cipher suite.
-Other clients fail the TLS handshake. `hybrid` and `cnsa2` are not valid with
-`--insecure`. See
+`hybrid` accepts only ML-KEM groups. `cnsa2` accepts only the MLKEM1024 group and the
+TLS_AES_256_GCM_SHA384 cipher suite, so it refuses SecP384r1MLKEM1024. Other clients
+fail the TLS handshake. `hybrid` and `cnsa2` are not valid with `--insecure`. See
 [Choose the key exchange](/reference/enterprise/tls#choose-the-key-exchange).
 
 </Field.Item>

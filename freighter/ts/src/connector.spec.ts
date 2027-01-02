@@ -398,8 +398,8 @@ describe("trustCA", () => {
     });
   });
 
-  // The second list is the groups of a Core in cnsa2 mode.
-  describe.each(["X25519MLKEM768", "SecP384r1MLKEM1024:MLKEM1024"])(
+  // A Core in cnsa2 mode accepts only MLKEM1024.
+  describe.each(["X25519MLKEM768", "MLKEM1024"])(
     "with a server that offers only %s",
     (groups) => {
       let limited: Server;
@@ -510,7 +510,7 @@ describe("trustCA", () => {
     };
 
     it.each(["3.5.0", "3.5.0+quic", "4.0.0"])(
-      "should add the CNSA 2.0 groups with OpenSSL %s",
+      "should add the ML-KEM-1024 groups with OpenSSL %s",
       async (openssl) => {
         expect(await ecdhCurveOf(openssl)).toBe(
           "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024",
@@ -547,7 +547,7 @@ describe("trustCA", () => {
         {
           key: readFileSync(join(dir, "server.key")),
           cert: readFileSync(join(dir, "server.crt")),
-          ecdhCurve: "SecP384r1MLKEM1024:MLKEM1024",
+          ecdhCurve: "MLKEM1024",
         },
         (_, res) => res.end(),
       );
@@ -597,10 +597,9 @@ describe("trustCA", () => {
       expect(err).toHaveProperty(
         "message",
         `https://${cnsa2Endpoint.host}:${cnsa2Endpoint.port} refused the TLS key ` +
-          "exchange. The Core may accept only the CNSA 2.0 groups " +
-          "SecP384r1MLKEM1024 and MLKEM1024. This Node.js links OpenSSL 3.0.13, " +
-          "which has no ML-KEM groups. Use a Node.js that links OpenSSL 3.5 or " +
-          "later, such as Node.js 22.20.0 or 24.5.0",
+          "exchange. The Core may accept only the CNSA 2.0 group MLKEM1024. " +
+          "This Node.js links OpenSSL 3.0.13, which has no ML-KEM groups. Use a " +
+          "Node.js that links OpenSSL 3.5 or later, such as Node.js 22.20.0 or 24.5.0",
       );
     });
 

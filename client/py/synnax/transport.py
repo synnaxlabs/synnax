@@ -70,7 +70,7 @@ _MIN_KEEP_ALIVE = TimeSpan.SECOND
 _MIN_POST_QUANTUM_OPENSSL = (3, 5)
 # The first Python release that can choose the key exchange groups of a context.
 _MIN_GROUPS_PYTHON = (3, 15)
-# The OpenSSL defaults, then the ML-KEM-1024 groups that a Core in cnsa2 mode accepts.
+# The OpenSSL defaults, then ML-KEM-1024. A Core in cnsa2 mode accepts only MLKEM1024.
 # The defaults keep their order and key shares, so only a cnsa2 Core costs a round trip.
 _GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024"
 # The type of the supported_groups extension of a ClientHello.
@@ -114,8 +114,8 @@ def _cnsa2_gap(
     openssl_version: tuple[int, ...],
     groups_configured: Callable[[], bool],
 ) -> str | None:
-    """Returns why the client does not offer the groups of a Core in cnsa2 mode, and
-    what to do, or None when it offers them."""
+    """Returns why the client does not offer the group of a Core in cnsa2 mode, and
+    what to do, or None when it offers it."""
     if openssl_version[:2] < _MIN_POST_QUANTUM_OPENSSL:
         found = _format_openssl(openssl_version)
         return (
@@ -126,12 +126,12 @@ def _cnsa2_gap(
         found = ".".join(str(v) for v in python_version[:3])
         return (
             f"Python {found} cannot choose TLS key exchange groups. Use Python 3.15 or "
-            "later, or add the groups in an OpenSSL configuration file"
+            "later, or add MLKEM1024 in an OpenSSL configuration file"
         )
     if groups_configured():
         return (
             "an OpenSSL configuration sets the TLS key exchange groups. Add "
-            "SecP384r1MLKEM1024 or MLKEM1024 to its Groups"
+            "MLKEM1024 to its Groups"
         )
     return None
 
@@ -173,7 +173,7 @@ def _groups_configured() -> bool:
 
 
 def _offer_groups(ctx: ssl.SSLContext) -> None:
-    """Adds the CNSA 2.0 groups to the OpenSSL defaults of ctx."""
+    """Adds the ML-KEM-1024 groups to the OpenSSL defaults of ctx."""
     if sys.version_info >= (3, 15):
         # truststore does not pass set_groups to the context that it wraps.
         inner = ctx._ctx if isinstance(ctx, truststore.SSLContext) else ctx
@@ -191,13 +191,13 @@ def _handshake_refused(e: BaseException | None) -> bool:
 
 def _cnsa2_message(e: BaseException, gap: str) -> str:
     return (
-        f"{e}. The Core may accept only the CNSA 2.0 key exchange groups "
-        f"SecP384r1MLKEM1024 and MLKEM1024, and {gap}."
+        f"{e}. The Core may accept only the CNSA 2.0 key exchange group "
+        f"MLKEM1024, and {gap}."
     )
 
 
 def _cnsa2_middleware(gap: str) -> Middleware:
-    """Names the missing CNSA 2.0 groups in the error of a refused handshake."""
+    """Names the missing MLKEM1024 group in the error of a refused handshake."""
 
     def middleware(ctx: Context, next_: Next) -> Context:
         try:
@@ -211,7 +211,7 @@ def _cnsa2_middleware(gap: str) -> Middleware:
 
 
 def _async_cnsa2_middleware(gap: str) -> AsyncMiddleware:
-    """Names the missing CNSA 2.0 groups in the error of a refused handshake."""
+    """Names the missing MLKEM1024 group in the error of a refused handshake."""
 
     async def middleware(ctx: Context, next_: AsyncNext) -> Context:
         try:
@@ -403,10 +403,10 @@ class Transport:
         :param openssl_version: The version of the OpenSSL that Python links. When
             secure is True and the version is before 3.5, the client warns once per
             process with a PostQuantumTLSWarning, because it cannot use post-quantum
-            key exchange. The client offers the CNSA 2.0 groups SecP384r1MLKEM1024 and
-            MLKEM1024 with Python 3.15 or later and OpenSSL 3.5 or later, unless an
-            OpenSSL configuration sets the groups. Else a refused handshake raises an
-            Unreachable that names the missing groups.
+            key exchange. The client offers SecP384r1MLKEM1024 and MLKEM1024 with
+            Python 3.15 or later and OpenSSL 3.5 or later, unless an OpenSSL
+            configuration sets the groups. Else a refused handshake raises an
+            Unreachable that names the missing MLKEM1024 group.
         :param python_version: The version of Python.
         :raises ValueError: If ca_cert is set and secure is False, if keep_alive is
             under one second but not zero, or if keep_alive_timeout is not longer than a

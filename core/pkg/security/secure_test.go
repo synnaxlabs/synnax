@@ -192,21 +192,35 @@ var _ = Describe("Key exchange", func() {
 			}
 		})
 
-		DescribeTable("Should accept a client that offers an ML-KEM-1024 group",
-			func(group tls.CurveID) {
+		DescribeTable("Should use MLKEM1024 with a client that offers it",
+			func(groups ...tls.CurveID) {
 				lis, handshakes := serve(security.KeyExchangeCNSA2)
-				Expect(dial(lis, group)).To(Succeed())
+				conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
+					RootCAs:          roots,
+					ServerName:       "localhost",
+					CurvePreferences: groups,
+				}))
+				Expect(conn.ConnectionState().CurveID).To(Equal(tls.MLKEM1024))
+				Expect(conn.Close()).To(Succeed())
 				Eventually(handshakes).Should(Receive(BeNil()))
 				Expect(warnings()).To(BeEmpty())
 			},
-			Entry("SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024),
-			Entry("MLKEM1024", tls.MLKEM1024),
+			Entry("alone", tls.MLKEM1024),
+			Entry("with SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024, tls.MLKEM1024),
+			Entry("with X25519MLKEM768", tls.X25519MLKEM768, tls.MLKEM1024),
 		)
 
-		It("Should refuse a client that offers only X25519MLKEM768", func() {
-			lis, handshakes := serve(security.KeyExchangeCNSA2)
-			expectRefused(lis, handshakes, tls.X25519MLKEM768)
-		})
+		DescribeTable("Should refuse a client that does not offer MLKEM1024",
+			func(groups ...tls.CurveID) {
+				lis, handshakes := serve(security.KeyExchangeCNSA2)
+				expectRefused(lis, handshakes, groups...)
+				entries := logs.FilterMessageSnippet("refused a TLS client").All()
+				Expect(entries).To(HaveLen(1))
+				Expect(entries[0].Message).To(ContainSubstring("(MLKEM1024)"))
+			},
+			Entry("SecP384r1MLKEM1024", tls.SecP384r1MLKEM1024),
+			Entry("X25519MLKEM768", tls.X25519MLKEM768),
+		)
 
 		It("Should limit the TLS 1.3 suites of the process to AES-256", func() {
 			serve(security.KeyExchangeCNSA2)
@@ -286,7 +300,7 @@ var _ = Describe("Key exchange", func() {
 			entries := logs.FilterMessageSnippet("--key-exchange=cnsa2").All()
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].Message).To(And(
-				ContainSubstring("(SecP384r1MLKEM1024, MLKEM1024)"),
+				ContainSubstring("(MLKEM1024)"),
 				ContainSubstring("(any, hybrid, or cnsa2)"),
 			))
 		})
