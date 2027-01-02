@@ -35,8 +35,8 @@ export type Key = z.infer<typeof keyZ>;
 
 const githubAppAuthZSchema = tls.tlsZ.extend({
   type: z.literal("github_app"),
-  /** clientId is the client ID of the GitHub App. */
-  clientId: z.string().min(1, "Client ID is required"),
+  /** clientID is the client ID of the GitHub App. */
+  clientID: z.string().min(1, "Client ID is required"),
   /** privateKey is the secret that holds the private key of the App. */
   privateKey: secret.keyZ
     .min(1, "Private key is required")

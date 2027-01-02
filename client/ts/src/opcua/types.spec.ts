@@ -34,8 +34,8 @@ describe("readConfigZ samples per read", () => {
     sampleRate: 1e9,
     streamRate,
     channels: [
-      { key: "a", nodeId: "ns=2;i=1" },
-      { key: "b", nodeId: "ns=2;i=2", disabled: true },
+      { key: "a", nodeID: "ns=2;i=1" },
+      { key: "b", nodeID: "ns=2;i=2", disabled: true },
     ],
   });
 

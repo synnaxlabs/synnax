@@ -45,7 +45,7 @@ export const encode = (
     const row = [
       ch.name,
       ch.nodeName,
-      ch.nodeId,
+      ch.nodeID,
       "field" in ch ? ch.field : "",
       ch.dataType ?? "",
       String(!ch.disabled),
@@ -57,7 +57,7 @@ export const encode = (
     rows.unshift([
       "",
       time.nodeName,
-      time.nodeId,
+      time.nodeID,
       time.field,
       DataType.TIMESTAMP.toString(),
       "true",
@@ -99,8 +99,8 @@ const parseDataType = (value: string, row: number): string => {
   return lower;
 };
 
-const nodeName = (nodeId: string, field: string): string => {
-  const name = NODE_ID_IDENTIFIER.exec(nodeId)?.[1] ?? nodeId;
+const nodeName = (nodeID: string, field: string): string => {
+  const name = NODE_ID_IDENTIFIER.exec(nodeID)?.[1] ?? nodeID;
   return field === "" ? name : `${name}.${field}`;
 };
 
@@ -135,22 +135,22 @@ export const decode = <C extends Channel>(
       const c = columns.indexOf(column);
       return c === -1 ? "" : csv.removeFormulaGuard(cells[c] ?? "");
     };
-    const nodeId = cell("node_id");
-    if (nodeId === "") throw new Error(`Row ${row} has no node_id.`);
+    const nodeID = cell("node_id");
+    if (nodeID === "") throw new Error(`Row ${row} has no node_id.`);
     const field = cell("field");
     const dataType = parseDataType(cell("data_type"), row);
     const enabled = parseBoolean(cell("enabled"), "enabled", row) ?? true;
     const isTime = timed && (parseBoolean(cell(timeColumn), timeColumn, row) ?? false);
-    const name = cell("node_name") || nodeName(nodeId, field);
-    const key = Device.nodeIdentity({ nodeId, field });
+    const name = cell("node_name") || nodeName(nodeID, field);
+    const key = Device.nodeIdentity({ nodeID, field });
     if (isTime && enabled) {
       if (timeRow !== 0)
         throw new Error(`Row ${row} sets time, but row ${timeRow} already does.`);
       timeRow = row;
-      if (held == null) decoded.time = { nodeId, nodeName: name, field };
+      if (held == null) decoded.time = { nodeID, nodeName: name, field };
       else if (Device.nodeIdentity(held) !== key)
         throw new Error(
-          `Row ${row} sets time, but the task already has the time node ${held.nodeName || held.nodeId}.`,
+          `Row ${row} sets time, but the task already has the time node ${held.nodeName || held.nodeID}.`,
         );
       return;
     }
@@ -158,7 +158,7 @@ export const decode = <C extends Channel>(
     const ch = convert({
       key,
       name,
-      nodeId,
+      nodeID,
       field,
       dataType,
       isArray: false,

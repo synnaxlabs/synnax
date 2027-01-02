@@ -195,7 +195,7 @@ oracle_language:
   - *ts
   - oracle/lsp/extensions/vscode/**
 
-x_ts: &x_ts
+x_ts_module: &x_ts_module
   - *ts
   - x/ts/**
   # The data type specs read the widening vectors that x_py shares.
@@ -203,32 +203,37 @@ x_ts: &x_ts
   # The unit specs read the cases that x_go shares.
   - x/testdata/unit/**
 
+x_ts:
+  - *x_ts_module
+  # The case conversion specs read every name in the schemas.
+  - schemas/**/*.oracle
+
 alamos_ts: &alamos_ts
   - *ts
-  - *x_ts
+  - *x_ts_module
   - alamos/ts/**
 
 drift: &drift
   - *ts
-  - *x_ts
+  - *x_ts_module
   - drift/**
 
 lyra: &lyra
   - *ts
-  - *x_ts
+  - *x_ts_module
   - lyra/**
 
 freighter_ts: &freighter_ts
   - *alamos_ts
   - *ts
-  - *x_ts
+  - *x_ts_module
   - freighter/ts/**
 
 client_ts: &client_ts
   - *alamos_ts
   - *freighter_ts
   - *ts
-  - *x_ts
+  - *x_ts_module
   - client/ts/**
   # The client's filter, orphan, path, and reduce specs read the Core's shared vectors.
   - core/testdata/filter/**
@@ -245,7 +250,7 @@ pluto: &pluto
   - *freighter_ts
   - *lyra
   - *ts
-  - *x_ts
+  - *x_ts_module
   - pluto/**
   # The hold specs read the hold vectors that arc_go shares.
   - x/testdata/hold/**
@@ -254,7 +259,7 @@ portal:
   - *client_ts
   - *lyra
   - *ts
-  - *x_ts
+  - *x_ts_module
   - .github/workflows/build.site.yaml
   - site/portal/**
 
@@ -265,7 +270,7 @@ console: &console
   - *lyra
   - *pluto
   - *ts
-  - *x_ts
+  - *x_ts_module
   - console/**
   # The data type and route specs read the Core's shared tables.
   - core/pkg/service/icd/testdata/data_types.json
@@ -278,7 +283,7 @@ manager:
   - *client_ts
   - *lyra
   - *ts
-  - *x_ts
+  - *x_ts_module
   # The settings spec reads the ports that browsers block.
   - core/testdata/manager/blocked_ports.json
   - manager/**
@@ -325,7 +330,7 @@ docs:
   - *lyra
   - *site_common
   - *ts
-  - *x_ts
+  - *x_ts_module
   - .github/workflows/test.docs.yaml
   - site/docs/**
   # The link check reads the links of the posts.
@@ -343,7 +348,7 @@ studio: &studio
   - *client_ts
   - *lyra
   - *ts
-  - *x_ts
+  - *x_ts_module
   - studio/**
 
 knip:

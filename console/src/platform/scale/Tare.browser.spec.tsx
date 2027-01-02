@@ -104,7 +104,7 @@ const renderSection = async (
         status: { details: { running, configHash: drifted ? "old" : "new" } },
         config: opcua.readConfigZ.parse({
           channels: [
-            { key: "input0", nodeName: "Load", nodeId: "NS=2;I=1", channel, raw },
+            { key: "input0", nodeName: "Load", nodeID: "NS=2;I=1", channel, raw },
           ],
         }),
       },

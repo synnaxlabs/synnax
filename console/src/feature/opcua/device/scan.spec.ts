@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,7 +25,7 @@ describe("Scanned Nodes", () => {
     });
     expect(node).toEqual({
       key: "ns=2;s=A",
-      nodeId: "ns=2;s=A",
+      nodeID: "ns=2;s=A",
       name: "Node A",
       nodeClass: "Variable",
       dataType: "float32",

@@ -29,10 +29,10 @@ await preloadForms(OPCUA.Task.FORMS);
 
 const createReadChannel = (): OPCUA.Task.ReadChannel => {
   const nodeName = uniqueName("node").replace(/_/g, "");
-  const nodeId = `nsu=urn:bench;s=${nodeName}`;
+  const nodeID = `nsu=urn:bench;s=${nodeName}`;
   return {
-    key: nodeId,
-    nodeId,
+    key: nodeID,
+    nodeID,
     nodeName,
     channel: 0,
     disabled: false,
@@ -61,14 +61,14 @@ const createDraft = async (device: string, channels: OPCUA.Task.ReadChannel[]) =
 
 const deploy = async (
   taskKey: string,
-  { nodeName, nodeId }: OPCUA.Task.ReadChannel,
+  { nodeName, nodeID }: OPCUA.Task.ReadChannel,
 ) => {
   const { container, unmount } = await renderTaskFormTab(
     OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE],
     { client, taskKey },
   );
   await awaitEditableForm();
-  await screen.findByText(`${nodeName} ${nodeId}`);
+  await screen.findByText(`${nodeName} ${nodeID}`);
   const deployed = await deployAndAwaitTask(
     client,
     container,
@@ -107,7 +107,7 @@ describe("Read with typed servers", () => {
     const folderName = uniqueName("Line").replace(/_/g, "");
     const folder: OPCUA.Device.ScannedNode = {
       key: `ns=1;s=${folderName}`,
-      nodeId: `ns=1;s=${folderName}`,
+      nodeID: `ns=1;s=${folderName}`,
       name: folderName,
       nodeClass: "Object",
       dataType: "",
@@ -130,6 +130,6 @@ describe("Read with typed servers", () => {
     });
     await dragNode(folder.name, held);
     const { args } = await search.answered;
-    expect(args).toEqual({ device: server.key, nodeId: folder.nodeId });
+    expect(args).toEqual({ device: server.key, nodeID: folder.nodeID });
   });
 });

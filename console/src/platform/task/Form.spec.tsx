@@ -1602,7 +1602,7 @@ describe("Driver field errors", () => {
         .array(
           z.object({
             key: z.string(),
-            nodeId: z.string(),
+            nodeID: z.string(),
             nodeName: z.string(),
             dataType: z.string(),
           }),
@@ -1616,7 +1616,7 @@ describe("Driver field errors", () => {
   const ReadForm: FC = () => (
     <>
       <PForm.NumericField path={readPath.config.sampleRate} />
-      <PForm.TextField path={readPath.config.channels.second.nodeId} />
+      <PForm.TextField path={readPath.config.channels.second.nodeID} />
     </>
   );
   ReadForm.displayName = "ReadForm";
@@ -1647,8 +1647,8 @@ describe("Driver field errors", () => {
         device,
         sampleRate: 10,
         channels: [
-          { ...node, key: "first", nodeId: "ns=2;i=1" },
-          { ...node, key: "second", nodeId: "ns=2;i=2" },
+          { ...node, key: "first", nodeID: "ns=2;i=1" },
+          { ...node, key: "second", nodeID: "ns=2;i=2" },
         ],
       },
     });

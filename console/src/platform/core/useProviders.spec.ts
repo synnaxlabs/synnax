@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,7 +31,7 @@ const PROVIDER: auth.OIDCLogin = {
   provider: "company-sso",
   issuer: "https://sso.example.com",
   authorizationEndpoint: "https://sso.example.com/authorize",
-  clientId: "synnax",
+  clientID: "synnax",
 };
 
 describe("useProviders", () => {

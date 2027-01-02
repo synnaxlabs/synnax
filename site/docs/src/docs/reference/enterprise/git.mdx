@@ -165,7 +165,7 @@ const key = await client.secrets.create({
 
 const rig = await client.git.remotes.create({
   url: "https://github.com/fridge/rig.git",
-  auth: { type: "github_app", clientId: "<your-client-id>", privateKey: key.key },
+  auth: { type: "github_app", clientID: "<your-client-id>", privateKey: key.key },
 });
 ```
 

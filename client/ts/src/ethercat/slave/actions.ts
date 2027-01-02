@@ -34,7 +34,7 @@ const documentZ = z.object({
   name: z.string(),
   handle: z.string(),
   serial: z.number(),
-  vendorId: z.number(),
+  vendorID: z.number(),
   productCode: z.number(),
   revision: z.number(),
   master: etherCATMaster.keyZ,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       rack: rack.key,
       name: uniqueName("mqtt_broker"),
       address: { host: "localhost" },
-      clientId: "press-1",
+      clientID: "press-1",
       keepAlive: TimeSpan.seconds(45),
     });
     await openEdit(broker.key);
@@ -212,7 +212,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         name: broker.name,
         address: broker.address,
-        sparkplug: { mode: { type: "primary", hostId: "scada" } },
+        sparkplug: { mode: { type: "primary", hostID: "scada" } },
       }),
     );
   });
@@ -281,7 +281,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       });
       await submitAndPass(rack.key);
       await waitFor(async () =>
-        expect((await client.mqtt.brokers.retrieve({ key: broker.key })).clientId).toBe(
+        expect((await client.mqtt.brokers.retrieve({ key: broker.key })).clientID).toBe(
           "plant-client",
         ),
       );
@@ -290,7 +290,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     it("should load the client ID of a broker", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {
-        clientId: "stored-client",
+        clientID: "stored-client",
       });
       await openEdit(broker.key);
       await openSection("Session");
@@ -300,7 +300,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     it("should store no client ID when the field is empty", async () => {
       const rack = await createRack();
       const broker = await createTypedBroker(client, rack.key, {
-        clientId: "stored-client",
+        clientID: "stored-client",
       });
       await openEdit(broker.key);
       await openSection("Session");
@@ -310,7 +310,7 @@ describe("MQTT.Broker.useConnectModal", () => {
       await submitAndPass(rack.key);
       await waitFor(async () =>
         expect(
-          (await client.mqtt.brokers.retrieve({ key: broker.key })).clientId,
+          (await client.mqtt.brokers.retrieve({ key: broker.key })).clientID,
         ).toBeUndefined(),
       );
     });

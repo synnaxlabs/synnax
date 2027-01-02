@@ -133,8 +133,8 @@ const tcpConnectionZSchema = baseConnectionZ.extend({
   transport: z.literal("tcp"),
   /** address is the address of the server. Absent port takes 502. */
   address: net.addressZ,
-  /** unitId is the unit that requests address. */
-  unitId: zod.uint8.default(255),
+  /** unitID is the unit that requests address. */
+  unitID: zod.uint8.default(255),
 });
 type TCPConnectionZSchema = typeof tcpConnectionZSchema;
 export interface TCPConnectionZ extends TCPConnectionZSchema {}
@@ -155,8 +155,8 @@ const rtuConnectionZSchema = baseConnectionZ.extend({
    * parity, but many devices use one, so no rule ties it to parity.
    */
   stopBits: stopBitsZ.default(StopBits.one),
-  /** unitId is the unit that requests address. */
-  unitId: zod.uint8.min(1).max(247).default(1),
+  /** unitID is the unit that requests address. */
+  unitID: zod.uint8.min(1).max(247).default(1),
 });
 type RtuConnectionZSchema = typeof rtuConnectionZSchema;
 export interface RtuConnectionZ extends RtuConnectionZSchema {}

@@ -1058,7 +1058,7 @@ describe("Read", () => {
 
   describe("a slave with the serial number of another device", () => {
     const createIdentity = () => ({
-      vendorId: 0xde,
+      vendorID: 0xde,
       productCode: 0x5,
       serial: Math.floor(Math.random() * 2 ** 31) + 1,
     });

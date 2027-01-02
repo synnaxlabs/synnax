@@ -401,22 +401,22 @@ describe("channel/Toolbar widths", () => {
       name: uniqueName("opcua"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
-    const nodeId = "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature";
+    const nodeID = "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature";
     await on.createTask({
       name: uniqueName("read"),
       type: "opc_read",
       project: ch.project,
       config: {
         device: server.key,
-        channels: [{ key: "a", channel: ch.key, nodeId, dataType: "float32" }],
+        channels: [{ key: "a", channel: ch.key, nodeID, dataType: "float32" }],
       },
     });
     await renderAt(open);
     await openFolder(folder);
-    await expectLine(ch, `${server.name}${nodeId}`);
+    await expectLine(ch, `${server.name}${nodeID}`);
     const line = await findTreeRow(ch.name);
     const name = within(line).getByText(ch.name);
-    const address = within(line).getByText(nodeId);
+    const address = within(line).getByText(nodeID);
     const box = address.parentElement!.getBoundingClientRect();
     expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
     expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(box.left);

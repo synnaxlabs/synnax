@@ -596,7 +596,7 @@ describe("channels of a device", () => {
           {
             key: "a",
             channel: ch.key,
-            nodeId: "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature",
+            nodeID: "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature",
             dataType: "float32",
           },
         ],
@@ -618,13 +618,13 @@ describe("channels of a device", () => {
     const ch = await newStoredChannel(client);
     const time = TimeStamp.now().sub(TimeSpan.minutes(5));
     await client.write(time, ch.key, 42.25, { time });
-    const nodeId = "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature";
+    const nodeID = "ns=4;s=Skid.Application.GVL.CoolingLoop1.ReturnTemperature";
     await on.createTask({
       name: uniqueName("read"),
       type: "opc_read",
       config: {
         device: server.key,
-        channels: [{ key: "a", channel: ch.key, nodeId, dataType: "float32" }],
+        channels: [{ key: "a", channel: ch.key, nodeID, dataType: "float32" }],
       },
     });
     const { resize } = await renderRecords(Tree.toResource("opcua_server")(server));
@@ -632,7 +632,7 @@ describe("channels of a device", () => {
     const value = await screen.findByText("42.3");
     const top = (el: HTMLElement) => el.getBoundingClientRect().top;
     const name = screen.getByText(ch.name);
-    const address = screen.getByText(nodeId);
+    const address = screen.getByText(nodeID);
     const showsAddress = () => Math.abs(top(address) - top(name)) < 5;
     resize(400);
     await waitFor(() => expect(showsAddress()).toBe(true));

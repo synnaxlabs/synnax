@@ -70,7 +70,7 @@ export const createVariableNode = (dataType: string = ""): Device.ScannedNode =>
   const name = uniqueName("Node").replace(/_/g, "");
   return {
     key: `ns=1;s=${name}`,
-    nodeId: `ns=1;s=${name}`,
+    nodeID: `ns=1;s=${name}`,
     name,
     nodeClass: "Variable",
     dataType,
@@ -102,7 +102,7 @@ export const createMember = (
   dataType: string,
 ): Device.ScannedNode => ({
   ...node,
-  key: `${node.nodeId}/${field}`,
+  key: `${node.nodeID}/${field}`,
   name: field,
   dataType,
   field,
@@ -114,9 +114,9 @@ export const createMember = (
  */
 export const dragNode = async (
   name: string,
-  { nodeName, nodeId }: { nodeName: string; nodeId: string },
+  { nodeName, nodeID }: { nodeName: string; nodeID: string },
 ): Promise<void> =>
   dragOnto(
     await screen.findByText(name),
-    await screen.findByText(`${nodeName} ${nodeId}`),
+    await screen.findByText(`${nodeName} ${nodeID}`),
   );

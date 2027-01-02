@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,16 +42,16 @@ const path = deep.path<Task.Values<ReadSchemas>>();
 
 const timePath = path.config.time;
 
-const toTimeNode = ({ nodeId, nodeName, field }: ReadChannel): opcua.TimeNode => ({
-  nodeId,
+const toTimeNode = ({ nodeID, nodeName, field }: ReadChannel): opcua.TimeNode => ({
+  nodeID,
   nodeName,
   field,
 });
 
 const convertNodeToChannel = (node: Device.ScannedNode): ReadChannel => ({
-  key: node.field === "" ? node.nodeId : Device.nodeIdentity(node),
+  key: node.field === "" ? node.nodeID : Device.nodeIdentity(node),
   nodeName: node.name,
-  nodeId: node.nodeId,
+  nodeID: node.nodeID,
   field: node.field,
   channel: 0,
   disabled: false,
@@ -59,11 +59,11 @@ const convertNodeToChannel = (node: Device.ScannedNode): ReadChannel => ({
   name: "",
 });
 
-const toChannel = ({ nodeId, nodeName, field }: opcua.TimeNode): ReadChannel =>
+const toChannel = ({ nodeID, nodeName, field }: opcua.TimeNode): ReadChannel =>
   convertNodeToChannel({
     key: "",
     name: nodeName,
-    nodeId,
+    nodeID,
     field,
     dataType: DataType.TIMESTAMP.toString(),
     isArray: false,
@@ -149,8 +149,8 @@ const TimeField = (): ReactElement => {
             {DRIVER_CLOCK}
           </Text.Text>
         ) : (
-          <Text.Text level="p" color={10} overflow="fade" title={time.nodeId}>
-            {primitive.isNonZero(time.nodeName) ? time.nodeName : time.nodeId}
+          <Text.Text level="p" color={10} overflow="fade" title={time.nodeID}>
+            {primitive.isNonZero(time.nodeName) ? time.nodeName : time.nodeID}
           </Text.Text>
         )}
         {time != null && !isPreview && (

@@ -77,7 +77,7 @@ const useFound = (): Device.Found[] | undefined => {
       connected: isConnected(s),
       disabled: s.disabled,
       // The revision can differ, since a slave on its other bus port gives another one.
-      fit: `${s.master}/${s.vendorId}/${s.productCode}`,
+      fit: `${s.master}/${s.vendorID}/${s.productCode}`,
       status: s.status,
     };
   });

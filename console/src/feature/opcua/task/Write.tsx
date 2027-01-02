@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,9 +35,9 @@ const convertNodeToChannel = (node: Device.ScannedNode): WriteChannel | null =>
   node.field !== ""
     ? null
     : {
-        key: node.nodeId,
+        key: node.nodeID,
         nodeName: node.name,
-        nodeId: node.nodeId,
+        nodeID: node.nodeID,
         name: "",
         cmdChannel: 0,
         disabled: false,

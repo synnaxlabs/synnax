@@ -46,7 +46,7 @@ const EDITABLE_FIELDS: Array<keyof FormValues & string> = [
   "address",
   "transport",
   "auth",
-  "clientId",
+  "clientID",
   "keepAlive",
   "sparkplug",
 ];

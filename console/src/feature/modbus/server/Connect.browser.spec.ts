@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,7 +45,7 @@ describe("Modbus.Server.useConnectModal", () => {
     connection: modbus.server.New["connection"] = {
       transport: "tcp",
       address: { host: "modbus-existing.local", port: 1502 },
-      unitId: 7,
+      unitID: 7,
       bytesSwapped: true,
     },
     requestPolicy?: modbus.server.New["requestPolicy"],
@@ -130,7 +130,7 @@ describe("Modbus.Server.useConnectModal", () => {
     expect(server.connection).toMatchObject({
       transport: "tcp",
       address: { host: "gateway.local" },
-      unitId: 12,
+      unitID: 12,
     });
   });
 

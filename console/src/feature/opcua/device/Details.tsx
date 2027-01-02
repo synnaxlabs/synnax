@@ -47,7 +47,7 @@ import { CSS } from "@/platform/css";
 
 interface DetailsProps {
   target: ScanTarget;
-  nodeId: string;
+  nodeID: string;
   field: string;
   /** The name of the node, when the Browser knows it. */
   name?: string;
@@ -216,7 +216,7 @@ const Row = ({ label, value, children, ...rest }: RowProps): ReactElement | null
 /** Shows the attributes and the current value of one node of a server. */
 export const Details = ({
   target,
-  nodeId,
+  nodeID,
   field,
   name,
   collapsed,
@@ -227,8 +227,8 @@ export const Details = ({
   const targetRef = useSyncedRef(target);
   const [state, setState] = useState<State | null>(null);
   const [reads, setReads] = useState(0);
-  const node = JSON.stringify([nodeId, field]);
-  const request = JSON.stringify([nodeId, field, reads]);
+  const node = JSON.stringify([nodeID, field]);
+  const request = JSON.stringify([nodeID, field, reads]);
   const reading = useRef<Promise<unknown>>(Promise.resolve());
   useAsyncEffect(
     async (signal) => {
@@ -240,7 +240,7 @@ export const Details = ({
       const current = targetRef.current;
       const read = executeScanCommand(client, current.rack, {
         type: READ_NODE_COMMAND_TYPE,
-        args: { ...targetArgs(current), node_id: nodeId, field },
+        args: { ...targetArgs(current), node_id: nodeID, field },
         schema: nodeDetailsZ,
         timeout: current.readNodeTimeout,
       });
@@ -285,8 +285,8 @@ export const Details = ({
             value={details.nodeClass === "Variable" ? access(details) : undefined}
           />
           <Row label="Sampling" value={sampling(details.minimumSamplingInterval)} />
-          <Row label="Node ID" value={details.node.nodeId}>
-            {breakAfterSeparators(details.node.nodeId)}
+          <Row label="Node ID" value={details.node.nodeID}>
+            {breakAfterSeparators(details.node.nodeID)}
           </Row>
           <Row label="Field" value={details.node.field}>
             {breakAfterSeparators(details.node.field)}
@@ -328,7 +328,7 @@ export const Details = ({
           onDragStart={handleDragStart}
         >
           <Caret.Disclosure open={!collapsed} />
-          {name ?? (fresh ? details?.node.name : undefined) ?? nodeId}
+          {name ?? (fresh ? details?.node.name : undefined) ?? nodeID}
         </Header.ButtonTitle>
         {!collapsed && (
           <Header.Actions>

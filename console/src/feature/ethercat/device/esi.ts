@@ -151,7 +151,7 @@ export const parseStartupCommands = (
   file: Uint8Array,
   props: Pick<
     ethercat.slave.Slave,
-    "vendorId" | "productCode" | "revision" | "settings"
+    "vendorID" | "productCode" | "revision" | "settings"
   >,
 ): StartupCommands => {
   const doc = new DOMParser().parseFromString(decode(file), "application/xml");
@@ -160,9 +160,9 @@ export const parseStartupCommands = (
   const vendor = parseHexDec(
     doc.querySelector("EtherCATInfo > Vendor > Id")?.textContent,
   );
-  if (vendor !== props.vendorId)
+  if (vendor !== props.vendorID)
     throw new Error(
-      `The ESI file is not for vendor ${ethercat.formatHex(props.vendorId, 8)}, the ` +
+      `The ESI file is not for vendor ${ethercat.formatHex(props.vendorID, 8)}, the ` +
         "vendor of the device.",
     );
   const devices = Array.from(doc.getElementsByTagName("Device")).flatMap((device) => {

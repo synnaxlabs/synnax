@@ -140,13 +140,13 @@ const deleteStep = (slave: Slave, other: Slave, onRack: Slave[]): string => {
  * unique on one bus only, so two buses can each hold a module with it.
  */
 const serialProblem = (slave: Slave, onRack: Slave[]): string | null => {
-  const { master, vendorId, productCode, serial } = slave;
+  const { master, vendorID, productCode, serial } = slave;
   if (serial === 0) return null;
   const other = onRack.find(
     (o) =>
       o.key !== slave.key &&
       o.master === master &&
-      o.vendorId === vendorId &&
+      o.vendorID === vendorID &&
       o.productCode === productCode &&
       o.serial === serial,
   );

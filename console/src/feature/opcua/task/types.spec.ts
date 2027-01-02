@@ -22,7 +22,7 @@ describe("OPC UA Write Task Types", () => {
           dataType: "float",
           disabled: false,
           key: "432",
-          nodeId: "1",
+          nodeID: "1",
           name: "test",
           nodeName: "test",
         },
@@ -43,7 +43,7 @@ describe("OPC UA Read Task Config Validation", () => {
     streamRate: 25,
     channels: channels.map((overrides, i) => ({
       key: `k${i}`,
-      nodeId: `ns=1;s=n${i}`,
+      nodeID: `ns=1;s=n${i}`,
       nodeName: `n${i}`,
       channel: 0,
       disabled: false,
@@ -61,13 +61,13 @@ describe("OPC UA Read Task Config Validation", () => {
 
   it("should warn at each node ID used by multiple channels", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse(
-      createConfig([{ nodeId: "ns=1;s=dup" }, { nodeId: "ns=1;s=dup" }]),
+      createConfig([{ nodeID: "ns=1;s=dup" }, { nodeID: "ns=1;s=dup" }]),
     );
     expect(result.success).toBe(false);
     expect(result.error?.issues).toEqual(
       [0, 1].map((i) =>
         expect.objectContaining({
-          path: ["channels", i, "nodeId"],
+          path: ["channels", i, "nodeID"],
           message: "This node ID has already been used elsewhere in the configuration",
           params: { variant: "warning" },
         }),
@@ -78,8 +78,8 @@ describe("OPC UA Read Task Config Validation", () => {
   it("should accept channels that read different fields of one node", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse(
       createConfig([
-        { nodeId: "ns=1;s=motor", field: "Speed" },
-        { nodeId: "ns=1;s=motor", field: "Position.Y" },
+        { nodeID: "ns=1;s=motor", field: "Speed" },
+        { nodeID: "ns=1;s=motor", field: "Position.Y" },
       ]),
     );
     expect(result.success).toBe(true);
@@ -88,14 +88,14 @@ describe("OPC UA Read Task Config Validation", () => {
   it("should warn at each channel that reads the same field of one node", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse(
       createConfig([
-        { nodeId: "ns=1;s=motor", field: "Speed" },
-        { nodeId: "ns=1;s=motor", field: "Speed" },
+        { nodeID: "ns=1;s=motor", field: "Speed" },
+        { nodeID: "ns=1;s=motor", field: "Speed" },
       ]),
     );
     expect(result.error?.issues).toEqual(
       [0, 1].map((i) =>
         expect.objectContaining({
-          path: ["channels", i, "nodeId"],
+          path: ["channels", i, "nodeID"],
           message: "This field has already been used elsewhere in the configuration",
         }),
       ),
@@ -124,14 +124,14 @@ describe("OPC UA Read Task Config Validation", () => {
     expect(result.success).toBe(false);
     expect(result.error?.issues).toEqual([
       expect.objectContaining({
-        path: ["channels", 0, "nodeId"],
+        path: ["channels", 0, "nodeID"],
         message: "Array sampling cannot read structure fields",
       }),
     ]);
   });
 
   it("should reject a time node in a structure field in array mode", () => {
-    const time = { nodeId: "ns=1;s=clock", nodeName: "clock.Now", field: "Now" };
+    const time = { nodeID: "ns=1;s=clock", nodeName: "clock.Now", field: "Now" };
     const array = { type: "array", size: 5 };
     const refused = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{}]),
@@ -197,7 +197,7 @@ describe("OPC UA Read Task Config Validation", () => {
 
   it("should check the stream rate when a node ID warning shows", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
-      ...createConfig([{ nodeId: "ns=1;s=dup" }, { nodeId: "ns=1;s=dup" }]),
+      ...createConfig([{ nodeID: "ns=1;s=dup" }, { nodeID: "ns=1;s=dup" }]),
       streamRate: 100,
     });
     expect(result.error?.issues).toContainEqual(
@@ -227,7 +227,7 @@ describe("READ_RATES", () => {
 describe("OPC UA Write Task Config Validation", () => {
   const channel = (i: number, extra: object): unknown => ({
     key: `k${i}`,
-    nodeId: `ns=1;s=n${i}`,
+    nodeID: `ns=1;s=n${i}`,
     nodeName: `n${i}`,
     cmdChannel: 55,
     disabled: false,

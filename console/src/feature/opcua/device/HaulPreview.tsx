@@ -33,7 +33,7 @@ export interface HaulPreviewProps {
 
 /** The drag preview of an OPC UA node: its name, data type, and node ID. */
 export const HaulPreview = ({ node, count }: HaulPreviewProps): ReactElement => {
-  const facts = [node.dataType, node.nodeId].filter((fact) => fact !== "");
+  const facts = [node.dataType, node.nodeID].filter((fact) => fact !== "");
   return (
     <Haul.Preview
       icon={resolveIcon(node)}

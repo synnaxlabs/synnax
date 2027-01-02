@@ -15,7 +15,7 @@ const SLAVE = {
   key: "22222222-2222-4222-8222-222222222222",
   rack: 1,
   name: "EL3102",
-  vendorId: 2,
+  vendorID: 2,
   productCode: 0x0c1e3052,
   revision: 0x00110000,
   master: "33333333-3333-4333-8333-333333333333",
@@ -87,7 +87,7 @@ describe("slaveZ", () => {
       { pdos: { outputs: [{ ...ENTRY, pdoIndex: 0x1a00, bitLength: 16 }] } },
     ],
     ["no master", { master: undefined }],
-    ["no vendor ID", { vendorId: undefined }],
+    ["no vendor ID", { vendorID: undefined }],
     ["no revision", { revision: undefined }],
     [
       "a startup value that the data type cannot hold",

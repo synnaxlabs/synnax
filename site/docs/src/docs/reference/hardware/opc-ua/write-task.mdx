@@ -88,7 +88,7 @@ const task = await client.tasks.configure({
   type: "opc_write",
   config: opcua.writeConfigZ.parse({
     device: server.key,
-    channels: [{ cmdChannel: cmd.key, nodeId: "NS=2;S=Pump1.Setpoint" }],
+    channels: [{ cmdChannel: cmd.key, nodeID: "NS=2;S=Pump1.Setpoint" }],
   }),
 });
 await task.start();

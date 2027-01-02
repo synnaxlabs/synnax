@@ -1608,16 +1608,23 @@ func outputOf(typ resolution.Type, table *resolution.Table) string {
 	return output.GetPath(typ, "ts")
 }
 
-// FieldName converts a field identifier to camelCase using the naive conversion the
-// JSON codec's snake/camel round-trip relies on, preserving only a trailing acronym run
-// of two or more uppercase letters in the source ("ClientXY" -> "clientXY", "EntityID"
-// -> "entityID"). Use this for wire field keys, discriminators, and key-field names,
-// never for type or schema-const identifiers.
+// FieldName converts a field identifier to camelCase the way the JSON codec's
+// snake/camel round-trip does: a final id or ids word becomes ID or IDs ("node_id" ->
+// "nodeID"). It also preserves a trailing acronym run of two or more uppercase letters
+// in the source ("ClientXY" -> "clientXY", "EntityID" -> "entityID"). Use this for wire
+// field keys, discriminators, and key-field names, never for type or schema-const
+// identifiers.
 func FieldName(s string) string {
 	if s == "" {
 		return s
 	}
 	base := lo.CamelCase(s)
+	if stem, ok := strings.CutSuffix(base, "Id"); ok {
+		return stem + "ID"
+	}
+	if stem, ok := strings.CutSuffix(base, "Ids"); ok {
+		return stem + "IDs"
+	}
 	end := len(s)
 	runStart := end
 	for runStart > 0 {

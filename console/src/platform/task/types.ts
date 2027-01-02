@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,7 +43,7 @@ export const fieldErrorsZ = z.object({
 
 /**
  * A deploy refusal of one config field. The task form shows its message on the field at
- * path, a camelCase path under the config, such as `channels.0.nodeId`.
+ * path, a camelCase path under the config, such as `channels.0.nodeID`.
  */
 export class ConfigFieldError extends errors.createTyped("console.task.config_field") {
   readonly path: string;

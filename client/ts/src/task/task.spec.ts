@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1696,7 +1696,7 @@ describe("Task", async () => {
       const key = await client.tasks.executeCommand({
         task: t.key,
         type: "testCmd",
-        args: { serverConnection: { nodeId: "a" } },
+        args: { serverConnection: { nodeID: "a" } },
         configHash: "seen",
       });
       const readCommand = async (): Promise<unknown> => {

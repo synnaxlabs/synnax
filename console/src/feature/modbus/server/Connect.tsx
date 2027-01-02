@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -111,7 +111,7 @@ const ConnectionSections = (): ReactElement => {
           <Serial.PortField path={serial.serialPort} label="Serial port" />
         )}
         <Form.NumericField
-          path={connectionPath.unitId}
+          path={connectionPath.unitID}
           label="Unit ID"
           padHelpText={false}
           inputProps={UNIT_ID_INPUT_PROPS[transport]}

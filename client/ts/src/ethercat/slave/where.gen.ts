@@ -31,14 +31,14 @@ export type Lines = filter.Lines<Slave, Where, "projects">;
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Slave,
   Where,
-  "key" | "handle" | "name" | "serial" | "vendorId" | "productCode" | "master" | "rack",
+  "key" | "handle" | "name" | "serial" | "vendorID" | "productCode" | "master" | "rack",
   keyof Lines
 >({
   key: filter.matchesSet,
   handle: filter.matchesString,
   name: filter.matchesString,
   serial: filter.matchesOrdered,
-  vendorId: filter.matchesOrdered,
+  vendorID: filter.matchesOrdered,
   productCode: filter.matchesOrdered,
   master: filter.matchesSet,
   rack: filter.matchesSet,
@@ -67,8 +67,8 @@ const inputsShape = {
   name: filter.stringInputZ.exactOptional(),
   /** serial selects by serial. */
   serial: filter.orderedInputZ(z.int().nonnegative()).exactOptional(),
-  /** vendorId selects by vendor_id. */
-  vendorId: filter.orderedInputZ(z.uint32()).exactOptional(),
+  /** vendorID selects by vendor_id. */
+  vendorID: filter.orderedInputZ(z.uint32()).exactOptional(),
   /** productCode selects by product_code. */
   productCode: filter.orderedInputZ(z.uint32()).exactOptional(),
   /** master selects by master. */
@@ -120,7 +120,7 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
       "handle",
       "name",
       "serial",
-      "vendorId",
+      "vendorID",
       "productCode",
       "master",
       "rack",

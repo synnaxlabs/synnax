@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -100,7 +100,7 @@ const SparkplugFields = (): ReactElement => {
   const { set } = Form.useContext();
   const mode = Form.useFieldValue(path.sparkplug.mode.type);
   const handleMode = (type: SparkplugMode) =>
-    set(path.sparkplug.mode, type === "primary" ? { type, hostId: "" } : { type });
+    set(path.sparkplug.mode, type === "primary" ? { type, hostID: "" } : { type });
   return (
     <>
       <Input.Item label="Role" padHelpText={false}>
@@ -111,7 +111,7 @@ const SparkplugFields = (): ReactElement => {
       </Input.Item>
       {mode === "primary" && (
         <Form.TextField
-          path={deep.variant(path.sparkplug.mode, "type", "primary").hostId}
+          path={deep.variant(path.sparkplug.mode, "type", "primary").hostID}
           label="Host ID"
           padHelpText={false}
         />
@@ -160,10 +160,10 @@ const KeepAliveInput = (props: Input.Control<number>): ReactElement => (
 
 const renderKeepAlive = Component.renderProp(KeepAliveInput);
 
-const SESSION_PATHS = [path.clientId, path.keepAlive];
+const SESSION_PATHS = [path.clientID, path.keepAlive];
 
 const summarizeSession: Form.OptionalSectionProps["summarize"] = (get) => {
-  const clientID = get(path.clientId, { optional: true })?.value ?? "auto";
+  const clientID = get(path.clientID, { optional: true })?.value ?? "auto";
   const keepAlive = new TimeSpan(get(path.keepAlive).value);
   return `${clientID} client ID, ${keepAlive.toString()} keep alive`;
 };
@@ -242,7 +242,7 @@ const Connect = (props: Device.ConnectProps): ReactElement => {
         defaults={ZERO_FORM_VALUES}
       >
         <Form.Field<string | undefined>
-          path={path.clientId}
+          path={path.clientID}
           label="Client ID"
           padHelpText={false}
         >

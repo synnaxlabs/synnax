@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readdirSync, readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -56,6 +58,17 @@ describe("caseconv", () => {
         ["FooBar", "fooBar"],
         ["foo.bar", "foo.bar"],
         ["foo_bar_baz.qux", "fooBarBaz.qux"],
+        ["node_id", "nodeID"],
+        ["node_ids", "nodeIDs"],
+        ["foo_x_id", "fooXID"],
+        ["ch_1_id", "ch_1ID"],
+        ["id", "id"],
+        ["ids", "ids"],
+        ["_id", "id"],
+        ["user_grid", "userGrid"],
+        ["foo_idle", "fooIdle"],
+        ["node_id_map", "nodeIdMap"],
+        ["nodeID", "nodeID"],
       ];
       SPECS.forEach(([input, expected]) => {
         it(`should convert ${input} to ${expected}`, () => {
@@ -94,6 +107,27 @@ describe("caseconv", () => {
     });
   });
   describe("camelToSnake", () => {
+    it("should invert snakeToCamel for every snake_case schema name", () => {
+      const root = new URL("../../../../schemas/", import.meta.url);
+      const names = new Set(
+        readdirSync(root, { recursive: true, encoding: "utf8" })
+          .filter((path) => path.endsWith(".oracle"))
+          .flatMap((path) =>
+            Array.from(
+              readFileSync(new URL(path, root), "utf8").matchAll(
+                /^\s+([a-z][a-z\d_]*)\b/gm,
+              ),
+              ([, name = ""]) => name,
+            ),
+          ),
+      );
+      expect(names).toContain("node_id");
+      const changed = [...names].filter(
+        (name) => caseconv.camelToSnakeKey(caseconv.snakeToCamelKey(name)) !== name,
+      );
+      expect(changed).toEqual([]);
+    });
+
     describe("strings", () => {
       const SPECS: [string, string][] = [
         ["fooBar", "foo_bar"],
@@ -109,6 +143,17 @@ describe("caseconv", () => {
         ["fooXBar", "foo_x_bar"],
         ["fooXY", "foo_x_y"],
         ["setXYChannel", "set_x_y_channel"],
+        ["nodeID", "node_id"],
+        ["nodeIDs", "node_ids"],
+        ["fooXID", "foo_x_id"],
+        ["ch1ID", "ch1_id"],
+        ["id", "id"],
+        ["ID", "ID"],
+        ["userGrid", "user_grid"],
+        ["fooIdle", "foo_idle"],
+        ["nodeIdMap", "node_id_map"],
+        ["fooID.bar", "foo_i_d.bar"],
+        ["node_id", "node_id"],
       ];
       SPECS.forEach(([input, expected]) => {
         it(`should convert ${input} to ${expected}`, () => {

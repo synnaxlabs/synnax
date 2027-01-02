@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -74,19 +74,19 @@ const ChannelListItem = <C extends Channel>({
 }: ChannelListItemProps<C>) => {
   const item = Form.useFieldValue(path);
   const fields = deep.widen<Channel>(path);
-  const nodeIdState = Form.useFieldState(fields.nodeId, { optional: true });
-  Form.useStatusDisplay(nodeIdState == null ? null : fields.nodeId);
+  const nodeIDState = Form.useFieldState(fields.nodeID, { optional: true });
+  Form.useStatusDisplay(nodeIDState == null ? null : fields.nodeID);
   const [scaling, setScaling] = useState(false);
   const { path: channelPath, label, id } = getChannel(path, rest.itemKey);
   const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
   if (item == null) return null;
-  const { nodeName, nodeId } = item;
-  const opcNode = nodeId.length > 0 ? nodeId : "No node selected";
-  const issue = nodeIdState?.status;
+  const { nodeName, nodeID } = item;
+  const opcNode = nodeID.length > 0 ? nodeID : "No node selected";
+  const issue = nodeIDState?.status;
   const marked = issue?.variant === "error" || issue?.variant === "warning";
   let nodeStatus: Status.Variant | undefined;
   if (marked) nodeStatus = issue?.variant;
-  else if (nodeId.length === 0) nodeStatus = "warning";
+  else if (nodeID.length === 0) nodeStatus = "warning";
   const scalePaths = getScaling?.(path);
   const paths = Scale.shows(item) ? scalePaths : undefined;
   const entry = (
@@ -294,7 +294,7 @@ const findVariables = async (
   for (const folder of folders) {
     const { variables, truncated, skipped } =
       await client.opcua.servers.browseVariables(target, {
-        nodeID: folder.nodeId,
+        nodeID: folder.nodeID,
         timeout: SEARCH_TIMEOUT,
       });
     variables.forEach(({ path, ...node }) =>

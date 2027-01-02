@@ -30,12 +30,12 @@ const validateNodeIDs = ({
     map.increment(counts, id);
   });
   channels.forEach((ch, i) => {
-    if (ch.nodeId.length === 0 || (counts.get(Device.nodeIdentity(ch)) ?? 0) < 2)
+    if (ch.nodeID.length === 0 || (counts.get(Device.nodeIdentity(ch)) ?? 0) < 2)
       return;
     issues.push({
       continue: true,
       code: "custom",
-      path: [i, "nodeId"],
+      path: [i, "nodeID"],
       message:
         "field" in ch && ch.field !== ""
           ? "This field has already been used elsewhere in the configuration"
@@ -62,8 +62,8 @@ const deploySamplingZ = z.discriminatedUnion("type", [
 ]);
 
 /** @returns the name of a channel's node with its ID, or its ID when it has no name. */
-const nodeLabel = ({ nodeName, nodeId }: opcua.BaseChannel): string =>
-  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeId})` : nodeId;
+const nodeLabel = ({ nodeName, nodeID }: opcua.BaseChannel): string =>
+  primitive.isNonZero(nodeName) ? `${nodeName} (${nodeID})` : nodeID;
 
 export const deployReadConfigZ = opcua.readConfigZ
   .safeExtend({
@@ -86,7 +86,7 @@ export const deployReadConfigZ = opcua.readConfigZ
           continue: true,
           code: "custom",
           message: STRUCTURE_FIELD_ERROR,
-          path: ["channels", i, "nodeId"],
+          path: ["channels", i, "nodeID"],
           input: value,
         });
       });

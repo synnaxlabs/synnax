@@ -35,6 +35,14 @@ test("caseconv string conversion", async ({ bench }) => {
       caseconv.camelToSnakeKey("channelKeyName");
     }),
 
+    bench("snakeToCamel - final ID", () => {
+      caseconv.snakeToCamelKey("node_id");
+    }),
+
+    bench("camelToSnake - final ID", () => {
+      caseconv.camelToSnakeKey("nodeID");
+    }),
+
     bench("snakeToCamel - long string (20 segments)", () => {
       caseconv.snakeToCamelKey(longSnake);
     }),
@@ -86,6 +94,8 @@ test("caseconv object conversion", async ({ bench }) => {
     is_index: i === 0,
   }));
 
+  const camelObjects = caseconv.snakeToCamel(arrayOfObjects);
+
   const largeObject: Record<string, number> = {};
   for (let i = 0; i < 100; i++) largeObject[`property_name_${i}`] = i;
 
@@ -123,6 +133,10 @@ test("caseconv object conversion", async ({ bench }) => {
 
     bench("snakeToCamel - object with Uint8Array", () => {
       caseconv.snakeToCamel(objectWithUint8Array);
+    }),
+
+    bench("camelToSnake - array of 10 objects", () => {
+      caseconv.camelToSnake(camelObjects);
     }),
   );
 });

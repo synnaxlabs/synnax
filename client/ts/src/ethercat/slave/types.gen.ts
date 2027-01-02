@@ -408,7 +408,7 @@ export type Where = {
   handle?: filter.String;
   name?: filter.String;
   serial?: filter.Ordered<z.ZodNumber>;
-  vendorId?: filter.Ordered<z.ZodNumber>;
+  vendorID?: filter.Ordered<z.ZodNumber>;
   productCode?: filter.Ordered<z.ZodNumber>;
   master?: filter.Set<typeof etherCATMaster.keyZ>;
   rack?: filter.Set<typeof rack.keyZ>;
@@ -424,8 +424,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     name: filter.stringZ.optional(),
     /** serial selects by serial. */
     serial: filter.orderedZ(z.int().nonnegative()).optional(),
-    /** vendorId selects by vendor_id. */
-    vendorId: filter.orderedZ(z.uint32()).optional(),
+    /** vendorID selects by vendor_id. */
+    vendorID: filter.orderedZ(z.uint32()).optional(),
     /** productCode selects by product_code. */
     productCode: filter.orderedZ(z.uint32()).optional(),
     /** master selects by master. */
@@ -567,8 +567,8 @@ const slaveZSchema = z.object({
    * 2^53 - 1, so that TypeScript reads it exactly.
    */
   serial: z.int().nonnegative().max(9007199254740991).default(0),
-  /** vendorId is the EtherCAT vendor ID of the slave. */
-  vendorId: z.uint32(),
+  /** vendorID is the EtherCAT vendor ID of the slave. */
+  vendorID: z.uint32(),
   /** productCode is the product code of the slave. */
   productCode: z.uint32(),
   /** revision is the revision number of the slave. */
@@ -618,8 +618,8 @@ const identityZSchema = z.object({
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** serial is the serial number of the slave. 0 when the slave reports none. */
   serial: z.int().nonnegative().default(0),
-  /** vendorId is the EtherCAT vendor ID of the slave. */
-  vendorId: z.uint32(),
+  /** vendorID is the EtherCAT vendor ID of the slave. */
+  vendorID: z.uint32(),
   /** productCode is the product code of the slave. */
   productCode: z.uint32(),
   /** revision is the revision number of the slave. */

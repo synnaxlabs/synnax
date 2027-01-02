@@ -27,7 +27,7 @@ describe("brokerZ", () => {
     expect(broker.address.port).toBeUndefined();
     expect(broker.transport).toEqual({ type: "plaintext" });
     expect(broker.auth).toEqual({ type: "none" });
-    expect(broker.clientId).toBeUndefined();
+    expect(broker.clientID).toBeUndefined();
     expect(broker.keepAlive).toEqual(TimeSpan.seconds(30).nanoseconds);
     expect(broker.sparkplug).toEqual({ mode: { type: "passive" }, groups: [] });
   });
@@ -60,7 +60,7 @@ describe("brokerZ", () => {
     ["an empty host", { address: { host: "" } }],
     ["an unknown transport", { transport: { type: "websocket" } }],
     ["port 0", { address: { host: "mqtt.example.com", port: 0 } }],
-    ["an empty client ID", { clientId: "" }],
+    ["an empty client ID", { clientID: "" }],
     ["a keep alive under 1 s", { keepAlive: TimeSpan.milliseconds(999).nanoseconds }],
     ["a keep alive over 65535 s", { keepAlive: TimeSpan.seconds(65536).nanoseconds }],
     [

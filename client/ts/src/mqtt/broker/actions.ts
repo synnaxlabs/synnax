@@ -29,7 +29,7 @@ const documentZ = z.object({
   address: z.object({ host: z.string(), port: zod.nullToUndefined(zod.uint16.min(1)) }),
   transport: tls.transportZ,
   auth: authZ,
-  clientId: zod.nullToUndefined(z.string()),
+  clientID: zod.nullToUndefined(z.string()),
   keepAlive: z.number(),
   sparkplug: sparkplugZ,
   group: zod.nullToUndefined(z.string()),

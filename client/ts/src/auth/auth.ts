@@ -80,8 +80,8 @@ const oidcLoginZ = z.object({
   issuer: z.string(),
   /** authorizationEndpoint is the provider's login address. */
   authorizationEndpoint: z.string(),
-  /** clientId is the Core's client ID at the provider. */
-  clientId: z.string(),
+  /** clientID is the Core's client ID at the provider. */
+  clientID: z.string(),
 });
 /** OIDCLogin is where to send a person to log in through a provider. */
 export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}

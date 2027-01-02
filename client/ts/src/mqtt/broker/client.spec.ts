@@ -246,8 +246,8 @@ describe("MQTT broker", async () => {
           mqtt.broker.set({ path: ["client_id"], value }),
         );
         const expected = value ?? undefined;
-        expect(expectLive(local.getCached()).clientId).toBe(expected);
-        await expect.poll(() => expectLive(remote.getCached()).clientId).toBe(expected);
+        expect(expectLive(local.getCached()).clientID).toBe(expected);
+        await expect.poll(() => expectLive(remote.getCached()).clientID).toBe(expected);
       };
       await setID("broker-reader");
       await setID(undefined);

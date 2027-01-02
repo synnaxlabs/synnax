@@ -74,7 +74,7 @@ const PROVIDER: auth.OIDCLogin = {
   provider: "company-sso",
   issuer: "https://sso.example.com",
   authorizationEndpoint: "https://sso.example.com/authorize",
-  clientId: "synnax",
+  clientID: "synnax",
 };
 
 const OTHER_PROVIDER: auth.OIDCLogin = {
@@ -181,13 +181,13 @@ describe("OIDC section", () => {
       provider: "GitLab",
       issuer: "https://gitlab.com",
       authorizationEndpoint: "https://gitlab.com/oauth/authorize",
-      clientId: "synnax",
+      clientID: "synnax",
     };
     const microsoft: auth.OIDCLogin = {
       provider: "Microsoft",
       issuer: "https://login.microsoftonline.com",
       authorizationEndpoint: "https://login.microsoftonline.com/acme/authorize",
-      clientId: "synnax",
+      clientID: "synnax",
     };
     const { client } = await open({
       providers: [gitlab, microsoft],

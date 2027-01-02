@@ -45,7 +45,7 @@ describe("Modbus server", async () => {
   describe("create", () => {
     it("should store the server with the connection defaults", async () => {
       const s = await create();
-      expect(s.connection).toMatchObject({ transport: "tcp", unitId: 255, retries: 1 });
+      expect(s.connection).toMatchObject({ transport: "tcp", unitID: 255, retries: 1 });
       const retrieved = await client.modbus.servers.retrieve({ key: s.key });
       expect(retrieved).toEqual(s);
     });
@@ -229,7 +229,7 @@ describe("Modbus server", async () => {
       );
       const retrieved = await client.modbus.servers.retrieve({ key: s.key });
       expect(retrieved.name).toBe(name);
-      expect(retrieved.connection).toMatchObject({ transport: "tcp", unitId: 7 });
+      expect(retrieved.connection).toMatchObject({ transport: "tcp", unitID: 7 });
     });
 
     it("should apply the actions to the cached server before the Core replies", async () => {

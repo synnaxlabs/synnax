@@ -55,7 +55,7 @@ The **Sparkplug B** settings of the broker control the host application:
 
 In Python, `sparkplug.mode` is `mqtt.broker.PrimarySparkplugMode(host_id="synnax")` or
 `mqtt.broker.PassiveSparkplugMode()`. In TypeScript, it is
-`{ type: "primary", hostId: "synnax" }` or `{ type: "passive" }`.
+`{ type: "primary", hostID: "synnax" }` or `{ type: "passive" }`.
 
 Set a host ID only when your edge nodes name Synnax as their primary host and hold their
 data until that host is online. Each host ID must be in use by one application only.

@@ -27,8 +27,8 @@ const baseChannelZSchema = z.object({
   name: z.string().default(""),
   /** disabled is true when the channel is excluded from the task. */
   disabled: z.boolean().default(false),
-  /** nodeId is the OPC UA node ID the channel is bound to. */
-  nodeId: z.string().default(""),
+  /** nodeID is the OPC UA node ID the channel is bound to. */
+  nodeID: z.string().default(""),
   /** nodeName is the browse name of the OPC UA node. */
   nodeName: z.string().default(""),
   /**
@@ -44,8 +44,8 @@ export interface BaseChannelZ extends BaseChannelZSchema {}
 export const baseChannelZ: BaseChannelZ = baseChannelZSchema;
 export interface BaseChannel extends z.infer<typeof baseChannelZ> {}
 const timeNodeZSchema = z.object({
-  /** nodeId is the OPC UA node ID of the node that gives the time. */
-  nodeId: z.string().default(""),
+  /** nodeID is the OPC UA node ID of the node that gives the time. */
+  nodeID: z.string().default(""),
   /** nodeName is the browse name of the node. */
   nodeName: z.string().default(""),
   /**

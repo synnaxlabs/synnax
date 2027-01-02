@@ -21,27 +21,15 @@ export const scanSchemas = {
   statusData: z.unknown().optional(),
 } as const satisfies task.Schemas;
 
-const nodeFieldsZ = z.object({
-  nodeId: z.string(),
+/** A node that a browse found under its parent. */
+const nodeZ = z.object({
+  nodeID: z.string(),
   name: z.string(),
   nodeClass: z.string(),
-  dataType: z.string(),
+  dataType: z.string().transform((v) => (v === "" ? undefined : new DataType(v))),
   isArray: z.boolean(),
   field: z.string().default(""),
 });
-
-const toNode = <N extends z.infer<typeof nodeFieldsZ>>({
-  nodeId,
-  dataType,
-  ...rest
-}: N) => ({
-  ...rest,
-  nodeID: nodeId,
-  dataType: dataType === "" ? undefined : new DataType(dataType),
-});
-
-/** A node that a browse found under its parent. */
-const nodeZ = nodeFieldsZ.transform(toNode);
 
 export interface Node {
   /** The ID of the node, such as ns=2;s=Tank1. */
@@ -85,7 +73,7 @@ export interface BrowseParams {
 
 export const BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables";
 
-const variableZ = nodeFieldsZ.extend({ path: z.array(z.string()) }).transform(toNode);
+const variableZ = nodeZ.extend({ path: z.array(z.string()) });
 
 /** A variable that a search found under a node. */
 export interface Variable extends Node {

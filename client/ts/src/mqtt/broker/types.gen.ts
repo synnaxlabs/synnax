@@ -90,8 +90,8 @@ export interface PassiveSparkplugMode extends z.infer<typeof passiveSparkplugMod
 
 const primarySparkplugModeZSchema = z.object({
   type: z.literal("primary"),
-  /** hostId is the ID that the Core publishes its host application state as. */
-  hostId: z.string().min(1, "Host ID is required"),
+  /** hostID is the ID that the Core publishes its host application state as. */
+  hostID: z.string().min(1, "Host ID is required"),
 });
 type PrimarySparkplugModeZSchema = typeof primarySparkplugModeZSchema;
 export interface PrimarySparkplugModeZ extends PrimarySparkplugModeZSchema {}
@@ -235,10 +235,10 @@ const brokerZSchema = z.object({
   /** auth holds the credentials that the Core connects to the broker with. */
   auth: authZ.prefault({ type: "none" }),
   /**
-   * clientId is the MQTT client ID. Absent derives one from the key of the broker. A
+   * clientID is the MQTT client ID. Absent derives one from the key of the broker. A
    * broker only has to accept IDs of 1 to 23 bytes.
    */
-  clientId: zod.nullToUndefined(z.string().min(1, "Client ID is required")),
+  clientID: zod.nullToUndefined(z.string().min(1, "Client ID is required")),
   /** keepAlive is the keep alive interval, in whole seconds. */
   keepAlive: telem.numericTimeSpanZ
     .check(z.gte(1000000000), z.lte(65535000000000))

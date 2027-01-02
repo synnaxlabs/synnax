@@ -52,8 +52,8 @@ const NodeItem = ({ server, ...rest }: NodeItemProps) => (
   />
 );
 
-const matches = ({ name, nodeId }: ScannedNode, search: string): boolean =>
-  name.toLowerCase().includes(search) || nodeId.toLowerCase().includes(search);
+const matches = ({ name, nodeID }: ScannedNode, search: string): boolean =>
+  name.toLowerCase().includes(search) || nodeID.toLowerCase().includes(search);
 
 // A typed value with '=' names a node ID, such as ns=2;s=Tank1 or i=2258.
 const isNodeID = (value: string): boolean => value.includes("=");
@@ -70,7 +70,7 @@ export const Browser = ({ target }: BrowserProps) => {
       truncated,
       warning,
     } = await client.opcua.servers.browse(target, {
-      nodeID: parent?.nodeId,
+      nodeID: parent?.nodeID,
       field: parent?.field,
     });
     // A member's name carries its structure's name, so channels made from members of
@@ -91,17 +91,17 @@ export const Browser = ({ target }: BrowserProps) => {
   };
   const handleSearchEnter = (query: string) => {
     // A string identifier can end with spaces, so only the start is trimmed.
-    const nodeId = query.trimStart();
-    if (isNodeID(nodeId)) setLookup(nodeId);
+    const nodeID = query.trimStart();
+    if (isNodeID(nodeID)) setLookup(nodeID);
   };
   const footer = (selected?: ScannedNode) => {
     // An entered node ID shows until the user selects a node in the tree.
-    const node = lookup != null ? { nodeId: lookup, field: "" } : selected;
+    const node = lookup != null ? { nodeID: lookup, field: "" } : selected;
     if (node == null) return null;
     return (
       <Details
         target={target}
-        nodeId={node.nodeId}
+        nodeID={node.nodeID}
         field={node.field}
         name={"name" in node ? node.name : undefined}
         collapsed={detailsCollapsed}

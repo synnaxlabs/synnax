@@ -28,7 +28,7 @@ describe("SOURCE_CONFIG", () => {
       master: master.key,
       name: uniqueName("slave"),
       serial: 1,
-      vendorId: 2,
+      vendorID: 2,
       productCode: 3,
       revision: 1,
       pdos: createRepeatedNamePDOs(),

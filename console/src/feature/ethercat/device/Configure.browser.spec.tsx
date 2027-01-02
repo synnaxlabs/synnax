@@ -98,7 +98,7 @@ interface SetupArgs {
   settings?: ethercat.slave.New["settings"];
   inputs?: ethercat.slave.InputEntry[];
   outputs?: ethercat.slave.OutputEntry[];
-  vendorId?: number;
+  vendorID?: number;
   productCode?: number;
   revision?: number;
   switchedAt?: number;
@@ -125,7 +125,7 @@ const moveToSlot = async (
           rack: master.rack,
           master: master.key,
           name: uniqueName("ahead"),
-          vendorId: 2,
+          vendorID: 2,
           productCode: 1,
           revision: 1,
         }),
@@ -148,7 +148,7 @@ const setup = async ({
   settings,
   inputs = [],
   outputs = [],
-  vendorId = VENDOR_ID,
+  vendorID = VENDOR_ID,
   productCode = 0,
   revision = 0,
   switchedAt,
@@ -183,7 +183,7 @@ const setup = async ({
       .parse(startupParameters),
     settings,
     pdos: { inputs, outputs },
-    vendorId,
+    vendorID,
     productCode,
     revision,
     switchedAt,

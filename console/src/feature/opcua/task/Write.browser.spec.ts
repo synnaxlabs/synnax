@@ -61,7 +61,7 @@ const createWriteChannel = (): OPCUA.Task.WriteChannel => {
   const nodeName = uniqueName("node").replace(/_/g, "");
   return {
     key: `ns=1;s=${nodeName}`,
-    nodeId: `ns=1;s=${nodeName}`,
+    nodeID: `ns=1;s=${nodeName}`,
     nodeName,
     cmdChannel: 0,
     disabled: false,
@@ -105,8 +105,8 @@ describe("Write", () => {
     const chB = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [chA, chB]));
     const { container } = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(`${chA.nodeName} ${chA.nodeId}`);
-    await screen.findByText(`${chB.nodeName} ${chB.nodeId}`);
+    await screen.findByText(`${chA.nodeName} ${chA.nodeID}`);
+    await screen.findByText(`${chB.nodeName} ${chB.nodeID}`);
 
     const created = await deployAndAwaitTask(
       client,
@@ -129,7 +129,7 @@ describe("Write", () => {
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: draft.key });
-    await screen.findByText(`${ch.nodeName} ${ch.nodeId}`);
+    await screen.findByText(`${ch.nodeName} ${ch.nodeID}`);
     const deployed = await deployAndAwaitTask(
       client,
       first.container,
@@ -183,7 +183,7 @@ describe("Write", () => {
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({ client, taskKey: draft.key });
-    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeId}`));
+    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeID}`));
     fireEvent.click(await screen.findByText("Rename"));
     const editable = await awaitTextEditingElement();
     commitTextEdit(editable, "my_cmd_channel");
@@ -191,7 +191,7 @@ describe("Write", () => {
     fireEvent.contextMenu(screen.getByText("my_cmd_channel"));
     fireEvent.click(await screen.findByText("Remove"));
     await waitFor(() =>
-      expect(screen.queryByText(`${ch.nodeName} ${ch.nodeId}`)).toBeNull(),
+      expect(screen.queryByText(`${ch.nodeName} ${ch.nodeID}`)).toBeNull(),
     );
   });
 
@@ -204,7 +204,7 @@ describe("Write", () => {
       taskKey: draft.key,
       as: await createChannelReadOnlyClient(client, [opcua.server.TYPE_RESOURCE_ID]),
     });
-    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeId}`));
+    fireEvent.contextMenu(await screen.findByText(`${ch.nodeName} ${ch.nodeID}`));
     // Remove is ungated, so its presence proves the menu resolved before the absence
     // below is read.
     expect(await screen.findByText("Remove")).toBeTruthy();
@@ -217,7 +217,7 @@ describe("Write", () => {
     const draft = await createDraft(client, createWriteConfig(dev.key, []));
     await renderWrite({ client, taskKey: draft.key });
     const valve = uniqueName("valve").replace(/_/g, "");
-    const nodeId = `ns=1;s=${valve}`;
+    const nodeID = `ns=1;s=${valve}`;
     fireEvent.click(
       await screen.findByRole("button", { name: "Import channels from CSV" }),
     );
@@ -226,8 +226,8 @@ describe("Write", () => {
         "channels.csv",
         [
           "node_id,field,name,enabled",
-          `${nodeId},Open,open,true`,
-          `${nodeId},,,0`,
+          `${nodeID},Open,open,true`,
+          `${nodeID},,,0`,
         ].join("\n"),
       ),
     ]);
@@ -238,9 +238,9 @@ describe("Write", () => {
       });
       expect(saved.config.channels).toEqual([
         {
-          key: nodeId,
+          key: nodeID,
           nodeName: valve,
-          nodeId,
+          nodeID,
           name: "",
           cmdChannel: 0,
           disabled: true,
@@ -277,9 +277,9 @@ describe("Write structure members", () => {
         key: draft.key,
         schemas: OPCUA.Task.WRITE_SCHEMAS,
       });
-      expect(config.channels.map(({ nodeId }) => nodeId)).toEqual([
-        held.nodeId,
-        valve.nodeId,
+      expect(config.channels.map(({ nodeID }) => nodeID)).toEqual([
+        held.nodeID,
+        valve.nodeID,
       ]);
     });
   });

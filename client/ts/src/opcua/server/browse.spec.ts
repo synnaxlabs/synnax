@@ -72,7 +72,7 @@ const createScan = async (): Promise<{
 };
 
 const TANK = {
-  nodeId: "ns=2;s=Tank",
+  nodeID: "ns=2;s=Tank",
   name: "Tank",
   nodeClass: "Variable",
   dataType: "float32",
@@ -80,7 +80,7 @@ const TANK = {
 };
 
 const FOLDER = {
-  nodeId: "ns=2;s=Folder",
+  nodeID: "ns=2;s=Folder",
   name: "Folder",
   nodeClass: "Object",
   dataType: "",
@@ -99,7 +99,7 @@ describe("OPC UA server browse", () => {
     const result = await client.opcua.servers.browse(server, { nodeID: "ns=2;s=L" });
     const cmd = await answered;
     expect(cmd.type).toBe("browse");
-    expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L", field: "" });
+    expect(cmd.args).toEqual({ device: server.key, nodeID: "ns=2;s=L", field: "" });
     expect(result.truncated).toBe(true);
     expect(result.warning).toBeUndefined();
     expect(result.nodes.map(({ nodeID }) => nodeID)).toEqual([
@@ -154,7 +154,7 @@ describe("OPC UA server browse", () => {
     });
     const cmd = await answered;
     expect(cmd.type).toBe("browse_variables");
-    expect(cmd.args).toEqual({ device: server.key, nodeId: "ns=2;s=L" });
+    expect(cmd.args).toEqual({ device: server.key, nodeID: "ns=2;s=L" });
     expect(result.variables).toHaveLength(1);
     expect(result.variables[0].nodeID).toBe("ns=2;s=Tank");
     expect(result.variables[0].dataType).toEqual(DataType.FLOAT32);

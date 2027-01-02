@@ -24,7 +24,7 @@ describe("serverZ", () => {
     expect(server.connection).toEqual({
       transport: "tcp",
       address: { host: "plc" },
-      unitId: 255,
+      unitID: 255,
       bytesSwapped: false,
       wordsSwapped: false,
       timeout: 1000000000,
@@ -51,7 +51,7 @@ describe("serverZ", () => {
       baudRate: 19200,
       parity: "even",
       stopBits: 1,
-      unitId: 1,
+      unitID: 1,
     });
   });
 
@@ -89,7 +89,7 @@ describe("serverZ", () => {
     ],
     [
       "an RTU unit of 248",
-      { connection: { transport: "rtu", serialPort: "COM3", unitId: 248 } },
+      { connection: { transport: "rtu", serialPort: "COM3", unitID: 248 } },
     ],
     ["an unknown write function", { requestPolicy: { writeFunction: "masked" } }],
     ["a read of 126 registers", { requestPolicy: { maxReadRegisters: 126 } }],

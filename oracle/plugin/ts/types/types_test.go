@@ -4744,7 +4744,7 @@ var _ = Describe("TS Union Generation", func() {
 		`
 			resp := MustGenerate(source, "ni", loader, typesPlugin)
 			ExpectContent(resp, "types.gen.ts").
-				ToContain("channelId: z.uint32()", ".omit({ channelId: true })")
+				ToContain("channelID: z.uint32()", ".omit({ channelID: true })")
 		},
 	)
 

@@ -112,7 +112,7 @@ const task = await client.tasks.configure({
     device: server.key,
     sampleRate: 50,
     streamRate: 25,
-    channels: [{ channel: pressure.key, nodeId: "NS=2;S=Tank1.Pressure" }],
+    channels: [{ channel: pressure.key, nodeID: "NS=2;S=Tank1.Pressure" }],
   }),
 });
 await task.start();
@@ -320,7 +320,7 @@ node: when you make another node the time, the old one goes back to **Channels**
 the Driver clock again, click <Icon.Close /> (**Move to channels**) in **Time**.
 
 In code, set `time` on the task: `time=opcua.TimeNode(node_id="NS=2;S=PLC.Time")` in
-Python, or `time: { nodeId: "NS=2;S=PLC.Time" }` in the TypeScript config.
+Python, or `time: { nodeID: "NS=2;S=PLC.Time" }` in the TypeScript config.
 
 Timestamps must increase. When the timestamp from the server is not after the last one
 that the task wrote, the task skips the sample for every channel in the task. When the

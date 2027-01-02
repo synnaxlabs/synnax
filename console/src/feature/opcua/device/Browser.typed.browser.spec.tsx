@@ -22,7 +22,7 @@ const client = createTestClient();
 
 const TANK: OPCUA.Device.ScannedNode = {
   key: "ns=2;s=TankPressure",
-  nodeId: "ns=2;s=TankPressure",
+  nodeID: "ns=2;s=TankPressure",
   name: "TankPressure",
   nodeClass: "Variable",
   dataType: "float64",
@@ -56,7 +56,7 @@ describe("Browser with typed servers", () => {
 
   it("should browse the stored server by its key", async () => {
     const { server, args } = await renderBrowser({ endpoint: "opc.tcp://plc:4840" });
-    expect(args).toEqual({ device: server.key, nodeId: "", field: "" });
+    expect(args).toEqual({ device: server.key, nodeID: "", field: "" });
   });
 
   it("should browse a server with a password by its key, with no grant", async () => {
@@ -69,7 +69,7 @@ describe("Browser with typed servers", () => {
       endpoint: "opc.tcp://plc:4840",
       auth: { type: "username", username: "op", password: password.key },
     });
-    expect(args).toEqual({ device: server.key, nodeId: "", field: "" });
+    expect(args).toEqual({ device: server.key, nodeID: "", field: "" });
   });
 
   it("should read a selected node of the stored server by its key", async () => {
@@ -92,7 +92,7 @@ describe("Browser with typed servers", () => {
     });
     fireEvent.click(await screen.findByText(TANK.name));
     const { args } = await read.answered;
-    expect(args).toEqual({ device: server.key, nodeId: TANK.nodeId, field: "" });
+    expect(args).toEqual({ device: server.key, nodeID: TANK.nodeID, field: "" });
     await screen.findByText("Double");
     const clientTimeout = new TimeSpan(server.connection.clientTimeout);
     expect(sent).toHaveBeenCalledWith(
