@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,7 +20,7 @@ import { AddressField } from "@/feature/modbus/task/AddressField";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenWriteChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
-import { RegisterField } from "@/feature/modbus/task/Register";
+import { REGISTER_ERRORS, RegisterField } from "@/feature/modbus/task/Register";
 import {
   RegisterMap,
   RegisterMapProvider,
@@ -116,6 +116,7 @@ const Form: FC = () => (
       listItem={listItem}
       map={map}
       columns={COLUMNS}
+      rowErrors={REGISTER_ERRORS}
       checkable
     />
   </RegisterMapProvider>

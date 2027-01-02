@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,12 @@ const SCALED_COLUMNS: List.Column[] = [
   { name: "Scale", width: "22rem", field: true },
 ];
 
+/** Names a channel by its tag, or by its row while it has none. */
+const TAG_ERRORS: Task.RowErrors<Channel> = {
+  rowName: ({ tag }, i) => (tag === "" ? `Row ${i + 1}` : tag),
+  fields: { tag: "" },
+};
+
 interface FieldProps {
   path: deep.Path<Channel>;
 }
@@ -45,12 +51,14 @@ interface FieldProps {
 const TagField = ({ path }: FieldProps): ReactElement => {
   const field = Form.useField(path.tag);
   Form.useStatusDisplay(path.tag);
+  const messageID = Form.useRowMessageID(path.tag);
   return (
     <Input.Item
       showLabel={false}
       showHelpText={false}
       status={field.status.variant}
       helpText={field.status.message}
+      messageID={messageID}
     >
       <Input.Text
         value={field.value}
@@ -256,6 +264,7 @@ export const createForm = <C extends Channel>({
           tareable={tareable}
           listItem={listItem}
           columns={getScaling == null ? COLUMNS : SCALED_COLUMNS}
+          rowErrors={TAG_ERRORS}
           checkable
           emptyContent={isPreview ? undefined : EMPTY_CONTENT}
           {...(isPreview ? {} : dropProps)}

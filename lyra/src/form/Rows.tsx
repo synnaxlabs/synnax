@@ -40,7 +40,7 @@ export interface RowsProps<E extends record.Keyed<string>> extends PropsWithChil
   /** The path of the list whose entries the rows show. */
   path: deep.Target<E[]>;
   /** Names a row in the {@link RowErrorLine}, such as "port0/line2". */
-  rowName: (entry: E) => string;
+  rowName: (entry: E, index: number) => string;
   /**
    * The fields that the rows show with no help text, by their path in the entry. Each
    * has the word that follows the name of the row, or "" for the name alone.
@@ -62,13 +62,14 @@ export const Rows = <E extends record.Keyed<string>>({
   const list = String(path);
   const entries = useFieldValue(path);
   const all = useStatuses(path);
-  const statuses = entries.flatMap((entry) =>
+  const statuses = entries.flatMap((entry, i) =>
     Object.entries(fields).flatMap(([field, word]): Input.FieldStatus[] => {
       const at = `${entry.key}.${field}`;
       const status = all.find(({ key }) => key === `${list}.${at}`);
       if (status == null) return [];
       const { variant, message } = status;
-      const name = word === "" ? rowName(entry) : `${rowName(entry)} ${word}`;
+      const row = rowName(entry, i);
+      const name = word === "" ? row : `${row} ${word}`;
       return [{ id: `${id}-${at}`, name, variant, message }];
     }),
   );
