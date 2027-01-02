@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,9 +14,15 @@ export interface Command {
   method: http.Method;
   /** url always has a scheme. curl takes http when the command gives none. */
   url: string;
+  /** headers hold each header that curl sends, except contentType. */
   headers: http.Header[];
   /** body is empty when the command sends none. */
   body: string;
+  /**
+   * contentType is the Content-Type that curl gives the body when no -H gives or
+   * removes one, as for -d and --json. It is absent when curl gives none.
+   */
+  contentType?: string;
   /** user holds the credentials of -u, as user:password. */
   user?: string;
   /**
@@ -32,6 +38,8 @@ export interface CrudeCommand {
   url: string;
   headers?: http.Header[];
   body?: string;
+  /** contentType goes out as a Content-Type header when headers hold none. */
+  contentType?: string;
   user?: string;
 }
 
@@ -78,7 +86,7 @@ const readANSI = (command: string, start: number): [number, string] => {
     text += ANSI_ESCAPES[e] ?? `\\${e}`;
     i += 2;
   }
-  throw new Error("The command has a quote that does not close");
+  throw new Error("The command has a quote that does not close.");
 };
 
 /** @returns the end of the "..." string that starts at i, and its text. */
@@ -98,7 +106,7 @@ const readDouble = (command: string, start: number): [number, string] => {
       i++;
     }
   }
-  throw new Error("The command has a quote that does not close");
+  throw new Error("The command has a quote that does not close.");
 };
 
 const OPERATORS = "|;&<>";
@@ -142,7 +150,7 @@ const tokenize = (command: string): [string[], string] => {
       i += 2;
     } else if (c === "'") {
       const end = command.indexOf("'", i + 1);
-      if (end < 0) throw new Error("The command has a quote that does not close");
+      if (end < 0) throw new Error("The command has a quote that does not close.");
       word = (word ?? "") + command.slice(i + 1, end);
       i = end + 1;
     } else if (c === "$" && next === "'") {
@@ -259,7 +267,7 @@ const LONG_FLAGS: Record<string, FlagOption> = {
 
 const fromFile = (value: string): string => {
   if (value.startsWith("@"))
-    throw new Error(`The command reads the body from the file \`${value.slice(1)}\``);
+    throw new Error(`The command reads the body from the file \`${value.slice(1)}\`.`);
   return value;
 };
 
@@ -268,7 +276,7 @@ const urlEncoded = (value: string): string => {
   const eq = value.indexOf("=");
   const at = value.indexOf("@");
   if (at >= 0 && (eq < 0 || at < eq))
-    throw new Error("The command reads the body from a file");
+    throw new Error("The command reads the body from a file.");
   if (eq < 0) return encodeURIComponent(value);
   const name = value.slice(0, eq);
   const content = encodeURIComponent(value.slice(eq + 1));
@@ -284,8 +292,9 @@ export const isProgram = (word: string): boolean => /(^|\/)curl(\.exe)?$/i.test(
 /**
  * Parses a curl command, as device docs give it, into the request that it sends. The
  * command can span lines joined by a backslash, a caret, or a backtick, and can quote
- * words as a POSIX shell does. The headers include those that curl adds, such as the
- * Content-Type of a body, unless a -H gives or removes them.
+ * words as a POSIX shell does. The headers include those that curl adds, unless a -H
+ * gives or removes them. The Content-Type that curl adds for the body is apart from
+ * the headers, so a caller that drops the body can drop it too.
  * @throws {Error} if the command is not a curl command, has an option that it cannot
  * read, reads a file, or has no URL or more than one.
  */
@@ -294,7 +303,7 @@ export const parseCommand = (command: string): Command => {
   if (words[0] === "$") words.shift();
   const program = words.shift();
   if (program == null || !isProgram(program))
-    throw new Error("The command does not start with curl");
+    throw new Error("The command does not start with curl.");
   let method: string | undefined;
   let head = false;
   let get = false;
@@ -322,7 +331,7 @@ export const parseCommand = (command: string): Command => {
       case "header": {
         if (value.startsWith("@"))
           throw new Error(
-            `The command reads headers from the file \`${value.slice(1)}\``,
+            `The command reads headers from the file \`${value.slice(1)}\`.`,
           );
         const colon = value.indexOf(":");
         if (colon < 0) {
@@ -370,7 +379,7 @@ export const parseCommand = (command: string): Command => {
         break;
       case "cookie": {
         if (!value.includes("="))
-          throw new Error(`The command reads cookies from the file \`${value}\``);
+          throw new Error(`The command reads cookies from the file \`${value}\`.`);
         const prev = implied.get("cookie")?.value;
         imply("Cookie", prev == null ? value : `${prev}; ${value}`);
         break;
@@ -385,7 +394,7 @@ export const parseCommand = (command: string): Command => {
   };
   const valueAfter = (i: number, name: string): string => {
     const value = words[i + 1];
-    if (value == null) throw new Error(`The option \`${name}\` has no value`);
+    if (value == null) throw new Error(`The option \`${name}\` has no value.`);
     return value;
   };
   for (let i = 0; i < words.length; i++) {
@@ -400,7 +409,7 @@ export const parseCommand = (command: string): Command => {
       } else if (flagOption != null) flag(flagOption);
       else
         throw new Error(
-          `The command has the option \`${word}\`, which is not supported`,
+          `The command has the option \`${word}\`, which is not supported.`,
         );
       continue;
     }
@@ -420,7 +429,7 @@ export const parseCommand = (command: string): Command => {
         const flagOption = SHORT_FLAGS[c];
         if (flagOption == null)
           throw new Error(
-            `The command has the option \`-${c}\`, which is not supported`,
+            `The command has the option \`-${c}\`, which is not supported.`,
           );
         flag(flagOption);
       }
@@ -429,15 +438,17 @@ export const parseCommand = (command: string): Command => {
     urls.push(word);
   }
   const [target] = urls;
-  if (target == null) throw new Error("The command has no URL");
-  if (urls.length > 1) throw new Error("The command has more than one URL");
+  if (target == null) throw new Error("The command has no URL.");
+  if (urls.length > 1) throw new Error("The command has more than one URL.");
   let url = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(target) ? target : `http://${target}`;
   let body = data ?? "";
+  let contentType = implied.get("content-type")?.value;
+  implied.delete("content-type");
   if (get && body !== "") {
     url += `${url.includes("?") ? "&" : "?"}${body}`;
     body = "";
-  } else if (form && !implied.has("content-type"))
-    imply("Content-Type", "application/x-www-form-urlencoded");
+  } else if (form) contentType ??= "application/x-www-form-urlencoded";
+  if (given.has("content-type")) contentType = undefined;
   for (const [name, header] of implied) if (!given.has(name)) headers.push(header);
   // curl sends POST when the command gives any data option, even an empty one.
   if (method == null)
@@ -445,12 +456,13 @@ export const parseCommand = (command: string): Command => {
     else method = get || data == null ? "GET" : "POST";
 
   if (!isMethod(method))
-    throw new Error(`The command sends the method ${method}, which is not supported`);
+    throw new Error(`The command sends the method ${method}, which is not supported.`);
   return {
     method,
     url,
     headers,
     body,
+    ...(contentType == null ? {} : { contentType }),
     ...(user == null ? {} : { user }),
     ...(rest === "" ? {} : { rest }),
   };
@@ -466,10 +478,16 @@ const quote = (word: string): string =>
 export const formatCommand = ({
   method = "GET",
   url,
-  headers = [],
+  headers: given = [],
   body = "",
+  contentType,
   user,
 }: CrudeCommand): string => {
+  const typed = given.some((h) => h.name.toLowerCase() === "content-type");
+  const headers =
+    contentType == null || typed
+      ? given
+      : [...given, { name: "Content-Type", value: contentType }];
   const first = ["curl"];
   if (method === "HEAD") first.push("--head");
   else if (method !== "GET" || body !== "") first.push("-X", method);

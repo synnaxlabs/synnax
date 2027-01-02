@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,9 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { DataType, type http as xhttp, type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -22,7 +24,7 @@ import { page, server } from "vitest/browser";
 import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
-import { createHTTPServer } from "@/feature/http/testutil";
+import { createHTTPServer, pasteText } from "@/feature/http/testutil";
 import { ICD } from "@/platform/icd";
 import {
   pickMessageFormat,
@@ -376,6 +378,9 @@ describe("Read", () => {
     await screen.findByRole("button", { name: "GET" });
     expect(screen.getByRole("button", { name: "POST" })).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(/^Path/).placeholder).toBe("None");
+    expect(
+      screen.getByText("Paste a cURL command to fill in the endpoint"),
+    ).toBeTruthy();
     expect(screen.getByText("Headers")).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
     expect(screen.queryByText("No endpoint selected")).toBeNull();
@@ -1858,5 +1863,288 @@ describe("Add data", () => {
     await dialog.findByText("Request failed");
     dialog.getByText("Failed to send request");
     dialog.getByText("Server rejected the request. The server answered 404 Not Found.");
+  });
+});
+
+describe("cURL", () => {
+  /** Renders a new read task on a new server, and captures its statuses. */
+  const renderCapturing = async (endpoints: HTTP.Task.ReadEndpoint[] = []) => {
+    const httpServer = await createHTTPServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(httpServer.key, endpoints),
+    );
+    const statuses: Status.NotificationSpec[] = [];
+    await renderRead({
+      taskKey: draft.key,
+      onStatuses: (next) => {
+        statuses.length = 0;
+        statuses.push(...next);
+      },
+    });
+    return { httpServer, draft, statuses };
+  };
+
+  /** @returns the request that the first endpoint of a task sends, as stored. */
+  const retrieveSent = async (key: task.Key) => {
+    const [ep] = await retrieveEndpoints(key);
+    return HTTP.Task.Request.toCurl(
+      await retrieveRequest(ep),
+      ep.request?.bindings,
+      true,
+    );
+  };
+
+  it("should fill in an endpoint from a cURL command pasted into its path", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    const allowed = pasteText(
+      await screen.findByLabelText(/^Path/),
+      `curl -X POST 'https://api.example.com/rpc/Switch.Set?id=0' \\
+        -H 'Content-Type: application/json' \\
+        --data-raw '{"on":true}'`,
+    );
+    expect(allowed).toBe(false);
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        method: "POST",
+        path: "/rpc/Switch.Set",
+        queryParams: [{ parameter: "id", value: "0" }],
+        headers: [{ name: "Content-Type", value: "application/json" }],
+        body: '{"on":true}',
+      }),
+    );
+    expect(statuses).toEqual([]);
+    const [ep] = await retrieveEndpoints(draft.key);
+    expect((await retrieveICD(ep)).messages.map(({ name }) => name)).toEqual([
+      "POST /rpc/Switch.Set",
+      "POST /rpc/Switch.Set response",
+    ]);
+  });
+
+  it("should create the channels of an endpoint filled in from a cURL command", async () => {
+    const { container, draft, httpServer } = await renderWithServer();
+    await addEndpoint();
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+    await screen.findByDisplayValue("Field 1");
+    fireEvent.click(await screen.findByRole("treeitem", { name: /New endpoint/ }));
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -X POST https://api.example.com/api/v1/data -d '{}'",
+    );
+    const name = `${channel.escapeInvalidName(httpServer.name)}_api_v1_data_Field_1`;
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^Field 1/ }));
+    await screen.findByPlaceholderText(name);
+    const deployed = await deploy(container, draft.key);
+    const [binding] = deployed.config.endpoints[0].messages[0].bindings;
+    expect(binding.channel).not.toBe(0);
+    expect((await client.channels.retrieve(binding.channel)).name).toBe(name);
+  });
+
+  it("should keep the channels of the reply when a paste changes the request", async () => {
+    const ch = await createFloat("temperature");
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("temperature")],
+    });
+    ep.messages[0].bindings[0].channel = ch.key;
+    const { draft } = await renderCapturing([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      'curl -X POST https://api.example.com/query -d \'{"unit":"psi"}\'',
+    );
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        method: "POST",
+        path: "/query",
+        body: '{"unit":"psi"}',
+      }),
+    );
+    const [{ messages }] = await retrieveEndpoints(draft.key);
+    expect(messages).toEqual(ep.messages);
+  });
+
+  it("should leave the credentials of a cURL command out of the endpoint", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -u admin:hunter2 -H 'X-API-Key: hunter2' -b id=hunter2 -d x=1 'https://api.example.com/data?api_key=hunter2'",
+    );
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "info",
+          message: "Left out credentials of cURL command",
+        }),
+      ),
+    );
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        path: "/data",
+        headers: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }],
+        body: "x=1",
+      }),
+    );
+    const endpoints = await retrieveEndpoints(draft.key);
+    const format = await retrieveICD(endpoints[0]);
+    expect(JSON.stringify([endpoints, format])).not.toContain("hunter2");
+  });
+
+  it("should warn of a cURL command that sends to another server", async () => {
+    const { draft, statuses, httpServer } = await renderCapturing();
+    await addEndpoint();
+    pasteText(await screen.findByLabelText(/^Path/), "curl http://other.local/status");
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "warning",
+          message: "cURL command sends to another server",
+        }),
+      ),
+    );
+    await waitFor(async () =>
+      expect((await retrieveSent(draft.key)).path).toBe("/status"),
+    );
+    const server = await client.http.servers.retrieve({ key: httpServer.key });
+    expect(server.address).toEqual(httpServer.address);
+  });
+
+  it("should refuse a cURL command whose method a read endpoint cannot send", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({ method: "GET", path: "" }),
+    );
+    const path = await screen.findByLabelText(/^Path/);
+    pasteText(path, "curl -X PUT 'https://api.example.com/a?id=3' -H 'X-Unit: 1'");
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          message: "Failed to import cURL command",
+          description: "This endpoint sends GET or POST, and the command sends PUT.",
+        }),
+      ),
+    );
+    // This edit saves after any edit of the paste, so its save shows them all.
+    fireEvent.change(path, { target: { value: "/later" } });
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        method: "GET",
+        path: "/later",
+        queryParams: [],
+        headers: [],
+      }),
+    );
+  });
+
+  it("should leave out the body of a GET cURL command", async () => {
+    const { draft, statuses } = await renderCapturing();
+    await addEndpoint();
+    pasteText(
+      await screen.findByLabelText(/^Path/),
+      "curl -X GET -d x=1 https://api.example.com/a",
+    );
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          variant: "warning",
+          message: "Left out body of cURL command",
+        }),
+      ),
+    );
+    await waitFor(async () =>
+      expect(await retrieveSent(draft.key)).toMatchObject({
+        method: "GET",
+        path: "/a",
+        headers: [],
+        body: "",
+      }),
+    );
+  });
+
+  it("should let text that is not a cURL command paste into the path", async () => {
+    const { statuses } = await renderCapturing();
+    await addEndpoint();
+    expect(pasteText(await screen.findByLabelText(/^Path/), "/curl/status")).toBe(true);
+    expect(statuses).toEqual([]);
+  });
+
+  it("should copy an endpoint as a cURL command", async () => {
+    const writeText = stubClipboardWriteText();
+    const id = icd.httpParameterZ.parse({ name: "id", location: "query" });
+    const accept = icd.httpParameterZ.parse({
+      name: "Accept",
+      location: "header",
+      default: "application/json",
+    });
+    const ep = await createEndpoint({
+      key: "ep1",
+      method: "POST",
+      path: "/rpc",
+      parameters: [id, accept],
+      values: [{ type: "value", field: id.key, value: { type: "string", value: "0" } }],
+      body: '{"on":true}',
+    });
+    await renderCapturing([ep]);
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/rpc/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as cURL" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        [
+          "curl -X POST 'https://api.example.com/rpc?id=0' \\",
+          "  -H 'Accept: application/json' \\",
+          "  -H 'Content-Type: application/json' \\",
+          `  --data-raw '{"on":true}'`,
+        ].join("\n"),
+      ),
+    );
+  });
+
+  it("should copy an endpoint as a cURL command in a preview", async () => {
+    const writeText = stubClipboardWriteText();
+    const httpServer = await createHTTPServer(client);
+    const draft = await createDraft(
+      client,
+      createReadConfig(httpServer.key, [
+        await createEndpoint({ key: "ep1", path: "/a" }),
+      ]),
+    );
+    // A preview never turns editable, so the spec does not wait for that.
+    await renderTaskFormTab(HTTP.Task.FORMS[HTTP.Task.READ_TYPE], {
+      client,
+      as: await createTestClientWithRole(client, "Viewer"),
+      taskKey: draft.key,
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/a/ }));
+    await screen.findByText("Request");
+    expect(
+      screen.queryByText("Paste a cURL command to fill in the endpoint"),
+    ).toBeNull();
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/a/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy as cURL" }));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith("curl https://api.example.com/a"),
+    );
+  });
+
+  it("should offer no copy for two endpoints", async () => {
+    await renderCapturing([
+      await createEndpoint({ key: "ep1", path: "/a" }),
+      await createEndpoint({ key: "ep2", path: "/b" }),
+    ]);
+    const first = await screen.findByRole("treeitem", { name: /\/a/ });
+    const second = await screen.findByRole("treeitem", { name: /\/b/ });
+    // The form selects the first endpoint, so a click on it would clear it.
+    fireEvent.click(second);
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.keyUp(window, { key: "Control" });
+    fireEvent.contextMenu(second);
+    await screen.findByRole("menuitem", { name: "Disable" });
+    expect(screen.queryByRole("menuitem", { name: "Copy as cURL" })).toBeNull();
   });
 });

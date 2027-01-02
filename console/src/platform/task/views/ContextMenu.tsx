@@ -29,6 +29,8 @@ export interface ContextMenuProps {
   extraMenuItems?: ReactNode;
   /** An item that deletes the items from what defines them, such as an ICD. */
   deleteMenuItem?: ReactNode;
+  /** Items that copy from the items, which show in a preview too. */
+  copyMenuItems?: ReactNode;
   /** The channels that the Tare item tares. Undefined drops the item. */
   tareChannels?: channel.Key[];
 }
@@ -44,6 +46,7 @@ export const ContextMenu = ({
   onDisable,
   extraMenuItems,
   deleteMenuItem,
+  copyMenuItems,
   tareChannels,
 }: ContextMenuProps) => {
   const isPreview = useIsPreview();
@@ -83,6 +86,7 @@ export const ContextMenu = ({
           )}
         </>
       )}
+      {canAct && copyMenuItems}
       {tareChannels != null && <TareItem channels={tareChannels} />}
       {!isPreview && canAct && (
         <>

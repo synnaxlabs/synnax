@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,10 +19,11 @@ import { ICD as PICD, Synnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import { Server } from "@/feature/http/server";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import { type Line, messageName } from "@/feature/http/task/request";
+import { heldOf, type Line, messageName, toCurl } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployWriteConfigZ,
@@ -172,15 +173,17 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
 
 interface RequestSectionProps {
   epKey: string;
+  server: http.server.Server;
 }
 
 /** The request of an endpoint that sends a message. */
-const RequestSection = ({ epKey }: RequestSectionProps) => {
+const RequestSection = ({ epKey, server }: RequestSectionProps) => {
   const path = icdPath(epKey);
   const icdKey = PForm.useFieldValue(path.icd);
   return (
     <PForm.Section title="Request">
       <RequestFields
+        server={server}
         icdKey={icdKey}
         path={path.message}
         methods={WRITE_METHODS}
@@ -190,7 +193,11 @@ const RequestSection = ({ epKey }: RequestSectionProps) => {
   );
 };
 
-const EndpointDetails = ({ epKey, onAddField }: DetailsProps) => {
+interface EndpointDetailsProps extends DetailsProps {
+  server: http.server.Server;
+}
+
+const EndpointDetails = ({ epKey, server, onAddField }: EndpointDetailsProps) => {
   const path = root.config.endpoints[epKey];
   const sends = sendsICD(PForm.useFieldValue(path));
   return (
@@ -198,7 +205,7 @@ const EndpointDetails = ({ epKey, onAddField }: DetailsProps) => {
       <PForm.Sections className={CSS.B("endpoint-form")}>
         {sends ? (
           <>
-            <RequestSection epKey={epKey} />
+            <RequestSection epKey={epKey} server={server} />
             <MessageDetails epKey={epKey} onAddField={onAddField} />
           </>
         ) : (
@@ -210,6 +217,7 @@ const EndpointDetails = ({ epKey, onAddField }: DetailsProps) => {
 };
 
 interface EndpointsProps {
+  device: http.server.Server;
   selected: string[];
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
@@ -217,7 +225,13 @@ interface EndpointsProps {
 }
 
 /** The endpoints of the task as a tree, beside the details of the selected item. */
-const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) => {
+const Endpoints = ({
+  device,
+  selected,
+  onSelect,
+  expanded,
+  onExpand,
+}: EndpointsProps) => {
   const client = Synnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
@@ -242,13 +256,27 @@ const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) =
     targetPane: (ep, onAddField) => ({
       path: root.config.endpoints[ep.key],
       title: <EndpointLabel icdKey={ep.icd} request={ep.message} />,
-      details: <EndpointDetails key={ep.key} epKey={ep.key} onAddField={onAddField} />,
+      details: (
+        <EndpointDetails
+          key={ep.key}
+          epKey={ep.key}
+          server={device}
+          onAddField={onAddField}
+        />
+      ),
     }),
     duplicate,
     selected,
     onSelect,
     expanded,
     onExpand,
+    copyMenuItems: (key) => {
+      const ep = ctx.get(root.config.endpoints[key]).value;
+      const message = heldOf(ICD.messagesOf(formats), ep.icd, ep.message);
+      if (message == null) return null;
+      const request = toCurl(message, ep.message?.bindings);
+      return <Curl.CopyMenuItem server={device} request={request} />;
+    },
   });
 
   /**
@@ -318,7 +346,7 @@ const Endpoints = ({ selected, onSelect, expanded, onExpand }: EndpointsProps) =
   );
 };
 
-const Content = () => {
+const Content = ({ device }: { device: http.server.Server }) => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(() =>
@@ -328,6 +356,7 @@ const Content = () => {
   return (
     <ICD.WithFormats icdKeys={icds}>
       <Endpoints
+        device={device}
         selected={selected}
         onSelect={setSelected}
         expanded={expanded}

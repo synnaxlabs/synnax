@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,11 +31,18 @@ import {
   useState,
 } from "react";
 
+import { Curl } from "@/feature/http/curl";
 import { Server } from "@/feature/http/server";
 import { type Additions, type Source, useAddData } from "@/feature/http/task/AddData";
 import { DEFAULT_READ_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import { createRequest, heldOf, httpOf, replyName } from "@/feature/http/task/request";
+import {
+  createRequest,
+  heldOf,
+  httpOf,
+  replyName,
+  toCurl,
+} from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployReadConfigZ,
@@ -71,11 +78,17 @@ const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
 interface RequestSectionProps extends PropsWithChildren {
   /** The key of the endpoint. */
   endpoint: string;
+  server: http.server.Server;
   actions?: ReactNode;
 }
 
 /** The request that polls an endpoint. Children follow the path and body. */
-const RequestSection: FC<RequestSectionProps> = ({ endpoint, actions, children }) => {
+const RequestSection: FC<RequestSectionProps> = ({
+  endpoint,
+  server,
+  actions,
+  children,
+}) => {
   const path = root.config.endpoints[endpoint];
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const request = PForm.useFieldValue(path.request, { optional: true });
@@ -83,6 +96,7 @@ const RequestSection: FC<RequestSectionProps> = ({ endpoint, actions, children }
     <PForm.Section title="Request" actions={actions}>
       {icdKey != null && request != null ? (
         <RequestFields
+          server={server}
           icdKey={icdKey}
           path={deep.present(path.request)}
           methods={READ_METHODS}
@@ -149,6 +163,7 @@ interface EndpointDetailsProps {
   endpoint: string;
   /** The open form of the ICD of the endpoint. Absent when the endpoint reads none. */
   format?: ICD.FormatForm;
+  device: http.server.Server;
   /** Adds a field to the message of an endpoint that reads one. */
   onAddField: () => void;
   /** Adds a message to the endpoint, for responses that its messages do not cover. */
@@ -170,6 +185,7 @@ interface EndpointDetailsProps {
 const EndpointDetails: FC<EndpointDetailsProps> = ({
   endpoint,
   format,
+  device,
   onAddField,
   onAddMessage,
   onAddRequest,
@@ -191,6 +207,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
       <PForm.Sections className={CSS.B("endpoint-form")}>
         <RequestSection
           endpoint={endpoint}
+          server={device}
           actions={
             !isPreview && (
               <>
@@ -295,6 +312,13 @@ const Endpoints: FC<EndpointsProps> = ({
     expanded,
     onExpand,
     treeRef,
+    copyMenuItems: (key) => {
+      const ep = ctx.get(root.config.endpoints[key]).value;
+      const message = requestMessage(ICD.messagesOf(formats), ep);
+      if (message == null) return null;
+      const request = toCurl(message, ep.request?.bindings, true);
+      return <Curl.CopyMenuItem server={device} request={request} />;
+    },
   });
 
   /**
@@ -567,6 +591,7 @@ const Endpoints: FC<EndpointsProps> = ({
         key={ep.key}
         endpoint={ep.key}
         format={format}
+        device={device}
         onAddField={() => addField(ep.key, 0)}
         onAddMessage={() => handleAddMessage(ep.key)}
         onAddRequest={() => handleAddRequest(ep.key)}

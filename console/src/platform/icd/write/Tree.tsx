@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -115,6 +115,8 @@ export interface UseTreeArgs<T extends Target> {
   /** What the tree shows open, as expandedOf and onExpand give it. */
   expanded: string[];
   onExpand: Dispatch<SetStateAction<string[]>>;
+  /** @returns the copy items of the menu of one target. */
+  copyMenuItems?: (target: string) => ReactNode;
 }
 
 export interface UseTreeReturn {
@@ -228,6 +230,7 @@ export const useTree = <T extends Target>({
   onSelect,
   expanded,
   onExpand,
+  copyMenuItems,
 }: UseTreeArgs<T>): UseTreeReturn => {
   const ctx = Form.useContext();
   const formats = useFormats();
@@ -547,6 +550,11 @@ export const useTree = <T extends Target>({
         }
         onAddField={addable ? () => addField(only) : undefined}
         onDuplicate={duplicateTargets}
+        copyMenuItems={
+          keys.length === 1 && byKey.get(only)?.kind === "target"
+            ? copyMenuItems?.(only)
+            : undefined
+        }
         extraMenuItems={moveItem}
       />
     );
