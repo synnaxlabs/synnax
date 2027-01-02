@@ -104,6 +104,11 @@ const labeled = html
     .table-wrapper {
         overflow-x: auto;
         padding-bottom: 0.5rem;
+
+        &:focus-visible {
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: var(--pluto-focus-ring-offset);
+        }
     }
 
     /* The first column names each row, so it stays in view while the table scrolls. */
@@ -125,6 +130,11 @@ const labeled = html
             animation-timing-function: linear;
             animation-fill-mode: both;
             animation-timeline: --table-scroll;
+
+            /* The fade is a mask, which would also hide the focus ring. */
+            &:focus-visible {
+                animation-name: none;
+            }
         }
 
         .table-wrapper :global(:is(td, th):first-child) {

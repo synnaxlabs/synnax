@@ -12,7 +12,8 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 const {
-    tabindex,
+    // The highlighter makes each block a tab stop. `scrollArea` picks those that scroll.
+    tabindex: _,
     variant,
     wrap = false,
     hideCopyButton = false,
@@ -23,7 +24,7 @@ if (variant != null) className += ` ${variant}`;
 if (wrap) className += " wrap";
 ---
 
-<div class={className} tabindex={tabindex}>
+<div class={className}>
     {!hideCopyButton && (
         <Button.Button variant="outlined" size="medium" square aria-label="Copy code">
             <>
@@ -107,6 +108,11 @@ if (wrap) className += " wrap";
             border-radius: 1rem;
             overflow: auto visible !important;
 
+            &:focus-visible {
+                outline: 1px solid var(--pluto-primary-z);
+                outline-offset: var(--pluto-focus-ring-offset);
+            }
+
             /* Chrome/Safari/Edge */
             &::-webkit-scrollbar {
                 height: 0.75rem;
@@ -131,6 +137,8 @@ if (wrap) className += " wrap";
         margin: 0;
 
         .astro-code {
+            --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
             padding: 0.5rem 1rem;
             border-radius: var(--pluto-border-radius);
         }
@@ -147,7 +155,10 @@ if (wrap) className += " wrap";
 
         margin: var(--band) calc(-1 * var(--band));
 
+        /* The pane would clip a ring around the block. */
         .astro-code {
+            --pluto-focus-ring-offset: var(--pluto-focus-ring-inset);
+
             border: none;
             border-block: 1px solid var(--pluto-gray-l3);
             border-radius: 0;
