@@ -239,15 +239,18 @@ describe("queries", () => {
   describe("useCreateForm", () => {
     const path = Secret.createFormPath;
 
-    const renderCreateForm = (name: string, value = "hunter2") =>
-      renderHook(
+    const renderCreateForm = (name: string, value = "hunter2") => {
+      const { result } = renderHook(
         () =>
           Secret.useCreateForm({
             query: null,
-            initialValues: { ...Secret.ZERO_CREATE_FORM_VALUES, name, value },
+            initialValues: { ...Secret.ZERO_CREATE_FORM_VALUES, value },
           }),
         { wrapper },
-      ).result;
+      );
+      act(() => result.current.form.set(path.name, name));
+      return result;
+    };
 
     it("should create a stored secret with the trimmed name", async () => {
       const name = `new secret ${id.create()}`;

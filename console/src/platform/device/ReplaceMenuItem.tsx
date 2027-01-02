@@ -23,8 +23,8 @@ import type { Hardware } from "@/platform/device/integration";
 import type { RefitConfig } from "@/platform/device/refit";
 import { RefitLines } from "@/platform/device/RefitLines";
 import { findReplacements } from "@/platform/device/replace";
+import type { SelectionProps } from "@/platform/device/types";
 import { Modals } from "@/platform/modals";
-import type { Tree } from "@/platform/tree";
 
 /** Returns a function that says that a replace of the device with the name is done. */
 export const useReportReplaced = (): ((
@@ -66,10 +66,7 @@ interface ReplaceModalParams {
   deviceKey: string;
 }
 
-export interface ReplaceMenuItemProps extends Pick<
-  Tree.ContextMenuProps,
-  "selection"
-> {}
+export interface ReplaceMenuItemProps extends SelectionProps {}
 
 export interface CreateReplaceMenuItemArgs {
   adapter: Adapter;

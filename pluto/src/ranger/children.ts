@@ -88,21 +88,21 @@ export const useChildren = ({
     getItem: (keys) => keys.map((key) => listOf(key).getCached()),
   });
   useEffect(() => {
-    read.forEach((key) => {
+    for (const key of read) {
       const list = listOf(key);
       if (list.getCached() == null)
         handleError(async () => await list.retrieve(), FAILED);
-    });
+    }
   }, [lists, read]);
   const children = new Map<ranger.Key, Children>();
-  read.forEach((key, i) => {
+  for (const [i, key] of read.entries()) {
     const window = windows[i];
-    if (window == null) return;
+    if (window == null) continue;
     children.set(key, {
       keys: window.records.map((r) => r.key),
       complete: window.end == null,
     });
-  });
+  }
   return {
     children,
     more: (key) => handleError(async () => await listOf(key).more(PAGE_SIZE), FAILED),

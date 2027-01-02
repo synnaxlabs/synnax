@@ -47,6 +47,15 @@ func (bsw *BatchSwitch[I, O]) Flow(ctx signal.Context, opts ...Option) {
 	bsw.GoRange(ctx, bsw._switch, fo.Signal...)
 }
 
+// Run routes each batch of its input until the input closes, Switch fails, or ctx ends.
+// It closes its outputs on return. An address with no output fails with
+// address.ErrNotFound.
+func (bsw *BatchSwitch[I, O]) Run(ctx context.Context) error {
+	defer bsw.CloseInlets()
+	bsw.addrMap = make(map[address.Address]O)
+	return rangeOutlet(ctx, bsw.In.Outlet(), bsw._switch)
+}
+
 func (bsw *BatchSwitch[I, O]) _switch(ctx context.Context, v I) error {
 	if err := bsw.Switch(ctx, v, bsw.addrMap); err != nil {
 		return err

@@ -11,6 +11,7 @@ package label_test
 
 import (
 	"context"
+	"unicode"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -72,6 +73,37 @@ var _ = Describe("Label", Ordered, func() {
 			func(ctx SpecContext) {
 				Expect(w.Create(ctx, &label.Label{})).
 					To(MatchError(ContainSubstring("name: required")))
+			},
+		)
+		DescribeTable(
+			"Should refuse a name with whitespace at an end",
+			func(ctx SpecContext, name string) {
+				Expect(w.Create(ctx, &label.Label{
+					Name: name, Color: fixed("#000000"),
+				})).To(MatchError(
+					ContainSubstring("name: " + nameRule),
+				))
+			},
+			Entry("only spaces", "  "),
+			Entry("a space at the start", " Tank"),
+			Entry("a space at the end", "Tank "),
+			Entry("a tab", "Tank\t"),
+			Entry("a non-breaking space", "\u00A0Tank"),
+		)
+		It("Should accept a name with spaces inside", func(ctx SpecContext) {
+			Expect(w.Create(ctx, &label.Label{
+				Name: "Tank  1", Color: fixed("#000000"),
+			})).To(Succeed())
+		})
+		It(
+			"Should refuse every whitespace character that strings.TrimSpace removes",
+			func() {
+				for r := range rune(0x3100) {
+					err := label.Label{
+						Name: "a" + string(r), Color: fixed("#000000"),
+					}.Validate()
+					Expect(err != nil).To(Equal(unicode.IsSpace(r)), "%U", r)
+				}
 			},
 		)
 		It("Should refuse a label whose key exists", func(ctx SpecContext) {

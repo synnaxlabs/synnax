@@ -338,7 +338,7 @@ describe("Core List with a CNSA 2.0 Core", () => {
     });
     const urls = captureFetchURLs();
     const core = { ...BRAVO, insecure: false, cnsa2: true };
-    const check = `${TLS_PROXY}/${core.host}/${core.port}/api/v1/connectivity/check`;
+    const check = `${TLS_PROXY}/cnsa2/${core.host}/${core.port}/api/v1/connectivity/check`;
     const checks = (): number => urls().filter((url) => url === check).length;
     await renderList([core], core);
     await waitFor(() => expect(checks()).toBeGreaterThan(0));

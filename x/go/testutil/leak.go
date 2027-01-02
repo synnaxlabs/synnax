@@ -19,21 +19,18 @@ import (
 // Ginkgo DeferCleanup that asserts no new goroutines remain when the enclosing node
 // finishes.
 //
-// Place this inside a lifecycle hook (BeforeSuite, BeforeAll, BeforeEach,
-// JustBeforeEach). Do not call it from inside an It block unless you specifically want
-// a mid-test baseline.
-//
-// For the common case of "check every spec in this Describe", prefer
-// ShouldNotLeakGoroutinesPerSpec.
+// Call it only as the first statement of a BeforeSuite, SynchronizedBeforeSuite,
+// BeforeAll, or BeforeEach function. ShouldNotLeakGoroutinesPerSpec covers the body of
+// each spec.
 func ShouldNotLeakGoroutines() {
 	snapshot := gleak.Goroutines()
 	ginkgo.DeferCleanup(func() { assertNoLeakedGoroutines(snapshot) })
 }
 
-// ShouldNotLeakGoroutinesPerSpec wires per-spec leak checking into the current
-// container. Every spec inside it gets a fresh snapshot taken just before the spec body
-// runs and a cleanup assertion that fires after every AfterEach and DeferCleanup the
-// user registered.
+// ShouldNotLeakGoroutinesPerSpec wires per-spec leak checking into the whole suite.
+// Call it only at package scope. Every spec gets a fresh snapshot taken just before the
+// spec body runs and a cleanup assertion that fires after every AfterEach and
+// DeferCleanup the user registered.
 //
 // Two hooks split the work to satisfy contradictory ordering constraints:
 //
@@ -49,7 +46,7 @@ func ShouldNotLeakGoroutines() {
 // DeferCleanup closes over a stable per-spec value even though snapshot capture happens
 // later in the lifecycle.
 //
-// Returns a bool so it can be invoked at file scope for suite-wide coverage:
+// It returns a bool so that a package variable can hold the call:
 //
 //	var _ = ShouldNotLeakGoroutinesPerSpec()
 func ShouldNotLeakGoroutinesPerSpec() bool {

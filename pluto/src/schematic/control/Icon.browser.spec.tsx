@@ -326,10 +326,10 @@ describe("schematic/control/Icon", () => {
           ),
       );
       expect(animated).toHaveLength(2);
-      animated.forEach((keys) => {
+      for (const keys of animated) {
         expect(keys).not.toContain("opacity");
         expect(keys).not.toContain("transform");
-      });
+      }
     });
 
     it("should keep the loss when the pointer only passes over the icon", async () => {

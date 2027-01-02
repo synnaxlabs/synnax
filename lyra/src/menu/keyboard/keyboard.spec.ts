@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Menu } from "@/menu";
@@ -24,13 +25,13 @@ describe("openContextMenu", () => {
   it("should open at the bottom left of the element", () => {
     Menu.openContextMenu(element);
     expect(handler).toHaveBeenCalledOnce();
-    expect(handler.mock.results[0].value).toEqual([10, 60, element]);
+    expect(mustAt(handler.mock.results, 0).value).toEqual([10, 60, element]);
   });
 
   it("should open at the point it is given", () => {
     Menu.openContextMenu(element, { x: 100, y: 200 });
     expect(handler).toHaveBeenCalledOnce();
-    expect(handler.mock.results[0].value).toEqual([100, 200, element]);
+    expect(mustAt(handler.mock.results, 0).value).toEqual([100, 200, element]);
   });
 });
 

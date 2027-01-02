@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -39,6 +38,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Writes confluence.Outlet[Response]
+	// Resolver looks up the units of the channels of each streamer.
+	//
+	// [REQUIRED]
+	Resolver channel.Resolver
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -71,6 +74,7 @@ var (
 func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Writes = override.Nil(c.Writes, other.Writes)
+	c.Resolver = override.Nil(c.Resolver, other.Resolver)
 	c.StreamerBufferSize = override.Numeric(
 		c.StreamerBufferSize,
 		other.StreamerBufferSize,
@@ -83,6 +87,7 @@ func (c Config) Override(other Config) Config {
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NotNil("writes", c.Writes)
+	v.NotNil("resolver", c.Resolver)
 	v.Positive("streamer_buffer_size", c.StreamerBufferSize)
 	v.Positive("restart_interval", c.RestartInterval)
 	return v.Error()
@@ -94,8 +99,6 @@ func (c Config) Validate() error {
 type Relay struct {
 	cfg   Config
 	guard lifetime.Guard
-	// resolver finds the units of the channels of a streamer.
-	resolver atomic.Pointer[channel.Resolver]
 	// running closes when Run starts.
 	running chan struct{}
 	// stopped closes when Run returns, or on a Close without a Run.
@@ -132,12 +135,6 @@ func Open(configs ...Config) (*Relay, error) {
 		r.dropStreamers()
 	})
 	return r, nil
-}
-
-// SetChannelResolver injects the resolver that finds the units of channels. It must be
-// called before a streamer that converts to one unit runs.
-func (r *Relay) SetChannelResolver(resolver channel.Resolver) {
-	r.resolver.Store(&resolver)
 }
 
 // Run moves frames to streamers until ctx ends. It then drops every streamer and

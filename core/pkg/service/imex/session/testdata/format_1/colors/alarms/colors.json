@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "type": "color",
+  "colors": [
+    {
+      "name": "Alarm red",
+      "light": "#ff0000"
+    }
+  ]
+}

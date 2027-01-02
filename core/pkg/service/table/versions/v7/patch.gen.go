@@ -371,23 +371,31 @@ func (rcc *ReadoutCellConfig) Patch(c patch.Cursor) error {
 func (bcc *ButtonCellConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "command_channel":
-		return patch.Value(&bcc.ButtonConfig.CommandConfig.CommandChannel, c.Next())
+		return patch.Value(&bcc.ButtonConfig.SettableConfig.CommandConfig.CommandChannel, c.Next())
 	case "on_click_delay":
-		return patch.Value(&bcc.ButtonConfig.CommandConfig.OnClickDelay, c.Next())
+		return patch.Value(&bcc.ButtonConfig.SettableConfig.CommandConfig.OnClickDelay, c.Next())
 	case "fill_color":
-		if c = c.Next(); c.Done() || bcc.ButtonConfig.CommandConfig.FillColor == nil {
-			return patch.OptionalValue(&bcc.ButtonConfig.CommandConfig.FillColor, c)
+		if c = c.Next(); c.Done() || bcc.ButtonConfig.SettableConfig.CommandConfig.FillColor == nil {
+			return patch.OptionalValue(&bcc.ButtonConfig.SettableConfig.CommandConfig.FillColor, c)
 		}
-		next := *bcc.ButtonConfig.CommandConfig.FillColor
+		next := *bcc.ButtonConfig.SettableConfig.CommandConfig.FillColor
 		if err := next.Patch(c); err != nil {
 			return err
 		}
-		bcc.ButtonConfig.CommandConfig.FillColor = &next
+		bcc.ButtonConfig.SettableConfig.CommandConfig.FillColor = &next
 		return nil
+	case "staleness_timeout":
+		return patch.Defaulted(&bcc.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout, c.Next(), func(def *ButtonCellConfig) {
+			bcc.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout = def.ButtonConfig.SettableConfig.StalenessConfig.StalenessTimeout
+		})
+	case "state_channel":
+		return patch.Value(&bcc.ButtonConfig.SettableConfig.StateChannel, c.Next())
 	case "mode":
 		return patch.Defaulted(&bcc.ButtonConfig.Mode, c.Next(), func(def *ButtonCellConfig) {
 			bcc.ButtonConfig.Mode = def.ButtonConfig.Mode
 		})
+	case "enumeration":
+		return patch.OptionalValue(&bcc.ButtonConfig.Enumeration, c.Next())
 	case "label":
 		return patch.Value(&bcc.Label, c.Next())
 	default:
@@ -448,6 +456,8 @@ func (scc *SetpointCellConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&scc.SetpointConfig.SettableConfig.StateChannel, c.Next())
 	case "units":
 		return patch.Value(&scc.SetpointConfig.Units, c.Next())
+	case "step":
+		return patch.OptionalValue(&scc.SetpointConfig.Step, c.Next())
 	case "level":
 		return patch.Defaulted(&scc.Level, c.Next(), func(def *SetpointCellConfig) {
 			scc.Level = def.Level
@@ -482,6 +492,8 @@ func (scc *SelectCellConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&scc.SelectConfig.SettableConfig.StateChannel, c.Next())
 	case "enumeration":
 		return patch.OptionalValue(&scc.SelectConfig.Enumeration, c.Next())
+	case "units":
+		return patch.Value(&scc.SelectConfig.Units, c.Next())
 	default:
 		return c.UnknownField()
 	}

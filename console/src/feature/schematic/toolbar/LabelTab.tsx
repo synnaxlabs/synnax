@@ -33,9 +33,7 @@ const labelsOf = (
   configs: Map<string, Schematic.ElementConfig>,
 ): Map<string, Label> => {
   const labels = new Map<string, Label>();
-  configs.forEach((cfg, key) => {
-    if (isLabeled(cfg)) labels.set(key, cfg.label);
-  });
+  for (const [key, cfg] of configs) if (isLabeled(cfg)) labels.set(key, cfg.label);
   return labels;
 };
 
@@ -65,9 +63,8 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
     MultiEdit.common([...labels.values()].map((l) => l[key]));
   const update = (change: (base: Labeled) => Labeled): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    configs.forEach((base, key) => {
+    for (const [key, base] of configs)
       if (isLabeled(base)) updates.push({ key, base, next: change(base) });
-    });
     handleChange(updates.filter(({ base, next }) => next !== base));
   };
   const handleLabel = <K extends keyof Label>(key: K, value: Label[K]): void =>

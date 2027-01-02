@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,12 +27,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/synnaxlabs/x/zyn"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -160,20 +158,11 @@ func (m *module) ModuleName() string { return moduleName }
 func (m *module) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {
 	case setMemberName:
-		if err := setSchema.Validate(cfg.Node.Inputs.ValueMap()); err != nil {
-			return nil, errors.Wrap(err, "status.set inputs")
-		}
 		return &setNode{State: cfg.State, stat: m.stat, report: m.report}, nil
 	default:
 		return nil, query.ErrNotFound
 	}
 }
-
-var setSchema = zyn.Object(map[string]zyn.Schema{
-	"key_or_name": zyn.String(),
-	"message":     zyn.String(),
-	"variant":     zyn.String(),
-})
 
 type setNode struct {
 	*node.State

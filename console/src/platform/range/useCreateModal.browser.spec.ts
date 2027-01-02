@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -56,8 +56,11 @@ const openModal = async (
 const isOpen = (): boolean => screen.queryAllByText("Create").length > 0;
 
 const clickWhenEnabled = async (text: string): Promise<void> => {
-  await waitFor(() => expect(findButton(text).className).not.toContain("disabled"));
-  fireEvent.click(findButton(text));
+  await waitFor(() => {
+    const button = findButton(text);
+    expect(button.className).not.toContain("disabled");
+    fireEvent.click(button);
+  });
 };
 
 describe("Range.useCreateModal", () => {
@@ -76,15 +79,15 @@ describe("Range.useCreateModal", () => {
 
   it("should show an error at the name field on a Create with a blank name", async () => {
     const { result } = await openModal(
-      { name: "   ", timeRange: { start: "1000", end: "2000" } },
+      { timeRange: { start: "1000", end: "2000" } },
       { client },
     );
+    const input = screen.getByPlaceholderText("Range name");
+    fireEvent.change(input, { target: { value: "   " } });
     await clickWhenEnabled("Create");
     expect(await screen.findByText("Name is required")).toBeTruthy();
     const name = createTestRangeName(client, "named");
-    fireEvent.change(screen.getByPlaceholderText("Range name"), {
-      target: { value: name },
-    });
+    fireEvent.change(input, { target: { value: name } });
     await clickWhenEnabled("Create");
     const key = await result();
     expect((await client.ranges.retrieve(name)).key).toEqual(key);
