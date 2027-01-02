@@ -148,6 +148,62 @@ var _ = Describe("Units", func() {
 		Entry("with the unit that already converted them", "kPa", "kPa"),
 	)
 
+	DescribeTable(
+		"Should keep the number of an item that names the channel in one place",
+		func(ctx SpecContext, item string) {
+			key := createChannel(ctx, "bar")
+			s := create(ctx, decode(fmt.Sprintf(item, key, "")))
+			keep(ctx, key)
+			res, after := stored(ctx, s.Key), decode(fmt.Sprintf(item, key, "psi"))
+			Expect(res.Nodes).To(Equal(after.Nodes))
+			Expect(res.Edges).To(Equal(after.Edges))
+		},
+		Entry("as the channel of a readout", `{"nodes":[{"key":"n","config":{
+			"variant":"readout","channel":%d,"units":%q
+		}}]}`),
+		Entry("as the target of a gauge", `{"nodes":[{"key":"n","config":{
+			"variant":"gauge","target_channel":%d,"units":%q
+		}}]}`),
+		Entry("as the command of a setpoint", `{"nodes":[{"key":"n","config":{
+			"variant":"setpoint","command_channel":%d,"units":%q
+		}}]}`),
+		Entry("as the state of a setpoint", `{"nodes":[{"key":"n","config":{
+			"variant":"setpoint","state_channel":%d,"units":%q
+		}}]}`),
+		Entry("as the source of a state of a symbol", `{"nodes":[{"key":"n","config":{
+			"variant":"symbol","spec":{"type":"builtin","name":"pump"},"states":[{
+				"key":"rate","source":{"type":"channel","key":%d},"units":%q
+			}]
+		}}]}`),
+		Entry("as the command of a state of a symbol", `{"nodes":[{"key":"n","config":{
+			"variant":"symbol","spec":{"type":"builtin","name":"pump"},"states":[{
+				"key":"rate","source":{"type":"channel","command":%d},"units":%q
+			}]
+		}}]}`),
+		Entry("as the source of a state of a line", `{"nodes":[
+			{"key":"a","config":{"variant":"tank"}},
+			{"key":"b","config":{"variant":"tank"}}
+		],"edges":[{
+			"key":"e",
+			"source":{"node":"a","param":"right"},
+			"target":{"node":"b","param":"left"},
+			"config":{"variant":"pipe","states":[{
+				"key":"flow","source":{"type":"channel","key":%d},"units":%q
+			}]}
+		}]}`),
+		Entry("as the command of a state of a line", `{"nodes":[
+			{"key":"a","config":{"variant":"tank"}},
+			{"key":"b","config":{"variant":"tank"}}
+		],"edges":[{
+			"key":"e",
+			"source":{"node":"a","param":"right"},
+			"target":{"node":"b","param":"left"},
+			"config":{"variant":"pipe","states":[{
+				"key":"flow","source":{"type":"channel","command":%d},"units":%q
+			}]}
+		}]}`),
+	)
+
 	// commanding returns a stored schematic with one fixed command of key in unit, and
 	// no other use of the channel.
 	commanding := func(
@@ -354,6 +410,15 @@ var _ = Describe("Units", func() {
 			first, second := createChannel(ctx, "psi"), createChannel(ctx, "")
 			s := create(ctx, item(first, second, "bar"))
 			Expect(adopt(ctx, labels{second: {New: "kPa"}})).To(Succeed())
+			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
+		})
+
+		It("Should stay as it is when the second moves and the first has a unit", func(
+			ctx SpecContext,
+		) {
+			first, second := createChannel(ctx, "kPa"), createChannel(ctx, "bar")
+			s := create(ctx, item(first, second, ""))
+			keep(ctx, second)
 			Expect(stored(ctx, s.Key).Nodes).To(Equal(s.Nodes))
 		})
 
