@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -81,9 +80,8 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service stores replication rules and destinations. Both go with their link, and a
-// rule also goes with its target. Open the service after the project, group, channel,
-// and link services.
+// Service stores replication rules and destinations. Both go with their link. Open the
+// service after the project, group, channel, and link services.
 type Service struct {
 	cfg          ServiceConfig
 	closer       xio.MultiCloser
@@ -111,7 +109,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:              cfg.DB,
 		Name:            tableName,
 		LinksAnyOwner:   true,
-		Indexes:         append(s.indexes.all(), newPlaceIndex()),
+		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
@@ -123,28 +121,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	return s, nil
-}
-
-// place is what a rule covers. The zero target stands for the whole Core.
-type place struct {
-	link   link.Key
-	target resource.ID
-}
-
-// newPlaceIndex returns the index that keeps at most one rule for each target of a
-// link.
-func newPlaceIndex() *gorp.UniqueIndex[Key, *Rule, place] {
-	return gorp.NewUniqueIndex(
-		"place",
-		tableName+".place",
-		func(r *Rule) (place, bool) {
-			p := place{link: r.Link}
-			if r.Target != nil {
-				p.target = *r.Target
-			}
-			return p, true
-		},
-	)
 }
 
 // Close releases the resources of the service.

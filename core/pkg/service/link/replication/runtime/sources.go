@@ -71,7 +71,8 @@ func (d detail) mark(origin channel.Origin) channel.Origin {
 	return origin
 }
 
-// isWhole reports whether the copy with origin got every sample of its channel.
+// isWhole reports whether no policy ever gave the copy with origin less than every
+// sample of its channel. What the copy holds can be whole without it.
 func isWhole(origin channel.Origin) bool {
 	return origin.Rate == nil && !origin.Reduced
 }

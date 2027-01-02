@@ -440,7 +440,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		start(plainLate, newLateSender(e, frames, p))
 		for with, copies := range thinned {
 			start("late "+with.String(), &thinSender{
-				remaker: newRemaker(e, frames, with, copies), plain: p,
+				slotSender: newSlotSender(e, frames, with, copies), plain: p,
 				waiting: make(set.Set[channel.Key]),
 			})
 		}

@@ -18,7 +18,7 @@ const FOLDER = group.resourceID("0b6e2c4a-1d3f-4e5a-9b7c-8d6e5f4a3b2c");
 const PART = group.resourceID("7c1d2e3f-4a5b-4c6d-9e8f-1a2b3c4d5e6f");
 
 const createRule = (): replication.Rule =>
-  replication.ruleZ.parse({ link: LINK, target: FOLDER });
+  replication.ruleZ.parse({ link: LINK, targets: [FOLDER] });
 
 describe("replication.reduceAll", () => {
   it("should set the samples, and return an inverse that restores the rule", () => {
@@ -45,12 +45,24 @@ describe("replication.reduceAll", () => {
   });
 
   it.each([
-    ["target", PART],
-    ["link", "7c1d2e3f-4a5b-4c6d-9e8f-1a2b3c4d5e6f"],
-  ])("should refuse a set of the %s", (field, value) => {
+    ["targets", [FOLDER, PART]],
+    ["targets", []],
+    ["everything", true],
+  ])("should set %s to %j, and return its inverse", (field, value) => {
+    const prev = createRule();
+    const { next, inverse } = replication.reduceAll(prev, [
+      replication.set({ path: [field], value }),
+    ]);
+    expect(next).toEqual({ ...prev, [field]: value });
+    expect(replication.reduceAll(next, inverse).next).toEqual(prev);
+  });
+
+  it("should refuse a set of the link", () => {
     expect(() =>
-      replication.reduceAll(createRule(), [replication.set({ path: [field], value })]),
-    ).toThrow(`no editable field at "${field}"`);
+      replication.reduceAll(createRule(), [
+        replication.set({ path: ["link"], value: LINK }),
+      ]),
+    ).toThrow('no editable field at "link"');
   });
 
   it("should take the rule that a create carries", () => {

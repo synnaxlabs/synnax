@@ -158,7 +158,7 @@ var _ = Describe("Copies with at most some samples a second", func() {
 				Should(SatisfyAll(
 					HaveField("Variant", status.VariantWarning),
 					HaveField("Description", ContainSubstring(
-						"leaves out 1 channel whose copy holds at most 0.25 Hz",
+						"leaves out 1 channel whose copy once got at most 0.25 Hz",
 					)),
 				))
 			Expect(here.Stored(ctx, keys[0])).To(BeEmpty())

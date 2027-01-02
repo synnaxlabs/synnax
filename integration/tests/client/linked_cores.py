@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -594,7 +594,7 @@ class LinkedCoresCopy(_LinkedCores):
         self.b.channels.create(name=PRESSURE, data_type="float64")
         self._write(0)
         to = self.b.links.retrieve(name="Core A")
-        self.b.replication.rules.create(to=to, target=None)
+        self.b.replication.rules.create(to=to, everything=True)
         self._check_copied(1)
         self._write(1)
         self._check_copied(2)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,8 +92,9 @@ var _ = Describe("Replication over a link", func() {
 				toEngine,
 				"link/replication/rule/create",
 				apireplication.CreateRequest{Rules: []replication.Rule{{
-					Link:    toCentral,
-					Samples: replication.Samples{Variant: replication.AllSamples{}},
+					Link:       toCentral,
+					Everything: true,
+					Samples:    replication.Samples{Variant: replication.AllSamples{}},
 				}}},
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))

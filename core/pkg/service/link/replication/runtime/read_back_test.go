@@ -462,7 +462,7 @@ var _ = Describe("Read back", func() {
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
-				describes("leaves out 1 channel whose copy holds at most 0.5 Hz."),
+				describes("leaves out 1 channel whose copy once got at most 0.5 Hz."),
 			))
 		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
 	})
@@ -492,7 +492,7 @@ var _ = Describe("Read back", func() {
 		rebuilt.regain(ctx, keys[:1], 1, 2, 5)
 		Eventually(rebuilt.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes("leaves out 1 channel whose copy holds at most 0.5 Hz."))
+			Should(describes("leaves out 1 channel whose copy once got at most 0.5 Hz."))
 		Expect(rebuilt.Stored(ctx, keys[1])).To(HaveExactElements(int64(5)))
 	})
 

@@ -195,7 +195,8 @@ func (s *lateSender) writePart(
 		ctx, s.copies, keys, part, s.onStore,
 		func(w *lateWriter) error {
 			return read(func(fr framer.Frame) error {
-				if err := s.frames.wait(ctx, s.deleting); err != nil {
+				// The copies can have lost what fr holds, and this Core too.
+				if err := s.frames.giveWay(ctx, s.deleting); err != nil {
 					return err
 				}
 				return w.Write(ctx, fr)

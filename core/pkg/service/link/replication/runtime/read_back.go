@@ -94,7 +94,7 @@ func (w *worker) readBack(
 }
 
 // backResult says how a read-back went that is over. left holds the origins of the
-// copies that it left out, since they did not get every sample.
+// copies that it left out, which did not always get every sample.
 func (w *worker) backResult(
 	ctx context.Context,
 	refused readback.Refused,
@@ -140,7 +140,7 @@ func (w *worker) takeUnits(
 }
 
 // tryReadBack brings back the samples of ask, until an error. left holds the origins of
-// the copies that it leaves out, since they did not get every sample.
+// the copies that it leaves out, which did not always get every sample.
 func (w *worker) tryReadBack(
 	ctx context.Context,
 	there *there,
@@ -207,15 +207,15 @@ func (w *worker) tryReadBack(
 	return refused, left, err
 }
 
-// leftOut says that a read-back left out the copies with origins, which did not get
-// every sample.
+// leftOut says that a read-back left out the copies with origins, which did not
+// always get every sample.
 func leftOut(origins []channel.Origin) string {
-	holds := "does not hold every sample"
+	holds := "did not always get every sample"
 	if lo.EveryBy(origins, func(o channel.Origin) bool { return o.Rate != nil }) {
 		rate := lo.Max(lo.Map(origins, func(o channel.Origin, _ int) telem.Rate {
 			return *o.Rate
 		}))
-		holds = "holds at most " + strconv.FormatFloat(
+		holds = "once got at most " + strconv.FormatFloat(
 			float64(rate),
 			'g',
 			6,

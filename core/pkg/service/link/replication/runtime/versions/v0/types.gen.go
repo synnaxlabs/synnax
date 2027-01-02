@@ -62,8 +62,8 @@ func (d Detail) Validate() error {
 type ReadBack struct {
 	// TimeRange holds the samples to read back.
 	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
-	// Incomplete is true when the person also asked for copies that do not hold every
-	// sample.
+	// Incomplete is true when the person also asked for copies that did not always get
+	// every sample.
 	Incomplete bool `json:"incomplete" msgpack:"incomplete"`
 	// Deletes holds what was deleted on this Core since a person asked, oldest first,
 	// also of channels that no policy copies. It does not come back.

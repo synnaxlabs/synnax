@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,7 +99,7 @@ var _ = Describe("Signals", Ordered, func() {
 			w replication.Writer,
 		) (resource.ID, error) {
 			r := replication.Rule{
-				Link:    line,
+				Link: line, Everything: true,
 				Samples: replication.Samples{Variant: replication.AllSamples{}},
 			}
 			err := w.Create(ctx, &r)

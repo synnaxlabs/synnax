@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@ import { resource } from "@/resource";
 /** The typed lines of a replication rule Where. */
 export const LINES: Lines = {
   links: ({ link }, links) => links.includes(link),
-  targets: ({ target }, targets) =>
-    target != null && targets.some((t) => resource.idsEqual(t, target)),
-  hasTarget: ({ target }, has) => (target != null) === has,
+  targets: ({ targets: held }, targets) =>
+    targets.some((t) => held.some((h) => resource.idsEqual(t, h))),
 };

@@ -19,6 +19,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { CSSProperties } from "react";
 import { afterEach, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { Cluster } from "@/feature/cluster";
@@ -73,7 +74,20 @@ const createShutDown = async (): Promise<link.Link> => {
 /** @returns whether a request goes on to a linked Core. */
 const isForLinked = (target: string): boolean => /\/link\/[0-9a-f-]{36}\//.test(target);
 
-const renderTopology = async (as: Synnax = client): Promise<void> => {
+const SMALL_HEIGHT = 560;
+/** A box smaller than the one that each spec gets, and that scrolls as a page does. */
+const SMALL: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  width: 700,
+  height: SMALL_HEIGHT,
+  overflow: "auto",
+};
+
+const renderTopology = async (
+  as: Synnax = client,
+  style?: CSSProperties,
+): Promise<void> => {
   const connected = await as.connect();
   assert(connected.variant !== "error");
   const connectionStatus = {
@@ -81,7 +95,8 @@ const renderTopology = async (as: Synnax = client): Promise<void> => {
     details: { ...connected.details, coreName: "Engine" },
   };
   const { wrapper } = await createConsoleWrapper({ client: as, connectionStatus });
-  render(<Cluster.Topology />, { wrapper });
+  const topology = <Cluster.Topology />;
+  render(style == null ? topology : <div style={style}>{topology}</div>, { wrapper });
 };
 
 const findCore = async (name: string): Promise<HTMLElement> =>
@@ -151,6 +166,60 @@ describe("Cluster.Topology", () => {
     await screen.findByRole("button", { name: `Engine to ${name}: Connected` });
     expect(within(await findLink(name)).queryByText("Link down")).toBeNull();
     expect(within(await findCore(name)).queryByText("Not connected")).toBeNull();
+  });
+
+  it("should say the delay of a link that is up, and none once it is lost", async () => {
+    const { key, name, route } = await createLive();
+    // The Core measures a new link for a second or two before it knows the delay.
+    await expect
+      .poll(async () => (await client.links.retrieveTraffic()).map(({ link }) => link))
+      .toContain(key);
+    await renderTopology();
+    const line = within(await findLink(name));
+    await line.findByText(/^(<1|\d+) ms$/);
+    assert(route.type === "dial");
+    const address = { host: "127.0.0.1", port: 1 };
+    await client.links.dispatch(
+      key,
+      link.set({ path: ["route"], value: { ...route, address } }),
+    );
+    await line.findByText("Link down");
+    expect(line.queryByText(/ ms$/)).toBeNull();
+  });
+
+  it("should name the Core that reports why a link is down", async () => {
+    const { name } = await createIdle();
+    await renderTopology();
+    fireEvent.click(await findLink(name));
+    const panel = within(await findPanel(`Engine to ${name}`));
+    await panel.findByText(/Core B/);
+    expect(panel.queryByText(/This Core/)).toBeNull();
+  });
+
+  it("should show the load of this Core and of a linked one", async () => {
+    const { name } = await createLive();
+    await renderTopology();
+    const shown = ["Engine", name];
+    // An open panel has a button with the name of the other Core too.
+    const circles = await Promise.all(shown.map(findCore));
+    for (const [i, circle] of circles.entries()) {
+      await within(circle).findByText(/B\/s$/);
+      fireEvent.click(circle);
+      const panel = within(await findPanel(shown[i]));
+      for (const fact of ["Recording", "Disk", "Memory", "CPU"]) panel.getByText(fact);
+    }
+  });
+
+  it("should show no load to a person who may not read it", async () => {
+    const { name } = await createLive();
+    const as = await createTestClientWithGrants(client, {
+      retrieve: [link.TYPE_RESOURCE_ID],
+    });
+    await renderTopology(as);
+    fireEvent.click(await findCore("Engine"));
+    const panel = within(await findPanel("Engine"));
+    await panel.findByRole("button", { name: new RegExp(`^${name}`) });
+    expect(panel.queryByText("Memory")).toBeNull();
   });
 
   it("should say that a linked Core does not answer", async () => {
@@ -286,9 +355,8 @@ describe("Cluster.Topology", () => {
   });
 
   it("should keep the names readable in a small window", async () => {
-    await resizePage(700, 560);
     await Promise.all(Array.from({ length: 7 }, createIdle));
-    await renderTopology();
+    await renderTopology(client, SMALL);
     const core = await findCore(names[0]);
     const text = within(core).getByText(names[0]);
     const tiny = getComputedStyle(core).getPropertyValue("--pluto-tiny-size");
@@ -303,6 +371,18 @@ describe("Cluster.Topology", () => {
         least - 0.1,
       ),
     );
+  });
+
+  it("should keep the picture and show the panel under it in a small window", async () => {
+    await Promise.all(Array.from({ length: 7 }, createIdle));
+    await renderTopology(client, SMALL);
+    const core = await findCore(names[0]);
+    const sizeOf = (): string[] => [core.getBoundingClientRect().width.toFixed(1)];
+    const [before] = await settled(sizeOf);
+    fireEvent.click(core);
+    const panel = await findPanel(names[0]);
+    expect(await settled(sizeOf)).toEqual([before]);
+    expect(panel.getBoundingClientRect().top).toBeLessThan(SMALL_HEIGHT);
   });
 
   it("should keep many Cores apart and inside the picture", async () => {

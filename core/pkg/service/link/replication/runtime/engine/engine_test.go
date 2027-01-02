@@ -636,6 +636,38 @@ var _ = Describe("Engine", func() {
 		}
 	}
 
+	// leaveLate deletes the sample at deleted here and expires those before end, once
+	// the first writer of late samples opens. That writer goes on once the live sender
+	// wants to make the delete there.
+	leaveLate := func(ctx context.Context, deleted, end int64) {
+		closed := make(chan struct{})
+		onClose := sync.OnceFunc(func() { close(closed) })
+		leave := sync.OnceFunc(func() {
+			defer GinkgoRecover()
+			line.set(func() { line.onLiveClose = onClose })
+			Expect(from.Framer.DeleteTimeRange(
+				ctx, keys, at(deleted).Range(at(deleted+1)),
+			)).To(Succeed())
+			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(0).Range(at(end)))).
+				To(Succeed())
+			Eventually(closed).WithTimeout(10 * time.Second).Should(BeClosed())
+			// The live sender does not take this frame while it waits for the part.
+			store(ctx, svcframer.WriterModePersistStream, 70)
+		})
+		line.set(func() { line.onLate = func(channel.Keys) { leave() } })
+	}
+
+	It("Should write what it replaces though a delete waits for the part", func(
+		ctx SpecContext,
+	) {
+		values := lo.RangeFrom[int64](10, 41)
+		oweOld(ctx, values...)
+		cfg.Asked.Add(keys...)
+		leaveLate(ctx, 10, 60)
+		start(ctx)
+		arrive(ctx, append(values[1:], 70)...)
+	})
+
 	DescribeTable("Should keep there what leaves this Core while it replaces a copy",
 		func(ctx SpecContext, end int64) {
 			values := lo.RangeFrom[int64](10, 41)
@@ -2160,6 +2192,20 @@ var _ = Describe("Engine", func() {
 				[]point{{10, 10}, {14, 14}, {18, 18}},
 				[]point{{11, 11}, {14, 14}, {18, 18}}),
 		)
+
+		// A sender of averages also makes the deletes, so none can wait for its parts.
+		It("Should write a slot again though a delete waits for the part", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationDecimate)
+			store(ctx, svcframer.WriterModePersistStream, 10, 11, 13, 14)
+			store(ctx, svcframer.WriterModePersistStream, 18)
+			start(ctx)
+			arrive(ctx, point{10, 10}, point{14, 14}, point{18, 18})
+			leaveLate(ctx, 18, 18)
+			remove(ctx, keys, 10, 11)
+			arrive(ctx, point{11, 11}, point{14, 14}, point{70, 70})
+		})
 
 		DescribeTable("Should send each value once when they do not fit in memory",
 			func(ctx SpecContext, late bool) {

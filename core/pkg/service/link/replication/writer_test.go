@@ -73,7 +73,7 @@ var _ = Describe("Writer", func() {
 		It("Should store the rule and give it a key", func(ctx SpecContext) {
 			r := replication.Rule{
 				Link:    plant,
-				Target:  new(group.ResourceID(rig)),
+				Targets: []resource.ID{group.ResourceID(rig)},
 				Except:  []resource.ID{group.ResourceID(inner), channel.ResourceID(ch)},
 				Samples: reduced(100, telem.AggregationAverage),
 			}
@@ -88,12 +88,38 @@ var _ = Describe("Writer", func() {
 			p := createProject(ctx, tx)
 			debug := createFolder(ctx, tx, "Debug", new(project.ResourceID(p)))
 			r := replication.Rule{
-				Link: plant, Samples: every(),
+				Link: plant, Everything: true, Samples: every(),
 				Except: []resource.ID{group.ResourceID(debug)},
 			}
 			Expect(writer.Create(ctx, &r)).To(Succeed())
 			Expect(retrieve(ctx, r.Key)).To(Equal(r))
 		})
+
+		DescribeTable("Should find the rules for everything, or the others",
+			func(ctx SpecContext, everything bool) {
+				for _, r := range []replication.Rule{
+					{Link: plant, Everything: true, Samples: every()},
+					{
+						Link:    plant,
+						Targets: []resource.ID{group.ResourceID(rig)},
+						Samples: every(),
+					},
+				} {
+					Expect(writer.Create(ctx, &r)).To(Succeed())
+				}
+				var got []replication.Rule
+				Expect(svc.NewRetrieve().
+					Where(replication.And(
+						replication.MatchLinks(plant),
+						replication.MatchEverything(everything),
+					)).
+					Entries(&got).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(got).To(HaveExactElements(HaveField("Everything", everything)))
+			},
+			Entry("for everything", true),
+			Entry("for the others", false),
+		)
 
 		It("Should store a rule for each target of each link", func(ctx SpecContext) {
 			p := createProject(ctx, tx)
@@ -101,15 +127,21 @@ var _ = Describe("Writer", func() {
 			for _, l := range []link.Key{plant, cloud} {
 				rules = append(
 					rules,
-					replication.Rule{Link: l, Samples: every()},
+					replication.Rule{Link: l, Everything: true, Samples: every()},
 					replication.Rule{
-						Link: l, Target: new(project.ResourceID(p)), Samples: every(),
+						Link:    l,
+						Targets: []resource.ID{project.ResourceID(p)},
+						Samples: every(),
 					},
 					replication.Rule{
-						Link: l, Target: new(group.ResourceID(rig)), Samples: every(),
+						Link:    l,
+						Targets: []resource.ID{group.ResourceID(rig)},
+						Samples: every(),
 					},
 					replication.Rule{
-						Link: l, Target: new(channel.ResourceID(ch)), Samples: every(),
+						Link:    l,
+						Targets: []resource.ID{channel.ResourceID(ch)},
+						Samples: every(),
 					},
 				)
 			}
@@ -118,23 +150,47 @@ var _ = Describe("Writer", func() {
 		})
 
 		DescribeTable("Should refuse a second rule of a link for one target",
-			func(ctx SpecContext, target func() *resource.ID) {
-				r := replication.Rule{Link: plant, Target: target(), Samples: every()}
+			func(ctx SpecContext, name func(*replication.Rule), message string) {
+				r := replication.Rule{Link: plant, Samples: every()}
+				name(&r)
 				Expect(writer.Create(ctx, &r)).To(Succeed())
 				r.Key = uuid.Nil()
 				Expect(writer.Create(ctx, &r)).To(beInvalid(
-					"target: the link already has a policy for this target",
+					message,
 				))
 			},
-			Entry("a folder", func() *resource.ID {
-				return new(group.ResourceID(rig))
-			}),
-			Entry("the whole Core", func() *resource.ID { return nil }),
+			Entry("a folder", func(r *replication.Rule) {
+				r.Targets = []resource.ID{
+					group.ResourceID(inner), group.ResourceID(rig),
+				}
+			}, "targets.0: the link already has a policy for this target"),
+			Entry("everything", func(r *replication.Rule) { r.Everything = true },
+				"everything: the link already has a policy for everything"),
 		)
+
+		It("Should store everything beside targets, and a target inside another", func(
+			ctx SpecContext,
+		) {
+			r := replication.Rule{
+				Link: plant, Everything: true, Samples: every(),
+				Targets: []resource.ID{
+					group.ResourceID(rig), group.ResourceID(inner),
+					channel.ResourceID(ch),
+				},
+			}
+			Expect(writer.Create(ctx, &r)).To(Succeed())
+			Expect(retrieve(ctx, r.Key)).To(Equal(r))
+		})
+
+		It("Should refuse a rule that names nothing to copy", func(ctx SpecContext) {
+			Expect(writer.Create(ctx, &replication.Rule{
+				Samples: every(), Link: plant,
+			})).To(beInvalid("targets: must name something to copy"))
+		})
 
 		It("Should refuse a link that does not exist", func(ctx SpecContext) {
 			Expect(writer.Create(ctx, &replication.Rule{
-				Link: uuid.New(), Samples: every(),
+				Link: uuid.New(), Everything: true, Samples: every(),
 			})).To(beInvalid("link"))
 		})
 
@@ -145,14 +201,14 @@ var _ = Describe("Writer", func() {
 				message string,
 			) {
 				Expect(writer.Create(ctx, &replication.Rule{
-					Link: plant, Target: new(target(ctx)), Samples: every(),
+					Link: plant, Targets: []resource.ID{target(ctx)}, Samples: every(),
 				})).To(beInvalid(message))
 			},
 			Entry("a folder of colors", func(ctx SpecContext) resource.ID {
 				g := group.Group{Name: "Colors", Scope: resource.TypeColor}
 				Expect(core.Group.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 				return group.ResourceID(g.Key)
-			}, "target: must be a folder of channels"),
+			}, "targets.0: must be a folder of channels"),
 			Entry("a folder that does not exist", func(SpecContext) resource.ID {
 				return group.ResourceID(uuid.New())
 			}, "target"),
@@ -170,7 +226,7 @@ var _ = Describe("Writer", func() {
 			}, "target"),
 			Entry("the metrics of this Core", func(SpecContext) resource.ID {
 				return group.ResourceID(core.Metrics.Folder())
-			}, "target: the metrics of this Core stay on this Core"),
+			}, "targets.0: the metrics of this Core stay on this Core"),
 			Entry("a virtual channel", func(ctx SpecContext) resource.ID {
 				return channel.ResourceID(createChannel(
 					ctx, tx, nil, func(c *channel.Channel) { c.Virtual = true },
@@ -186,7 +242,7 @@ var _ = Describe("Writer", func() {
 			) {
 				Expect(writer.Create(ctx, &replication.Rule{
 					Link:    plant,
-					Target:  new(group.ResourceID(rig)),
+					Targets: []resource.ID{group.ResourceID(rig)},
 					Except:  except(ctx),
 					Samples: every(),
 				})).To(beInvalid(message))
@@ -196,10 +252,10 @@ var _ = Describe("Writer", func() {
 					channel.ResourceID(ch),
 					channel.ResourceID(createChannel(ctx, tx, nil)),
 				}
-			}, "except.1: must be inside the target of the policy"),
+			}, "except.1: must be inside a target of the policy"),
 			Entry("that is the target", func(SpecContext) []resource.ID {
 				return []resource.ID{group.ResourceID(rig)}
-			}, "except.0: must be inside the target of the policy"),
+			}, "except.0: must not be a target of the policy"),
 			Entry("that is there twice", func(SpecContext) []resource.ID {
 				return []resource.ID{channel.ResourceID(ch), channel.ResourceID(ch)}
 			}, "except.1: must not be in the list twice"),
@@ -219,7 +275,7 @@ var _ = Describe("Writer", func() {
 			g := group.Group{Name: "Colors", Scope: resource.TypeColor}
 			Expect(core.Group.NewWriter(tx).Create(ctx, &g)).To(Succeed())
 			Expect(writer.Create(ctx, &replication.Rule{
-				Link:    plant,
+				Link: plant, Everything: true,
 				Except:  []resource.ID{group.ResourceID(g.Key)},
 				Samples: every(),
 			})).To(beInvalid("except.0: must be a folder of channels"))
@@ -246,7 +302,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable("Should refuse a rate that gives no slots",
 			func(ctx SpecContext, rate telem.Rate, aggregation telem.Aggregation) {
 				Expect(writer.Create(ctx, &replication.Rule{
-					Link: plant, Samples: reduced(rate, aggregation),
+					Link: plant, Everything: true, Samples: reduced(rate, aggregation),
 				})).To(beInvalid("samples.rate: "))
 			},
 			Entry("of zero", telem.Rate(0), telem.AggregationDecimate),
@@ -260,7 +316,7 @@ var _ = Describe("Writer", func() {
 		DescribeTable("Should accept every rate that gives slots",
 			func(ctx SpecContext, rate telem.Rate, aggregation telem.Aggregation) {
 				Expect(writer.Create(ctx, &replication.Rule{
-					Link: plant, Samples: reduced(rate, aggregation),
+					Link: plant, Everything: true, Samples: reduced(rate, aggregation),
 				})).To(Succeed())
 			},
 			Entry("of one a nanosecond", telem.MaxRate, telem.AggregationDecimate),
@@ -270,12 +326,23 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Apply", func() {
-		var rule replication.Rule
+		var (
+			rule replication.Rule
+			// taken is a folder that another rule of the link copies.
+			taken group.Key
+		)
 		BeforeEach(func(ctx SpecContext) {
 			rule = replication.Rule{
-				Link: plant, Target: new(group.ResourceID(rig)), Samples: every(),
+				Link:    plant,
+				Targets: []resource.ID{group.ResourceID(rig)},
+				Samples: every(),
 			}
 			Expect(writer.Create(ctx, &rule)).To(Succeed())
+			taken = createFolder(ctx, tx, "Tank farm", nil)
+			Expect(writer.Create(ctx, &replication.Rule{
+				Link: plant, Everything: true, Samples: every(),
+				Targets: []resource.ID{group.ResourceID(taken)},
+			})).To(Succeed())
 		})
 
 		It("Should change the samples and the parts left out", func(ctx SpecContext) {
@@ -311,9 +378,21 @@ var _ = Describe("Writer", func() {
 				Expect(writer.Apply(ctx, rule.Key, set("except", []resource.ID{
 					group.ResourceID(inner), group.ResourceID(outside),
 				}))).To(beInvalid(
-					"except.1: must be inside the target of the policy",
+					"except.1: must be inside a target of the policy",
 				))
 			})
+		})
+
+		It("Should refuse a target that the rule already leaves out", func(
+			ctx SpecContext,
+		) {
+			rule.Except = []resource.ID{group.ResourceID(inner)}
+			Expect(writer.Apply(ctx, rule.Key, set("except", rule.Except))).
+				To(Succeed())
+			Expect(writer.Apply(ctx, rule.Key, set("targets", []resource.ID{
+				group.ResourceID(rig), group.ResourceID(inner),
+			}))).To(beInvalid("except.0: must not be a target of the policy"))
+			Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
 		})
 
 		DescribeTable("Should refuse an edit and keep the rule",
@@ -321,9 +400,26 @@ var _ = Describe("Writer", func() {
 				Expect(writer.Apply(ctx, rule.Key, edit())).To(beInvalid(message))
 				Expect(retrieve(ctx, rule.Key)).To(Equal(rule))
 			},
-			Entry("of the target", func() replication.Action {
-				return set("target", nil)
-			}, "target"),
+			Entry("that takes the last target away", func() replication.Action {
+				return set("targets", []resource.ID{})
+			}, "targets: must name something to copy"),
+			Entry("to a target that is there twice", func() replication.Action {
+				id := group.ResourceID(rig)
+				return set("targets", []resource.ID{id, id})
+			}, "targets.1: must not be in the list twice"),
+			Entry("to a target that does not exist", func() replication.Action {
+				return set("targets", []resource.ID{
+					group.ResourceID(rig), group.ResourceID(uuid.New()),
+				})
+			}, "targets.1"),
+			Entry("to a target of another rule", func() replication.Action {
+				return set("targets", []resource.ID{
+					group.ResourceID(rig), group.ResourceID(taken),
+				})
+			}, "targets.1: the link already has a policy for this target"),
+			Entry("to everything, which another rule has", func() replication.Action {
+				return set("everything", true)
+			}, "everything: the link already has a policy for everything"),
 			Entry("of the link", func() replication.Action {
 				return set("link", cloud)
 			}, "link"),
@@ -352,7 +448,7 @@ var _ = Describe("Writer", func() {
 		It("Should delete the rule, and do nothing the second time", func(
 			ctx SpecContext,
 		) {
-			r := replication.Rule{Link: plant, Samples: every()}
+			r := replication.Rule{Link: plant, Everything: true, Samples: every()}
 			Expect(writer.Create(ctx, &r)).To(Succeed())
 			Expect(writer.Delete(ctx, r.Key)).To(Succeed())
 			Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
@@ -361,67 +457,50 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("FolderEntries", func() {
-		It("Should list the rules of the folders, and those that leave one out", func(
-			ctx SpecContext,
-		) {
-			rules := []replication.Rule{
-				{Link: plant, Target: new(group.ResourceID(rig)), Samples: every()},
-				{Link: cloud, Target: new(group.ResourceID(rig)), Samples: every()},
-				{Link: plant, Target: new(group.ResourceID(inner)), Samples: every()},
-				{Link: plant, Samples: every()},
-				{
-					Link:    cloud,
-					Except:  []resource.ID{group.ResourceID(rig)},
-					Samples: every(),
-				},
-			}
-			Expect(writer.CreateMany(ctx, &rules)).To(Succeed())
-			entry := func(i int, e impact.Effect) impact.Entry {
-				return impact.Entry{
-					Record: replication.ResourceID(rules[i].Key), Effect: e,
+		It(
+			"Should list each rule that copies one of the folders or leaves it out",
+			func(
+				ctx SpecContext,
+			) {
+				rules := []replication.Rule{
+					{
+						Link:    plant,
+						Targets: []resource.ID{group.ResourceID(rig)},
+						Samples: every(),
+					},
+					{
+						Link:    cloud,
+						Targets: []resource.ID{group.ResourceID(rig)},
+						Samples: every(),
+					},
+					{
+						Link:    plant,
+						Targets: []resource.ID{group.ResourceID(inner)},
+						Samples: every(),
+					},
+					{Link: plant, Everything: true, Samples: every()},
+					{
+						Link: cloud, Everything: true,
+						Except:  []resource.ID{group.ResourceID(rig)},
+						Samples: every(),
+					},
 				}
-			}
-			Expect(svc.FolderEntries(ctx, tx, []resource.ID{group.ResourceID(rig)})).
-				To(ConsistOf(
-					entry(0, impact.EffectDelete),
-					entry(1, impact.EffectDelete),
-					entry(4, impact.EffectDetach),
-				))
-		})
-
-		It("Should list a rule once that goes and also leaves a folder out", func(
-			ctx SpecContext,
-		) {
-			r := replication.Rule{
-				Link:    plant,
-				Target:  new(group.ResourceID(rig)),
-				Except:  []resource.ID{group.ResourceID(inner)},
-				Samples: every(),
-			}
-			Expect(writer.Create(ctx, &r)).To(Succeed())
-			Expect(svc.FolderEntries(ctx, tx, []resource.ID{
-				group.ResourceID(rig), group.ResourceID(inner),
-			})).To(Equal([]impact.Entry{{
-				Record: replication.ResourceID(r.Key), Effect: impact.EffectDelete,
-			}}))
-		})
-	})
-
-	Describe("DeleteGroups", func() {
-		It("Should delete the rules of the groups alone", func(ctx SpecContext) {
-			gone := replication.Rule{
-				Link: plant, Target: new(group.ResourceID(rig)), Samples: every(),
-			}
-			kept := replication.Rule{
-				Link: plant, Target: new(group.ResourceID(inner)), Samples: every(),
-			}
-			Expect(writer.Create(ctx, &gone)).To(Succeed())
-			Expect(writer.Create(ctx, &kept)).To(Succeed())
-			Expect(writer.DeleteGroups(ctx, rig)).To(Succeed())
-			var rules []replication.Rule
-			Expect(svc.NewRetrieve().Entries(&rules).Exec(ctx, tx)).To(Succeed())
-			Expect(rules).To(ConsistOf(kept))
-		})
+				Expect(writer.CreateMany(ctx, &rules)).To(Succeed())
+				entry := func(i int, e impact.Effect) impact.Entry {
+					return impact.Entry{
+						Record: replication.ResourceID(rules[i].Key), Effect: e,
+					}
+				}
+				Expect(
+					svc.FolderEntries(ctx, tx, []resource.ID{group.ResourceID(rig)}),
+				).
+					To(ConsistOf(
+						entry(0, impact.EffectDetach),
+						entry(1, impact.EffectDetach),
+						entry(4, impact.EffectDetach),
+					))
+			},
+		)
 	})
 
 	Describe("Links", func() {
@@ -429,7 +508,12 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			Expect(writer.CreateMany(ctx, &[]replication.Rule{
-				{Link: plant, Samples: every()}, {Link: cloud, Samples: every()},
+				{
+					Link:       plant,
+					Everything: true,
+					Samples:    every(),
+				},
+				{Link: cloud, Everything: true, Samples: every()},
 			})).To(Succeed())
 			Expect(writer.SetDestination(ctx, replication.Destination{
 				Link: plant, KeepDeleted: true,
@@ -443,18 +527,88 @@ var _ = Describe("Writer", func() {
 				To(Equal(replication.Destination{Link: plant}))
 		})
 
-		It("Should delete the rule of a folder with the folder", func(ctx SpecContext) {
-			Expect(writer.Create(ctx, &replication.Rule{
-				Link: plant, Target: new(group.ResourceID(inner)), Samples: every(),
-			})).To(Succeed())
+		DescribeTable("Should keep a rule whose last target goes, and copy nothing",
+			func(
+				ctx SpecContext,
+				target func(SpecContext) resource.ID,
+				del func(SpecContext, resource.ID) error,
+			) {
+				id := target(ctx)
+				r := replication.Rule{
+					Link: plant, Targets: []resource.ID{id}, Samples: every(),
+				}
+				Expect(writer.Create(ctx, &r)).To(Succeed())
+				Expect(del(ctx, id)).To(Succeed())
+				left := retrieve(ctx, r.Key)
+				Expect(left.Targets).To(BeEmpty())
+				Expect(left.Everything).To(BeFalse())
+				res := MustSucceed(svc.Resolve(ctx, tx, plant))
+				Expect(res.Copied).To(BeEmpty())
+				Expect(res.HasRules).To(BeTrue())
+				Expect(res.NamesNothing).To(BeTrue())
+				Expect(svc.Resources().Retrieve(
+					ctx, tx, []resource.ID{replication.ResourceID(r.Key)},
+				)).To(HaveExactElements(HaveField("Name", "Nothing")))
+				Expect(svc.Covers(ctx, tx, plant, ch)).To(BeEmpty())
+				samples := reduced(10, telem.AggregationAverage)
+				Expect(writer.Apply(ctx, r.Key, set("samples", samples))).
+					To(Succeed())
+				Expect(writer.Apply(
+					ctx, r.Key, set("targets", []resource.ID{group.ResourceID(rig)}),
+				)).To(Succeed())
+				res = MustSucceed(svc.Resolve(ctx, tx, plant))
+				Expect(res.Copied).ToNot(BeEmpty())
+				Expect(res.NamesNothing).To(BeFalse())
+			},
+			Entry("a channel",
+				func(ctx SpecContext) resource.ID {
+					return channel.ResourceID(createChannel(ctx, tx, &rig))
+				},
+				func(ctx SpecContext, id resource.ID) error {
+					return core.Channel.NewWriter(tx).
+						Delete(ctx, MustSucceed(channel.ParseKey(id.Key)), false)
+				},
+			),
+			Entry("a folder",
+				func(SpecContext) resource.ID { return group.ResourceID(inner) },
+				func(ctx SpecContext, id resource.ID) error {
+					return core.Group.NewWriter(tx).
+						Delete(ctx, MustSucceed(resource.ParseUUIDKey(id)))
+				},
+			),
+			Entry("a project",
+				func(ctx SpecContext) resource.ID {
+					return project.ResourceID(createProject(ctx, tx))
+				},
+				func(ctx SpecContext, id resource.ID) error {
+					return core.Project.NewWriter(tx).
+						Delete(ctx, MustSucceed(resource.ParseUUIDKey(id)))
+				},
+			),
+		)
+
+		It("Should keep the other targets when one of them goes", func(
+			ctx SpecContext,
+		) {
+			r := replication.Rule{
+				Link: plant, Samples: every(),
+				Targets: []resource.ID{
+					channel.ResourceID(ch), group.ResourceID(inner),
+				},
+			}
+			Expect(writer.Create(ctx, &r)).To(Succeed())
 			Expect(core.Group.NewWriter(tx).Delete(ctx, inner)).To(Succeed())
-			Expect(svc.NewRetrieve().Count(ctx, tx)).To(BeZero())
+			r.Targets = r.Targets[:1]
+			Expect(retrieve(ctx, r.Key)).To(Equal(r))
+			Expect(svc.Covers(ctx, tx, plant, ch)).To(ConsistOf(ch))
 		})
 
 		It("Should take a channel out of except when it goes", func(ctx SpecContext) {
 			r := replication.Rule{
-				Link: plant, Except: []resource.ID{channel.ResourceID(ch)},
-				Samples: every(),
+				Link:       plant,
+				Everything: true,
+				Except:     []resource.ID{channel.ResourceID(ch)},
+				Samples:    every(),
 			}
 			Expect(writer.Create(ctx, &r)).To(Succeed())
 			Expect(core.Channel.NewWriter(tx).Delete(ctx, ch, false)).To(Succeed())
@@ -468,7 +622,7 @@ var _ = Describe("Actions", func() {
 	It("Should broadcast a create and an edit with the dispatch key", func(
 		ctx SpecContext,
 	) {
-		r := replication.Rule{Link: plant, Samples: every()}
+		r := replication.Rule{Link: plant, Everything: true, Samples: every()}
 		rec := &Recorder[replication.Key, replication.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
