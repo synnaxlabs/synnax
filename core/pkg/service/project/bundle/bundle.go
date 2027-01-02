@@ -392,8 +392,9 @@ func (s *Service) Import(
 		tx,
 		imex.ImportOptions{Allows: b.allows},
 		s.cfg.Status,
+		s.cfg.Resource,
 		s.cfg.Instrumentation,
-		proj.Name,
+		proj.ResourceID(),
 		b.keyLinks,
 	); err != nil {
 		return project.Project{}, err

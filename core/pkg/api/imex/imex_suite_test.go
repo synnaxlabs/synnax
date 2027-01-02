@@ -157,6 +157,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Resource: MustSucceed(resource.NewService(resource.ServiceConfig{
 			Providers: map[resource.Type]resource.Provider{
 				resource.TypeChannel: channelSvc.Resources(),
+				resource.TypeLog:     logSvc.Resources(),
 			},
 		})),
 	}))

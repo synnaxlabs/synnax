@@ -135,8 +135,9 @@ func ApplyImport(
 			tx,
 			p.options,
 			statuses,
+			resources,
 			ins,
-			imex.NameOf(p.env, f.Options.Filename),
+			id,
 			links,
 		); err != nil {
 			return impact.Plan{}, err

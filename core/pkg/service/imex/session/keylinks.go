@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 )
 
@@ -69,19 +70,25 @@ func (i *Import) KeyLinks() ([]KeyLink, error) {
 	return links, nil
 }
 
-// ReportKeyLinks writes one status for the record with name that lists links, as
-// report.Write does. It writes nothing when links is empty.
+// ReportKeyLinks writes one status that lists links, as report.Write does. The status
+// takes the name of the record with id, which the import made in tx. ReportKeyLinks
+// writes nothing when links is empty.
 func ReportKeyLinks(
 	ctx context.Context,
 	tx gorp.Tx,
 	opts imex.ImportOptions,
 	statuses *status.Service,
+	resources *resource.Service,
 	ins alamos.Instrumentation,
-	name string,
+	id resource.ID,
 	links []KeyLink,
 ) error {
 	if len(links) == 0 {
 		return nil
+	}
+	names, err := resources.Names(ctx, tx, []resource.ID{id})
+	if err != nil {
+		return err
 	}
 	dropped, kept := lo.FilterReject(
 		links, func(l KeyLink, _ int) bool { return l.Dropped },
@@ -102,7 +109,7 @@ func ReportKeyLinks(
 		))
 	}
 	return report.Write(ctx, tx, opts, statuses, ins, status.Status[any]{
-		Name:        name,
+		Name:        names[0],
 		Variant:     status.VariantWarning,
 		Message:     "Imported with links by channel key",
 		Description: strings.Join(parts, "\n\n"),

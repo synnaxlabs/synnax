@@ -70,8 +70,9 @@ func (s *Service) importTree(
 		tx,
 		imex.ImportOptions{Allows: b.allows},
 		s.cfg.Status,
+		s.cfg.Resource,
 		s.cfg.Instrumentation,
-		made.Project.Name,
+		made.Project.ResourceID(),
 		made.KeyLinks,
 	); err != nil {
 		return project.Project{}, err

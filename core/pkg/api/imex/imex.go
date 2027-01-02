@@ -186,7 +186,7 @@ func (s *Service) Import(
 		return ImportResponse{}, err
 	}
 	if err = session.ReportKeyLinks(
-		ctx, tx, opts, s.status, s.ins, imex.NameOf(req, opts.Filename), links,
+		ctx, tx, opts, s.status, s.resource, s.ins, id, links,
 	); err != nil {
 		return ImportResponse{}, err
 	}

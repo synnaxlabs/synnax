@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -116,6 +117,8 @@ var _ = Describe("ReportKeyLinks", func() {
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
 		tx := DeferClose(n.DB.OpenTx())
+		proj := project.Project{Name: "Fridge"}
+		Expect(l.Project.NewWriter(tx).Create(ctx, &proj)).To(Succeed())
 		Expect(session.ReportKeyLinks(
 			ctx,
 			tx,
@@ -123,8 +126,9 @@ var _ = Describe("ReportKeyLinks", func() {
 				Allows: func(access.Action, resource.ID) bool { return true },
 			},
 			l.Status,
+			l.Resource,
 			alamos.Instrumentation{},
-			"Fridge",
+			proj.ResourceID(),
 			links,
 		)).To(Succeed())
 		var found []status.Status[any]

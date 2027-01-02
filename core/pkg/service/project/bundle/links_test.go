@@ -169,19 +169,20 @@ var _ = Describe("Channel links", func() {
 		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{key}))
 	})
 
-	It("Should empty the raw key of a channel that the Core never had in v0.62, and "+
-		"tell it", func(ctx SpecContext) {
+	DescribeTable("Should empty the raw key of a channel that the Core never had in "+
+		"v0.62, and tell it", func(
+		ctx SpecContext,
+		files func(name string, key channel.Key) zip.Files,
+	) {
 		key := createFolderChannel(ctx, "links_"+uuid.New().String()[:8], "pt_03")
 		name := uuid.New().String()
-		b := MustSucceed(svc.Decode(ctx, zip.Files{
-			"manifest.json": bundleManifest(name),
-			"Pressures.json": MustSucceed(json.Marshal(map[string]any{
-				"version":  5,
-				"type":     "log",
-				"name":     "Pressures",
-				"channels": []any{map[string]any{"channel": key}},
-			})),
-		}, name+".zip", readAll, func(access.Action, resource.ID) bool { return true }))
+		b := MustSucceed(svc.Decode(
+			ctx,
+			files(name, key),
+			name+".zip",
+			readAll,
+			func(access.Action, resource.ID) bool { return true },
+		))
 		tx = DeferClose(db.OpenTx())
 		proj := MustSucceed(svc.Import(ctx, tx, b))
 		Expect(importedLogChannels(ctx, proj.Key)).To(BeEmpty())
@@ -196,7 +197,31 @@ var _ = Describe("Channel links", func() {
 				fmt.Sprintf("\n- `Pressures.json`: key %d", key),
 			)),
 		)))
-	})
+	},
+		Entry("in a version 1 bundle", func(name string, key channel.Key) zip.Files {
+			return zip.Files{
+				"manifest.json": bundleManifest(name),
+				"Pressures.json": MustSucceed(json.Marshal(map[string]any{
+					"version":  5,
+					"type":     "log",
+					"name":     "Pressures",
+					"channels": []any{map[string]any{"channel": key}},
+				})),
+			}
+		}),
+		Entry("in a layout file of an old Console", func(
+			_ string, key channel.Key,
+		) zip.Files {
+			return zip.Files{
+				"LAYOUT.json": legacyLayoutFile(map[string]map[string]any{
+					"k1": {"key": "k1", "type": "log", "name": "Pressures"},
+				}),
+				"Pressures.json": legacyLogState(
+					map[string]any{"channels": []any{key}},
+				),
+			}
+		}),
+	)
 
 	It("Should list every missing path and import nothing", func(ctx SpecContext) {
 		files := zip.Files{

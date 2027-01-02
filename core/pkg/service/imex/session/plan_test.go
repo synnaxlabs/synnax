@@ -590,17 +590,22 @@ var _ = Describe("Import plans", func() {
 			By("Importing as a person who may create a status")
 			f.Options.Allows = func(access.Action, resource.ID) bool { return true }
 			f.Options.RenameIfTaken = true
-			MustSucceed(apply(ctx, f, impact.ApplyOptions{}))
-			Expect(reported()).To(ConsistOf(HaveField("Description", SatisfyAll(
-				ContainSubstring(
-					"key %d is `%s.%s`",
-					kept.Key(),
-					folder.Name,
-					kept.Name,
-				),
-				ContainSubstring("key %d is `%s`", dropped.Key(), dropped.Name),
-				ContainSubstring("key %d", lost.Key()),
-			))))
+			made := MustSucceed(apply(ctx, f, impact.ApplyOptions{})).Records
+			names := MustSucceed(l.Resource.Names(ctx, db, made))
+			Expect(names[0]).To(HaveSuffix(" (1)"))
+			Expect(reported()).To(ConsistOf(SatisfyAll(
+				HaveField("Name", names[0]),
+				HaveField("Description", SatisfyAll(
+					ContainSubstring(
+						"key %d is `%s.%s`",
+						kept.Key(),
+						folder.Name,
+						kept.Name,
+					),
+					ContainSubstring("key %d is `%s`", dropped.Key(), dropped.Name),
+					ContainSubstring("key %d", lost.Key()),
+				)),
+			)))
 			By("Importing with a plan, which shows each link")
 			p := plan(ctx, f, nil)
 			MustSucceed(apply(ctx, f, impact.ApplyOptions{Token: p.Token}))
