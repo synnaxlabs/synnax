@@ -80,7 +80,7 @@ export class Client {
     // Pair.key is the bare key; the table is keyed by createPairKey, so keyed-object
     // set would mis-key entries.
     await query.optimisticWrite({
-      table: this.pairs,
+      tables: [this.pairs],
       write: () => {
         const rollbacks = pairs.map((p) => this.pairs.set(createPairKey(p), p));
         return () => destructor.unwind(...rollbacks);
@@ -120,7 +120,7 @@ export class Client {
   async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
     const pair: Pair = { range: this.rangeKey, key, value };
     await query.optimisticWrite({
-      table: this.pairs,
+      tables: [this.pairs],
       write: () => this.pairs.set(createPairKey(pair), pair),
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
@@ -129,13 +129,12 @@ export class Client {
 
   async delete(key: string | string[], opts: query.WriteOptions = {}): Promise<void> {
     const keys = array.toArray(key);
-    const drop = () => [
-      this.pairs.delete(
-        keys.map((k) => createPairKey({ range: this.rangeKey, key: k })),
-      ),
-    ];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.pairs],
+      write: () =>
+        this.pairs.delete(
+          keys.map((k) => createPairKey({ range: this.rangeKey, key: k })),
+        ),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.client.send(
@@ -145,6 +144,5 @@ export class Client {
           z.unknown(),
         ),
     });
-    drop();
   }
 }

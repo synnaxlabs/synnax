@@ -864,16 +864,21 @@ export class Client extends query.Retriever<
     const names = refs.filter((l): l is Name => typeof l === "string");
     if (names.length > 0) {
       const project = await this.projectKey(opts.project);
-      this.store.delete(await this.writer.delete({ keys, names, project }));
+      await query.trackWrites([this.store], async (rewrite) => {
+        const deleted = await this.writer.delete({ keys, names, project });
+        rewrite(() => this.store.delete(deleted));
+      });
       return;
     }
-    const drop = () => [this.store.delete(keys)];
-    const deleted = await query.optimistic({
-      rollbacks: drop(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () => await this.writer.delete({ keys }),
+    const rollback = this.store.delete(keys);
+    await query.trackWrites([this.store], async (rewrite) => {
+      const deleted = await query.optimistic({
+        rollbacks: [rollback],
+        onOptimistic: opts.onOptimistic,
+        commit: async () => await this.writer.delete({ keys }),
+      });
+      rewrite(() => this.store.delete(deleted));
     });
-    this.store.delete(deleted);
   }
 
   /**

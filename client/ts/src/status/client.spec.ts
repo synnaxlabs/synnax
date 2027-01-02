@@ -102,6 +102,15 @@ describe("status.Client", () => {
     });
   });
 
+  describe("delete", () => {
+    it("should keep a status that another client sets after the delete", async () => {
+      const { statuses, getCached } = await openClient([deleteFrame, setFrame(THEIRS)]);
+      statuses.store.set(OURS);
+      await statuses.delete(KEY);
+      expect(expectLive(getCached()).message).toBe("theirs");
+    });
+  });
+
   describe("requests in a batch", () => {
     const requests = (statuses: status.Client) => [
       statuses.setRequest(OURS),

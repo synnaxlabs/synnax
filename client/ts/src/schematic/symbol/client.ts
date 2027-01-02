@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { FileTransport, UnaryClient, UploadBody } from "@synnaxlabs/freighter";
-import { array } from "@synnaxlabs/x";
+import { array, destructor } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -214,9 +214,9 @@ export class Client extends query.Retriever<
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keysArr = array.toArray(keys);
-    const drop = () => this.store.delete(keysArr);
-    await query.optimistic({
-      rollbacks: [drop()],
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => this.store.delete(keysArr),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -226,7 +226,6 @@ export class Client extends query.Retriever<
           emptyZ,
         ),
     });
-    drop();
   }
 
   /**
@@ -286,9 +285,15 @@ export class Client extends query.Retriever<
    */
   async deleteGroup(key: group.Key, opts: query.WriteOptions = {}): Promise<void> {
     const memberKeys = this.store.get((s) => s.group === key).map((s) => s.key);
-    const drop = () => [this.store.delete(memberKeys), this.cfg.groupStore.delete(key)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store, this.cfg.groupStore],
+      write: () => {
+        const rollbacks = [
+          this.store.delete(memberKeys),
+          this.cfg.groupStore.delete(key),
+        ];
+        return () => destructor.unwind(...rollbacks);
+      },
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -298,7 +303,6 @@ export class Client extends query.Retriever<
           emptyZ,
         ),
     });
-    drop();
   }
 
   private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Symbol>> {

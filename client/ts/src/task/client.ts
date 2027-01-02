@@ -14,7 +14,7 @@ import {
   caseconv,
   type CrudeTimeSpan,
   deep,
-  type destructor,
+  destructor,
   errors,
   filter,
   id,
@@ -819,9 +819,12 @@ export class Client extends query.Retriever<
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keysArr = array.toArray(keys);
-    const drop = () => this.dropLocal(keysArr);
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store, this.cfg.statuses.store],
+      write: () => {
+        const rollbacks = this.dropLocal(keysArr);
+        return () => destructor.unwind(...rollbacks);
+      },
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -831,7 +834,6 @@ export class Client extends query.Retriever<
           emptyResZ,
         ),
     });
-    drop();
   }
 
   /**

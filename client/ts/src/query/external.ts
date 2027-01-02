@@ -88,4 +88,5 @@ export {
   optimisticWrite,
   type OptimisticWriteParams,
   type Rewritable,
+  trackWrites,
 } from "@/query/write";

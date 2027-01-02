@@ -58,19 +58,6 @@ const applyAll = (requests: Request[]): destructor.Destructor[] => {
   return rollbacks;
 };
 
-/** Runs fn while each table holds a stamp of the current point in its write history. */
-const trackAll = async <T>(
-  tables: query.Rewritable[],
-  fn: (stamps: Map<query.Rewritable, query.Stamp>) => Promise<T>,
-  stamps: Map<query.Rewritable, query.Stamp> = new Map(),
-): Promise<T> => {
-  const [table, ...rest] = tables;
-  if (table == null) return await fn(stamps);
-  return await table.track(
-    async (since) => await trackAll(rest, fn, stamps.set(table, since)),
-  );
-};
-
 /**
  * Takes the position of the failed request, such as "requests.0", off the start of the
  * message of e. The position means nothing to the person who reads the message, and a
@@ -107,7 +94,7 @@ export class Client {
     const tables = unique.unique(
       requests.flatMap(({ table }) => (table == null ? [] : [table])),
     );
-    return await trackAll(tables, async (stamps) => {
+    return await query.trackWrites(tables, async (rewrite) => {
       const res = await query.optimistic({
         rollbacks,
         onOptimistic: opts.onOptimistic,
@@ -134,12 +121,10 @@ export class Client {
           failure ??= e;
         }
       };
-      stamps.forEach((since, table) =>
-        table.rewrite(since, () => {
-          for (const request of requests)
-            if (request.table === table) attempt(() => request.apply?.());
-        }),
-      );
+      rewrite(() => {
+        for (const { table, apply } of requests)
+          if (table != null) attempt(() => apply?.());
+      });
       for (const [i, { applyResponse }] of requests.entries())
         attempt(() => applyResponse?.(res.responses[i]));
       if (failure != null) throw errors.fromUnknown(failure);

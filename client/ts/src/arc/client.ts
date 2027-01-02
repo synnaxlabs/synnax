@@ -466,9 +466,9 @@ export class Client extends query.Retriever<
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keysArr = array.toArray(keys);
-    const drop = () => this.store.delete(keysArr);
-    await query.optimistic({
-      rollbacks: [drop()],
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => this.store.delete(keysArr),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.cfg.unary.send(
@@ -478,7 +478,6 @@ export class Client extends query.Retriever<
           emptyResZ,
         ),
     });
-    drop();
   }
 
   /** Subscribes to every Arc delete delivered to the cache. */

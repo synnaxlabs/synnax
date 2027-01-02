@@ -302,7 +302,7 @@ export class Client extends query.Retriever<
 
   async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
     await query.optimisticWrite({
-      table: this.store,
+      tables: [this.store],
       write: () => query.partialUpdate(this.store, key, { name }),
       onOptimistic: opts.onOptimistic,
       commit: async () =>

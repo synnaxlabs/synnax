@@ -265,8 +265,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
   /** Deletes the empty folders with keys. */
   async delete(keys: Key | Key[]): Promise<void> {
     const payload = { keys: array.toArray(keys) };
-    await this.cfg.unary.send("/arc/folder/delete", payload, deleteReqZ, emptyResZ);
-    this.store.delete(payload.keys);
+    await query.trackWrites([this.store], async (rewrite) => {
+      await this.cfg.unary.send("/arc/folder/delete", payload, deleteReqZ, emptyResZ);
+      rewrite(() => this.store.delete(payload.keys));
+    });
   }
 
   /**

@@ -281,6 +281,25 @@ describe("ranger.Client", () => {
       },
     );
 
+    it("should keep a pair that another client sets after a delete", async () => {
+      const pair = { range: uuid.create(), key: "operator", value: "ours" };
+      const key = ranger.metadata.createPairKey(pair);
+      const { cache } = createStreamedCache();
+      const pairs = cache.createTable<string, ranger.metadata.Pair>({
+        name: "range metadata",
+      });
+      pairs.set(key, pair);
+      const theirs = { ...pair, value: "theirs" };
+      const send = vi.fn(async () => {
+        pairs.mirrorDelete([key]);
+        pairs.mirrorSet(key, theirs);
+        return {};
+      });
+      const unary = { send: send as never, use: vi.fn() };
+      await new ranger.metadata.Client(pair.range, unary, pairs).delete(pair.key);
+      expect(pairs.get(key)).toEqual(theirs);
+    });
+
     it("should read a pair that was deleted and then set again", async () => {
       const pair: ranger.metadata.Pair = {
         range: uuid.create(),

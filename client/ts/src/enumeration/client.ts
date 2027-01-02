@@ -268,9 +268,9 @@ export class Client extends query.Retriever<
    * The Core then changes nothing.
    */
   async replace(from: Key, to: Key, opts: query.WriteOptions = {}): Promise<void> {
-    const drop = () => [this.store.delete([from])];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => this.store.delete([from]),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.unary.send(
@@ -280,7 +280,6 @@ export class Client extends query.Retriever<
           emptyZ,
         ),
     });
-    drop();
   }
 
   /** Builds a batch entry that deletes the enumerations. */

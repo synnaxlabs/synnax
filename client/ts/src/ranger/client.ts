@@ -596,13 +596,12 @@ export class Client extends query.Retriever<
   /** Deletes the ranges and every range nested in them. */
   async delete(key: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
     const keys = array.toArray(key);
-    const drop = () => [this.store.delete(keys)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticWrite({
+      tables: [this.store],
+      write: () => this.store.delete(keys),
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.writer.delete(keys),
     });
-    drop();
   }
 
   override async retrieve(params: Key | Name | OneParams): Promise<Range>;
