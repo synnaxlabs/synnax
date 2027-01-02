@@ -240,7 +240,13 @@ private:
             this->restart(stamp, count, out);
             if (by_stamp && this->sample_count == 0) this->first_stamp = stamp;
             auto end = this->part_end(stamps, first, n, count);
-            if (windowed) end = search(stamps, first, end, this->start_time + duration);
+            if (windowed)
+                end = search(
+                    stamps,
+                    first,
+                    end,
+                    window_end(this->start_time, duration)
+                );
             this->fold(data, first, end, out);
             first = end;
         }
@@ -268,7 +274,7 @@ private:
             }
             this->restart(stamp, count, this->acc);
             if (this->sample_count == 0) this->first_stamp = stamp;
-            auto end = search(stamps, first, n, this->start_time + duration);
+            auto end = search(stamps, first, n, window_end(this->start_time, duration));
             end = this->part_end(stamps, first, end, count);
             this->fold(data, first, end, this->acc);
             this->windows.push_back(this->acc.at(0));
@@ -387,6 +393,16 @@ private:
     static x::telem::Timestamp
     stamp_at(const x::telem::Series &stamps, const size_t i) {
         return x::telem::Timestamp(stamps.at<int64_t>(static_cast<int>(i)));
+    }
+
+    /// @brief returns start + duration, or Timestamp::max() when the sum overflows.
+    static x::telem::Timestamp
+    window_end(const x::telem::Timestamp start, const x::telem::TimeSpan duration) {
+        constexpr auto max = std::numeric_limits<int64_t>::max();
+        if (start.nanoseconds() > 0 &&
+            duration.nanoseconds() > max - start.nanoseconds())
+            return x::telem::Timestamp::max();
+        return start + duration;
     }
 
     /// @brief returns the first index from first before end whose stamp is at or after

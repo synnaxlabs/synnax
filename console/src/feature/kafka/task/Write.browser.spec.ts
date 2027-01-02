@@ -818,9 +818,9 @@ describe("Kafka Write form", () => {
     const name = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1_speed_cmd`;
     const [first, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
     fireEvent.click(first);
-    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(name)).toBeTruthy();
   });
 
   it.each([
@@ -861,9 +861,9 @@ describe("Kafka Write form", () => {
     const prefix = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1`;
     const [, second] = await screen.findAllByRole("treeitem", { name: /^speed/ });
     fireEvent.click(second);
-    await screen.findByDisplayValue(`${prefix}_speed_cmd_2`);
+    await screen.findByPlaceholderText(`${prefix}_speed_cmd_2`);
     fireEvent.change(screen.getByDisplayValue("speed"), { target: { value: "rate" } });
-    expect(await screen.findByDisplayValue(`${prefix}_rate_cmd_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${prefix}_rate_cmd_2`)).toBeTruthy();
   });
 
   it("should name the topic in the details header when a topic is selected", async () => {
@@ -886,7 +886,7 @@ describe("Kafka Write form", () => {
     const { dev } = await renderWrite([target]);
     fireEvent.click(await screen.findByRole("treeitem", { name: /^speed/ }));
     const name = `${channel.escapeInvalidName(dev.name)}_plant_pumps_pump_1_speed_cmd`;
-    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(name)).toBeTruthy();
   });
 
   it("should duplicate a target with its message and bindings, but no command channels", async () => {
@@ -901,7 +901,7 @@ describe("Kafka Write form", () => {
       ...target,
       message: {
         ...target.message,
-        bindings: [{ type: "channel", field, channel: cmd.key }],
+        bindings: [{ type: "channel", field, channel: cmd.key, name: "" }],
       },
     };
     const { draft } = await renderWrite([bound]);
@@ -986,8 +986,8 @@ describe("Kafka Write form", () => {
       ]);
       expect(added.message.message).toBe(message.key);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
-        { type: "channel", field: fields[1].key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
+        { type: "channel", field: fields[1].key, channel: 0, name: "" },
       ]);
       expect(first.message.bindings).toEqual(target.message.bindings);
     });
@@ -1016,7 +1016,7 @@ describe("Kafka Write form", () => {
       expect(dialog.getByText("Sends the write time")).toBeTruthy();
       const [first, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
       ]);
       expect(first.message.bindings).toEqual(target.message.bindings);
       await waitFor(async () => {
@@ -1054,8 +1054,8 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText("Sends the write time")).toBeNull();
       const [, added] = await pickAndAdd(dialog, draft.key, 2);
       expect(added.message.bindings).toEqual([
-        { type: "channel", field: speed.key, channel: 0 },
-        { type: "channel", field: time.key, channel: 0 },
+        { type: "channel", field: speed.key, channel: 0, name: "" },
+        { type: "channel", field: time.key, channel: 0, name: "" },
       ]);
       const [saved] = await client.icds.retrieve([ic.key]);
       expect(ICD.jsonFields(saved.messages[0])[1].default).toBeUndefined();

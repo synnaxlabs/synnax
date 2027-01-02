@@ -359,6 +359,37 @@ TEST(BuildRequestTest, IncludesRequestQueryParams) {
     EXPECT_EQ(r.url, "http://example.com/?limit=10");
 }
 
+/// @brief it should send each value of a repeated query parameter, and keep the order
+/// of the parameters.
+TEST(BuildRequestTest, KeepsOrderAndRepeatsOfQueryParams) {
+    const ConnectionConfig conn{.base_url = "http://example.com"};
+    const RequestConfig req{
+        .method = Method::GET,
+        .path = "/streams",
+        .query_params = {{"webId", "b"}, {"time", "now"}, {"webId", "a"}},
+    };
+    const auto r = build_request(conn, req);
+    EXPECT_EQ(r.url, "http://example.com/streams?webId=b&time=now&webId=a");
+    EXPECT_EQ(r.public_url, r.url);
+}
+
+/// @brief it should send the API key once in place of each query parameter of the
+/// request with its name, after the other parameters.
+TEST(BuildRequestTest, AuthReplacesRepeatedQueryParam) {
+    const ConnectionConfig conn{
+        .base_url = "http://example.com",
+        .auth_query_params = {{"key", "q456"}},
+    };
+    const RequestConfig req{
+        .method = Method::GET,
+        .path = "/data",
+        .query_params = {{"key", "1"}, {"unit", "c"}, {"key", "2"}},
+    };
+    const auto r = build_request(conn, req);
+    EXPECT_EQ(r.url, "http://example.com/data?unit=c&key=q456");
+    EXPECT_EQ(r.public_url, "http://example.com/data?unit=c");
+}
+
 TEST(BuildRequestTest, TestQueryParamsEncoding) {
     auto conn = ConnectionConfig{.base_url = "http://example.com"};
     RequestConfig req{

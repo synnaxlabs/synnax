@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -145,7 +145,7 @@ describe("Indicator", () => {
     ])("should go %s for a name inside it", async (_, props, expected) => {
       const inside: PlacesInput = { items: [{ item: "label", side: "center" }] };
       const ways: HostProps[] = [
-        { places: inside, grid: { allowCenter: true } },
+        { places: inside, grid: { inside: ["label"] } },
         { labelLocation: "center" },
       ];
       for (const given of ways) {

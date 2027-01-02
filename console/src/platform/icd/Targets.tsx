@@ -197,7 +197,6 @@ const targetPayload = (targets: bus.WriteTarget[], messages: Messages): icd.Payl
 const duplicate = (target: bus.WriteTarget): bus.WriteTarget => ({
   ...target,
   key: id.create(),
-  message: Write.unbind(target.message),
 });
 
 export interface TargetsProps {

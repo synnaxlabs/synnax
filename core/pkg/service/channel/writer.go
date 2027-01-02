@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,8 @@ type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
 	dispatcher actions.Dispatcher[Key, Action]
+	// deploys is the task of ForDeploy, or zero.
+	deploys resource.ID
 }
 
 // Announce attaches acts to the transaction of w for the channel with key without
@@ -54,6 +56,14 @@ func (w Writer) Announce(key Key, acts ...Action) uint64 {
 // broadcasts it emits, so the client that sent the write recognizes its own echo.
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// ForDeploy returns a copy of the writer for a deploy of task, which opens its writers
+// again after the edits and names the units that it states. A unit then changes while a
+// writer that names none has the channel open, and CheckUnit gets task.
+func (w Writer) ForDeploy(task resource.ID) Writer {
+	w.deploys = task
 	return w
 }
 
@@ -156,7 +166,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
 	}
-	if next.Unit != prev.Unit {
+	if next.Unit != prev.Unit && w.deploys.IsZero() {
 		w.claimUnit(next)
 	}
 	if typed && !setsDataType(acts) {
@@ -168,12 +178,46 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, err
 		}
 	}
-	if label, ok := labelChange(prev, next); ok {
-		if err = w.unitsLabeled(ctx, map[Key]UnitLabel{key: label}, nil); err != nil {
-			return nil, err
+	return computed, w.unitsEdited(ctx, prev, next, acts)
+}
+
+// unitsEdited runs unitsChanged for each of acts, the edits that made prev into next,
+// that changes the units. The hooks read the channel in the transaction, so each step
+// of several is stored before its hooks run. A label that a later edit leaves then
+// still reaches the numbers that it names.
+func (w Writer) unitsEdited(
+	ctx context.Context,
+	prev, next Channel,
+	acts []Action,
+) error {
+	acts = lo.Filter(acts, func(a Action, _ int) bool {
+		return a.Type == ActionTypeSetUnit || a.Type == ActionTypeLabelUnit
+	})
+	first, moved := prev, false
+	for _, act := range acts {
+		edited, err := Reduce(prev, act)
+		if err != nil {
+			return err
 		}
+		step := next
+		step.Unit, step.Units = edited.Unit, edited.Units
+		if len(acts) > 1 {
+			if err = w.svc.table.NewCreate().Entry(&step).Exec(ctx, w.tx); err != nil {
+				return err
+			}
+		}
+		if err = w.unitsChanged(ctx, prev, step); err != nil {
+			return err
+		}
+		_, left := unitMoveOf(prev, step)
+		moved = moved || left
+		prev = step
 	}
-	return computed, nil
+	f := w.svc.cfg.CheckUnit
+	if f == nil || next.Unit == first.Unit && next.UnitText() == first.UnitText() {
+		return nil
+	}
+	return validate.PathedError(f(ctx, w.tx, first, next, moved, w.deploys), "unit")
 }
 
 // claimUnit makes the commit of w fail while a writer that names no unit for c has it
@@ -365,9 +409,9 @@ func (w Writer) CreateMany(
 
 // ChangeDataType persists dataType to the existing channel with the given key and
 // attaches a set of the data type. It is the write path of the calculation graph, which
-// derives the data type of each calculation output, so unlike Apply it does not refuse
-// a calculated channel. It returns an error wrapping validate.ErrValidation for a
-// built-in channel or an unknown data type.
+// derives the data type of each calculation output, and of an import, so unlike Apply
+// it does not refuse a calculated channel. It returns an error wrapping
+// validate.ErrValidation for a built-in channel or an unknown data type.
 func (w Writer) ChangeDataType(
 	ctx context.Context, key Key, dataType telem.DataType,
 ) error {
@@ -568,7 +612,7 @@ func (w Writer) create(
 	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
-	return w.attachCreates(ctx, written)
+	return w.attachCreates(ctx, channels, written)
 }
 
 // validateDescription returns a validation error when the description of ch is not
@@ -622,7 +666,7 @@ func (w Writer) takeProject(
 	}
 	if ch.Project != nil && *ch.Project != lo.FromPtr(p) {
 		return project.ValidateGroup(
-			ctx, w.tx, *ch.Project, ch.Group, resource.TypeChannel,
+			ctx, w.tx, ch.Project, ch.Group, resource.TypeChannel,
 		)
 	}
 	ch.Project = p
@@ -737,8 +781,13 @@ func sameGroup(a, b *group.Key) bool {
 	return *a == *b
 }
 
-// attachCreates attaches a create action that holds the stored channel for each key.
-func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
+// attachCreates attaches a create action that holds the stored channel for each key,
+// and gives each of channels the units that its stored channel has.
+func (w Writer) attachCreates(
+	ctx context.Context,
+	channels []Channel,
+	keys Keys,
+) error {
 	if len(keys) == 0 {
 		return nil
 	}
@@ -750,6 +799,13 @@ func (w Writer) attachCreates(ctx context.Context, keys Keys) error {
 	}
 	for _, c := range stored {
 		w.dispatcher.Attach(w.tx, c.Key(), NewCreateAction(CreatePayload{Channel: c}))
+	}
+	// A heal can give a channel the units of the one that it replaces.
+	byKey := lo.KeyBy(stored, Channel.Key)
+	for i, c := range channels {
+		if now, ok := byKey[c.Key()]; ok {
+			channels[i].Units = now.Units
+		}
 	}
 	return nil
 }
@@ -771,11 +827,11 @@ func (w Writer) allocateAndWrite(
 		return nil, err
 	}
 	free := lo.CountBy(newIndices, func(i int) bool { return channels[i].Free() })
-	keys, err := w.svc.cfg.Channel.Allocate(ctx, len(newIndices)-free, false)
+	keys, err := w.allocate(ctx, len(newIndices)-free, false)
 	if err != nil {
 		return nil, err
 	}
-	freeKeys, err := w.svc.cfg.Channel.Allocate(ctx, free, true)
+	freeKeys, err := w.allocate(ctx, free, true)
 	if err != nil {
 		return nil, err
 	}
@@ -803,25 +859,59 @@ func (w Writer) allocateAndWrite(
 	return KeysFromChannels(toCreate), nil
 }
 
-// recordCreated keeps keys in the external non-virtual set when the transaction
-// commits. When madeClock is true, it then gives storage the recorded clocks.
+// allocate returns the keys of n new channels. When the transaction closes with no
+// commit, as the one of a plan does, a later create gets the keys. A failed commit can
+// leave a key in storage, so its keys stay used.
+func (w Writer) allocate(ctx context.Context, n int, free bool) (Keys, error) {
+	keys, err := w.svc.cfg.Channel.Allocate(ctx, n, free)
+	if err != nil || len(keys) == 0 {
+		return nil, err
+	}
+	committing := false
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		committing = true
+		return nil
+	})
+	gorp.AfterEnd(w.tx, func(bool) {
+		if !committing {
+			w.svc.cfg.Channel.Release(keys)
+		}
+	})
+	return keys, nil
+}
+
+// recordCreated counts keys toward the channel limit in each later create of the
+// transaction, and keeps them in the external non-virtual set when it commits. When
+// madeClock is true, it then gives storage the recorded clocks.
 func (w Writer) recordCreated(keys Keys, madeClock bool) {
+	w.svc.mu.Lock()
+	created := &w.svc.mu.created
+	if created.tx != w.tx {
+		created.tx, created.count = w.tx, 0
+	}
+	created.count += len(keys)
+	w.svc.mu.Unlock()
+	var added bool
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Insert(keys...)
 		w.svc.mu.Unlock()
+		added = true
 		return nil
 	})
 	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			if madeClock {
-				w.svc.syncRecordedClocks(context.Background())
-			}
-			return
-		}
 		w.svc.mu.Lock()
-		w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		if created.tx == w.tx {
+			created.tx, created.count = nil, 0
+		}
+		// With no commit, another transaction can have the released keys by now.
+		if added && !committed {
+			w.svc.mu.externalNonVirtualSet.Remove(keys...)
+		}
 		w.svc.mu.Unlock()
+		if committed && madeClock {
+			w.svc.syncRecordedClocks(context.Background())
+		}
 	})
 }
 
@@ -863,9 +953,12 @@ func (w Writer) checkLimit(
 		return nil
 	}
 	w.svc.mu.RLock()
-	count := w.svc.mu.externalNonVirtualSet.Size()
+	count := int(w.svc.mu.externalNonVirtualSet.Size())
+	if w.svc.mu.created.tx == w.tx {
+		count += w.svc.mu.created.count
+	}
 	w.svc.mu.RUnlock()
-	return w.svc.cfg.Limit(types.Uint20(int(count) + externalNewCount))
+	return w.svc.cfg.Limit(types.Uint20(count + externalNewCount))
 }
 
 // validateRepeatedNames rejects a request that names one channel name twice in one

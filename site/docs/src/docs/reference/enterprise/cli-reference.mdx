@@ -837,9 +837,9 @@ starts it. If the new Core only
 stays. Without a service, it only replaces the binary that runs the command, so stop the
 Core first and start it after. The old binary stays next to the new one, with an `.old`
 extension. When the installed Core is the same version, the command does nothing. It
-refuses while an update of the data has not finished, and after
-`synnax service stop --hold` until an administrator starts the service. It also refuses
-when an update to that version failed before, until you run `synnax update retry`. For a
+refuses while an update of the data has not finished, and while a stop with
+[`--hold`](/reference/enterprise/cli-reference#service-stop) is on. It also refuses when
+an update to that version failed before, until you run `synnax update retry`. For a
 service, the new binary can also run the command, such as for an update from a Core that
 has no `update` command.
 
@@ -890,12 +890,13 @@ Core stays stopped. Without a name, when an earlier undo stopped before it finis
 command finishes that undo instead, so it can put back an older backup and print an
 older Core version. Without a name, when the last update is already undone, the command
 only puts back the `.old` binary, and refuses when that binary is not the version before
-the update. After `synnax service stop --hold`, the command refuses until an
-administrator runs `synnax service start`. An undo to before the update that converted
-the telemetry files to the pointer log loses the telemetry written after that update, so
-the command asks first. `--yes` skips the question. With no terminal, the command stops
-unless you pass `--yes`. For the Linux service, run it with `sudo`. The command restores
-the data as the owner of the data folder, so that user owns the restored files.
+the update. The command also refuses while a stop with
+[`--hold`](/reference/enterprise/cli-reference#service-stop) is on. An undo to before
+the update that converted the telemetry files to the pointer log loses the telemetry
+written after that update, so the command asks first. `--yes` skips the question. With
+no terminal, the command stops unless you pass `--yes`. For the Linux service, run it
+with `sudo`. The command restores the data as the owner of the data folder, so that user
+owns the restored files.
 
 ### update history
 
@@ -1158,8 +1159,8 @@ synnax service stop
 ```
 
 - `--hold` -> on Windows and macOS, keep the Core stopped, also after a restart of the
-  computer, until an administrator runs `synnax service start`. `synnax update` refuses
-  until then.
+  computer, until an administrator runs `synnax service start`, or changes a setting
+  that restarts the Core. `synnax update` refuses until then.
 
 ### service restart
 
@@ -1178,13 +1179,15 @@ synnax service restart
 ### service set
 
 On Windows and macOS, changes one or more settings in `config.yaml`. The Core restarts
-one time with all of them. A change of only `console-updates` needs no restart:
+one time with all of them, which also starts a stopped Core and ends a stop with
+`--hold`. A change of only `console-updates` needs no restart:
 
 ```bash
 synnax service set port 9091 networks 192.168.1.0/24
 ```
 
-- `port` -> the port of the Core.
+- `port` -> the port of the Core. The command refuses the ports that web browsers block,
+  such as 1 and 6000, because the Console cannot connect to them.
 - `encryption` -> `on` or `off`. With `on`, clients on other computers must use TLS. The
   Core makes a CA and a certificate for each name and address of the computer. Programs
   on this computer can also connect without TLS. The command makes only the files that

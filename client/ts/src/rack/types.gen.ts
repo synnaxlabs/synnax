@@ -96,7 +96,7 @@ const cursorZSchema = z.object({
   /** key is the key of the rack at the position. */
   key: keyZ,
   /** name is the name of the rack at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -131,7 +131,7 @@ const payloadZSchema = z.object({
   /** key is the composite identifier for this rack. */
   key: keyZ.refine((v) => v !== 0, "Key is required"),
   /** name is a human-readable name for the rack. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** embedded is true if this rack is embedded within the Synnax server process. */
   embedded: z.boolean().default(false),
   /** status is the current operational status of the rack. */

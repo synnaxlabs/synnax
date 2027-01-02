@@ -23,8 +23,10 @@ from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
+ORDER_FIELD_HANDLE: Literal["handle"] = "handle"
 
-OrderField = Literal["name"]
+
+OrderField = Literal["name", "handle"]
 
 Key: TypeAlias = UUID
 
@@ -46,14 +48,20 @@ class Folder(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this folder.
-        name: Is the name of the folder, one segment of an import path.
+        name: Is a human-readable name for the folder.
         parent: Is the folder that holds this folder. The root has none.
+        handle: Names the folder in files, links, and scripts, and is one segment of an
+            import path. It is unique in its parent. In a create, an empty handle asks
+            the Core to make one from the name.
         project: Is the project that holds the folder. Absent when the folder is global.
     """
 
     key: Key
     name: str = Field(min_length=1)
     parent: Key | None = None
+    handle: str = Field(
+        max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
+    )
     project: project_.Key | None = None
 
     @_override
@@ -69,6 +77,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         parents: Matches the folders that any of the given folders hold.
         nested: Matches the folders that another folder holds, or the root when false.
@@ -81,6 +90,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     parents: list[Key] | None = None
     nested: bool | None = None
@@ -101,6 +111,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "parents": Key | list[Key],
         "nested": bool,
@@ -116,10 +127,12 @@ class Cursor(BaseModel):
     Attributes:
         key: Is the key of the folder at the position.
         name: Is the name of the folder at the position, when the order sorts by it.
+        handle: Is the handle of the folder at the position, when the order sorts by it.
     """
 
     key: Key
     name: str | None = None
+    handle: str | None = None
 
 
 class RetrieveResponse(BaseModel):

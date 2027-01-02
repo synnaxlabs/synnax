@@ -11,7 +11,7 @@ package check
 
 import (
 	"context"
-	"sort"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/formatter"
 	"github.com/synnaxlabs/oracle/paths"
@@ -92,6 +92,6 @@ func versionFilePaths(res *pipeline.Result) []string {
 			rels = append(rels, paths.EnsureOracleExtension(chain.FilePath(n)))
 		}
 	}
-	sort.Strings(rels)
+	slices.Sort(rels)
 	return rels
 }

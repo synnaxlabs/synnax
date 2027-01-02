@@ -12,6 +12,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
+import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Schematic } from "@synnaxlabs/pluto";
@@ -52,6 +53,9 @@ const [ActionsContext, useActionsContext] = context.create<Actions>({
 
 export { ActionsContext };
 
+/** Within holds the keys of the selected items that a selected group holds. */
+export const Within = Store.createMembership("Layers.Within");
+
 // A drop over a group's middle half goes inside it. Any other drop goes over or under.
 const zoneOf = (event: DragEvent, kind: Schematic.Layers.Kind): Zone => {
   const { top, height } = event.currentTarget.getBoundingClientRect();
@@ -74,6 +78,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
   const item = List.useItem<string, Schematic.Layers.Item>(itemKey);
   const config = Schematic.useElementConfig({ elKey: itemKey });
   const actions = useActionsContext("Layers.Item");
+  const within = Within.useIsMember(itemKey);
   const dispatch = Schematic.useSingleDispatch();
   const lock = Schematic.useLock();
   const highlight = Schematic.useHighlight();
@@ -118,6 +123,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
       className={CSS.cls(
         ITEM_CLASS,
         locked && CSS.BEM("schematic-layers", "item", "locked"),
+        within && CSS.BEM("schematic-layers", "item", "within"),
         dropZone != null && dropZone !== "inside" && DROP_CLASSES[dropZone],
       )}
       draggingOver={dropZone === "inside"}

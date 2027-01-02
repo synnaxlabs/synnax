@@ -253,7 +253,11 @@ Client time_of_client(const std::shared_ptr<Script> &script) {
     return writer_client(
         freighter::testutil::scripted_client(script),
         channel::Client(
-            channel_retrieve({{.key = 1, .data_type = x::telem::FLOAT32_T}}),
+            channel_retrieve({
+                {.key = 1, .data_type = x::telem::FLOAT32_T},
+                {.key = 3, .data_type = x::telem::FLOAT32_T},
+                {.key = 4, .data_type = x::telem::FLOAT32_T},
+            }),
             nullptr
         )
     );
@@ -261,21 +265,35 @@ Client time_of_client(const std::shared_ptr<Script> &script) {
 }
 
 /// @brief it should name the unit of each channel that the config names, by its key,
-/// key 0 included.
+/// key 0 included, or by its text when it has no key.
 TEST(WriterStream, NamesTheUnitsOfTheConfig) {
     const auto script = clock_script({9});
     const auto client = time_of_client(script);
     auto writer = ASSERT_NIL_P(client.open_writer(
         WriterConfig{
-            .channels = {1},
+            .channels = {1, 3, 4},
             .time_of = 2,
-            .units = {{1, {.key = 0, .text = "psi"}}},
+            .units = {
+                {1, {.key = 0, .text = "V"}},
+                {3, {.key = 4, .text = "psi"}},
+                {4, {.key = x::unit::NAMED_KEY, .text = "bar"}},
+            },
         }
     ));
-    const auto &keys = script->requests.at(0).config().unit_keys();
+    const auto &config = script->requests.at(0).config();
     EXPECT_EQ(
-        (std::map<std::uint32_t, std::uint32_t>{keys.begin(), keys.end()}),
-        (std::map<std::uint32_t, std::uint32_t>{{1, 0}})
+        (std::map<std::uint32_t, std::uint32_t>{
+            config.unit_keys().begin(),
+            config.unit_keys().end()
+        }),
+        (std::map<std::uint32_t, std::uint32_t>{{1, 0}, {3, 4}})
+    );
+    EXPECT_EQ(
+        (std::map<std::uint32_t, std::string>{
+            config.units().begin(),
+            config.units().end()
+        }),
+        (std::map<std::uint32_t, std::string>{{4, "bar"}})
     );
     ASSERT_NIL(writer.close());
 }

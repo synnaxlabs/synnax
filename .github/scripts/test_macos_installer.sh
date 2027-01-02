@@ -328,6 +328,20 @@ same_version() {
     wait_core "$NEW_VERSION"
 }
 
+changes_stopped_core() {
+    sudo "$CORE" service stop --hold
+    ! output=$("$CORE" service start 2>&1) || fail "a user with no sudo ended the hold"
+    ! output=$(sudo "$CORE" service set port 6000 2>&1) \
+        || fail "the Core took a port that browsers block"
+    echo "$output"
+    [ -f "$DIR/state/hold.json" ] || fail "the refused change ended the hold"
+    sudo "$CORE" service set verbose on
+    wait_core "$NEW_VERSION"
+    [ ! -f "$DIR/state/hold.json" ] || fail "the hold is still there"
+    sudo "$CORE" service set verbose off
+    wait_core "$NEW_VERSION"
+}
+
 older_version() {
     local pid
     pid=$(core_pid)
@@ -578,6 +592,7 @@ check "A new Core encrypts connections, and serves only this Mac" encrypted
 check "The first setup replaces the password" first_setup
 check "An install of a newer version updates the Core" update
 check "An install of the same version keeps or starts the Core" same_version
+check "New settings start a Core that is on hold" changes_stopped_core
 check "An older package changes nothing" older_version
 check "An administrator moves the data to another disk and back" moves_to_disk
 check "An install with a window opens the tool for the logged in user" opens_the_tool

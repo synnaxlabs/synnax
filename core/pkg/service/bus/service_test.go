@@ -425,7 +425,7 @@ var _ = Describe("Service", func() {
 				},
 			}))
 			Expect(svc.Read.Slots(ctx, db, key)).To(
-				HaveExactElements(HaveField("Name", "Main_PLC_2_level")),
+				HaveExactElements(HaveField("Default", "Main_PLC_2_level")),
 			)
 		})
 
@@ -942,8 +942,8 @@ var _ = Describe("Service", func() {
 					"device": plc, "targets": []any{target(nil), target(nil)},
 				}))
 				Expect(svc.Write.Slots(ctx, db, key)).To(HaveExactElements(
-					HaveField("Name", "Main_PLC_1_valve_cmd"),
-					HaveField("Name", "Main_PLC_2_valve_cmd"),
+					HaveField("Default", "Main_PLC_1_valve_cmd"),
+					HaveField("Default", "Main_PLC_2_valve_cmd"),
 				))
 			},
 		)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2337,6 +2337,45 @@ var _ = Describe("C++ Types Plugin", func() {
 							`start = ::x::telem::Timestamp(5);`,
 							`sample_rate = ::x::telem::Rate(10);`,
 							`stream_rate = ::x::telem::Rate(2.500000);`,
+						)
+				},
+			)
+
+			It(
+				"Should not give a telem default to a container of telem values",
+				func() {
+					loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					TimeStamp int64 {
+						@cpp hand
+						@cpp name "Timestamp"
+					}
+
+					TimeRange struct {
+						start TimeStamp
+						@cpp hand
+					}
+				`)
+					source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						starts telem.TimeStamp[]
+						ends   map<string, telem.TimeStamp>
+						ranges telem.TimeRange[]
+						start  telem.TimeStamp
+					}
+				`
+					resp := MustGenerate(source, "config", loader, cppPlugin)
+					ExpectContent(resp, "out/types.gen.h").
+						ToContain(
+							"std::vector<::x::telem::Timestamp> starts;",
+							"std::unordered_map<std::string, ::x::telem::Timestamp> ends;",
+							"std::vector<::x::telem::TimeRange> ranges;",
+							"::x::telem::Timestamp start = x::telem::Timestamp(0);",
 						)
 				},
 			)

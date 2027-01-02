@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -48,11 +49,11 @@ func NewPendingInterner() *Interner {
 // that links them.
 func (in *Interner) Pending() []Enumeration { return in.pending }
 
-// Intern returns an enumeration named name with entries. It returns the enumeration
-// that an earlier call made when the entries are equal, and otherwise makes one. When
-// entries repeat a value, the first entry stays. The entries of a returned enumeration
-// can carry other keys than entries, so find an entry by its value. It returns an error
-// wrapping validate.ErrValidation when the enumeration is not valid.
+// Intern returns an enumeration named CleanName(name) with entries. It returns the
+// enumeration that an earlier call made when the entries are equal, and otherwise makes
+// one. When entries repeat a value, the first entry stays. The entries of a returned
+// enumeration can carry other keys than entries, so find an entry by its value. It
+// returns an error wrapping validate.ErrValidation when the enumeration is not valid.
 func (in *Interner) Intern(
 	ctx context.Context,
 	name string,
@@ -66,7 +67,10 @@ func (in *Interner) Intern(
 	if e, ok := in.made[id]; ok {
 		return e, nil
 	}
-	e := Enumeration{Name: name, Entries: kept}
+	e := Enumeration{
+		Name:    CleanName(name),
+		Entries: kept,
+	}
 	if err := in.add(ctx, &e); err != nil {
 		return Enumeration{}, err
 	}
@@ -84,6 +88,13 @@ func (in *Interner) add(ctx context.Context, e *Enumeration) error {
 	}
 	in.pending = append(in.pending, *e)
 	return nil
+}
+
+// CleanName returns name with no whitespace at its ends, or "Enumeration" for a blank
+// name. Use it for a name that no user can correct, such as one that a migration builds
+// or an older file carries.
+func CleanName(name string) string {
+	return cmp.Or(strings.TrimSpace(name), "Enumeration")
 }
 
 // contentID returns a string that is equal for two lists with the same values, names,

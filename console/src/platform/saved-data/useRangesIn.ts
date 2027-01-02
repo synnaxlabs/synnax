@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Loaded, useLoaded } from "@/platform/saved-data/data";
 import type { DrawnRange } from "@/platform/saved-data/layout";
+import { timeKey } from "@/platform/saved-data/time";
 
 export interface LabeledRange extends DrawnRange {
   labels: label.Key[];
@@ -39,7 +40,9 @@ const useChanges = (ranges?: ranger.Range[]): number => {
   const client = Synnax.use();
   const [count, setCount] = useState(0);
   const seen = useRef(new Set<ranger.Key>());
-  useEffect(() => ranges?.forEach(({ key }) => seen.current.add(key)), [ranges]);
+  useEffect(() => {
+    for (const { key } of ranges ?? []) seen.current.add(key);
+  }, [ranges]);
   useEffect(() => {
     if (client == null) return;
     const handleChange = (key: ranger.Key): void => {
@@ -82,7 +85,7 @@ export const useRangesIn = (stored?: TimeRange): RangesResult => {
 export const hashRanges = (ranges: LabeledRange[]): string =>
   ranges
     .map(({ key, name, timeRange, labels }) =>
-      [key, name, timeRange.toString(), ...labels].join(" "),
+      [key, name, timeKey(timeRange), ...labels].join(" "),
     )
     .join();
 
@@ -95,7 +98,7 @@ export const useRangeSizes = (
   ranges?: LabeledRange[],
 ): Loaded<ReadonlyMap<ranger.Key, Size>> => {
   const client = Synnax.use();
-  const times = ranges?.map(({ key, timeRange }) => `${key} ${timeRange.toString()}`);
+  const times = ranges?.map(({ key, timeRange }) => `${key} ${timeKey(timeRange)}`);
   return useLoaded(
     client == null || channels.length === 0 || times == null
       ? null

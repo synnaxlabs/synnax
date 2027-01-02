@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -188,6 +188,10 @@ func joinMembers(err error) ([]error, bool) {
 // multi-error unwrapping (errors.Is and errors.As detect the same method set).
 type multiCause interface{ Unwrap() []error }
 
+// Unwrap returns the one error that err wraps, or nil when err wraps none or is an
+// error with many causes, such as a join.
+func Unwrap(err error) error { return errors.Unwrap(err) }
+
 // UnwrapMulti returns the individual errors carried by a join, made by Join or by the
 // standard library's errors.Join, or nil if err holds no join. It looks through
 // single-cause wrappers (such as the stack wrapper Join adds) to find the underlying
@@ -238,15 +242,29 @@ func MessageWithout(err, ref error) string {
 	if cause == nil {
 		return msg
 	}
-	prefix, ok := strings.CutSuffix(msg, messageOf(cause))
-	if !ok || (prefix != "" && !strings.HasSuffix(prefix, ": ")) {
+	prefix, ok := Prefix(err, cause)
+	if !ok {
 		return msg
 	}
 	causeMsg := MessageWithout(cause, ref)
-	if causeMsg == "" {
-		return strings.TrimSuffix(prefix, ": ")
+	if prefix == "" || causeMsg == "" {
+		return prefix + causeMsg
 	}
-	return prefix + causeMsg
+	return prefix + ": " + causeMsg
+}
+
+// Prefix returns the text that the wrappers of err put before the message of cause, an
+// error that err wraps, without the ": " between them. It returns false when the
+// message of err is not such a text and the message of cause.
+func Prefix(err, cause error) (string, bool) {
+	prefix, ok := strings.CutSuffix(messageOf(err), messageOf(cause))
+	if !ok || prefix == "" {
+		return "", ok
+	}
+	if prefix, ok = strings.CutSuffix(prefix, ": "); !ok {
+		return "", false
+	}
+	return prefix, true
 }
 
 // messageWithout is an error that removes ref from its own message, such as an error

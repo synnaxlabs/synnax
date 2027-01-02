@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import {
   type Heading as HeadingEntry,
   isHeadingKey,
 } from "@/feature/channel/explorer/groups";
+import { Size } from "@/feature/channel/explorer/Measure";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
@@ -93,7 +94,7 @@ export const Heading = ({
   const heading = List.useItem<string, HeadingEntry>(itemKey);
   const { itemHeight = 0 } = List.useData();
   if (heading == null) return null;
-  const { id, key, name, project, lines, open } = heading;
+  const { id, key, name, project, lines, size, open } = heading;
   const { length: count } = lines;
   const record = id == null ? undefined : { id, key, name };
   const height = itemHeight * (open ? count + 1 : 1);
@@ -104,7 +105,12 @@ export const Heading = ({
           size="large"
           open={open}
           onOpenChange={(next) => onOpenChange(key, next)}
-          actions={record != null && <Open record={record} />}
+          actions={
+            <>
+              {record != null && <Open record={record} />}
+              {size != null && <Size size={size} weight={500} />}
+            </>
+          }
         >
           <span className={CSS.BE(B, "icon")}>
             {record == null ? <Icon.Group color={8} /> : <RecordIcon record={record} />}

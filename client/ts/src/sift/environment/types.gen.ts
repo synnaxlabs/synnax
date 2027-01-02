@@ -129,7 +129,7 @@ const cursorZSchema = z.object({
   /**
    * name is the name of the environment at the position, when the order sorts by it.
    */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -168,7 +168,7 @@ const environmentZSchema = z.object({
   /** rack is the key of the rack that connects to the environment. */
   rack: rack.keyZ,
   /** name is a human-readable name for the environment. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** address is the address of the Sift gRPC API. Absent port takes 443. */
   address: net.addressZ,
   /** transport is the transport that the Core connects to the Sift API over. */

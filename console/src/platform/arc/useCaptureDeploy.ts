@@ -17,9 +17,8 @@ export const useCaptureDeploy = (): ((
   params: Flux.AfterSuccessParams<Task.CommandParams>,
 ) => void) => {
   const { capture } = Analytics.use();
-  return ({ data }) =>
-    array
-      .toArray(data)
-      .filter(({ type }) => type === "start")
-      .forEach(() => capture("automation_deployed", {}));
+  return ({ data }) => {
+    for (const { type } of array.toArray(data))
+      if (type === "start") capture("automation_deployed", {});
+  };
 };

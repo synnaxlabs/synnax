@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 import type { xy } from "@synnaxlabs/x";
 
 import { speed } from "@/schematic/flow/states";
-import { staleness } from "@/vis/staleness/aether";
 
 const PERIOD = 36;
 const PACKET = 12;
@@ -198,7 +197,7 @@ export class Motion {
       this.packets == null
         ? this.alpha * Math.min(1, Math.abs(this.velocity) / 6)
         : this.alpha;
-    const opacity = String(alpha * (sample.stale ? staleness.OPACITY : 1));
+    const opacity = String(alpha);
     if (marks.getAttribute("opacity") !== opacity)
       marks.setAttribute("opacity", opacity);
     if (alpha === 0) return;

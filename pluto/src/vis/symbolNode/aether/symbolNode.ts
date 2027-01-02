@@ -145,9 +145,9 @@ export class SymbolNode
   }
 
   override afterDelete(): void {
-    this.readers.forEach(release);
+    for (const reader of this.readers.values()) release(reader);
     this.readers.clear();
-    this.sinks.forEach((sink) => sink.cleanup?.());
+    for (const sink of this.sinks.values()) sink.cleanup?.();
     this.sinks.clear();
   }
 }

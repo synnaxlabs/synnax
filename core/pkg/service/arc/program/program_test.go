@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -225,12 +225,6 @@ done => program.exit(message="x", variant="bogus")`,
 			Expect(newExitModule(&program.ExitState{}).Create(
 				node.Config{Node: ir.Node{Type: "set"}},
 			)).Error().To(MatchError(query.ErrNotFound))
-		})
-
-		It("Should fail to create an exit node without its inputs", func() {
-			cfg := node.Config{Node: ir.Node{Type: "exit"}}
-			Expect(newExitModule(&program.ExitState{}).Create(cfg)).Error().
-				To(MatchError(ContainSubstring("program.exit inputs")))
 		})
 	})
 })

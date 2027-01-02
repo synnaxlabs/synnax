@@ -727,10 +727,9 @@ describe("position", () => {
       ALIGN_OFFSET_ONE_AXIS,
     ];
 
-    SPECS.forEach(({ name, params, expected }) =>
+    for (const { name, params, expected } of SPECS)
       it(`should position dialog correctly for ${name}`, () =>
-        expect(position.position(params)).toEqual(expected)),
-    );
+        expect(position.position(params)).toEqual(expected));
 
     describe("disable without a dialog corner", () => {
       const PARAMS = {
@@ -794,10 +793,9 @@ describe("position", () => {
       ],
       [{}, {}],
     ];
-    TESTS.forEach(([arg, expected]) => {
+    for (const [arg, expected] of TESTS)
       it(`should return ${toString(expected)} for ${toString(arg)}`, () => {
         expect(position.parseLocationOptions(arg)).toStrictEqual(expected);
       });
-    });
   });
 });

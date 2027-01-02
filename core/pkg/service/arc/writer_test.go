@@ -52,6 +52,39 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		DescribeTable("Should refuse a name that breaks the rule of names",
+			func(ctx SpecContext, name string) {
+				tx := DeferClose(db.OpenTx())
+				refused := SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("name: Name must contain text and must "+
+							"not start or end with a space"),
+					),
+				)
+				base := arc.Base{
+					Name: name, Source: arc.Source{Variant: arc.TextSource{}},
+				}
+				bad := newAutomation(base)
+				Expect(svc.NewWriter(tx).Create(ctx, &bad)).To(refused)
+				base.Name = "Pump control"
+				good := newAutomation(base)
+				Expect(svc.NewWriter(tx).Create(ctx, &good)).To(Succeed())
+				Expect(svc.NewWriter(tx).Apply(
+					ctx,
+					good.Base().Key,
+					arc.NewSetAction(
+						arc.SetPayload{Path: []string{"name"}, Value: name},
+					),
+				)).To(refused)
+			},
+			Entry("only spaces", "  "),
+			Entry("a space at the start", " Pump"),
+			Entry("a space at the end", "Pump "),
+			Entry("a tab at the end", "Pump\t"),
+			Entry("a non-breaking space at the start", "\u00A0Pump"),
+		)
+
 		It("Should reject a decoded Arc whose source is null", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
 			var a arc.Arc

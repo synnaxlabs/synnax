@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -536,11 +536,11 @@ var _ = Describe("Old commands", func() {
 		command(ctx, person, 13*s)
 		db.svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db.DB,
+			Resolver:     db,
 			Writes:       db.writes,
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-		db.svc.SetChannelResolver(db)
 		auto := openAs(ctx, automation, valve)
 		sent, late := auto.write(commands(auto.clock, 10*s))
 		Expect(stampsIn(sent, auto.clock)).To(Equal([]telem.TimeStamp{10 * s}))
