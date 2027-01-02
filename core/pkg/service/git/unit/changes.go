@@ -187,14 +187,16 @@ func (s *Service) compareUnit(
 	if err != nil {
 		return comparison{}, err
 	}
-	now, err := s.cfg.Applier.Compare(ctx, files, c.folder, in.head.in(c.folder))
+	now, err := s.cfg.Applier.Compare(
+		ctx, snap, files, c.folder, in.head.in(c.folder),
+	)
 	if err != nil {
 		return comparison{}, err
 	}
 	before := now
 	if !maps.Equal(in.stored, in.head) {
 		if before, err = s.cfg.Applier.Compare(
-			ctx, files, c.folder, in.stored.in(c.folder),
+			ctx, snap, files, c.folder, in.stored.in(c.folder),
 		); err != nil {
 			return comparison{}, err
 		}

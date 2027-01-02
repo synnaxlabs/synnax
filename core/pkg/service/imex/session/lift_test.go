@@ -211,7 +211,7 @@ var _ = Describe("Files of an older version", func() {
 			files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
 				Projects: []project.Key{p.Key},
 			}, nil))
-			Expect(applier.Compare(ctx, files, standFolder, unit.Files)).
+			Expect(applier.Compare(ctx, c.db, files, standFolder, unit.Files)).
 				To(SatisfyAll(HaveLen(2), HaveEach(HaveField("Equal", BeTrue()))))
 		})
 

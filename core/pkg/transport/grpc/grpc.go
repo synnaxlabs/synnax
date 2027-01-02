@@ -270,6 +270,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apichannel.CountLimitedRequest,
 		apichannel.CountLimitedResponse,
 	]{}
+	t.ChannelCountWithin = noop.UnaryServer[
+		apichannel.CountWithinRequest,
+		apichannel.CountWithinResponse,
+	]{}
 	t.ChannelDispatch = noop.UnaryServer[
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,

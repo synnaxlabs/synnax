@@ -37,7 +37,7 @@ import {
 import { id, TimeSpan } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Channel } from "@/channel";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
@@ -153,6 +153,90 @@ describe("queries", () => {
       await createStored();
       const { result } = renderHook(() => Channel.useResultCountLimited(), { wrapper });
       await waitFor(async () => await expectCount(result.current.data));
+    });
+  });
+
+  describe("useResultCountWithin", () => {
+    const createIn = async (key: group.Key) =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        group: key,
+      });
+
+    const renderCounts = (...groups: group.Group[]) => {
+      const { result } = renderHook(
+        () =>
+          groups.map(({ key }) => Channel.useResultCountWithin({ group: key }).data),
+        { wrapper },
+      );
+      return async (...counts: number[]) =>
+        await waitFor(() => expect(result.current).toEqual(counts), { timeout: 5000 });
+    };
+
+    it("should follow the channels of a folder and of the folders in it", async () => {
+      const outer = await createChannelGroup(client);
+      const inner = await createChannelGroup(client, outer);
+      const first = await createIn(inner.key);
+      const expectCounts = renderCounts(outer, inner);
+      await expectCounts(1, 1);
+      await createIn(outer.key);
+      await expectCounts(2, 1);
+      await client.channels.setGroup([first.key], outer.key);
+      await expectCounts(2, 0);
+      await client.channels.delete(first.key);
+      await expectCounts(1, 0);
+    });
+
+    it("should follow a folder that moves with its channels", async () => {
+      const [from, to] = [
+        await createChannelGroup(client),
+        await createChannelGroup(client),
+      ];
+      const moved = await createChannelGroup(client, from);
+      await createIn(moved.key);
+      const expectCounts = renderCounts(from, to);
+      await expectCounts(1, 0);
+      await client.groups.setParent(moved.key, group.resourceID(to.key));
+      await expectCounts(0, 1);
+    });
+
+    it("should count every folder on screen again in one request", async () => {
+      const groups = [
+        await createChannelGroup(client),
+        await createChannelGroup(client),
+      ];
+      const expectCounts = renderCounts(...groups);
+      await expectCounts(0, 0);
+      const send = spyOnSend(client);
+      onTestFinished(() => send.mockRestore());
+      await createIn(groups[1].key);
+      await expectCounts(0, 1);
+      const keys = new Set(groups.map(({ key }) => key));
+      const requests = requestsTo(send, "/channel/count-within") as {
+        within: group.Key[];
+      }[];
+      requests.forEach(({ within }) =>
+        expect(within.filter((key) => keys.has(key))).toHaveLength(2),
+      );
+    });
+
+    it("should keep counting while changes keep coming", async () => {
+      const folder = await createChannelGroup(client);
+      const expectCounts = renderCounts(folder);
+      await expectCounts(0);
+      const busy = await newVirtualChannel(client);
+      let done = false;
+      const changes = (async () => {
+        while (!done) await client.channels.rename(busy.key, id.create());
+      })();
+      try {
+        await createIn(folder.key);
+        await expectCounts(1);
+      } finally {
+        done = true;
+        await changes;
+      }
     });
   });
 

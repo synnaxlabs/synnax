@@ -327,11 +327,8 @@ func (w *unitApply) nameDefaults(sets ...*[]*unitRecord) error {
 	for _, set := range sets {
 		named := slices.Clone(*set)
 		for i, r := range named {
-			if r.typ == resource.TypeProject || !holdsDefault(r.text) {
-				continue
-			}
 			var err error
-			if named[i], err = w.nameDefaultsOf(r); err != nil {
+			if named[i], err = nameDefaults(w.cfg.ImEx, w.stored.recs, r); err != nil {
 				return r.at(err)
 			}
 		}
@@ -340,9 +337,17 @@ func (w *unitApply) nameDefaults(sets ...*[]*unitRecord) error {
 	return nil
 }
 
-// nameDefaultsOf returns a copy of r whose text names each default.
-func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
-	format, err := w.cfg.ImEx.Format(r.env)
+// nameDefaults returns a copy of r whose text names each default by its path in recs,
+// or r when it holds none.
+func nameDefaults(
+	registry *imex.Service,
+	recs *records,
+	r *unitRecord,
+) (*unitRecord, error) {
+	if r.typ == resource.TypeProject || !holdsDefault(r.text) {
+		return r, nil
+	}
+	format, err := registry.Format(r.env)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +363,7 @@ func (w *unitApply) nameDefaultsOf(r *unitRecord) (*unitRecord, error) {
 		if !isDefault(l, name) {
 			return name, true, nil
 		}
-		name, err := w.stored.recs.nameOf(l, name.Text)
+		name, err := recs.nameOf(l, name.Text)
 		return name, name != imex.Name{}, err
 	}); err != nil {
 		return nil, err

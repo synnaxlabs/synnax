@@ -129,7 +129,9 @@ def find(roots: list[Path], home: Path) -> Found:
         # A person can also write a file with the name of the marker.
         if {_BASE_MARKER, "execroot"} <= names:
             found.bases.add(path)
-        elif {"trim.txt", "00"} <= names:
+        # The tools write trim.txt too, but only after their own cleanup ends once.
+        # They make all 256 entry folders at once. Other folders with a README do not.
+        elif {"README", "00", "ff"} <= names:
             found.caches.add(path)
         # A source checkout, or a copy of one, holds no cache, but thousands of folders.
         # A home folder can be one too, when its owner keeps the settings in Git.
