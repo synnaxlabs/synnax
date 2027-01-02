@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
-import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  failRequests,
+} from "@synnaxlabs/client/testutil";
+import { Unreachable } from "@synnaxlabs/freighter";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -63,5 +68,30 @@ describe("lineplot/search pane", () => {
     expect(screen.getByText(plot.name)).toBeTruthy();
     expect(screen.getByText("Open")).toBeTruthy();
     expect(onCaughtError).toHaveBeenCalledOnce();
+  });
+
+  it("should name the Core, not the text of the browser, when it does not answer", async () => {
+    const client = createTestClient();
+    const plot = await client.linePlots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const reader = createTestClient();
+    failRequests(
+      reader,
+      (target) => target.startsWith("/lineplot"),
+      new Unreachable({
+        message: "Cannot reach Core at localhost:9090",
+        cause: new TypeError("Failed to fetch"),
+      }),
+    );
+    await renderPane({
+      client: reader,
+      listItem: LinePlot.SEARCH_LIST_ITEMS.lineplot,
+      item: createResource(lineplot.resourceID(plot.key), plot.name),
+      onCaughtError: vi.fn(),
+    });
+    expect(await screen.findByText("Cannot reach Core at localhost:9090")).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
   });
 });

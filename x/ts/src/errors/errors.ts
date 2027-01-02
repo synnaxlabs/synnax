@@ -10,6 +10,7 @@
 import * as z from "zod";
 
 import { singleton } from "@/singleton";
+import { strings } from "@/strings";
 
 const ERROR_DISCRIMINATOR = "sy_x_error";
 
@@ -195,6 +196,60 @@ export function* causes(err: unknown, maxDepth: number = Infinity): Generator<un
     current = cause;
   }
 }
+
+// The texts of a failed fetch in Chromium, WebKit, Firefox, and React Native.
+const FETCH_FAILURES = [
+  "failed to fetch",
+  "load failed",
+  "networkerror(?: when attempting to fetch resource)?",
+  "network error",
+  "network request failed",
+].join("|");
+const FETCH_FAILURE = new RegExp(FETCH_FAILURES, "i");
+// Some versions add the host in parentheses.
+const BARE_FETCH_FAILURE = new RegExp(
+  `^(?:${FETCH_FAILURES})\\.?(?: \\([^()]*\\))?$`,
+  "i",
+);
+
+/** Reports whether err is the error that a browser throws for a failed fetch. */
+export const isFetchFailure = (err: Error): boolean =>
+  err.name === "TypeError" && FETCH_FAILURE.test(err.message);
+
+/**
+ * Yields the {@link causes} beneath err that can tell a person something. It leaves out
+ * the text that a browser gives for each failed fetch, such as "Failed to fetch", when
+ * a typed error wraps it, since the typed error says what failed.
+ */
+export function* tellingCauses(
+  err: unknown,
+  maxDepth: number = Infinity,
+): Generator<unknown> {
+  let parent = err;
+  for (const cause of causes(err, maxDepth)) {
+    const opaque =
+      isTyped(parent) &&
+      cause instanceof Error &&
+      BARE_FETCH_FAILURE.test(cause.message.trim());
+    if (!opaque) yield cause;
+    parent = cause;
+  }
+}
+
+/**
+ * Joins the messages of an error and its causes, outermost first, into one text. A
+ * colon comes before each cause, or a space when the message before it is a full
+ * sentence. Trims each message, and leaves out the empty ones.
+ */
+export const joinMessages = (messages: string[]): string =>
+  messages
+    .map((message) => message.trim())
+    .filter((message) => message.length > 0)
+    .reduce((text, message) => {
+      if (text === "") return message;
+      if (/[.!?]$/.test(text)) return `${text} ${strings.startSentence(message)}`;
+      return `${text}: ${message}`;
+    }, "");
 
 /** Constant representing an unknown error type */
 export const UNKNOWN = "unknown";

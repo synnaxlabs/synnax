@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,7 +36,7 @@ import { Palette } from "@/platform/palette";
  */
 export const FailedDetails = ({ error }: Errors.FallbackProps): ReactElement => {
   // A read wraps the error of the Core, which says why the read failed.
-  const cause = Array.from(errors.causes(error)).at(-1);
+  const cause = Array.from(errors.tellingCauses(error)).at(-1);
   return (
     <Status.Summary
       variant="error"

@@ -317,4 +317,57 @@ describe("errors", () => {
       expect([...errors.causes(a)]).toEqual([b]);
     });
   });
+  describe("tellingCauses", () => {
+    class Unreachable extends errors.createTyped("unreachable") {}
+    it.each([
+      ["Chromium", "Failed to fetch"],
+      ["Chromium with the host", "Failed to fetch (localhost:9090)"],
+      ["WebKit", "Load failed"],
+      ["Firefox", "NetworkError when attempting to fetch resource."],
+      ["Chromium while it reads the body", "network error"],
+      ["React Native", "Network request failed"],
+    ])("should leave out the text of %s beneath a typed error", (_, text) => {
+      const cause = new TypeError(text);
+      const err = new Unreachable("Cannot reach Core", { cause });
+      const top = new Error("failed to load", { cause: err });
+      expect([...errors.tellingCauses(top)]).toEqual([err]);
+      expect(err.cause).toBe(cause);
+    });
+    it("should keep the text of a browser beneath an error with no type", () => {
+      const cause = new TypeError("Failed to fetch");
+      expect([...errors.tellingCauses(new Error("top", { cause }))]).toEqual([cause]);
+    });
+    it("should keep a cause that says more beneath a typed error", () => {
+      const cause = new Error("Failed to fetch the latest version");
+      const err = new Unreachable("Cannot reach Core", { cause });
+      expect([...errors.tellingCauses(err)]).toEqual([cause]);
+    });
+    it("should stop after maxDepth causes", () => {
+      const middle = new Error("middle", { cause: new Error("root") });
+      const top = new Error("top", { cause: middle });
+      expect([...errors.tellingCauses(top, 1)]).toEqual([middle]);
+    });
+  });
+  describe("isFetchFailure", () => {
+    it.each([
+      [new TypeError("Failed to fetch"), true],
+      [new TypeError("network error"), true],
+      [new Error("Failed to fetch"), false],
+      [new TypeError("x is not a function"), false],
+    ])("should report %s as %s", (err, expected) => {
+      expect(errors.isFetchFailure(err)).toBe(expected);
+    });
+  });
+  describe("joinMessages", () => {
+    it.each([
+      [["disk is full", "no space"], "disk is full: no space"],
+      [["The disk is full.", "no space left"], "The disk is full. No space left"],
+      [["Is the disk full?", "no space", "1 MB"], "Is the disk full? No space: 1 MB"],
+      [["", "no space", ""], "no space"],
+      [["The disk is full.\r\n", " ", "no space "], "The disk is full. No space"],
+      [[], ""],
+    ])("should join %j as %j", (messages, text) => {
+      expect(errors.joinMessages(messages)).toBe(text);
+    });
+  });
 });

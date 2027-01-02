@@ -182,12 +182,12 @@ const joinParts = (parts: Array<string | undefined>, separator: string): string 
   parts.filter((part) => part != null && part.length > 0).join(separator);
 
 /**
- * Flattens an error's cause chain into one readable line. A cause with a toStatus()
- * description reads as its status and ends the chain.
+ * Returns the messages of an error's causes. A cause with a toStatus() description
+ * reads as its status and ends the chain.
  */
-const causeChain = (err: Error): string | undefined => {
+const causeMessages = (err: Error): string[] => {
   const parts: string[] = [];
-  for (const cause of errors.causes(err, 8)) {
+  for (const cause of errors.tellingCauses(err, 8)) {
     if (!(cause instanceof Error)) break;
     const custom = safeToStatus(cause);
     if (custom?.description != null) {
@@ -196,10 +196,9 @@ const causeChain = (err: Error): string | undefined => {
       );
       break;
     }
-    if (cause.message.length > 0) parts.push(cause.message);
+    parts.push(cause.message);
   }
-  if (parts.length === 0) return undefined;
-  return parts.join(": ");
+  return parts;
 };
 
 // The path of a field, such as "data_type" or "records.0.name", at the start of the
@@ -212,7 +211,7 @@ const sentenceOf = (err: Error): string => {
     PathError.matchExact(err) && err.prefix.length === 0
       ? err.message.replace(FIELD_PATH_REGEX, 'Field "$&"')
       : err.message;
-  return strings.startSentence(joinParts([message, causeChain(err)], ": "));
+  return strings.startSentence(errors.joinMessages([message, ...causeMessages(err)]));
 };
 
 /**

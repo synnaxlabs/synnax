@@ -81,13 +81,13 @@ export const exceptionDetailsZ = z.object({
   error: z.instanceof(Error),
 });
 
-const causeChain = (err: Error): string | undefined => {
-  const parts: string[] = [];
-  for (const cause of errors.causes(err, 8)) {
+const messagesOf = (err: Error): string[] => {
+  const messages = [err.message];
+  for (const cause of errors.tellingCauses(err, 8)) {
     if (!(cause instanceof Error)) break;
-    if (cause.message.length > 0) parts.push(cause.message);
+    messages.push(cause.message);
   }
-  return parts.length === 0 ? undefined : parts.join(": ");
+  return messages;
 };
 
 /**
@@ -112,9 +112,7 @@ export const fromException = (
     typeof heading === "string"
       ? { message: heading, name: "", description: undefined }
       : heading;
-  const raw = strings.startSentence(
-    [err.message, causeChain(err)].filter((p) => p != null).join(": "),
-  );
+  const raw = strings.startSentence(errors.joinMessages(messagesOf(err)));
   return create<typeof exceptionDetailsZ, "error">({
     variant: "error",
     name,
