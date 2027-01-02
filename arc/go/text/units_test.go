@@ -10,6 +10,7 @@
 package text_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/diagnostics/testutil"
+	"go.lsp.dev/protocol"
 )
 
 var _ = Describe("Units of channels", func() {
@@ -86,7 +88,21 @@ var _ = Describe("Units of channels", func() {
 			},
 			valueIn("whole_psi", types.I32(), "psi", 10),
 			valueIn("whole_bar", types.I32(), "bar", 11),
-			channelIn("p_hg", "inHg", 12),
+			channelIn("width", "µm", 12),
+			channelIn("speed", "m/s", 13),
+			channelIn("torque", "N·m", 14),
+			channelIn("energy", "J", 15),
+			channelIn("force", "N", 16),
+			channelIn("arm", "m", 17),
+			channelIn("count", "widgets", 18),
+			channelIn("temp_f", "°F", 19),
+			channelIn("out_temp", "°C", 20),
+			channelIn("volt", "V", 24),
+			channelIn("amp", "A", 25),
+			channelIn("out_torque", "ft·lb", 21),
+			channelIn("out_energy", "Wh", 22),
+			channelIn("out_count", "widgets", 23),
+			channelIn("p_hg", "inHg", 26),
 		}, append(
 			stl.NewSymbols(),
 			flowFn("smooth", func(input types.Type) types.Type {
@@ -212,7 +228,21 @@ var _ = Describe("Units of channels", func() {
 				"ox := tank{pt = p_psi}\nox.pt -> out",
 			"cannot assign chan f64 psi to 'ox.pt' (type chan f64 bar)"),
 		Entry("a unit that does not convert", "temp > temp_k -> out_bool",
-			"incompatible units: °C vs K"),
+			"incompatible dimensions: °C vs K"),
+	)
+
+	DescribeTable("Should refuse an unknown unit of a literal in",
+		func(ctx SpecContext, raw string) {
+			diag := diagnose(ctx, raw)
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			Expect(diag.Errors()[0].Code).To(Equal(codes.UnknownUnit.Code))
+			Expect(diag.Errors()[0].Message).To(Equal("unknown unit: bogus"))
+		},
+		Entry("a flow", "5bogus -> out"),
+		Entry("an argument",
+			"func f(v f64) f64 { return v }\nfunc g() { x := f(5bogus) }"),
+		Entry("a config value",
+			"func f(v f64) {x f64} f64 { return x + v }\nplain -> f(v=5bogus) -> out"),
 	)
 
 	It("Should warn when a write converts a whole number", func(ctx SpecContext) {
@@ -241,6 +271,181 @@ var _ = Describe("Units of channels", func() {
 		return out
 	}
 
+	DescribeTable(
+		"Should accept the unit of a result",
+		func(ctx SpecContext, raw string) {
+			Expect(analyze(ctx, raw)).To(Succeed())
+		},
+		Entry("a quotient", "arm / 2s -> speed"),
+		Entry("a product as a torque", "force * arm -> torque"),
+		Entry("a product as an energy", "force * arm -> energy"),
+		Entry(
+			"a torque times a product over it",
+			"torque * energy / torque -> out_energy",
+		),
+		Entry("a product and a torque", "force * arm + torque -> out_torque"),
+		Entry("a torque and a product", "torque + force * arm -> out_torque"),
+		Entry("a ratio of two readings in °C", "temp / out_temp -> out"),
+		Entry("a reading in °C times a number", "temp * 2 -> out_temp"),
+		Entry("a power of a difference in °C", "(temp - 0degC) ^ 2 -> out"),
+		Entry("the text of a person", "count * 2s / 1s -> out_count"),
+		Entry("a cast with no unit", "f64(force * arm) -> out"),
+		Entry(
+			"a ratio in a variable that starts as a plain number",
+			"func f() {\n    peak := 0.0\n    peak = p_psi / p_bar\n    out = peak\n}\n"+
+				"plain -> f()",
+		),
+	)
+
+	DescribeTable("Should refuse a unit, with the code that drops it",
+		func(ctx SpecContext, raw, message, note, fix string) {
+			diag := diagnose(ctx, raw)
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			d := diag.Errors()[0]
+			Expect(d.Message).To(Equal(message))
+			notes := lo.Map(d.Notes, func(
+				n protocol.DiagnosticRelatedInformation, _ int,
+			) string {
+				return n.Message
+			})
+			if note != "" {
+				Expect(notes).To(ContainElement(note))
+			}
+			if fix == "" {
+				Expect(d.Fixes).To(BeEmpty())
+				return
+			}
+			out := fixed(raw, d)
+			Expect(out).To(ContainElement(fix))
+			for i, line := range strings.Split(raw, "\n") {
+				if int(d.Range.Start.Line) == i {
+					raw = strings.Replace(raw, line, fix, 1)
+				}
+			}
+			Expect(analyze(ctx, raw)).To(Succeed())
+		},
+		Entry("a write in another unit", "arm / 2s -> out_psi",
+			"incompatible dimensions: cannot write m/s to 'out_psi' (psi)",
+			"", "f64(arm / 2s) -> out_psi"),
+		Entry(
+			"a result with no unit",
+			"func f(d f64 m, t f64 s) f64 {\n    return d / t\n}",
+			"missing unit: the result of 'f' has no unit and cannot take a value in m/s",
+			"",
+			"    return f64(d / t)",
+		),
+		Entry("a product in a variable that starts as a plain number",
+			"func f() {\n    peak := 0.0\n    peak = volt * amp\n    out = peak\n}\n"+
+				"plain -> f()",
+			"missing unit: 'peak' has no unit and cannot take a value in W",
+			"", "    peak = f64(volt * amp)"),
+		Entry("a product of a series in another unit",
+			"func f() {\n    s := [volt]\n    s *= amp\n}\nplain -> f()",
+			"incompatible dimensions: cannot write W to 's' (V)", "", ""),
+		Entry("a torque written to an energy", "torque -> energy",
+			"incompatible dimensions: cannot write N·m to 'energy' (J)",
+			"a torque and an energy do not convert", "f64(torque) -> energy"),
+		Entry("an energy written to a torque", "energy * 2 -> torque",
+			"incompatible dimensions: cannot write J to 'torque' (N·m)",
+			"a torque and an energy do not convert", "f64(energy * 2) -> torque"),
+		Entry("a sum of a torque and an energy", "torque + energy -> torque",
+			"incompatible dimensions: N·m vs J",
+			"a torque and an energy do not convert", ""),
+		Entry("a product in a sum with a torque and an energy",
+			"force * arm + torque + energy -> torque",
+			"incompatible dimensions: N·m vs J",
+			"a torque and an energy do not convert", ""),
+		Entry("a sum that starts with a number with no unit",
+			"plain + force + arm -> out",
+			"incompatible dimensions: N vs m", "", ""),
+		Entry("a comparison", "arm / 2s > 3m -> out_bool",
+			"incompatible dimensions: m/s vs m", "", ""),
+		Entry("the text of a person", "count + 2s -> count",
+			"incompatible dimensions: widgets vs s", "", ""),
+		Entry("a reading in °C over a time", "temp / 2s -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry("a power of a reading in °C", "temp ^ 4 -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry("a number over a reading in °C", "1 / temp -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry(
+			"a reading in °F in a product",
+			"2psi * temp_f -> out",
+			"incompatible dimensions: temp_f is a reading in °F, and a product or a "+
+				"power needs a difference, such as (temp_f - 0degF), or an absolute "+
+				"temperature",
+			"",
+			"",
+		),
+	)
+
+	// inFunc returns a program with body in a function that has a parameter t in °C.
+	inFunc := func(body string) string {
+		return "import math\nfunc g(v f64 degC) f64 degC { return v }\n" +
+			"func f(t f64 degC) f64 {\n" + body + "\n}"
+	}
+
+	DescribeTable("Should refuse a product or a power of a value from a reading in °C",
+		func(ctx SpecContext, body, operand string) {
+			diag := diagnose(ctx, inFunc(body))
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			Expect(diag.Errors()[0].Message).To(Equal(fmt.Sprintf(
+				"incompatible dimensions: %s is a reading in °C, and a product or a "+
+					"power needs a difference, such as (%s - 0degC), or an absolute "+
+					"temperature", operand, operand,
+			)))
+		},
+		Entry("a parameter", "return f64(t ^ 4)", "t"),
+		Entry("a variable", "x := t\nreturn f64(x * 2s)", "x"),
+		Entry("a variable of a variable", "x := t\ny := x\nreturn f64(y * 2s)", "y"),
+		Entry("a stateful variable", "peak $= temp\nreturn f64(peak ^ 4)", "peak"),
+		Entry("a variable with the name of its channel",
+			"temp f64 degC := temp\nreturn f64(temp ^ 4)", "temp"),
+		Entry("a loop variable",
+			"sum := 0.0\nfor v := [t] {\nsum = f64(v * 2s)\n}\nreturn sum", "v"),
+		Entry("the second variable of a loop",
+			"sum := 0.0\nfor i, v := [t] {\nsum = f64(v * 2s)\n}\nreturn sum", "v"),
+		Entry("an element", "return f64([5degC, t][1] * 2s)", "[5degC, t][1]"),
+		Entry("a call of a module", "return f64(math.abs(temp) ^ 4)", "math.abs(temp)"),
+		Entry("a call of a function", "return f64(g(t) * 2s)", "g(t)"),
+		Entry("a sum", "return f64((temp + 5degC) * 2s)", "(temp + 5degC)"),
+		Entry("an average", "return f64((t + temp) / 2 * 2s)", "(t + temp)"),
+		Entry("a product by a number", "return f64((2 * t) / 2s)", "(2 * t)"),
+		Entry("the opposite", "return f64(-t * 2s)", "-t"),
+		Entry("a cast", "return f64(f64 degC(t) * 2s)", "f64 degC(t)"),
+	)
+
+	It("Should judge each variable once in a long chain of sums", func(
+		ctx SpecContext,
+	) {
+		var body strings.Builder
+		body.WriteString("x0 := 1degC\n")
+		for i := range 64 {
+			fmt.Fprintf(&body, "x%d := x%d + x%d\n", i+1, i, i)
+		}
+		Expect(analyze(ctx, inFunc(body.String()+"return f64(x64 * 2s)"))).To(Succeed())
+	})
+
+	DescribeTable("Should accept a product or a power of a difference in °C",
+		func(ctx SpecContext, raw string) {
+			Expect(analyze(ctx, raw)).To(Succeed())
+		},
+		Entry("a reading less a number", inFunc("return f64((temp - 20degC) * 2s)")),
+		Entry("a number less a reading", inFunc("return f64((20degC - t) ^ 4)")),
+		Entry("a variable", inFunc("dt := t - 20degC\nreturn f64(dt / 1s)")),
+		Entry("the rate of change of a reading",
+			inFunc("prev $= temp\nreturn f64(math.abs(temp - prev) / 1s)")),
+		Entry("a ramp rate", inFunc("return f64(10degC / 1min)")),
+		Entry("a cast of a number", inFunc("return f64(f64 degC(plain) * 2s)")),
+		Entry("a variable of a flow", "dt := temp - 20degC\nf64(dt / 1s) -> out"),
+	)
+
 	DescribeTable("Should not convert a value with no unit",
 		func(ctx SpecContext, raw string) {
 			diag := diagnose(ctx, raw, symbol.WithConversionsReported())
@@ -251,6 +456,15 @@ var _ = Describe("Units of channels", func() {
 		Entry("an output that does not take the unit of its input",
 			"p_psi -> strip() -> out_bar"),
 	)
+
+	It("Should report no conversion to a unit per ratio", func(ctx SpecContext) {
+		diag := diagnose(
+			ctx,
+			"f64(amp / (16mA / 100pct)) -> out",
+			symbol.WithConversionsReported(),
+		)
+		Expect(diag).To(HaveNoDiagnostics())
+	})
 
 	DescribeTable("Should report a value that converts when asked",
 		func(ctx SpecContext, raw, message string, fixes ...string) {
@@ -280,8 +494,11 @@ var _ = Describe("Units of channels", func() {
 		Entry("a literal that a whole number cannot hold in the new unit",
 			"whole_bar > 50psi -> out_bool", "50psi is 3.44738 bar",
 			"whole_bar > 50bar -> out_bool"),
-		Entry("a literal in a unit that Arc has no name for",
-			"p_hg > 50psi -> out_bool", "50psi is 101.801 inHg"),
+		Entry("a literal in a unit that source has another name for",
+			"width > 2mm -> out_bool", "2mm is 2000 µm",
+			"width > 2um -> out_bool", "width > 2000um -> out_bool"),
+		Entry("a literal in a unit that is no one name",
+			"speed > 36kph -> out_bool", "36kph is 10 m/s"),
 		Entry("a literal that a channel adds",
 			"p_bar + 50psi -> out_bar", "50psi is 3.44738 bar",
 			"p_bar + 50bar -> out_bar", "p_bar + 3.44738bar -> out_bar"),
@@ -325,6 +542,9 @@ var _ = Describe("Units of channels", func() {
 		Entry("a factor that a variable takes",
 			"func f() {\n    v f64 psi $= 1psi\n    v *= p_bar\n}\nplain -> f()",
 			"p_bar converts from bar to psi"),
+		Entry("the result of a compound product",
+			"func f() {\n    v f64 psi $= 1psi\n    v *= 50pct\n}\nplain -> f()",
+			"the value for 'v' converts from psi·% to psi"),
 	)
 
 	DescribeTable("Should report no conversion of",

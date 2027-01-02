@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -6095,7 +6095,7 @@ var _ = Describe("Sequence", func() {
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
-			Entry("a number divided by a unit value has no unit", `10 / t`, "x=5 y=5"),
+			Entry("a number divided by a unit value", `10 / t`, "x=200 y=200"),
 			Entry("a unit value divided by a number", `t / 2`, "x=1000 y=1000"),
 			Entry("a number times a unit value", `3 * t`, "x=6000 y=6000"),
 		)
@@ -6129,17 +6129,8 @@ var _ = Describe("Sequence", func() {
 				defer h.Close(ctx)
 				Expect(lastLog(ctx, h)).To(Equal(expected))
 			},
-			Entry(
-				"a number divided by a unit value",
-				`i64 := 240`,
-				"/",
-				"t",
-				"a=2 b=2",
-			),
 			Entry("a larger unit divided by a smaller unit",
 				`i64 min := 4min`, "/", "t", "a=2 b=2"),
-			Entry("a larger unit times a smaller unit",
-				`i64 min := 4min`, "*", "t", "a=28800 b=28800"),
 			Entry("a smaller unit divided by a larger unit",
 				`i64 ms := 240000ms`, "/", "t", "a=2 b=2"),
 			Entry(
@@ -6155,13 +6146,6 @@ var _ = Describe("Sequence", func() {
 				"*",
 				"2",
 				"a=8 b=8",
-			),
-			Entry(
-				"a value of another dimension",
-				`i64 psi := 4psi`,
-				"*",
-				"t",
-				"a=480 b=480",
 			),
 		)
 

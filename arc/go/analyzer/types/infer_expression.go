@@ -10,6 +10,7 @@
 package types
 
 import (
+	"math"
 	"strconv"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -181,14 +182,7 @@ func InferMultiplicative(
 	operators := multiplicativeOperators(ctx.AST)
 	for i := 1; i < len(unaries); i++ {
 		nextType := InferFromUnaryExpression(ctx.Child(unaries[i]))
-		switch nextUnit := nextType.Unwrap().Unit; operators[i-1] {
-		case parser.ArcLexerPERCENT:
-			unit = types.CommonUnit(unit, nextUnit)
-		case parser.ArcLexerSLASH:
-			unit = types.QuotientUnit(unit, nextUnit)
-		default:
-			unit = types.ProductUnit(unit, nextUnit)
-		}
+		unit = OperatorUnit(ctx.Config, operators[i-1], unit, nextType.Unwrap().Unit)
 		if nextType.Kind == types.KindSeries {
 			isSeries = true
 		}
@@ -201,6 +195,14 @@ func InferMultiplicative(
 	resultType := lo.Ternary(isSeries, types.Series(elemType), elemType)
 	ctx.TypeMap[ctx.AST] = resultType
 	return resultType
+}
+
+// OperatorUnit is types.OperatorUnit under the rules of cfg.
+func OperatorUnit(cfg parser.Config, op string, a, b *types.Unit) *types.Unit {
+	if cfg.UnitlessProducts && op != "%" && b != nil && (a != nil || op == "/") {
+		return nil
+	}
+	return types.OperatorUnit(op, a, b)
 }
 
 // mergeOperandType folds the type of the next operand of a binary chain into the
@@ -219,18 +221,20 @@ func mergeOperandType(elemType, nextType types.Type) (types.Type, bool) {
 	return elemType, !bothConcrete || Compatible(elemType, nextElem)
 }
 
-// multiplicativeOperators returns the token type of each operator of ast in order.
-func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []int {
-	var operators []int
+// multiplicativeOperators returns the text of each operator of ast in order.
+func multiplicativeOperators(ast parser.IMultiplicativeExpressionContext) []string {
+	var operators []string
 	for _, child := range ast.GetChildren() {
 		if term, ok := child.(antlr.TerminalNode); ok {
-			operators = append(operators, term.GetSymbol().GetTokenType())
+			operators = append(operators, term.GetText())
 		}
 	}
 	return operators
 }
 
-func inferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type {
+// InferPower types a power. It has a unit only when its exponent is a number or a
+// quotient of two numbers, such as (1/2).
+func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type {
 	if postfix := ctx.AST.PostfixExpression(); postfix != nil {
 		baseType := InferPostfix(ctx.Child(postfix))
 
@@ -239,16 +243,55 @@ func inferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 		}
 
 		// Recursively infer exponent type (right-associative)
-		_ = InferFromUnaryExpression(ctx.Child(ctx.AST.UnaryExpression()))
+		exponent := ctx.AST.UnaryExpression()
+		_ = InferFromUnaryExpression(ctx.Child(exponent))
 
-		// Power operation returns the unwrapped base type
-		// (e.g., chan f32 ^ i32 = f32, f64 ^ f64 = f64). A power of a unit value has
-		// no unit.
+		// Power operation returns the unwrapped base type (e.g., chan f32 ^ i32 = f32,
+		// f64 ^ f64 = f64).
 		t := baseType.Unwrap()
+		unit := t.Unit
 		t.Unit = nil
+		power, ok := constantValue(exponent)
+		if t.IsInteger() {
+			// The program converts the exponent to the type of the base.
+			power = math.Trunc(power)
+		}
+		if ok && math.Abs(power) <= math.MaxFloat64 && !ctx.Config.UnitlessProducts {
+			t.Unit = types.PowerUnit(unit, power)
+		}
+		ctx.TypeMap[ctx.AST] = t
 		return t
 	}
 	return types.Type{}
+}
+
+// constantValue returns the value of node when it is a number or a quotient of two
+// numbers, with signs and parentheses.
+func constantValue(node antlr.Tree) (float64, bool) {
+	switch n := node.(type) {
+	case parser.ILiteralContext:
+		value, err := strconv.ParseFloat(n.GetText(), 64)
+		return value, err == nil
+	case parser.IPrimaryExpressionContext:
+		if expr := n.Expression(); expr != nil {
+			return constantValue(expr)
+		}
+	case parser.IUnaryExpressionContext:
+		if n.MINUS() != nil {
+			value, ok := constantValue(n.UnaryExpression())
+			return -value, ok
+		}
+	case parser.IMultiplicativeExpressionContext:
+		if operands := n.AllUnaryExpression(); len(operands) == 2 && n.SLASH(0) != nil {
+			over, overOK := constantValue(operands[0])
+			under, underOK := constantValue(operands[1])
+			return over / under, overOK && underOK
+		}
+	}
+	if node.GetChildCount() != 1 {
+		return 0, false
+	}
+	return constantValue(node.GetChild(0))
 }
 
 func InferFromUnaryExpression(
@@ -259,7 +302,7 @@ func InferFromUnaryExpression(
 		// Unwrap channels but keep series: not/- on a series stays a series.
 		t = InferFromUnaryExpression(ctx.Child(ctx.AST.UnaryExpression())).UnwrapChan()
 	} else if power := ctx.AST.PowerExpression(); power != nil {
-		t = inferPower(ctx.Child(power))
+		t = InferPower(ctx.Child(power))
 	}
 	ctx.TypeMap[ctx.AST] = t
 	return t
@@ -302,7 +345,7 @@ func inferPostfix(
 			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
 			// The arguments can bind the output to a type that holds a unit.
 			bound := ctx.Constraints.ApplySubstitutions(t)
-			if bound.Kind != types.KindVariable {
+			if bound.Kind != types.KindVariable || bound.Unit != nil {
 				t = bound
 			}
 		case parser.IIndexOrSliceContext:

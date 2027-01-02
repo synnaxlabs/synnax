@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,8 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/unit"
 )
 
 var (
@@ -50,10 +52,9 @@ func ValidateBinaryOp[AST antlr.ParserRuleContext](
 		return true
 	}
 	if types.UnitsIncompatible(left.Unit, right.Unit) {
-		what, l, r := mismatch(left.Unit, right.Unit)
 		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
-			ctx.AST, "incompatible %s: %s vs %s", what, l, r,
-		))
+			ctx.AST, "%s vs %s", left.Unit.Name, right.Unit.Name,
+		).WithNote(KindNote(left.Unit, right.Unit)))
 		return false
 	}
 	if op == "+" || op == "-" {
@@ -63,7 +64,7 @@ func ValidateBinaryOp[AST antlr.ParserRuleContext](
 }
 
 // ValidatePowerOp returns an error when exp, the exponent of a power, has a unit other
-// than a ratio. The base can have any unit, because a power has none.
+// than a ratio. The base can have any unit.
 func ValidatePowerOp(exp types.Type) error {
 	if exp.Unit == nil || exp.Unit.Dimensions.IsZero() && exp.Unit.Scale != 0 {
 		return nil
@@ -75,13 +76,14 @@ func ValidatePowerOp(exp types.Type) error {
 	))
 }
 
-// mismatch returns what differs between two units that do not convert, and the text of
-// each: their dimensions, or their names when one has no scale.
-func mismatch(a, b *types.Unit) (what, aText, bText string) {
-	if a.Scale == 0 || b.Scale == 0 {
-		return "units", a.Name, b.Name
+// KindNote returns the reason that a and b do not convert when they have the same
+// dimensions, or "" when they do not.
+func KindNote(a, b *types.Unit) string {
+	kinds := set.New(types.UnitKind(a), types.UnitKind(b))
+	if kinds.Equal(set.New(unit.KindTorque, unit.KindEnergy)) {
+		return "a torque and an energy do not convert"
 	}
-	return "dimensions", a.Dimensions.String(), b.Dimensions.String()
+	return ""
 }
 
 // ScaleFactor returns the factor needed to convert from 'from' unit to 'to' unit.
@@ -98,9 +100,8 @@ func ScaleFactor(from, to *types.Unit) (float64, error) {
 		))
 	}
 	if types.UnitsIncompatible(from, to) {
-		_, f, t := mismatch(from, to)
 		return 0, codes.DimensionMismatch.Mark(errors.Wrapf(
-			ErrIncompatibleDimensions, "cannot convert %s to %s", f, t,
+			ErrIncompatibleDimensions, "cannot convert %s to %s", from.Name, to.Name,
 		))
 	}
 	return types.UnitFactor(from, to), nil

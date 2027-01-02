@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -3077,8 +3077,8 @@ var _ = Describe("CompileOperand", func() {
 	var (
 		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
-		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
-		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+		pa  = types.ReadUnit("Pa")
+		psi = types.ReadUnit("psi")
 	)
 	in := func(unit *types.Unit) types.Type {
 		return types.WithUnit(types.I64(), unit)
@@ -3105,33 +3105,32 @@ var _ = Describe("CompileOperand", func() {
 	}
 
 	DescribeTable("should compile an operand in the unit that it and the stack meet in",
-		func(bCtx SpecContext, left, operand types.Type, unit *types.Unit, ops ...any) {
-			bytes, right := MustSucceed2(compile(bCtx, "+", left, operand, operand))
-			Expect(right.Unit).To(BeIdenticalTo(unit))
+		func(bCtx SpecContext, left, operand types.Type, ops ...any) {
+			bytes, _ := MustSucceed2(compile(bCtx, "+", left, operand, operand))
 			Expect(bytes).To(MatchOpcodes(ops...))
 		},
-		Entry("the same unit", in(s), in(s), s, OpLocalGet, 0),
-		Entry("a stack value in the larger unit", in(s), in(ms), ms,
+		Entry("the same unit", in(s), in(s), OpLocalGet, 0),
+		Entry("a stack value in the larger unit", in(s), in(ms),
 			OpI64Const, int64(1000), OpI64Mul, OpLocalGet, 0),
-		Entry("an operand in the larger unit", in(ms), in(s), ms,
+		Entry("an operand in the larger unit", in(ms), in(s),
 			OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul),
-		Entry("an operand with no unit", in(s), types.I64(), s, OpLocalGet, 0),
-		Entry("a stack value with no unit", types.I64(), in(s), s, OpLocalGet, 0),
-		Entry("another dimension", in(s), in(pa), s, OpLocalGet, 0),
+		Entry("an operand with no unit", in(s), types.I64(), OpLocalGet, 0),
+		Entry("a stack value with no unit", types.I64(), in(s), OpLocalGet, 0),
+		Entry("another dimension", in(s), in(pa), OpLocalGet, 0),
 		Entry("an integer series on the stack by a whole factor",
-			types.Series(in(s)), in(ms), ms,
+			types.Series(in(s)), in(ms),
 			OpI64Const, int64(1000), OpCall, uint32(0), OpLocalGet, 0),
 		Entry("an integer series on the stack by a factor that is not whole",
-			types.Series(in(psi)), in(pa), pa,
-			OpF64Const, float64(6894.76), OpCall, uint32(0), OpLocalGet, 0),
+			types.Series(in(psi)), in(pa),
+			OpF64Const, psi.Scale, OpCall, uint32(0), OpLocalGet, 0),
 		Entry("a float series on the stack by a factor that is not whole",
 			types.Series(types.WithUnit(types.F64(), psi)),
-			types.WithUnit(types.F64(), pa), pa,
-			OpF64Const, float64(6894.76), OpCall, uint32(0), OpLocalGet, 0),
+			types.WithUnit(types.F64(), pa),
+			OpF64Const, psi.Scale, OpCall, uint32(0), OpLocalGet, 0),
 		Entry("a series on the stack and a scalar in the same unit",
-			types.Series(in(s)), in(s), s, OpLocalGet, 0),
+			types.Series(in(s)), in(s), OpLocalGet, 0),
 		Entry("a series on the stack and a scalar in the larger unit",
-			types.Series(in(ms)), in(s), ms,
+			types.Series(in(ms)), in(s),
 			OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul),
 	)
 

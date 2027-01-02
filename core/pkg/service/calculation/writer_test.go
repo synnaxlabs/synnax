@@ -1292,6 +1292,44 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		cannotWrite := func(unit string) types.GomegaMatcher {
+			return MatchError(ContainSubstring(
+				"cannot write " + unit + " to the result of 'calculation' (widgets)",
+			))
+		}
+		DescribeTable("Should write an output in the text of a person",
+			func(ctx SpecContext, expression string, want types.GomegaMatcher) {
+				label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+				label(ctx, createVirtual(ctx, "parts"), "", "widgets", nil)
+				out := createVirtual(ctx, "out")
+				label(ctx, out, "", "widgets", nil)
+				Expect(create(ctx, &calculation.Calculation{
+					Output: out.Key(), Expression: expression,
+				})).To(want)
+			},
+			Entry("from the same text", "return parts * 2", Succeed()),
+			Entry("from a number with no unit", "return other", Succeed()),
+			Entry("from a cast to no unit", "return f32(tank)", Succeed()),
+			Entry("but not from psi", "return tank", cannotWrite("psi")),
+			Entry("but not from a product of the text",
+				"return parts * tank", cannotWrite("widgets·psi")),
+		)
+
+		It("Should keep the results of an output that gets the text of a person", func(
+			ctx SpecContext,
+		) {
+			label(ctx, createVirtual(ctx, "tank"), "", "psi", nil)
+			c := MustSucceed(output(ctx, "out", "return tank"))
+			var out channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(c.Output)).
+				Entry(&out).
+				Exec(ctx, node.DB)).To(Succeed())
+			label(ctx, out, "", "widgets", nil)
+			Expect(stored(ctx, c.Key).Units).
+				To(ConsistOf(channel.UnitUse{Channel: c.Output, Unit: ignored}))
+		})
+
 		It("Should ignore the first unit of a channel that it read before", func(
 			ctx SpecContext,
 		) {

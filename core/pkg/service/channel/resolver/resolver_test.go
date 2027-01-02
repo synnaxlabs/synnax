@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,9 +105,9 @@ var _ = Describe("New", func() {
 			Entry("nanoseconds that are no timestamps", telem.Int64T,
 				channel.UnitKey(0), map[channel.UnitKey]string{0: "ns"}, nil,
 				units.In(types.I64(), "ns")),
-			Entry("none when Synnax does not know it", telem.Float64T,
+			Entry("one that Synnax does not know", telem.Float64T,
 				channel.UnitKey(0), map[channel.UnitKey]string{0: "widgets"}, nil,
-				types.F64()),
+				types.WithUnit(types.F64(), &types.Unit{Name: "widgets"})),
 			Entry("none when its samples measure nothing", telem.StringT,
 				channel.UnitKey(0), map[channel.UnitKey]string{0: "psi"}, nil,
 				types.String()),

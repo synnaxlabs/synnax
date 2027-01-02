@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -113,7 +113,9 @@ func compilePower(
 ) (types.Type, error) {
 	postfix := ctx.AST.PostfixExpression()
 	validateNonZero(postfix, "power")
-
+	if ctx.AST.CARET() != nil {
+		ctx = ctx.WithHint(types.WithUnit(ctx.Hint, ctx.TypeMap[postfix].Unwrap().Unit))
+	}
 	baseType, err := compilePostfix(ctx.Child(postfix))
 	if err != nil {
 		return types.Type{}, err
@@ -137,7 +139,7 @@ func compilePower(
 	}
 
 	ctx.Resolver.EmitMathPow(ctx.Writer, ctx.WriterID, baseType)
-	baseType.Unit = nil
+	baseType.Unit = ctx.TypeMap[ctx.AST].Unit
 	return baseType, nil
 }
 

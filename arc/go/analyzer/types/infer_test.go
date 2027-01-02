@@ -1277,6 +1277,85 @@ var _ = Describe("Series operand inference", func() {
 	)
 })
 
+var _ = Describe("OperatorUnit", func() {
+	s := types.TimeSpan().Unit
+	DescribeTable("Should give no unit to a v0.62 product or quotient of a unit",
+		func(op string, a, b, unit, v062 *types.Unit) {
+			Expect(atypes.OperatorUnit(parser.Config{}, op, a, b)).To(Equal(unit))
+			cfg := parser.Config{UnitlessProducts: true}
+			Expect(atypes.OperatorUnit(cfg, op, a, b)).To(Equal(v062))
+		},
+		Entry("a unit times a unit", "*", s, s, types.PowerUnit(s, 2), nil),
+		Entry("a unit times a number", "*", s, nil, s, s),
+		Entry("a number times a unit", "*", nil, s, s, s),
+		Entry("a unit over a number", "/", s, nil, s, s),
+		Entry("a number over a unit", "/", nil, s, types.PowerUnit(s, -1), nil),
+		Entry("a remainder", "%", s, s, s, s),
+	)
+})
+
+var _ = Describe("InferPower", func() {
+	in := func(t types.Type, unit string) types.Type {
+		return types.WithUnit(t, types.ReadUnit(unit))
+	}
+	resolver := []symbol.Symbol{
+		{
+			Name: "area",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(in(types.F64(), "m²")),
+		},
+		{Name: "whole", Kind: symbol.KindVariable, Type: in(types.I64(), "m²")},
+		{Name: "n", Kind: symbol.KindVariable, Type: types.F64()},
+	}
+	infer := func(bCtx SpecContext, cfg parser.Config, source string) types.Type {
+		GinkgoHelper()
+		var node antlr.Tree = MustSucceed(parser.ParseExpression(source))
+		for {
+			if power, ok := node.(parser.IPowerExpressionContext); ok {
+				ctx := acontext.NewRoot(bCtx, power, NewRoot(nil, resolver...))
+				return atypes.InferPower(ctx.WithConfig(cfg))
+			}
+			node = node.GetChild(0)
+		}
+	}
+
+	DescribeTable("Should raise the unit of the base to a constant exponent",
+		func(bCtx SpecContext, source string, want types.Type) {
+			Expect(infer(bCtx, parser.Config{}, source)).To(Equal(want))
+			unitless := infer(bCtx, parser.Config{UnitlessProducts: true}, source)
+			Expect(unitless).To(Equal(types.WithUnit(want, nil)))
+		},
+		Entry("a whole number", "area ^ 2", in(types.F64(), "m^4")),
+		Entry("a fraction", "area ^ 0.5", in(types.F64(), "m")),
+		Entry("a quotient", "area ^ (1/2)", in(types.F64(), "m")),
+		Entry("a quotient of floats", "area ^ (1.0/2.0)", in(types.F64(), "m")),
+		Entry("a quotient above one", "area ^ (3/2)", in(types.F64(), "m³")),
+		Entry("a sign", "area ^ -1", in(types.F64(), "1/m²")),
+		Entry("a sign in parentheses", "area ^ (-1)", in(types.F64(), "1/m²")),
+		Entry("a sign before parentheses", "area ^ -(1)", in(types.F64(), "1/m²")),
+		Entry("a whole number for a whole base", "whole ^ 2", in(types.I64(), "m^4")),
+		Entry("a quotient that is 0 in whole numbers", "whole ^ (1/2)", types.I64()),
+		Entry("a quotient that is 1 in whole numbers",
+			"whole ^ (3/2)", in(types.I64(), "m²")),
+		Entry("a quotient that is -1 in whole numbers",
+			"whole ^ (-3/2)", in(types.I64(), "1/m²")),
+		Entry("a variable", "area ^ n", types.F64()),
+		Entry("a quotient with a variable", "area ^ (n/2)", types.F64()),
+		Entry("a product", "area ^ (1*2)", types.F64()),
+		Entry("a chain of quotients", "area ^ (4/2/2)", types.F64()),
+		Entry("a sum", "area ^ (1+1)", types.F64()),
+		Entry("a cast", "area ^ f64(2)", types.F64()),
+		Entry("infinity", "area ^ (1/0)", types.F64()),
+		Entry("no number", "area ^ (0/0)", types.F64()),
+		Entry("a base with no unit", "n ^ 2", types.F64()),
+	)
+
+	It("Should give the type of the base with no exponent", func(bCtx SpecContext) {
+		Expect(infer(bCtx, parser.Config{}, "area")).
+			To(Equal(types.Chan(in(types.F64(), "m²"))))
+	})
+})
+
 // firstPostfix returns the first postfix expression in a depth-first walk of tree.
 func firstPostfix(tree antlr.Tree) parser.IPostfixExpressionContext {
 	if postfix, ok := tree.(parser.IPostfixExpressionContext); ok {

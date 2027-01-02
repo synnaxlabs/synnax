@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
-	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
@@ -55,7 +54,7 @@ func ReportConversion[T antlr.ParserRuleContext](
 		return
 	}
 	d := codes.UnitConverted.Atf(value, "%s is %s %s", written, number, target.Name)
-	if _, ok = units.Resolve(target.Name); !ok {
+	if target = types.SourceUnit(target); target == nil {
 		ctx.Diagnostics.Add(d)
 		return
 	}

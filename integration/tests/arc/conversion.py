@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -416,18 +416,18 @@ func unit_five() i64 ms {
     return 5ms
 }
 flow_trigger -> unit_five() -> unit_fn_ret
-// A number divided by a value with a unit has no unit.
+// A number divided by a time is a rate, which converts to its period.
 func unit_ratio() i64 ms {
     t := 2s
     x i64 ms := 10 / t
     return x
 }
 flow_trigger -> unit_ratio() -> unit_fn_ratio
-// So does a compound division.
+// A cast takes the unit off a divisor.
 func unit_divide() i64 {
     t := 2s
     total i64 := 10
-    total /= t
+    total /= i64(t)
     return total
 }
 flow_trigger -> unit_divide() -> unit_fn_divide
@@ -1329,7 +1329,7 @@ class Conversion(ArcCase):
         self.wait_for_near("unit_fn_psi", 14.5038, tolerance=1e-3)
         self.wait_for_eq("unit_fn_live", 180_000)
         self.wait_for_eq("unit_fn_ret", 5)
-        self.wait_for_eq("unit_fn_ratio", 5)
+        self.wait_for_eq("unit_fn_ratio", 200)
         self.wait_for_eq("unit_fn_divide", 5)
         self.wait_for_eq("unit_fn_written", 5000)
         self.wait_for_eq("unit_fn_held", 1000)

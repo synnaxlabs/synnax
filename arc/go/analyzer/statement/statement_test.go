@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
@@ -3601,6 +3602,25 @@ var _ = Describe("Unit checks", func() {
 			"incompatible dimensions: cannot write s to 'ys' (psi)"),
 	)
 
+	It("Should also name the number type that does not fit in a refused write", func(
+		bCtx SpecContext,
+	) {
+		ast := MustSucceed(parser.Parse("func f(t i32 s) { x f64 psi := t }"))
+		ctx := context.NewRoot(bCtx, ast, symbol.NewRoot(nil, stl.NewSymbols()))
+		analyzer.AnalyzeProgram(ctx)
+		Expect(ctx.Diagnostics.Errors()).To(HaveLen(1), ctx.Diagnostics.String())
+		notes := lo.Map(
+			ctx.Diagnostics.Errors()[0].Notes,
+			func(n protocol.DiagnosticRelatedInformation, _ int) string {
+				return n.Message
+			},
+		)
+		Expect(notes).To(Equal([]string{
+			"hint: change `t` to `f64(t)`",
+			"type mismatch: expected f64, got i32",
+		}))
+	})
+
 	DescribeTable(
 		"Should fold a cast of a literal to its value in the unit of the target",
 		func(bCtx SpecContext, source string, t types.Type, expected any) {
@@ -3616,9 +3636,7 @@ var _ = Describe("Unit checks", func() {
 		Entry("a cast with a larger unit", "i64 s(5)",
 			types.WithUnit(types.I64(), types.TimeSpan().Unit), telem.TimeSpan(5e9)),
 		Entry("a cast of a float with a larger unit", "f64 bar(2.5)",
-			types.WithUnit(types.F64(), &types.Unit{
-				Dimensions: types.DimPressure, Scale: 1e3, Name: "kPa",
-			}), float64(250)),
+			types.WithUnit(types.F64(), types.ReadUnit("kPa")), float64(250)),
 		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
 		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
 	)

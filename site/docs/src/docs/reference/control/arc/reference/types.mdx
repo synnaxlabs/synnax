@@ -249,31 +249,78 @@ A value is the number in the unit of its type, so `p := 14.7psi` holds `14.7`.
 A number with no unit takes the unit of the value that it is added to, compared with, or
 written to. With `x := 400.0`, `x > 300psi` compares `400.0` with `300.0`.
 
-| Dimension   | Units                                                                          |
-| ----------- | ------------------------------------------------------------------------------ |
-| Time        | `ns` `us` `ms` `s` `min` `h` `d`                                               |
-| Frequency   | `Hz` `hz` `kHz` `khz` `MHz` `mhz` `GHz` `ghz`                                  |
-| Length      | `fm` `pm` `nm` `um` `mm` `cm` `dm` `m` `meter` `km` `in` `ft` `yd` `mi` `nmi`  |
-| Mass        | `fg` `pg` `ng` `ug` `mg` `g` `kg` `lb` `oz` `ton`                              |
-| Pressure    | `pPa` `nPa` `uPa` `mPa` `Pa` `kPa` `MPa` `GPa` `bar` `mbar` `psi` `atm` `torr` |
-| Voltage     | `fV` `pV` `nV` `uV` `mV` `V` `kV` `MV`                                         |
-| Current     | `fA` `pA` `nA` `uA` `mA` `A` `kA` `MA`                                         |
-| Temperature | `fK` `pK` `nK` `uK` `mK` `K` `kK`                                              |
-| Angle       | `rad` `deg` `rev`                                                              |
-| Data        | `bit` `byte` `KB` `MB` `GB` `KiB` `MiB` `GiB`                                  |
-| Count       | `count` `samples` `pct` `percent`                                              |
+| Dimension          | Units                                                                                                            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Time               | `ns` `us` `ms` `s` `min` `h` `d`                                                                                 |
+| Frequency          | `Hz` `hz` `kHz` `khz` `MHz` `mhz` `GHz` `ghz`                                                                    |
+| Length             | `fm` `pm` `nm` `um` `mm` `cm` `dm` `m` `meter` `km` `in` `ft` `yd` `mi` `nmi`                                    |
+| Area, volume       | `mm2` `cm2` `m2` `in2` `ft2` `mL` `L` `cm3` `m3` `in3` `ft3` `gal`                                               |
+| Speed, flow        | `kph` `mph` `kn` `ips` `lpm` `gpm` `cfm`                                                                         |
+| Mass               | `fg` `pg` `ng` `ug` `mg` `g` `kg` `t` `lb` `oz` `ton`                                                            |
+| Force, torque      | `mN` `N` `kN` `MN` `kgf` `ozf` `lbf` `klbf` `Nm` `kNm`                                                           |
+| Pressure           | `pPa` `nPa` `uPa` `mPa` `Pa` `hPa` `kPa` `MPa` `GPa` `bar` `mbar` `psi` `ksi` `atm` `torr` `mmHg` `inHg` `inH2O` |
+| Gauge, absolute    | `psig` `barg` `mbarg` `kPag` `MPag` `psia` `bara` `mbara` `kPaa` `MPaa`                                          |
+| Energy, power      | `J` `kJ` `MJ` `Wh` `kWh` `mW` `W` `kW` `MW` `hp`                                                                 |
+| Voltage            | `fV` `pV` `nV` `uV` `mV` `V` `kV` `MV`                                                                           |
+| Current            | `fA` `pA` `nA` `uA` `mA` `A` `kA` `MA`                                                                           |
+| Resistance, charge | `mohm` `ohm` `kohm` `Mohm` `pC` `nC` `uC` `mC` `mAh` `Ah`                                                        |
+| Temperature        | `fK` `pK` `nK` `uK` `mK` `K` `kK` `degR` `degC` `degF`                                                           |
+| Angle              | `rad` `deg` `rev` `rpm` `krpm` `rps`                                                                             |
+| Data               | `bit` `byte` `KB` `MB` `GB` `KiB` `MiB` `GiB`                                                                    |
+| Count, ratio       | `count` `samples` `pct` `percent` `ppm` `ppb` `strain` `ue`                                                      |
 
-`mhz` is megahertz. `KB` is 1,024 bytes, the same as `KiB`. Temperature is Kelvin only.
+`mhz` is megahertz. `KB` is 1,024 bytes, the same as `KiB`. `ton` is 1,000 kg.
 
-| Operation              | Rule                                                                     | Error                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `+`, `-`, `%`, compare | Units must have the same dimension, or one has no unit                   | `incompatible dimensions: length^1 vs time^1`                                                   |
-| `+`, `-`, `%`, compare | Arc converts no unit to °C, °F, or a gauge or absolute pressure, or back | `incompatible units: °C vs K`                                                                   |
-| `*`, `/`               | Always allowed                                                           |                                                                                                 |
-| `^`                    | The exponent has no unit, and the result has none                        | `incompatible dimensions: exponent in power operation must be dimensionless, got s: dimensions` |
+| Operation              | Rule                                                                    | Error                                                                        |
+| ---------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `+`, `-`, `%`, compare | The units must convert, or one value has no unit                        | `incompatible dimensions: m vs s`                                            |
+| `*`, `/`               | The units multiply or divide                                            |                                                                              |
+| `^`                    | The exponent has no unit. A number as the exponent also raises the unit | `incompatible dimensions: exponent in power operation must be dimensionless` |
 
-Arc has no compound units such as `m/s`. A product or a quotient of two values with a
-unit is a number with no unit: `2s / 500ms` is `4`.
+Two units convert when they measure the same. °C and °F do not convert to K in Arc, a
+gauge or absolute pressure does not convert to `psi`, a torque does not convert to an
+energy, and a unit per turn, such as mm/rev, does not convert to mm.
+
+### Units of a result
+
+The result of `*`, `/`, or `^` has the unit that follows from the math, and a write
+converts it. With `volts` in V, `amps` in A, and `p_psi` in psi:
+
+| Code                     | Result                                   |
+| ------------------------ | ---------------------------------------- |
+| `volts * amps`           | In W                                     |
+| `10km / 2h`              | `5` km/h, or `1.389` in a channel in m/s |
+| `1 / 0.5s`               | `2` 1/s, which converts to `Hz`          |
+| `p_psi * 2s`             | In psi·s                                 |
+| `3m ^ 2`                 | `9` m²                                   |
+| `2s / 500ms`             | `4`, with no unit: both are times        |
+| `f64(volts * amps)`      | The number of watts, with no unit        |
+| `v f64 := 2.0`, `v = 3m` | Error, `missing unit`: write `v f64 m`   |
+
+A force times a distance goes to a channel in N·m and to one in J. In a product, a gauge
+or absolute pressure counts from its own zero: `p_gauge * area` is the net force.
+
+An exponent that is a number, or a quotient of two numbers such as `(1/2)`, raises the
+unit. Any other exponent, such as a variable, gives a result with no unit.
+
+Whole numbers drop the fraction of a quotient before its unit converts: with
+`x i64 psi := 149psi`, `x / 50pct` is `200`, because 149 / 50 is `2`. An exponent of
+`(1/2)` on a whole number is `0`.
+
+A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
+ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
+`arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
+
+An angle or a percent stays in the result. With `valve` in %, `valve * p_psi / 50psi` is
+in %, `counts / (4096count / 1rev)` is in rev, and `(loop_ma - 4mA) / (16mA / 100pct)`
+is in %.
+
+A channel or a parameter in °C or °F does not compile in math that gives another unit,
+such as `temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. The same is
+true of a variable that starts as one. Use a difference: `(temp - 0degC) / 10s`.
+
+A channel can have a unit that Synnax does not know, such as `widgets`. It takes part in
+the math, and converts to no other unit.
 
 A duration literal in a variable has the unit of its suffix: `d := 5s` is an `i64 s`.
 Timer parameters have the type `i64 ns`, and accept a variable in any time unit:

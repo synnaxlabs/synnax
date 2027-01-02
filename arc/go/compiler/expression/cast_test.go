@@ -675,12 +675,12 @@ var _ = Describe("EmitCast", func() {
 		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
 		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
 		h   = &types.Unit{Dimensions: types.DimTime, Scale: 3600e9, Name: "h"}
-		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
-		ppa = &types.Unit{Dimensions: types.DimPressure, Scale: 1e-12, Name: "pPa"}
-		gpa = &types.Unit{Dimensions: types.DimPressure, Scale: 1e9, Name: "GPa"}
-		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
-		hz  = &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}
-		khz = &types.Unit{Dimensions: types.DimFrequency, Scale: 1e3, Name: "khz"}
+		pa  = types.ReadUnit("Pa")
+		ppa = types.ReadUnit("pPa")
+		gpa = types.ReadUnit("GPa")
+		psi = types.ReadUnit("psi")
+		hz  = types.ReadUnit("Hz")
+		khz = types.ReadUnit("kHz")
 	)
 	in := func(t types.Type, unit *types.Unit) types.Type {
 		t.Unit = unit
@@ -708,7 +708,7 @@ var _ = Describe("EmitCast", func() {
 			OpI64ExtendI32S, OpI64Const, int64(3600e9), OpI64Mul, OpI32WrapI64),
 		Entry("a 32-bit integer by a factor that is not whole",
 			in(types.I32(), psi), in(types.I32(), pa),
-			OpF64ConvertI32S, OpF64Const, float64(6894.76), OpF64Mul,
+			OpF64ConvertI32S, OpF64Const, psi.Scale, OpF64Mul,
 			OpI64TruncSatF64S, OpI32WrapI64),
 		Entry("a 64-bit integer by a factor above its range",
 			in(types.I64(), gpa), in(types.I64(), ppa),
@@ -721,7 +721,7 @@ var _ = Describe("EmitCast", func() {
 			OpI64Const, int64(-1), OpI64DivU),
 		Entry("an integer by a factor that is not whole",
 			in(types.I64(), psi), in(types.I64(), pa),
-			OpF64ConvertI64S, OpF64Const, float64(6894.76), OpF64Mul,
+			OpF64ConvertI64S, OpF64Const, psi.Scale, OpF64Mul,
 			OpI64TruncSatF64S),
 		Entry("a 32-bit float in a smaller unit",
 			in(types.F32(), s), in(types.F32(), ms),
