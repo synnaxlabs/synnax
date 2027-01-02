@@ -27,7 +27,7 @@ class _DeleteRequest(BaseModel):
 
 class Client:
     """Lists, downloads, and deletes the backups that this Core keeps of the Cores that
-    its links lead to. A task of the type ``link_backup`` makes them."""
+    its links lead to. It makes them for each link with ``backups``."""
 
     _client: UnaryClient
     _file_transport: FileTransport
@@ -37,8 +37,9 @@ class Client:
         self._file_transport = file_transport
 
     def retrieve(self) -> list[Backup]:
-        """Lists the backups of every link, those of one link together and the oldest
-        first. A backup stays when its task or its link is deleted.
+        """Lists the backups of every linked Core, those of one Core together and the
+        oldest first. A backup stays when its link is deleted or keeps no more backups.
+        Another link to the same Core then deletes those over its own number to keep.
 
         :raises AccessDenied: If the caller lacks permission to retrieve backups.
         """
@@ -66,7 +67,7 @@ class Client:
 
     def delete(self, backups: Key | Sequence[Key]) -> None:
         """Deletes backups, and ignores those that do not exist. When the newest backup
-        of a link goes, its task makes a new one at its next look.
+        of a Core goes, its link makes a new one within a minute.
 
         :param backups: The backup to delete, or a list of them, such as the one that
             retrieve returns.
@@ -82,4 +83,4 @@ class Client:
 
 
 def _key(backup: Key) -> Key:
-    return Key(link=backup.link, time=backup.time)
+    return Key(core=backup.core, time=backup.time)

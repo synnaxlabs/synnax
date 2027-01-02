@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1046,6 +1046,16 @@ var _ = Describe("Service", func() {
 				[]telem.Size{all.Size + usage.Clocks.Size, 0},
 			))
 		})
+	})
+
+	It("Should count the bytes of the samples that a writer stores", func(
+		ctx SpecContext,
+	) {
+		ch := createStored(ctx)
+		before := framerSvc.Recorded()
+		write(ctx, ch, 1)
+		// Three samples, each with a stamp.
+		Expect(framerSvc.Recorded() - before).To(Equal(telem.Size(3 * (4 + 8))))
 	})
 
 	Describe("DiskSpace", func() {

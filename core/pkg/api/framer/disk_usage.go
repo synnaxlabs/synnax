@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,7 +51,9 @@ func (s *Service) DiskUsage(
 		Unread:     channel.KeysFromUint32(usage.Unread),
 	}
 	if disk, ok := s.cfg.Framer.DiskSpace(); ok {
-		res.Disk = &DiskSpace{Size: disk.Size, Free: disk.Free, Reserve: disk.Reserve}
+		res.Disk = &framer.DiskSpace{
+			Size: disk.Size, Free: disk.Free, Reserve: disk.Reserve,
+		}
 	}
 	return res, nil
 }

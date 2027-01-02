@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -215,6 +215,30 @@ var _ = Describe("Session", func() {
 			))
 		})
 
+	Describe("Core", func() {
+		It("Should return the key of the cluster of the other Core",
+			func(ctx SpecContext) {
+				Expect(open(ctx).Core(ctx)).To(Equal(a.cluster))
+			})
+
+		It("Should fail when the other Core does not say its key",
+			func(ctx SpecContext) {
+				s := open(ctx)
+				a.cluster = uuid.Nil()
+				Expect(s.Core(ctx)).Error().
+					To(MatchError("Core A did not say which Core it is"))
+			})
+
+		It("Should fail once the link is gone", func(ctx SpecContext) {
+			s := open(ctx)
+			b.remove(ctx, key)
+			Eventually(func() error {
+				_, err := s.Core(ctx)
+				return err
+			}).Should(MatchError(auth.ErrSessionEnded))
+		})
+	})
+
 	Describe("Close", func() {
 		It("Should log out", func(ctx SpecContext) {
 			s := open(ctx)
@@ -330,7 +354,7 @@ var _ = Describe("Session", func() {
 				a.version.Store(new("9.41.0"))
 				other := b.dial(ctx, a, "Core A after its update", false)
 				Eventually(b.statusOf).WithArguments(ctx, other).
-					Should(passOnlyUpdate("Core A after its update"))
+					Should(passOnlyUpdate("Core A after its update", "Core B"))
 				Expect(b.link.Session(ctx, other)).Error().To(SatisfyAll(
 					MatchError(link.ErrDown),
 					MatchError(ContainSubstring("runs 9.41.0 and this Core runs")),

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -370,6 +370,17 @@ var _ = Describe("Service", func() {
 					)},
 				},
 			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("RetrieveTraffic", func() {
+		It("Should leave out a link that is not connected", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			createLink(ctx)
+			res := MustSucceed(retrieveTraffic(
+				testutil.AuthedCtx(ctx, u), apilink.RetrieveTrafficRequest{},
+			))
+			Expect(res.Traffic).To(BeEmpty())
 		})
 	})
 

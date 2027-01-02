@@ -10,6 +10,7 @@
 import {
   AccessDeniedError,
   type link,
+  type metrics,
   type status,
   type Synnax,
   task,
@@ -36,12 +37,19 @@ const MESSAGES: Record<State, string> = {
 export const isBroken = (state: State): boolean =>
   state === "disconnected" || state === "silent";
 
+/** The time that a message takes to the other Core and back, by the key of the link. */
+export type Delays = Readonly<Record<link.Key, TimeSpan>>;
+
 /** What a Core says about itself. */
 export interface Report {
   /** Its own links. */
   links: link.Link[];
   /** The status of each of its tasks that failed. */
   failed: status.Status[];
+  /** Absent for a person who may not read it. */
+  load?: metrics.Load;
+  /** The delay of each of its links that is up. */
+  delays: Delays;
 }
 
 /** What the page knows of a Core after it asked. */
@@ -70,6 +78,8 @@ export interface Member {
   version?: string;
   address?: string;
   failed: status.Status[];
+  /** Absent while the Core does not say it. */
+  load?: metrics.Load;
 }
 
 /** The link between two Cores. */
@@ -80,6 +90,8 @@ export interface Pair {
   state: State;
   message: string;
   description?: string;
+  /** Absent while no Core says it. */
+  delay?: TimeSpan;
 }
 
 export interface Cluster {
@@ -91,25 +103,27 @@ export interface Cluster {
 const LIMIT = TimeSpan.seconds(4);
 
 /** A Core that refuses a read has answered, and there is nothing to show from it. */
-const readAllowed = async <T>(read: Promise<T[]>): Promise<T[]> => {
+const readAllowed = async <T, F>(read: Promise<T>, refused: F): Promise<T | F> => {
   try {
     return await read;
   } catch (e) {
-    if (AccessDeniedError.matches(e)) return [];
+    if (AccessDeniedError.matches(e)) return refused;
     throw errors.fromUnknown(e);
   }
 };
 
 /**
- * Reads the links and the failed tasks of a Core.
+ * Reads the links, the failed tasks, and the load of a Core.
  * @throws if the Core does not answer within four seconds.
  */
 export const retrieveReport = async (client: Synnax): Promise<Report> => {
   const reads = Promise.all([
-    readAllowed(client.links.retrieve({ includeStatus: true })),
-    readAllowed(client.statuses.retrieve({ where: { variant: { eq: "error" } } })),
+    readAllowed(client.links.retrieve({ includeStatus: true }), []),
+    readAllowed(client.statuses.retrieve({ where: { variant: { eq: "error" } } }), []),
+    readAllowed(client.metrics.retrieveLoad(), undefined),
+    client.links.retrieveTraffic(),
   ]);
-  const [links, statuses] = await sync.withTimeout(
+  const [links, statuses, load, traffic] = await sync.withTimeout(
     reads,
     LIMIT,
     () => new Error(`The Core did not answer within ${LIMIT.toString()}.`),
@@ -117,6 +131,8 @@ export const retrieveReport = async (client: Synnax): Promise<Report> => {
   return {
     links,
     failed: statuses.filter(({ owner }) => owner?.type === task.TYPE_RESOURCE_ID.type),
+    load,
+    delays: Object.fromEntries(traffic.map(({ link, delay }) => [link, delay])),
   };
 };
 
@@ -134,6 +150,8 @@ const conditionOf = ({ status }: link.Link): Condition => {
   return { state: details.state, message, description };
 };
 
+const isUp = ({ status }: link.Link): boolean => status?.details.state === "connected";
+
 const addressOf = ({ route }: link.Link): string | undefined => {
   if (route.type !== "dial") return undefined;
   const { host, port } = route.address;
@@ -143,6 +161,7 @@ const addressOf = ({ route }: link.Link): string | undefined => {
 const memberOf = (l: link.Link, reading?: Reading): Member => {
   const condition = conditionOf(l);
   const isSilent = condition.state === "connected" && reading?.error != null;
+  const answer = isUp(l) && !isSilent ? reading?.report : undefined;
   return {
     key: l.key,
     name: l.name,
@@ -155,10 +174,8 @@ const memberOf = (l: link.Link, reading?: Reading): Member => {
     since: isAway(condition.state) ? l.status?.time : undefined,
     version: l.status?.details.version,
     address: addressOf(l),
-    failed:
-      condition.state === "connected" && !isSilent
-        ? (reading?.report?.failed ?? [])
-        : [],
+    failed: answer?.failed ?? [],
+    load: answer?.load,
   };
 };
 
@@ -176,8 +193,9 @@ const WORST: State[] = [
 const pairKey = (a: string, b: string): string => [a, b].sort().join("/");
 
 export interface CreateClusterParams {
-  /** The name, release, and failed tasks of this Core. */
-  here: Pick<Member, "name" | "version" | "address" | "failed">;
+  here: Pick<Member, "name" | "version">;
+  /** What this Core answered. */
+  reading: Reading;
   /** Whether the Console reaches this Core now. */
   isConnected: boolean;
   /** The links of this Core. */
@@ -189,11 +207,9 @@ export interface CreateClusterParams {
 /** Two links can lead to one Core, which the picture shows once. */
 const uniqueByCluster = (links: link.Link[]): link.Link[] => {
   const seen = new Set<string>();
-  const isDown = ({ status }: link.Link): number =>
-    status?.details.state === "connected" ? 0 : 1;
   // The link that works speaks for its Core.
   const sorted = links.toSorted(
-    (a, b) => isDown(a) - isDown(b) || (a.key < b.key ? -1 : 1),
+    (a, b) => Number(isUp(b)) - Number(isUp(a)) || (a.key < b.key ? -1 : 1),
   );
   return sorted.filter(({ status }) => {
     const cluster = status?.details.cluster;
@@ -207,13 +223,22 @@ const uniqueByCluster = (links: link.Link[]): link.Link[] => {
 /** Puts together every linked Core, and every link that one of them reports. */
 export const createCluster = ({
   here,
+  reading,
   isConnected,
   links: all,
   readings,
 }: CreateClusterParams): Cluster => {
   const links = uniqueByCluster(all);
+  const answer = reading.error == null ? reading.report : null;
   const members: Member[] = [
-    { ...here, key: HERE, state: "connected", message: MESSAGES.connected },
+    {
+      ...here,
+      key: HERE,
+      state: "connected",
+      message: MESSAGES.connected,
+      failed: answer?.failed ?? [],
+      load: answer?.load,
+    },
     ...links.map((l) => memberOf(l, readings[l.key])),
   ];
   const pairs = new Map<string, Pair>();
@@ -222,6 +247,7 @@ export const createCluster = ({
       key: l.key,
       ends: [HERE, l.key],
       ...conditionOf(l),
+      delay: isUp(l) ? answer?.delays[l.key] : undefined,
     }),
   );
   // A Core knows another one only by its cluster, and by no key that this Core has.
@@ -241,12 +267,19 @@ export const createCluster = ({
       // A Core that is away keeps its links, so that the picture stays as it is.
       const condition = states.get(from) === "connected" ? conditionOf(l) : UNKNOWN;
       const other = pairs.get(key);
-      if (other == null || WORST.indexOf(condition.state) < WORST.indexOf(other.state))
-        pairs.set(key, {
-          key,
-          ends: from < to ? [from, to] : [to, from],
-          ...condition,
-        });
+      const isWorse =
+        other == null || WORST.indexOf(condition.state) < WORST.indexOf(other.state);
+      const { state, message, description } = isWorse ? condition : other;
+      // Both ends measure the delay, and one answer is enough.
+      const delay = other?.delay ?? readings[from]?.report?.delays[l.key];
+      pairs.set(key, {
+        key,
+        ends: from < to ? [from, to] : [to, from],
+        state,
+        message,
+        description,
+        delay: state === "connected" ? delay : undefined,
+      });
     }),
   );
   if (isConnected) return { members, pairs: [...pairs.values()] };

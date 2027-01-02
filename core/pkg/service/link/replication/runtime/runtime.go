@@ -627,11 +627,11 @@ func (r *Runtime) identify(ctx context.Context, key link.Key) (uuid.UUID, error)
 	return id.ClusterKey, err
 }
 
-// CopyAgain forgets what this Core knows of the copies over the link with key, and
-// starts again: it asks the other Core what it holds and sends the rest, also what a
-// person deleted there. A read-back goes on, and a delete here still crosses. It
-// returns an error that wraps link.ErrDown when this Core cannot tell without the link
-// which Core that is, and the link is down.
+// CopyAgain makes the old data on the other Core of the link with key what the policies
+// say now, for all that this Core still has, also what a person deleted there. What
+// only the other Core has stays. A read-back goes on, and a delete here still crosses.
+// It returns an error that wraps link.ErrDown when this Core cannot tell without the
+// link which Core that is, and the link is down.
 func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	defer r.look()
 	// The other Core can be slow to answer, and every link waits for workersMu.
@@ -644,11 +644,17 @@ func (r *Runtime) CopyAgain(ctx context.Context, key link.Key) error {
 	if err = r.checkFree(ctx, there, key); err != nil {
 		return err
 	}
+	p, err := r.cfg.newPlacement(ctx, key)
+	if err != nil {
+		return err
+	}
 	if w, ok := r.closeWorker(key); ok {
 		// The next worker starts later, and a warning can ask for what was just done.
 		w.reporter.stop(ctx, status.VariantSuccess, comparing)
 	}
-	return r.progress.forget(ctx, there)
+	return r.progress.forget(ctx, there, key, lo.Map(
+		p.here, func(c copied, _ int) channel.Key { return c.Key() },
+	))
 }
 
 // copiesTo returns the cluster key of the Core that the link with key copies to. It

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -26,6 +26,7 @@ from synnax.link.client import DELETE_CHANNEL, SET_CHANNEL, Client
 from synnax.link.types_gen import (
     TYPE_RESOURCE_ID,
     AnswerRoute,
+    Backups,
     Cursor,
     DialRoute,
     Key,
@@ -46,6 +47,7 @@ __all__ = [
     "TYPE_RESOURCE_ID",
     "Action",
     "AnswerRoute",
+    "Backups",
     "Client",
     "CreatePayload",
     "Cursor",

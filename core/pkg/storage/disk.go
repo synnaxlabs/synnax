@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,8 +50,9 @@ func (DiskFullError) Unwrap() error { return ErrDiskFull }
 
 // DiskLowError reports that the disk fills soon. It wraps ErrDiskLow.
 type DiskLowError struct {
-	// Days is the number of whole days until the disk is full at the current rate. It
-	// can be one day low, because a rise of one day keeps the last report.
+	// Days is the number of whole days until the disk is full at the rate of the last
+	// forecast. It can be low: a rise of one day keeps the last report, and a larger
+	// rise counts only once it held for an hour.
 	Days int
 }
 
@@ -84,6 +85,11 @@ type DiskSpace struct {
 	Free telem.Size
 	// Reserve is the free space at which saving stops. With zero it never stops.
 	Reserve telem.Size
+	// FullIn is how long until Free reaches Reserve, by how Free fell before: at most
+	// four times as long as that fall, and at most 7 days. It is zero on a full disk,
+	// and nil with a Reserve of zero or when Free does not fall steadily or fast enough
+	// to tell.
+	FullIn *telem.TimeSpan
 }
 
 // backgroundReserves is how many times the reserve a write that nobody waits for leaves
@@ -138,18 +144,15 @@ const (
 	// diskReportInterval is the time between two reports of a disk that stays full, so
 	// a status that a person deletes comes back.
 	diskReportInterval = time.Minute
-	// diskRateInterval is the time between the readings that give the rate, and
-	// diskRateReadings is how many of them count.
-	diskRateInterval = time.Hour
-	diskRateReadings = 24
-	diskLowDays      = 7
+	// diskLowHold sets how long a DiskLowError stays after the last forecast: this many
+	// times the longest fall behind it, and at most maxDiskLowHold, so a pause at night
+	// does not end and repeat it.
+	diskLowHold    = 2
+	maxDiskLowHold = 24 * time.Hour
+	// diskLowLonger is how long a longer time must hold before a DiskLowError tells it
+	// or ends by it, so a cleanup each hour does not repeat the report.
+	diskLowLonger = time.Hour
 )
-
-// diskReading is the free space at a time.
-type diskReading struct {
-	at   time.Time
-	free uint64
-}
 
 // disk watches the free space of the disk that holds the telemetry.
 type disk struct {
@@ -165,10 +168,16 @@ type disk struct {
 	space    atomic.Pointer[DiskSpace]
 	since    time.Time
 	reported time.Time
-	// readings holds the reading of each of the last hours, the oldest first.
-	readings []diskReading
+	forecast diskForecast
 	// lowDays is the DiskLowError.Days of the last report, or -1 for none.
 	lowDays int
+	// lowRate is the bytes a nanosecond that the last forecast gave. With no later one,
+	// the report goes on by it until lowUntil.
+	lowRate  float64
+	lowUntil time.Time
+	// longerSince is the time since which each reading gives at least two days more
+	// than the report, or zero.
+	longerSince time.Time
 }
 
 // diskReserve returns the free space of a disk with usage at which saving stops: set,
@@ -294,11 +303,15 @@ func (d *disk) run(ctx context.Context) error {
 // update applies a reading of the space of the disk.
 func (d *disk) update(usage vfs.DiskUsage) {
 	free := usage.AvailBytes
-	d.space.Store(&DiskSpace{
+	space := &DiskSpace{
 		Size:    telem.Size(usage.TotalBytes),
 		Free:    telem.Size(free),
 		Reserve: telem.Size(d.reserve),
-	})
+	}
+	if last := d.space.Load(); last != nil {
+		space.FullIn = last.FullIn
+	}
+	defer d.space.Store(space)
 	if d.reserve == 0 {
 		return
 	}
@@ -308,47 +321,63 @@ func (d *disk) update(usage vfs.DiskUsage) {
 	case !full && free <= d.reserve:
 		d.since, d.reported = now, now
 		d.full.Store(true)
+		space.FullIn = new(telem.TimeSpan(0))
 		d.clearLow()
 		d.onError(DiskFullError{Since: telem.NewTimeStamp(now)})
 	// The extra quarter keeps a disk at the reserve from switching on each reading.
 	case full && free > d.reserve+d.reserve/4:
-		d.readings = nil
+		d.forecast, space.FullIn = diskForecast{}, nil
 		d.full.Store(false)
 		d.onClear(ErrDiskFull)
 	case full && now.Sub(d.reported) >= diskReportInterval:
 		d.reported = now
 		d.onError(DiskFullError{Since: telem.NewTimeStamp(d.since)})
 	case !full:
-		d.updateRate(diskReading{at: now, free: free})
+		d.updateLow(diskReading{at: now, free: free - d.reserve}, space)
 	}
 }
 
-// updateRate reports a disk that fills soon at the rate of the last hours.
-func (d *disk) updateRate(r diskReading) {
-	last := len(d.readings) - 1
-	if last >= 0 && r.at.Sub(d.readings[last].at) < diskRateInterval {
+// updateLow reports a disk that fills soon, and sets the FullIn of space.
+func (d *disk) updateLow(r diskReading, space *DiskSpace) {
+	if !d.forecast.add(r) {
 		return
 	}
-	d.readings = append(d.readings, r)
-	if len(d.readings) > diskRateReadings+1 {
-		d.readings = d.readings[1:]
-	}
-	oldest := d.readings[0]
-	if len(d.readings) < 2 || oldest.free <= r.free {
+	left, over, ok := d.forecast.fullIn()
+	room := float64(r.free)
+	space.FullIn = nil
+	if ok {
+		space.FullIn = new(telem.TimeSpan(left))
+		d.lowRate = room / float64(left)
+		d.lowUntil = r.at.Add(min(diskLowHold*over, maxDiskLowHold))
+	} else if d.lowDays < 0 || !r.at.Before(d.lowUntil) {
 		d.clearLow()
 		return
 	}
-	rate := float64(oldest.free-r.free) / r.at.Sub(oldest.at).Hours()
-	days := int(float64(r.free-d.reserve) / rate / 24)
-	switch {
-	case days > diskLowDays || (d.lowDays < 0 && days == diskLowDays):
-		d.clearLow()
+	d.reportLow(r.at, int(room/d.lowRate/float64(24*time.Hour)))
+}
+
+// reportLow reports that the disk is full in days: fewer days at once, and more days,
+// or the end of the report, when they held for diskLowLonger.
+func (d *disk) reportLow(now time.Time, days int) {
+	if d.lowDays >= 0 && days > d.lowDays+1 {
+		if d.longerSince.IsZero() {
+			d.longerSince = now
+		}
+		if now.Sub(d.longerSince) < diskLowLonger {
+			return
+		}
+		if days >= int(maxForecast/(24*time.Hour)) {
+			d.clearLow()
+			return
+		}
+	}
+	d.longerSince = time.Time{}
 	// One day more is not news: an uneven rate moves the count back and forth.
-	case d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1):
-	default:
-		d.lowDays = days
-		d.onError(DiskLowError{Days: days})
+	if d.lowDays >= 0 && (days == d.lowDays || days == d.lowDays+1) {
+		return
 	}
+	d.lowDays = days
+	d.onError(DiskLowError{Days: days})
 }
 
 func (d *disk) clearLow() {

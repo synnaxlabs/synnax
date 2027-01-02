@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -102,6 +102,7 @@ export { lineplot } from "@/lineplot";
 export { link } from "@/link";
 export { log } from "@/log";
 export { logix } from "@/logix";
+export { metrics } from "@/metrics";
 export { modbus } from "@/modbus";
 export { mqtt } from "@/mqtt";
 export { ni } from "@/ni";
