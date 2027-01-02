@@ -289,7 +289,75 @@ for (const { project, state } of await client.git.units.retrieve())
 | `missing`    | The branch no longer has the folder of the project. Somebody moved or deleted it.                       |
 
 The states are as of the last fetch, so look at the status of the remote too. They
-compare files with files: a change that you make in Synnax does not show here.
+compare files with files: a change that you make in Synnax does not show here. The next
+section shows how to list and commit it.
+
+<Divider.Divider x />
+
+## Commit your changes
+
+The Core lists the files that differ from the repository because somebody changed their
+records in Synnax. The list leaves out a file with a record that you cannot open, or
+with a link to one.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+for unit in client.git.changes.retrieve():
+    for file in unit.files:
+        print(unit.project or "Global", file.kind, file.path)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+for (const { project, files } of await client.git.changes.retrieve())
+  for (const { kind, path } of files) console.log(project ?? "Global", kind, path);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+| Kind      | Meaning                                                                |
+| --------- | ---------------------------------------------------------------------- |
+| `added`   | The repository does not have the file.                                 |
+| `changed` | The file in the repository holds other values of the records.          |
+| `removed` | Somebody deleted, renamed, or moved the records of the file in Synnax. |
+
+A commit takes the changes of one project, or of the Global tier when you name none. You
+are its author. Only the **Owner** and **Engineer** roles can commit.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+stand_3 = client.projects.retrieve(name="Stand 3")
+client.git.commit("Raise the pressure limit", project=stand_3.key)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const stand3 = await client.projects.retrieve({ name: "Stand 3" });
+await client.git.commit("Raise the pressure limit", { project: stand3.key });
+```
+
+  </Fragment>
+</Client.Tabs>
+
+To commit only some files, give their `paths`. When you leave `paths` out, the commit
+takes each added and changed file, and fails when you do not have access to one of them.
+A removed file stays in the repository until you name its path. A record that you rename
+or move can show as an added file and a removed one, so name both paths.
+
+When `conflict` is true, the repository also has a newer change of the file. A commit of
+that file fails and stores nothing. Apply the newer files to the project first, then
+commit.
+
+The commit stays in the Core until you push it.
 
 <Divider.Divider x />
 

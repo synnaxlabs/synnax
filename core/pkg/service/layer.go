@@ -1615,26 +1615,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
-		Instrumentation: cfg.Child("git.unit"),
-		DB:              cfg.Distribution.DB,
-		Git:             l.Git,
-		Remote:          l.GitRemote,
-		Commit:          l.Commit,
-		Project:         l.Project,
-		User:            l.User,
-	}); !ok(err, l.GitUnit) {
-		return nil, err
-	}
-	if closer, err := l.Signals.PublishJSON(
-		ctx,
-		signals.JSONPublisherConfig[string]{
-			Observable: l.GitUnit.Observe(),
-			SetName:    unit.SetChannelName,
-		},
-	); !ok(err, closer) {
-		return nil, err
-	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
@@ -2440,6 +2420,28 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Rack:             l.Rack,
 		Status:           l.Status,
 	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+		Project:         l.Project,
+		Resource:        l.Resource,
+		Applier:         l.Applier,
+		User:            l.User,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
 		return nil, err
 	}
 	// Every table that links to channels is open now.
