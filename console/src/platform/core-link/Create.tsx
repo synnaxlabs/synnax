@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,28 +11,25 @@ import type { link, status, tls } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Input } from "@synnaxlabs/lyra/input";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
 import { deep, errors, primitive, sleep, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Address } from "@/platform/address";
-import { Core } from "@/platform/core";
 import {
   connect,
   DEFAULT_PORT,
   findKnown,
   formZ,
-  type LoginType,
   NO_RACK,
   retrieveReachParams,
   type Values,
   ZERO_LOGINS,
 } from "@/platform/core-link/connection";
+import { LoginFields, useHasSavedLogin } from "@/platform/core-link/Login";
 import { NameError, ROLE_HERE, ROLE_THERE } from "@/platform/core-link/pair";
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
@@ -41,7 +38,6 @@ import { TLS } from "@/platform/tls";
 import { Session } from "@/session";
 
 const path = deep.path<Values>();
-const passwordPath = deep.variant(path.login, "type", "password");
 const apiKeyPath = deep.variant(path.login, "type", "api_key");
 
 const NAME_INPUT_PROPS = {
@@ -54,35 +50,12 @@ const NAME_INPUT_PROPS = {
 
 const NAMES_THERE = "The other Core has no name yet. It gets this one.";
 
-const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = { type: "password" };
-
 const ADDRESS_DEBOUNCE = TimeSpan.milliseconds(300);
 
 const PLAINTEXT: tls.Transport = { type: "plaintext" };
 const VERIFIED: tls.Transport = {
   type: "tls",
   serverTrust: { type: "system_roots" },
-};
-
-/** Whether this Console holds a login for a Core that it knows. */
-const useHasSavedLogin = (known?: Session.Core.Core): boolean => {
-  const [saved, setSaved] = useState<Session.Core.Core>();
-  useEffect(() => {
-    if (known == null) return;
-    let stale = false;
-    Core.retrieveSavedParams(known).then(
-      (params) => {
-        if (!stale) setSaved(params == null ? undefined : known);
-      },
-      (e: unknown) => {
-        console.error("failed to read the saved login of a Core", e);
-      },
-    );
-    return () => {
-      stale = true;
-    };
-  }, [known]);
-  return known != null && saved === known;
 };
 
 const useThereName = (): string => {
@@ -102,40 +75,12 @@ interface LoginSectionProps {
 }
 
 const LoginSection = ({ isSaved }: LoginSectionProps): ReactElement => {
-  const { get, set } = Form.useContext();
   const type = Form.useFieldValue(path.login.type);
   const hereName = Form.useFieldValue(path.hereName);
   const thereName = useThereName();
-  const [picked, setPicked] = useState(false);
-  useEffect(() => {
-    if (isSaved) {
-      // A login that the person typed stays.
-      if (!picked && deep.equal(get(path.login).value, ZERO_LOGINS.password))
-        set(path.login, ZERO_LOGINS.saved);
-    } else if (type === "saved") set(path.login, ZERO_LOGINS.password);
-  }, [isSaved, picked, type, get, set]);
-  const handleType = (next: LoginType) => {
-    setPicked(true);
-    if (next !== type) set(path.login, ZERO_LOGINS[next]);
-  };
   return (
     <Form.Section title="Login">
-      <Input.Item label="Log in with" padHelpText={false}>
-        <Select.Buttons<LoginType> value={type} onChange={handleType}>
-          {isSaved && <Select.Item itemKey="saved">This login</Select.Item>}
-          <Select.Item itemKey="password">Password</Select.Item>
-          <Select.Item itemKey="api_key">API key</Select.Item>
-        </Select.Buttons>
-      </Input.Item>
-      {type === "password" && (
-        <Secret.LoginRow username={passwordPath.username}>
-          <Form.TextField
-            path={passwordPath.password}
-            padHelpText={false}
-            inputProps={PASSWORD_INPUT_PROPS}
-          />
-        </Secret.LoginRow>
-      )}
+      <LoginFields isSaved={isSaved} takesKey />
       {type === "api_key" && (
         <Secret.Field
           path={apiKeyPath.secret}

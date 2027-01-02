@@ -39,7 +39,7 @@ export const Backup = (): ReactElement | null => {
   return (
     <Settings.Entry
       label="Backup"
-      description="Holds every record of the Core, but no telemetry. The file has password hashes and encrypted secrets in it, so keep it in a safe place. Keep a copy of the secrets.key file of this Core too. Without it, a restore clears the secrets and the passwords."
+      description="Holds every record of the Core, but no telemetry. The file has password hashes and encrypted secrets in it, so keep it in a safe place. Keep a copy of the secrets.key file of this Core too. Without it, a restore clears the password of every user and the value of every stored secret."
     >
       <Button.Button variant="outlined" disabled={!connected} onClick={handleSave}>
         <Icon.Export />
