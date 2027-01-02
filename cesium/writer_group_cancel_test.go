@@ -21,53 +21,81 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
+// The channels of TestCanceledOpenKeepsNoClaim, each source on the index before it.
+const (
+	cancelIndex cesium.ChannelKey = iota + 1
+	cancelWaits
+	cancelFree
+	cancelSource
+	cancelOtherIndex
+	cancelOtherSource
+)
+
+// openTwoClocks opens a database in memory that records two clocks, and returns the
+// reads of its disk, which can be held.
+func openTwoClocks(ctx context.Context, g *WithT) (*cesium.DB, *shutdownReads) {
+	reads := &shutdownReads{}
+	reads.armed.Store(true)
+	db, err := cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(shutdownDisk{fs.NewMem(), reads}),
+		cesium.WithLogFileSize(minLogFileSize),
+		cesium.WithClockKeys((&clockLease{}).take),
+	)
+	g.Expect(err).NotTo(HaveOccurred())
+	db.SetRecordedClocks([]cesium.ChannelKey{cancelIndex, cancelOtherIndex})
+	return db, reads
+}
+
+// commitTwoClocks commits a source on each of the two clocks, and returns the types of
+// every channel.
+func commitTwoClocks(
+	ctx context.Context,
+	g *WithT,
+	db *cesium.DB,
+) map[cesium.ChannelKey]telem.DataType {
+	types := testutil.Types(withIndex(cancelIndex, cancelWaits, telem.Int64T)...)
+	types[cancelFree] = telem.Int64T
+	types[cancelSource] = telem.Int64T
+	types[cancelOtherSource] = telem.Int64T
+	types[cancelOtherIndex] = telem.TimestampT
+	g.Expect(commitOn(ctx, db, cancelIndex, 10*telem.SecondTS, types, telem.MultiFrame(
+		[]cesium.ChannelKey{cancelIndex, cancelWaits, cancelSource},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](1, 2, 3),
+			telem.NewSeriesV[int64](1, 2, 3),
+		},
+	))).To(Succeed())
+	g.Expect(commitOn(ctx, db, cancelOtherIndex, 10*telem.SecondTS, types,
+		telem.MultiFrame(
+			[]cesium.ChannelKey{cancelOtherIndex, cancelOtherSource},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			},
+		))).To(Succeed())
+	return types
+}
+
 // synctest needs a testing.T to wait until the open of the second group blocks. Each
 // group has a source, so the open picks no clock and opens the first group at once.
 func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		const index, waits, free, source, otherIndex, otherSource = 1, 2, 3, 4, 5, 6
 		g, ctx := NewWithT(t), t.Context()
-		reads := &shutdownReads{}
-		reads.armed.Store(true)
-		db, err := cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(shutdownDisk{fs.NewMem(), reads}),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithClockKeys((&clockLease{}).take),
-		)
-		g.Expect(err).NotTo(HaveOccurred())
-		db.SetRecordedClocks([]cesium.ChannelKey{index, otherIndex})
+		db, reads := openTwoClocks(ctx, g)
 		runCtx, stop := context.WithCancel(ctx)
 		ran := make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
-		types := testutil.Types(withIndex(index, waits, telem.Int64T)...)
-		types[free], types[source], types[otherSource] = telem.Int64T, telem.Int64T,
-			telem.Int64T
-		types[otherIndex] = telem.TimestampT
-		g.Expect(commitOn(ctx, db, index, 10*telem.SecondTS, types, telem.MultiFrame(
-			[]cesium.ChannelKey{index, waits, source},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV[int64](1, 2, 3),
-				telem.NewSeriesV[int64](1, 2, 3),
-			},
-		))).To(Succeed())
-		g.Expect(commitOn(ctx, db, otherIndex, 10*telem.SecondTS, types,
-			telem.MultiFrame(
-				[]cesium.ChannelKey{otherIndex, otherSource},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2, 3),
-				},
-			))).To(Succeed())
+		types := commitTwoClocks(ctx, g, db)
 
-		// The delete claims waits before it reads the stamps of the index.
+		// The delete claims cancelWaits before it reads the stamps of the index.
 		held := reads.hold()
 		deleted := make(chan error, 1)
 		go func() {
 			tr := (11 * telem.SecondTS).Range(12 * telem.SecondTS)
-			keys := []cesium.ChannelKey{waits}
+			keys := []cesium.ChannelKey{cancelWaits}
 			deleted <- db.DeleteTimeRange(ctx, keys, nil, tr)
 		}()
 		synctest.Wait()
@@ -75,8 +103,8 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 
 		cfg := cesium.WriterConfig{
 			Groups: []cesium.Group{
-				{TimeOf: source, Keys: []cesium.ChannelKey{free}},
-				{TimeOf: otherSource, Keys: []cesium.ChannelKey{waits}},
+				{TimeOf: cancelSource, Keys: []cesium.ChannelKey{cancelFree}},
+				{TimeOf: cancelOtherSource, Keys: []cesium.ChannelKey{cancelWaits}},
 			},
 			Types: types,
 			Start: 11 * telem.SecondTS,
@@ -93,8 +121,8 @@ func TestCanceledOpenKeepsNoClaim(t *testing.T) {
 		synctest.Wait()
 		g.Expect(opened).To(Receive(MatchError(context.Canceled)))
 
-		// A writer of free that stayed open would claim the time from 11 s, and a
-		// bounded writer cannot start inside that claim.
+		// A writer of cancelFree that stayed open would claim the time from 11 s, and
+		// a bounded writer cannot start inside that claim.
 		cfg.Groups, cfg.Bounded, cfg.Start = cfg.Groups[:1], true, 12*telem.SecondTS
 		w, err := db.OpenWriter(ctx, cfg)
 		g.Expect(err).NotTo(HaveOccurred())
