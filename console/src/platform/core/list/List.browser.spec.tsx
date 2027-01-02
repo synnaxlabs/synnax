@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -383,6 +383,20 @@ describe("Core List with a CNSA 2.0 Core", () => {
       expect(failures).toHaveLength(1);
       expect(failures[0].textContent).toMatch(/^Bravo and 2 more Cores: /);
       expectProxyReason(failures[0]);
+    });
+
+    it("should name the first Core in the order that the user arranged", async () => {
+      const charlie = { ...createCore("Charlie"), insecure: false, cnsa2: true };
+      const { container } = await renderCoreUI(
+        <HaulProvider>
+          <Core.List value={undefined} onChange={vi.fn()} />
+        </HaulProvider>,
+        createCoreState([core, charlie]),
+      );
+      dragOnto(await screen.findByText("Bravo"), await screen.findByText("Charlie"));
+      await waitFor(() => expect(names(container)).toEqual(["Charlie", "Bravo"]));
+      const failure = getBySelector<HTMLElement>(container, FAILURE);
+      expect(failure.textContent).toMatch(/^Charlie and 1 more Core: /);
     });
 
     it("should show no tooltip on the status of the Core", async () => {

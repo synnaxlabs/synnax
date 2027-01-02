@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,11 +19,12 @@ import { Session } from "@/session";
  * first Core that needs it. Renders nothing when every Core can be reached without it.
  */
 export const ProxyFailure = (): ReactElement | null => {
-  const cores = Session.Core.useSelectMany(Session.Core.useSelectOrder());
+  const order = Session.Core.useSelectOrder();
+  const cores = Session.Core.useSelectMany();
   const error = Session.Runtime.useTLSProxyError();
-  const [first, ...others] = cores.filter(
-    (core) => Session.Core.proxyStatusOf(core, error) != null,
-  );
+  const [first, ...others] = cores
+    .filter((core) => Session.Core.proxyStatusOf(core, error) != null)
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const reason = Session.Core.useProxyReason(first);
   if (reason == null) return null;
   const more =
