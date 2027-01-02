@@ -1185,11 +1185,10 @@ func (p *pacer) lookBack(
 	back, found := telem.TimeStampMin, false
 	for _, ch := range u.primaries {
 		parts, err := calculation.SamplesBefore(ctx, p.cfg.framer, ch, at, n)
-		if err != nil {
-			return 0, err
+		if err == nil {
+			// The calculator of u fails on a sample that does not convert.
+			parts, err = calculator.ConvertParts(ctx, u.Module, u.units, ch, parts)
 		}
-		// The calculator of u fails on a sample that does not convert.
-		parts, err = calculator.ConvertParts(ctx, u.Module, u.units, ch, parts)
 		if err != nil {
 			return 0, err
 		}
