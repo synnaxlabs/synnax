@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -117,6 +117,46 @@ func loopValidate(b *testing.B, s telem.Series) {
 		if err := s.Validate(); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func BenchmarkReduceCut(b *testing.B) {
+	data := make([]int64, 4096)
+	for i := range data {
+		data[i] = int64(i)
+	}
+	series := telem.NewSeries(data)
+	for _, agg := range []telem.Aggregation{
+		telem.AggregationMinMax,
+		telem.AggregationAverage,
+	} {
+		b.Run(string(agg), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_, _, _ = series.ReduceCut(agg, 16)
+			}
+		})
+	}
+}
+
+func BenchmarkAppendSampleText(b *testing.B) {
+	for _, s := range []telem.Series{
+		telem.NewSeriesV[int8](-12),
+		telem.NewSeriesV[int64](-1234567890123),
+	} {
+		b.Run(string(s.DataType), func(b *testing.B) {
+			var dst []byte
+			for b.Loop() {
+				var err error
+				if dst, err = telem.AppendSampleText(
+					dst[:0],
+					s.DataType,
+					s.At(0),
+				); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

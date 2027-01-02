@@ -9,7 +9,11 @@
 
 package op
 
-import "math/bits"
+import (
+	"math/bits"
+
+	xmath "github.com/synnaxlabs/x/math"
+)
 
 const signBit = 1 << 63
 
@@ -40,7 +44,7 @@ func add128[T signed | unsigned](m *Mean, samples []T, bias uint64) {
 
 func avgUnsigned[T unsigned](m *Mean, samples []T, count int64) T {
 	add128(m, samples, 0)
-	quo, _ := bits.Div64(m.hi, m.lo, uint64(count))
+	quo, _ := bits.Div64(m.hi, m.lo, xmath.MustNarrow[uint64](count))
 	return T(quo)
 }
 
@@ -48,8 +52,8 @@ func avgUnsigned[T unsigned](m *Mean, samples []T, count int64) T {
 // the quotient is the floor of the biased mean.
 func avgSigned[T signed](m *Mean, samples []T, count int64) T {
 	add128(m, samples, signBit)
-	quo, rem := bits.Div64(m.hi, m.lo, uint64(count))
-	avg := int64(quo ^ signBit)
+	quo, rem := bits.Div64(m.hi, m.lo, xmath.MustNarrow[uint64](count))
+	avg := xmath.Reinterpret[int64](quo ^ signBit)
 	if avg < 0 && rem != 0 {
 		avg++
 	}
