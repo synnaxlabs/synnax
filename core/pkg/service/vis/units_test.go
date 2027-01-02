@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/types"
 )
 
 // screen is a document whose texts each spec gives.
@@ -471,7 +472,9 @@ var _ = Describe("Units", Ordered, func() {
 			tx gorp.Tx, cfg config, s *screen, keys map[channel.Key]channel.Key,
 		) error {
 			failed := errors.New("the read failed")
-			defer store.FailOp(hookkv.OpGet, []byte("gorp.channel"), failed)()
+			defer store.FailOp(
+				hookkv.OpGet, []byte("gorp."+types.Name[channel.Channel]()), failed,
+			)()
 			given := changes{keys[state]: {New: "psi"}}
 			Expect(cfg.Change(ctx, tx, given, nil)).To(MatchError(failed))
 			Expect(cfg.Export(ctx, tx, s)).To(MatchError(failed))
