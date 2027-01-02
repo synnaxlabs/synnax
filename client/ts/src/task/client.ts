@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -499,10 +499,15 @@ const createResZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const provisionNewReqZ = <S extends PayloadSchemas = PayloadSchemas>(schemas?: S) =>
   z.object({ task: payloadZ(schemas) });
-const provisionReqZ = dispatchReqZ
-  .omit({ dispatchKey: true })
-  .extend({ correctUnits: z.boolean().optional() });
-const provisionResZ = z.object({ task: z.object({ key: keyZ }) });
+const provisionReqZ = dispatchReqZ.omit({ dispatchKey: true }).extend({
+  correctUnits: z.boolean().optional(),
+  takeFrom: keyZ.array().optional(),
+});
+const provisionResZ = z.object({
+  task: z.object({ key: keyZ }),
+  stop: keyZ.array(),
+  deploy: keyZ.array(),
+});
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -546,6 +551,9 @@ interface Parsed {
   deleted: WeakMap<query.Deleted<Task>, query.Deleted<Task>>;
 }
 
+/** The running tasks to stop and to deploy again. */
+type Restarts = Pick<SourceChanges, "stop" | "deploy">;
+
 /** How {@link Client.provision} deploys a task. */
 export interface ProvisionOptions {
   /**
@@ -554,6 +562,13 @@ export interface ProvisionOptions {
    * new samples get the new unit.
    */
   correctUnits?: boolean;
+  /**
+   * The tasks that give up each channel that they write and that this task writes too.
+   * The channel keeps its name and its data. A running one of them restarts, or stops
+   * when it has no channels left. By default, no task gives up a channel, and both
+   * write it. {@link arc.Client.retrieveAffectedPrograms} finds these tasks.
+   */
+  takeFrom?: Key[];
 }
 
 /**
@@ -835,20 +850,55 @@ export class Client extends query.Retriever<
    * @param acts - The edits, in the form that {@link dispatch} takes.
    * @param options - How to deploy.
    * @returns the stored task.
-   * @throws {NotFoundError} if no task has the key.
-   * @throws {ValidationError} if two enabled entries write one channel, or if a new
-   * channel is not valid.
+   * @throws {NotFoundError} if no task has the key, or one of takeFrom.
+   * @throws {ValidationError} if two enabled entries write one channel, if a new
+   * channel is not valid, or if a task in takeFrom uses a channel together with one
+   * that this task does not use.
+   * @throws if a task in takeFrom gave up its channels but did not restart or stop. The
+   * error names it. The Core keeps the change.
    */
   async provision(
     key: Key,
     acts: Action | Action[] = [],
-    { correctUnits }: ProvisionOptions = {},
+    { correctUnits, takeFrom }: ProvisionOptions = {},
   ): Promise<Task> {
     await this.settled(key);
     const { payload } = await this.retrieve(key);
     const encoded = array.toArray(acts).map((action) => encode(payload, action));
-    await this.sendProvision({ key, actions: encoded, correctUnits }, provisionReqZ);
+    const { stop, deploy } = await this.sendProvision(
+      { key, actions: encoded, correctUnits, takeFrom },
+      provisionReqZ,
+    );
+    if (takeFrom != null && takeFrom.length > 0) {
+      await this.store.retrieve(takeFrom, { refresh: true });
+      await this.release({ stop, deploy });
+    }
     return await this.retrieve(key);
+  }
+
+  /**
+   * Stops and restarts tasks that gave up channels, each on its own, so that one that
+   * fails keeps no other one on its old config.
+   */
+  private async release({ stop, deploy }: Restarts): Promise<void> {
+    const failures: Error[] = [];
+    for (const key of [...stop, ...deploy])
+      try {
+        await this.redeploy({
+          stop: stop.filter((k) => k === key),
+          deploy: deploy.filter((k) => k === key),
+        });
+      } catch (e) {
+        const cause = errors.fromUnknown(e);
+        const { name } = await this.retrieve(key);
+        const action = stop.includes(key) ? "stop" : "restart";
+        failures.push(
+          new Error(`Failed to ${action} ${name}: ${cause.message}`, { cause }),
+        );
+      }
+    if (failures.length > 1)
+      throw new AggregateError(failures, failures.map((e) => e.message).join("\n"));
+    if (failures.length > 0) throw failures[0];
   }
 
   /**
@@ -904,7 +954,7 @@ export class Client extends query.Retriever<
    * @throws if a Driver refuses a stop or a start, or does not answer in time.
    */
   async redeploy(
-    { stop, deploy }: Pick<SourceChanges, "stop" | "deploy">,
+    { stop, deploy }: Restarts,
     options: ProvisionOptions = {},
   ): Promise<void> {
     // One after the other: two deploys can want one name for a new channel.
@@ -928,15 +978,10 @@ export class Client extends query.Retriever<
   private async sendProvision<Z extends z.ZodType>(
     req: z.input<Z>,
     reqZ: Z,
-  ): Promise<Key> {
-    const { task } = await this.cfg.unary.send(
-      "/task/provision",
-      req,
-      reqZ,
-      provisionResZ,
-    );
-    await this.store.retrieve([task.key], { refresh: true });
-    return task.key;
+  ): Promise<z.infer<typeof provisionResZ>> {
+    const res = await this.cfg.unary.send("/task/provision", req, reqZ, provisionResZ);
+    await this.store.retrieve([res.task.key], { refresh: true });
+    return res;
   }
 
   /**
@@ -969,7 +1014,7 @@ export class Client extends query.Retriever<
     const stored = await this.retrieveStored(task.key);
     if (stored == null)
       try {
-        return await this.sendProvision({ task }, provisionNewReqZ(schemas));
+        return (await this.sendProvision({ task }, provisionNewReqZ(schemas))).task.key;
       } catch (e) {
         // A concurrent configure of the same new key can win the create.
         if (!ValidationError.matches(e)) throw errors.fromUnknown(e);

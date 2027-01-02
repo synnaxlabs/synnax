@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,6 +105,14 @@ type Slot struct {
 	// order and sets only the last value of a path, so each value must also hold the
 	// keys that earlier calls put there. It is nil for a slot that Path names.
 	Set func(channel.Key) (path []string, value any)
+	// Drop returns the set action that takes the channel out of the config: its path,
+	// in the form of Path, and the whole value there. The value is nil when the list
+	// entry with the path has nothing left and is to go too. A slot has it when its
+	// channel leaves without the rest of its list entry. A caller calls Drop in slot
+	// order and sets only the last value of a path, so each value also leaves out what
+	// earlier calls dropped. It is nil for a slot that leaves with its whole entry. The
+	// Path of such a slot starts with the list and the key of that entry.
+	Drop func() (path []string, value any)
 	// RawOf is whether the slot saves the readings of the slot before it in the list,
 	// before the scale and the tare. The deploy then takes Default, DataType, Accepts,
 	// and Virtual from the channel of that slot, and leaves out the slot when that

@@ -18,6 +18,12 @@ import type { ReactElement } from "react";
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
 import { useChannelSlot, useHeldChannels } from "@/platform/task/channelSlots";
 import { NewChannelNameFormField } from "@/platform/task/NewChannelNameField";
+import {
+  describeOtherWriters,
+  hasOtherWriter,
+  OtherWriters,
+  useOtherWriters,
+} from "@/platform/task/OtherWriters";
 import { useKey } from "@/platform/task/useKey";
 
 /** The key of a channel that the next deploy creates. */
@@ -25,7 +31,13 @@ const NEW: channel.Key = 0;
 
 export interface NewOrExistingChannelSelectProps extends Pick<
   Channel.SelectSingleProps,
-  "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible" | "filter"
+  | "dialogProps"
+  | "triggerProps"
+  | "preview"
+  | "full"
+  | "initialVisible"
+  | "filter"
+  | "renderItemEnd"
 > {
   /** The key of the channel, or 0 for a new one. */
   value: channel.Key;
@@ -103,9 +115,14 @@ export interface ChannelSelectProps
   shared?: boolean;
 }
 
+const renderOtherWriters = (ch: channel.Channel): ReactElement => (
+  <OtherWriters channel={ch} />
+);
+
 /**
  * Selects the channel of an input or an output of a task: one that deploying creates,
- * or one that exists, has a data type that fits, and has no other source.
+ * or one that exists and has a data type that fits. It names each other task that
+ * writes a channel, because a deploy can take the channel from that task.
  */
 export const ChannelSelect = ({
   path,
@@ -140,10 +157,8 @@ export const ChannelSelect = ({
   const isOpen = ({ key, uses = [] }: channel.Channel): boolean =>
     key === value ||
     ((shared || !held.has(key)) &&
-      !uses.some(
-        ({ id, direction }) =>
-          direction === "write" && id.type === "task" && id.key !== taskKey,
-      ));
+      // The values of another task are no commands for an output.
+      (slot?.command !== true || !hasOtherWriter(uses, taskKey)));
   return (
     <NewOrExistingChannelSelect
       {...rest}
@@ -151,6 +166,7 @@ export const ChannelSelect = ({
       onChange={handleChange}
       accepts={slot?.accepts}
       filter={isOpen}
+      renderItemEnd={renderOtherWriters}
     />
   );
 };
@@ -171,10 +187,16 @@ export const ChannelField = ({
   ...rest
 }: ChannelFieldProps): ReactElement => {
   const value = Form.useFieldValue(rest.path);
+  const writers = useOtherWriters(value);
   const paths = { ...rest, namePath };
   return (
     <>
-      <Form.Field path={paths.path} label="Channel" padHelpText={false}>
+      <Form.Field
+        path={paths.path}
+        label="Channel"
+        padHelpText={false}
+        helpText={writers.length === 0 ? undefined : describeOtherWriters(writers)}
+      >
         {({ preview }) => <ChannelSelect {...paths} preview={preview} full="x" />}
       </Form.Field>
       {namePath == null ? (

@@ -37,6 +37,7 @@ import { id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -782,6 +783,34 @@ describe("task/Toolbar", () => {
       const { cmd, statuses } = await startAndRead(t, start, "Device is required");
       expect(cmd.type).toBe("stop");
       expect(statuses[0].description).toContain("Open the task");
+    });
+
+    it("asks to take a channel that another task writes", async () => {
+      const t = await createDigitalWrite(0);
+      const first = await startAndRead(t, clickStart);
+      expect(first.cmd.type).toBe("start");
+      cleanup();
+      const { config, rack } = await client.tasks.retrieve(t.key);
+      const copy = await client.tasks.create({
+        name: uniqueName("copy"),
+        type: t.type,
+        rack,
+        config,
+      });
+      createdTasks.push(copy.key);
+      testTasks.push(copy.key);
+      const start = async (name: string) => {
+        await clickStart(name);
+        await screen.findByText(new RegExp(`^Take .* from ${t.name}\\?$`));
+        fireEvent.click(findButton("Deploy"));
+      };
+      const { cmd } = await startAndRead(copy, start);
+      expect(cmd.type).toBe("start");
+      const { config: left } = await client.tasks.retrieve({
+        key: t.key,
+        schemas: NI.Task.DIGITAL_WRITE_SCHEMAS,
+      });
+      expect(left.channels).toEqual([]);
     });
 
     it("sends a plain start for a user who cannot edit the task", async () => {

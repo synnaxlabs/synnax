@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,7 +85,9 @@ func (j *judged) same(e *entry) bool { return e.task == j.task && e.key == j.key
 // channel that does not fit when r names neither an address for it nor to switch it
 // off.
 func (w Writer) Refit(ctx context.Context, r Refit) (Refitted, error) {
-	m := &mover{Writer: w, replaced: r.Device, replacement: r.Replacement}
+	m := &mover{
+		Writer: w, snap: w.tx, replaced: r.Device, replacement: r.Replacement,
+	}
 	users, err := m.sortedUsers(ctx, r.Device)
 	if err != nil {
 		return Refitted{}, err

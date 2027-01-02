@@ -84,6 +84,7 @@ func ChannelSlotToPB(r task.ChannelSlot) (*ChannelSlot, error) {
 		Path:    r.Path,
 		Name:    r.Name,
 		Accepts: lo.Map(r.Accepts, func(v telem.DataType, _ int) string { return string(v) }),
+		Command: r.Command,
 		Unit:    r.Unit,
 	}
 	if r.DataType != nil {
@@ -114,6 +115,7 @@ func ChannelSlotFromPB(pb *ChannelSlot) (task.ChannelSlot, error) {
 	r.Path = pb.Path
 	r.Name = pb.Name
 	r.Accepts = lo.Map(pb.Accepts, func(v string, _ int) telem.DataType { return telem.DataType(v) })
+	r.Command = pb.Command
 	r.Unit = pb.Unit
 	if pb.DataType != nil {
 		v := telem.DataType(*pb.DataType)

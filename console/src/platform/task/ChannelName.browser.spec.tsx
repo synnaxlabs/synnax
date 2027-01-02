@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -272,6 +272,82 @@ describe("ChannelName", () => {
       );
       await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
       expect(screen.queryByRole("img")).toBeNull();
+    });
+
+    it("should say which other task writes the channel of the task", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("chan"),
+        dataType: DataType.FLOAT32,
+      });
+      const create = async (disabled: boolean) =>
+        await client.tasks.create({
+          name: uniqueName("task"),
+          type: "labjack_read",
+          config: {
+            channels: [
+              { key: "in", type: "analog", port: "AIN0", channel: ch.key, disabled },
+            ],
+          },
+        });
+      const [own, other] = [await create(false), await create(false)];
+      // A task whose entry is off does not write the channel.
+      await create(true);
+      await renderInTaskFormWithClient(
+        <Task.ChannelName channel={ch.key} path={path.channel} namePath={path.name} />,
+        { client, values: { key: own.key, name: "" } },
+      );
+      await screen.findByRole("img", { name: "Another task writes this channel" });
+      expect(await hoverTip(ch.name)).toBe(
+        "Another task writes this channel" +
+          `Deploying this task can take it from ${other.name}.`,
+      );
+      await client.tasks.delete(other.key);
+      await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
+    });
+
+    it("should not mark a command that another task writes", async () => {
+      const [cmd, state] = [await createChannel(), await createChannel()];
+      const own = await client.tasks.create({
+        name: uniqueName("task"),
+        type: "labjack_write",
+        config: {
+          channels: [
+            {
+              key: "out",
+              type: "digital",
+              port: "DIO0",
+              cmdChannel: cmd.key,
+              stateChannel: state.key,
+            },
+          ],
+        },
+      });
+      await client.tasks.create({
+        name: uniqueName("task"),
+        type: "labjack_read",
+        config: {
+          channels: [cmd, state].map(({ key }, i) => ({
+            key: `${i}`,
+            type: "digital",
+            port: `DIO${i}`,
+            channel: key,
+          })),
+        },
+      });
+      await renderInTaskFormWithClient(
+        <>
+          <Task.ChannelName channel={state.key} path={path.channel} />
+          <Task.ChannelName channel={cmd.key} path={path.channel} />
+        </>,
+        { client, values: { key: own.key, name: "" } },
+      );
+      const mark = await screen.findByRole("img", {
+        name: "Another task writes this channel",
+      });
+      const name = screen.getByText(state.name);
+      await screen.findByText(cmd.name);
+      expect(mark.compareDocumentPosition(name)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(screen.getAllByRole("img")).toHaveLength(1);
     });
 
     // A key with no channel behind it settles only after the retrieve's not-found

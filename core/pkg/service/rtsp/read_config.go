@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -71,6 +71,9 @@ func (s *Service) readSlots(
 		Position:     []string{"channel"},
 		NamePosition: []string{"channel_name"},
 		Channel:      c.Channel,
+		Drop: func() ([]string, any) {
+			return []string{"channel"}, channel.Key(0)
+		},
 	}}, nil
 }
 

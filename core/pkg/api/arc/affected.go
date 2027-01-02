@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -62,6 +63,9 @@ type AffectedProgramsResponse struct {
 	// UnitMoves are the channels that the change gives another unit, and that the
 	// subject can retrieve.
 	UnitMoves []UnitMove `json:"unit_moves" msgpack:"unit_moves"`
+	// Takes are what the tasks of the request can take from the other tasks that write
+	// the same channels, and that the subject can retrieve.
+	Takes []move.Take `json:"takes" msgpack:"takes"`
 }
 
 // named returns the records that r names, or an error wrapping validate.ErrValidation
@@ -111,6 +115,7 @@ func (s *Service) AffectedPrograms(
 	var (
 		allowed func(resource.ID) bool
 		changes channel.Changes
+		takes   []move.Take
 	)
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		subject := auth.GetSubject(ctx)
@@ -125,6 +130,9 @@ func (s *Service) AffectedPrograms(
 			}
 		}
 		if len(req.Tasks) > 0 {
+			if takes, err = s.move.Takes(ctx, snap, req.Tasks, allowed); err != nil {
+				return err
+			}
 			changes, err = s.provision.Changes(ctx, snap, req.Tasks, req.CorrectUnits)
 		} else if req.Channel != 0 {
 			changes, err = s.editOf(ctx, snap, req)
@@ -134,13 +142,18 @@ func (s *Service) AffectedPrograms(
 		return AffectedProgramsResponse{}, err
 	}
 	// A compile takes long, and an open snapshot blocks every write.
-	return resolver.RetryChanged(ctx, func() (AffectedProgramsResponse, error) {
+	res, err := resolver.RetryChanged(ctx, func() (AffectedProgramsResponse, error) {
 		if req.Arc != uuid.Nil() {
 			arcs, err := s.internal.UnitChanges(ctx, req.Arc)
 			return visible(arcs, allowed), err
 		}
 		return s.affectedBy(ctx, changes, len(req.Tasks) > 0, allowed)
 	})
+	if err != nil {
+		return AffectedProgramsResponse{}, err
+	}
+	res.Takes = takes
+	return res, nil
 }
 
 // visible returns the Arcs that allowed admits, and the number of the others.

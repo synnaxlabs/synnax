@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package move puts the channels of tasks at other addresses, on the same device or on
-// another one. A channel stays the same channel: only the task config that reads or
-// writes it changes.
+// another one, and takes channels from some tasks for another. A channel stays the same
+// channel: only the task configs that read or write it change.
 package move
 
 import (

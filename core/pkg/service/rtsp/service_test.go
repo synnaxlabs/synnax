@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -269,7 +270,13 @@ var _ = Describe("Service", func() {
 			t := createRead(ctx, c.Rack, rtsp.ReadConfig{
 				Device: &c.Key, Path: livePath, Channel: ch.Key(),
 			})
-			Expect(svc.RTSP.Read.Slots(ctx, db, t.Key)).
+			slots := MustSucceed(svc.RTSP.Read.Slots(ctx, db, t.Key))
+			Expect(slots).To(HaveLen(1))
+			path, value := slots[0].Drop()
+			Expect(path).To(Equal([]string{"channel"}))
+			Expect(value).To(Equal(channel.Key(0)))
+			slots[0].Drop = nil
+			Expect(slots).
 				To(Equal([]config.Slot{{
 					Default:      "Pad_Camera_2_video",
 					DataType:     telem.VideoT,
@@ -279,6 +286,32 @@ var _ = Describe("Service", func() {
 					NamePosition: []string{"channel_name"},
 					Channel:      ch.Key(),
 				}}))
+		})
+
+		It("Should give up the channel to another task", func(ctx SpecContext) {
+			ch, rack := createStored(ctx, telem.VideoT), createRack(ctx)
+			var tasks [2]task.Task
+			for i := range tasks {
+				c := createCamera(ctx, rack, 554)
+				tasks[i] = createRead(ctx, rack, rtsp.ReadConfig{
+					Device: &c.Key, Path: livePath, Channel: ch.Key(),
+				})
+			}
+			from, to := tasks[0].Key, tasks[1].Key
+			Expect(svc.TaskMove.Takes(ctx, db, []task.Key{to}, nil)).
+				To(Equal([]move.Take{{
+					Task: to, From: from, Name: tasks[0].Name,
+					Channels: []string{ch.Name}, Emptied: true,
+				}}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.TaskMove.NewWriter(tx, nil).
+					Take(ctx, to, []task.Key{from})
+				return err
+			})).To(Succeed())
+			Expect(svc.RTSP.Read.Slots(ctx, db, from)).
+				To(HaveExactElements(HaveField("Channel", BeZero())))
+			Expect(svc.RTSP.Read.Slots(ctx, db, to)).
+				To(HaveExactElements(HaveField("Channel", ch.Key())))
 		})
 
 		It("Should give the stored name and the default name of the channel", func(

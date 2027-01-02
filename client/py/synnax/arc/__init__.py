@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -51,6 +51,7 @@ from synnax.arc.client import (
     Automation,
     Client,
     Module,
+    Take,
     UnitMove,
 )
 from synnax.arc.graph import Edge as GraphEdge, Graph, Node as GraphNode
@@ -115,6 +116,7 @@ __all__ = [
     "SetNodePositionPayload",
     "SetPayload",
     "Source",
+    "Take",
     "Task",
     "TaskConfig",
     "Text",

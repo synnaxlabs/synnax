@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 import type { z } from "zod";
 
 import { LabJack } from "@/feature/labjack";
@@ -491,6 +492,44 @@ describe("Write", () => {
     });
   });
 
+  it("should offer a state that another task writes, but no such command", async () => {
+    // A search for the tag finds both.
+    const tag = uniqueName("lj_offer");
+    const create = async (suffix: string) =>
+      await client.channels.create({ name: `${tag}_${suffix}`, dataType: "uint8" });
+    const free = await create("free");
+    const held = await create("held");
+    const other = await createLabJackDevice(client);
+    const writer = await createDraft(
+      client,
+      createConfig(other.key, [
+        createDigitalWriteChannel("DIO4", { stateChannel: held.key }),
+      ]),
+    );
+    const dev = await createLabJackDevice(client);
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createDigitalWriteChannel("DIO4")]),
+    );
+    await renderWrite({ client, taskKey: draft.key });
+    const expectOffers = async (label: string, offers: string[]): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: label }));
+      const search = await screen.findByPlaceholderText("Search channels...");
+      fireEvent.change(search, { target: { value: tag } });
+      const list = within(screen.getByRole("dialog"));
+      await waitFor(() =>
+        expect(list.getAllByRole("option").map((o) => o.textContent)).toEqual([
+          ...offers,
+          "Create channel",
+        ]),
+      );
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await expectOffers("Command channel", [free.name]);
+    await expectOffers("State channel", [free.name, `${held.name}${writer.name}`]);
+  });
+
   it("should show the names deploying gives each channel in the list", async () => {
     const dev = await createLabJackDevice(client);
     const draft = await createDraft(
@@ -557,6 +596,8 @@ describe("Write disabled channels", () => {
     expect(config.channels[1].cmdChannel).not.toBe(0);
     expect(config.channels[1].stateChannel).not.toBe(0);
     first.unmount();
+    // A task that stays would ask the second one to take its channels.
+    await client.tasks.delete(first.task.key);
     await deploy(config);
   });
 });

@@ -32,9 +32,15 @@ import type { Flux } from "@/flux";
 interface ListItemProps extends List.ItemRenderProps<channel.Key> {
   /** The search term that the list answers. */
   term: string;
+  renderItemEnd?: (channel: channel.Channel) => ReactNode;
 }
 
-const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | null => {
+const ListItem = ({
+  itemKey,
+  term,
+  renderItemEnd,
+  ...rest
+}: ListItemProps): ReactElement | null => {
   const item = List.useItem<channel.Key, channel.Channel>(itemKey);
   const Icon = resolveIcon(item?.payload);
   return (
@@ -48,6 +54,7 @@ const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | nul
           <Folder channel={item} />
         </MatchedPoint>
       )}
+      {item != null && renderItemEnd?.(item)}
     </Select.Item>
   );
 };
@@ -157,12 +164,16 @@ export interface SelectSingleProps
       Select.SingleProps<channel.Key, channel.Channel | undefined>,
       "data" | "getItem" | "subscribe" | "children" | "resourceName"
     >,
-    Omit<Flux.UseListParams<ListQuery, channel.Channel>, "name"> {}
+    Omit<Flux.UseListParams<ListQuery, channel.Channel>, "name"> {
+  /** Renders what follows the name and the folder of a channel in the list. */
+  renderItemEnd?: (channel: channel.Channel) => ReactNode;
+}
 
 export const SelectSingle = ({
   query,
   filter,
   triggerProps,
+  renderItemEnd,
   ...rest
 }: SelectSingleProps): ReactElement => {
   const deleted = useDeleted(rest.value ?? 0);
@@ -193,7 +204,9 @@ export const SelectSingle = ({
       subscribe={subscribe}
       resourceName="channel"
     >
-      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
+      {({ key, ...p }) => (
+        <ListItem key={key} {...p} term={searchTerm} renderItemEnd={renderItemEnd} />
+      )}
     </Select.Single>
   );
 };

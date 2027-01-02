@@ -111,6 +111,8 @@ const channelSlotZSchema = z.object({
   accepts: telem.dataTypeZ.array().default(() => []),
   /** channel is the channel in the slot. Absent when it holds none. */
   channel: channel.keyZ.optional(),
+  /** command is true when the task reads the channel and sends its samples out. */
+  command: z.boolean().default(false),
   /**
    * unit is the unit that the task gives the samples of the channel in, or takes them
    * in. Empty when the task does not know it.

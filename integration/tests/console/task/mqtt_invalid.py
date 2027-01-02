@@ -114,8 +114,8 @@ class MQTTInvalidConfig(MQTTCase):
 
     def test_duplicate_channel(self, page: MQTTRead) -> None:
         """Start a second task that writes the channels of the first one while that one
-        runs; the Core rejects the writer. A script makes the task, since the form does
-        not offer a channel that another task writes."""
+        runs; the Core rejects the writer. A script makes the task, since the form asks
+        to take a channel that another task writes."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
         first = mqtt.ReadTask(self.retrieve_task(page.page_name))
         second = mqtt.ReadTask(

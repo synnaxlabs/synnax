@@ -96,6 +96,7 @@ inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
             std::vector<::x::telem::DataType>{}
         ),
         .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
+        .command = parser.field<bool>("command", false),
         .unit = parser.field<std::string>("unit", ""),
         .unit_key = parser.field<std::optional<::synnax::channel::UnitKey>>("unit_key"),
     };
@@ -108,6 +109,7 @@ inline x::json::json ChannelSlot::to_json() const {
     if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     j["accepts"] = this->accepts;
     if (this->channel.has_value()) j["channel"] = *this->channel;
+    j["command"] = this->command;
     j["unit"] = this->unit;
     if (this->unit_key.has_value()) j["unit_key"] = *this->unit_key;
     return j;

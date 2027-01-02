@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,7 +89,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = apitestutil.BindCreate(binder, apiSvc.Create, apiSvc.Replay())
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
-	provision = bind.Write(binder, apiSvc.Provision)
+	provision = bind.WriteRetrievable(binder, apiSvc.Provision)
 	changeSource = bind.WriteRetrievable(binder, apiSvc.ChangeSource)
 	tare = bind.Write(binder, apiSvc.Tare)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)

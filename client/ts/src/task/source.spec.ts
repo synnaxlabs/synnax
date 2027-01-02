@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, TimeStamp } from "@synnaxlabs/x";
+import { DataType, errors, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
@@ -332,6 +332,100 @@ describe("changeSource", () => {
     // Commands arrive in order, so a stop would come before this start.
     expect(sent).toEqual([[next.key, "start"]]);
     expect(await ports(next.key)).toEqual(["AIN0", "AIN4"]);
+  });
+
+  describe("taking a channel from another task", () => {
+    /** Creates a task that reads the first channel, and one that reads them all. */
+    const createPair = async (
+      channels: channel.Channel[],
+    ): Promise<[old: task.Task, next: task.Task]> => {
+      const old = await createRead((await createDevice()).key, channels);
+      const next = await createRead((await createDevice()).key, [channels[0]]);
+      return [old, next];
+    };
+
+    it("should find the channel, take it, and cache the other task", async () => {
+      const [a, b] = await createChannels(2);
+      const [old, next] = await createPair([a, b]);
+      const check = async () =>
+        (await client.arcs.retrieveAffectedPrograms({ tasks: [next.key] })).takes;
+      expect(await check()).toEqual([
+        {
+          task: next.key,
+          from: old.key,
+          name: old.name,
+          channels: [a.name],
+          running: false,
+          emptied: false,
+          refusal: "",
+        },
+      ]);
+      await client.tasks.provision(next.key, [], { takeFrom: [old.key] });
+      expect(await ports(old.key)).toEqual(["AIN1"]);
+      expect(await ports(next.key)).toEqual(["AIN0"]);
+      expect(await check()).toEqual([]);
+    });
+
+    it("should leave the other task alone without the option", async () => {
+      const [old, next] = await createPair(await createChannels(1));
+      await client.tasks.provision(next.key);
+      expect(await ports(old.key)).toEqual(["AIN0"]);
+    });
+
+    it("should restart a running task that keeps a channel", async () => {
+      onTestFinished(await startRackHeartbeat(client, r));
+      const [old, next] = await createPair(await createChannels(2));
+      await setRunning(old.key, true);
+      const sent = await drive(
+        [old.key, next.key],
+        1,
+        async () => await client.tasks.provision(next.key, [], { takeFrom: [old.key] }),
+      );
+      expect(sent).toEqual([[old.key, "start"]]);
+    });
+
+    it("should stop a running task with no channels left", async () => {
+      onTestFinished(await startRackHeartbeat(client, r));
+      const [old, next] = await createPair(await createChannels(1));
+      await setRunning(old.key, true);
+      const sent = await drive(
+        [old.key, next.key],
+        1,
+        async () => await client.tasks.provision(next.key, [], { takeFrom: [old.key] }),
+      );
+      expect(sent).toEqual([[old.key, "stop"]]);
+    });
+
+    it.each([1, 2])(
+      "should name the %i tasks that fail to restart, after it tried them all",
+      async (count) => {
+        const [kept, ...taken] = await createChannels(count + 2);
+        const [text] = await createChannels(1, DataType.STRING);
+        const refused: task.Task[] = [];
+        for (const ch of taken.slice(1))
+          refused.push(await createRead((await createDevice()).key, [ch, text]));
+        const fine = await createRead((await createDevice()).key, [taken[0], kept]);
+        const next = await createRead((await createDevice()).key, taken.toReversed());
+        const olds = [...refused, fine].map(({ key }) => key);
+        onTestFinished(await startRackHeartbeat(client, r));
+        for (const key of olds) await setRunning(key, true);
+        const sent = await drive([...olds, next.key], 1, async () => {
+          const error = await client.tasks
+            .provision(next.key, [], { takeFrom: olds })
+            .catch((e: unknown) => e);
+          const { message } = errors.fromUnknown(error);
+          for (const { name } of refused)
+            expect(message).toMatch(
+              new RegExp(
+                `^Failed to restart ${name}: .*${text.name} holds string`,
+                "m",
+              ),
+            );
+        });
+        expect(sent).toEqual([[fine.key, "start"]]);
+        for (const key of olds) expect(await ports(key)).toEqual(["AIN1"]);
+      },
+    );
   });
 
   it("should fail for a channel that does not exist", async () => {

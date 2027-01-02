@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -100,6 +100,7 @@ func (rd SlotRead) slots(
 ) []config.Slot {
 	// messages takes the keys of the new channels, one call of Set after another.
 	messages := slices.Clone(rd.Messages)
+	dropped := make(set.Set[position])
 	bound := make([][]boundField, len(messages))
 	for i, rm := range messages {
 		messages[i].Bindings = slices.Clone(rm.Bindings)
@@ -129,6 +130,13 @@ func (rd SlotRead) slots(
 				messages[i].Bindings[b.at].Channel = key
 				return rd.messagesPath(), messages
 			}
+			s.Drop = func() ([]string, any) {
+				dropped.Add(position{message: i, binding: b.at})
+				if left := without(rd.Messages, dropped); len(left) > 0 {
+					return rd.messagesPath(), left
+				}
+				return rd.messagesPath(), nil
+			}
 			slots = append(slots, s)
 			if b.binding.Raw == nil {
 				continue
@@ -144,6 +152,24 @@ func (rd SlotRead) slots(
 		}
 	}
 	return slots
+}
+
+// position is the place of a binding in the messages of a read.
+type position struct{ message, binding int }
+
+// without returns messages without the bindings in dropped, and without the messages
+// that have no binding left. A deploy refuses a message that reads no field, so such a
+// message leaves even when it holds fields that a person switched off.
+func without(messages []icd.ReadMessage, dropped set.Set[position]) []icd.ReadMessage {
+	return lo.FilterMap(
+		messages,
+		func(m icd.ReadMessage, i int) (icd.ReadMessage, bool) {
+			m.Bindings = lo.Filter(m.Bindings, func(_ icd.ReadBinding, j int) bool {
+				return !dropped.Contains(position{message: i, binding: j})
+			})
+			return m, len(m.Bindings) > 0
+		},
+	)
 }
 
 // slot returns the slot of b, a binding of message i, with what b and its field alone

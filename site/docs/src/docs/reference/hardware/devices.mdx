@@ -225,6 +225,53 @@ the name of the project.
 
 <Divider.Divider x />
 
+## Move a channel to a device of another type
+
+When you wire a sensor to a device of another type, such as from a LabJack to an NI
+card, let a task of the new device take the channel. The channel keeps its name and its
+data, and new data goes on in the same channel.
+
+<Client.Tabs>
+  <Fragment slot="console">
+
+1. Open the task of the new device, or create one, and add an input on the new port.
+2. Under **Channel**, select the channel. The list shows which task writes it now.
+3. Deploy the task. The Console shows what the other task loses. Click **Deploy** to
+   take the channel. The other task restarts without it, or stops when it has no
+   channels left.
+
+To try the new device first and keep the channel in both tasks, stop the other task,
+then click **Keep in both**. Only one of the two tasks can run at a time.
+
+  </Fragment>
+  <Fragment slot="python">
+
+Use the channel in the new task, and name the task that gives it up:
+
+```python
+old = client.tasks.retrieve(name="Feed pressures")
+client.tasks.configure(new, take_from=[old])
+new.start()
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+Use the channel in the new task, and name the task that gives it up:
+
+```typescript
+const old = await client.tasks.retrieve({ name: "Feed pressures" });
+await client.tasks.provision(task.key, [], { takeFrom: [old.key] });
+await task.start();
+```
+
+  </Fragment>
+</Client.Tabs>
+
+An output moves with both its command channel and its state channel.
+
+<Divider.Divider x />
+
 ## Devices toolbar
 
 To open the devices toolbar, click <Icon.Device /> in the left bar or press **Alt+D**

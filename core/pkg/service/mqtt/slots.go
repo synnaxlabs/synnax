@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,6 +159,7 @@ func commandSlot(i int, t SparkplugWriteTarget, brokerName string) config.Slot {
 	}
 	slot.Default = levelsName(brokerName, t.Group, t.EdgeNode, t.Device, t.Tag) + "_cmd"
 	slot.Channel, slot.Entry, slot.Disabled = key, "tag "+t.Tag, t.Disabled
+	slot.Command = true
 	return slot
 }
 
@@ -188,6 +189,10 @@ func edgeSlots(
 		slot.Name, slot.Default = name, channel.EscapeName(t.Name+"_cmd")
 		slot.Channel = key
 		slot.Entry, slot.Disabled = "tag "+t.Name, t.Disabled
+		slot.Drop = func() ([]string, any) {
+			return []string{"tags", t.Key, "command"},
+				EdgeCommand{Variant: NoneEdgeCommand{}}
+		}
 		slots = append(slots, slot)
 	}
 	return slots, nil

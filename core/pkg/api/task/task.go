@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -244,11 +244,30 @@ type ProvisionRequest struct {
 	Actions []task.Action `json:"actions"`
 	// CorrectUnits is as in provision.Writer.CorrectUnits.
 	CorrectUnits bool `json:"correct_units"`
+	// TakeFrom are the tasks that lose their entries for the channels that the task
+	// writes, as in move.Writer.Take.
+	TakeFrom []task.Key `json:"take_from"`
 }
 
-// ProvisionResponse holds the task as it is stored.
+var _ bind.Named = ProvisionRequest{}
+
+// Named implements bind.Named. It returns the tasks of TakeFrom.
+func (r ProvisionRequest) Named() []resource.ID {
+	return lo.Map(r.TakeFrom, func(k task.Key, _ int) resource.ID {
+		return task.ResourceID(k)
+	})
+}
+
+// ProvisionResponse holds the task as it is stored, and the running tasks that lost
+// channels to it. They write those channels until the caller stops or deploys them, so
+// do that before a start of the task.
 type ProvisionResponse struct {
+	// Task is the task.
 	Task task.Task `json:"task"`
+	// Stop are the tasks to stop, which keep no enabled entry.
+	Stop []task.Key `json:"stop"`
+	// Deploy are the tasks to deploy again, which keep one.
+	Deploy []task.Key `json:"deploy"`
 }
 
 var _ bind.Returns = ProvisionResponse{}
@@ -258,11 +277,12 @@ func (r ProvisionResponse) Returned() []resource.ID {
 	return []resource.ID{task.ResourceID(r.Task.Key)}
 }
 
-// Provision creates or edits a task and makes the channels that its config leaves out,
-// all in tx.
+// Provision creates or edits a task, takes its channels from the tasks in TakeFrom, and
+// makes the channels that its config leaves out, all in tx.
 func (s *Service) Provision(
 	ctx context.Context,
 	tx gorp.Tx,
+	visible bind.Retrievable,
 	req ProvisionRequest,
 ) (res ProvisionResponse, err error) {
 	w := s.provision.NewWriter(tx)
@@ -275,17 +295,53 @@ func (s *Service) Provision(
 		return res, errors.Wrap(
 			validate.ErrValidation, "a provision needs either a task or a key",
 		)
-	case hasKey:
-		res.Task, err = w.Apply(ctx, req.Key, req.Actions...)
-	case len(req.Actions) > 0:
+	case !hasKey && len(req.Actions) > 0:
 		return res, validate.PathedError(errors.Wrap(
 			validate.ErrValidation, "a new task takes no actions",
 		), "actions")
+	case len(req.TakeFrom) > 0:
+		return s.takeAndProvision(ctx, tx, visible, w, req)
+	case hasKey:
+		res.Task, err = w.Apply(ctx, req.Key, req.Actions...)
 	default:
 		res.Task = *req.Task
 		err = w.Create(ctx, &res.Task)
 	}
 	return res, err
+}
+
+// takeAndProvision stores the task of req, then takes its channels, then makes its new
+// ones with w. The deploy refuses a new unit for a channel that an old task still
+// writes, so the take comes before it.
+func (s *Service) takeAndProvision(
+	ctx context.Context,
+	tx gorp.Tx,
+	visible bind.Retrievable,
+	w provision.Writer,
+	req ProvisionRequest,
+) (ProvisionResponse, error) {
+	stored := task.Task{Key: req.Key}
+	if req.Task != nil {
+		stored = *req.Task
+		if err := s.task.NewWriter(tx).Create(ctx, &stored); err != nil {
+			return ProvisionResponse{}, err
+		}
+	} else if _, err := s.task.NewWriter(tx).
+		Apply(ctx, req.Key, req.Actions...); err != nil {
+		return ProvisionResponse{}, err
+	}
+	stop, deploy, err := s.move.NewWriter(tx, visible).Take(
+		ctx, stored.Key, req.TakeFrom,
+	)
+	if err != nil {
+		return ProvisionResponse{}, err
+	}
+	status := stored.Status
+	if stored, err = w.Apply(ctx, stored.Key); err != nil {
+		return ProvisionResponse{}, err
+	}
+	stored.Status = status
+	return ProvisionResponse{Task: stored, Stop: stop, Deploy: deploy}, nil
 }
 
 // TareRequest changes the tares of a single task.

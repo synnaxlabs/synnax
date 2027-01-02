@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/move"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
@@ -314,6 +315,32 @@ var _ = Describe("AffectedPrograms", func() {
 			request := func() apiarc.AffectedProgramsRequest {
 				return apiarc.AffectedProgramsRequest{Tasks: []task.Key{read.Key}}
 			}
+
+			It(
+				"Should return what the task takes from a task that the subject sees",
+				func(
+					ctx SpecContext,
+				) {
+					old := read
+					old.Key, old.Handle, old.Name = uuid.Nil(), "", newName()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return taskSvc.NewWriter(tx).Create(ctx, &old)
+					})).To(Succeed())
+					grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+						task.ResourceID(read.Key), whole.ResourceID())
+					Expect(MustSucceed(apiSvc.AffectedPrograms(
+						AuthedCtx(ctx, reader), request(),
+					)).Takes).To(BeEmpty())
+					grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+						task.ResourceID(old.Key))
+					Expect(MustSucceed(apiSvc.AffectedPrograms(
+						AuthedCtx(ctx, reader), request(),
+					)).Takes).To(Equal([]move.Take{{
+						Task: read.Key, From: old.Key, Name: old.Name,
+						Channels: []string{whole.Name}, Emptied: true,
+					}}))
+				},
+			)
 
 			It("Should return the Arcs that a deploy of the task stops", func(
 				ctx SpecContext,

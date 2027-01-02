@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,7 +52,7 @@ func (w Writer) Apply(
 	changes []Change,
 	swap bool,
 ) (Result, error) {
-	m := &mover{Writer: w}
+	m := &mover{Writer: w, snap: w.tx}
 	entries, err := m.resolve(ctx, changes)
 	if err != nil {
 		return Result{}, err
@@ -167,9 +167,11 @@ func failAt(change int, err error, field string) error {
 	return validate.PathedError(err, "changes", strconv.Itoa(change), field)
 }
 
-// mover holds what one call of Writer.Apply or Writer.Refit reads.
+// mover holds what one call of a Writer or of Service.Takes reads.
 type mover struct {
 	Writer
+	// snap reads the records. It is tx when the call writes.
+	snap gorp.Snapshot
 	// tasks caches the tasks until a move changes them.
 	tasks map[task.Key]*loaded
 	// left holds the tasks that lost entries.
@@ -197,7 +199,7 @@ func (m *mover) name(
 	if m.visible != nil && !m.visible(id) {
 		return other, nil
 	}
-	names, err := m.svc.cfg.Names(ctx, m.tx, []resource.ID{id})
+	names, err := m.svc.cfg.Names(ctx, m.snap, []resource.ID{id})
 	if err != nil || names[0] == "" {
 		return other, err
 	}
@@ -212,7 +214,7 @@ func (m *mover) load(ctx context.Context, key task.Key) (*loaded, error) {
 	if err := m.svc.cfg.Task.NewRetrieve().
 		Where(task.MatchKeys(key)).
 		Entry(&l.Task).
-		Exec(ctx, m.tx); err != nil {
+		Exec(ctx, m.snap); err != nil {
 		return nil, err
 	}
 	var ok bool
@@ -220,7 +222,7 @@ func (m *mover) load(ctx context.Context, key task.Key) (*loaded, error) {
 		return nil, validate.Errorf("unknown task type %q", l.Type)
 	}
 	var err error
-	if l.points, err = l.store.Points(ctx, m.tx, key); err != nil {
+	if l.points, err = l.store.Points(ctx, m.snap, key); err != nil {
 		return nil, err
 	}
 	if m.tasks == nil {
@@ -233,7 +235,7 @@ func (m *mover) load(ctx context.Context, key task.Key) (*loaded, error) {
 // users returns the tasks whose config uses the record with id.
 func (m *mover) users(ctx context.Context, id resource.ID) ([]*loaded, error) {
 	holders, err := m.svc.cfg.DB.Uses(
-		ctx, m.tx, gorp.Target{Table: string(id.Type), Key: id.Key},
+		ctx, m.snap, gorp.Target{Table: string(id.Type), Key: id.Key},
 	)
 	if err != nil {
 		return nil, err

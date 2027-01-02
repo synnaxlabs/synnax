@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -360,6 +360,8 @@ describe("DigitalRead disabled channels", () => {
     expect(config.channels[0].channel).toBe(0);
     expect(config.channels[1].channel).not.toBe(0);
     first.unmount();
+    // A task that stays would ask the second one to take its channels.
+    await client.tasks.delete(first.draft.key);
     const second = await renderDigitalRead(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
   });

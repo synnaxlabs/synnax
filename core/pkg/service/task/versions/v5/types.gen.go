@@ -102,6 +102,8 @@ type ChannelSlot struct {
 	Accepts []telem.DataType `json:"accepts" msgpack:"accepts"`
 	// Channel is the channel in the slot. Absent when it holds none.
 	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+	// Command is true when the task reads the channel and sends its samples out.
+	Command bool `json:"command" msgpack:"command"`
 	// Unit is the unit that the task gives the samples of the channel in, or takes them
 	// in. Empty when the task does not know it.
 	Unit string `json:"unit" msgpack:"unit"`

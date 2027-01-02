@@ -98,6 +98,7 @@ class ChannelSlot(BaseModel):
             Absent when the slot then has no channel.
         accepts: Holds the data types that a channel of the slot may have.
         channel: Is the channel in the slot. Absent when it holds none.
+        command: Is true when the task reads the channel and sends its samples out.
         unit: Is the unit that the task gives the samples of the channel in, or takes
             them in. Empty when the task does not know it.
         unit_key: Is the key of unit on the channel, or of the unit that the channel has
@@ -110,6 +111,7 @@ class ChannelSlot(BaseModel):
     data_type: telem.DataType | None = None
     accepts: list[telem.DataType] = Field(default_factory=list)
     channel: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    command: bool = False
     unit: str = ""
     unit_key: channel_.UnitKey | None = Field(default=None, ge=0, le=65535)
 

@@ -214,12 +214,14 @@ type ChannelSlot struct {
 	Accepts []string `protobuf:"bytes,4,rep,name=accepts,proto3" json:"accepts,omitempty"`
 	// channel is the channel in the slot. Absent when it holds none.
 	Channel *uint32 `protobuf:"varint,5,opt,name=channel,proto3,oneof" json:"channel,omitempty"`
+	// command is true when the task reads the channel and sends its samples out.
+	Command bool `protobuf:"varint,6,opt,name=command,proto3" json:"command,omitempty"`
 	// unit is the unit that the task gives the samples of the channel in, or takes them
 	// in. Empty when the task does not know it.
-	Unit string `protobuf:"bytes,6,opt,name=unit,proto3" json:"unit,omitempty"`
+	Unit string `protobuf:"bytes,7,opt,name=unit,proto3" json:"unit,omitempty"`
 	// unit_key is the key of unit on the channel, or of the unit that the channel has now
 	// when unit is empty. Absent when the channel never had the unit, or has none.
-	UnitKey       *uint32 `protobuf:"varint,7,opt,name=unit_key,json=unitKey,proto3,oneof" json:"unit_key,omitempty"`
+	UnitKey       *uint32 `protobuf:"varint,8,opt,name=unit_key,json=unitKey,proto3,oneof" json:"unit_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -287,6 +289,13 @@ func (x *ChannelSlot) GetChannel() uint32 {
 		return *x.Channel
 	}
 	return 0
+}
+
+func (x *ChannelSlot) GetCommand() bool {
+	if x != nil {
+		return x.Command
+	}
+	return false
 }
 
 func (x *ChannelSlot) GetUnit() string {
@@ -1047,15 +1056,16 @@ const file_core_pkg_service_task_pb_task_proto_rawDesc = "" +
 	"\achannel\x18\x01 \x01(\rR\achannel\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x01R\x06offset\x12\x14\n" +
 	"\x05input\x18\x03 \x01(\tR\x05input\x12\x12\n" +
-	"\x04time\x18\x04 \x01(\x03R\x04time\"\xeb\x01\n" +
+	"\x04time\x18\x04 \x01(\x03R\x04time\"\x85\x02\n" +
 	"\vChannelSlot\x12\x12\n" +
 	"\x04path\x18\x01 \x03(\tR\x04path\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\tdata_type\x18\x03 \x01(\tH\x00R\bdataType\x88\x01\x01\x12\x18\n" +
 	"\aaccepts\x18\x04 \x03(\tR\aaccepts\x12\x1d\n" +
-	"\achannel\x18\x05 \x01(\rH\x01R\achannel\x88\x01\x01\x12\x12\n" +
-	"\x04unit\x18\x06 \x01(\tR\x04unit\x12\x1e\n" +
-	"\bunit_key\x18\a \x01(\rH\x02R\aunitKey\x88\x01\x01B\f\n" +
+	"\achannel\x18\x05 \x01(\rH\x01R\achannel\x88\x01\x01\x12\x18\n" +
+	"\acommand\x18\x06 \x01(\bR\acommand\x12\x12\n" +
+	"\x04unit\x18\a \x01(\tR\x04unit\x12\x1e\n" +
+	"\bunit_key\x18\b \x01(\rH\x02R\aunitKey\x88\x01\x01B\f\n" +
 	"\n" +
 	"_data_typeB\n" +
 	"\n" +

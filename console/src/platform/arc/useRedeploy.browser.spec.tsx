@@ -73,6 +73,7 @@ describe("Arc.useRedeploy", () => {
       programs: [],
       hidden: 0,
       unitMoves: [],
+      takes: [],
     });
     const streamer = await openCommands();
     await renderMenu(a, as);

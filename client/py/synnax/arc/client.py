@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, overload
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from freighter import Empty, UnaryClient
 from synnax import (
@@ -93,6 +93,28 @@ class UnitMove(BaseModel):
     """The unit of the new samples."""
 
 
+class Take(BaseModel):
+    """The channels that a task writes and that another task writes too. A configure
+    with take_from takes them out of it."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    task: task_.Key
+    """The key of the task that takes the channels."""
+    from_: task_.Key = Field(alias="from")
+    """The key of the other task."""
+    name: str
+    """The name of the other task."""
+    channels: list[str]
+    """The names of the channels."""
+    running: bool
+    """Whether the other task runs, so that it restarts or stops."""
+    emptied: bool
+    """Whether the other task keeps no channels, so that it cannot run."""
+    refusal: str
+    """Why the Core refuses to take the channels, or empty when it does not."""
+
+
 class AffectedPrograms(BaseModel):
     """The records whose programs a change affects."""
 
@@ -102,6 +124,8 @@ class AffectedPrograms(BaseModel):
     """The number of records that you may not read."""
     unit_moves: list[UnitMove] = Field(default_factory=list)
     """Each channel that you may read and that gets another unit."""
+    takes: list[Take] = Field(default_factory=list)
+    """What a deploy can take from the other tasks that write the same channels."""
 
 
 class Automation(AutomationPayload):
@@ -555,7 +579,8 @@ class Client:
             adds no record.
         :param correct_units: Checks a deploy of tasks with correct_units, as in
             client.tasks.configure.
-        :returns: The records whose programs the change affects.
+        :returns: The records whose programs the change affects, and the channels that
+            the tasks can take from other tasks.
         :raises NotFoundError: When the Arc, the channel, or a task does not exist.
         :raises ValidationError: When an action is not valid.
         """
