@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import type { project, resource, Synnax } from "@synnaxlabs/client";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
@@ -169,6 +169,45 @@ export const describeOpenTab = ({
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource.key).toBe(key);
+    });
+  });
+};
+
+export interface DescribePathParams {
+  type: resource.Type;
+  resourceID: (key: string) => resource.ID;
+  listItems: ListItems;
+  /** The project is for a type whose records must be in one. */
+  create: (
+    client: Synnax,
+    args: { name: string; handle: string },
+    project: project.Key,
+  ) => Promise<{ key: string }>;
+}
+
+/** Tests that the pane of a result shows the path of its record under the name. */
+export const describePath = ({
+  type,
+  resourceID,
+  listItems,
+  create,
+}: DescribePathParams): void => {
+  const client = createTestClient();
+  describe(`${type}/search path`, () => {
+    it("should show the path of a record at the top", async () => {
+      const name = uniqueName(type);
+      const handle = `h_${uuid.create().replaceAll("-", "_")}`;
+      const { key } = await create(
+        client,
+        { name, handle },
+        await createPanelProject(client),
+      );
+      await renderPane({
+        client,
+        listItem: listItems[type],
+        item: createResource(resourceID(key), name),
+      });
+      expect(await screen.findByRole("button", { name: handle })).toBeTruthy();
     });
   });
 };

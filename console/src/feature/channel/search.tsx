@@ -23,6 +23,7 @@ import {
 import { Open } from "@/feature/channel/open";
 import { Preview } from "@/feature/channel/Preview";
 import { useSettled } from "@/feature/channel/useSettled";
+import { Channel as PlatformChannel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -178,10 +179,13 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         }
       >
         {ch != null && (
-          <div className={CSS.B("channel-pane")}>
-            {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
-            <Facts channel={ch} />
-          </div>
+          <>
+            <PlatformChannel.Path channel={ch} />
+            <div className={CSS.B("channel-pane")}>
+              {Open.viewOf(ch.payload) === "plot" && <Preview channel={ch.key} />}
+              <Facts channel={ch} />
+            </div>
+          </>
         )}
       </Search.Detail>
       <Palette.ActionBar actions={actions} />

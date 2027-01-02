@@ -10,11 +10,19 @@
 import { schematic } from "@synnaxlabs/client";
 
 import { Schematic } from "@/feature/schematic";
-import { describeOpenTab } from "@/platform/search/testutil";
+import { describeOpenTab, describePath } from "@/platform/search/testutil";
 
 describeOpenTab({
   type: "schematic",
   noun: "schematic",
   resourceID: schematic.resourceID,
   listItems: Schematic.SEARCH_LIST_ITEMS,
+});
+
+describePath({
+  type: "schematic",
+  resourceID: schematic.resourceID,
+  listItems: Schematic.SEARCH_LIST_ITEMS,
+  create: async (client, args, project) =>
+    await client.schematics.create({ ...args, project }),
 });

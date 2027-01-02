@@ -199,6 +199,7 @@ export const Header = ({ ch, canEdit }: PartProps): ReactElement => {
       }
     >
       <Name ch={ch} canEdit={canEdit} />
+      <Channel.Path channel={ch} />
       <Description ch={ch} canEdit={canEdit} />
     </RecordPage.Header>
   );

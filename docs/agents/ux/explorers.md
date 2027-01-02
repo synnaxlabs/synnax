@@ -83,6 +83,9 @@
 
 - The header of a record page, such as a range overview, puts its actions on the top
   line, beside the parents. The name takes the full width under them.
+- The page of a record with a handle shows its path under the name, in code type: the
+  text that Arc, calculations, and scripts use, such as `chamber.chamber_pt_1`. A click
+  copies it, and the copy icon shows only on hover.
 - A parent shows its color square, as the explorer does, at 80% opacity, then its name
   at weight 500 in gray l9. A caret the size of the text separates two parents. The
   parents never wrap: the furthest up fades first.

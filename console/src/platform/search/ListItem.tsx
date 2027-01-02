@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import type { FC, ReactElement, ReactNode } from "react";
 
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
+import { Handle } from "@/platform/handle";
 import { Modals } from "@/platform/modals";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
@@ -255,6 +256,8 @@ export interface CreatePanelListItemParams {
   /** Names the type in the pane and in the rename modal, such as "Line plot". */
   typeName: string;
   useRename: () => Rename<string>;
+  /** Returns the record that the pane shows the path of. It can suspend. */
+  useRecord: (params: { key: string }) => Handle.GroupedPathProps["record"];
   /**
    * Shows what sets one resource of the type apart from another. The pane adds the
    * project after it, so a view that is scoped to one project can show it alone.
@@ -277,10 +280,14 @@ export const createPanelListItem = ({
   icon,
   typeName,
   useRename,
+  useRecord,
   Fields,
   useProject,
   ContextMenu: Menu,
 }: CreatePanelListItemParams): ListItem => {
+  const Path = ({ resourceKey }: { resourceKey: string }): ReactElement => (
+    <Handle.GroupedPath record={useRecord({ key: resourceKey })} />
+  );
   const Project = ({ resourceKey }: { resourceKey: string }): ReactElement | null => {
     const key = useProject({ key: resourceKey });
     return key == null ? null : <ProjectName projectKey={key} />;
@@ -296,6 +303,7 @@ export const createPanelListItem = ({
     return (
       <>
         <Detail icon={icon} title={item.name} aside={typeName}>
+          <Path resourceKey={item.id.key} />
           <Fields resourceKey={item.id.key} />
           <Project resourceKey={item.id.key} />
         </Detail>

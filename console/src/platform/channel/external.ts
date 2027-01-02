@@ -35,6 +35,7 @@ export { isBlocked } from "@/platform/channel/isBlocked";
 export { isLongAddress } from "@/platform/channel/isLongAddress";
 export { FolderMenu, MoveToFolder } from "@/platform/channel/MoveToFolder";
 export * from "@/platform/channel/OperationFields";
+export * from "@/platform/channel/Path";
 export { PathInput } from "@/platform/channel/PathInput";
 export { Readout, Readouts } from "@/platform/channel/Readouts";
 export { PRIMARY_HELP, SelectPrimary } from "@/platform/channel/SelectPrimary";

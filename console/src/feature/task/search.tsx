@@ -17,6 +17,7 @@ import {
   ContextMenu as TaskContextMenu,
   type MenuItemKey,
 } from "@/feature/task/ContextMenu";
+import { Handle } from "@/platform/handle";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -91,6 +92,7 @@ const Fields = ({ tsk }: { tsk: task.Task }): ReactElement => {
   return (
     <Search.Fields
       fields={[
+        { value: <Handle.Path path={tsk.handle} /> },
         {
           value:
             tsk.status == null ? null : (

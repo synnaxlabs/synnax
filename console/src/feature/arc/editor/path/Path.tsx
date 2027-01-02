@@ -9,53 +9,38 @@
 
 import "@/feature/arc/editor/path/Path.css";
 
-import type { arc } from "@synnaxlabs/client";
 import { Breadcrumb } from "@synnaxlabs/lyra/breadcrumb";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { CSS } from "@/platform/css";
 
-// pathOf returns the folders from below the root down to the folder with the key, root
-// side first.
-const pathOf = (
-  folders: arc.folder.Folder[],
-  key: arc.folder.Key,
-): arc.folder.Folder[] => {
-  const byKey = new Map(folders.map((d) => [d.key, d]));
-  const path: arc.folder.Folder[] = [];
-  let d = byKey.get(key);
-  while (d?.parent != null) {
-    path.unshift(d);
-    d = byKey.get(d.parent);
-  }
-  return path;
-};
-
-/** The folders that hold the Arc, then the Arc, as a read-only breadcrumb. */
+/**
+ * The folders that hold the Arc, then the Arc, as a read-only breadcrumb, with the path
+ * of handles under it.
+ */
 export const Path = (): ReactElement => {
   const name = Arc.useName();
   const TypeIcon = PlatformArc.TYPE_ICONS[Arc.useType()];
+  const handle = Arc.useHandle();
   const folder = Arc.useFolder();
-  const ancestors = Arc.Folder.useResultAncestors(
-    folder == null ? null : { keys: [folder] },
-  );
-  const folders =
-    folder != null && ancestors.variant === "success"
-      ? pathOf(ancestors.data, folder)
-      : [];
+  const folders = PlatformArc.useFolders(folder) ?? [];
   return (
-    <Breadcrumb.Breadcrumb className={CSS.BE("arc-editor", "path")} level="small">
-      {folders.map(({ key, name }) => (
-        <Breadcrumb.Segment key={key} color={8}>
+    <Flex.Box y empty className={CSS.BE("arc-editor", "path")}>
+      <Breadcrumb.Breadcrumb level="small">
+        {folders.map(({ key, name }) => (
+          <Breadcrumb.Segment key={key} color={8}>
+            {name}
+          </Breadcrumb.Segment>
+        ))}
+        <Breadcrumb.Segment color={8} gap="small">
+          <TypeIcon />
           {name}
         </Breadcrumb.Segment>
-      ))}
-      <Breadcrumb.Segment color={8} gap="small">
-        <TypeIcon />
-        {name}
-      </Breadcrumb.Segment>
-    </Breadcrumb.Breadcrumb>
+      </Breadcrumb.Breadcrumb>
+      <PlatformArc.Path folder={folder} handle={handle} />
+    </Flex.Box>
   );
 };

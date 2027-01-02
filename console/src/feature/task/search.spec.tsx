@@ -103,6 +103,12 @@ describe("task/search", () => {
       expect(document.body.querySelector(".lyra-icon--rack")).not.toBeNull();
     });
 
+    it("should show the handle of the task", async () => {
+      const t = await createTask();
+      await renderPane(t);
+      expect(await screen.findByRole("button", { name: t.handle })).toBeTruthy();
+    });
+
     it("should name no rack for a draft task", async () => {
       const t = await client.tasks.create({
         name: uniqueName("task"),

@@ -1,0 +1,35 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+/* The icon follows the text, and the margin takes back the padding of the button, so the
+   text starts on the line of the name above it. */
+.console-handle-path {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    width: fit-content;
+    max-width: calc(100% + 1.5rem);
+    margin-left: -1.5rem;
+
+    & > svg {
+        flex-shrink: 0;
+        opacity: 0;
+    }
+
+    &:hover > svg,
+    &:focus-visible > svg {
+        opacity: 1;
+    }
+}
+
+/* Text sets its own color, which would hide the gray of the button. */
+.console-handle-path__text {
+    color: inherit;
+}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -304,6 +304,15 @@ describe("hover card", () => {
     const card = await findCard();
     expect(within(card).getByText(setup.plot.name)).toBeTruthy();
     expect(within(card).getByText("Not open")).toBeTruthy();
+  });
+
+  it("should put no button in the card, which the pointer cannot reach", async () => {
+    const setup = await createSetup();
+    await renderTree(setup);
+    await userEvent.hover(await findTreeRow(setup.plot.name));
+    const card = await findCard();
+    await within(card).findByText("No channels");
+    expect(within(card).queryByRole("button")).toBeNull();
   });
 
   it("should name the first holding panel in the strip and count the rest", async () => {

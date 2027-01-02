@@ -16,10 +16,12 @@ import {
   task,
 } from "@synnaxlabs/client";
 import {
+  createChannelGroup,
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
 } from "@synnaxlabs/client/testutil";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -384,6 +386,23 @@ describe("Channel.Overview", () => {
       await act(async () => fireEvent.focus(input));
       await act(async () => fireEvent.blur(input));
       expect((await read(ch.key)).name).toBe("");
+    });
+
+    it("should show the path under the name and copy it", async () => {
+      const folder = await createChannelGroup(client);
+      const ch = await client.channels.create({
+        handle: uniqueName("pt"),
+        name: "Chamber pressure, port 1",
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      await renderOverview(ch.key);
+      const path = `${folder.handle}.${ch.handle}`;
+      const button = await screen.findByRole("button", { name: path });
+      const writeText = stubClipboardWriteText();
+      fireEvent.click(button);
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(path));
     });
 
     it("should rename the channel from its tab", async () => {

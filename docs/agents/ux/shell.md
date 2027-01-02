@@ -236,7 +236,9 @@
   the name, since it reads as a part of the command.
 - The pane beside the list shows the highlighted result: its name and type, the facts
   that describe it, then its actions at the foot.
-- A channel that goes to a plot shows its reading first, edge to edge under the name:
+- The pane of a record with a handle shows its path under the name, as its page does
+  (`explorers.md`, "Record headers").
+- A channel that goes to a plot shows its reading first, edge to edge under the path:
   the newest value at the top left, "Live" or the age of the last sample at the top
   right, and a filled plot of the last 2 min of data that starts at the pane's edge.
   Hairlines name the highest and the lowest value at the right, and "2 min ago" and

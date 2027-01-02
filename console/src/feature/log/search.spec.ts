@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 
 import { Log } from "@/feature/log";
 import { CSS } from "@/platform/css";
-import { describeOpenTab, renderPane } from "@/platform/search/testutil";
+import { describeOpenTab, describePath, renderPane } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 
 describeOpenTab({
@@ -24,6 +24,14 @@ describeOpenTab({
   noun: "log",
   resourceID: log.resourceID,
   listItems: Log.SEARCH_LIST_ITEMS,
+});
+
+describePath({
+  type: "log",
+  resourceID: log.resourceID,
+  listItems: Log.SEARCH_LIST_ITEMS,
+  create: async (client, args, project) =>
+    await client.logs.create({ ...args, project }),
 });
 
 describe("log/search", () => {

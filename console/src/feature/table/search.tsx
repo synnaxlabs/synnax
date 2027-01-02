@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,6 +55,7 @@ const ListItem = Search.createPanelListItem({
   icon: ICON,
   typeName: "Table",
   useRename: Table.useRename,
+  useRecord: Table.use,
   Fields,
   useProject: Table.useProject,
   ContextMenu,

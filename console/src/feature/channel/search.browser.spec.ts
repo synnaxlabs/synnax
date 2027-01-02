@@ -31,7 +31,7 @@ import {
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -160,6 +160,22 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     });
     await renderChannelPane(ch);
     await screen.findByText("Pressure at the inlet");
+  });
+
+  it("should line the path up with the description", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      description: "Pressure at the inlet",
+    });
+    await renderChannelPane(ch);
+    const path = await screen.findByRole("button", { name: ch.handle });
+    const description = await screen.findByText("Pressure at the inlet");
+    expect(within(path).getByText(ch.handle).getBoundingClientRect().left).toBeCloseTo(
+      description.getBoundingClientRect().left,
+      0,
+    );
   });
 
   it("should add a plottable channel to the focused log", async () => {
@@ -312,6 +328,14 @@ describe("channel/search facts", () => {
   /** @returns the text of the fact with a label, once it shows. */
   const findFact = async (label: string): Promise<string | null | undefined> =>
     (await screen.findByText(label)).nextElementSibling?.textContent;
+
+  it("should show the path of the channel under its name", async () => {
+    const folder = await createChannelGroup(client);
+    const ch = await newVirtualChannel(client, folder);
+    await renderChannelPane(ch);
+    const path = `${folder.handle}.${ch.handle}`;
+    expect(await screen.findByRole("button", { name: path })).toBeTruthy();
+  });
 
   it("should name the folder of the channel", async () => {
     const folder = await createChannelGroup(client);

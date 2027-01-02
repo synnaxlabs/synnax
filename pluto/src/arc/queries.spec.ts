@@ -694,6 +694,12 @@ describe("Arc queries", () => {
       const { result } = renderHook(() => Arc.useName({ key }), { wrapper });
       expect(result.current).toBe(name);
     });
+
+    it("useHandle returns the handle of the Arc", async () => {
+      const { key, handle } = await createAndLoadArc();
+      const { result } = renderHook(() => Arc.useHandle({ key }), { wrapper });
+      expect(result.current).toBe(handle);
+    });
   });
 
   describe("units", () => {

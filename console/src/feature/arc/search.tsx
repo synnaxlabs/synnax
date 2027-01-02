@@ -91,6 +91,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
         title={item.name}
         aside={prog == null ? undefined : TYPE_LABELS[prog.type]}
       >
+        {prog != null && <PlatformArc.Path folder={prog.folder} handle={prog.handle} />}
         {prog != null &&
           (prog.type === "automation" ? (
             <AutomationFields arcKey={prog.key} name={prog.name} />
