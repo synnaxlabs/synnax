@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { installation } from "@synnaxlabs/client";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -416,7 +417,8 @@ describe("useConnectModal", () => {
         [{ coreKey: alpha.key }],
         createCoreState([alpha], alpha.key),
       );
-      expect(screen.getByText(installation.certificateCode(CA))).toBeTruthy();
+      const code = screen.getByText(installation.certificateCode(CA));
+      expect(treatment(code)).toBe("prose");
       fireEvent.change(connectHostInput(), { target: { value: "moved.lan" } });
       fireEvent.click(findButton("Save"));
       await waitFor(() =>

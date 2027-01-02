@@ -170,7 +170,7 @@ const Certificate = ({ ca, onForget }: CertificateProps): ReactElement | null =>
     <Flex.Box x align="center" justify="between">
       <Text.Text color={9}>
         Certificate code
-        <Text.Code>{installation.certificateCode(ca)}</Text.Code>
+        <span>{installation.certificateCode(ca)}</span>
       </Text.Text>
       <Button.Button
         variant="outlined"
