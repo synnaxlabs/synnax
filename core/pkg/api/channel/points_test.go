@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -133,6 +134,35 @@ var _ = Describe("Search by point", func() {
 		Expect(byPoint(ctx, word+" left dio8")).To(Equal(channel.Keys{pump.Key()}))
 		Expect(byPoint(ctx, word+" left eio0")).To(Equal(channel.Keys{pump.Key()}))
 	})
+
+	It(
+		"Should give the other names of an address with the uses",
+		func(ctx SpecContext) {
+			GrantRetrieve(ctx, db, layer, u, channels, tasks, units)
+			pointsOf := func(ch channel.Key) []apichannel.Point {
+				GinkgoHelper()
+				res := MustSucceed(retrieveChannels(
+					AuthedCtx(ctx, u),
+					apichannel.RetrieveRequest{
+						Where: &channel.Where{
+							Key: &filter.Set[channel.Key]{In: channel.Keys{ch}},
+						},
+						IncludeUses: true,
+					},
+				))
+				Expect(res.Channels).To(HaveLen(1))
+				Expect(res.Channels[0].Uses).To(HaveLen(1))
+				return res.Channels[0].Uses[0].Points
+			}
+			id := left.ResourceID()
+			Expect(pointsOf(pump.Key())).To(Equal([]apichannel.Point{
+				{Device: &id, Address: "DIO8", Names: []string{"EIO0"}},
+			}))
+			Expect(pointsOf(valve.Key())).To(Equal([]apichannel.Point{
+				{Device: &id, Address: "AIN2"},
+			}))
+		},
+	)
 
 	It("Should find nothing by a device alone, or without the flag", func(
 		ctx SpecContext,

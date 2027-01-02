@@ -420,7 +420,7 @@ func (s *Service) fillUses(
 	// devices holds nil for a device that the subject cannot retrieve.
 	devices := make(map[resource.ID]*resource.ID)
 	toPoint := func(p taskconfig.Point, _ int) Point {
-		res := Point{Address: p.Address, Disabled: p.Disabled}
+		res := Point{Address: p.Address, Names: p.Names, Disabled: p.Disabled}
 		if p.Device.IsZero() {
 			return res
 		}

@@ -87,6 +87,13 @@ const pointZSchema = z.object({
    * Empty when the task names only the device.
    */
   address: z.string().default(""),
+  /**
+   * names are the other names of the address, such as the terminal of a digital line.
+   */
+  names: z
+    .string()
+    .array()
+    .default(() => []),
   /** disabled is whether the task skips the point. */
   disabled: z.boolean().default(false),
 });

@@ -45,7 +45,13 @@ describe("Channel.MatchedPoint", () => {
     expect(marks).toEqual([device.name, "AIN2"]);
   });
 
-  it("should show the point that matches the most words of a channel with many", async () => {
+  it("should show the port that the term calls by its other name", async () => {
+    const { channel, device } = await newPortChannel(client, uniqueName("daq"), "DIO8");
+    const container = await renderPoint(channel, `${device.name} eio`);
+    await waitFor(() => expect(container.textContent).toBe(`${device.name} DIO8`));
+  });
+
+  it("should show the point that the term matches of a channel with many", async () => {
     const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
     const rack = await client.racks.create({ name: uniqueName("rack") });
     await rack.createTask({
@@ -60,51 +66,31 @@ describe("Channel.MatchedPoint", () => {
     await waitFor(() => expect(container.textContent).toBe(`${device.name} AIN3`));
   });
 
-  it("should show its children when the name holds the words that the point does not", async () => {
-    const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
-    const byNames = `${channel.name} ${device.name}`;
-    const byOtherName = `${device.name} eio0`;
+  it("should show its children when no point holds every word of the term", async () => {
+    const { channel, device } = await newPortChannel(client, uniqueName("daq"), "DIO8");
+    const terms = [
+      device.name,
+      `${channel.name} ${device.name}`,
+      `${device.name} dio9`,
+      `${device.name} fio7`,
+      `${device.name} valve`,
+      `${device.name} dio8`,
+    ];
     const { container } = render(
-      <>
-        <Channel.MatchedPoint channel={channel} term={byNames}>
-          {FOLDER}
-        </Channel.MatchedPoint>
-        {", "}
-        <Channel.MatchedPoint channel={channel} term={byOtherName}>
-          {FOLDER}
-        </Channel.MatchedPoint>
-        {", "}
-        <Channel.MatchedPoint channel={channel} term={device.name}>
-          {FOLDER}
-        </Channel.MatchedPoint>
-      </>,
+      terms.map((term) => (
+        <p key={term}>
+          <Channel.MatchedPoint channel={channel} term={term}>
+            {FOLDER}
+          </Channel.MatchedPoint>
+        </p>
+      )),
       { wrapper: await createAsyncSynnaxWrapper({ client }) },
     );
     await waitFor(() =>
-      expect(container.textContent).toBe(`${FOLDER}, ${device.name} AIN2, ${FOLDER}`),
-    );
-  });
-
-  it("should show its children for a channel that matches a part of the term by its name", async () => {
-    const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
-    const { container } = render(
-      <>
-        <Channel.MatchedPoint channel={channel} term={`${device.name} ain9`}>
-          {FOLDER}
-        </Channel.MatchedPoint>
-        {", "}
-        <Channel.MatchedPoint channel={channel} term={`${device.name} valve`}>
-          {FOLDER}
-        </Channel.MatchedPoint>
-        {", "}
-        <Channel.MatchedPoint channel={channel} term={`${device.name} ain2`}>
-          {FOLDER}
-        </Channel.MatchedPoint>
-      </>,
-      { wrapper: await createAsyncSynnaxWrapper({ client }) },
-    );
-    await waitFor(() =>
-      expect(container.textContent).toBe(`${FOLDER}, ${FOLDER}, ${device.name} AIN2`),
+      expect([...container.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
+        ...Array.from({ length: terms.length - 1 }, () => FOLDER),
+        `${device.name} DIO8`,
+      ]),
     );
   });
 

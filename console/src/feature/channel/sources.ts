@@ -57,7 +57,7 @@ export const split = (uses: readonly channel.Use[]): Split => {
 };
 
 /** The record that feeds or takes a channel, and the place of it on a device. */
-export interface Place extends Omit<channel.Point, "device"> {
+export interface Place extends Omit<channel.Point, "device" | "names"> {
   /** What writes the channel, or else the task that sends it to a device. */
   source?: resource.ID;
   device?: resource.ID;

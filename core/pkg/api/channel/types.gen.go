@@ -99,6 +99,8 @@ type Point struct {
 	// Address names the place on the device, such as a port, a register, or a topic.
 	// Empty when the task names only the device.
 	Address string `json:"address" msgpack:"address"`
+	// Names are the other names of the address, such as the terminal of a digital line.
+	Names []string `json:"names" msgpack:"names"`
 	// Disabled is whether the task skips the point.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 }

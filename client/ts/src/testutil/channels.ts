@@ -94,7 +94,14 @@ export const newPortChannel = async (
     type: "labjack_read",
     config: {
       device: device.key,
-      channels: [{ type: "analog", key: "0", channel: ch.key, port }],
+      channels: [
+        {
+          type: port.startsWith("AIN") ? "analog" : "digital",
+          key: "0",
+          channel: ch.key,
+          port,
+        },
+      ],
     },
   });
   return { channel: ch, device, task: tsk };

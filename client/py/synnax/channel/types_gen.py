@@ -77,11 +77,14 @@ class Point(BaseModel):
             cannot retrieve it.
         address: Names the place on the device, such as a port, a register, or a topic.
             Empty when the task names only the device.
+        names: Are the other names of the address, such as the terminal of a digital
+            line.
         disabled: Is whether the task skips the point.
     """
 
     device: resource.ID | None = None
     address: str = ""
+    names: list[str] = Field(default_factory=list)
     disabled: bool = False
 
 

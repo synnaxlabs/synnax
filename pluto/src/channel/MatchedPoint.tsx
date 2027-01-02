@@ -16,53 +16,18 @@ import { Aside, type AsideProps } from "@/channel/Aside";
 import { useResult } from "@/channel/queries";
 import { Resource } from "@/resource";
 
-interface Point {
+interface Point extends Pick<channel.Point, "address" | "names"> {
   device: string;
-  address: string;
 }
 
 const namesOf = ({ name, description }: channel.Channel): string =>
   `${name} ${description}`;
 
-const wordsOf = (term: string): string[] =>
-  search.words(term, "").map(({ index, length }) => term.slice(index, index + length));
-
-const has = (text: string, word: string): boolean =>
-  search.matches(text, word, { typos: false });
-
-const lettersOf = (text: string): string => text.replace(/[^a-z]/gi, "").toLowerCase();
-
-/**
- * @returns true if word, which address does not hold, can be another name of it, as
- * EIO0 is for DIO8. AIN9 is no name of AIN7.
- */
-const canName = (word: string, address: string): boolean =>
-  /[a-z]+\d/i.test(word) && lettersOf(word) !== lettersOf(address);
-
-/**
- * @returns the point that the most words of term name, or undefined when the term found
- * the channel by its names.
- */
-const findClosest = (
-  points: Point[],
-  term: string,
-  names: string,
-): Point | undefined => {
-  const words = wordsOf(term);
-  let closest: Point | undefined;
-  let most = 0;
-  for (const { device, address } of points) {
-    // The Core finds no channel by its device alone.
-    if (words.every((word) => has(device, word))) continue;
-    const rest = words.filter((word) => !has(`${device} ${address}`, word));
-    if (rest.some((word) => has(names, word) || !canName(word, address))) continue;
-    const count = words.length - rest.length;
-    if (count <= most) continue;
-    closest = { device, address };
-    most = count;
-  }
-  return closest;
-};
+/** @returns true if the Core finds the channel of the point by term. */
+const isFoundBy = ({ device, address, names }: Point, term: string): boolean =>
+  // The Core finds no channel by its device alone.
+  !search.matches(device, term) &&
+  search.matches([device, address, ...names].join(" "), term, { typos: false });
 
 const ReadPoint = ({
   channel: ch,
@@ -76,18 +41,18 @@ const ReadPoint = ({
   const { data: devices } = Resource.useResultMultiple(
     ids.length === 0 ? null : { ids },
   );
-  const named = points.flatMap(({ device: id, address }) => {
+  const named = points.flatMap(({ device: id, address, names }) => {
     const device =
       id == null ? undefined : devices?.find((d) => resource.idsEqual(d.id, id));
-    return device == null ? [] : [{ device: device.name, address }];
+    return device == null ? [] : [{ device: device.name, address, names }];
   });
-  const closest = findClosest(named, term, namesOf(ch));
-  if (closest == null) return children;
+  const found = named.find((point) => isFoundBy(point, term));
+  if (found == null) return children;
   // The device gives up its room first, so a cut label still names the port.
   return (
     <Aside gap="tiny" {...rest}>
       <Text.Text el="span" color="inherit" overflow="fade" highlight={term}>
-        {closest.device}
+        {found.device}
       </Text.Text>{" "}
       <Text.Text
         el="span"
@@ -96,7 +61,7 @@ const ReadPoint = ({
         shrink={0}
         highlight={term}
       >
-        {closest.address}
+        {found.address}
       </Text.Text>
     </Aside>
   );

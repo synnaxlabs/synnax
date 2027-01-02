@@ -455,6 +455,11 @@ Point struct {
             when the task names only the device.
         """
     }
+    names    string[]     {
+        @doc value """
+            are the other names of the address, such as the terminal of a digital line.
+        """
+    }
     disabled bool = false {
         @doc value "is whether the task skips the point."
     }

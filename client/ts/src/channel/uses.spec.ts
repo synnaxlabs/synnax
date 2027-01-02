@@ -284,6 +284,7 @@ describe("Uses", () => {
           {
             device: { type: "labjack_device", key: dev.key },
             address,
+            names: [],
             disabled: false,
           },
         ],
