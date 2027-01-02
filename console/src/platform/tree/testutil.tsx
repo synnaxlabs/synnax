@@ -435,13 +435,13 @@ export const renderLiveTree = async ({
       <Haul.Provider>
         <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
           {/* Each toolbar that lists channels reads their values for its lines. */}
-          <Channel.Values visible>
+          <Channel.Readouts visible>
             {SearchableTree == null ? (
               <Tree.Tree root={root} listRoot={listRoot} />
             ) : (
               <SearchableTree root={root} listRoot={listRoot} />
             )}
-          </Channel.Values>
+          </Channel.Readouts>
           <Modals.Stack />
         </Tree.Provider>
       </Haul.Provider>

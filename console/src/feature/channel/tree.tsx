@@ -159,7 +159,7 @@ const End = ({ channel: key, points = [] }: EndProps): ReactElement | null => {
       />
       {isVirtual && <Icon.Virtual color={9} />}
       {!isVirtual && !hidden.includes("value") && (
-        <Channel.Value
+        <Channel.Readout
           channel={ch}
           color={9}
           className={CSS.BE("channel-toolbar", "value")}
