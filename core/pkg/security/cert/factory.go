@@ -18,7 +18,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/pem"
 	"net"
 	"os"
@@ -300,7 +299,7 @@ func (f *Factory) createMissing() error {
 	if err = f.CreateCAPairIfMissing(); err != nil || exists {
 		return err
 	}
-	return f.replaceNodePair()
+	return f.replaceNodePair(f.cfg.Hosts)
 }
 
 // CheckCAPair returns an error that wraps ErrInvalid and names both files when only one
@@ -332,15 +331,18 @@ func (f *Factory) wholePair(certPath, keyPath string) (bool, error) {
 
 // CreateNodePairIfStale creates the node certificate and its private key if either does
 // not exist, and replaces them when the existing certificate is not a leaf the CA
-// signed or does not cover every host in Hosts. Any other certificate is left
-// untouched. Callers that do not own the files on disk must not use it.
+// signed or does not cover every host in Hosts. It also renews a certificate that a
+// Factory made and that ends within RenewBefore, for the hosts of the old certificate
+// too. When it cannot, for example because the CA key is absent or the CA ends first,
+// it keeps the old pair and logs a warning. Any other certificate is left untouched.
+// Callers that do not own the files on disk must not use it.
 func (f *Factory) CreateNodePairIfStale() error {
 	exists, err := f.pairExists(f.cfg.NodeCertPath, f.cfg.NodeKeyPath)
 	if err != nil {
 		return err
 	}
 	if !exists {
-		return f.replaceNodePair()
+		return f.replaceNodePair(f.cfg.Hosts)
 	}
 	c, _, err := f.Loader.LoadNodePair()
 	if err != nil {
@@ -357,7 +359,7 @@ func (f *Factory) CreateNodePairIfStale() error {
 			zap.String("cert", f.cfg.AbsoluteNodeCertPath()),
 			zap.String("key", f.cfg.AbsoluteNodeKeyPath()),
 		)
-		if rErr := f.replaceNodePair(); rErr != nil {
+		if rErr := f.replaceNodePair(f.cfg.Hosts); rErr != nil {
 			return errors.Wrapf(
 				rErr,
 				"node certificate %s does not chain to the CA (%v), and replacing it "+
@@ -372,6 +374,7 @@ func (f *Factory) CreateNodePairIfStale() error {
 	}
 	uncovered := f.uncoveredHosts(c)
 	if len(uncovered) == 0 {
+		f.renewNodePair(c)
 		return nil
 	}
 	f.cfg.L.Info(
@@ -380,7 +383,60 @@ func (f *Factory) CreateNodePairIfStale() error {
 		zap.String("cert", f.cfg.AbsoluteNodeCertPath()),
 		zap.String("key", f.cfg.AbsoluteNodeKeyPath()),
 	)
-	return f.replaceNodePair()
+	return f.replaceNodePair(f.cfg.Hosts)
+}
+
+// renewNodePair replaces the node pair when a Factory made its certificate c and c ends
+// soon.
+func (f *Factory) renewNodePair(c *x509.Certificate) {
+	if c.Subject.String() != nodeSubject.String() ||
+		f.cfg.Now().Before(c.NotAfter.Add(-RenewBefore)) {
+		return
+	}
+	fields := []zap.Field{
+		zap.Time("expires", c.NotAfter),
+		zap.String("cert", f.cfg.AbsoluteNodeCertPath()),
+	}
+	ca, err := f.signNodePairAgain(c)
+	if err != nil {
+		f.cfg.L.Warn(
+			"failed to renew the node certificate, the Core keeps the one that it has",
+			append(fields, zap.Error(err))...,
+		)
+		return
+	}
+	if ca.NotAfter.Before(f.cfg.Now().Add(nodeLifetime)) {
+		f.cfg.L.Warn(
+			"renewed the node certificate and key, but the CA expires before the new "+
+				"certificate. Replace the CA before then",
+			append(fields, zap.Time("ca_expires", ca.NotAfter))...,
+		)
+		return
+	}
+	f.cfg.L.Info("renewed the node certificate and key", fields...)
+}
+
+// signNodePairAgain replaces the node pair for the hosts of c too, and returns the CA.
+func (f *Factory) signNodePairAgain(c *x509.Certificate) (*x509.Certificate, error) {
+	ca, _, err := f.Loader.LoadCAPair()
+	if err != nil {
+		return nil, err
+	}
+	if err = c.CheckSignatureFrom(ca); err != nil {
+		return nil, errors.Wrap(err, "the CA key did not sign the certificate")
+	}
+	// No client accepts a certificate after its CA ends, so a new one gives no time.
+	if !ca.NotAfter.After(c.NotAfter) {
+		return nil, errors.Newf(
+			"the CA expires at %s, so a new certificate does not help. Replace the CA",
+			ca.NotAfter.Format(time.RFC3339),
+		)
+	}
+	return ca, f.replaceNodePair(lo.Uniq(slices.Concat(
+		f.cfg.Hosts,
+		c.DNSNames,
+		lo.Map(c.IPAddresses, func(ip net.IP, _ int) string { return ip.String() }),
+	)))
 }
 
 // checkIssuedBy returns an error unless one of cas signed c and c is not self-issued.
@@ -398,8 +454,14 @@ func checkIssuedBy(c *x509.Certificate, cas []*x509.Certificate) error {
 	return errors.New("no CA certificate signed the certificate")
 }
 
-func (f *Factory) replaceNodePair() error {
-	return f.replacePair(f.cfg.NodeCertPath, f.cfg.NodeKeyPath, f.writeNodePair)
+func (f *Factory) replaceNodePair(hosts []string) error {
+	return f.replacePair(
+		f.cfg.NodeCertPath,
+		f.cfg.NodeKeyPath,
+		func(certPath, keyPath string) error {
+			return f.writeNodePair(certPath, keyPath, hosts)
+		},
+	)
 }
 
 // replacePair writes a new pair beside the current one with write, then renames it over
@@ -438,13 +500,13 @@ func (f *Factory) uncoveredHosts(c *x509.Certificate) []string {
 
 // CreateNodePair creates a new node certificate and its private key.
 func (f *Factory) CreateNodePair() error {
-	return f.writeNodePair(f.cfg.NodeCertPath, f.cfg.NodeKeyPath)
+	return f.writeNodePair(f.cfg.NodeCertPath, f.cfg.NodeKeyPath, f.cfg.Hosts)
 }
 
-// writeNodePair generates a key, signs a certificate for Hosts with the CA, and writes
+// writeNodePair generates a key, signs a certificate for hosts with the CA, and writes
 // both to the given paths. The CA follows in the file of the certificate, so a Core
 // that serves the file sends both.
-func (f *Factory) writeNodePair(certPath, keyPath string) error {
+func (f *Factory) writeNodePair(certPath, keyPath string, hosts []string) error {
 	ca, caPrivate, err := f.Loader.LoadCAPair()
 	if err != nil {
 		return err
@@ -453,7 +515,7 @@ func (f *Factory) writeNodePair(certPath, keyPath string) error {
 	if err != nil {
 		return err
 	}
-	b, err := f.signNodeCert(ca, caPrivate, nodeKey, f.cfg.Hosts)
+	b, err := f.signNodeCert(ca, caPrivate, nodeKey, hosts)
 	if err != nil {
 		return err
 	}
@@ -523,7 +585,7 @@ func (f *Factory) signNodeCert(
 		return nil, err
 	}
 	base.NotAfter = now.Add(nodeLifetime)
-	base.Subject = pkix.Name{CommonName: "Synnax Node"}
+	base.Subject = nodeSubject
 	base.SignatureAlgorithm = signatureAlgorithm(caPrivate)
 	base.ExtKeyUsage = []x509.ExtKeyUsage{
 		x509.ExtKeyUsageServerAuth,

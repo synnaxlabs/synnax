@@ -57,7 +57,9 @@ This page is for a Core that you start with flags.
 
 The certificate covers only the `--listen` host. It does not cover `localhost` or other
 names of the computer. If you change the host, the next start replaces `node.crt` and
-`node.key` with a pair signed by the same CA, so clients need no new CA certificate.
+`node.key` with a pair signed by the same CA, so clients need no new CA certificate. The
+certificate is valid for one year. A start in its last 60 days, or later, renews the
+pair the same way.
 
 By default, the Core makes RSA-3072 keys. Earlier releases made RSA-2048 keys. The Core
 keeps and serves the files that an earlier release made. To get RSA-3072 keys, move
@@ -354,8 +356,15 @@ tells about the files.
 
 A CA that the Core makes is valid for 20 years. A CA from a version before 0.63 is valid
 for one year, and the Core keeps it. The certificates that the Core signs are valid for
-one year. An `auto` listener renews its certificate by itself. The Core does not renew
-`node.crt`.
+one year. An `auto` listener renews its certificate by itself.
+
+With `--auto-cert`, the Core renews a `node.crt` that it made when it starts in the last
+60 days of the certificate, or later. A Core that runs does not renew it, so restart the
+Core when the status is "Certificate expires soon". The renewal needs `ca.key`, and a CA
+that ends after the old certificate. Without them, the Core starts with the old
+certificate and logs a warning with the expiry. When the CA ends first, as a CA from a
+version before 0.63 can, [replace the CA](#replace-the-ca). The Core never renews a
+certificate that you supplied.
 
 ### Replace the CA
 

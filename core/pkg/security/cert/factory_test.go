@@ -30,6 +30,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	xpem "github.com/synnaxlabs/x/encoding/pem"
@@ -37,6 +39,8 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func writePEM(fs xfs.FS, p string, b *pem.Block) {
@@ -589,6 +593,157 @@ var _ = Describe("Factory", func() {
 			ca, _ := MustSucceed2(f.Loader.LoadCAPair())
 			c, _ := MustSucceed2(f.Loader.LoadNodePair())
 			Expect(c.CheckSignatureFrom(ca)).To(Succeed())
+		})
+		Describe("A certificate that ends soon", func() {
+			// The Core starts again some days after it made the pair.
+			var (
+				first *cert.Factory
+				logs  *observer.ObservedLogs
+			)
+			restartAfter := func(days int, hosts ...string) *cert.Factory {
+				GinkgoHelper()
+				var ins alamos.Instrumentation
+				ins, logs = ObservedInstrumentation(zap.InfoLevel)
+				return MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					Instrumentation: ins,
+					FS:              fs,
+					Hosts:           hosts,
+					KeySize:         testutil.SmallKeySize,
+					Now:             func() time.Time { return time.Now().AddDate(0, 0, days) },
+				}))
+			}
+			expectKept := func(f *cert.Factory, reason string) {
+				GinkgoHelper()
+				before, _ := MustSucceed2(first.Loader.LoadNodePair())
+				Expect(f.CreateNodePairIfStale()).To(Succeed())
+				Expect(serialOf(f)).To(Equal(before.SerialNumber.String()))
+				Expect(logs.All()).To(HaveLen(1))
+				Expect(logs.All()[0].Level).To(Equal(zap.WarnLevel))
+				Expect(logs.All()[0].ContextMap()).To(And(
+					HaveKeyWithValue("expires", BeTemporally("==", before.NotAfter)),
+					HaveKeyWithValue("error", ContainSubstring(reason)),
+				))
+			}
+			BeforeEach(func() {
+				first = newFactory("synnaxlabs.com", "10.0.0.5")
+				Expect(first.CreateAll()).To(Succeed())
+			})
+
+			DescribeTable("Should renew it for each host that it covers",
+				func(days int) {
+					ca, _ := MustSucceed2(first.Loader.LoadCAPair())
+					f := restartAfter(days, "synnaxlabs.com")
+					before := serialOf(f)
+					Expect(f.CreateNodePairIfStale()).To(Succeed())
+					Expect(serialOf(f)).ToNot(Equal(before))
+					served := MustSucceed(f.Loader.LoadNodeTLS())
+					// A Console that a person paired finds the same CA in the chain.
+					Expect(served.Certificate[1]).To(Equal(ca.Raw))
+					// The embedded Driver and the other clients trust the CA.
+					roots := x509.NewCertPool()
+					roots.AddCert(ca)
+					for _, host := range []string{"synnaxlabs.com", "10.0.0.5"} {
+						Expect(served.Leaf.Verify(x509.VerifyOptions{
+							Roots:       roots,
+							DNSName:     host,
+							CurrentTime: f.Config().Now(),
+						})).To(HaveLen(1))
+					}
+					Expect(f.CreateNodePairIfStale()).To(Succeed())
+					Expect(logs.All()).To(HaveLen(1))
+				},
+				Entry("before its end", 306),
+				Entry("after its end", 400),
+			)
+			It("Should keep it until then", func() {
+				before := serialOf(first)
+				Expect(restartAfter(304, "synnaxlabs.com").CreateNodePairIfStale()).
+					To(Succeed())
+				Expect(serialOf(first)).To(Equal(before))
+				Expect(logs.All()).To(BeEmpty())
+			})
+			It("Should keep it and warn when the CA key is absent", func() {
+				Expect(fs.Remove(first.Config().AbsoluteCAKeyPath())).To(Succeed())
+				expectKept(restartAfter(306, "synnaxlabs.com"), "ca.key")
+			})
+			It("Should keep it and warn when the CA key belongs to another CA", func() {
+				caPath := "/usr/local/synnax/certs/ca.crt"
+				old := MustSucceed(xfs.ReadFile(fs, caPath))
+				Expect(fs.Remove(caPath)).To(Succeed())
+				Expect(fs.Remove(first.Config().AbsoluteCAKeyPath())).To(Succeed())
+				Expect(first.CreateCAPair()).To(Succeed())
+				both := append(MustSucceed(xfs.ReadFile(fs, caPath)), old...)
+				Expect(xfs.WriteFile(fs, caPath, both)).To(Succeed())
+				expectKept(restartAfter(306, "synnaxlabs.com"), "did not sign")
+			})
+			// A CA from a version before 0.63 is valid for one year.
+			signWithCAThatEnds := func(notAfter time.Time) {
+				GinkgoHelper()
+				cfg := first.Config()
+				key := MustSucceed(cfg.KeyAlgorithm.GenerateKey(testutil.SmallKeySize))
+				tmpl := &x509.Certificate{
+					SerialNumber:          big.NewInt(1),
+					Subject:               pkix.Name{CommonName: "Synnax CA"},
+					NotBefore:             time.Now().Add(-time.Hour),
+					NotAfter:              notAfter,
+					KeyUsage:              x509.KeyUsageCertSign,
+					BasicConstraintsValid: true,
+					IsCA:                  true,
+				}
+				ca := MustSucceed(
+					x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key),
+				)
+				writePEM(fs, "/usr/local/synnax/certs/ca.crt", xpem.FromCertBytes(ca))
+				writePEM(
+					fs,
+					cfg.AbsoluteCAKeyPath(),
+					MustSucceed(xpem.FromPrivateKey(key)),
+				)
+				Expect(fs.Remove(cfg.AbsoluteNodeCertPath())).To(Succeed())
+				Expect(fs.Remove(cfg.AbsoluteNodeKeyPath())).To(Succeed())
+				Expect(first.CreateNodePair()).To(Succeed())
+			}
+			It("Should keep it and warn when the CA does not outlive it", func() {
+				signWithCAThatEnds(time.Now().AddDate(0, 0, 364))
+				expectKept(restartAfter(306, "synnaxlabs.com"), "Replace the CA")
+			})
+			It("Should renew it and warn when the CA ends before the new one", func() {
+				caEnd := time.Now().AddDate(0, 0, 400)
+				signWithCAThatEnds(caEnd)
+				f := restartAfter(306, "synnaxlabs.com")
+				before := serialOf(f)
+				Expect(f.CreateNodePairIfStale()).To(Succeed())
+				Expect(serialOf(f)).ToNot(Equal(before))
+				Expect(logs.All()).To(HaveLen(1))
+				Expect(logs.All()[0].Level).To(Equal(zap.WarnLevel))
+				Expect(logs.All()[0].Message).To(ContainSubstring("Replace the CA"))
+				Expect(logs.All()[0].ContextMap()).To(HaveKeyWithValue(
+					"ca_expires", BeTemporally("~", caEnd, time.Second),
+				))
+			})
+			It("Should keep a certificate that an operator signed with the CA", func() {
+				ca, caKey := MustSucceed2(first.Loader.LoadCAPair())
+				key := MustSucceed(
+					first.Config().KeyAlgorithm.GenerateKey(testutil.SmallKeySize),
+				)
+				b := MustSucceed(x509.CreateCertificate(rand.Reader, &x509.Certificate{
+					SerialNumber: big.NewInt(7),
+					Subject:      pkix.Name{CommonName: "synnaxlabs.com"},
+					NotBefore:    time.Now().Add(-time.Hour),
+					NotAfter:     time.Now().Add(time.Hour),
+					DNSNames:     []string{"synnaxlabs.com"},
+				}, ca, key.Public(), caKey))
+				cfg := first.Config()
+				writePEM(fs, cfg.AbsoluteNodeCertPath(), xpem.FromCertBytes(b))
+				writePEM(
+					fs,
+					cfg.AbsoluteNodeKeyPath(),
+					MustSucceed(xpem.FromPrivateKey(key)),
+				)
+				Expect(restartAfter(0, "synnaxlabs.com").CreateNodePairIfStale()).
+					To(Succeed())
+				Expect(serialOf(first)).To(Equal("7"))
+			})
 		})
 		It("Should keep a chaining certificate when the CA key is absent", func() {
 			f := newFactory("synnaxlabs.com")

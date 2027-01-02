@@ -34,14 +34,9 @@ import (
 // SourceType is the configuration token selecting the auto source.
 const SourceType = "auto"
 
-const (
-	// renewBefore is how long before its end the source replaces a certificate. It is
-	// longer than the time in which the Core warns that a certificate expires.
-	renewBefore = 60 * 24 * time.Hour
-	// retryAfter is how long the source keeps the certificate that it has after it
-	// failed to sign a new one.
-	retryAfter = time.Hour
-)
+// retryAfter is how long the source keeps the certificate that it has after it failed
+// to sign a new one.
+const retryAfter = time.Hour
 
 // Config is the configuration of an auto source.
 type Config struct {
@@ -147,7 +142,7 @@ func (s *source) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, e
 func (s *source) staleFor(hello *tls.ClientHelloInfo, now time.Time) ([]string, bool) {
 	if s.cached == nil ||
 		now.Before(s.cached.Leaf.NotBefore) ||
-		!now.Before(s.cached.Leaf.NotAfter.Add(-renewBefore)) {
+		!now.Before(s.cached.Leaf.NotAfter.Add(-cert.RenewBefore)) {
 		return s.hosts(), true
 	}
 	address := localAddress(hello)
