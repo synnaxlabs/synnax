@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -44,6 +44,11 @@ class Client:
         The source file's name travels with the request: when the file's contents carry
         no top-level ``name`` field, the Core names the imported resource after the
         file, with the extension stripped. A ``name`` in the file always wins.
+
+        A file from v0.62 or older names its channels by key. The Core keeps a key only
+        when it had that channel in v0.62, leaves out each other link, and stores a
+        status that lists them all. To see and pick the channels first, plan
+        ``synnax.impact.import_file``.
 
         :param source: a file path streamed from disk.
         :param parent: the resource to create the imported resource under, such as the

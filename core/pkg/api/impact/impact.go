@@ -15,6 +15,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -66,6 +68,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Status stores which links of an import with no plan the file holds by channel
+	// key.
+	//
+	// [REQUIRED]
+	Status *status.Service
 	// Applier plans and applies the files of a unit.
 	//
 	// [REQUIRED]
@@ -74,6 +81,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	GitUnit *unit.Service
+	// Instrumentation is used for logging, tracing, and metrics.
+	//
+	// [OPTIONAL]
+	alamos.Instrumentation
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -86,8 +97,10 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Resource = override.Nil(c.Resource, other.Resource)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Status = override.Nil(c.Status, other.Status)
 	c.Applier = override.Nil(c.Applier, other.Applier)
 	c.GitUnit = override.Nil(c.GitUnit, other.GitUnit)
+	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
 
@@ -100,6 +113,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("resource", c.Resource)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("status", c.Status)
 	v.NotNil("applier", c.Applier)
 	v.NotNil("git_unit", c.GitUnit)
 	return v.Error()
