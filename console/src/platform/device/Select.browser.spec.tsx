@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,6 +43,7 @@ interface Entry {
  * variant that the select gives its list.
  */
 const createSource = (entries: Entry[] = []): Device.SelectSource => ({
+  typeName: "Modbus server",
   List: ({ onChange, emptyContent, footer, icon, triggerProps, value }) => (
     <>
       {entries.map((e) => (
@@ -211,7 +212,12 @@ describe("Device.Select", () => {
     const onConfigure = vi.fn();
     await renderSelect({
       onConfigure,
-      source: { List, resourceID: ni.device.resourceID, retrieve },
+      source: {
+        typeName: "NI device",
+        List,
+        resourceID: ni.device.resourceID,
+        retrieve,
+      },
     });
     fireEvent.click(await screen.findByText("pick first"));
     fireEvent.click(screen.getByText("pick second"));
@@ -245,7 +251,12 @@ describe("Device.Select", () => {
         <Device.Select
           icon={DEVICE_ICON}
           onConfigure={onConfigure}
-          source={{ List, resourceID: ni.device.resourceID, retrieve }}
+          source={{
+            typeName: "NI device",
+            List,
+            resourceID: ni.device.resourceID,
+            retrieve,
+          }}
         />
         <SetDevice />
         <RackProbe />

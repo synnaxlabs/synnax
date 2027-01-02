@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import type { resource } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import type { Select as LyraSelect } from "@synnaxlabs/lyra/select";
@@ -79,9 +80,14 @@ export interface SelectListProps extends Pick<
 
 /** Where a select lists and reads its devices. */
 export interface SelectSource {
+  /** What a device is called in a drag preview, such as "Modbus server". */
+  typeName: string;
   /** Lists the devices to select from. */
   List: ComponentType<SelectListProps>;
-  /** Returns the ID of a device, whose type gives the select its menu. */
+  /**
+   * Returns the ID of a device. Its type gives the select its menu and the devices it
+   * takes as a drop.
+   */
   resourceID: (key: string) => resource.ID;
   /** Reads the rack and configured state of the selected device. */
   retrieve: RetrieveSelected;
@@ -126,6 +132,14 @@ export const Select = ({
   const handleChange = useHandleChange(onConfigure, path, source.retrieve);
   const menu = useSelectMenu(source.resourceID);
   const [visible, setVisible] = useState(false);
+  const facts = [source.typeName];
+  const renderHaulPreview = (entry: unknown): ReactElement => (
+    <Haul.Preview
+      icon={icon}
+      name={(entry as record.KeyedNamed<string>).name}
+      facts={facts}
+    />
+  );
   Form.useFocusHandler(path, () => setVisible(true));
   return (
     <Form.Field
@@ -157,7 +171,12 @@ export const Select = ({
           emptyContent,
           resourceName,
           icon,
-          triggerProps: { variant, menu },
+          triggerProps: {
+            variant,
+            menu,
+            haulType: preview === true ? undefined : source.resourceID("").type,
+            renderHaulPreview,
+          },
           menu,
           closeOnMenuItem: true,
         };

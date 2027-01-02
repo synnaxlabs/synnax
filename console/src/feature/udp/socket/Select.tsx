@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -101,6 +101,7 @@ const retrieve: Device.SelectSource["retrieve"] = async (client, key) => {
 };
 
 const SOURCE: Device.SelectSource = {
+  typeName: "UDP socket",
   List: SelectList,
   resourceID: udp.socket.resourceID,
   retrieve,

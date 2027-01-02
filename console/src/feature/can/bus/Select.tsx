@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,6 +36,7 @@ const SelectList = Device.createTypedList<
 
 // A bus holds its interface, so it is always configured.
 const SOURCE: Device.SelectSource = {
+  typeName: "CAN bus",
   List: SelectList,
   resourceID: can.bus.resourceID,
   retrieve: async (client, key) => {

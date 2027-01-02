@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -240,6 +240,7 @@ const TreeItem = Tree.createItem({
   useRename: useRenameDevice,
   icon: <Icon.Logo.NI />,
   typeName: "NI device",
+  haulItems: PlatformDevice.haulItems,
   children: PlatformDevice.listChannels,
   canDrop: PlatformDevice.canDropChannels,
   useDrop: PlatformDevice.useDropChannels,

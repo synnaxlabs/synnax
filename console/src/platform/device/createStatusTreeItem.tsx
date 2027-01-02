@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { createTreeContextMenu } from "@/platform/device/createTreeContextMenu";
 import { createUseDelete } from "@/platform/device/createUseDelete";
+import { haulItems } from "@/platform/device/haul";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
 import { TreeItemContent } from "@/platform/device/TreeItemContent";
 import type { ConnectParams } from "@/platform/device/types";
@@ -183,6 +184,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
     linkable,
     children,
     useRename: useRenameResource,
+    haulItems,
     Content,
     ContextMenu: createTreeContextMenu({
       Menu: DeviceMenu,

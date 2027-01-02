@@ -74,6 +74,7 @@ const ITEMS: Tree.Items = {
 };
 
 const SOURCE: Device.SelectSource = {
+  typeName: "NI device",
   List: Device.createTypedList<
     ni.device.RetrieveRequest,
     ni.device.Device,

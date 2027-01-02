@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,6 +50,7 @@ const createSources = (
   };
   return {
     select: {
+      typeName: "Modbus server",
       retrieve,
       resourceID: ni.device.resourceID,
       List: ({ visible, onChange }) => (

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,7 @@ const SelectList = Device.createTypedList<
 
 // A cluster holds its whole connection, so it is always configured.
 const SOURCE: Device.SelectSource = {
+  typeName: "Kafka cluster",
   List: SelectList,
   resourceID: kafka.cluster.resourceID,
   retrieve: async (client, key) => {

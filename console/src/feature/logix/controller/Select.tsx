@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ export const SelectList = Device.createTypedList<
 /** Selects the controller of a task form, and offers one to a form with none. */
 export const { Select, useNoneSelected } = Device.createSelect({
   source: {
+    typeName: NETWORK.title,
     List: SelectList,
     resourceID: logix.controller.resourceID,
     // A controller holds its whole connection, so it is always configured.
