@@ -20,13 +20,14 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
-// errNoTimes says that a read gave samples without those of their clock.
-var errNoTimes = errors.New("some samples came without their times")
+// ErrNoTimes is the error for a frame with samples but not those of their clock.
+var ErrNoTimes = errors.New("some samples came without their times")
 
 // Supports reports whether samples of type dt have the values of aggregation.
 func Supports(aggregation telem.Aggregation, dt telem.DataType) bool {
@@ -38,13 +39,13 @@ func Supports(aggregation telem.Aggregation, dt telem.DataType) bool {
 // one for each slot of any other aggregation. It is not safe for concurrent use.
 type Reducer struct {
 	aggregation telem.Aggregation
-	slot        Slot
+	slot        slot.Slot
 	channels    map[channel.Key]*state
 	clocks      map[uint32]*places
 }
 
 // New returns a Reducer to the slots of slot, which must not be zero.
-func New(aggregation telem.Aggregation, slot Slot) *Reducer {
+func New(aggregation telem.Aggregation, slot slot.Slot) *Reducer {
 	return &Reducer{
 		aggregation: aggregation,
 		slot:        slot,
@@ -65,7 +66,7 @@ type state struct {
 // part is what the samples of a channel in a slot make.
 type part struct {
 	span
-	// slot is the end of the slot.
+	// end is the end of the slot.
 	end      telem.TimeStamp
 	clock    uint32
 	dataType telem.DataType
@@ -118,24 +119,24 @@ func (r *Reducer) Add(fr framer.Frame) (framer.Frame, error) {
 	var (
 		out    = r.begin()
 		stamps = make(map[uint32]telem.MultiSeries)
-		cut    = make(map[piece][]cut)
+		known  = make(map[piece][]cut)
 	)
 	for key, s := range fr.Entries() {
 		if s.Len() == 0 || key == channel.Key(s.Clock) {
 			continue
 		}
 		of := piece{clock: s.Clock, bounds: s.AlignmentBounds()}
-		cuts, ok := cut[of]
+		cuts, ok := known[of]
 		if !ok {
 			if _, read := stamps[s.Clock]; !read {
 				stamps[s.Clock] = fr.Get(channel.Key(s.Clock))
 			}
 			own, held := stamps[s.Clock].Within(of.bounds)
 			if !held {
-				return framer.Frame{}, errNoTimes
+				return framer.Frame{}, ErrNoTimes
 			}
-			cuts = r.slot.cut(unsafe.CastSlice[byte, telem.TimeStamp](own.Data))
-			cut[of] = cuts
+			cuts = cutSlots(r.slot, unsafe.CastSlice[byte, telem.TimeStamp](own.Data))
+			known[of] = cuts
 		}
 		r.add(out, key, s, cuts)
 	}
@@ -162,8 +163,8 @@ type cut struct {
 	end telem.TimeStamp
 }
 
-// cut returns the slots of samples at stamps.
-func (s Slot) cut(stamps []telem.TimeStamp) (cuts []cut) {
+// cutSlots returns the slots of samples at stamps.
+func cutSlots(s slot.Slot, stamps []telem.TimeStamp) (cuts []cut) {
 	for from := 0; from < len(stamps); {
 		c := cut{
 			from:  from,

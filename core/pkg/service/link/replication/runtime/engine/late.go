@@ -135,12 +135,13 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	if s.loses(reads) {
 		// What the copies lose must not leave this Core before it is there again.
 		var frames []framer.Frame
-		err := read(atMost(s.most(), func(fr framer.Frame) error {
+		left := mostOf(s.window)
+		err := read(atMost(&left, func(fr framer.Frame) error {
 			frames = append(frames, fr)
 			return nil
 		}))
 		if errors.Is(err, errTooLarge) {
-			s.window.Halve()
+			s.window.halve()
 			return true, nil
 		}
 		if err != nil {
@@ -188,9 +189,6 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// most returns the most bytes that a part may hold in memory.
-func (s *lateSender) most() int64 { return mostOf(s.window) }
-
 // loses reports whether a copy loses samples at the times of reads.
 func (s *lateSender) loses(reads map[telem.TimeRange]channel.Keys) bool {
 	return lo.SomeBy(s.spans, func(sp *span) bool {
@@ -218,11 +216,11 @@ func (s *lateSender) onStore(fills []late.Fill) {
 	}
 }
 
-// read gives the samples of reads to each in time order.
+// read gives the samples of reads to to, in time order.
 func (s *lateSender) read(
 	ctx context.Context,
 	reads map[telem.TimeRange]channel.Keys,
-	each func(framer.Frame) error,
+	to func(framer.Frame) error,
 ) error {
 	for _, tr := range slices.SortedFunc(
 		maps.Keys(reads),
@@ -232,7 +230,7 @@ func (s *lateSender) read(
 			if err := s.frames.wait(ctx, s.deleting); err != nil {
 				return err
 			}
-			return each(fr)
+			return to(fr)
 		}); err != nil {
 			return err
 		}
@@ -275,17 +273,13 @@ func (s *lateSender) makeRoom(
 			}
 		}
 	}
-	calls, callCtx := errgroup.WithContext(ctx)
-	calls.SetLimit(MaxAsks)
-	for tr, keys := range deletes {
-		there := lo.Map(keys, func(key channel.Key, _ int) channel.Key {
+	if err := s.deleteAll(ctx, lo.MapValues(deletes, func(
+		keys channel.Keys, _ telem.TimeRange,
+	) channel.Keys {
+		return lo.Map(keys, func(key channel.Key, _ int) channel.Key {
 			return s.copies[key].Key
 		})
-		calls.Go(func() error {
-			return s.cfg.Remote.DeleteTimeRange(callCtx, there, tr)
-		})
-	}
-	if err := calls.Wait(); err != nil {
+	})); err != nil {
 		return err
 	}
 	for tr, keys := range deletes {

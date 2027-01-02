@@ -39,14 +39,4 @@ var _ = Describe("Window", func() {
 		w.Reset()
 		Expect(w.Span).To(Equal(telem.Second))
 	})
-
-	It("Should halve down to the shortest part", func() {
-		w := engine.Window{Span: 3 * telem.Second, Min: telem.Second}
-		Expect(w.Halve()).To(BeTrue())
-		Expect(w.Span).To(Equal(1500 * telem.Millisecond))
-		Expect(w.Halve()).To(BeTrue())
-		Expect(w.Span).To(Equal(telem.Second))
-		Expect(w.Halve()).To(BeFalse())
-		Expect(w.Span).To(Equal(telem.Second))
-	})
 })

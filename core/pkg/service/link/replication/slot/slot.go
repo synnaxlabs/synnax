@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package reduce
+// Package slot divides time into the slots of copies with at most some samples a
+// second.
+package slot
 
 import (
 	"math"
@@ -21,18 +23,18 @@ import (
 // stands for a copy of every sample, where each time is a slot of its own.
 type Slot telem.TimeSpan
 
-// maxPlace is how far a length can lie below a whole number of nanoseconds because of
-// the rounding of its rate, as a part of the length.
-const maxPlace = 0x1p-51
+// maxRounding is how far a length can lie below a whole number of nanoseconds because
+// of the rounding of its rate, as a part of the length.
+const maxRounding = 0x1p-51
 
-// NewSlot returns the slots of a copy that gets at most rate samples a second, each of
+// New returns the slots of a copy that gets at most rate samples a second, each of
 // which holds points of them. It rounds their length down to whole nanoseconds. It
 // returns false when there is no such length from 1 ns to telem.TimeSpanMax.
-func NewSlot(rate telem.Rate, points int) (Slot, bool) {
+func New(rate telem.Rate, points int) (Slot, bool) {
 	length := float64(points) * float64(telem.Second) / float64(rate)
 	whole := math.Floor(length)
 	// A rate such as one in 99 s has no exact float, and must not lose a nanosecond.
-	if whole+1-length <= length*maxPlace {
+	if whole+1-length <= length*maxRounding {
 		whole++
 	}
 	if !(whole >= 1 && whole < math.MaxInt64) {

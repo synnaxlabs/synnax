@@ -288,12 +288,15 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 	if err != nil {
 		return err
 	}
+	left := int64(mostHeld)
 	if err = s.fill(
-		ctx, batches, s.reducer, mostHeld, s.wait(ctx),
+		ctx, batches, s.reducer, &left, s.wait(ctx),
 	); errors.Is(err, errTooLarge) {
-		// The late spans go out in parts that fit.
+		// The late spans go out in parts that fit, and hold the open slots too.
+		s.reducer.End()
 		for key, tr := range found {
 			s.oweNew(key, tr)
+			s.heads[key].unsure = true
 		}
 		return nil
 	} else if err != nil {
@@ -317,7 +320,7 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		// The next scan must find the slots again.
 		s.heads[key].stored = 0
 	}
-	if err = s.writeNew(ctx, wCtx, s.without(batches, s.waiting)); err != nil {
+	if err = s.writeNew(ctx, wCtx, withoutKeys(batches, s.waiting)); err != nil {
 		return err
 	}
 	for key, tr := range found {
@@ -325,21 +328,6 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		h.sent, h.unsure = tr.End, tr.End == h.stored
 	}
 	return nil
-}
-
-// without returns batches without keys.
-func (*groupSender) without(batches []batch, keys set.Set[channel.Key]) []batch {
-	if len(keys) == 0 {
-		return batches
-	}
-	out := lo.Keys(keys)
-	return lo.FilterMap(batches, func(b batch, _ int) (batch, bool) {
-		b.keys = lo.Without(b.keys, out...)
-		b.frames = lo.Map(b.frames, func(fr framer.Frame, _ int) framer.Frame {
-			return fr.ExcludeKeys(out)
-		})
-		return b, len(b.keys) > 0
-	})
 }
 
 // closeBefore closes the writer when it wrote a value of keys from before end, as the

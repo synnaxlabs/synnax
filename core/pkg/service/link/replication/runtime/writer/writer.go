@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -54,7 +55,7 @@ type Copy struct {
 	LostUnit bool
 	// Slot makes the Writer send only the first sample of each slot. Zero stands for
 	// every sample.
-	Slot reduce.Slot
+	Slot slot.Slot
 	// Served is the time before which the Writer sends no sample of a copy with a Slot,
 	// such as the end of a slot of which the copy has its sample.
 	Served telem.TimeStamp
@@ -163,7 +164,7 @@ type commit struct {
 // group is a set of channels here whose copies share a clock, so they also share Slot.
 type group struct {
 	keys channel.Keys
-	slot reduce.Slot
+	slot slot.Slot
 	// served is Copy.Served of the channels as of now.
 	served telem.TimeStamp
 	// clock is the clock of the copies.
@@ -206,7 +207,7 @@ func Open(
 func (w *Writer) splitBySlot(groups []channel.Keys) []channel.Keys {
 	split := make([]channel.Keys, 0, len(groups))
 	for _, keys := range groups {
-		split = append(split, lo.PartitionBy(keys, func(key channel.Key) reduce.Slot {
+		split = append(split, lo.PartitionBy(keys, func(key channel.Key) slot.Slot {
 			return w.cfg.Copies[key].Slot
 		})...)
 	}
@@ -325,7 +326,7 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 			}
 			own, held := stamps[s.Clock].Within(at.bounds)
 			if !held {
-				return nil, errors.New("some samples came without their times")
+				return nil, reduce.ErrNoTimes
 			}
 			p = &piece{
 				clock:  s.Clock,

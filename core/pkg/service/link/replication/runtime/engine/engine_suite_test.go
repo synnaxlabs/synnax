@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,12 +15,19 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 // here is the Core that copies its samples to other.
 var here, other testutil.Core
+
+// slotOf returns slots of some ticks.
+func slotOf(ticks int64, tick telem.TimeSpan) slot.Slot {
+	return slot.Slot(ticks * int64(tick))
+}
 
 func TestEngine(t *testing.T) {
 	RegisterFailHandler(Fail)

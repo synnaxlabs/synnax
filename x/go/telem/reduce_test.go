@@ -588,6 +588,31 @@ var _ = Describe("Reduce", func() {
 				telem.Series{DataType: telem.Int8T}.Summarize(telem.AggregationAverage)
 			}).To(PanicWith(ContainSubstring("needs a sample")))
 		})
+
+		It("Should panic for samples that are already reduced", func() {
+			s := telem.NewSeriesV[int8](1, 2)
+			s.AlignmentMultiple = 2
+			Expect(func() { s.Summarize(telem.AggregationAverage) }).
+				To(PanicWith(ContainSubstring("already reduced")))
+		})
+
+		It("Should panic for a data type that is not numeric", func() {
+			s := telem.NewSeriesV("open")
+			Expect(func() { s.Summarize(telem.AggregationAverage) }).
+				To(PanicWith(ContainSubstring("no reduction")))
+		})
+
+		DescribeTable("Should panic when summaries do not fit each other",
+			func(next telem.Series, agg telem.Aggregation) {
+				g := telem.NewSeriesV[int8](1).Summarize(telem.AggregationAverage)
+				Expect(func() { g.Join(next.Summarize(agg)) }).
+					To(PanicWith(ContainSubstring("cannot merge")))
+			},
+			Entry("because of their data types", telem.NewSeriesV[int16](1),
+				telem.AggregationAverage),
+			Entry("because of their aggregations", telem.NewSeriesV[int8](1),
+				telem.AggregationMinMax),
+		)
 	})
 
 	Describe("Reducible", func() {

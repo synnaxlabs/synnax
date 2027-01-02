@@ -478,10 +478,9 @@ func halve[T any](
 // update gives the copies the names that p plans, and the data type and the description
 // of their channels. It notes on a copy that gets fewer samples or other values that it
 // does, so that no read-back takes them for the samples. A copy that does not differ
-// gets no call. A
-// name or a description that the other Core refuses goes to the taken paths of p. A
-// data type or a note that it refuses is an error, since the copy cannot hold the
-// values then.
+// gets no call. A name or a description that the other Core refuses goes to the taken
+// paths of p. A data type or a note that it refuses is an error, since the copy cannot
+// hold the values then.
 func (t *there) update(
 	ctx context.Context,
 	p *placement,
@@ -590,7 +589,7 @@ func (d detail) marks(origin channel.Origin) []channel.Action {
 		edits  []channel.Action
 		marked = d.mark(origin)
 	)
-	if marked.Rate != origin.Rate {
+	if lo.FromPtr(marked.Rate) != lo.FromPtr(origin.Rate) {
 		edits = append(edits, setAction(*marked.Rate, "origin", "rate"))
 	}
 	if marked.Reduced != origin.Reduced {

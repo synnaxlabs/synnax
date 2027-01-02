@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package reduce_test
+package slot_test
 
 import (
 	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -22,8 +22,8 @@ import (
 var _ = Describe("Slot", func() {
 	DescribeTable("Should have the length that the rate gives",
 		func(rate telem.Rate, points int, expected telem.TimeSpan) {
-			Expect(MustBeOK(reduce.NewSlot(rate, points))).
-				To(Equal(reduce.Slot(expected)))
+			Expect(MustBeOK(slot.New(rate, points))).
+				To(Equal(slot.Slot(expected)))
 		},
 		Entry("for one point", telem.Rate(10), 1, 100*telem.Millisecond),
 		Entry("for two points", telem.Rate(10), 2, 200*telem.Millisecond),
@@ -34,14 +34,14 @@ var _ = Describe("Slot", func() {
 
 	It("Should lose no nanosecond to the rounding of a rate", func() {
 		for seconds := 1; seconds <= 100000; seconds++ {
-			slot := MustBeOK(reduce.NewSlot(telem.Rate(1/float64(seconds)), 1))
-			Expect(slot).To(Equal(reduce.Slot(seconds * int(telem.Second))))
+			length := MustBeOK(slot.New(telem.Rate(1/float64(seconds)), 1))
+			Expect(length).To(Equal(slot.Slot(seconds * int(telem.Second))))
 		}
 	})
 
 	DescribeTable("Should refuse a rate that no length fits",
 		func(rate float64) {
-			_, ok := reduce.NewSlot(telem.Rate(rate), 1)
+			_, ok := slot.New(telem.Rate(rate), 1)
 			Expect(ok).To(BeFalse())
 		},
 		Entry("zero", 0.0),
@@ -53,23 +53,23 @@ var _ = Describe("Slot", func() {
 	)
 
 	It("Should start at a whole number of lengths from the epoch", func() {
-		slot := reduce.Slot(10)
-		Expect(slot.Start(25)).To(BeEquivalentTo(20))
-		Expect(slot.Start(20)).To(BeEquivalentTo(20))
-		Expect(slot.Start(-1)).To(BeEquivalentTo(-10))
-		Expect(slot.End(20)).To(BeEquivalentTo(30))
-		Expect(slot.End(-1)).To(BeEquivalentTo(0))
-		Expect(slot.End(telem.TimeStampMax)).To(Equal(telem.TimeStampMax))
-		Expect(slot.RoundUp(20)).To(BeEquivalentTo(20))
-		Expect(slot.RoundUp(21)).To(BeEquivalentTo(30))
-		Expect(slot.Around(telem.TimeRange{Start: 15, End: 30})).
+		tens := slot.Slot(10)
+		Expect(tens.Start(25)).To(BeEquivalentTo(20))
+		Expect(tens.Start(20)).To(BeEquivalentTo(20))
+		Expect(tens.Start(-1)).To(BeEquivalentTo(-10))
+		Expect(tens.End(20)).To(BeEquivalentTo(30))
+		Expect(tens.End(-1)).To(BeEquivalentTo(0))
+		Expect(tens.End(telem.TimeStampMax)).To(Equal(telem.TimeStampMax))
+		Expect(tens.RoundUp(20)).To(BeEquivalentTo(20))
+		Expect(tens.RoundUp(21)).To(BeEquivalentTo(30))
+		Expect(tens.Around(telem.TimeRange{Start: 15, End: 30})).
 			To(Equal(telem.TimeRange{Start: 10, End: 30}))
-		Expect(slot.Around(telem.TimeRange{Start: 15, End: 31})).
+		Expect(tens.Around(telem.TimeRange{Start: 15, End: 31})).
 			To(Equal(telem.TimeRange{Start: 10, End: 40}))
 	})
 
 	It("Should change no time for a copy of every sample", func() {
-		every, tr := reduce.Slot(0), telem.TimeRange{Start: 15, End: 31}
+		every, tr := slot.Slot(0), telem.TimeRange{Start: 15, End: 31}
 		Expect(every.Start(21)).To(BeEquivalentTo(21))
 		Expect(every.End(21)).To(BeEquivalentTo(22))
 		Expect(every.RoundUp(21)).To(BeEquivalentTo(21))

@@ -65,8 +65,7 @@ func (w *worker) bringBack(
 }
 
 // readBack brings back the samples of ask. It tries again after an error, with the
-// waits
-// of brk, until ctx ends.
+// waits of brk, until ctx ends.
 func (w *worker) readBack(
 	ctx context.Context,
 	there *there,
@@ -94,8 +93,8 @@ func (w *worker) readBack(
 	}
 }
 
-// backResult says how a read-back went that is over. left holds the origins of
-// the copies that it left out, since they did not get every sample.
+// backResult says how a read-back went that is over. left holds the origins of the
+// copies that it left out, since they did not get every sample.
 func (w *worker) backResult(
 	ctx context.Context,
 	refused readback.Refused,

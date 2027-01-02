@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -132,7 +133,7 @@ var _ = DescribeTable("Supports",
 )
 
 var _ = Describe("Reducer", func() {
-	const seconds = reduce.Slot(telem.SecondTS)
+	const seconds = slot.Slot(telem.SecondTS)
 
 	DescribeTable("Should give the value of all samples of each slot",
 		func(aggregation telem.Aggregation) {
@@ -376,7 +377,7 @@ var _ = Describe("Reducer", func() {
 		r := reduce.New(telem.AggregationAverage, 4*seconds)
 		Expect(r.Add(frame.NewUnary(
 			first, place(telem.NewSeriesV[int32](1, 2), 1, 0),
-		))).Error().To(MatchError(ContainSubstring("without their times")))
+		))).Error().To(MatchError(reduce.ErrNoTimes))
 	})
 
 	It("Should give nothing more once it ended the open slots", func() {

@@ -236,7 +236,8 @@ Channel struct {
     origin      Origin?              {
         @doc value    """
             is the channel on another Core that this channel is a copy of. Absent for a
-            channel that was made on this Core. Only a create sets it.
+            channel that was made on this Core. Only a create says which one it
+            is.
         """
         @index unique core channel
     }
@@ -443,7 +444,8 @@ APIChannel struct {
         @cpp omit
         @doc value """
             is the channel on another Core that this channel is a copy of. Absent for a
-            channel that was made on this Core. Only a create sets it.
+            channel that was made on this Core. Only a create says which one it
+            is.
         """
         @pb number 20
     }

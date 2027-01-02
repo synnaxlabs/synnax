@@ -198,9 +198,9 @@ func (s Series) Summarize(agg Aggregation) Group {
 	return reducerFor(s.DataType).summarize(s, agg)
 }
 
-// Join returns the summary of the samples of g followed by those of next, both of
-// which come from Series.Summarize. Their alignments need not follow each other. It
-// panics when the two have different data types or aggregations.
+// Join returns the summary of the samples of g followed by those of next, both of which
+// come from Series.Summarize. Their alignments need not follow each other. It panics
+// when the two have different data types or aggregations.
 func (g Group) Join(next Group) Group {
 	g.rankExtremes(0)
 	next.rankExtremes(2)

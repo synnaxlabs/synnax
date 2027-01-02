@@ -13,6 +13,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -22,7 +23,7 @@ type detail struct {
 	// reduced has a rate of zero for a copy of every sample.
 	reduced replication.ReducedSamples
 	// slot is the length of the slots that reduced gives.
-	slot reduce.Slot
+	slot slot.Slot
 }
 
 func newDetail(samples replication.Samples) detail {

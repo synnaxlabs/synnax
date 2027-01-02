@@ -44,11 +44,5 @@ func (w *Window) Took(d time.Duration) {
 // Reset makes the next part the shortest one, after a part that did not get through.
 func (w *Window) Reset() { w.Span = w.Min }
 
-// Halve makes the next part half as long, and returns false when that is too short.
-func (w *Window) Halve() bool {
-	if w.Span <= w.Min {
-		return false
-	}
-	w.Span = max(w.Min, w.Span/2)
-	return true
-}
+// halve makes the next part half as long, after one that did not fit in memory.
+func (w *Window) halve() { w.Span = max(w.Min, w.Span/2) }

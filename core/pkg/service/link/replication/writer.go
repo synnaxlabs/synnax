@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -165,12 +165,12 @@ func checkSamples(s Samples) error {
 
 // SlotOf returns the slots of time of which a copy with s holds a value, which are zero
 // for a copy of every sample. It returns false when s has a rate that no slots fit.
-func SlotOf(s Samples) (reduce.Slot, bool) {
+func SlotOf(s Samples) (slot.Slot, bool) {
 	reduced, ok := s.Variant.(ReducedSamples)
 	if !ok {
 		return 0, true
 	}
-	return reduce.NewSlot(
+	return slot.New(
 		reduced.Rate, int(reduced.Aggregation.PointsPerGroup()),
 	)
 }

@@ -25,7 +25,6 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
-	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
 	"github.com/synnaxlabs/x/breaker"
@@ -232,7 +231,7 @@ var _ = Describe("Engine", func() {
 					if ok {
 						held[key] = engine.Copy{
 							Key: copies[i], DataType: telem.Int64T,
-							Slot:        reduce.Slot(slot * int64(tick)),
+							Slot:        slotOf(slot, tick),
 							Aggregation: aggregation, Replaced: replaced,
 							Since: lo.Ternary(since == 0, 0, at(since)),
 						}
@@ -2081,6 +2080,42 @@ var _ = Describe("Engine", func() {
 			Entry("as first samples", telem.AggregationDecimate,
 				[]point{{10, 10}, {14, 14}, {18, 18}},
 				[]point{{11, 11}, {14, 14}, {18, 18}}),
+		)
+
+		DescribeTable("Should send each value once when they do not fit in memory",
+			func(ctx SpecContext, late bool) {
+				reduceTo(telem.AggregationAverage)
+				const count = 1_600_000
+				slot, tick, first = 2, telem.Microsecond, 0
+				if late {
+					oweOld(ctx, ticks(0, count)...)
+					cfg.Asked.Add(keys...)
+					start(ctx)
+				} else {
+					store(ctx, svcframer.WriterModePersistStream, 0, 1)
+					start(ctx)
+					arrive(ctx, point{0, 0})
+					store(ctx, svcframer.WriterModePersistStream, ticks(2, count)...)
+				}
+				expected := lo.RangeWithSteps[int64](0, count, 2)
+				Eventually(func(g Gomega) {
+					g.Expect(fills.All()).To(BeEmpty())
+					for _, key := range copies {
+						g.Expect(slices.Equal(to.Stored(ctx, key), expected)).
+							To(BeTrue())
+					}
+				}).WithTimeout(60 * time.Second).WithPolling(time.Second).
+					Should(Succeed())
+				store(ctx, svcframer.WriterModePersistStream, count, count+1)
+				expected = append(expected, count)
+				Eventually(func() bool {
+					return slices.Equal(to.Stored(ctx, copies[0]), expected)
+				}).WithTimeout(20 * time.Second).WithPolling(time.Second).
+					Should(BeTrue())
+				Expect(attempts.Load()).To(BeEquivalentTo(1))
+			},
+			Entry("as late values", true),
+			Entry("as new values", false),
 		)
 
 		DescribeTable("Should fill the time before its start with no delete",

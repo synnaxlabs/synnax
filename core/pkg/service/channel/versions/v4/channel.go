@@ -96,8 +96,8 @@ func (c Channel) String() string {
 const payloadSize = 12
 
 // ToPayload returns a map representation of the channel for signals. The "group" key is
-// omitted when the channel has no group, the "project" key when it has no project, the
-// "origin" key when it is no copy. The map has room for two more keys.
+// omitted when the channel has no group, the "project" key when it has no project, and
+// the "origin" key when it is no copy. The map has room for two more keys.
 func (c Channel) ToPayload() map[string]any {
 	p := make(map[string]any, payloadSize)
 	p["key"] = c.RawKey

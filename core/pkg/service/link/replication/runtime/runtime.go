@@ -527,8 +527,7 @@ func (r *Runtime) openWorkers(ctx context.Context, links set.Set[link.Key]) {
 // with key holds and this Core does not, also without a policy. It takes each copy
 // there of a channel of this Core, and goes on after a restart. A nil tr is all time.
 // Without incomplete it leaves out each copy that did not get every sample. It takes
-// the
-// place of a read-back that still works. It returns an error that wraps
+// the place of a read-back that still works. It returns an error that wraps
 // link.ErrDown when this Core has copied nothing over the link yet and the link is
 // down, and validate.ErrValidation when tr is empty, when the link leads back to this
 // Core, or when another link copies to the same Core.

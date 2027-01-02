@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -44,15 +45,16 @@ func mostOf(w Window) int64 {
 	return mostHeld
 }
 
-// atMost returns to, which returns errTooLarge once it got more than most bytes.
+// atMost returns to, which takes the size of each frame from left, and returns
+// errTooLarge once that is below zero.
 func atMost(
-	most int64, to func(framer.Frame) error,
+	left *int64, to func(framer.Frame) error,
 ) func(framer.Frame) error {
 	return func(fr framer.Frame) error {
 		for s := range fr.Series() {
-			most -= int64(len(s.Data))
+			*left -= int64(len(s.Data))
 		}
-		if most < 0 {
+		if *left < 0 {
 			return errTooLarge
 		}
 		return to(fr)
@@ -68,12 +70,12 @@ func each(frames []framer.Frame, to func(framer.Frame) error) error {
 	return nil
 }
 
-// readStored gives the samples that this Core stores of keys in tr to each.
+// readStored gives the samples that this Core stores of keys in tr to to.
 func (e *Engine) readStored(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
-	each func(framer.Frame) error,
+	to func(framer.Frame) error,
 ) (err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys: keys, Bounds: tr, ChunkSize: chunkSize,
@@ -84,15 +86,12 @@ func (e *Engine) readStored(
 	}
 	defer func() { err = errors.Combine(err, it.Close()) }()
 	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
-		if err := each(it.Value()); err != nil {
+		if err := to(it.Value()); err != nil {
 			return err
 		}
 	}
 	return it.Error()
 }
-
-// errNoTimes says that a read gave samples without those of their clock.
-var errNoTimes = errors.New("some samples came without their times")
 
 // batch is a part of the time of some channels which all have samples for the same
 // times in it, so one read gives the same slots for each.
@@ -111,7 +110,7 @@ func (e *Engine) batches(
 ) ([]batch, error) {
 	type times struct {
 		batch
-		held []telem.TimeRange
+		ranges []telem.TimeRange
 	}
 	var (
 		found []times
@@ -129,14 +128,14 @@ func (e *Engine) batches(
 			}
 			from := held[0].Start
 			at, ok := lo.Find(starting[from], func(i int) bool {
-				return slices.Equal(found[i].held, held)
+				return slices.Equal(found[i].ranges, held)
 			})
 			if ok {
 				found[at].keys = append(found[at].keys, key)
 				continue
 			}
 			starting[from] = append(starting[from], len(found))
-			found = append(found, times{held: held, batch: batch{
+			found = append(found, times{ranges: held, batch: batch{
 				keys: channel.Keys{key}, held: from.Range(held[len(held)-1].End),
 			}})
 		}
@@ -149,17 +148,17 @@ func (e *Engine) batches(
 }
 
 // fill reads what the copies get of each of batches. That is the points of reducer, or
-// the samples as they are when it is nil. It returns errTooLarge when that is more than
-// most bytes.
+// the samples as they are when it is nil. It takes their size from left, as atMost
+// does.
 func (e *Engine) fill(
 	ctx context.Context,
 	batches []batch,
 	reducer *reduce.Reducer,
-	most int64,
+	left *int64,
 	wait func() error,
 ) error {
 	var at int
-	add := atMost(most, func(fr framer.Frame) error {
+	add := atMost(left, func(fr framer.Frame) error {
 		if !fr.Empty() {
 			batches[at].frames = append(batches[at].frames, fr)
 		}
@@ -247,7 +246,7 @@ func during(
 			}
 			stamps, ok := clock.Within(s.AlignmentBounds())
 			if !ok {
-				return part, errNoTimes
+				return part, reduce.ErrNoTimes
 			}
 			times := unsafe.CastSlice[byte, telem.TimeStamp](stamps.Data)
 			first := sort.Search(len(times), func(i int) bool {
@@ -273,4 +272,19 @@ func during(
 		}
 	}
 	return part, nil
+}
+
+// withoutKeys returns batches without keys.
+func withoutKeys(batches []batch, keys set.Set[channel.Key]) []batch {
+	if len(keys) == 0 {
+		return batches
+	}
+	out := lo.Keys(keys)
+	return lo.FilterMap(batches, func(b batch, _ int) (batch, bool) {
+		b.keys = lo.Without(b.keys, out...)
+		b.frames = lo.Map(b.frames, func(fr framer.Frame, _ int) framer.Frame {
+			return fr.ExcludeKeys(out)
+		})
+		return b, len(b.keys) > 0
+	})
 }

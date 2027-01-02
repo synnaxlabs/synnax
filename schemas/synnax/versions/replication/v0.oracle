@@ -38,7 +38,7 @@ Samples union on type {
             """
         }
 
-        @doc value "is at most some samples a second."
+        @doc value "is at most a given number of samples a second."
     }
 
     @doc value  "is in what detail the other Core gets the samples of a channel."

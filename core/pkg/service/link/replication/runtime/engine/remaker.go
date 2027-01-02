@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -32,7 +33,7 @@ import (
 // setting is what a copy holds of the samples here.
 type setting struct {
 	aggregation telem.Aggregation
-	slot        reduce.Slot
+	slot        slot.Slot
 }
 
 func (s setting) String() string {
@@ -144,9 +145,9 @@ func (p *part) add(
 }
 
 // sendPart makes the slots again that the newest part of the late spans touches, before
-// the limit of each channel. split calls its argument with some of the channels at a
-// time, and with each one or leaves it out. sendPart returns false when there is
-// nothing to send, or when the other Core did not take the part.
+// the limit of each channel. split gives its argument all channels, or some at a time,
+// and can leave out a channel. sendPart returns false when there is nothing to send, or
+// when the other Core did not take the part.
 func (m *remaker) sendPart(
 	ctx context.Context,
 	limits map[channel.Key]telem.TimeStamp,
@@ -197,7 +198,7 @@ func (m *remaker) sendPart(
 	}
 	m.confirm()
 	if errors.Is(err, errTooLarge) {
-		m.window.Halve()
+		m.window.halve()
 		return true, nil
 	}
 	if err != nil {
@@ -258,16 +259,16 @@ func (m *remaker) remake(
 	if err != nil {
 		return false, err
 	}
-	most := mostOf(m.window)
+	left := mostOf(m.window)
 	if err = m.fill(
-		ctx, slots, reduce.New(m.aggregation, m.slot), most, m.wait(ctx),
+		ctx, slots, reduce.New(m.aggregation, m.slot), &left, m.wait(ctx),
 	); err != nil {
 		return false, err
 	}
-	if err = m.fill(ctx, asIs, nil, most, m.wait(ctx)); err != nil {
+	if err = m.fill(ctx, asIs, nil, &left, m.wait(ctx)); err != nil {
 		return false, err
 	}
-	for _, b := range append(slices.Clone(slots), asIs...) {
+	for _, b := range slices.Concat(slots, asIs) {
 		if err = m.free(b.keys, b.held.End); err != nil {
 			return false, err
 		}
@@ -312,11 +313,18 @@ func (m *remaker) lose(
 			}
 		}
 	}
+	return m.deleteAll(ctx, deletes)
+}
+
+// deleteAll deletes the samples of the channels there with the keys of each time.
+func (e *Engine) deleteAll(
+	ctx context.Context, deletes map[telem.TimeRange]channel.Keys,
+) error {
 	calls, ctx := errgroup.WithContext(ctx)
 	calls.SetLimit(MaxAsks)
 	for tr, there := range deletes {
 		calls.Go(func() error {
-			return m.cfg.Remote.DeleteTimeRange(ctx, there, tr)
+			return e.cfg.Remote.DeleteTimeRange(ctx, there, tr)
 		})
 	}
 	return calls.Wait()
@@ -331,7 +339,6 @@ func (m *remaker) write(ctx context.Context, batches []batch) (bool, error) {
 		return whole, err
 	}
 	// The other Core keeps such samples, as after cleanup rules here.
-	there := make(map[channel.Key][]telem.TimeRange)
 	spans := make(map[channel.Key]*span)
 	for _, b := range batches {
 		for _, key := range b.keys {
@@ -344,10 +351,11 @@ func (m *remaker) write(ctx context.Context, batches []batch) (bool, error) {
 	if err = m.ask(ctx, lo.Values(spans)); err != nil {
 		return false, err
 	}
-	for key, sp := range spans {
-		there[key] = sp.held
-	}
-	if batches, err = outside(batches, there); err != nil {
+	if batches, err = outside(batches, lo.MapValues(spans, func(
+		sp *span, _ channel.Key,
+	) []telem.TimeRange {
+		return sp.held
+	})); err != nil {
 		return false, err
 	}
 	return m.tryWrite(ctx, batches)

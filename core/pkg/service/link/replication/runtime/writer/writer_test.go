@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/slot"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -52,7 +53,7 @@ func copyTo(key channel.Key, seconds int64) writer.Copy {
 	return writer.Copy{
 		Key:      key,
 		DataType: telem.Int64T,
-		Slot:     reduce.Slot(seconds * int64(telem.Second)),
+		Slot:     slot.Slot(seconds * int64(telem.Second)),
 	}
 }
 
@@ -1019,7 +1020,7 @@ var _ = Describe("Writer", func() {
 		s := telem.NewSeriesV[int64](1)
 		s.Clock = clock
 		Expect(w.Write(ctx, framer.Frame{}.Append(1, s))).
-			To(MatchError(ContainSubstring("without their times")))
+			To(MatchError(reduce.ErrNoTimes))
 		Expect(w.Close()).To(Succeed())
 	})
 })
