@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,7 +55,7 @@ export interface FileOptions<P extends z.ZodType = z.ZodType> {
  * a typed payload on each side, FileTransport leaves one side of the exchange as a raw
  * byte stream: upload streams the request body up, and download streams the response
  * body back. It is environment-agnostic — the byte stream is a standard Web
- * ReadableStream, which exists in browsers, Node 18+, and Tauri webviews alike.
+ * ReadableStream, which exists in browsers, Node.js, and Tauri webviews alike.
  */
 export interface FileTransport extends Transport {
   /**

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,9 +63,9 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel checks that the channels of each legacy device still exist, and names the
-	// record of each scale that an old config held for a channel. A record takes the
-	// name of its task when Channel is nil.
+	// Channel finds the channels that the port maps of the legacy devices give to task
+	// entries with no channel, and names the record of each scale that an old config
+	// held for a channel. A record takes the name of its task when Channel is nil.
 	//
 	// [REQUIRED] when Legacy is set.
 	Channel *channel.Service

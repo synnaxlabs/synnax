@@ -97,7 +97,7 @@ export type ImportOptions = Options &
  * payload, so a single import or export is bounded by its available memory.
  *
  * The client is environment-agnostic — the byte streams are standard Web Streams that
- * work in browsers, Node 18+, and Tauri webviews. Callers bridge the filesystem with
+ * work in browsers, Node.js, and Tauri webviews. Callers bridge the filesystem with
  * their own runtime's primitives:
  *
  * - Node: `import(Readable.toWeb(createReadStream(path)), opts)` and `(await export(id,

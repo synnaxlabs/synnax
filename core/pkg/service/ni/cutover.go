@@ -34,12 +34,12 @@ import (
 
 // legacyMigration moves each NI device of the legacy device table into the chassis or
 // device table, by its is_chassis property, under legacy.TypedKey of its key. Each
-// moved device keeps its status. Of the ports of a device that write into one channel,
-// the first in port number order keeps it. A device with no resource name takes its key
-// as one. A device whose properties do not decode, whose rack does not exist, whose
-// typed row is invalid, or that is simulated and shares its resource name on its rack
-// is dropped. Every NI device leaves the legacy table. Before the move, each task entry
-// with no channel takes the one that the port map of its device holds.
+// moved device keeps its status. A device with no resource name takes its key as one. A
+// device whose properties do not decode, whose rack does not exist, whose typed row is
+// invalid, or that is simulated and shares its resource name on its rack is dropped.
+// Every NI device leaves the legacy table. Before the move, each write task output that
+// a later output replaces is switched off, and each task entry with no channel takes
+// the one that the port map of its device holds.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,

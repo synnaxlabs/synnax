@@ -278,8 +278,8 @@ and a channel of the project.
 
 ## Channels that tasks create
 
-When you start a task in the Console, the Core creates its channels. The names start
-with the device identifier, such as `dev1`:
+When you start a task in the Console, or configure it from Python or TypeScript, the
+Core creates its channels. The names start with the device identifier, such as `dev1`:
 
 | Task       | Channels                                            | Example names     |
 | ---------- | --------------------------------------------------- | ----------------- |
@@ -288,8 +288,7 @@ with the device identifier, such as `dev1`:
 | Write task | For each output that reports back, a state channel. | `dev1_ao_0_state` |
 
 To use a different name, set the channel name in the task configuration. Allen-Bradley,
-Modbus, OPC UA, and HTTP write tasks have no state channels. When you configure a task
-from Python or TypeScript, you create its channels yourself.
+Modbus, OPC UA, and HTTP write tasks have no state channels.
 
 <Divider.Divider x />
 
@@ -327,9 +326,10 @@ icon or press **Alt+C** (**Option+C** on macOS).
   label="Search, open, and drag channels in the channels toolbar"
 />
 
-The toolbar has buttons to open the channel explorer, to
-[create a channel](/reference/channels/create), and to
-[create a calculated channel](/reference/channels/calculated).
+The toolbar has buttons to open the channel explorer and to
+[create a channel](/reference/channels/create). To
+[create a calculated channel](/reference/channels/calculated#create-a-calculated-channel),
+click **Create channel** and select **Calculated** under **Kind**.
 
 ### Move channels to Global or to a project
 
