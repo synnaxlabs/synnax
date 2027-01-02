@@ -117,10 +117,11 @@ func (p PathError) Error() string {
 func (p PathError) Unwrap() error { return p.Err }
 
 // flatten returns the errors of each join in err, outside of a PathError, or err alone.
-// The text before a join goes to its first error, so the messages stay the same. A join
-// stays whole under a wrapper that rewrites its message.
+// The text before a join goes to each of its errors, so none depends on its place in
+// the join. A join stays whole under a wrapper that rewrites its message.
 func flatten(err error) []error {
-	if _, ok := err.(PathError); ok {
+	// A wrapper of a PathError does not count: its text is still to come.
+	if _, ok := any(err).(PathError); ok {
 		return []error{err}
 	}
 	if _, ok := err.(interface{ Unwrap() []error }); ok {
@@ -139,10 +140,10 @@ func flatten(err error) []error {
 	if !ok || len(flat) == 1 {
 		return []error{err}
 	}
-	if prefix != "" {
-		flat[0] = errors.Wrap(flat[0], prefix)
+	if prefix == "" {
+		return flat
 	}
-	return flat
+	return lo.Map(flat, func(m error, _ int) error { return errors.Wrap(m, prefix) })
 }
 
 func isPathed(err error) bool {
@@ -165,7 +166,7 @@ func replaceIn(err error, replace func(error) (error, bool)) (error, bool) {
 	if err == nil {
 		return nil, false
 	}
-	if errPath, ok := err.(PathError); ok {
+	if errPath, ok := any(err).(PathError); ok {
 		if errPath.Err, ok = replaceIn(errPath.Err, replace); ok {
 			return errPath, true
 		}

@@ -281,7 +281,17 @@ var _ = Describe("Errors", func() {
 				required("c"),
 			)
 			Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(
-				"x.json: a: required\nb: required\nc: required",
+				"x.json: a: required\nx.json: b: required\nc: required",
+			))
+		})
+
+		It("Should send the text before a join whose path error is not first", func() {
+			err := errors.Wrap(errors.Join(
+				errors.Wrap(validate.ErrValidation, "bad unit"),
+				validate.PathedError(validate.ErrRequired, "name"),
+			), "x.json")
+			Expect(codec.Decode(codec.Encode(err, false))).To(MatchError(
+				"x.json: name: required\nx.json: bad unit",
 			))
 		})
 

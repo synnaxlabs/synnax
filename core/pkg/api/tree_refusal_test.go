@@ -65,9 +65,7 @@ var _ = Describe("Refusal of the files of a tree", func() {
 	apply := func(files map[string]string) error {
 		GinkgoHelper()
 		body := zip.Files{"params.json": MustSucceed(json.Codec.Encode(
-			apiimpact.UnitApplyParams{UnitPlanParams: apiimpact.UnitPlanParams{
-				Commit: strings.Repeat("a", 40),
-			}},
+			apiimpact.UnitApplyParams{Commit: strings.Repeat("a", 40)},
 		))}
 		for name, text := range files {
 			body["files/"+name] = []byte(text)
