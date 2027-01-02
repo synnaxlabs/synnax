@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,7 +16,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 import { url } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Backup } from "@/feature/core/Backup";
+import { Backup, LinkedBackups } from "@/feature/core/Backup";
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
 import { Page } from "@/platform/page";
@@ -57,6 +57,7 @@ export const Settings = (): ReactElement | null => {
         </PlatformSettings.Entry>
       )}
       <Backup />
+      <LinkedBackups />
     </Page.Card>
   );
 };

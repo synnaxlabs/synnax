@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 // Package builtin defines the built-in roles of the Core and their policies: Owner,
-// Engineer, Operator, Driver, and Viewer. The Core creates each one that is missing on
-// start, and never changes one that exists.
+// Engineer, Operator, Driver, and Viewer, and two for the user of a linked Core that
+// keeps backups: Managing Core with backups and Viewer with backups. The Core creates
+// each one that is missing on start, and never changes one that exists.
 package builtin
 
 import (
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -32,6 +34,9 @@ var (
 	operatorKey = uuid.MustParse("59b561d4-0e9c-4d72-a03b-74a548ce8013")
 	driverKey   = uuid.MustParse("09dc679b-8466-4e90-ad26-a3698e05cf97")
 	viewerKey   = uuid.MustParse("9a658a70-f1d8-4316-be24-c8d3478d9bcc")
+
+	managingBackupsKey = uuid.MustParse("fb0bec31-c351-42a2-bdde-73dcc72f5b77")
+	viewerBackupsKey   = uuid.MustParse("ef5fbdae-5ba2-4fd9-af67-0c7fe5a138b9")
 )
 
 // Role is a built-in role and the policies that it ships with.
@@ -45,9 +50,11 @@ type Role struct {
 func Roles() []Role {
 	return []Role{
 		{Role: viewerRole, Policies: viewerPolicies},
+		{Role: viewerBackupsRole, Policies: viewerBackupsPolicies},
 		{Role: driverRole, Policies: driverPolicies},
 		{Role: operatorRole, Policies: operatorPolicies},
 		{Role: engineerRole, Policies: engineerPolicies},
+		{Role: managingBackupsRole, Policies: managingBackupsPolicies},
 		{Role: ownerRole, Policies: ownerPolicies},
 	}
 }
@@ -377,4 +384,62 @@ var (
 			Internal: true,
 		},
 	}
+)
+
+// withBackups returns the policies of a role with the rights of base and the right to
+// make backups of this Core. A backup holds every password hash, so that right is in no
+// base but Owner. A policy belongs to one role, so each one is a copy, with the key at
+// its place in keys. The last key is for the backups, so a new policy of a base goes to
+// its end, and its key before the last one here.
+func withBackups(
+	r role.Role,
+	base []policy.Policy,
+	keys ...policy.Key,
+) []policy.Policy {
+	policies := make([]policy.Policy, 0, len(base)+1)
+	for i, p := range base {
+		p.Key, p.Role, p.Name = keys[i], r.Key, r.Name+": "+p.Name
+		policies = append(policies, p)
+	}
+	return append(policies, policy.Policy{
+		Key:  keys[len(base)],
+		Role: r.Key,
+		Name: r.Name + ": Backup Access",
+		Objects: []resource.ID{
+			{Type: resource.TypeBuiltin, Key: core.BackupResourceKey},
+		},
+		Actions:  []access.Action{access.ActionCreate},
+		Internal: true,
+	})
+}
+
+var (
+	viewerBackupsRole = role.Role{
+		Key:         viewerBackupsKey,
+		Name:        "Viewer with backups",
+		Description: "For the user of a linked Core that only views this one. View access to all resources, and can make backups of this Core.",
+		Internal:    true,
+	}
+	viewerBackupsPolicies = withBackups(
+		viewerBackupsRole,
+		viewerPolicies,
+		uuid.MustParse("5c9197b8-8acc-4eb9-a795-cfc5f5a42c03"),
+		uuid.MustParse("5231b30f-8f06-4ed0-8d26-2de13e858668"),
+		uuid.MustParse("2dca4987-2d33-4073-a883-76f9f2e96304"),
+	)
+	managingBackupsRole = role.Role{
+		Key:         managingBackupsKey,
+		Name:        "Managing Core with backups",
+		Description: "For the user of a linked Core that manages this one. Full access to system configuration, except for user management, and can make backups of this Core.",
+		Internal:    true,
+	}
+	managingBackupsPolicies = withBackups(
+		managingBackupsRole,
+		engineerPolicies,
+		uuid.MustParse("d1b5f882-e07e-4c93-93b8-f51fe777b760"),
+		uuid.MustParse("16684d16-af55-4e4f-9d4e-96600da5f211"),
+		uuid.MustParse("09a4433b-fdad-45d7-b3ea-d44695a05f9a"),
+		uuid.MustParse("89ff7bb6-e8c7-4817-bf1a-e455a02c5eab"),
+		uuid.MustParse("73464ec0-c70c-44eb-a9f0-2e229018ac80"),
+	)
 )

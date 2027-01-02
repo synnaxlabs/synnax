@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type link, user } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { link, user } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux } from "@synnaxlabs/pluto";
 import { type record, verbs } from "@synnaxlabs/x";
+import pluralize from "pluralize";
 import { type ReactElement, useEffect, useState } from "react";
 
 import {
@@ -22,8 +22,8 @@ import {
   retrieveScope,
   type Scope,
 } from "@/feature/core-link/remove";
+import { CoreLink } from "@/platform/core-link";
 import { Modals } from "@/platform/modals";
-import { UsedBy } from "@/platform/used-by";
 
 const RESOURCE_NAME = "link";
 const CANNOT_UNDO = "This action cannot be undone.";
@@ -45,14 +45,20 @@ const { useUpdate: useRemove } = Flux.createUpdate<RemoveParams>({
 
 /** Says what goes on this Core, and whether the other one can still log in to it. */
 const describeHere = (
-  { link: { name, route }, secret, user }: Scope,
+  { link, secret, sharers, backups, user }: Scope,
+  hereName: string,
   deletesUser: boolean,
 ): string => {
+  const { name, route } = link;
   const deleted: string[] = [];
   if (user != null && deletesUser)
     deleted.push(`the user ${user.name} with its API keys`);
   if (secret != null) deleted.push(`the secret ${secret.name}`);
   const sentences: string[] = [];
+  if (link.backups != null)
+    sentences.push(
+      CoreLink.describeRest({ hereName, name, stored: backups.length, sharers }),
+    );
   if (user != null)
     sentences.push(
       deletesUser
@@ -76,40 +82,6 @@ const describeThere = ({ link: { name, route } }: Scope): string => {
     : `${kept} ${name} also keeps its link to this Core.`;
 };
 
-interface BlockersProps extends Pick<Scope, "blockers"> {
-  deletes: boolean;
-  onChange: (deletes: boolean) => void;
-  onSelect: () => void;
-}
-
-/** The records that use the link, with the choice to delete them too. */
-const Blockers = ({
-  blockers,
-  deletes,
-  onChange,
-  onSelect,
-}: BlockersProps): ReactElement => {
-  const single = blockers.length === 1;
-  return (
-    <Flex.Box y gap="small">
-      <Text.Text weight={450}>
-        {single ? "This task uses the link:" : "These tasks use the link:"}
-      </Text.Text>
-      <UsedBy.List
-        kind={RESOURCE_NAME}
-        uses={blockers.map(({ record }) => ({ id: record }))}
-        onSelect={onSelect}
-      />
-      <Modals.ConfirmCheckbox
-        label={single ? "Also delete the task" : "Also delete the tasks"}
-        description="A running task stops first."
-        value={deletes}
-        onChange={onChange}
-      />
-    </Flex.Box>
-  );
-};
-
 interface DeleteParams {
   link: record.KeyedNamed<link.Key>;
 }
@@ -119,34 +91,45 @@ const Delete = ({
   close,
 }: Modals.ContentProps<DeleteParams, void>): ReactElement => {
   const { data: scope, variant, status } = useResultScope({ key });
+  const hereName = CoreLink.useHereName();
   const invalidate = useInvalidateScope();
   // The read has no live updates, so the next dialog reads again.
   useEffect(() => () => invalidate({ key }), []);
   const { update, variant: removing } = useRemove({ afterSuccess: () => close() });
   const [choosesUser, setChoosesUser] = useState<boolean | null>(null);
-  const [deletesBlockers, setDeletesBlockers] = useState(false);
+  const [deletesBackups, setDeletesBackups] = useState(false);
   const canDeleteUser = Access.useDeleteGranted(
     scope?.user == null ? [] : user.resourceID(scope.user.key),
   );
+  const canDeleteBackups = Access.useDeleteGranted(link.backup.RESOURCE_ID);
   const isBusy = removing === "loading";
   Modals.useBusy(isBusy);
   const deletesUser =
     scope?.user != null && canDeleteUser && (choosesUser ?? !scope.isUserPersonal);
-  const isBlocked = scope != null && scope.blockers.length > 0 && !deletesBlockers;
+  // Another link that keeps the backups needs them.
+  const canOffer =
+    scope != null && canDeleteBackups && CoreLink.findKeeper(scope.sharers) == null;
+  const stored = canOffer ? scope.backups.length : 0;
   const handleConfirm = (): void => {
     if (scope == null) return;
-    update({ ...scope, user: deletesUser ? scope.user?.key : undefined });
+    update({
+      ...scope,
+      user: deletesUser ? scope.user?.key : undefined,
+      backups: deletesBackups ? scope.backups : [],
+    });
   };
   return (
     <Modals.ConfirmLayout
       title="Link.Delete"
       icon={<Icon.Core />}
       message={`Are you sure you want to delete the link ${name}?`}
-      description={scope == null ? CANNOT_UNDO : describeHere(scope, deletesUser)}
+      description={
+        scope == null ? CANNOT_UNDO : describeHere(scope, hereName, deletesUser)
+      }
       confirm={{
         label: "Delete",
         variant: isBusy ? "loading" : "error",
-        disabled: scope == null || isBlocked,
+        disabled: scope == null,
       }}
       cancel={{ disabled: isBusy }}
       onConfirm={handleConfirm}
@@ -162,12 +145,12 @@ const Delete = ({
           disabled={!canDeleteUser}
         />
       )}
-      {scope != null && scope.blockers.length > 0 && (
-        <Blockers
-          blockers={scope.blockers}
-          deletes={deletesBlockers}
-          onChange={setDeletesBlockers}
-          onSelect={() => close()}
+      {stored > 0 && (
+        <Modals.ConfirmCheckbox
+          label={`Also delete its ${pluralize("backup", stored, true)}`}
+          description={`Without them, ${name} cannot be restored from this Core.`}
+          value={deletesBackups}
+          onChange={setDeletesBackups}
         />
       )}
       {scope != null && <Text.Text color={9}>{describeThere(scope)}</Text.Text>}

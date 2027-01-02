@@ -9,7 +9,7 @@
 
 import "@/feature/cluster/Panel.css";
 
-import type { metrics } from "@synnaxlabs/client";
+import type { link, metrics } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -18,9 +18,12 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { primitive, Size, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
+import { Backups } from "@/feature/cluster/Backups";
+import { Fact } from "@/feature/cluster/Fact";
 import { percentText, sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
+  HERE,
   isBroken,
   type Member,
   type Pair,
@@ -32,22 +35,6 @@ import { CSS } from "@/platform/css";
 import { Version } from "@/platform/version";
 
 const B = "cluster-panel";
-
-interface FactProps {
-  name: string;
-  value: string;
-  /** Numeric for a value that changes in place. */
-  variant?: Text.Variant;
-}
-
-const Fact = ({ name, value, variant }: FactProps): ReactElement => (
-  <Flex.Box x justify="between" gap="large">
-    <Text.Text color={9}>{name}</Text.Text>
-    <Text.Text variant={variant} overflow="fade">
-      {value}
-    </Text.Text>
-  </Flex.Box>
-);
 
 interface LoadFactsProps {
   load: metrics.Load;
@@ -139,6 +126,7 @@ interface CorePanelProps extends Omit<PanelProps, "chosen"> {
 const CorePanel = ({
   member,
   cluster: { members, pairs },
+  links: hereLinks,
   now,
   onChoose,
   onLit,
@@ -187,6 +175,13 @@ const CorePanel = ({
           {primitive.isNonZero(address) && <Fact name="Address" value={address} />}
         </Flex.Box>
       )}
+      <Backups
+        member={member}
+        link={hereLinks.find((l) => l.key === key)}
+        links={hereLinks}
+        hereName={names.get(HERE) ?? ""}
+        now={now}
+      />
       {links.length > 0 && (
         <Flex.Box
           y
@@ -256,6 +251,8 @@ const LinkPanel = ({
 
 export interface PanelProps {
   cluster: Cluster;
+  /** The links of this Core. */
+  links: link.Link[];
   now: TimeStamp;
   chosen: Target;
   onChoose: (target: Target | null) => void;

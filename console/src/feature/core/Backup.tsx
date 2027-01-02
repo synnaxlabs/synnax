@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { core, DisconnectedError } from "@synnaxlabs/client";
+import { core, DisconnectedError, link } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -16,6 +16,7 @@ import { TimeStamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Core } from "@/platform/core";
+import { CoreLink } from "@/platform/core-link";
 import { Runtime } from "@/platform/runtime";
 import { Settings } from "@/platform/settings";
 
@@ -39,7 +40,7 @@ export const Backup = (): ReactElement | null => {
   return (
     <Settings.Entry
       label="Backup"
-      description="Holds every record of the Core, but no telemetry. The file has password hashes and encrypted secrets in it, so keep it in a safe place. Keep a copy of the secrets.key file of this Core too. Without it, a restore clears the secrets and the passwords."
+      description="Holds every record of the Core, but no telemetry. The file has password hashes and encrypted secrets in it, so keep it in a safe place. Keep a copy of the secrets.key file of this Core too. Without it, a restore clears the password of every user and the value of every stored secret."
     >
       <Button.Button variant="outlined" disabled={!connected} onClick={handleSave}>
         <Icon.Export />
@@ -48,3 +49,23 @@ export const Backup = (): ReactElement | null => {
     </Settings.Entry>
   );
 };
+
+const OpenLinkedBackups = (): ReactElement | null => {
+  const { data = [] } = CoreLink.useBackups();
+  const open = CoreLink.useBackupsModal();
+  if (data.length === 0) return null;
+  return (
+    <Settings.Entry
+      label="Backups of other Cores"
+      description="This Core keeps them over its links. They stay when a link is deleted."
+    >
+      <Button.Button variant="outlined" onClick={() => open()}>
+        {CoreLink.showBackupsLabel(data.length)}
+      </Button.Button>
+    </Settings.Entry>
+  );
+};
+
+/** Leads to the backups of linked Cores. Shows nothing while this Core has none. */
+export const LinkedBackups = (): ReactElement | null =>
+  Access.useRetrieveGranted(link.backup.RESOURCE_ID) ? <OpenLinkedBackups /> : null;

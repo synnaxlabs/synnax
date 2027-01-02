@@ -1953,6 +1953,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Storage:         cfg.Storage,
 		Link:            l.Link,
+		Core:            l.Core,
 		Status:          l.Status,
 	}); !ok(err, nil) {
 		return nil, err

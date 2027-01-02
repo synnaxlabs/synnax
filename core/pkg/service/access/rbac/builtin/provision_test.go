@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/builtin"
@@ -369,6 +370,44 @@ var _ = Describe("Provision", func() {
 				Expect(stored).To(Equal(p))
 			}
 		}
+	})
+
+	DescribeTable(
+		"Should give a role with backups its base and the right to make backups",
+		func(name, base string) {
+			roleOf := func(name string) builtin.Role {
+				GinkgoHelper()
+				return MustBeOK(lo.Find(builtin.Roles(), func(r builtin.Role) bool {
+					return r.Role.Name == name
+				}))
+			}
+			type right struct {
+				Objects []resource.ID
+				Actions []access.Action
+			}
+			rightsOf := func(r builtin.Role) []right {
+				return lo.Map(r.Policies, func(p policy.Policy, _ int) right {
+					return right{Objects: p.Objects, Actions: p.Actions}
+				})
+			}
+			r := roleOf(name)
+			Expect(rightsOf(r)).To(Equal(append(rightsOf(roleOf(base)), right{
+				Objects: []resource.ID{{Type: resource.TypeBuiltin, Key: "backup"}},
+				Actions: []access.Action{access.ActionCreate},
+			})))
+			Expect(r.Policies).To(HaveEach(HaveField("Role", r.Role.Key)))
+		},
+		Entry("that only views", "Viewer with backups", "Viewer"),
+		Entry("that manages", "Managing Core with backups", "Engineer"),
+	)
+
+	It("Should give each policy a key of its own", func() {
+		keys := lo.FlatMap(builtin.Roles(), func(r builtin.Role, _ int) []policy.Key {
+			return lo.Map(r.Policies, func(p policy.Policy, _ int) policy.Key {
+				return p.Key
+			})
+		})
+		Expect(lo.Uniq(keys)).To(HaveLen(len(keys)))
 	})
 
 	It("Should not change an edited built-in role or policy", func(ctx SpecContext) {

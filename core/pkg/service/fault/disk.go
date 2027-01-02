@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,7 +40,7 @@ func diskLowDescription(err error) string {
 		left = fmt.Sprintf("about %d days", low.Days)
 	}
 	return fmt.Sprintf(
-		"The disk fills in %s at the current rate. Delete data or add space.",
+		"The disk fills in %s at the recent rate. Delete data or add space.",
 		left,
 	)
 }
