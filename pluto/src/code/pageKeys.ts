@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import type { IKeybindingService } from "@codingame/monaco-vscode-api/services";
 import type * as monacoT from "@codingame/monaco-vscode-editor-api";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { map } from "@synnaxlabs/x";
 import { useEffect } from "react";
 
 type Monaco = typeof monacoT;
@@ -90,7 +91,7 @@ const workbenchCommandsOf = (
     if (!isDefault || command?.startsWith("workbench.") !== true) continue;
     const [first] = chords;
     if (first == null) continue;
-    commands.set(first, [...(commands.get(first) ?? []), command]);
+    map.getOrInsert(commands, first, () => []).push(command);
   }
   return commands;
 };

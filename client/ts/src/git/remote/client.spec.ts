@@ -140,6 +140,13 @@ describe("git.remote.Client", () => {
     });
   });
 
+  describe("changes and commit", () => {
+    it("should fail when the Core has no remote", async () => {
+      await expect(client.git.changes.retrieve()).rejects.toThrow(NotFoundError);
+      await expect(client.git.commit("Change the rig")).rejects.toThrow(NotFoundError);
+    });
+  });
+
   describe("push", () => {
     it("should fail when the host does not answer", async () => {
       await create();

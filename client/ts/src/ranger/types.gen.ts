@@ -16,6 +16,7 @@ import { color } from "@/color";
 import { label } from "@/label";
 import { project } from "@/project";
 import { resource } from "@/resource";
+import { task } from "@/task";
 
 export const STAGES = ["to_do", "in_progress", "completed"] as const;
 const stageZSchema = z.enum(STAGES);
@@ -51,6 +52,12 @@ const unitCommitZSchema = z.object({
    * repository.
    */
   path: z.string(),
+  /**
+   * modified is true when the records of the unit differed from the commit just before
+   * the attach. A record that the commit has no file for counts. One that no file can
+   * hold, such as a device, does not. Absent when the Core did not compare them.
+   */
+  modified: z.boolean().optional(),
 });
 type UnitCommitZSchema = typeof unitCommitZSchema;
 export interface UnitCommitZ extends UnitCommitZSchema {}
@@ -103,7 +110,67 @@ export interface CommitMissingAttachWarning extends z.infer<
   typeof commitMissingAttachWarningZ
 > {}
 
-export const ATTACH_WARNING_TYPES = ["no_commit", "commit_missing"] as const;
+const modifiedAttachWarningZSchema = z.object({
+  type: z.literal("modified"),
+  /** project is the project that is the unit. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+});
+type ModifiedAttachWarningZSchema = typeof modifiedAttachWarningZSchema;
+export interface ModifiedAttachWarningZ extends ModifiedAttachWarningZSchema {}
+/**
+ * ModifiedAttachWarning means that the records of a unit differ from its commit in the
+ * range.
+ */
+export const modifiedAttachWarningZ: ModifiedAttachWarningZ =
+  modifiedAttachWarningZSchema;
+export interface ModifiedAttachWarning extends z.infer<typeof modifiedAttachWarningZ> {}
+
+const notComparedAttachWarningZSchema = z.object({
+  type: z.literal("not_compared"),
+  /** project is the project that is the unit. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /** reason says why the Core did not compare the unit and what to do now. */
+  reason: z.string(),
+});
+type NotComparedAttachWarningZSchema = typeof notComparedAttachWarningZSchema;
+export interface NotComparedAttachWarningZ extends NotComparedAttachWarningZSchema {}
+/**
+ * NotComparedAttachWarning means that the Core could not tell whether the records of a
+ * unit differ from its commit in the range.
+ */
+export const notComparedAttachWarningZ: NotComparedAttachWarningZ =
+  notComparedAttachWarningZSchema;
+export interface NotComparedAttachWarning extends z.infer<
+  typeof notComparedAttachWarningZ
+> {}
+
+const changedSinceDeployAttachWarningZSchema = z.object({
+  type: z.literal("changed_since_deploy"),
+  /** project is the project that is the unit. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /** tasks are the running tasks that a new deploy would change. */
+  tasks: task.keyZ.array().default(() => []),
+});
+type ChangedSinceDeployAttachWarningZSchema =
+  typeof changedSinceDeployAttachWarningZSchema;
+export interface ChangedSinceDeployAttachWarningZ extends ChangedSinceDeployAttachWarningZSchema {}
+/**
+ * ChangedSinceDeployAttachWarning means that tasks of a unit run an older config than
+ * the one in the Core.
+ */
+export const changedSinceDeployAttachWarningZ: ChangedSinceDeployAttachWarningZ =
+  changedSinceDeployAttachWarningZSchema;
+export interface ChangedSinceDeployAttachWarning extends z.infer<
+  typeof changedSinceDeployAttachWarningZ
+> {}
+
+export const ATTACH_WARNING_TYPES = [
+  "no_commit",
+  "commit_missing",
+  "modified",
+  "not_compared",
+  "changed_since_deploy",
+] as const;
 const attachWarningTypeZSchema = z.enum(ATTACH_WARNING_TYPES);
 type AttachWarningTypeZSchema = typeof attachWarningTypeZSchema;
 export interface AttachWarningTypeZ extends AttachWarningTypeZSchema {}
@@ -113,20 +180,32 @@ export type AttachWarningType = z.infer<typeof attachWarningTypeZ>;
 const attachWarningZSchema = z.discriminatedUnion("type", [
   noCommitAttachWarningZ,
   commitMissingAttachWarningZ,
+  modifiedAttachWarningZ,
+  notComparedAttachWarningZ,
+  changedSinceDeployAttachWarningZ,
 ]);
 type AttachWarningZSchema = typeof attachWarningZSchema;
 export interface AttachWarningZ extends AttachWarningZSchema {}
 /**
- * AttachWarning is a part of the configuration that an attach could not record or keep.
+ * AttachWarning is a way in which the commits that an attach recorded are not the whole
+ * configuration of the Core at that time.
  */
 export const attachWarningZ: AttachWarningZ = attachWarningZSchema;
-export type AttachWarning = NoCommitAttachWarning | CommitMissingAttachWarning;
+export type AttachWarning =
+  | NoCommitAttachWarning
+  | CommitMissingAttachWarning
+  | ModifiedAttachWarning
+  | NotComparedAttachWarning
+  | ChangedSinceDeployAttachWarning;
 
 export const ATTACH_WARNING_SCHEMAS: {
   [K in AttachWarningType]: z.ZodType<Extract<AttachWarning, { type: K }>>;
 } = {
   no_commit: noCommitAttachWarningZ,
   commit_missing: commitMissingAttachWarningZ,
+  modified: modifiedAttachWarningZ,
+  not_compared: notComparedAttachWarningZ,
+  changed_since_deploy: changedSinceDeployAttachWarningZ,
 };
 const configurationZSchema = z.object({
   /** time is when a person attached the configuration. */
@@ -194,7 +273,7 @@ const cursorZSchema = z.object({
   /** key is the key of the range at the position. */
   key: keyZ,
   /** name is the name of the range at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
   /**
    * timeRangeStart is the time range start of the range at the position, when the order
    * sorts by it.
@@ -276,7 +355,7 @@ const payloadZSchema = z.object({
   /** key is the unique identifier for this range. */
   key: keyZ,
   /** name is a human-readable name for the range. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * hasChildren is true when a range is nested in the range, derived on read and not
    * persisted.

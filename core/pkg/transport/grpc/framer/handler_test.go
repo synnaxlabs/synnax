@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	distframer "github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -38,21 +39,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/proto"
 )
 
-// selection names a unit in each of the ways that a reader can, and selectionPB is its
-// message.
+// selection names a unit in each of the ways that a gRPC reader can, and selectionPB is
+// its message.
 var (
 	selection = framer.UnitSelection{
-		Stored: true,
-		Texts:  map[channel.Key]string{3: "psi"},
-		Keys:   map[channel.Key]uint16{7: 2},
+		Texts: map[channel.Key]string{3: "psi"},
+		Keys:  map[channel.Key]uint16{7: 2},
 	}
 	selectionPB = &grpcframer.UnitSelection{
-		Stored: true,
-		Texts:  map[uint32]string{3: "psi"},
-		Keys:   map[uint32]uint32{7: 2},
+		Texts: map[uint32]string{3: "psi"},
+		Keys:  map[uint32]uint32{7: 2},
 	}
 )
 
@@ -85,6 +83,16 @@ func newClientCodec(ctx context.Context, keys channel.Keys) *codec.Codec {
 	cdc := codec.NewDynamic(apiChannelSvc)
 	Expect(cdc.Update(ctx, keys)).To(Succeed())
 	return cdc
+}
+
+// keyUpdate returns the update of a streamer whose n-th request to name keys, all of
+// type int64, named keys.
+func keyUpdate(n int, keys channel.Keys) *distframer.StreamerKeyUpdate {
+	dataTypes := make([]telem.DataType, len(keys))
+	for i := range dataTypes {
+		dataTypes[i] = telem.Int64T
+	}
+	return &distframer.StreamerKeyUpdate{Named: n, Keys: keys, DataTypes: dataTypes}
 }
 
 // serve makes srv receive count requests and then send responses. It returns the
@@ -687,22 +695,15 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Eventually(errs).Should(Receive(matchTooManyKeys()))
 		})
 
-		It("Should translate the units of the request and of the ack", func(
-			ctx SpecContext,
-		) {
+		It("Should translate the units of a request", func(ctx SpecContext) {
 			keys := createVirtualChannel(ctx, telem.Int32T)
-			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
-				Variant: framer.IteratorResponseVariantAck,
-				Ack:     true,
-				Units:   selection,
-			})
+			requests, _ := serve(transport.FrameIterator, 1)
 			open := openRequest(keys)
 			open.Units = selectionPB
-			res := exchange(MustSucceed(client.Exec(ctx)), 1, open)[0]
+			exchange(MustSucceed(client.Exec(ctx)), 0, open)
 			var req framer.IteratorRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req.Units).To(Equal(selection))
-			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
 		})
 
 		It("Should send an ack without a frame or a buffer", func(ctx SpecContext) {
@@ -841,14 +842,14 @@ var _ = Describe("gRPC Framer Transport", func() {
 		})
 
 		It(
-			"Should encode the frames after a later request's Applied under its keys",
+			"Should encode the frames after a later request's KeyUpdate under its keys",
 			func(
 				ctx SpecContext,
 			) {
 				a := createVirtualChannel(ctx, telem.Int64T)
 				b := createVirtualChannel(ctx, telem.Int64T)
 				both := append(slices.Clone(a), b...)
-				serve(
+				requests, _ := serve(
 					transport.FrameStreamer,
 					2,
 					framer.StreamerResponse{
@@ -862,7 +863,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 							b,
 							[]telem.Series{telem.NewSeriesV[int64](2)},
 						),
-						Applied: 1,
+						KeyUpdate: keyUpdate(1, both),
 					},
 				)
 				res := exchange(
@@ -871,6 +872,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 					&grpcframer.StreamerRequest{Keys: a.Uint32()},
 					&grpcframer.StreamerRequest{Keys: both.Uint32()},
 				)
+				var open, update framer.StreamerRequest
+				Eventually(requests).Should(Receive(&open))
+				Eventually(requests).Should(Receive(&update))
+				Expect(open.DataTypes).To(BeEmpty())
+				Expect(update.DataTypes).To(Equal(
+					[]telem.DataType{telem.Int64T, telem.Int64T},
+				))
 				dec := newClientCodec(ctx, a)
 				Expect(dec.Update(ctx, both)).To(Succeed())
 				first := MustSucceed(dec.Decode(res[0].Buffer))
@@ -883,7 +891,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 			},
 		)
 
-		It("Should apply the keys of a request at an empty response's Applied", func(
+		It("Should apply the keys of a request at an empty response's KeyUpdate", func(
 			ctx SpecContext,
 		) {
 			a := createVirtualChannel(ctx, telem.Int64T)
@@ -892,13 +900,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 			serve(
 				transport.FrameStreamer,
 				2,
-				framer.StreamerResponse{Ack: true, Applied: 1},
+				framer.StreamerResponse{Ack: true, KeyUpdate: keyUpdate(1, both)},
 				framer.StreamerResponse{
 					Frame: frame.NewMulti(
 						b,
 						[]telem.Series{telem.NewSeriesV[int64](2)},
 					),
-					Applied: 1,
+					KeyUpdate: keyUpdate(1, both),
 				},
 			)
 			res := exchange(
@@ -917,7 +925,7 @@ var _ = Describe("gRPC Framer Transport", func() {
 		}, SpecTimeout(10*time.Second))
 
 		It(
-			"Should keep the keys of the frames at the Applied of an empty request",
+			"Should keep the keys of the frames at the KeyUpdate of an empty request",
 			func(
 				ctx SpecContext,
 			) {
@@ -931,14 +939,14 @@ var _ = Describe("gRPC Framer Transport", func() {
 							a,
 							[]telem.Series{telem.NewSeriesV[int64](1)},
 						),
-						Applied: 1,
+						KeyUpdate: &distframer.StreamerKeyUpdate{},
 					},
 					framer.StreamerResponse{
 						Frame: frame.NewMulti(
 							b,
 							[]telem.Series{telem.NewSeriesV[int64](2)},
 						),
-						Applied: 2,
+						KeyUpdate: keyUpdate(1, b),
 					},
 				)
 				res := exchange(
@@ -970,8 +978,8 @@ var _ = Describe("gRPC Framer Transport", func() {
 			both := append(slices.Clone(a), b...)
 			ofB := func(v int64) framer.StreamerResponse {
 				return framer.StreamerResponse{
-					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
-					Applied: 1,
+					Frame:     frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					KeyUpdate: keyUpdate(1, both),
 				}
 			}
 			serve(
@@ -1020,32 +1028,16 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 		})
 
-		It("Should translate the units of a request and of an ack", func(
-			ctx SpecContext,
-		) {
-			requests, _ := serve(transport.FrameStreamer, 1, framer.StreamerResponse{
-				Ack:   true,
-				Units: selection,
-			})
-			res := exchange(
+		It("Should translate the units of a request", func(ctx SpecContext) {
+			requests, _ := serve(transport.FrameStreamer, 1)
+			exchange(
 				MustSucceed(client.Exec(ctx)),
-				1,
+				0,
 				&grpcframer.StreamerRequest{Units: selectionPB},
-			)[0]
+			)
 			var req framer.StreamerRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req.Units).To(Equal(selection))
-			Expect(proto.Equal(res.Units, selectionPB)).To(BeTrue())
-		})
-
-		It("Should send no units when a response names none", func(ctx SpecContext) {
-			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
-			res := exchange(
-				MustSucceed(client.Exec(ctx)),
-				1,
-				&grpcframer.StreamerRequest{},
-			)[0]
-			Expect(res.Units).To(BeNil())
 		})
 
 		It("Should receive a request for an ack", func(ctx SpecContext) {

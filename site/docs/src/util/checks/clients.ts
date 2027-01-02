@@ -47,17 +47,17 @@ export const clients = (): Check => {
       const blocks = elements(html, "div", "data-tabs-query", "client").filter(
         ({ tag }) => attrOf(tag, "data-tabs-picker") == null,
       );
-      blocks.forEach(({ body }, i) => {
+      for (const [i, { body }] of blocks.entries()) {
         const tabs = [...body.matchAll(TAB)].map((m) => attrOf(m[0], "data-tab-key"));
         const missing = REQUIRED.filter(
           (key) => !tabs.includes(key) && reasonOf(body, key) === "",
         );
-        if (missing.length === 0) return;
+        if (missing.length === 0) continue;
         found.push({
           message: `${locate(route, BLOCK, i)} - no reason for missing ${missing.join(", ")}`,
           at: locateSource(route, BLOCK, i),
         });
-      });
+      }
       return [];
     },
     finish: async (ctx) => {

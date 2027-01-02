@@ -375,13 +375,13 @@ describe("lineplot/toolbar/Toolbar", () => {
     );
   });
 
-  it("renames the plot from the properties tab", async () => {
+  it("renames the plot from the properties tab, without the spaces at the ends", async () => {
     const { key, name } = await renderToolbar();
     fireEvent.click(await screen.findByText("Properties"));
     await screen.findByText("Show title");
     const newName = uniqueName("renamed");
     const input = await waitFor(() => screen.getByDisplayValue(name));
-    fireEvent.change(input, { target: { value: newName } });
+    fireEvent.change(input, { target: { value: ` ${newName} ` } });
     // The title commits on blur, so a keystroke alone must not reach the server.
     await act(async () => {});
     expect((await client.linePlots.retrieve(key)).name).toBe(name);

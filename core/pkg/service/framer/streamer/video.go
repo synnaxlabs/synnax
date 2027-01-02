@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,9 +12,9 @@ package streamer
 import (
 	"context"
 	"slices"
-	"sync"
 
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/signal"
@@ -46,17 +46,15 @@ type videoQueue struct {
 	// counted is the number of queued responses that videoOnly is false for. At
 	// backlog, the stage takes no more, so the relay drops.
 	counted int
-	// keys holds the channels that the reader asks for.
-	keys channel.Keys
+	// openKeys holds the channels that the reader asked for at its open.
+	openKeys channel.Keys
 	// channels holds each video channel that the reader has started.
 	channels map[channel.Key]*videoChannel
 	// applied is the total of the requests whose keys the stage took.
 	applied int
-	// stages holds the keys of the requests after applied, in order.
-	stages struct {
-		sync.Mutex
-		keys []channel.Keys
-	}
+	// update holds the channels that the reader asks for since its open. It is nil
+	// while applied is zero.
+	update *framer.StreamerKeyUpdate
 }
 
 type videoChannel struct {
@@ -78,78 +76,80 @@ func newVideoQueue(cfg Config, now func() telem.TimeStamp) *videoQueue {
 		missedRequested: cfg.MissedRequested,
 		backlog:         cfg.Backlog,
 		now:             now,
-		keys:            cfg.Keys,
+		openKeys:        cfg.Keys,
 		channels:        make(map[channel.Key]*videoChannel),
 	}
 }
 
-// stage holds the keys of a request until a response counts it in Applied. It may run
-// beside Flow.
-func (q *videoQueue) stage(keys channel.Keys) {
-	q.stages.Lock()
-	defer q.stages.Unlock()
-	q.stages.keys = append(q.stages.keys, keys)
-}
-
-// apply takes the stages of the requests up to applied. A channel that a request leaves
-// out starts again at a keyframe, since the reader does not get the frames until a
-// request adds it back.
-func (q *videoQueue) apply(applied int) {
-	if applied <= q.applied {
+// apply takes the keys of the requests that res counts. A channel that a request left
+// out starts again at a keyframe, since the reader did not get the frames until a
+// request added it back.
+func (q *videoQueue) apply(res Response) {
+	if res.Applied <= q.applied {
 		return
 	}
-	q.stages.Lock()
-	n := applied - q.applied
-	taken := q.stages.keys[:n]
-	q.stages.keys = q.stages.keys[n:]
-	q.stages.Unlock()
-	q.applied = applied
-	for _, keys := range taken {
-		q.keys = keys
-		for key := range q.channels {
-			if !keys.Contains(key) {
-				delete(q.channels, key)
-			}
+	for key := range q.channels {
+		since, ok := res.KeyUpdate.Since[key]
+		if !ok || since > q.applied {
+			delete(q.channels, key)
 		}
 	}
+	q.applied, q.update = res.Applied, res.KeyUpdate
+}
+
+// wants reports whether the reader asks for the channel with key.
+func (q *videoQueue) wants(key channel.Key) bool {
+	if q.update == nil {
+		return q.openKeys.Contains(key)
+	}
+	_, ok := q.update.Since[key]
+	return ok
 }
 
 // Flow implements confluence.Flow.
 func (q *videoQueue) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(q.Out)
-	sCtx.Go(func(ctx context.Context) error {
-		for {
-			var (
-				in   = q.In.Outlet()
-				out  chan<- Response
-				next Response
-			)
-			if q.counted >= q.backlog {
-				in = nil
-			}
-			if len(q.queue) > 0 {
-				// The head may be late with no new frame to check it.
-				q.dropLate(q.queue[0].Frame, false)
-			}
-			if len(q.queue) > 0 {
-				out, next = q.Out.Inlet(), q.queue[0].Response
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case out <- next:
-				q.atRead = false
-				q.pop()
-			case res, ok := <-in:
-				if !ok {
-					return q.drain(ctx)
-				}
-				q.atRead = false
-				q.receive(res)
-			}
+	sCtx.Go(q.serve, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (q *videoQueue) Run(ctx context.Context) error {
+	defer q.Out.Close()
+	return q.serve(ctx)
+}
+
+func (q *videoQueue) serve(ctx context.Context) error {
+	for {
+		var (
+			in   = q.In.Outlet()
+			out  chan<- Response
+			next Response
+		)
+		if q.counted >= q.backlog {
+			in = nil
 		}
-	}, o.Signal...)
+		if len(q.queue) > 0 {
+			// The head may be late with no new frame to check it.
+			q.dropLate(q.queue[0].Frame, false)
+		}
+		if len(q.queue) > 0 {
+			out, next = q.Out.Inlet(), q.queue[0].Response
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case out <- next:
+			q.atRead = false
+			q.pop()
+		case res, ok := <-in:
+			if !ok {
+				return q.drain(ctx)
+			}
+			q.atRead = false
+			q.receive(res)
+		}
+	}
 }
 
 // drain sends the queued responses after the inlet closes.
@@ -220,7 +220,7 @@ func videoOnly(fr frame.Frame) bool {
 
 // receive queues res without the video that does not decode.
 func (q *videoQueue) receive(res Response) {
-	q.apply(res.Applied)
+	q.apply(res)
 	if res.Missed {
 		for key := range res.MissedRanges {
 			if ch, ok := q.channels[key]; ok {
@@ -351,7 +351,7 @@ func cut(
 // backlog and stop the other channels of the reader.
 func (q *videoQueue) unwanted(fr frame.Frame) bool {
 	for key, s := range fr.Entries() {
-		if s.DataType != telem.TimestampT || q.keys.Contains(key) {
+		if s.DataType != telem.TimestampT || q.wants(key) {
 			return false
 		}
 	}

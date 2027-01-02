@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -169,6 +169,54 @@ var _ = Describe("Relay", func() {
 		freeWrite := func(v int64) relay.Response {
 			return relay.Response{Frame: frame.NewUnary(freeKey, telem.NewSeriesV(v))}
 		}
+
+		// runStreamer runs a streamer of the free channel until its open ack. It
+		// returns the channel with the error of the run.
+		runStreamer := func(ctx context.Context, r *relay.Relay) (
+			confluence.Inlet[relay.Request],
+			confluence.Outlet[relay.Response],
+			<-chan error,
+		) {
+			GinkgoHelper()
+			s := MustSucceed(r.NewStreamer(relay.StreamerConfig{
+				Keys:        channel.Keys{freeKey},
+				SendOpenAck: new(true),
+			}))
+			runner, ok := s.(confluence.Runner)
+			Expect(ok).To(BeTrue())
+			requests, responses := confluencetestutil.Attach(s, 10)
+			ended := make(chan error, 1)
+			go func() { ended <- runner.Run(ctx) }()
+			Eventually(responses.Outlet()).Should(Receive())
+			return requests, responses, ended
+		}
+
+		It("Should run a streamer until its input closes", func(ctx SpecContext) {
+			writes := confluence.NewStream[relay.Response](1)
+			r := openRelay(relay.Config{Writes: writes})
+			StartRun(r.Run)
+			requests, responses, ended := runStreamer(ctx, r)
+			writes.Inlet() <- freeWrite(7)
+			var res relay.Response
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(SeriesAt(res.Frame, 0)).To(MatchSeriesDataV[int64](7))
+			requests.Close()
+			Eventually(ended).Should(Receive(BeNil()))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
+
+		It("Should run a streamer until its context ends", func(ctx SpecContext) {
+			r := openRelay(relay.Config{
+				Writes: confluence.NewStream[relay.Response](1),
+			})
+			StartRun(r.Run)
+			canceled, cancel := context.WithCancel(ctx)
+			defer cancel()
+			_, responses, ended := runStreamer(canceled, r)
+			cancel()
+			Eventually(ended).Should(Receive(MatchError(context.Canceled)))
+			Expect(responses.Outlet()).To(BeClosed())
+		})
 
 		It("Should fail a second Run", func(ctx SpecContext) {
 			r := openRelay(relay.Config{
@@ -1603,6 +1651,7 @@ var _ = Describe("Relay", func() {
 				var got relay.Response
 				Eventually(res.Outlet()).Should(Receive(&got))
 				Expect(got.Applied).To(BeZero())
+				Expect(got.KeyUpdate).To(BeNil())
 				req.Inlet() <- relay.Request{Keys: channel.Keys{a, b}}
 				req.Inlet() <- relay.Request{
 					Keys:         channel.Keys{a, b},
@@ -1632,6 +1681,52 @@ var _ = Describe("Relay", func() {
 				confluence.Drain(res)
 			},
 		)
+
+		It("Should carry the keys of the last request and when each channel came", func(
+			ctx SpecContext,
+		) {
+			svc := testutil.NewNode(ctx)
+			chs := MustSucceed(svc.CreateChannels(ctx, []channel.Channel{
+				{Name: "update_a", Virtual: true, DataType: telem.Int64T},
+				{Name: "update_b", Virtual: true, DataType: telem.Float32T},
+			}))
+			a, b := chs[0].Key(), chs[1].Key()
+			reader := MustSucceed(svc.Framer.NewStreamer(relay.StreamerConfig{
+				Keys: channel.Keys{a, b},
+			}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			req, res := confluencetestutil.Attach(reader, 10)
+			reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			// b leaves and comes back with no response between.
+			req.Inlet() <- relay.Request{
+				Keys:      channel.Keys{a},
+				DataTypes: []telem.DataType{telem.Int64T},
+			}
+			req.Inlet() <- relay.Request{
+				Keys:         channel.Keys{a, b},
+				DataTypes:    []telem.DataType{telem.Int64T, telem.Float32T},
+				AckRequested: true,
+			}
+			var got relay.Response
+			Eventually(res.Outlet()).Should(Receive(&got))
+			Expect(got.KeyUpdate).To(HaveValue(Equal(relay.KeyUpdate{
+				Since:     map[channel.Key]int{a: 0, b: 2},
+				Named:     2,
+				Keys:      channel.Keys{a, b},
+				DataTypes: []telem.DataType{telem.Int64T, telem.Float32T},
+			})))
+			req.Inlet() <- relay.Request{AckRequested: true}
+			Eventually(res.Outlet()).Should(Receive(&got))
+			Expect(got.KeyUpdate).To(HaveValue(Equal(relay.KeyUpdate{
+				Since:     map[channel.Key]int{},
+				Named:     2,
+				Keys:      channel.Keys{a, b},
+				DataTypes: []telem.DataType{telem.Int64T, telem.Float32T},
+			})))
+			req.Close()
+			confluence.Drain(res)
+		})
 	})
 	// The relay does not validate streamer keys against storage: the service layer
 	// validates at open time, but a channel can be deleted between that check and the

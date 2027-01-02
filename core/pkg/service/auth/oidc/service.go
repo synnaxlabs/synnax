@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/oauth2"
@@ -94,6 +95,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 5 seconds.
 	DiscoveryTimeout time.Duration
+	// Clock tells the time, for the wait after a failed discovery.
+	//
+	// [OPTIONAL] - Defaults to the system clock.
+	Clock xtime.Clock
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -107,6 +112,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Providers = override.Slice(c.Providers, other.Providers)
 	c.CopyPicture = override.Nil(c.CopyPicture, other.CopyPicture)
 	c.DiscoveryTimeout = override.Numeric(c.DiscoveryTimeout, other.DiscoveryTimeout)
+	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
 }
 
@@ -117,6 +123,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("user", c.User)
 	v.Ternary("new_user_role", c.NewUserRole == uuid.Nil(), "must be set")
 	v.Positive("discovery_timeout", c.DiscoveryTimeout)
+	v.NotNil("clock", c.Clock)
 	names := make(set.Set[string], len(c.Providers))
 	for _, p := range c.Providers {
 		v.Ternary("providers", p.Name == "", "name must be set")
@@ -135,6 +142,7 @@ type Service struct {
 	indexes   indexes
 	providers map[string]*provider
 	issuers   set.Set[string]
+	logouts   logouts
 	// reads holds the providers whose discovery documents Run reads next.
 	reads chan *provider
 	mu    struct {
@@ -166,7 +174,8 @@ const retryAfter = 30 * time.Second
 // retryAfter.
 type provider struct {
 	Provider
-	mu struct {
+	clock xtime.Clock
+	mu    struct {
 		sync.Mutex
 		discovered *gooidc.Provider
 		err        error
@@ -184,7 +193,7 @@ func (p *provider) state() (*gooidc.Provider, error) {
 	if p.mu.err == nil {
 		return p.mu.discovered, nil
 	}
-	if time.Since(p.mu.failed) >= retryAfter {
+	if p.clock.Now().Sub(p.mu.failed) >= retryAfter {
 		return nil, nil
 	}
 	return nil, p.mu.err
@@ -216,6 +225,37 @@ func (s *Service) read(p *provider) <-chan struct{} {
 	return reading
 }
 
+// rereadLimit refuses a second read of the same URL within rereadInterval of one that
+// succeeded. go-oidc keeps the client of the discovery to read the signing keys, and it
+// reads them again for each token whose signature matches no key it has. Anyone can
+// send such a token to [Service.LogOut].
+type rereadLimit struct {
+	http.RoundTripper
+	mu  sync.Mutex
+	url string
+	at  time.Time
+}
+
+const rereadInterval = 10 * time.Second
+
+// RoundTrip implements http.RoundTripper.
+func (l *rereadLimit) RoundTrip(req *http.Request) (*http.Response, error) {
+	url := req.URL.String()
+	l.mu.Lock()
+	limited := l.url == url && time.Since(l.at) < rereadInterval
+	l.mu.Unlock()
+	if limited {
+		return nil, errors.Newf("%s was read less than %s ago", url, rereadInterval)
+	}
+	res, err := l.RoundTripper.RoundTrip(req)
+	if err == nil && res.StatusCode == http.StatusOK {
+		l.mu.Lock()
+		l.url, l.at = url, time.Now()
+		l.mu.Unlock()
+	}
+	return res, err
+}
+
 // runRead reads the discovery document of p and ends its read.
 func (s *Service) runRead(ctx context.Context, p *provider) {
 	ctx, cancel := context.WithTimeoutCause(
@@ -226,7 +266,10 @@ func (s *Service) runRead(ctx context.Context, p *provider) {
 	defer cancel()
 	ctx = gooidc.ClientContext(
 		ctx,
-		&http.Client{Timeout: s.cfg.DiscoveryTimeout, Transport: s.transport},
+		&http.Client{
+			Timeout:   s.cfg.DiscoveryTimeout,
+			Transport: &rereadLimit{RoundTripper: s.transport},
+		},
 	)
 	d, err := gooidc.NewProvider(ctx, p.Issuer)
 	if err != nil {
@@ -248,7 +291,7 @@ func (p *provider) end(d *gooidc.Provider, err error) {
 	close(p.mu.reading)
 	p.mu.reading = nil
 	if err != nil {
-		p.mu.err, p.mu.failed = err, time.Now()
+		p.mu.err, p.mu.failed = err, p.clock.Now()
 		return
 	}
 	p.mu.discovered, p.mu.err = d, nil
@@ -282,7 +325,10 @@ func (s *Service) discover(
 
 // OpenService opens a [Service] with the given configurations.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{DiscoveryTimeout: 5 * time.Second}, cfgs...)
+	cfg, err := config.New(
+		ServiceConfig{DiscoveryTimeout: 5 * time.Second, Clock: xtime.Real},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +338,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		providers: make(map[string]*provider, len(cfg.Providers)),
 		issuers:   make(set.Set[string], len(cfg.Providers)),
 		transport: &http.Transport{Proxy: http.ProxyFromEnvironment},
+		logouts:   logouts{used: make(map[string]time.Time)},
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[LinkKey, *Link]{
 		DB:              cfg.DB,
@@ -304,7 +351,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	s.reads = make(chan *provider, len(cfg.Providers))
 	for _, p := range cfg.Providers {
 		s.issuers.Add(p.Issuer)
-		pr := &provider{Provider: p}
+		pr := &provider{Provider: p, clock: cfg.Clock}
 		s.providers[p.Name] = pr
 		s.read(pr)
 	}

@@ -102,6 +102,22 @@ var _ = Describe("HTTP", func() {
 		},
 	)
 
+	It("Should prefer a handler of a path to the router", func(ctx context.Context) {
+		serve(nil, func(b *server.SecureHTTPBranch) {
+			b.Handlers = map[string]http.Handler{
+				"/api/other": http.HandlerFunc(
+					func(w http.ResponseWriter, _ *http.Request) {
+						w.WriteHeader(http.StatusTeapot)
+					},
+				),
+			}
+		})
+		Expect(do(ctx, http.MethodPost, "/api/other", nil).StatusCode).
+			To(Equal(http.StatusTeapot))
+		Expect(do(ctx, http.MethodPost, "/api/basic", jsonHeader()).StatusCode).
+			To(Equal(http.StatusOK))
+	})
+
 	It("Should answer 404 outside /api/ without a fallback", func(ctx context.Context) {
 		serve(nil)
 		Expect(do(ctx, http.MethodGet, "/channels", nil).StatusCode).
@@ -188,7 +204,7 @@ var _ = Describe("HTTP", func() {
 				sent := make(chan error, 1)
 				go func() {
 					req, err := http.NewRequestWithContext(
-						ctx, http.MethodGet, base+"/stuck", nil,
+						ctx, http.MethodGet, base+"/stuck", http.NoBody,
 					)
 					if err == nil {
 						_, err = httptestutil.Send(http.DefaultClient.Do, req)
@@ -299,7 +315,7 @@ var _ = Describe("HTTP", func() {
 				ctx,
 				http.MethodGet,
 				"http://"+xnet.HostPort(s.Addresses()[0], 0)+"/wait",
-				nil,
+				http.NoBody,
 			)
 			if err == nil {
 				_, err = httptestutil.Send(http.DefaultClient.Do, req)

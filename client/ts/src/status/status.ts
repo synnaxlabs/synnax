@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -208,9 +208,10 @@ const FIELD_PATH_REGEX = /^(?=[^\W_]+[_.])[\w-]+(?:\.[\w-]+)*(?=: )/;
 
 /** The message of err and of its cause chain as a sentence with a capital. */
 const sentenceOf = (err: Error): string => {
-  const message = PathError.matches(err)
-    ? err.message.replace(FIELD_PATH_REGEX, 'Field "$&"')
-    : err.message;
+  const message =
+    PathError.matchExact(err) && err.prefix.length === 0
+      ? err.message.replace(FIELD_PATH_REGEX, 'Field "$&"')
+      : err.message;
   return strings.startSentence(joinParts([message, causeChain(err)], ": "));
 };
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,23 +8,33 @@
 // included in the file licenses/APL.txt.
 
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "gtest/gtest.h"
+// Disable GCC 13 false positive warning in <regex> header (included by httplib.h)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include "httplib.h"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include "openssl/ssl.h"
+#include "openssl/tls1.h"
 #include "openssl/x509.h"
 #include "openssl/x509_vfy.h"
 
-#include "x/cpp/testutil/testutil.h"
-
 #include "driver/curl/curl.h"
-#include "driver/http/testutil/server.h"
 #include "driver/version/version.h"
 
 namespace driver::curl {
@@ -32,22 +42,86 @@ namespace {
 const std::string CERT_PATH = "driver/http/testutil/test_cert.pem";
 const std::string KEY_PATH = "driver/http/testutil/test_key.pem";
 
+/// @brief what a client offers in the first message of a TLS handshake.
+struct Hello {
+    std::vector<std::uint16_t> versions;
+    std::vector<std::uint16_t> groups;
+};
+
+/// @returns the 16-bit values of the extension type of a ClientHello, which follow a
+/// length of length_size bytes.
+std::vector<std::uint16_t>
+read_extension(SSL *ssl, const unsigned int type, const std::size_t length_size) {
+    const unsigned char *data = nullptr;
+    std::size_t size = 0;
+    if (SSL_client_hello_get0_ext(ssl, type, &data, &size) != 1) return {};
+    std::vector<std::uint16_t> values;
+    for (std::size_t i = length_size; i + 1 < size; i += 2)
+        values.push_back(static_cast<std::uint16_t>(data[i] << 8 | data[i + 1]));
+    return values;
+}
+
+/// @brief a TLS server that records the hello of its last client.
+class HelloServer {
+    httplib::SSLServer server{CERT_PATH.c_str(), KEY_PATH.c_str()};
+    std::mutex mu;
+    Hello last;
+    int port = 0;
+    std::thread thread;
+
+    static int on_hello(SSL *ssl, int *, void *arg) {
+        auto *self = static_cast<HelloServer *>(arg);
+        const std::scoped_lock lock(self->mu);
+        self->last = {
+            .versions = read_extension(ssl, TLSEXT_TYPE_supported_versions, 1),
+            .groups = read_extension(ssl, TLSEXT_TYPE_supported_groups, 2),
+        };
+        return SSL_CLIENT_HELLO_SUCCESS;
+    }
+
+public:
+    HelloServer() {
+        SSL_CTX_set_client_hello_cb(
+            static_cast<SSL_CTX *>(this->server.tls_context()),
+            on_hello,
+            this
+        );
+        this->server.Get("/", [](const httplib::Request &, httplib::Response &res) {
+            res.set_content("ok", "text/plain");
+        });
+        this->port = this->server.bind_to_any_port("127.0.0.1");
+        this->thread = std::thread([this] { this->server.listen_after_bind(); });
+        this->server.wait_until_ready();
+    }
+
+    ~HelloServer() {
+        this->server.stop();
+        this->thread.join();
+    }
+
+    HelloServer(const HelloServer &) = delete;
+    HelloServer &operator=(const HelloServer &) = delete;
+
+    [[nodiscard]] std::string url() const {
+        return "https://" + authority("127.0.0.1", this->port) + "/";
+    }
+
+    [[nodiscard]] Hello hello() {
+        const std::scoped_lock lock(this->mu);
+        return this->last;
+    }
+};
+
 using Certificate = std::shared_ptr<X509>;
 using Inspect = std::function<void(X509_STORE *)>;
 
 /// @brief connects with tls to a server that presents the certificate of CERT_PATH.
 /// Calls inspect with the certificates that the connection trusts.
 CURLcode connect(const TLSConfig &tls, const Inspect &inspect) {
-    http::testutil::Server server({
-        .routes = {{.path = "/"}},
-        .secure = true,
-        .cert_path = CERT_PATH,
-        .key_path = KEY_PATH,
-    });
-    EXPECT_NIL(server.start());
+    HelloServer server;
     init();
     CURL *handle = curl_easy_init();
-    const auto url = server.base_url() + "/";
+    const auto url = server.url();
     const curl_ssl_ctx_callback callback = [](CURL *, void *ctx, void *arg) {
         const auto &fn = *static_cast<const Inspect *>(arg);
         fn(SSL_CTX_get_cert_store(static_cast<SSL_CTX *>(ctx)));
@@ -97,6 +171,41 @@ bool trusts(X509_STORE *store, const Certificate &cert) {
     );
     return found != nullptr;
 }
+}
+
+/// @brief it should offer TLS 1.2 and 1.3 and the default key exchange groups of
+/// OpenSSL 3.5.
+TEST(SetTLS, OffersDefaultVersionsAndGroups) {
+    init();
+    HelloServer server;
+    CURL *handle = curl_easy_init();
+    ASSERT_NE(handle, nullptr);
+    const auto url = server.url();
+    curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(handle, CURLOPT_NOBODY, 1L);
+    curl_easy_setopt(handle, CURLOPT_NOPROXY, "*");
+    set_tls(handle, {.verification_disabled = true});
+    const auto code = curl_easy_perform(handle);
+    curl_easy_cleanup(handle);
+    ASSERT_EQ(code, CURLE_OK) << curl_easy_strerror(code);
+    const auto hello = server.hello();
+    EXPECT_EQ(
+        hello.versions,
+        (std::vector<std::uint16_t>{TLS1_3_VERSION, TLS1_2_VERSION})
+    );
+    EXPECT_EQ(
+        hello.groups,
+        (std::vector<std::uint16_t>{
+            0x11EC, // X25519MLKEM768
+            0x001D, // X25519
+            0x0017, // P-256
+            0x001E, // X448
+            0x0018, // P-384
+            0x0019, // P-521
+            0x0100, // ffdhe2048
+            0x0101, // ffdhe3072
+        })
+    );
 }
 
 /// @brief it should trust none of the system roots when the user gives a certificate

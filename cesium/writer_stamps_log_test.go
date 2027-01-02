@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -432,7 +432,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(mustCommit(ctx, w)).To(Equal(14*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(reports).ToNot(Receive())
-		stored := telem.NewMultiSeries(read(ctx, data))
+		stored := NewMultiSeries(read(ctx, data))
 		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		Expect(stored.Series[0].Alignment).To(Equal(start))
 		Expect(TimeRangeOf(stored)).
@@ -457,7 +457,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		Expect(clock.Close(ctx)).To(Succeed())
 		Expect(w.Close(ctx)).To(Succeed())
 		Expect(reports).ToNot(Receive())
-		Expect(DataOf(telem.NewMultiSeries(read(ctx, data)))).
+		Expect(DataOf(NewMultiSeries(read(ctx, data)))).
 			To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 	})
 
@@ -681,7 +681,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		dir := strconv.FormatUint(uint64(idx), 10)
 		var reads atomic.Int64
 		fs = countFS{FS: fs, counted: dir, reads: &reads}
-		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		now := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
 		open(ctx, watch, cesium.WithClock(now), cesium.WithPartSize(1),
 			cesium.WithFileSizeCap(16))
@@ -739,7 +741,9 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 			bad = &unreadFS{FS: fs}
 			fs = bad
-			now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			now := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			open(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 			writeClock(ctx, 30, 31)

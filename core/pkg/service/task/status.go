@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package task
 import (
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/validate"
@@ -28,6 +29,18 @@ func NewStatusDetails(t Task, running bool) StatusDetails {
 	}
 }
 
+// Drifted reports whether the live instance of t differs from the stored task: it runs,
+// and its config or its rack is not the one of t. A redeploy would then change it. An
+// instance that does not run never drifts, and neither does one whose status has no
+// config hash, because what it runs is unknown. status is nil when t has none.
+func Drifted(t Task, status *Status) bool {
+	if status == nil || !status.Details.Running || status.Details.ConfigHash == "" {
+		return false
+	}
+	return status.Details.ConfigHash != t.ConfigHash ||
+		lo.FromPtr(status.Details.Rack) != lo.FromPtr(t.Rack)
+}
+
 // Describe returns the text of err for the description of a task status. A validation
 // error reads as sentences with no config path, one line per joined error, then says to
 // change the config and deploy the task. Its text must name its subject. Any other
@@ -36,7 +49,7 @@ func Describe(err error) string {
 	if !errors.Is(err, validate.ErrValidation) {
 		return err.Error()
 	}
-	return Sentences(err) + " Change the config, then deploy the task."
+	return sentences(err) + " Change the config, then deploy the task."
 }
 
 // ErrorText returns the message of err with no validation suffix. Use it for a task
@@ -45,13 +58,13 @@ func ErrorText(err error) string {
 	return errors.MessageWithout(err, validate.ErrValidation)
 }
 
-// Sentences returns err as a sentence with no config path and no validation suffix, one
+// sentences returns err as a sentence with no config path and no validation suffix, one
 // line for each member of a joined err.
-func Sentences(err error) string {
+func sentences(err error) string {
 	if members := errors.UnwrapMulti(err); members != nil {
 		lines := make([]string, len(members))
 		for i, m := range members {
-			lines[i] = Sentences(m)
+			lines[i] = sentences(m)
 		}
 		return strings.Join(lines, "\n")
 	}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,28 +12,78 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel } from "@synnaxlabs/pluto";
-import { type deep, primitive } from "@synnaxlabs/x";
+import { type DataType, type deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { ChannelNameField } from "@/platform/task/ChannelNameField";
-import {
-  numberedHelpText,
-  useChannelSlot,
-  useHeldChannels,
-  usePlannedChannelName,
-} from "@/platform/task/channelSlots";
+import { useChannelSlot, useHeldChannels } from "@/platform/task/channelSlots";
+import { NewChannelNameFormField } from "@/platform/task/NewChannelNameField";
 import { useKey } from "@/platform/task/useKey";
 
 /** The key of a channel that the next deploy creates. */
 const NEW: channel.Key = 0;
+
+export interface NewOrExistingChannelSelectProps extends Pick<
+  Channel.SelectSingleProps,
+  "dialogProps" | "triggerProps" | "preview" | "full" | "initialVisible" | "filter"
+> {
+  /** The key of the channel, or 0 for a new one. */
+  value: channel.Key;
+  onChange: (channel: channel.Key) => void;
+  /** The data types of the channels to list. Lists none while it is absent. */
+  accepts?: DataType[];
+}
+
+/** Selects a channel that exists, or a new one from the item pinned at the bottom. */
+export const NewOrExistingChannelSelect = ({
+  value,
+  onChange,
+  accepts,
+  ...rest
+}: NewOrExistingChannelSelectProps): ReactElement => (
+  <Channel.SelectSingle
+    {...rest}
+    value={value}
+    onChange={(next: channel.Key | null) => {
+      if (next != null && next !== value) onChange(next);
+    }}
+    allowNone={false}
+    // The item of a new channel brings its own icon.
+    {...(value === NEW && { icon: undefined })}
+    query={
+      accepts == null
+        ? null
+        : {
+            where: { dataType: { in: accepts }, virtual: false, calculated: false },
+            includeUses: true,
+            order: { field: "name", descending: false },
+          }
+    }
+    footer={
+      <Select.Item<channel.Key>
+        itemKey={NEW}
+        textValue="Create channel"
+        label={
+          <>
+            <Icon.Add />
+            New channel
+          </>
+        }
+      >
+        <Icon.Add />
+        Create channel
+      </Select.Item>
+    }
+  />
+);
 
 /** Where a task keeps a channel and what follows it. */
 export interface ChannelPaths {
   /** Holds the key of the channel, or 0 before deploying creates it. */
   path: deep.Target<channel.Key>;
   /**
-   * Holds the name that deploying gives a new channel. Without it, the Core names a new
-   * channel.
+   * Holds the name that deploying gives a new channel, with the folder it goes in.
+   * Without it, the Core names a new channel.
    */
   namePath?: deep.Target<string | undefined>;
   /** Where an input saves its raw readings, which belong to the channel. */
@@ -70,8 +120,7 @@ export const ChannelSelect = ({
   const taskKey = useKey();
   const slot = useChannelSlot(path);
   const held = useHeldChannels();
-  const handleChange = (next: channel.Key | null): void => {
-    if (next == null || next === value) return;
+  const handleChange = (next: channel.Key): void => {
     if (onPick != null) {
       onPick(next);
       return;
@@ -96,42 +145,12 @@ export const ChannelSelect = ({
           direction === "write" && id.type === "task" && id.key !== taskKey,
       ));
   return (
-    <Channel.SelectSingle
+    <NewOrExistingChannelSelect
       {...rest}
       value={value}
       onChange={handleChange}
-      allowNone={false}
-      // The item of a new channel brings its own icon.
-      {...(value === NEW && { icon: undefined })}
-      query={
-        slot == null
-          ? null
-          : {
-              where: {
-                dataType: { in: slot.accepts },
-                virtual: false,
-                calculated: false,
-              },
-              includeUses: true,
-              order: { field: "name", descending: false },
-            }
-      }
+      accepts={slot?.accepts}
       filter={isOpen}
-      footer={
-        <Select.Item<channel.Key>
-          itemKey={NEW}
-          textValue="Create channel"
-          label={
-            <>
-              <Icon.Add />
-              New channel
-            </>
-          }
-        >
-          <Icon.Add />
-          Create channel
-        </Select.Item>
-      }
     />
   );
 };
@@ -166,31 +185,10 @@ export const ChannelField = ({
           skipped={skipped}
         />
       ) : (
-        value === NEW && <NameField path={rest.path} namePath={namePath} />
+        value === NEW && (
+          <NewChannelNameFormField path={rest.path} namePath={namePath} />
+        )
       )}
     </>
-  );
-};
-
-interface NameFieldProps extends Pick<ChannelFieldProps, "path"> {
-  namePath: deep.Target<string | undefined>;
-}
-
-const NameField = ({ path, namePath }: NameFieldProps) => {
-  const name = Form.useFieldValue(namePath, { optional: true }) ?? "";
-  const planned = usePlannedChannelName(path);
-  const helpText = numberedHelpText(name, planned);
-  return (
-    <Form.TextField
-      path={namePath}
-      label="Name"
-      padHelpText={false}
-      {...(helpText != null && { helpText })}
-      inputProps={{
-        // The task has a Name field too.
-        "aria-label": "Channel name",
-        placeholder: planned ?? "Channel name",
-      }}
-    />
   );
 };

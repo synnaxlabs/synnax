@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,7 +26,7 @@ import {
   MIN_WIDTHS,
   Select,
   Setpoint,
-  SETPOINT_WIDTHS,
+  setpointWidth,
   Switch,
 } from "@/table/cells/Controls";
 import { type FormProps, ReadoutForm, TextForm } from "@/table/cells/Forms";
@@ -92,7 +92,7 @@ export const REGISTRY: { [V in Variant]: Spec<V> } = {
     Icon: Icon.Sliders,
     Form: SetpointForm,
     Content: Setpoint,
-    minWidth: ({ level }) => SETPOINT_WIDTHS[level].state,
+    minWidth: setpointWidth,
     schema: table.CELL_CONFIG_SCHEMAS.setpoint,
   },
   select: {
@@ -128,6 +128,17 @@ export const defaultConfig = <V extends Variant>(variant: V): ConfigOf<V> =>
   REGISTRY[variant].schema.parse({ variant });
 
 /**
+ * @returns whether a cell must stay on the page while it is out of view. A control
+ * holds the control of its channel for the table, and a value that waits to be sent. A
+ * sparkline and an average hold the samples that they are made of.
+ */
+export const staysMounted = (config: Config): boolean => {
+  if (config.variant === "text") return false;
+  if (config.variant !== "readout") return true;
+  return config.rollingAverage > 1 || config.sparkline.visible;
+};
+
+/**
  * @returns the config with each channel changed. The slot names where the config holds
  * the channel. A sparkline drops a channel that changes to 0.
  */
@@ -148,11 +159,6 @@ export const mapChannels = (
             .map((key, i) => change(key, `sparkline.${i}`))
             .filter((key) => key !== 0),
         },
-      };
-    case "button":
-      return {
-        ...config,
-        commandChannel: change(config.commandChannel, "commandChannel"),
       };
     default:
       return {
@@ -212,6 +218,7 @@ const CHANNEL_FACTS: ReadonlySet<string> = new Set<Field>([
   "units",
   "redline",
   "enumeration",
+  "step",
 ]);
 
 /** @returns the config without the settings that describe the values of one channel. */
@@ -242,6 +249,9 @@ export const changeConfig = <V extends Variant>(
   const from: record.Unknown = { ...config };
   if ("channel" in config) from.stateChannel = config.channel;
   if ("stateChannel" in config) from.channel = config.stateChannel;
+  // A readout names samples in the unit of its channel, and a select in its own.
+  if (variant === "select" && config.variant === "readout" && config.enumeration)
+    delete from.units;
   const start: record.Unknown = { ...defaultConfig(config.variant) };
   if (deep.equal(from.textStyle, start.textStyle)) delete from.textStyle;
   return deep.overrideValidItems(
@@ -260,6 +270,7 @@ const CONTENT = new Map<Field, string>([
   ["commandChannel", "command channel"],
   ["enumeration", "enumeration"],
   ["units", "units"],
+  ["step", "step"],
   ["redline", "redline"],
   ["sparkline", "sparkline"],
 ]);

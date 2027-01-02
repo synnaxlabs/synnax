@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,8 @@ import { type ReactElement, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Aether } from "@/aether";
+import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import { Flow } from "@/schematic/flow";
@@ -31,6 +33,11 @@ import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import { srgb } from "@/schematic/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { bandStrip } from "@/vis/bandStrip/aether";
+import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
+import { stalenessTest } from "@/vis/staleness/aether/testutil";
 
 const AT = { x: 100, y: 100 };
 const SIZE = { width: 125, height: 200 };
@@ -171,8 +178,10 @@ const fillOf = (container: Element, fill: string): number[] => {
   return rgb;
 };
 
-const expectNear = (got: number[], want: number[]): void =>
-  got.forEach((c, i) => expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4));
+const expectNear = (got: number[], want: number[]): void => {
+  for (const [i, c] of got.entries())
+    expect(Math.abs(c - want[i]), got.join(",")).toBeLessThan(4);
+};
 
 /** crosses reports whether any run of a line passes through the inside of a box. */
 const crosses = (points: xy.XY[], b: box.Box): boolean =>
@@ -423,6 +432,15 @@ describe("Tank supports", () => {
     },
   );
 
+  it("should stop a wide, flat tank at its least height when a corner is dragged", async () => {
+    const stored = await resized(
+      { heads: "dished", dimensions: { width: 300, height: 20 } },
+      -400,
+      "bottom.right",
+    );
+    expect(stored).toMatchObject({ dimensions: { height: 10 } });
+  });
+
   it("should stop a tank on its legs at the height it stops a tank with none", async () => {
     const bare = await resized({ heads: "dished" }, -400);
     expect(bare).toMatchObject({ dimensions: { height: expect.any(Number) } });
@@ -490,7 +508,7 @@ describe("Tank supports", () => {
       ).toBe(true);
       const { points } = lines(lugs).get("ab")!;
       expect(points.some((p) => p.x < 80)).toBe(true);
-      lugs.forEach((lug) => expect(crosses(points, lug.box)).toBe(false));
+      for (const lug of lugs) expect(crosses(points, lug.box)).toBe(false);
     });
 
     it("should report the supports again when they change", async () => {
@@ -504,6 +522,179 @@ describe("Tank supports", () => {
       set(undefined);
       await reported(store, 0);
     });
+  });
+});
+
+describe("Tank readout", () => {
+  const LIMITS: Input["redline"] = {
+    bands: [
+      { key: "ok", threshold: 0, color: [48, 164, 108, 255], normal: true },
+      { key: "high", threshold: 80, color: [229, 72, 77, 255] },
+    ],
+  };
+  const READING = `.${CSS.BE("readout", "reading")}`;
+  const UNITS = `.${CSS.BE("readout", "units")}`;
+  const STRIP = `.${CSS.BE("readout", "strip")}`;
+
+  // renderReadout draws a tank that shows its readout, with a stand-in for the worker.
+  // It returns where the worker draws the number and its strip.
+  const renderReadout = async (input: Input) => {
+    const boxes: Record<"readout" | "strip", box.Box> = {
+      readout: box.ZERO,
+      strip: box.ZERO,
+    };
+    const registry = {
+      ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
+      ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
+      ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) => {
+        boxes.readout = s.box;
+      }),
+      ...stalenessTest.createRegistry(
+        bandStrip.BandStrip.TYPE,
+        bandStrip.BandStrip.z,
+        (s) => {
+          boxes.strip = s.box;
+        },
+      ),
+    };
+    const [workerSide, mainSide] = aether.createMockPair();
+    aether.render({ worker: workerSide, registry });
+    const change: {
+      name: (name: string) => void;
+      config: (config: Input) => void;
+    } = { name: NOOP, config: NOOP };
+    const Tank = Node.REGISTRY.tank.Node;
+    const Host = (): ReactElement => {
+      const [name, setName] = useState("TK-1");
+      const [config, setConfig] = useState(input);
+      change.name = setName;
+      change.config = (next) => setConfig((prev) => ({ ...prev, ...next }));
+      return (
+        <div
+          className="react-flow__node"
+          style={{ position: "absolute", left: 0, top: 0 }}
+        >
+          <Tank
+            nodeKey="tank"
+            selected={false}
+            config={Node.createConfig({
+              variant: "tank",
+              channel: 7,
+              units: "psi",
+              dimensions: SIZE,
+              readoutVisible: true,
+              ...config,
+            })}
+            name={name}
+            onNameChange={NOOP}
+            onConfigChange={NOOP}
+          />
+        </div>
+      );
+    };
+    const { container } = await renderThemed(
+      <Aether.Provider worker={mainSide}>
+        <div className={CSS.B("schematic")} style={{ width: 400, height: 400 }}>
+          <div className="react-flow">
+            <Haul.Provider>
+              <ReactFlowProvider>
+                <Host />
+              </ReactFlowProvider>
+            </Haul.Provider>
+          </div>
+        </div>
+      </Aether.Provider>,
+    );
+    return { container, boxes, change };
+  };
+
+  const expectLevel = async (
+    container: Element,
+    boxes: Record<"readout" | "strip", box.Box>,
+  ): Promise<void> =>
+    await vi.waitFor(() => {
+      const reading = rectOf(container, READING);
+      const units = rectOf(container, UNITS);
+      const strip = rectOf(container, STRIP);
+      expect(box.top(boxes.readout)).toBeCloseTo(reading.top, 1);
+      expect(box.height(boxes.readout)).toBeCloseTo(reading.height, 1);
+      expect(box.center(boxes.readout).y).toBeCloseTo(units.top + units.height / 2, 1);
+      expect(box.bottom(boxes.strip)).toBeCloseTo(strip.bottom, 1);
+    });
+
+  it("should draw level with its units over a strip", async () => {
+    const { container, boxes } = await renderReadout({ redline: LIMITS });
+    await expectLevel(container, boxes);
+  });
+
+  it("should stay level with its units when it gets its first limits", async () => {
+    const { container, boxes, change } = await renderReadout({});
+    await vi.waitFor(() => expect(box.areaIsZero(boxes.readout)).toBe(false));
+    change.config({ redline: LIMITS });
+    await expectLevel(container, boxes);
+  });
+
+  it("should follow its box when a name over it grows", async () => {
+    const { container, boxes, change } = await renderReadout({
+      redline: LIMITS,
+      places: {
+        items: [{ item: "label", side: "center", nudge: xy.ZERO }],
+        sides: [],
+      },
+    });
+    await expectLevel(container, boxes);
+    const { top } = rectOf(container, READING);
+    change.name("Liquid oxygen tank on the north side of the stand");
+    await vi.waitFor(() =>
+      expect(rectOf(container, READING).top).toBeGreaterThan(top + 4),
+    );
+    await expectLevel(container, boxes);
+  });
+
+  it("should follow its box when the scale leaves its side", async () => {
+    const { container, boxes, change } = await renderReadout({
+      scaleVisible: true,
+      scaleSide: "right",
+      places: {
+        items: [{ item: "readout", side: "right", nudge: xy.ZERO }],
+        sides: [],
+      },
+    });
+    const expectInBox = async (): Promise<void> =>
+      await vi.waitFor(() =>
+        expect(box.left(boxes.readout)).toBeCloseTo(rectOf(container, READING).left, 1),
+      );
+    await expectInBox();
+    const { left } = rectOf(container, READING);
+    change.config({ scaleSide: "left" });
+    await vi.waitFor(() =>
+      expect(rectOf(container, READING).left).toBeLessThan(left - 4),
+    );
+    await expectInBox();
+  });
+
+  it("should follow its box when a name over it wraps beside the tank", async () => {
+    const { container, boxes, change } = await renderReadout({
+      redline: LIMITS,
+      label: { maxInlineSize: 60 },
+      places: {
+        items: [
+          { item: "label", side: "right", nudge: xy.ZERO },
+          { item: "readout", side: "right", nudge: xy.ZERO },
+        ],
+        sides: [{ side: "right", direction: "y" }],
+      },
+    });
+    // The name is at its full width, so more of it grows only its height. The slot is
+    // as tall as the tank, so it does not resize.
+    change.name("Liquid oxygen tank");
+    await expectLevel(container, boxes);
+    const { top } = rectOf(container, READING);
+    change.name("Liquid oxygen tank on the north side");
+    await vi.waitFor(() =>
+      expect(rectOf(container, READING).top).toBeGreaterThan(top + 4),
+    );
+    await expectLevel(container, boxes);
   });
 });
 

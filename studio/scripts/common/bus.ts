@@ -20,7 +20,7 @@ import {
   setFraming,
   setPrefix,
 } from "./icd";
-import { type Connection, connectServerScript } from "./server";
+import { type Connection, connectServerScript, type Server } from "./server";
 import { recordTask, setText, type TaskShot } from "./task";
 
 /**
@@ -29,31 +29,45 @@ import { recordTask, setText, type TaskShot } from "./task";
  */
 export const INTEGRATIONS = ["serial", "tcp", "udp"];
 
-/** The scale of the serial docs, on the port that the docs name. */
-export const SCALE: Connection = {
+/**
+ * The simulated serial device's link. The rack row shows it, and serial entries record
+ * one at a time, so one fixed path is safe.
+ */
+const SERIAL_PORT = "/tmp/ttyUSB0";
+
+/** The port of the simulated TCP device, which the TCP docs name. */
+const TCP_PORT = 4001;
+
+/** The scale of the serial docs, on a simulated port. */
+export const SCALE: Server = {
+  server: { protocol: "serial", path: SERIAL_PORT },
   command: "Connect serial device",
   title: "Serial device",
   name: "Scale",
   treePrefix: "serial_port:",
   fill: async (session, modal) => {
-    await setText(session, modal, "Serial port", "/dev/ttyUSB0");
+    await setText(session, modal, "Serial port", SERIAL_PORT);
     await setText(session, modal, "Baud rate", "115200");
   },
 };
 
-/** The gas analyzer of the TCP docs, at the address that the docs name. */
-export const GAS_ANALYZER: Connection = {
+/** The gas analyzer of the TCP docs, on the port that the docs name. */
+export const GAS_ANALYZER: Server = {
+  server: { protocol: "tcp", port: TCP_PORT },
   command: "Connect TCP device",
   title: "TCP device",
   name: "Gas analyzer",
   treePrefix: "tcp_server:",
   fill: async (session, modal) => {
-    await setText(session, modal, "Host", "192.168.1.20");
-    await setText(session, modal, "Port", "4001");
+    await setText(session, modal, "Host", "127.0.0.1");
+    await setText(session, modal, "Port", String(TCP_PORT));
   },
 };
 
-/** The flow controller of the UDP docs, at the addresses that the docs name. */
+/**
+ * The flow controller of the UDP docs, at the addresses that the docs name. Its
+ * connection test passes with no device.
+ */
 export const FLOW_CONTROLLER: Connection = {
   command: "Connect UDP device",
   title: "UDP device",
@@ -81,7 +95,7 @@ const openWide = async (session: capture.CaptureSession): Promise<void> => {
  * wide enough to show the full name and address of the new device.
  */
 export const connectScript = (
-  connection: Connection,
+  connection: Connection | Server,
   options?: { palette?: boolean },
 ): ((session: capture.CaptureSession) => Promise<void>) =>
   connectServerScript(connection, openWide, options);
@@ -103,12 +117,6 @@ export interface Device {
   }>;
 }
 
-/**
- * The simulated serial device's link. The rack row shows it, and serial entries record
- * one at a time, so one fixed path is safe.
- */
-const SERIAL_PORT = "/tmp/ttyUSB0";
-
 /** serialDevice returns a serial port on a simulated serial device. */
 export const serialDevice = (name: string): Device => ({
   make: "serial",
@@ -129,9 +137,6 @@ export const serialDevice = (name: string): Device => ({
     };
   },
 });
-
-/** The port of the simulated TCP device, which the TCP docs name. */
-const TCP_PORT = 4001;
 
 /** tcpDevice returns a TCP server on a simulated TCP device. */
 export const tcpDevice = (name: string): Device => ({

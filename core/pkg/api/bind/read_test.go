@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
@@ -354,39 +355,92 @@ var _ = Describe("Snapshot", func() {
 		Expect(allowed).To(Equal([]bool{true, false}))
 	})
 
-	It("Should keep the records the subject can retrieve, a task config as its task",
-		func(ctx SpecContext) {
-			labels := createLabels(ctx, 2)
-			taskKey := uuid.New().String()
-			taskID := resource.ID{Type: resource.TypeTask, Key: taskKey}
-			configID := resource.ID{
-				Type: resource.Type(taskconfig.TableName("opc_read")),
-				Key:  taskKey,
-			}
-			u := newUser(ctx)
-			grant(ctx, u, access.ActionRetrieve, labels[0].ResourceID(), taskID)
-			var visible []resource.ID
-			MustSucceed(bind.Read(
+	Describe("FillUses", func() {
+		// fill returns the uses that FillUses gives each of labels for u.
+		fill := func(
+			ctx SpecContext,
+			u user.User,
+			labels []label.Label,
+			usesOf func(
+				context.Context, gorp.Snapshot, label.Key,
+			) ([]resource.ID, error),
+		) (map[label.Key][]resource.ID, error) {
+			filled := make(map[label.Key][]resource.ID)
+			_, err := bind.Read(
 				binder,
 				func(
-					_ context.Context,
+					ctx context.Context,
 					snap bind.Snapshot,
 					_ labelQuery,
 				) (struct{}, error) {
-					visible = snap.Visible([]resource.ID{
-						labels[0].ResourceID(),
-						labels[1].ResourceID(),
-						configID,
-					})
-					return struct{}{}, nil
+					return struct{}{}, bind.FillUses(
+						ctx,
+						snap,
+						labels,
+						usesOf,
+						func(l *label.Label, uses []resource.ID) {
+							filled[l.Key] = uses
+						},
+					)
 				},
-			)(
-				AuthedCtx(ctx, u),
-				labelQuery{},
-			))
-			Expect(visible).To(Equal([]resource.ID{labels[0].ResourceID(), taskID}))
-		},
-	)
+			)(AuthedCtx(ctx, u), labelQuery{})
+			if err != nil {
+				return nil, err
+			}
+			return filled, nil
+		}
+
+		It("Should give each entry the uses that the subject can retrieve", func(
+			ctx SpecContext,
+		) {
+			labels := createLabels(ctx, 3)
+			readable, hidden := labels[0].ResourceID(), labels[1].ResourceID()
+			uses := map[label.Key][]resource.ID{
+				labels[0].Key: {readable, hidden},
+				labels[1].Key: {hidden},
+			}
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionRetrieve, readable)
+			Expect(fill(ctx, u, labels, func(
+				_ context.Context, _ gorp.Snapshot, key label.Key,
+			) ([]resource.ID, error) {
+				return uses[key], nil
+			})).To(Equal(map[label.Key][]resource.ID{
+				labels[0].Key: {readable},
+				labels[1].Key: {},
+				labels[2].Key: {},
+			}))
+		})
+
+		It(
+			"Should give the config record of a task as its task",
+			func(ctx SpecContext) {
+				labels := createLabels(ctx, 1)
+				taskKey := uuid.New().String()
+				taskID := resource.ID{Type: resource.TypeTask, Key: taskKey}
+				configID := resource.ID{
+					Type: resource.Type(taskconfig.TableName("opc_read")),
+					Key:  taskKey,
+				}
+				u := newUser(ctx)
+				grant(ctx, u, access.ActionRetrieve, taskID)
+				Expect(fill(ctx, u, labels, func(
+					context.Context, gorp.Snapshot, label.Key,
+				) ([]resource.ID, error) {
+					return []resource.ID{configID}, nil
+				})).To(Equal(map[label.Key][]resource.ID{labels[0].Key: {taskID}}))
+			},
+		)
+
+		It("Should return the error of a read of the uses", func(ctx SpecContext) {
+			failure := errors.New("read failed")
+			Expect(fill(ctx, newUser(ctx), createLabels(ctx, 1), func(
+				context.Context, gorp.Snapshot, label.Key,
+			) ([]resource.ID, error) {
+				return nil, failure
+			})).Error().To(MatchError(failure))
+		})
+	})
 
 	It("Should deny the first record that the subject cannot retrieve", func(
 		ctx SpecContext,
