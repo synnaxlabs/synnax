@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -55,6 +56,16 @@ var _ = Describe("Channel", func() {
 			RawKey: channel.NewKey(1, 8), Virtual: true,
 		}, control.ConcurrencyShared, false),
 	)
+
+	It("Should find the key of a unit that it has or had", func() {
+		ch := v3.Channel{
+			Unit: 1, Units: map[v3.UnitKey]string{0: "psi", 1: "bar", 2: "bar"},
+		}
+		Expect(MustBeOK(ch.FindUnit("bar"))).To(Equal(v3.UnitKey(1)))
+		Expect(MustBeOK(ch.FindUnit("psi"))).To(Equal(v3.UnitKey(0)))
+		_, ok := ch.FindUnit("kPa")
+		Expect(ok).To(BeFalse())
+	})
 
 	It(
 		"Should give the distribution layer its key, name, type, storage, and units",
