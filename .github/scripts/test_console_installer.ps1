@@ -50,13 +50,20 @@ function Assert([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
 }
 
-# Returns the text in the windows of a process, such as the question of a dialog.
-function Get-WindowText([int]$id) {
-    $owner = New-Object Windows.Automation.PropertyCondition(
-        [Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
+# Returns a process and each one under it, such as the uninstaller that a setup file
+# starts.
+function Get-Tree([int]$id) {
+    $id
+    Get-CimInstance Win32_Process -Filter "ParentProcessId = $id" |
+        ForEach-Object { Get-Tree $_.ProcessId }
+}
+
+# Returns the text in the windows of these processes, such as the question of a dialog.
+function Get-WindowText([int[]]$ids) {
     $all = [Windows.Automation.Condition]::TrueCondition
     $root = [Windows.Automation.AutomationElement]::RootElement
-    $texts = foreach ($window in $root.FindAll("Children", $owner)) {
+    $texts = foreach ($window in $root.FindAll("Children", $all)) {
+        if ($window.Current.ProcessId -notin $ids) { continue }
         $window.Current.Name
         $window.FindAll("Descendants", $all) | ForEach-Object { $_.Current.Name }
     }
@@ -73,9 +80,10 @@ function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
     $process.Handle | Out-Null
     # An install takes seconds, but one that shows a dialog waits for a person forever.
     if (-not $process.WaitForExit(120000)) {
-        # A window that hangs can fail this read, and the program must still stop.
-        $text = try { Get-WindowText $process.Id } catch { "$_" }
-        $process.Kill()
+        $ids = @(Get-Tree $process.Id)
+        # A window that hangs can fail this read, and the programs must still stop.
+        $text = try { Get-WindowText $ids } catch { "$_" }
+        Stop-Process -Id $ids -Force -ErrorAction SilentlyContinue
         $process.WaitForExit()
         throw "$leaf did not end in 2 minutes. Its windows show: $text"
     }
