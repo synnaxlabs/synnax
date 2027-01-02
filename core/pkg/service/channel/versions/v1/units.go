@@ -182,8 +182,8 @@ func (w *unitWriter) taken(node antlr.ParserRuleContext, left *types.Unit) *type
 	return types.CommonUnit(left, unit)
 }
 
-// held returns the unit that node has in the new text. A sum there keeps the unit of its
-// first operands, because drop takes off each later one that does not fit.
+// held returns the unit that node has in the new text. A sum there keeps the unit of
+// its first operands, because drop takes off each later one that does not fit.
 func (w *unitWriter) held(node antlr.ParserRuleContext) *types.Unit {
 	operands := children[antlr.ParserRuleContext](node)
 	_, sum := node.(parser.IAdditiveExpressionContext)

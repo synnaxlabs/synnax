@@ -456,7 +456,7 @@ func checkReading[N, O antlr.ParserRuleContext](
 	result *basetypes.Unit,
 ) {
 	unit := t.Unwrap().Unit
-	if !basetypes.UnitsIncompatible(unit, result) || !countsFromOffset(unit) ||
+	if !basetypes.UnitsIncompatible(unit, result) || !CountsFromOffset(unit) ||
 		!IsReading(ctx, operand) {
 		return
 	}
@@ -469,8 +469,8 @@ func checkReading[N, O antlr.ParserRuleContext](
 	))
 }
 
-// countsFromOffset reports whether unit is °C or °F.
-func countsFromOffset(unit *basetypes.Unit) bool {
+// CountsFromOffset reports whether unit is °C or °F.
+func CountsFromOffset(unit *basetypes.Unit) bool {
 	return unit != nil && unit.Scale == 0 &&
 		unit.Dimensions.Equal(basetypes.DimTemperature)
 }
@@ -485,7 +485,7 @@ func IsReading[N antlr.ParserRuleContext](
 	case nil:
 		return false
 	case parser.IUnaryExpressionContext:
-		if !countsFromOffset(ctx.TypeMap[n].Unwrap().Unit) {
+		if !CountsFromOffset(ctx.TypeMap[n].Unwrap().Unit) {
 			return false
 		}
 	case parser.IAdditiveExpressionContext:
@@ -510,14 +510,11 @@ func checkOperators(
 	ctx context.Context[parser.IMultiplicativeExpressionContext],
 	unaries []parser.IUnaryExpressionContext,
 ) {
-	// checkReadings checks the operands that are not checked yet, up to end.
-	checked := 0
-	checkReadings := func(end int, result *basetypes.Unit) {
-		for _, unary := range unaries[checked:end] {
+	checkReadings := func(last int, result *basetypes.Unit) {
+		for _, unary := range unaries[:last+1] {
 			t := types.InferFromUnaryExpression(ctx.Child(unary))
 			checkReading(ctx, unary, t, result)
 		}
-		checked = end
 	}
 	chain := types.InferMultiplicative(ctx)
 	mixed := len(ctx.AST.AllSTAR())+len(ctx.AST.AllSLASH()) > 0
@@ -535,11 +532,11 @@ func checkOperators(
 		unit, from := types.OperatorUnit(ctx.Config, op, left.Unit, right.Unit)
 		if from != nil {
 			CheckCancelledUnits(ctx, chain, from)
-			checkReadings(i+1, from)
+			checkReadings(i, from)
 		}
 		left.Unit = unit
 	}
-	checkReadings(len(unaries), chain.Unwrap().Unit)
+	checkReadings(len(unaries)-1, chain.Unwrap().Unit)
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {

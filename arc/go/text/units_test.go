@@ -401,11 +401,24 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
-		Entry("a reading in °F over an absolute temperature, times a unit",
-			"temp_f / temp_k * 0degF -> out",
+		Entry("a reading in °F over an absolute temperature, times a °F",
+			"temp_f / temp_k * 1degF -> out",
 			"incompatible dimensions: temp_f is a reading in °F, and a product or a "+
 				"power needs a difference, such as (temp_f - 0degF), or an absolute "+
 				"temperature", "", ""),
+	)
+
+	DescribeTable("Should refuse a compound quotient of a reading in °F and a K",
+		func(ctx SpecContext, body, message string) {
+			diag := diagnose(ctx, "func f(t f64 degF, k f64 K) f64 {\n"+body+"\n}")
+			Expect(diag.Errors()).To(HaveLen(1), diag.String())
+			Expect(diag.Errors()[0].Message).
+				To(Equal("incompatible dimensions: " + message))
+		},
+		Entry("as the target", "x := t\nx /= k\nreturn f64(x)",
+			"cannot write °F/K to 'x' (°F)"),
+		Entry("as the value", "x := k\nx /= t\nreturn f64(x)",
+			"cannot write K/°F to 'x' (K)"),
 	)
 
 	// inFunc returns a program with body in a function that has a parameter t in °C.
