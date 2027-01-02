@@ -37,6 +37,7 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/node.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "arc/cpp/stl/math/butterworth.h"
 #include "arc/cpp/stl/stl.h"
 #include "arc/cpp/types/types.h"
 
@@ -926,49 +927,44 @@ inline std::string filter_name(const FilterKind kind) {
     }
 }
 
-/// @brief Cutoffs holds the cutoffs of a filter in Hz.
-struct Cutoffs {
+/// @brief FilterInputs holds the cutoffs of a filter in Hz, and its order.
+struct FilterInputs {
     double cutoff = 0;
     double low = 0;
     double high = 0;
+    int64_t order = 0;
 
-    /// @brief reads the cutoffs of a filter of the given kind from state.
-    static Cutoffs read(const runtime::state::Node &state, const FilterKind kind) {
+    /// @brief reads the inputs of a filter of the given kind from state.
+    static FilterInputs read(const runtime::state::Node &state, const FilterKind kind) {
+        const auto order = state.numeric_input<int64_t>("order");
         if (kind == FilterKind::BandPass)
             return {
                 .low = state.numeric_input<double>("low"),
                 .high = state.numeric_input<double>("high"),
+                .order = order,
             };
-        return {.cutoff = state.numeric_input<double>("cutoff")};
+        return {.cutoff = state.numeric_input<double>("cutoff"), .order = order};
     }
 
     /// @brief returns a validation error when a cutoff of kind is not positive and
-    /// finite, or when the low cutoff of band_pass is not below its high cutoff.
+    /// finite, when the low cutoff of band_pass is not below its high cutoff, or when
+    /// no filter has the order.
     [[nodiscard]] x::errors::Error check(const FilterKind kind) const {
         const auto valid = [](const double v) { return v > 0 && !std::isinf(v); };
         const auto name = filter_name(kind);
+        const auto invalid = [&](const std::string &what) {
+            return x::errors::Error(x::errors::VALIDATION, name + " " + what);
+        };
         if (kind != FilterKind::BandPass) {
-            if (valid(this->cutoff)) return x::errors::NIL;
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                name + " cutoff must be positive and finite"
-            );
+            if (!valid(this->cutoff))
+                return invalid("cutoff must be positive and finite");
+        } else {
+            if (!valid(this->low)) return invalid("low must be positive and finite");
+            if (!valid(this->high)) return invalid("high must be positive and finite");
+            if (this->low >= this->high) return invalid("high must be above low");
         }
-        if (!valid(this->low))
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                name + " low must be positive and finite"
-            );
-        if (!valid(this->high))
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                name + " high must be positive and finite"
-            );
-        if (this->low >= this->high)
-            return x::errors::Error(
-                x::errors::VALIDATION,
-                name + " high must be above low"
-            );
+        if (this->order < 1 || this->order > MAX_FILTER_ORDER)
+            return invalid("order must be from 1 to 8");
         return x::errors::NIL;
     }
 
@@ -981,14 +977,13 @@ struct Cutoffs {
 /// @brief LowPass is one first-order low-pass stage in exponential form.
 struct LowPass {
     double y = 0;
-    bool primed = false;
 
     /// @brief folds x, sampled dt seconds after the last sample, into the stage at the
-    /// cutoff fc, and returns the output. The first sample primes the stage to x.
+    /// cutoff fc, and returns the output. The first sample, with a dt of 0, primes the
+    /// stage to x.
     double next(const double x, const double fc, const double dt) {
-        if (!this->primed) {
+        if (dt == 0) {
             this->y = x;
-            this->primed = true;
             return x;
         }
         this->y += -std::expm1(-2 * std::numbers::pi * fc * dt) * (x - this->y);
@@ -996,17 +991,16 @@ struct LowPass {
     }
 };
 
-/// @brief Filter applies a first-order low-pass, high-pass, or band-pass filter, and
-/// outputs one f64 for each input sample. It uses the time step of each sample, so
-/// uneven sample rates stay correct.
-class Filter : public runtime::node::Node {
-    runtime::state::Node state;
-    types::Kind kind;
-    FilterKind filter;
-    size_t input_idx;
-    /// @brief first is the low-pass stage of every kind. second is the low-pass stage
-    /// at the high cutoff of band_pass.
+/// @brief FilterState is what a filter keeps between samples.
+struct FilterState {
+    /// @brief the order that the state is for, or 0 before the first sample.
+    int64_t order = 0;
+    /// @brief first is the low-pass stage of every kind at order 1. second is the
+    /// low-pass stage at the high cutoff of band_pass.
     LowPass first, second;
+    /// @brief the stages at an order above 1. band_pass high-passes in the first and
+    /// low-passes in the second.
+    Butterworth first_higher, second_higher;
     /// @brief the latest stamp of a finite sample.
     int64_t last = 0;
     /// @brief the last output for a finite sample.
@@ -1014,6 +1008,17 @@ class Filter : public runtime::node::Node {
     /// @brief the number of time steps in a row with the top cutoff near the Nyquist
     /// frequency.
     int nyquist_steps = 0;
+};
+
+/// @brief Filter applies a low-pass, high-pass, or band-pass filter, and outputs one
+/// f64 for each input sample. It uses the time step of each sample, so uneven sample
+/// rates stay correct.
+class Filter : public runtime::node::Node {
+    runtime::state::Node state;
+    types::Kind kind;
+    FilterKind filter;
+    size_t input_idx;
+    FilterState kept;
     /// @brief true once next reported invalid live cutoffs, so it reports once until
     /// they are valid again.
     bool invalid_reported = false;
@@ -1033,13 +1038,16 @@ public:
     x::errors::Error next(runtime::node::Context &ctx) override {
         if (!this->state.refresh_inputs() || this->state.input_stale(this->input_idx))
             return x::errors::NIL;
-        const auto c = Cutoffs::read(this->state, this->filter);
+        const auto c = FilterInputs::read(this->state, this->filter);
         if (const auto err = c.check(this->filter)) {
             if (!this->invalid_reported) ctx.report_error(err);
             this->invalid_reported = true;
             return x::errors::NIL;
         }
         this->invalid_reported = false;
+        // The state of one order means nothing to another.
+        if (this->kept.order != 0 && this->kept.order != c.order)
+            this->kept = FilterState();
         const auto &input_data = this->state.input(this->input_idx);
         const auto &input_time = this->state.input_time(this->input_idx);
         const auto n = input_data->size();
@@ -1067,11 +1075,7 @@ public:
 
     void reset(runtime::node::Context &) override {
         this->state.reset();
-        this->first = LowPass();
-        this->second = LowPass();
-        this->last = 0;
-        this->out = 0;
-        this->nyquist_steps = 0;
+        this->kept = FilterState();
         this->invalid_reported = false;
         this->nyquist_reported = false;
     }
@@ -1086,42 +1090,63 @@ private:
         runtime::node::Context &ctx,
         const double x,
         const int64_t stamp,
-        const Cutoffs &c
+        const FilterInputs &c
     ) {
         if (!std::isfinite(x)) return x;
+        auto &k = this->kept;
         double dt = 0;
-        if (this->first.primed) {
-            if (stamp <= this->last) return this->out;
-            dt = static_cast<double>(stamp - this->last) / 1e9;
+        if (k.order != 0) {
+            if (stamp <= k.last) return k.out;
+            dt = static_cast<double>(stamp - k.last) / 1e9;
             this->warn_near_nyquist(ctx, c, dt);
         }
-        this->last = stamp;
+        k.last = stamp;
+        k.order = c.order;
+        if (c.order > 1) {
+            k.out = this->higher_order(x, c, dt);
+            return k.out;
+        }
         switch (this->filter) {
             case FilterKind::LowPass:
-                this->out = this->first.next(x, c.cutoff, dt);
+                k.out = k.first.next(x, c.cutoff, dt);
                 break;
             case FilterKind::HighPass:
-                this->out = x - this->first.next(x, c.cutoff, dt);
+                k.out = x - k.first.next(x, c.cutoff, dt);
                 break;
             default:
-                this->out = this->second
-                                .next(x - this->first.next(x, c.low, dt), c.high, dt);
+                k.out = k.second.next(x - k.first.next(x, c.low, dt), c.high, dt);
         }
-        return this->out;
+        return k.out;
+    }
+
+    /// @brief filters x at an order above 1. A dt of 0 starts the filter at x.
+    double higher_order(const double x, const FilterInputs &c, const double dt) {
+        auto &first = this->kept.first_higher;
+        auto &second = this->kept.second_higher;
+        if (this->filter != FilterKind::BandPass) {
+            const bool high = this->filter == FilterKind::HighPass;
+            if (dt == 0) return first.start(x, c.order, high);
+            return first.next(x, c.cutoff, dt, high);
+        }
+        if (dt == 0) return second.start(first.start(x, c.order, true), c.order, false);
+        return second.next(first.next(x, c.low, dt, true), c.high, dt, false);
     }
 
     /// @brief reports, once until a reset, a top cutoff that is at or above
     /// NYQUIST_RATIO of the sample rate for NYQUIST_RUN time steps in a row. dt is the
     /// current time step in seconds.
-    void
-    warn_near_nyquist(runtime::node::Context &ctx, const Cutoffs &c, const double dt) {
+    void warn_near_nyquist(
+        runtime::node::Context &ctx,
+        const FilterInputs &c,
+        const double dt
+    ) {
         const double fc = c.top(this->filter);
         if (fc * dt < NYQUIST_RATIO) {
-            this->nyquist_steps = 0;
+            this->kept.nyquist_steps = 0;
             return;
         }
-        this->nyquist_steps++;
-        if (this->nyquist_reported || this->nyquist_steps < NYQUIST_RUN) return;
+        this->kept.nyquist_steps++;
+        if (this->nyquist_reported || this->kept.nyquist_steps < NYQUIST_RUN) return;
         this->nyquist_reported = true;
         std::array<char, 256> msg{};
         std::snprintf(
@@ -1480,7 +1505,8 @@ public:
                     p.type.kind == types::Kind::VarRef)
                     var_bound = true;
             if (!var_bound)
-                if (auto check_err = Cutoffs::read(cfg.state, *filter).check(*filter))
+                if (auto check_err = FilterInputs::read(cfg.state, *filter)
+                                         .check(*filter))
                     return {nullptr, check_err};
             return {
                 std::make_unique<Filter>(

@@ -167,6 +167,8 @@ arc_go:
   - site/docs/src/docs/**/*.mdx
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The filter specs of arc_go and arc_cpp share these vectors.
+  - x/testdata/filter/**
   # The host function specs share a list with arc_cpp.
   - arc/testdata/**
 
@@ -462,6 +464,8 @@ arc_cpp: &arc_cpp
   - vendor/wasmtime/**
   # The join specs read the hold vectors that pluto shares.
   - x/testdata/hold/**
+  # The filter specs of arc_go and arc_cpp share these vectors.
+  - x/testdata/filter/**
   # The host function specs share a list with arc_go.
   - arc/testdata/**
 
@@ -757,6 +761,8 @@ integration:
   - .github/workflows/test.integration.worker.yaml
   - .github/workflows/test.integration.yaml
   - integration/**
+  # The Arc filter case reads the vectors of the Go and C++ specs.
+  - x/testdata/filter/**
 
 cpp_bench:
   - *driver

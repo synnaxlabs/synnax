@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <limits>
 #include <numbers>
 #include <ostream>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "nlohmann/json.hpp"
 
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/mem/local_shared.h"
@@ -34,6 +36,14 @@ namespace arc::stl::math {
 namespace {
 
 using testutil::make_context;
+
+types::Param order_param(const int64_t value) {
+    types::Param p;
+    p.name = "order";
+    p.type = types::Type{.kind = types::Kind::I64};
+    p.value = value;
+    return p;
+}
 
 struct TestSetup {
     ir::IR ir;
@@ -108,8 +118,14 @@ private:
         target_node.type = node_type;
         target_node.inputs.push_back(target_input);
         target_node.outputs.push_back(target_output);
-        for (const auto &p: config_params)
+        bool has_order = false;
+        for (const auto &p: config_params) {
             target_node.inputs.push_back(p);
+            has_order = has_order || p.name == "order";
+        }
+        // Lowering gives a filter call with no order the default.
+        if (filter_kind(node_type) && !has_order)
+            target_node.inputs.push_back(order_param(1));
 
         ir::Edge edge;
         edge.source = ir::Handle("source", ir::default_output_param);
@@ -3097,8 +3113,129 @@ TEST(MathFilterTest, BandPassLowPassesTheHighPassOfTheInput) {
     expect_filtered(setup, {0, y1, y2});
 }
 
-/// @brief it should refuse cutoffs that are not valid.
-TEST(MathFilterTest, RefusesCutoffsThatAreNotValid) {
+/// @brief it should give the output of each vector that the Go runtime shares, also
+/// when the samples come in two batches.
+TEST(MathFilterTest, GivesTheOutputOfEachButterworthVector) {
+    std::ifstream file("x/testdata/filter/butterworth.json");
+    ASSERT_TRUE(file.is_open());
+    const auto doc = nlohmann::json::parse(file);
+    ASSERT_FALSE(doc["cases"].empty());
+    const auto values = doc["values"].get<std::vector<double>>();
+    for (const auto &c: doc["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        std::vector params{order_param(c["order"].get<int64_t>())};
+        for (const auto *name: {"cutoff", "low", "high"})
+            if (c.contains(name))
+                params.push_back(hz_param(name, c[name].get<double>()));
+        TestSetup setup(
+            types::Kind::F64,
+            c["filter"].get<std::string>(),
+            params,
+            false,
+            types::Kind::F64
+        );
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        auto ctx = make_context();
+        const auto stamps = c["stamps"].get<std::vector<int64_t>>();
+        const auto expected = c["expected"].get<std::vector<double>>();
+        const auto send = [&](const auto from, const auto to) {
+            write_source_f64(
+                source,
+                {values.begin() + from, values.begin() + to},
+                {stamps.begin() + from, stamps.begin() + to}
+            );
+            ASSERT_NIL(node->next(ctx));
+            expect_filtered(setup, {expected.begin() + from, expected.begin() + to});
+        };
+        send(0, 9);
+        send(9, static_cast<int>(values.size()));
+    }
+}
+
+/// @brief it should give the same output after a stall as when samples of the same
+/// value fill that time.
+TEST(MathFilterTest, SettlesOverAStallAtEachOrder) {
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    const auto last = [](const std::string &filter,
+                         const int64_t order,
+                         const std::vector<double> &values,
+                         const std::vector<int64_t> &stamps) {
+        const std::vector params{hz_param("cutoff", 5), order_param(order)};
+        TestSetup setup(types::Kind::F64, filter, params, false, types::Kind::F64);
+        auto node = setup.create_node();
+        auto source = setup.make_source_node();
+        write_source_f64(source, values, stamps);
+        auto ctx = make_context();
+        EXPECT_NIL(node->next(ctx));
+        return setup.make_target_node().output(0)->at<double>(
+            static_cast<int>(values.size()) - 1
+        );
+    };
+    std::vector<double> values{0, 0};
+    std::vector<int64_t> stamps{0, ms};
+    for (int i = 2; i <= 202; i++) {
+        values.push_back(10);
+        stamps.push_back(i * ms);
+    }
+    for (const auto *filter: {"low_pass", "high_pass"})
+        for (int64_t order = 1; order <= 8; order++) {
+            SCOPED_TRACE(filter + std::string(" at order ") + std::to_string(order));
+            const double
+                gap = last(filter, order, {0, 0, 10, 10}, {0, ms, 2 * ms, 202 * ms});
+            EXPECT_NEAR(gap, last(filter, order, values, stamps), 1e-11);
+        }
+}
+
+/// @brief it should skip NaN, infinity, and stamps that are not later at a higher
+/// order, and start over on a reset.
+TEST(MathFilterTest, HigherOrderSkipsSamplesAndStartsOver) {
+    const std::vector params{hz_param("cutoff", 50), order_param(3)};
+    TestSetup setup(types::Kind::F64, "low_pass", params, false, types::Kind::F64);
+    auto node = setup.create_node();
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    auto source = setup.make_source_node();
+    auto ctx = make_context();
+    write_source_f64(source, {2, 4, 5}, {0, ms, 5 * ms});
+    ASSERT_NIL(node->next(ctx));
+    std::vector<double> want;
+    want.reserve(3);
+    auto checker = setup.make_target_node();
+    for (int i = 0; i < 3; i++)
+        want.push_back(checker.output(0)->at<double>(i));
+    node->reset(ctx);
+    write_source_f64(source, {2, 4, nan, 9, 9, 5}, {0, ms, 2 * ms, ms, 0, 5 * ms});
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {want[0], want[1], nan, want[1], want[1], want[2]});
+}
+
+/// @brief it should start again when a live order changes.
+TEST(MathFilterTest, StartsAgainWhenALiveOrderChanges) {
+    TestSetup setup(
+        types::Kind::F64,
+        "low_pass",
+        {hz_param("cutoff", 0.1), var_param("order", types::Kind::I64)},
+        false,
+        types::Kind::F64,
+        {var_node(types::Kind::I64)}
+    );
+    auto node = setup.create_node();
+    const auto sec = x::telem::SECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    auto ctx = make_context();
+    const auto w = ASSERT_NIL_P(setup.state->node("w"));
+    *w.output(0) = x::telem::Series(std::vector<int64_t>{2});
+    write_source_f64(source, {1, 2}, {sec, 2 * sec});
+    ASSERT_NIL(node->next(ctx));
+    *w.output(0) = x::telem::Series(std::vector<int64_t>{3});
+    write_source_f64(source, {7, 7}, {3 * sec, 4 * sec});
+    ASSERT_NIL(node->next(ctx));
+    expect_filtered(setup, {7, 7});
+}
+
+/// @brief it should refuse inputs that are not valid.
+TEST(MathFilterTest, RefusesInputsThatAreNotValid) {
     struct Case {
         std::string node_type;
         std::vector<types::Param> params;
@@ -3122,6 +3259,12 @@ TEST(MathFilterTest, RefusesCutoffsThatAreNotValid) {
         {"band_pass",
          {hz_param("low", 3), hz_param("high", 2)},
          "band_pass high must be above low"},
+        {"low_pass",
+         {hz_param("cutoff", 1), order_param(0)},
+         "low_pass order must be from 1 to 8"},
+        {"band_pass",
+         {hz_param("low", 1), hz_param("high", 2), order_param(9)},
+         "band_pass order must be from 1 to 8"},
     };
     for (const auto &c: cases) {
         SCOPED_TRACE(c.message);
@@ -3197,6 +3340,26 @@ TEST(MathFilterTest, WarnsOnceAfterThreeSlowTimeStepsInARow) {
     EXPECT_EQ(errors.size(), 2);
 }
 
+/// @brief it should give the same one warning at a higher order.
+TEST(MathFilterTest, WarnsOnceAtAHigherOrder) {
+    const std::vector params{hz_param("cutoff", 50), order_param(4)};
+    TestSetup setup(types::Kind::F64, "low_pass", params, false, types::Kind::F64);
+    auto node = setup.create_node();
+    std::vector<x::errors::Error> errors;
+    auto ctx = make_context();
+    ctx.report_error = [&](const x::errors::Error &e) { errors.push_back(e); };
+    const auto ms = x::telem::MILLISECOND.nanoseconds();
+    auto source = setup.make_source_node();
+    write_source_f64(
+        source,
+        {1, 2, 3, 4, 5, 6},
+        {0, 10 * ms, 20 * ms, 30 * ms, 40 * ms, 50 * ms}
+    );
+    ASSERT_NIL(node->next(ctx));
+    ASSERT_EQ(errors.size(), 1);
+    ASSERT_MATCHES(errors[0], runtime::errors::NEAR_NYQUIST);
+}
+
 /// @brief it should not warn for one long gap in the data.
 TEST(MathFilterTest, DoesNotWarnForOneLongGapInTheData) {
     TestSetup setup(
@@ -3265,6 +3428,7 @@ TEST(MathFilterTest, ReportsInvalidLiveCutoffsOnce) {
 TEST(MathFilterTest, StampsTheCycleWhenTheInputIsALiteral) {
     auto prog = build_literal_input_ir("high_pass");
     prog.nodes[0].inputs.push_back(hz_param("cutoff", 1));
+    prog.nodes[0].inputs.push_back(order_param(1));
     const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));

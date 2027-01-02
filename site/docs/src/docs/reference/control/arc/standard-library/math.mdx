@@ -187,7 +187,7 @@ the same with infinity. The Core and the Driver give the same values.
 - `band_pass` -> passes changes between `low` and `high`. It is a high-pass filter at
   `low`, then a low-pass filter at `high`.
 
-Each filter is first order.
+Each filter works the same way:
 
 - Trigger -> a numeric value, but not a time in `i64 ns`: `f64` cannot hold it exactly.
 - Output -> one `f64` value for each trigger value, in the same unit and with the same
@@ -215,6 +215,12 @@ The high cutoff frequency of `band_pass`. It must be above `low`.
 
 </Field.Item>
 
+<Field.Item name="order" type="i64" default="1">
+
+How sharply the filter cuts, from 1 to 8. See [filter orders](#filter-orders).
+
+</Field.Item>
+
 </Field.List>
 
 ```arc channels="tank_pt, tank_pt_smooth"
@@ -230,15 +236,37 @@ later than the previous one does not move the output. A NaN or infinite value go
 the output as it is and does not change the filter. The Core and the Driver give the
 same values.
 
-The compiler rejects a literal cutoff that is not positive, and a `band_pass` with a
-literal `low` not below a literal `high`. When a cutoff from a variable is not valid,
-the task shows a warning, and the filter gives no values until the cutoff is valid
-again.
+The compiler rejects a literal cutoff that is not positive, a `band_pass` with a literal
+`low` not below a literal `high`, and a literal `order` that is not from 1 to 8. When a
+cutoff or an order from a variable is not valid, the task shows a warning, and the
+filter gives no values until it is valid again.
 
 When a cutoff is 0.49 or more times the sample rate for three time steps in a row, it is
-near the Nyquist frequency, and the filter does not work as designed: `low_pass` changes
-almost nothing, and `high_pass` removes almost everything. The task then shows a warning
-once. One long gap in the data does not cause the warning.
+near the Nyquist frequency, and the filter does not work as designed, because the
+samples are too far apart to show changes near the cutoff. The task then shows a warning
+once. One long gap in the data does not cause the warning: the filter settles over the
+gap as it does over any other time.
+
+### Filter orders
+
+The strength of a frequency beyond the cutoff falls by 6 dB per octave for each order.
+At order 2, a change at twice the cutoff falls to about one quarter, and at order 4 to
+about one sixteenth.
+
+```arc channels="tank_pt, tank_pt_smooth"
+import math
+
+tank_pt -> math.low_pass(cutoff=2hz, order=4) -> tank_pt_smooth
+```
+
+- Order 1 -> never overshoots. Use it to smooth a value.
+- Orders 2 to 8 -> Butterworth filters, which keep the frequencies that they pass at
+  their full strength. The output overshoots a step, by 4% at order 2, 11% at order 4,
+  and 16% at order 8, and a higher order takes longer to settle. Between two values, the
+  filter takes the input to change in a straight line.
+
+For `band_pass`, the order applies to each of its two filters. When an order from a
+variable changes, the filter starts again at the next value.
 
 <Divider.Divider x />
 

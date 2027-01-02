@@ -7,11 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import math
 from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
 
 import synnax as sy
-from framework.utils import create_channel, create_channels
+from framework.utils import create_channels
 from tests.arc.arc import ArcCase
 from x import random_name
 
@@ -19,9 +22,12 @@ SECOND = sy.TimeSpan.SECOND
 # The steps are uneven, and each filter must weight a sample by its own step.
 SAMPLES = [(0.0, 3.0), (0.1, 5.0), (0.15, 5.0), (0.45, 1.0), (0.5, 2.0)]
 """The seconds after the first sample, and the value, of each sample."""
-FRAME_SIZES = [3, 2]
-"""The number of samples in each frame. A filter keeps its state between frames."""
+FIRST_FRAME = 3
+"""The number of samples in the first of the two frames of an input. A filter keeps its
+state between frames."""
 TOLERANCE = 1e-9
+VECTORS = Path(__file__).resolve().parents[3] / "x/testdata/filter/butterworth.json"
+"""The vectors for orders above 1, which the specs of both runtimes share."""
 
 
 def low_pass(values: list[float], cutoff: float) -> list[float]:
@@ -57,10 +63,48 @@ BAR = 6.894757293168362
 """100 psi in bar."""
 
 
+@dataclass
+class Flow:
+    """A filter call, the samples of its input, and the output it must give."""
+
+    call: str
+    offsets: list[sy.TimeSpan]
+    values: list[float]
+    expected: list[float]
+    input: str = ""
+    output: str = ""
+
+
+def first_order_flows() -> list[Flow]:
+    offsets = [SECOND * offset for offset, _ in SAMPLES]
+    values = [value for _, value in SAMPLES]
+    return [
+        Flow(call, offsets, values, expected(values))
+        for call, expected in FILTERS.items()
+    ]
+
+
+def higher_order_flows() -> list[Flow]:
+    doc = json.loads(VECTORS.read_text())
+    flows = []
+    for case in doc["cases"]:
+        args = [f"{k}={case[k]}hz" for k in ("cutoff", "low", "high") if k in case]
+        args.append(f"order={case['order']}")
+        flows.append(
+            Flow(
+                call=f"{case['filter']}({', '.join(args)})",
+                offsets=[sy.TimeSpan(stamp) for stamp in case["stamps"]],
+                values=doc["values"],
+                expected=case["expected"],
+            )
+        )
+    return flows
+
+
 class StlFilters(ArcCase):
     """math.low_pass, math.high_pass, and math.band_pass filter a channel.
 
-    - Each filter gives one value for each sample.
+    - Each filter gives one value for each sample, at order 1 and at higher orders.
     - Uneven time steps and a new frame keep the output exact.
     """
 
@@ -103,57 +147,46 @@ class StlFilters(ArcCase):
     def setup(self) -> None:
         self.create_units()
         tag = random_name()
-        self.input = f"filter_in_{tag}"
-        self.outputs = {
-            call: f"{call.split('(')[0]}_out_{tag}_{i}"
-            for i, call in enumerate(FILTERS)
-        }
-        flows = "\n".join(
-            f"{self.input} -> math.{call} -> {out}"
-            for call, out in self.outputs.items()
-        )
-        self.arc_source = f"import math\n{flows}\n"
-        self.subscribe_channels = list(self.outputs.values())
-        create_channel(self.client, self.input, data_type=sy.DataType.FLOAT64)
-        create_channels(
-            self.client,
-            [(name, sy.DataType.FLOAT64) for name in self.subscribe_channels],
-        )
+        self.flows = first_order_flows() + higher_order_flows()
+        for i, flow in enumerate(self.flows):
+            flow.input = f"filter_in_{tag}_{i}"
+            flow.output = f"filter_out_{tag}_{i}"
+        lines = [f"{f.input} -> math.{f.call} -> {f.output}" for f in self.flows]
+        self.arc_source = "\n".join(["import math", *lines, ""])
+        self.subscribe_channels = [flow.output for flow in self.flows]
+        names = [flow.input for flow in self.flows] + self.subscribe_channels
+        create_channels(self.client, [(name, sy.DataType.FLOAT64) for name in names])
         super().setup()
 
-    def _verify_output(
-        self, channel: str, want: list[float], since: sy.Timestamp
-    ) -> None:
+    def _write(self, flow: Flow, start: sy.Timestamp) -> None:
+        with self.client.open_writer(
+            start=start, channels=[flow.input], enable_auto_commit=True
+        ) as w:
+            for part in (slice(0, FIRST_FRAME), slice(FIRST_FRAME, None)):
+                stamps = [start + offset for offset in flow.offsets[part]]
+                w.write({"time": stamps, flow.input: flow.values[part]})
+
+    def _verify(self, flow: Flow, since: sy.Timestamp) -> None:
         got: list[float] = []
 
         def stored() -> bool | None:
             nonlocal got
-            frame = self.client.read(sy.TimeRange(since, sy.Timestamp.MAX), [channel])
-            got = frame[channel].to_numpy().tolist()
-            return len(got) >= len(want) or None
+            window = sy.TimeRange(since, sy.Timestamp.MAX)
+            frame = self.client.read(window, [flow.output])
+            got = frame[flow.output].to_numpy().tolist()
+            return len(got) >= len(flow.expected) or None
 
         sy.poll(stored, timeout=10 * SECOND, interval=0.05)
-        if len(got) != len(want) or any(
-            abs(g - w) > TOLERANCE for g, w in zip(got, want, strict=True)
+        if len(got) != len(flow.expected) or any(
+            abs(g - w) > TOLERANCE for g, w in zip(got, flow.expected, strict=True)
         ):
-            self.fail(f"{channel} holds {got}, expected {want}")
+            self.fail(f"math.{flow.call} gave {got}, expected {flow.expected}")
 
     def verify_sequence_execution(self) -> None:
         since = sy.Timestamp.now()
         # Stamps a minute ahead never fall before the task started.
         start = since + 60 * SECOND
-        with self.client.open_writer(
-            start=start,
-            channels=[self.input],
-            enable_auto_commit=True,
-        ) as w:
-            first = 0
-            for size in FRAME_SIZES:
-                frame = SAMPLES[first : first + size]
-                stamps = [start + SECOND * offset for offset, _ in frame]
-                w.write({"time": stamps, self.input: [value for _, value in frame]})
-                first += size
-        values = [value for _, value in SAMPLES]
-        for call, expected in FILTERS.items():
-            self.log(f"=== math.{call} ===")
-            self._verify_output(self.outputs[call], expected(values), since)
+        for flow in self.flows:
+            self.log(f"=== math.{flow.call} ===")
+            self._write(flow, start)
+            self._verify(flow, since)

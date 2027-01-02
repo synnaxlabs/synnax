@@ -35,11 +35,12 @@ using testutil::param;
 constexpr int64_t BATCH = 1024;
 
 /// @brief measures one pass of a filter node over a batch of BATCH samples 1 ms apart,
-/// and reports the time per sample.
+/// each up to 4 times jitter nanoseconds late, and reports the time per sample.
 void bench_filter(
     benchmark::State &bench,
     const std::string &node_type,
-    const std::vector<types::Param> &cutoffs
+    const std::vector<types::Param> &cutoffs,
+    const int64_t jitter = 0
 ) {
     ir::IR prog;
     prog.nodes.push_back(make_node(
@@ -80,7 +81,7 @@ void bench_filter(
     int64_t base = 0;
     for (auto _: bench) {
         for (int64_t i = 0; i < BATCH; i++)
-            stamps[i] = base + i * ms;
+            stamps[i] = base + i * ms + i * i % 7 * jitter;
         base += BATCH * ms;
         source.output(0) = x::mem::make_local_shared<x::telem::Series>(values);
         source.output_time(0) = x::mem::make_local_shared<x::telem::Series>(stamps);
@@ -94,13 +95,35 @@ void bench_filter(
     );
 }
 
-void BM_LowPass(benchmark::State &bench) {
-    bench_filter(bench, "low_pass", {param("cutoff", types::Kind::F64, 10.0)});
+types::Param order_param(const int64_t order) {
+    return param("order", types::Kind::I64, order);
 }
-BENCHMARK(BM_LowPass);
+
+void BM_LowPass(benchmark::State &bench) {
+    bench_filter(
+        bench,
+        "low_pass",
+        {param("cutoff", types::Kind::F64, 10.0), order_param(bench.range(0))}
+    );
+}
+BENCHMARK(BM_LowPass)->Arg(1)->Arg(2)->Arg(4)->Arg(8);
+
+void BM_LowPassUneven(benchmark::State &bench) {
+    bench_filter(
+        bench,
+        "low_pass",
+        {param("cutoff", types::Kind::F64, 10.0), order_param(bench.range(0))},
+        x::telem::MICROSECOND.nanoseconds()
+    );
+}
+BENCHMARK(BM_LowPassUneven)->Arg(2)->Arg(8);
 
 void BM_HighPass(benchmark::State &bench) {
-    bench_filter(bench, "high_pass", {param("cutoff", types::Kind::F64, 10.0)});
+    bench_filter(
+        bench,
+        "high_pass",
+        {param("cutoff", types::Kind::F64, 10.0), order_param(1)}
+    );
 }
 BENCHMARK(BM_HighPass);
 
@@ -108,7 +131,9 @@ void BM_BandPass(benchmark::State &bench) {
     bench_filter(
         bench,
         "band_pass",
-        {param("low", types::Kind::F64, 1.0), param("high", types::Kind::F64, 10.0)}
+        {param("low", types::Kind::F64, 1.0),
+         param("high", types::Kind::F64, 10.0),
+         order_param(1)}
     );
 }
 BENCHMARK(BM_BandPass);

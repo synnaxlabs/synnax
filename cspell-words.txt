@@ -80,6 +80,7 @@ bsdtar
 bubblewrap
 bugprone
 buildpack
+butterworth
 bwrap
 cacheinfo
 cacheonly

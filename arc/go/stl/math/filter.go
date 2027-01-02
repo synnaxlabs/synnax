@@ -37,6 +37,9 @@ const (
 	cutoffInputParam   = "cutoff"
 	lowInputParam      = "low"
 	highInputParam     = "high"
+	orderInputParam    = "order"
+	// orderMessage is the text for an order that no filter has.
+	orderMessage = orderInputParam + " must be from 1 to 8"
 	// nyquistRatio is the product of a cutoff and a sample period at and above which
 	// the cutoff is near the Nyquist frequency.
 	nyquistRatio = 0.49
@@ -62,7 +65,7 @@ func hertz() types.Type {
 var (
 	lowPassDoc = doc.New(
 		doc.Paragraph(
-			"Applies a first-order low-pass filter with a cutoff in Hz. It passes "+
+			"Applies a low-pass filter with a cutoff in Hz. It passes "+
 				"changes slower than the cutoff and smooths faster ones. Output is "+
 				"always f64 in the unit of the input, one value for each input sample.",
 		),
@@ -70,10 +73,12 @@ var (
 		doc.Code("arc", "sensor -> math.low_pass(cutoff=5hz) -> output"),
 		doc.Divider(),
 		doc.Paragraph(filterBehavior),
+		doc.Divider(),
+		doc.Paragraph(filterOrders),
 	)
 	highPassDoc = doc.New(
 		doc.Paragraph(
-			"Applies a first-order high-pass filter with a cutoff in Hz. It passes "+
+			"Applies a high-pass filter with a cutoff in Hz. It passes "+
 				"changes faster than the cutoff and removes slower ones, such as a "+
 				"steady offset. Output is always f64 in the unit of the input, one "+
 				"value for each input sample.",
@@ -82,24 +87,32 @@ var (
 		doc.Code("arc", "sensor -> math.high_pass(cutoff=0.1hz) -> output"),
 		doc.Divider(),
 		doc.Paragraph(filterBehavior),
+		doc.Divider(),
+		doc.Paragraph(filterOrders),
 	)
 	bandPassDoc = doc.New(
 		doc.Paragraph(
-			"Applies a first-order high-pass filter at the low cutoff, then a "+
-				"first-order low-pass filter at the high cutoff. It passes the changes "+
-				"between the two cutoffs. Output is always f64, one value for each "+
+			"Applies a high-pass filter at the low cutoff, then a low-pass filter at "+
+				"the high cutoff. It passes the changes between the two cutoffs. "+
+				"Output is always f64 in the unit of the input, one value for each "+
 				"input sample.",
 		),
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.band_pass(low=1hz, high=20hz) -> output"),
 		doc.Divider(),
 		doc.Paragraph(filterBehavior),
+		doc.Divider(),
+		doc.Paragraph(filterOrders),
 	)
 )
 
-const filterBehavior = "The filter uses the time between each pair of samples, so " +
-	"uneven sample rates stay correct. A NaN or infinite sample goes to the output " +
-	"as it is and does not change the filter."
+const (
+	filterBehavior = "The filter uses the time between each pair of samples, so " +
+		"uneven sample rates stay correct. A NaN or infinite sample goes to the " +
+		"output as it is and does not change the filter."
+	filterOrders = "The order is 1 by default. An order from 2 to 8 gives a " +
+		"Butterworth filter, which cuts more sharply but overshoots a step."
+)
 
 type filterKind uint8
 
@@ -132,7 +145,7 @@ func (k filterKind) cutoffParams() []string {
 func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 	kind := filterKinds[name]
 	params := kind.cutoffParams()
-	inputs := make(types.Params, 1, 1+len(params))
+	inputs := make(types.Params, 1, 2+len(params))
 	inputs[0] = types.Param{
 		Name: ir.DefaultInputParam,
 		Type: types.Variable("T", &f64Constraint),
@@ -140,6 +153,9 @@ func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 	for _, p := range params {
 		inputs = append(inputs, types.Param{Name: p, Type: hertz()})
 	}
+	inputs = append(inputs, types.Param{
+		Name: orderInputParam, Type: types.I64(), Value: int64(1),
+	})
 	return &symbol.Symbol{
 		Name: name,
 		Kind: symbol.KindFunction,
@@ -153,14 +169,15 @@ func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
 		Doc:              d,
-		AnalyzeArguments: analyzeCutoffArguments(kind),
+		AnalyzeArguments: analyzeFilterArguments(kind),
 	}
 }
 
-// analyzeCutoffArguments returns a hook that reports a literal cutoff that is not
-// positive, and literal band_pass cutoffs where low is not below high.
-func analyzeCutoffArguments(kind filterKind) symbol.ArgumentsHook {
-	params := kind.cutoffParams()
+// analyzeFilterArguments returns a hook that reports a literal cutoff that is not
+// positive, literal band_pass cutoffs where low is not below high, and a literal order
+// that no filter has.
+func analyzeFilterArguments(kind filterKind) symbol.ArgumentsHook {
+	params := append(kind.cutoffParams(), orderInputParam)
 	return func(
 		diags *diagnostics.Diagnostics,
 		_ antlr.ParserRuleContext,
@@ -174,6 +191,12 @@ func analyzeCutoffArguments(kind filterKind) symbol.ArgumentsHook {
 				param = params[arg.Index]
 			}
 			if !slices.Contains(params, param) {
+				continue
+			}
+			if param == orderInputParam {
+				if order, ok := literalWindowValue(arg); ok && !validOrder(order) {
+					diags.Add(acodes.FuncArgValue.Atf(arg.AST, orderMessage))
+				}
 				continue
 			}
 			value, ok := literalCutoff(arg)
@@ -222,22 +245,27 @@ func literalCutoff(arg symbol.Argument) (value float64, ok bool) {
 	return value, true
 }
 
-// cutoffs holds the cutoffs of a filter in Hz.
-type cutoffs struct {
+func validOrder(order int64) bool { return order >= 1 && order <= maxFilterOrder }
+
+// filterInputs holds the cutoffs of a filter in Hz, and its order.
+type filterInputs struct {
 	Cutoff float64 `json:"cutoff"`
 	Low    float64 `json:"low"`
 	High   float64 `json:"high"`
+	Order  int64   `json:"order"`
 }
 
-var cutoffsSchema = zyn.Object(map[string]zyn.Schema{
+var filterInputsSchema = zyn.Object(map[string]zyn.Schema{
 	cutoffInputParam: zyn.Number().Float64().Optional().Coerce(),
 	lowInputParam:    zyn.Number().Float64().Optional().Coerce(),
 	highInputParam:   zyn.Number().Float64().Optional().Coerce(),
+	orderInputParam:  zyn.Number().Int64().Optional().Coerce(),
 })
 
-// check returns a validation error when a cutoff of kind is not positive and finite, or
-// when the low cutoff of band_pass is not below its high cutoff.
-func (c cutoffs) check(kind filterKind) error {
+// check returns a validation error when a cutoff of kind is not positive and finite,
+// when the low cutoff of band_pass is not below its high cutoff, or when no filter has
+// the order.
+func (c filterInputs) check(kind filterKind) error {
 	values := map[string]float64{
 		cutoffInputParam: c.Cutoff,
 		lowInputParam:    c.Low,
@@ -259,27 +287,30 @@ func (c cutoffs) check(kind filterKind) error {
 			lowInputParam,
 		)
 	}
+	if !validOrder(c.Order) {
+		return errors.Wrapf(validate.ErrValidation, "%s "+orderMessage, kind)
+	}
 	return nil
 }
 
 // top returns the highest cutoff of kind.
-func (c cutoffs) top(kind filterKind) float64 {
+func (c filterInputs) top(kind filterKind) float64 {
 	if kind == bandPassKind {
 		return c.High
 	}
 	return c.Cutoff
 }
 
-// createCutoffs validates the fixed cutoffs of a filter node. A var-bound cutoff
+// checkFixedInputs validates the fixed inputs of a filter node. A var-bound input
 // passes; Next checks its live values.
-func createCutoffs(kind filterKind, inputs types.Params) error {
+func checkFixedInputs(kind filterKind, inputs types.Params) error {
 	for _, p := range inputs {
 		if p.Type.Kind == types.KindVarRef && p.Name != ir.DefaultInputParam {
 			return nil
 		}
 	}
-	var c cutoffs
-	if err := cutoffsSchema.Parse(inputs.ValueMap(), &c); err != nil {
+	var c filterInputs
+	if err := filterInputsSchema.Parse(inputs.ValueMap(), &c); err != nil {
 		return err
 	}
 	return c.check(kind)
@@ -299,7 +330,7 @@ func createFilter(cfg node.Config, kind filterKind) (node.Node, error) {
 			dataType,
 		)
 	}
-	if err = createCutoffs(kind, cfg.Node.Inputs); err != nil {
+	if err = checkFixedInputs(kind, cfg.Node.Inputs); err != nil {
 		return nil, err
 	}
 	return &filterNode{
@@ -311,30 +342,29 @@ func createFilter(cfg node.Config, kind filterKind) (node.Node, error) {
 }
 
 // lowPass is one first-order low-pass stage in exponential form.
-type lowPass struct {
-	y      float64
-	primed bool
-}
+type lowPass struct{ y float64 }
 
 // next folds x, sampled dt seconds after the last sample, into the stage at the cutoff
-// fc, and returns the output. The first sample primes the stage to x.
+// fc, and returns the output. The first sample, with a dt of 0, primes the stage to x.
 func (l *lowPass) next(x, fc, dt float64) float64 {
-	if !l.primed {
-		l.y, l.primed = x, true
+	if dt == 0 {
+		l.y = x
 		return x
 	}
 	l.y += -math.Expm1(-2*math.Pi*fc*dt) * (x - l.y)
 	return l.y
 }
 
-type filterNode struct {
-	*node.State
-	sampleAt sampleFn
-	inputIdx int
-	kind     filterKind
-	// first is the low-pass stage of every kind. second is the low-pass stage at the
-	// high cutoff of band_pass.
+// filterState is what a filter keeps between samples.
+type filterState struct {
+	// order is the order that the state is for, or 0 before the first sample.
+	order int64
+	// first is the low-pass stage of every kind at order 1. second is the low-pass
+	// stage at the high cutoff of band_pass.
 	first, second lowPass
+	// firstHigher and secondHigher are the stages at an order above 1. band_pass
+	// high-passes in the first and low-passes in the second.
+	firstHigher, secondHigher butterworth
 	// last is the latest stamp of a finite sample.
 	last telem.TimeStamp
 	// out is the last output for a finite sample.
@@ -342,6 +372,14 @@ type filterNode struct {
 	// nyquistSteps is the number of time steps in a row with the top cutoff near the
 	// Nyquist frequency.
 	nyquistSteps int
+}
+
+type filterNode struct {
+	*node.State
+	filterState
+	sampleAt sampleFn
+	inputIdx int
+	kind     filterKind
 	// invalidReported is true once Next reported invalid live cutoffs, so it reports
 	// once until they are valid again.
 	invalidReported bool
@@ -354,8 +392,7 @@ var _ node.Node = (*filterNode)(nil)
 
 func (f *filterNode) Reset(ctx node.Context) {
 	f.State.Reset(ctx)
-	f.first, f.second = lowPass{}, lowPass{}
-	f.last, f.out, f.nyquistSteps = 0, 0, 0
+	f.filterState = filterState{}
 	f.invalidReported, f.nyquistReported = false, false
 }
 
@@ -363,7 +400,7 @@ func (f *filterNode) Next(ctx node.Context) {
 	if !f.RefreshInputs() || f.InputStale(f.inputIdx) {
 		return
 	}
-	c := f.liveCutoffs()
+	c := f.liveInputs()
 	if err := c.check(f.kind); err != nil {
 		if !f.invalidReported {
 			ctx.ReportError(err)
@@ -372,6 +409,10 @@ func (f *filterNode) Next(ctx node.Context) {
 		return
 	}
 	f.invalidReported = false
+	// The state of one order means nothing to another.
+	if f.order != 0 && f.order != c.Order {
+		f.filterState = filterState{}
+	}
 	data, stamps := f.Input(f.inputIdx), f.InputTime(f.inputIdx)
 	n := int(data.Len())
 	if n == 0 {
@@ -393,14 +434,15 @@ func (f *filterNode) Next(ctx node.Context) {
 	f.Emit(ctx, 0)
 }
 
-func (f *filterNode) liveCutoffs() cutoffs {
+func (f *filterNode) liveInputs() filterInputs {
+	c := filterInputs{Order: f.NumericInput[int64](orderInputParam)}
 	if f.kind == bandPassKind {
-		return cutoffs{
-			Low:  f.NumericInput[float64](lowInputParam),
-			High: f.NumericInput[float64](highInputParam),
-		}
+		c.Low = f.NumericInput[float64](lowInputParam)
+		c.High = f.NumericInput[float64](highInputParam)
+		return c
 	}
-	return cutoffs{Cutoff: f.NumericInput[float64](cutoffInputParam)}
+	c.Cutoff = f.NumericInput[float64](cutoffInputParam)
+	return c
 }
 
 // step filters x, stamped stamp, and returns the output.
@@ -408,20 +450,24 @@ func (f *filterNode) step(
 	ctx node.Context,
 	x float64,
 	stamp telem.TimeStamp,
-	c cutoffs,
+	c filterInputs,
 ) float64 {
 	if math.IsNaN(x) || math.IsInf(x, 0) {
 		return x
 	}
 	dt := 0.0
-	if f.first.primed {
+	if f.order != 0 {
 		if stamp <= f.last {
 			return f.out
 		}
 		dt = float64(stamp-f.last) / float64(telem.Second)
 		f.warnNearNyquist(ctx, c, dt)
 	}
-	f.last = stamp
+	f.last, f.order = stamp, c.Order
+	if c.Order > 1 {
+		f.out = f.higherOrder(x, c, dt)
+		return f.out
+	}
 	switch f.kind {
 	case lowPassKind:
 		f.out = f.first.next(x, c.Cutoff, dt)
@@ -435,10 +481,27 @@ func (f *filterNode) step(
 	return f.out
 }
 
+// higherOrder filters x at an order above 1. A dt of 0 starts the filter at x.
+func (f *filterNode) higherOrder(x float64, c filterInputs, dt float64) float64 {
+	if f.kind != bandPassKind {
+		high := f.kind == highPassKind
+		if dt == 0 {
+			return f.firstHigher.start(x, c.Order, high)
+		}
+		return f.firstHigher.next(x, c.Cutoff, dt, high)
+	}
+	if dt == 0 {
+		x = f.firstHigher.start(x, c.Order, true)
+		return f.secondHigher.start(x, c.Order, false)
+	}
+	x = f.firstHigher.next(x, c.Low, dt, true)
+	return f.secondHigher.next(x, c.High, dt, false)
+}
+
 // warnNearNyquist reports, once until a reset, a top cutoff that is at or above
 // nyquistRatio of the sample rate for nyquistRun time steps in a row. dt is the
 // current time step in seconds.
-func (f *filterNode) warnNearNyquist(ctx node.Context, c cutoffs, dt float64) {
+func (f *filterNode) warnNearNyquist(ctx node.Context, c filterInputs, dt float64) {
 	fc := c.top(f.kind)
 	if fc*dt < nyquistRatio {
 		f.nyquistSteps = 0
