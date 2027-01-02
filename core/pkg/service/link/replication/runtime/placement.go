@@ -24,7 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // holder is what has a name on the other Core: a folder of channels, or a channel.
@@ -168,6 +170,8 @@ type placement struct {
 	takenAt map[string]int
 	// unlicensed counts the channels that the license of the other Core refused.
 	unlicensed int
+	// isStale is true once the other Core refused what was free in layout.
+	isStale bool
 }
 
 // takenPath is a path on the other Core that a copy needs and cannot have.
@@ -468,11 +472,21 @@ func (p *placement) clash(at group.Sibling) string {
 
 // refusal returns the taken path of what the other Core refused with err.
 func (p *placement) refusal(path string, err error) takenPath {
+	p.isStale = p.isStale || errors.Is(err, validate.ErrValidation)
 	return takenPath{
 		path: path,
 		reason: p.there + " refused it: " + err.Error() + ". Change it there, or " +
 			"pick another project for them.",
 	}
+}
+
+// waiting returns the channels that wait for a path.
+func (p *placement) waiting() set.Set[channel.Key] {
+	waiting := make(set.Set[channel.Key])
+	for _, t := range p.taken {
+		waiting.Add(t.channels...)
+	}
+	return waiting
 }
 
 // take adds the channel with key ch to those that cannot use path.

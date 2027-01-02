@@ -294,6 +294,95 @@ var _ = Describe("Placement", func() {
 			Expect(pathOf(ctx, p01)).To(Equal("Engine 1.2.Valves.p_01"))
 		})
 
+		// giveWay replaces the channel on other with key, which has the path of the
+		// folder Tanks, by that folder in the project there, with the channel name in
+		// it.
+		giveWay := func(
+			ctx context.Context,
+			key channel.Key,
+			there project.Key,
+			name string,
+		) {
+			GinkgoHelper()
+			Expect(other.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := other.Channel.NewWriter(tx)
+				if err := w.Delete(ctx, key, false); err != nil {
+					return err
+				}
+				folder := group.Group{
+					Name:   "Tanks",
+					Scope:  resource.TypeChannel,
+					Parent: new(project.ResourceID(there)),
+				}
+				if err := other.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
+					return err
+				}
+				return w.Create(ctx, &channel.Channel{
+					Name: name, Group: &folder.Key, DataType: telem.Int64T,
+				})
+			})).To(Succeed())
+		}
+
+		It("Should copy a channel that gets free while another one stays taken", func(
+			ctx SpecContext,
+		) {
+			there := newProject(ctx, other, "Engine 1.2")
+			held := newChannel(
+				ctx, other, channel.Channel{Name: "Tanks", Project: &there},
+			)
+			here.channels(ctx, &tanks, "p_02")
+			here.apply(ctx, wholeCore(line))
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks` (2 channels)",
+			)
+			giveWay(ctx, held, there, "p_02")
+			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks.p_02` (1 channel)",
+			)
+		})
+
+		It("Should show the path that is taken now", func(ctx SpecContext) {
+			there := newProject(ctx, other, "Engine 1.2")
+			held := newChannel(
+				ctx, other, channel.Channel{Name: "Tanks", Project: &there},
+			)
+			here.apply(ctx, wholeCore(line))
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks` (1 channel)",
+			)
+			giveWay(ctx, held, there, "p_01")
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks.p_01` (1 channel)",
+			)
+		})
+
+		It("Should use a folder that something else makes at the same moment", func(
+			ctx SpecContext,
+		) {
+			// The next try is an hour away, so only the start can use the folder.
+			here.isSlow = true
+			here.reopen(ctx)
+			here.channels(ctx, &tanks, "p_02")
+			there := newProject(ctx, other, "Engine 1.2")
+			asked, release := other.HoldAnswers("/api/v1/group/create")
+			here.apply(ctx, wholeCore(line))
+			Eventually(asked).WithTimeout(10 * time.Second).Should(BeClosed())
+			in := newFolder(ctx, other, "Tanks", new(project.ResourceID(there)))
+			newChannel(ctx, other, channel.Channel{Name: "p_02", Group: &in})
+			release()
+			here.arrive(ctx, other, channel.Keys{p01}, 1, 2, 3)
+			statusIs(
+				ctx, line, "1 path is not free on Core B",
+				"`Engine 1.2.Tanks.p_02` (1 channel)",
+				"A channel of Core B has this path.",
+			)
+		})
+
 		It("Should be one entry for every channel under it", func(ctx SpecContext) {
 			newChannel(ctx, other, channel.Channel{
 				Name: "Tanks", Project: new(newProject(ctx, other, "Engine 1.2")),
