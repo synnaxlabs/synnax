@@ -189,6 +189,23 @@ describe("diskUsage", () => {
     ]);
     expect(usage.unread).toHaveLength(0);
   });
+  test("Client - the size in one crude time range", async () => {
+    const written = await newStoredChannel(client);
+    await client.write(TimeStamp.seconds(1), {
+      time: secondsLinspace(1, 3),
+      [written.key]: [1, 2, 3],
+    });
+    const start = TimeStamp.seconds(0);
+    const end = TimeStamp.seconds(100);
+    const one = await client.diskUsage(written.key, {
+      start: start.valueOf(),
+      end: end.valueOf(),
+    });
+    const listed = await client.diskUsage(written.key, [start.range(end)]);
+    expect(one.timeRanges).toHaveLength(1);
+    expect(one.timeRanges[0].valueOf()).toBeGreaterThan(0);
+    expect(one.timeRanges).toEqual(listed.timeRanges);
+  });
   test("Client - every channel by default, and none for an empty list", async () => {
     const dataCh = await newStoredChannel(client);
     const all = await client.diskUsage();

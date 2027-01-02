@@ -13,6 +13,7 @@ import type {
   WebSocketClient,
 } from "@synnaxlabs/freighter";
 import {
+  array,
   type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
@@ -491,26 +492,27 @@ export class Client {
    * in each of the time ranges.
    * @param channels - The channels to measure. Defaults to every channel that the user
    * can read. An empty list asks the Core nothing, so the answer holds no disk.
-   * @param timeRanges - The time ranges to measure. Defaults to all time.
+   * @param timeRanges - The time range or ranges to measure. Defaults to all time.
    * @param opts - see {@link channel.ProjectOptions}.
    */
   async diskUsage(
     channels?: channel.Params,
-    timeRanges: CrudeTimeRange[] = [],
+    timeRanges: CrudeTimeRange | CrudeTimeRange[] = [],
     { project }: channel.ProjectOptions = {},
   ): Promise<DiskUsage> {
+    const ranges = array.toArray(timeRanges);
     const requested = await this.channelsOf(channels ?? [], project);
     if (channels != null && requested.keys.length === 0 && requested.names.length === 0)
       // The Core reads a request with no channels as one for every channel.
       return {
         channels: [],
         clocks: { size: Size.ZERO, deleted: Size.ZERO },
-        timeRanges: timeRanges.map(() => Size.ZERO),
+        timeRanges: ranges.map(() => Size.ZERO),
         unread: [],
       };
     return await this.cfg.unary.send(
       "/frame/disk-usage",
-      { ...requested, timeRanges: timeRanges.map((tr) => new TimeRange(tr)) },
+      { ...requested, timeRanges: ranges.map((tr) => new TimeRange(tr)) },
       diskUsageRequestZ,
       diskUsageZ,
     );
