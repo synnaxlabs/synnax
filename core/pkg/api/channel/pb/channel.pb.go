@@ -131,10 +131,7 @@ type Channel struct {
 	UnitKey uint32 `protobuf:"varint,19,opt,name=unit_key,json=unitKey,proto3" json:"unit_key,omitempty"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
 	// channel that was made on this Core. Only a create says which one it is.
-	Origin *pb1.Origin `protobuf:"bytes,20,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
-	// reduced is true for a copy that holds, or once held, averages, minimums, or
-	// maximums of the samples of its origin. Nothing takes it back.
-	Reduced       bool `protobuf:"varint,21,opt,name=reduced,proto3" json:"reduced,omitempty"`
+	Origin        *pb1.Origin `protobuf:"bytes,20,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -286,13 +283,6 @@ func (x *Channel) GetOrigin() *pb1.Origin {
 		return x.Origin
 	}
 	return nil
-}
-
-func (x *Channel) GetReduced() bool {
-	if x != nil {
-		return x.Reduced
-	}
-	return false
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
@@ -591,7 +581,7 @@ var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xdd\x05\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a\x1dx/go/control/pb/control.proto\"\xc3\x05\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -612,8 +602,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x04unit\x18\x11 \x01(\tR\x04unit\x128\n" +
 	"\x05units\x18\x12 \x03(\v2\".api.channel.pb.Channel.UnitsEntryR\x05units\x12\x19\n" +
 	"\bunit_key\x18\x13 \x01(\rR\aunitKey\x127\n" +
-	"\x06origin\x18\x14 \x01(\v2\x1a.service.channel.pb.OriginH\x04R\x06origin\x88\x01\x01\x12\x18\n" +
-	"\areduced\x18\x15 \x01(\bR\areduced\x1a8\n" +
+	"\x06origin\x18\x14 \x01(\v2\x1a.service.channel.pb.OriginH\x04R\x06origin\x88\x01\x01\x1a8\n" +
 	"\n" +
 	"UnitsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
