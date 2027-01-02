@@ -115,7 +115,7 @@ var typeUnit = regexp.MustCompile(`^[A-Za-z_]\w*(\^\d+)?([*/][A-Za-z_]\w*(\^\d+)
 // SourceUnit returns u with the name that a type in Arc source has for it, such as
 // kg/m/s^2 for kg/(m·s²), or nil when source has none.
 func SourceUnit(u *Unit) *Unit {
-	var top, bottom string
+	var top, bottom []string
 	for _, f := range factorsIn(u.Name, u.Scale != 0) {
 		named := LiteralUnit(&Unit{Name: f.unit.Symbol})
 		if named == nil {
@@ -126,12 +126,13 @@ func SourceUnit(u *Unit) *Unit {
 			name += "^" + strconv.FormatFloat(n, 'g', -1, 64)
 		}
 		if f.power > 0 {
-			top += "*" + name
+			top = append(top, name)
 		} else {
-			bottom += "/" + name
+			bottom = append(bottom, "/"+name)
 		}
 	}
-	return sourceUnit(u, typeUnit.MatchString, strings.TrimPrefix(top+bottom, "*"))
+	name := strings.Join(top, "*") + strings.Join(bottom, "")
+	return sourceUnit(u, typeUnit.MatchString, name)
 }
 
 // LiteralUnit returns u with the name that it has after a number in Arc source, such as
