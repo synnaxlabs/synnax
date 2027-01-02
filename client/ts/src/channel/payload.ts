@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -88,13 +88,6 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
   if (result[0].match(/^\d/)) result = `_${result}`;
   return result;
 };
-
-/**
- * @returns whether the caller can retrieve the calculation that writes the channel. The
- * Core sends the key of the calculation only to such a caller.
- */
-export const isCalculationReadable = ({ calculation }: Payload): boolean =>
-  calculation != null;
 
 /**
  * @returns the lookup that a property of a record names. JavaScript makes a number

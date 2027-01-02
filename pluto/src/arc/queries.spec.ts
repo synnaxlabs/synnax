@@ -427,20 +427,21 @@ describe("Arc queries", () => {
       expect(result.current.form.get(path.name).status.variant).toBe("error");
     });
 
-    it("should not create a module whose name is not an identifier", async () => {
+    it("should create a module whose name is not a handle", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
       await waitFor(() => expect(result.current.variant).toBe("success"));
+      const suffix = id.create();
       act(() => {
-        result.current.form.set(path.name, "bad name");
+        result.current.form.set(path.name, `Pump Start ${suffix}`);
         result.current.form.set(path.type, "module");
       });
       await act(async () => {
         result.current.save();
       });
-      expect(result.current.form.value().key).toBeUndefined();
-      const { status } = result.current.form.get(path.name);
-      expect(status.variant).toBe("error");
-      expect(status.message).toContain("must start with a letter or underscore");
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect((await client.arcs.retrieve(key)).handle).toEqual(`Pump_Start_${suffix}`);
     });
   });
 
@@ -746,7 +747,14 @@ describe("Arc queries", () => {
           {
             record: arc.resourceID(a.key),
             name: a.name,
-            changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            changes: [
+              {
+                line: 1,
+                message: "50psi is 3.44738 bar",
+                refused: false,
+                blocking: false,
+              },
+            ],
           },
         ]),
       );

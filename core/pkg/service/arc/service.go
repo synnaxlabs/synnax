@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -240,12 +240,13 @@ type Service struct {
 	written  *stamp.Set[Key]
 	taskSync *debounce.Keyed[syncKey]
 	// resyncs and deletes hold the Arcs that a transaction changed and deleted.
-	// followCommit reads them once the transaction commits.
-	resyncs *gorp.Attachment[Key]
+	// followCommit reads them once the transaction commits. resyncs holds an Arc until
+	// its channel lists are those of its source.
+	resyncs *unsynced
 	deletes *gorp.Attachment[Key]
 	// editedModules holds the modules whose program a transaction changed. followCommit
-	// resyncs their importers.
-	editedModules *gorp.Attachment[Key]
+	// resyncs their importers. It holds a module until resyncs holds its importers.
+	editedModules *unsynced
 	// importerSync schedules a resync of every importer of an edited module.
 	importerSync *debounce.Keyed[Key]
 	// pathChanges marks each transaction that may change which module an import path
@@ -840,7 +841,7 @@ func (s *Service) takeProgram(
 		return AutomationArc{}, validate.Errorf(
 			"modules cannot be deployed independently. Import %q from an "+
 				"automation instead.",
-			b.entry.Base().Name,
+			b.entry.Base().Handle,
 		)
 	}
 	if b.err != nil {
@@ -1459,7 +1460,7 @@ func newService(cfg ServiceConfig) *Service {
 		params:        cfg.Table.params,
 		resyncs:       cfg.Table.resyncs,
 		deletes:       gorp.NewAttachment[Key](),
-		editedModules: gorp.NewAttachment[Key](),
+		editedModules: newUnsynced(),
 		pathChanges:   gorp.NewAttachment[struct{}](),
 		sweeper: newTextSweeper(
 			cfg.Now,

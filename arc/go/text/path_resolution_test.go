@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,7 +96,7 @@ var _ = Describe("Resolution of bare channel paths", func() {
 			MustSucceed(text.Parse(text.Text{Raw: source})),
 			root,
 		)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 		Expect(inter.Nodes).ToNot(BeEmpty())
 		MustSucceed(compiler.Compile(ctx, inter))
 	})
@@ -132,7 +132,7 @@ var _ = Describe("Resolution of bare channel paths", func() {
 			"func f() {\n    stand.log = f\"{stand.sensors.pt_01}\"\n}\n"+
 				"stand.trig -> f()\n",
 		)
-		Expect(*diagnostics).To(BeEmpty(), diagnostics.String())
+		Expect(diagnostics).To(HaveNoDiagnostics())
 	})
 
 	It(

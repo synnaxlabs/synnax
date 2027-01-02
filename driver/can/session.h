@@ -302,6 +302,11 @@ class Sessions {
     std::mutex mu;
     std::unordered_map<std::string, Entry> entries;
 
+    /// @returns the claim of bus on its interface, or transport::CONFIG_ERROR naming
+    /// the bus that has the interface open.
+    std::pair<std::unique_ptr<common::Holders::Claim>, x::errors::Error>
+    claim(const synnax::can::bus::Bus &bus);
+
     /// @returns the session of bus, or a new one whose receive loop has not started,
     /// and true when it is new. The errors are those of acquire.
     std::tuple<std::shared_ptr<Session>, bool, x::errors::Error>
@@ -327,6 +332,12 @@ public:
     /// fix.
     std::pair<std::shared_ptr<Session>, x::errors::Error>
     acquire(const synnax::can::bus::Bus &bus, const Report &report);
+
+    /// @brief checks that a task on bus can open its interface, as Backend::verify
+    /// does, so it never joins the bus.
+    /// @returns the errors of Backend::verify, or transport::CONFIG_ERROR when another
+    /// bus has the interface open, naming that bus.
+    x::errors::Error verify(const synnax::can::bus::Bus &bus);
 
     /// @brief subscribes to the messages of bus that one of selectors selects, as
     /// acquire and Session::subscribe do. A new session opens its port with their

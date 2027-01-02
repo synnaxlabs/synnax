@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -69,8 +69,8 @@ func (w Writer) WithRenameIfTaken(rename bool) Writer {
 	return w
 }
 
-// Create creates the given log, assigning a new key when l.Key is zero. The log must
-// belong to a project. A log in a group belongs to the project that holds the group.
+// Create creates the given log, assigning a new key when l.Key is zero. A log with no
+// project is global, and one in a group belongs to the project that holds the group.
 // Create returns an error wrapping validate.ErrValidation when a log with l.Key exists,
 // or another one has its name in its group or project.
 func (w Writer) Create(ctx context.Context, l *Log) error {
@@ -117,9 +117,6 @@ func (w Writer) write(
 	if err := validateWrite(*l); err != nil {
 		return err
 	}
-	if err := project.CheckMember(l.Project); err != nil {
-		return err
-	}
 	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
@@ -131,31 +128,22 @@ func (w Writer) write(
 	return nil
 }
 
-// setProject moves the logs with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Log](keys...),
-			gorp.Match(func(_ gorp.Context, e *Log) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Log) *Log {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
+// setProject moves the logs with keys into p, or makes them global when p is nil. It
+// attaches the action of each one that moves.
+func (w Writer) setProject(ctx context.Context, p *project.Key, keys ...Key) error {
+	act := NewRemoveAction(RemovePayload{Key: "project"})
+	if p != nil {
+		act = NewSetAction(SetPayload{Path: []string{"project"}, Value: *p})
+	}
+	moved, err := project.Move(
+		ctx, w.tx, w.table, p, keys,
+		func(e *Log) **project.Key { return &e.Project },
+	)
+	if err != nil {
 		return err
 	}
 	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
+		w.dispatcher.Attach(w.tx, k, act)
 	}
 	return nil
 }
@@ -213,7 +201,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err := validateWrite(next); err != nil {
 				return nil, err
 			}
-			return &next, project.CheckMember(next.Project)
+			return &next, nil
 		}).Exec(ctx, w.tx); err != nil {
 		return nil, group.SiblingError(err)
 	}

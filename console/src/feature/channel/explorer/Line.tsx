@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,14 +9,14 @@
 
 import "@/feature/channel/explorer/Line.css";
 
-import { channel, impact, status, type view } from "@synnaxlabs/client";
+import { channel, impact, type view } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Access, Calculation, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
+import { Access, Channel as PChannel, Telem } from "@synnaxlabs/pluto";
 import type { DragEvent, ReactElement } from "react";
 
 import { Places, Sources, Uses } from "@/feature/channel/explorer/Chips";
@@ -25,6 +25,8 @@ import {
   type EntryKey,
   type Line as LineEntry,
 } from "@/feature/channel/explorer/groups";
+import { Measure } from "@/feature/channel/explorer/Measure";
+import { Fault } from "@/feature/channel/Fault";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
 import { Impact } from "@/platform/impact";
@@ -48,27 +50,6 @@ const Kind = ({ channel: { payload } }: KindProps): ReactElement => {
       <span className={CSS.BE(B, "icon")}>
         <KindIcon color={10} />
       </span>
-    </Tooltip.Dialog>
-  );
-};
-
-/** Shows why the calculation that writes a channel fails. */
-const Fault = ({ channel: { payload } }: KindProps): ReactElement | null => {
-  const { calculation: key } = payload;
-  const { data } = Calculation.useResultStatus(key == null ? null : { key });
-  const variant = status.keepVariants(data?.variant, ["error", "warning"]);
-  if (variant == null) return null;
-  return (
-    <Tooltip.Dialog location="left">
-      <Status.Summary
-        variant={variant}
-        message={data?.message}
-        description={data?.description}
-        hideIcon
-        level="small"
-        weight={450}
-      />
-      <Status.Indicator variant={variant} />
     </Tooltip.Dialog>
   );
 };
@@ -110,10 +91,12 @@ const useDrag = ({ key, payload }: channel.Channel) => {
 interface ContentProps {
   line: LineEntry;
   grouping: view.ChannelGrouping;
+  /** The size that fills the bar. Absent in order of name, which shows no sizes. */
+  most?: number;
   item: List.ItemRenderProps<LineEntry["key"]>;
 }
 
-const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
+const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => {
   const { key, channel: ch, folder, places } = line;
   const { term } = View.useSearch();
   const highlight = term === "" ? undefined : term;
@@ -160,22 +143,27 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
           </Text.Text>
         )}
       </span>
-      <Fault channel={ch} />
+      <Fault calculation={ch.payload.calculation} location="left" />
       <Uses itemKey={key} channel={ch} />
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
       <Places places={places} short={grouping === "device"} highlight={highlight} />
-      <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
+      {most == null ? (
+        <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
+      ) : (
+        <Measure size={line.size} most={most} />
+      )}
     </Select.Item>
   );
 };
 
-interface LineProps extends List.ItemRenderProps<LineEntry["key"]> {
-  grouping: view.ChannelGrouping;
-}
+interface LineProps
+  extends
+    List.ItemRenderProps<LineEntry["key"]>,
+    Pick<ContentProps, "grouping" | "most"> {}
 
 /** One channel of the list. A click opens its page. */
-export const Line = ({ grouping, ...item }: LineProps): ReactElement | null => {
+export const Line = ({ grouping, most, ...item }: LineProps): ReactElement | null => {
   const line = List.useItem<LineEntry["key"], LineEntry>(item.itemKey);
   if (line == null) return null;
-  return <Content line={line} grouping={grouping} item={item} />;
+  return <Content line={line} grouping={grouping} most={most} item={item} />;
 };

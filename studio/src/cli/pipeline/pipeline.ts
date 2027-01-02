@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,8 +37,8 @@ export interface CaptureRunOptions {
   scriptPath: string;
   /** Directory receiving frames/, timeline.json, and core.log. */
   outDir: string;
-  /** Console dev server URL. */
-  url: string;
+  /** URL of the Console. The one that the capture's Core serves when left out. */
+  url?: string;
   /**
    * URL of a Console dev server started with VITE_DESKTOP=true, for scripts that show
    * Synnax Desktop. Defaults to DESKTOP_URL.
@@ -57,11 +57,15 @@ export interface CaptureRunOptions {
   /** synnax binary for the ephemeral core. */
   coreBin?: string;
   /**
-   * Port the capture's core listens on (the dev Console is pointed at it via
-   * its dev-connection override). Defaults to the studio's own port, away from
+   * Port the capture's core listens on. Defaults to the studio's own port, away from
    * the shared dev core on 9090.
    */
   port?: number;
+  /**
+   * Plays the script without recording a frame or a timeline, to check that it still
+   * works.
+   */
+  rehearsal?: boolean;
 }
 
 /** Default port for studio-owned ephemeral cores; 9090 stays free for dev. */
@@ -72,7 +76,8 @@ const DESKTOP_URL = "http://localhost:5175";
 
 /**
  * runCapture provisions the Core, drives the script through a capture session,
- * and returns the recorded timeline (also written to <outDir>/timeline.json).
+ * and returns the recorded timeline (also written to <outDir>/timeline.json, except
+ * in a rehearsal).
  */
 export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => {
   const port = opts.port ?? (opts.core === "external" ? 9090 : STUDIO_PORT);
@@ -89,6 +94,10 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     integrations?: string[];
     /** Shows the Console as Synnax Desktop. */
     desktop?: boolean;
+    /** Shows a part that only a dev server draws, so the capture needs a URL. */
+    devServer?: boolean;
+    /** Holds frames to a fixed pace, for a script that waits on live events. */
+    live?: boolean;
     /** The OS the Console draws for. The OS of a Mac when left out. */
     os?: unknown;
   };
@@ -98,6 +107,11 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     throw new Error(
       `${opts.scriptPath} exports os = ${JSON.stringify(mod.os)}, ` +
         `but os must be one of ${osZ.options.join(", ")}`,
+    );
+  if (mod.devServer === true && opts.url == null)
+    throw new Error(
+      `${opts.scriptPath} shows a part of the Console that only a dev server draws. ` +
+        "Start one with pnpm dev:console-vite and pass its address in --url.",
     );
   const desktop = mod.desktop ?? false;
   const { desktopUrl = DESKTOP_URL } = opts;
@@ -116,7 +130,7 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
     const width = opts.width ?? mod.viewport?.width;
     const height = opts.height ?? mod.viewport?.height;
     const session = await CaptureSession.launch({
-      url: desktop ? desktopUrl : opts.url,
+      url: desktop ? desktopUrl : (opts.url ?? `http://localhost:${port}`),
       outDir: opts.outDir,
       theme: opts.theme,
       corePort: port,
@@ -125,6 +139,8 @@ export const runCapture = async (opts: CaptureRunOptions): Promise<Timeline> => 
       headed: opts.headed ?? false,
       insecure: opts.insecure ?? false,
       hideCaret: opts.hideCaret ?? false,
+      rehearsal: opts.rehearsal ?? false,
+      live: mod.live ?? false,
       ...(width != null && { width }),
       ...(height != null && { height }),
       ...(opts.dsf != null && { dsf: opts.dsf }),

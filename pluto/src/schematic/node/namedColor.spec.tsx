@@ -68,9 +68,9 @@ const REGISTRY = {
     drawn.set("value text", s.look.color),
   ),
   ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
-    drawn.set("scale level", s.color);
-    drawn.set("scale axis", s.axisColor);
-    drawn.set("scale text", s.look.color);
+    drawn.set("tank level", s.color);
+    drawn.set("tank axis", s.axisColor);
+    drawn.set("tank text", s.look.color);
   }),
 };
 
@@ -103,13 +103,12 @@ const drew =
 const tankFill: Painted = (root) =>
   root.querySelector(".pluto-tank__body")?.getAttribute("fill");
 
-// A fill that has not resolved is a theme variable, not a hex color.
+// A color that has not resolved is a theme variable.
 const svgFill: Painted = (root) =>
-  root.querySelector('[fill^="#"]')?.getAttribute("fill");
+  root.querySelector('[fill^="#"], [fill^="rgba"]')?.getAttribute("fill");
 
-// The axis paints a theme variable until the color resolves.
-const axisStroke: Painted = (root) =>
-  root.querySelector('[stroke^="#"]')?.getAttribute("stroke");
+const svgStroke: Painted = (root) =>
+  root.querySelector('[stroke^="#"], [stroke^="rgba"]')?.getAttribute("stroke");
 
 const textColor: Painted = (root) =>
   Array.from(root.querySelectorAll<HTMLElement>("*")).find(
@@ -181,7 +180,7 @@ const symbolEntries = <C extends object>(
 
 const ENTRIES: Array<[string, Entry]> = [
   ...symbolEntries(Gauge.spec, schematic.gaugeNodeConfigZ, [
-    ["stroke", "strokeColor", drew("gauge"), symbolColor],
+    ["color", "barColor", drew("gauge"), svgStroke],
   ]),
   ...symbolEntries(Input.spec, schematic.inputNodeConfigZ, [
     ["fill", "fillColor", symbolColor, symbolColor],
@@ -195,9 +194,7 @@ const ENTRIES: Array<[string, Entry]> = [
     ["fill", "fillColor", readoutFill, readoutFill],
   ]),
   ...symbolEntries(Scale.spec, schematic.scaleNodeConfigZ, [
-    ["level", "levelColor", drew("scale level"), symbolColor],
-    ["axis", "axisColor", drew("scale axis"), axisStroke],
-    ["text", "textColor", drew("scale text"), null],
+    ["color", "barColor", drew("gauge"), svgFill],
   ]),
   ...symbolEntries(Tank.spec, schematic.tankNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
@@ -260,7 +257,7 @@ const ENTRIES: Array<[string, Entry]> = [
           />
         </svg>
       ),
-      painted: axisStroke,
+      painted: svgStroke,
     },
   ],
 ];

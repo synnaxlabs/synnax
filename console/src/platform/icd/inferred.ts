@@ -145,7 +145,7 @@ export const nameEnumerations = (
   fields.flatMap((field) => {
     const key = "states" in field ? field.states?.enumeration : undefined;
     const e = key == null ? undefined : created.get(key);
-    return e == null ? [] : [{ ...e, name: `${icdName}: ${field.name}` }];
+    return e == null ? [] : [{ ...e, name: `${icdName}: ${field.name}`.trim() }];
   });
 
 /** @returns the name of the kind of document that holds the field at present. */

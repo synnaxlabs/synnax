@@ -39,28 +39,43 @@ export default async (session: capture.CaptureSession) => {
 
 ## Prerequisites
 
-Requires the Console dev server (`pnpm dev:console-vite`) and a `core/synnax` binary,
-both built from a worktree carrying the dev-connection port override in
-`console/src/platform/core/detectConnection.ts` (this one does). Pass the dev server's
-URL via `--url` when it isn't on the default localhost:5173, and `--core-bin <path>` (or
-`SYNNAX_CORE_BIN`) when the binary isn't at the repo root. Build the core from the same
-worktree that serves the Console: a core from another branch can return schema the
-Console fails to parse, and permission retrieves failing silently drop every palette
-command.
+Requires a `core/synnax` binary with the Console inside. A capture shows the Console
+that its own Core serves, so the two always match. From the repo root:
+
+```bash
+pnpm build:console-vite
+cp -R console/dist/* core/pkg/console/dist/
+cd core && go build -o synnax .
+```
+
+Build both again after a change to the Console or the Core. Pass `--core-bin <path>`, or
+set `SYNNAX_CORE_BIN`, when the binary is somewhere else.
+
+To work on a script and the Console together, start a dev server
+(`pnpm dev:console-vite`) and pass its URL with `--url http://localhost:5173`. Build the
+Core from the same worktree: the Console can fail to read what a Core from another
+branch returns, and then drops its palette commands without an error. A script that
+exports `devServer = true` shows a part that only a dev server draws, such as the list
+of Cores, so it fails at once without `--url`.
 
 A script that exports `desktop = true` shows the Console as Synnax Desktop, so it needs
-a second dev server built for Desktop:
+a dev server built for Desktop:
 `cd console && VITE_DESKTOP=true pnpm dev-vite --port 5175`. Pass `--desktop-url` when
 it is not on localhost:5175. The page stands in for the Desktop shell and reports the
 capture core as the embedded one. A capture fails if the Console asks the shell for
 anything else. A script that exports `os = "Windows"` shows the Console as it looks on
 Windows, with its shortcut keys. The default is macOS.
 
+A script that exports `live = true` gives every recorded frame at least 170 ms of real
+time. Use it when a script waits on a live event, such as a valve that an Arc automation
+opens, so a faster capture does not make the video longer.
+
 The studio manages the core itself. Each capture spawns a fresh in-memory one
-(`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, points the
-Console at it through the override, and stops it when the capture ends. Fixtures pick
-the port up automatically. Every capture therefore sees an empty cluster and never
-contends with the shared dev core on 9090.
+(`--no-driver`, logging to `<out>/core.log`) on the studio's port 9095, and stops it
+when the capture ends. With `--url`, the Console of the dev server connects to that
+core. A batch records both themes at once, so each job takes two ports from there up:
+9095 and 9096 for one job. Fixtures pick the port up automatically. Every capture
+therefore sees an empty cluster and never contends with the shared dev core on 9090.
 
 That isolation is the point: a long-lived shared core pollutes shots. Stale driver racks
 surface warning notifications, integration test runs leave ranges that render as
@@ -83,6 +98,7 @@ an entry here can get a version, so every new docs video needs one.
 # consumes flags pnpm itself knows (--force, --dry-run, ...)
 pnpm batch                # produce every out-of-date manifest entry
 pnpm batch ranges         # only ids containing "ranges"
+pnpm run batch --rehearse # play scripts without recording, to find broken ones
 pnpm run batch --draft    # fast 1080p review renders
 pnpm run batch --list     # show what would run
 pnpm gallery              # write out/gallery.html for batch review
@@ -98,15 +114,15 @@ pnpm run clean --videos   # also drop rendered videos and stamps
 pnpm run clean --all      # remove out/ entirely
 ```
 
-For each entry, batch captures light and dark against fresh ephemeral cores, renders the
-pair to `out/videos/<id>-light.mp4` / `-dark.mp4` (the id's slashes flattened), and
-stamps `out/<id>/produce.json` with a hash of the script, the modules it imports from
-`scripts/`, and options; unchanged entries are skipped on the next run (`--force`
-overrides). Engine changes under `src/` leave the hash alone, so re-record by hand with
-`--force` when one changes what a shot shows. Captured frames run to gigabytes per
-theme, so batch prunes them after a successful render (`--keep-frames` retains them for
-`produce --skip-capture` iteration). Draft renders are refused by `pnpm upload` unless
-`--allow-draft` is passed.
+For each entry, batch captures light and dark at once against fresh ephemeral cores,
+renders the pair to `out/videos/<id>-light.mp4` / `-dark.mp4` (the id's slashes
+flattened), and stamps `out/<id>/produce.json` with a hash of the script, the modules it
+imports from `scripts/`, and options; unchanged entries are skipped on the next run
+(`--force` overrides). Engine changes under `src/` leave the hash alone, so re-record by
+hand with `--force` when one changes what a shot shows. Captured frames run to gigabytes
+per theme, so batch prunes them after a successful render (`--keep-frames` retains them
+for `produce --skip-capture` iteration). Draft renders are refused by `pnpm upload`
+unless `--allow-draft` is passed.
 
 An entry with `stills` produces stills instead of a video. Its script saves each one
 with `session.still(name, regions)`, which also records the box of each named region.
@@ -126,6 +142,9 @@ finds the still by its id.
 For iterating on a single script, outside the manifest:
 
 ```bash
+# play the script without recording, to check that it works
+pnpm run produce --script scripts/line-plot-slope.ts --out out/slope --rehearse
+
 # capture + direct + render
 pnpm produce --script scripts/line-plot-slope.ts --out out/slope
 
@@ -178,12 +197,10 @@ before the selection.
 
 ## Determinism
 
-Capture steps a virtual clock one frame at a time (`page.clock` + a Web Animations
-stepper) under a fixed epoch, so output is independent of machine load and both videos
-of a themed pair carry identical on-screen timestamps. The director and compositor are
-pure functions of the timeline.
+Capture steps a virtual clock one frame at a time, in the page and its workers, so the
+motion of the Console does not depend on the machine's load. The clock starts at the
+time of the capture, so the two videos of a pair can show times a moment apart. The
+director and compositor are pure functions of the timeline.
 
-The Aether worker's render loop has its own clock, which `page.clock` does not reach.
-Static tutorials are unaffected (the loop is request-driven and idle), but plot axis
-labels show wall time, and live-telemetry shots need a steppable time source in Pluto
-before they are frame-stable.
+Live data is the exception: it arrives in real time. How far it moves per frame depends
+on how fast frames are captured, unless the script exports `live`.

@@ -30,7 +30,7 @@ import yaml
 
 WORKFLOW = ".github/workflows/ci.yaml"
 FILTERS = ".github/filters.yaml"
-SHARED_JOBS = {"changes", "fail-fast", "ok"}
+SHARED_JOBS = {"changes", "ok"}
 FILTER_REF = re.compile(r"needs\.changes\.outputs\.(\w+)")
 
 

@@ -49,7 +49,7 @@ type SizedNumeric interface {
 // Sized represents any value with a fixed bit width that can be safely reinterpreted
 // as bytes.
 type Sized interface {
-	SizedNumeric | ~[4]byte | ~[8]byte | ~[16]byte | ~bool
+	SizedNumeric | ~[2]byte | ~[4]byte | ~[8]byte | ~[16]byte | ~bool
 }
 
 // Numeric represents any numeric value.

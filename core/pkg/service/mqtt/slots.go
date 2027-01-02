@@ -84,7 +84,10 @@ func (s *Service) readSlots(
 			}
 			slots = append(slots, tagOf(i, entry).Slots(
 				config.Slot{
-					Name:         tagName(b.Name, entry),
+					Name: entry.Name,
+					Default: levelsName(
+						b.Name, entry.Group, entry.EdgeNode, entry.Device, entry.Tag,
+					),
 					NamePosition: []string{"entries", strconv.Itoa(i), "name"},
 					DataType: cmp.Or(
 						lo.FromPtr(entry.DataType), heldType, telem.Float64T,
@@ -147,16 +150,15 @@ func heldByTags(entries []ReadEntry) set.Set[channel.Key] {
 // commandSlot returns the slot of the command channel of t, the target at i of a config
 // on the broker with the given name.
 func commandSlot(i int, t SparkplugWriteTarget, brokerName string) config.Slot {
-	name := levelsName(brokerName, t.Group, t.EdgeNode, t.Device, t.Tag) + "_cmd"
-	if create, ok := t.Command.Variant.(CreateWriteCommand); ok {
-		name = create.Name
-	}
 	key, _ := commandChannel(t)
 	slot := tagCommandSlot(t.TagType, "targets", t.Key, i, func(key channel.Key) any {
 		return WriteCommand{Variant: ChannelWriteCommand{Channel: key}}
 	})
-	slot.Name, slot.Channel = name, key
-	slot.Entry, slot.Disabled = "tag "+t.Tag, t.Disabled
+	if create, ok := t.Command.Variant.(CreateWriteCommand); ok {
+		slot.Name = create.Name
+	}
+	slot.Default = levelsName(brokerName, t.Group, t.EdgeNode, t.Device, t.Tag) + "_cmd"
+	slot.Channel, slot.Entry, slot.Disabled = key, "tag "+t.Tag, t.Disabled
 	return slot
 }
 
@@ -170,7 +172,7 @@ func edgeSlots(
 	for i, t := range cfg.Tags {
 		var (
 			key  channel.Key
-			name = channel.EscapeName(t.Name + "_cmd")
+			name string
 		)
 		switch c := t.Command.Variant.(type) {
 		case ChannelEdgeCommand:
@@ -183,7 +185,8 @@ func edgeSlots(
 		slot := tagCommandSlot(t.TagType, "tags", t.Key, i, func(key channel.Key) any {
 			return EdgeCommand{Variant: ChannelEdgeCommand{Channel: key}}
 		})
-		slot.Name, slot.Channel = name, key
+		slot.Name, slot.Default = name, channel.EscapeName(t.Name+"_cmd")
+		slot.Channel = key
 		slot.Entry, slot.Disabled = "tag "+t.Name, t.Disabled
 		slots = append(slots, slot)
 	}
@@ -228,15 +231,6 @@ var channelTypes = map[SparkplugDataType]telem.DataType{
 	SparkplugDataTypeBoolean:  telem.Uint8T,
 	SparkplugDataTypeString:   telem.StringT,
 	SparkplugDataTypeDateTime: telem.TimestampT,
-}
-
-// tagName returns the name of the channel that a deploy makes for e, a tag on the
-// broker with the given name.
-func tagName(brokerName string, e SparkplugReadEntry) string {
-	if e.Name != "" {
-		return e.Name
-	}
-	return levelsName(brokerName, e.Group, e.EdgeNode, e.Device, e.Tag)
 }
 
 // levelsName joins the names of a broker and of the levels of a tag. device is empty

@@ -37,7 +37,7 @@ const policyZSchema = z.object({
   /** handle names the policy in files, links, and scripts. It is unique in the Core. */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the policy. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** objects is the list of resources this policy applies to. */
   objects: resource.idZ.array().default(() => []),
   /** actions is the list of actions this policy permits. */
@@ -89,7 +89,7 @@ const cursorZSchema = z.object({
   /** key is the key of the policy at the position. */
   key: keyZ,
   /** name is the name of the policy at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

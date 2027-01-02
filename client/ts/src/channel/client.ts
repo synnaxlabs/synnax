@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,6 +45,8 @@ import {
 import { createOf, reduceAll } from "@/channel/reduce";
 import {
   countLimitedResponseZ,
+  countWithinRequestZ,
+  countWithinResponseZ,
   type Key,
   keyZ,
   type Payload,
@@ -416,6 +418,19 @@ export class Client extends query.Retriever<
   readonly setGroup: group.SetGroup<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
+  /** Counts the channels of each group that one tick asks for in one request. */
+  private readonly counts = new scheduler.Batcher<group.Key, number>({
+    interval: TimeSpan.ZERO,
+    exec: async (entries) => {
+      const { counts } = await this.cfg.unary.send(
+        "/channel/count-within",
+        { within: entries.map(({ req }) => req) },
+        countWithinRequestZ,
+        countWithinResponseZ,
+      );
+      entries.forEach(({ resolve }, i) => resolve(counts[i]));
+    },
+  });
   /** Reads the paths of the single queries of one window in one request. */
   private readonly pathReads = new scheduler.Batcher<Key>({
     interval: PATH_READ_WINDOW,
@@ -866,6 +881,17 @@ export class Client extends query.Retriever<
       countLimitedResponseZ,
     );
     return count;
+  }
+
+  /**
+   * Retrieves how many channels a group holds, with the channels of every group under
+   * it. It counts only what the caller can retrieve, and a group that is missing or
+   * that the caller cannot retrieve counts zero. Calls in the same tick share one
+   * request.
+   * @internal
+   */
+  async countWithin(within: group.Key): Promise<number> {
+    return await this.counts.enqueue(within);
   }
 
   /** Renames the channels in one transaction, giving each key the name at its index. */

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rtsp } from "@synnaxlabs/client";
+import { type rtsp, type Synnax, TimeSpan } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -20,6 +20,7 @@ import { SCHEMES } from "@/feature/rtsp/camera/location";
 import {
   formPath,
   type formSchema,
+  type FormValues,
   type RetrieveQuery,
   useForm,
   ZERO_FORM_VALUES,
@@ -73,12 +74,37 @@ const beforeValidate = ({
   set(formPath.address.host, get(formPath.address.host).value.trim());
 };
 
+// The Core gives the test at most 10 s.
+const TEST_TIMEOUT = TimeSpan.seconds(12);
+
+const test = async (
+  client: Synnax,
+  { key: _, handle: __, status: ___, ...camera }: FormValues,
+): Promise<void> => {
+  const { rack, auth, transport } = camera;
+  await Device.testConnection(
+    client,
+    { type: SCANNER.scanType, rack },
+    {
+      timeout: TEST_TIMEOUT,
+      args: { camera },
+      sources: {
+        secrets: [auth.type === "username" ? auth.password : undefined],
+        certificates: [
+          transport.type === "tls" ? transport.clientCertificate : undefined,
+        ],
+      },
+    },
+  );
+};
+
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: PREFIX,
   name: "RTSP",
   initialValues: ZERO_FORM_VALUES,
   beforeValidate,
+  test,
 });
 
 /** The connect form of an RTSP camera. Closes with the key of the camera. */

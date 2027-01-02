@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -1098,11 +1098,13 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus and the CAN session run on their own threads, libplctag calls back
-  # from its own thread, a streamer can set its channels while it reads, and the Arc loop
-  # wakes from another thread, so their suites also run under TSan. The GCC TSan runtime
-  # on the build bots aborts on the kernel's address randomization, so the tests run with
-  # it off.
+  # The Driver suites whose code runs on more than one thread also run under TSan. Bazel
+  # caches no suite that needs the Core, so the list leaves out those that add only a
+  # protocol to the shared read and write tasks and showed no race. It also leaves out
+  # the Arc and OPC UA suites: TSan cannot follow the prebuilt wasmtime, and reports the
+  # event loop of open62541. The GCC TSan runtime on the build bots aborts on the
+  # kernel's address randomization, so the tests run with it off. They run one at a
+  # time, as in the Driver job.
   driver-tsan:
     name: Driver (TSan)
     needs: [changes, core-image]
@@ -1116,11 +1118,21 @@ jobs:
       sanitizers: false
       targets: >-
         //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
-        //driver/can:sender_test //driver/can:session_test //driver/can:socketcan_test
-        //driver/can:tasks_test //driver/ethercat/... //driver/logix/browse/...
-        //driver/logix/connection/... //driver/logix/tags/...
-      test_flags: --config=tsan-no-aslr
+        //driver/arc:blocked_test //driver/bus:write_task_test //driver/bypass/...
+        //driver/can/... //driver/common:common_test //driver/ethercat/...
+        //driver/http:read_task_fixture_test //driver/http/processor/...
+        //driver/journal/... //driver/labjack/device/... //driver/logix/browse/...
+        //driver/logix/connection/... //driver/logix/tags/... //driver/modbus:io_test
+        //driver/modbus:rtu_test //driver/modbus/device/... //driver/ni:ni_test
+        //driver/outbox/... //driver/pipeline/... //driver/rack/status:status_test
+        //driver/rack:outbox_test //driver/serial:port_test
+        //driver/serial:read_task_test //driver/serial:write_task_test
+        //driver/spool/... //driver/task/... //driver/tcp:tasks_test
+        //driver/transport/... //driver/udp:tasks_test //driver/websocket:tasks_test
+        //driver/websocket:websocket_test
+      test_flags: --config=tsan-no-aslr --local_test_jobs=1
       test_tags: -hardware
+      vcan: true
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
@@ -1896,15 +1908,18 @@ jobs:
 
   studio:
     name: Studio
-    needs: changes
+    needs: [changes, core-image]
+    # The specs of the demo data run on a Core, whose checks that data must pass.
     if:
       inputs.full || needs.changes.outputs.studio == 'true' ||
+      needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'studio')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      browsers: true
+      core_image: ${{ needs.core-image.outputs.image }}
       directory: studio
       package: studio
-      test: false
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -2134,79 +2149,6 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-
-  # A merge group cancels its run on the first failed job. The cancel frees the runners
-  # that the other jobs hold, and OK then fails at once. On the first attempt, Merge -
-  # Rerun then reruns the failed jobs one time, so a flaky job keeps the groups behind. A
-  # job that no runner takes ends as cancelled, and counts as failed.
-  fail-fast:
-    name: Fail fast
-    if: github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-      checks: read
-    # It lasts as long as the run, which can wait for the groups ahead. A GitHub-hosted
-    # job runs at most 360.
-    timeout-minutes: 360
-    steps:
-      # GraphQL filters the jobs by conclusion, and its budget is apart from the REST
-      # budget that every job of the repository shares.
-      - name: Cancel the run when a job fails
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          # The check suite keeps the check runs of earlier attempts, so the job reads
-          # only the check runs that this attempt started or ended.
-          since=""
-          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
-            attempt="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            attempt="$attempt/attempts/$GITHUB_RUN_ATTEMPT"
-            until since=$(gh api "$attempt" --jq .run_started_at); do sleep 90; done
-          fi
-          # shellcheck disable=SC2016 # The GraphQL query uses GraphQL variables.
-          query='query($url: URI!) {
-            resource(url: $url) { ... on WorkflowRun { checkSuite {
-              failed: checkRuns(first: 100, filterBy: {checkType: LATEST,
-                conclusions: [FAILURE, TIMED_OUT, CANCELLED]}) {
-                nodes { name completedAt }
-              }
-              ok: checkRuns(first: 1, filterBy: {checkType: LATEST, checkName: "OK"}) {
-                nodes { status startedAt }
-              }
-            } } }
-          }'
-          while true; do
-            # The next poll retries a failed call, or a run GraphQL does not show yet.
-            if ! suite=$(gh api graphql -f url="$url" -f query="$query" \
-              --jq .data.resource.checkSuite) ||
-              ! jq -e '.failed.nodes and .ok.nodes' <<< "$suite" > /dev/null; then
-              sleep 90
-              continue
-            fi
-            failed=$(jq -r --arg since "$since" '.failed.nodes[]
-              | select(.completedAt >= $since) | .name' <<< "$suite")
-            if [ -n "$failed" ]; then
-              echo "$failed"
-              echo "::error::A job failed, so the run is cancelled."
-              # Merge - Rerun reruns the failed jobs after the run completes.
-              if [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
-                rerun="repos/$GITHUB_REPOSITORY/actions/workflows/merge.rerun.yaml"
-                gh api -X POST "$rerun/dispatches" \
-                  -f ref="$DEFAULT_BRANCH" -f "inputs[run]=$GITHUB_RUN_ID" ||
-                  echo "::warning::Could not start Merge - Rerun."
-              fi
-              gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
-              exit 1
-            fi
-            # OK starts only after every other job finished.
-            jq -e --arg since "$since" '.ok.nodes[] | select(.startedAt >= $since
-              and (.status == "IN_PROGRESS" or .status == "COMPLETED"))' \
-              <<< "$suite" > /dev/null && exit 0
-            sleep 90
-          done
 
   # GitHub skips a job whose dependency failed or was skipped, so always() makes this
   # one run and report. A skipped job passed: the changes job left it out on purpose.

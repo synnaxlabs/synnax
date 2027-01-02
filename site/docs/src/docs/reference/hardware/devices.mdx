@@ -173,7 +173,10 @@ devices of the same type: LabJack, NI, EtherCAT, Modbus, OPC UA, and Allen-Bradl
    address, an OPC UA node ID, or a tag. Each port or entry in the list shows the
    channel that uses it.
 3. Click **Change source**, or click **Change and deploy** to also restart the running
-   tasks. Until a task restarts, it uses the old source.
+   tasks. Until a task restarts, it uses the old source. The Console asks first when an
+   automation or calculation
+   [will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel)
+   with the new data type of a channel. If you cancel, the new source stays saved.
 
   </Fragment>
   <Fragment slot="python">
@@ -293,6 +296,7 @@ its menu. In a task, the menu has no **Move to new folder**.
 | Item                                | What it does                                                                                                                                             |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rename                              | Changes the device name.                                                                                                                                 |
+| Change handle                       | Changes the handle of the device. Files and scripts name the device by its handle, so the old one stops working.                                         |
 | Move to new folder                  | Puts the selected devices in a new folder. Not for an NI module in a chassis or an EtherCAT module.                                                      |
 | Configure                           | Names a new NI or LabJack device and sets its identifier. Changes the name, identifier, and settings of an EtherCAT module at any time.                  |
 | Change identifier                   | Changes the identifier of a configured NI or LabJack device.                                                                                             |

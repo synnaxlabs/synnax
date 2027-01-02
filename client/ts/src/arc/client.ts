@@ -30,7 +30,6 @@ import {
   set,
 } from "@/arc/actions.gen";
 import { folder } from "@/arc/folder";
-import { validateIdentifier } from "@/arc/identifier";
 import { task as arcTask } from "@/arc/task";
 import {
   type Arc,
@@ -127,21 +126,35 @@ const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 const affectedProgramsReqZ = z.union([
   z.strictObject({ arc: keyZ }),
   z.strictObject({ channel: channel.keyZ, actions: channel.actionZ.array() }),
-  z.strictObject({ tasks: task.keyZ.array() }),
+  z.strictObject({ tasks: task.keyZ.array(), correctUnits: z.boolean().optional() }),
 ]);
 
 /**
  * The change to check: an Arc that starts to read its channels in their units, edits
- * of a channel, or a deploy of tasks.
+ * of a channel, or a deploy of tasks. The option correctUnits is as in the options of
+ * a provision of a task.
  */
 export type AffectedProgramsParams =
   | { arc: Key }
   | { channel: channel.Key; actions: channel.Action[] }
-  | { tasks: task.Key[] };
+  | { tasks: task.Key[]; correctUnits?: boolean };
+
+const unitMoveZ = z.object({
+  channel: channel.keyZ,
+  name: z.string(),
+  old: z.string(),
+  new: z.string(),
+});
+/**
+ * A channel whose new samples get the unit new, while its stored samples stay in the
+ * unit old.
+ */
+export interface UnitMove extends z.infer<typeof unitMoveZ> {}
 
 const affectedProgramsZ = z.object({
   programs: channel.affectedProgramZ.array(),
   hidden: z.number(),
+  unitMoves: unitMoveZ.array(),
 });
 
 /**
@@ -157,6 +170,8 @@ export interface AffectedPrograms {
   programs: channel.AffectedProgram[];
   /** The number of records that the user cannot retrieve. */
   hidden: number;
+  /** The channels that get another unit, without those the user cannot retrieve. */
+  unitMoves: UnitMove[];
 }
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */
@@ -312,7 +327,6 @@ export class Client extends query.Retriever<
     const optimistic = array
       .toArray(arcs)
       .map((a) => ({ ...zod.parse(arcZ, a, { label: "Arc" }), reads: [], writes: [] }));
-    for (const a of optimistic) if (a.type === "module") validateIdentifier(a.name);
     const res = await query.optimistic({
       rollbacks: [this.store.set(optimistic)],
       onOptimistic: () => opts.onOptimistic?.(optimistic),
@@ -392,8 +406,12 @@ export class Client extends query.Retriever<
     return [rollback];
   }
 
+  /**
+   * Changes the name of the Arc with key. Its handle, which imports and links name it
+   * by, stays.
+   * @throws {ValidationError} if another entry of its folder has the name.
+   */
   async rename(key: Key, name: string): Promise<void> {
-    if (this.store.get(key)?.type === "module") validateIdentifier(name);
     await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 

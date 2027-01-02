@@ -1,0 +1,48 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-channel-path {
+    position: relative;
+    width: 100%;
+}
+
+/* Shows the path over the input, which cannot color a part of its text. It starts where
+   the text of the input starts, and ends before the folder button. */
+.console-channel-path__text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+    padding-inline: calc(1.5rem + 1px) 6rem;
+
+    /* Above the input, which Lyra raises to 4. */
+    z-index: 5;
+
+    & > * {
+        white-space: pre;
+    }
+}
+
+.console-channel-path__folder,
+.console-channel-path__planned {
+    color: var(--pluto-gray-l9);
+}
+
+/* The input shows its own text while the user edits it, and the overlay shows it at
+   rest. */
+.console-channel-path:not(:has(input:focus)) input {
+    color: transparent;
+}
+
+.console-channel-path:has(input:focus) .console-channel-path__typed {
+    visibility: hidden;
+}

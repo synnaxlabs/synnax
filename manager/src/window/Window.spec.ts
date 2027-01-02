@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -203,6 +203,18 @@ describe("Window", () => {
         question.getByRole("button", { name: "Cancel" }),
       );
       fireEvent.click(question.getByRole("button", { name: new RegExp(`^${name}`) }));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it.each<[string, Core.Change["type"]]>([
+      ["Stop", "stop"],
+      ["Restart", "restart"],
+    ])("should %s at once while nothing records", (name, type) => {
+      const { change } = renderWindow(
+        pretendSnapshot("running", { state: { activities: [] } }),
+      );
+      fireEvent.click(button(new RegExp(`^${name}`)));
       expect(change).toHaveBeenCalledExactlyOnceWith({ type });
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
