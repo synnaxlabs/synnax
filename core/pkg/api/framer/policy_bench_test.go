@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -68,7 +68,8 @@ func policyContext(
 // stored channels. The role of the subject has one policy for all channels, or 1,000
 // policies that name one channel each.
 func BenchmarkPolicyOpen(b *testing.B) {
-	layer, db := openServiceLayer(b)
+	layer, db, stop := openServiceLayer(b)
+	defer stop()
 	api := openService(layer, db)
 	keys := createDataChannels(b.Context(), layer, db, 1000)
 	ids := svcframer.ResourceIDs(keys)
