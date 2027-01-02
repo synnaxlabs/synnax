@@ -9,6 +9,7 @@
 
 import shutil
 import subprocess
+from base64 import b64encode
 from pathlib import Path
 
 from scripts_common import (
@@ -35,6 +36,7 @@ if [ "$1" = merge-base ]; then
     exit
 fi
 echo "git $*" >> "$LOG"
+echo "$GIT_CONFIG_KEY_0=$GIT_CONFIG_VALUE_0" >> "$HEADERS"
 if [[ " $* " != *" $FAILING "* ]]; then exit; fi
 fails=$(cat "$FAILS")
 if [ "$fails" -gt 0 ]; then
@@ -54,6 +56,9 @@ exec "$@"
 SLEEP = """#!/usr/bin/env bash
 echo "sleep $1" >> "$LOG"
 """
+
+# Long enough that base64 wraps its output on Linux.
+TOKEN = "ghs_" + "a" * 200
 
 LIMIT = "timeout -k 10 120"
 
@@ -84,6 +89,8 @@ def fetch(
         env=stub_env(
             bin_dir,
             LOG=str(log),
+            GH_TOKEN=TOKEN,
+            HEADERS=str(tmp_path / "headers"),
             FAILS=str(fails_file),
             FAILING=failing,
             COMPLETE=str(tmp_path / "complete"),
@@ -139,6 +146,24 @@ class TestFetchHistory:
         message = "::error::git diff of core against origin/main failed 3 times"
         assert message in result.stdout
 
+    def test_should_send_the_token_with_each_request(self, tmp_path: Path) -> None:
+        result, _ = fetch(tmp_path, 1, "origin/main", "core")
+        assert result.returncode == 0
+        basic = b64encode(f"x-access-token:{TOKEN}".encode()).decode()
+        header = f"http.https://github.com/.extraHeader=AUTHORIZATION: basic {basic}"
+        assert read_lines(tmp_path / "headers") == [header] * 3
+
+    def test_should_fail_without_a_token(self, tmp_path: Path) -> None:
+        bin_dir = write_stubs(tmp_path / "bin", {"git": "#!/usr/bin/env bash\n"})
+        result = subprocess.run(
+            [str(SCRIPT)],
+            env=stub_env(bin_dir, GH_TOKEN=""),
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode != 0
+        assert "GH_TOKEN" in result.stderr
+
     def test_should_leave_the_diff_of_a_module_readable_without_the_remote(
         self, tmp_path: Path
     ) -> None:
@@ -156,7 +181,7 @@ class TestFetchHistory:
         subprocess.run(
             [str(SCRIPT), "origin/main", "core"],
             cwd=tmp_path / "work",
-            env=stub_env(bin_dir, LOG=str(tmp_path / "log")),
+            env=stub_env(bin_dir, GH_TOKEN=TOKEN, LOG=str(tmp_path / "log")),
             check=True,
         )
         shutil.rmtree(upstream)
