@@ -2114,24 +2114,19 @@ var _ = Describe("Engine", func() {
 				[]point{{11, 11}, {14, 14}, {18, 18}}),
 		)
 
-		DescribeTable("Should write a slot again though a delete waits for the part",
-			func(ctx SpecContext, a telem.Aggregation, before, after []point) {
-				reduceTo(a)
-				store(ctx, svcframer.WriterModePersistStream, 10, 11, 13, 14)
-				store(ctx, svcframer.WriterModePersistStream, 18)
-				start(ctx)
-				arrive(ctx, before...)
-				leaveLate(ctx, 18, 18)
-				remove(ctx, keys, 10, 11)
-				arrive(ctx, after...)
-			},
-			Entry("as averages", telem.AggregationAverage,
-				[]point{{10, 11}, {14, 14}, {18, 18}},
-				[]point{{11, 12}, {14, 14}, {70, 70}}),
-			Entry("as first samples", telem.AggregationDecimate,
-				[]point{{10, 10}, {14, 14}, {18, 18}},
-				[]point{{11, 11}, {14, 14}, {70, 70}}),
-		)
+		// A sender of averages also makes the deletes, so none can wait for its parts.
+		It("Should write a slot again though a delete waits for the part", func(
+			ctx SpecContext,
+		) {
+			reduceTo(telem.AggregationDecimate)
+			store(ctx, svcframer.WriterModePersistStream, 10, 11, 13, 14)
+			store(ctx, svcframer.WriterModePersistStream, 18)
+			start(ctx)
+			arrive(ctx, point{10, 10}, point{14, 14}, point{18, 18})
+			leaveLate(ctx, 18, 18)
+			remove(ctx, keys, 10, 11)
+			arrive(ctx, point{11, 11}, point{14, 14}, point{70, 70})
+		})
 
 		DescribeTable("Should send each value once when they do not fit in memory",
 			func(ctx SpecContext, late bool) {
