@@ -33,7 +33,7 @@ describe("batch.Client", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("should run the cache write of each request once", async () => {
+  it("should run the cache write of a request that names no table once", async () => {
     const send = vi.fn().mockResolvedValue({ responses: [{}] });
     const apply = vi.fn(() => () => {});
     const client = new batch.Client({ send, use: vi.fn() });

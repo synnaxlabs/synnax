@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, uuid } from "@synnaxlabs/x";
+import { array, destructor, uuid } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { actions } from "@/actions";
@@ -79,8 +79,12 @@ export class Client {
     }
     // Pair.key is the bare key; the table is keyed by createPairKey, so keyed-object
     // set would mis-key entries.
-    await query.optimistic({
-      rollbacks: pairs.map((p) => this.pairs.set(createPairKey(p), p)),
+    await query.optimisticWrite({
+      table: this.pairs,
+      write: () => {
+        const rollbacks = pairs.map((p) => this.pairs.set(createPairKey(p), p));
+        return () => destructor.unwind(...rollbacks);
+      },
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.client.send(
@@ -115,8 +119,9 @@ export class Client {
    */
   async set(key: string, value: string, opts: query.WriteOptions = {}): Promise<void> {
     const pair: Pair = { range: this.rangeKey, key, value };
-    await query.optimistic({
-      rollbacks: [this.pairs.set(createPairKey(pair), pair)],
+    await query.optimisticWrite({
+      table: this.pairs,
+      write: () => this.pairs.set(createPairKey(pair), pair),
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.dispatch(key, set({ path: ["value"], value })),
     });

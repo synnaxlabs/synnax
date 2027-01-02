@@ -136,6 +136,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     return {
       endpoint: "/group/create",
       payload,
+      table: this.store,
       apply: () => this.store.set({ key, handle, name, scope, parent }),
     };
   }
@@ -149,6 +150,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     return {
       endpoint: "/group/delete",
       payload,
+      table: this.store,
       apply: () => this.store.delete(payload.keys),
     };
   }

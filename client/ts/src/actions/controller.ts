@@ -1563,7 +1563,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     docs: Array<query.Keyed<Key, State>>,
     payload: (dispatchKey: string) => P,
     docsOf: (res: unknown) => Array<query.Keyed<Key, State>>,
-  ): Required<batch.Request<P>> {
+  ): Required<Omit<batch.Request<P>, "table">> {
     const dispatchKey = id.create();
     let finish: ReturnType<typeof this.holdCreate> = destructor.NOOP;
     return {
@@ -1596,7 +1596,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     key: Key,
     actions: A[],
     resZ: z.ZodType<{ actions: Action[] }>,
-  ): Required<batch.Request<Required<DispatchPayload<Key, A>>>> {
+  ): Required<Omit<batch.Request<Required<DispatchPayload<Key, A>>>, "table">> {
     const entry = this.createPending(id.create(), [...actions]);
     return {
       endpoint,

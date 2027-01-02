@@ -282,6 +282,7 @@ export class Client extends query.Retriever<
           ReturnType<typeof setReqZ<DetailsSchema>>
         >["statuses"],
       },
+      table: this.store,
       apply: () => this.store.set(predicted.filter((status) => status != null)),
     };
   }
@@ -300,8 +301,9 @@ export class Client extends query.Retriever<
   }
 
   async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
-    await query.optimistic({
-      rollbacks: [query.partialUpdate(this.store, key, { name })],
+    await query.optimisticWrite({
+      table: this.store,
+      write: () => query.partialUpdate(this.store, key, { name }),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
         await this.dispatch(key, set({ path: ["name"], value: name })),
@@ -335,6 +337,7 @@ export class Client extends query.Retriever<
         dispatchKey: uuid.create(),
         actions: [set({ path: ["labels"], value: labels })],
       },
+      table: this.store,
       apply: () => this.relabel(key, () => labels),
     };
   }

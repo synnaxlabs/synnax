@@ -10,6 +10,7 @@
 import { Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
+import { batch } from "@/batch";
 import { framer } from "@/framer";
 import { status } from "@/status";
 import { createStreamedCache, expectDeleted, expectLive } from "@/testutil";
@@ -30,19 +31,31 @@ const deleteFrame = new framer.Frame({
   [status.DELETE_CHANNEL_NAME]: new Series([KEY]),
 });
 
-/** Opens a client on a Core that streams the frames before it answers a write. */
-const openClient = async (frames: framer.Frame[]) => {
+const LABEL = "5c2b3a4e-0f7d-4f5e-9a51-1d2a3b4c5d6e";
+const OLD: status.Status = { ...OURS, name: "old", message: "old" };
+
+/**
+ * Opens a client on a Core that streams the frames before it answers a write. With
+ * read, a fetch that read the Core before the write lands after the frames.
+ */
+const openClient = async (frames: framer.Frame[], read?: status.Status) => {
   const { cache, push } = createStreamedCache();
-  const send = vi.fn(async () => {
-    for (const frame of frames) await push(frame);
+  const send = vi.fn(async (endpoint: string) => {
+    await statuses.store.track(async (since) => {
+      for (const frame of frames) await push(frame);
+      if (read != null) statuses.store.ingest([read], { mode: "set", since });
+    });
+    if (endpoint === "/batch") return { responses: [{}, {}] };
     return { statuses: [OURS], actions: [] };
   });
-  const statuses = new status.Client({
-    unary: { send: send as never, use: vi.fn() },
-    cache,
-  });
+  const unary = { send: send as never, use: vi.fn() };
+  const statuses = new status.Client({ unary, cache });
   await cache.ensureStreaming();
-  return { statuses, getCached: () => statuses.watch(KEY).getCached() };
+  return {
+    statuses,
+    batch: new batch.Client(unary),
+    getCached: () => statuses.watch(KEY).getCached(),
+  };
 };
 
 describe("status.Client", () => {
@@ -72,6 +85,78 @@ describe("status.Client", () => {
       statuses.store.set(OURS);
       await statuses.rename(KEY, "ours");
       expect(expectLive(getCached()).name).toBe("theirs");
+    });
+
+    it("should keep a later delete of another client", async () => {
+      const { statuses, getCached } = await openClient([setFrame(OURS), deleteFrame]);
+      statuses.store.set(OLD);
+      await statuses.rename(KEY, "ours");
+      expectDeleted(getCached());
+    });
+
+    it("should replace an older read that lands before the answer", async () => {
+      const { statuses, getCached } = await openClient([], OLD);
+      statuses.store.set(OLD);
+      await statuses.rename(KEY, "ours");
+      expect(expectLive(getCached()).name).toBe("ours");
+    });
+  });
+
+  describe("requests in a batch", () => {
+    const requests = (statuses: status.Client) => [
+      statuses.setRequest(OURS),
+      statuses.setLabelsRequest(KEY, [LABEL]),
+    ];
+
+    it("should all replace an older read that lands before the answer", async () => {
+      const { statuses, batch, getCached } = await openClient([], OLD);
+      statuses.store.set(OLD);
+      await batch.send(requests(statuses));
+      const { message, labels } = expectLive(getCached());
+      expect({ message, labels }).toEqual({ message: "ours", labels: [LABEL] });
+    });
+
+    it("should keep a later set of another client", async () => {
+      const { statuses, batch, getCached } = await openClient([
+        setFrame(OURS),
+        setFrame(THEIRS),
+      ]);
+      await batch.send(requests(statuses));
+      const { message, labels } = expectLive(getCached());
+      expect({ message, labels }).toEqual({ message: "theirs", labels: [] });
+    });
+
+    it("should keep a later delete of another client", async () => {
+      const { statuses, batch, getCached } = await openClient([
+        setFrame(OURS),
+        deleteFrame,
+      ]);
+      await batch.send(requests(statuses));
+      expectDeleted(getCached());
+    });
+
+    it("should keep a status that another client sets after the delete", async () => {
+      const { cache, push } = createStreamedCache();
+      const unary = {
+        use: vi.fn(),
+        send: vi.fn(async () => {
+          await push(deleteFrame);
+          await push(setFrame(THEIRS));
+          return { responses: [{}] };
+        }) as never,
+      };
+      const statuses = new status.Client({ unary, cache });
+      await cache.ensureStreaming();
+      statuses.store.set(OURS);
+      await new batch.Client(unary).send([
+        {
+          endpoint: "/status/delete",
+          payload: { keys: [KEY] },
+          table: statuses.store,
+          apply: () => statuses.store.delete([KEY]),
+        },
+      ]);
+      expect(expectLive(statuses.watch(KEY).getCached()).message).toBe("theirs");
     });
   });
 });

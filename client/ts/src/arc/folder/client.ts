@@ -216,6 +216,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
     return {
       endpoint: "/arc/folder/create",
       payload,
+      table: this.store,
       apply: () => this.store.set({ key, handle: handle ?? "", name, parent, project }),
     };
   }
@@ -278,11 +279,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Fo
         ? {
             endpoint: "/arc/dispatch",
             payload: { key, actions: [setFolder({ folder: to.key })] },
+            table: this.cfg.arcs,
             apply: () => query.partialUpdate(this.cfg.arcs, key, { folder: to.key }),
           }
         : {
             endpoint: "/arc/folder/dispatch",
             payload: { key, actions: [set({ path: ["parent"], value: to.key })] },
+            table: this.store,
             apply: () => query.partialUpdate(this.store, key, { parent: to.key }),
           },
     );

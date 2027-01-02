@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { array, destructor } from "@synnaxlabs/x";
+
+import type { Table } from "@/query/table";
 
 export interface OptimisticParams<R> {
   /**
@@ -38,6 +40,38 @@ export const optimistic = async <R>({
   return await rollback.guard(async () => {
     await onOptimistic?.();
     return await commit();
+  });
+};
+
+/** A table whose writes can run again after the Core commits them. */
+export type Rewritable = Pick<Table<never, never>, "track" | "rewrite">;
+
+export interface OptimisticWriteParams<R> extends Omit<
+  OptimisticParams<R>,
+  "rollbacks"
+> {
+  /** The table that write changes. */
+  table: Rewritable;
+  /** Changes the table and returns a rollback. Runs before the commit and after it. */
+  write: () => destructor.Destructor;
+}
+
+/**
+ * Runs an optimistic write of one table, and writes again after the commit succeeds,
+ * since a fetch that read the Core before the commit can have replaced the first write.
+ * The second write keeps a change or delete that came in the meantime. When commit or
+ * `onOptimistic` fails the write rolls back and the error rethrows.
+ */
+export const optimisticWrite = async <R>({
+  table,
+  write,
+  ...params
+}: OptimisticWriteParams<R>): Promise<R> => {
+  const rollback = write();
+  return await table.track(async (since) => {
+    const res = await optimistic({ ...params, rollbacks: [rollback] });
+    table.rewrite(since, write);
+    return res;
   });
 };
 

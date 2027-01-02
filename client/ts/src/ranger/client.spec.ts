@@ -259,6 +259,28 @@ describe("ranger.Client", () => {
       },
     );
 
+    it.each(["create", "set"] as const)(
+      "should replace an older read that lands before a %s returns",
+      async (method) => {
+        const pair = { range: uuid.create(), key: "operator", value: "ours" };
+        const key = ranger.metadata.createPairKey(pair);
+        const { cache } = createStreamedCache();
+        const pairs = cache.createTable<string, ranger.metadata.Pair>({
+          name: "range metadata",
+        });
+        const send = vi.fn(async () => {
+          await pairs.track(async (since) => {
+            pairs.ingest(key, { ...pair, value: "old" }, { mode: "set", since });
+          });
+          return {};
+        });
+        const unary = { send: send as never, use: vi.fn() };
+        const metadata = new ranger.metadata.Client(pair.range, unary, pairs);
+        await metadata[method](pair.key, pair.value);
+        expect(pairs.get(key)).toEqual(pair);
+      },
+    );
+
     it("should read a pair that was deleted and then set again", async () => {
       const pair: ranger.metadata.Pair = {
         range: uuid.create(),

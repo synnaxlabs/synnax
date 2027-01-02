@@ -222,6 +222,7 @@ export class Client extends query.Retriever<
       keysArr.map((key) => ({
         endpoint: "/user/dispatch",
         payload: { key, actions: [action] },
+        table: this.store,
         apply: () => query.partialUpdate(this.store, key, { role }),
       })),
     );

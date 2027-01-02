@@ -289,6 +289,7 @@ export class Client extends query.Retriever<
     return {
       endpoint: "/enumeration/delete",
       payload,
+      table: this.store,
       apply: () => this.store.delete(payload.keys),
     };
   }
