@@ -12,6 +12,7 @@ package testutil
 
 import (
 	"context"
+	"crypto/cipher"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
@@ -19,7 +20,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -32,11 +32,39 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 )
+
+// HeldAEAD is a cipher whose Open blocks, so a login keeps its hash slot. Open closes
+// Entered, waits until Release closes, and fails. It runs only once.
+type HeldAEAD struct {
+	cipher.AEAD
+	Entered chan struct{}
+	Release chan struct{}
+}
+
+// NewHeldAEAD returns a HeldAEAD that seals with a new key.
+func NewHeldAEAD() HeldAEAD {
+	return HeldAEAD{
+		AEAD:    secrettestutil.NewCipher(),
+		Entered: make(chan struct{}),
+		Release: make(chan struct{}),
+	}
+}
+
+// Open implements cipher.AEAD.
+func (a HeldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
+	close(a.Entered)
+	<-a.Release
+	return nil, errors.New("held")
+}
 
 // Services are the services of one test Core.
 type Services struct {
+	// Store holds DB, so a spec can fail the operations of a transaction.
+	Store    *hookkv.DB
 	DB       *gorp.DB
 	Password *password.Service
 	User     *user.Service
@@ -56,7 +84,9 @@ func Open(
 	cfgs ...password.ServiceConfig,
 ) Services {
 	ginkgo.GinkgoHelper()
-	s := Services{DB: disttestutil.NewNode(ctx).DB}
+	store := hookkv.New()
+	s := Services{Store: store, DB: testutil.DeferClose(gorp.Wrap(store))}
+	testutil.StartRun(s.DB.Run)
 	s.Password = testutil.MustOpen(password.OpenService(
 		ctx,
 		append([]password.ServiceConfig{{

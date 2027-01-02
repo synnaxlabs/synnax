@@ -21,6 +21,7 @@ import (
 	arcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
@@ -186,6 +187,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthPasswordSet: unary[password.SetRequest, password.SetResponse](
 			router,
 			"/api/v1/auth/password/set",
+		),
+		AuthCredentialsReset: unary[credentials.ResetRequest, struct{}](
+			router,
+			"/api/v1/auth/credentials/reset",
 		),
 
 		// AVATAR

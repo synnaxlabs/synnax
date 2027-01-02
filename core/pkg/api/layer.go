@@ -29,6 +29,7 @@ import (
 	arcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
@@ -147,6 +148,9 @@ type Transport struct {
 	AuthPasswordDispatch freighter.UnaryServer[password.DispatchRequest, password.DispatchResponse]
 	// AuthPasswordSet sets the caller's password or another user's.
 	AuthPasswordSet freighter.UnaryServer[password.SetRequest, password.SetResponse]
+	// AuthCredentialsReset replaces a user's password, deletes the user's other
+	// credentials, and ends the user's sessions.
+	AuthCredentialsReset freighter.UnaryServer[credentials.ResetRequest, struct{}]
 	// AvatarSet gives the caller or another user a picture.
 	AvatarSet freighter.UnaryServer[avatar.SetRequest, struct{}]
 	// AvatarRemove records that the caller or another user wants no picture.
@@ -692,6 +696,8 @@ type Layer struct {
 	APIKey *apikey.Service
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
+	// Credentials resets every credential of a user.
+	Credentials *credentials.Service
 	// Avatar sets, removes, resets, and reads the pictures of users.
 	Avatar *avatar.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
@@ -841,6 +847,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.AuthOIDCInviteCreate,
 		t.AuthOIDCInviteRetrieve,
 		t.AuthOIDCInviteDelete,
+		t.AuthCredentialsReset,
 		t.AuthPasswordCreate,
 		t.AuthPasswordRetrieve,
 		t.AuthPasswordDispatch,
@@ -1276,6 +1283,11 @@ func (l *Layer) BindTo(t Transport) {
 		l.binder,
 		l.Password.PrepareSet,
 		l.Password.Set,
+	))
+	t.AuthCredentialsReset.BindHandler(bind.WritePrepared(
+		l.binder,
+		l.Credentials.PrepareReset,
+		l.Credentials.Reset,
 	))
 
 	// AVATAR
@@ -1908,6 +1920,18 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:         cfg.Service.RBAC,
 		Throttle:     passwordThrottle,
 		RootUsername: cfg.RootUsername,
+	}); err != nil {
+		return nil, err
+	}
+	if l.Credentials, err = credentials.NewService(credentials.ServiceConfig{
+		DB:       cfg.Distribution.DB,
+		Auth:     cfg.Service.Auth,
+		Password: cfg.Service.Password,
+		APIKey:   cfg.Service.APIKey,
+		OIDC:     cfg.Service.OIDC,
+		Invite:   cfg.Service.Invite,
+		User:     cfg.Service.User,
+		RBAC:     cfg.Service.RBAC,
 	}); err != nil {
 		return nil, err
 	}

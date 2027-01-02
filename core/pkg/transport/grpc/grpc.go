@@ -20,6 +20,7 @@ import (
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
 	apiarcfolder "github.com/synnaxlabs/synnax/pkg/api/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
@@ -224,6 +225,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apipassword.SetRequest,
 		apipassword.SetResponse,
 	]{}
+	t.AuthCredentialsReset = noop.UnaryServer[credentials.ResetRequest, struct{}]{}
 
 	// AVATAR
 	t.AvatarSet = noop.UnaryServer[avatar.SetRequest, struct{}]{}

@@ -249,6 +249,10 @@ copy, and stores no provider token.
    there.
 3. A logged-in user links their own provider account. With user creation off, only this
    or an invite lets an account in.
+4. A reset of a user's credentials unlinks their provider accounts. While that user
+   exists, user creation does not apply to such an account: its login fails until the
+   user or an invite links it again. Otherwise the next login would create a second user
+   for the same person.
 
 ### 4.3 The interface
 
@@ -470,6 +474,7 @@ schema does not change.
 | `auth/password/retrieve`           | Yes   | List usernames by user or username                                |
 | `auth/password/dispatch`           | Yes   | Change a username                                                 |
 | `auth/password/set`                | Yes   | Change a password                                                 |
+| `auth/credentials/reset`           | Yes   | Reset every credential of a user                                  |
 | `auth/api-key/create`              | Yes   | Create an API key, returned once                                  |
 | `auth/api-key/retrieve`            | Yes   | List API keys                                                     |
 | `auth/api-key/delete`              | Yes   | Delete API keys                                                   |

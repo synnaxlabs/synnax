@@ -45,3 +45,27 @@ Link struct {
     @go marshal
     @go migrate
 }
+
+UnlinkedAccount struct {
+    key     uuid = create {
+        @doc value "is the unique identifier for this record."
+        @key
+    }
+    issuer  string   {
+        @doc value "is the issuer URL of the provider that proved the account."
+    }
+    account string   {
+        @doc value "is the provider's permanent ID for the account."
+    }
+    user    user.Key {
+        @doc value "is the user the provider account was linked to."
+    }
+
+    @doc value  """
+        is a provider account that a reset of the credentials of its user unlinked.
+        While that user exists, a login with the account creates no other user.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+}

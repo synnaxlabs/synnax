@@ -62,6 +62,21 @@ func passwordProof(c auth.Credentials) auth.Proof {
 	}}
 }
 
+var _ = Describe("HeldAEAD", func() {
+	It("Should hold an open until the release, and then fail", func() {
+		held := NewHeldAEAD()
+		errs := make(chan error, 1)
+		go func() {
+			_, err := held.Open(nil, nil, nil, nil)
+			errs <- err
+		}()
+		Eventually(held.Entered).Should(BeClosed())
+		Expect(errs).ToNot(Receive())
+		close(held.Release)
+		Eventually(errs).Should(Receive(MatchError(ContainSubstring("held"))))
+	})
+})
+
 var _ = Describe("Testutil", func() {
 	var services Services
 	BeforeEach(func(ctx SpecContext) { services = Open(ctx, creds) })

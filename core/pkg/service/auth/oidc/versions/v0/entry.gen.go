@@ -11,5 +11,10 @@
 
 package v0
 
+import "uuid"
+
 // GorpKey implements gorp.Entry.
 func (l Link) GorpKey() LinkKey { return l.Key }
+
+// GorpKey implements gorp.Entry.
+func (u UnlinkedAccount) GorpKey() uuid.UUID { return u.Key }

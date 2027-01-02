@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/credentials"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
@@ -38,6 +39,7 @@ import (
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apilicense "github.com/synnaxlabs/synnax/pkg/api/license"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
+	apiuser "github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -48,6 +50,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -138,6 +141,11 @@ var _ = Describe("HTTP", func() {
 				"unary auth session create",
 				http.MethodPost,
 				"/api/v1/auth/session/create",
+			),
+			Entry(
+				"unary credentials reset",
+				http.MethodPost,
+				"/api/v1/auth/credentials/reset",
 			),
 			Entry(
 				"unary invite create",
@@ -797,6 +805,16 @@ var _ = Describe("HTTP", func() {
 				},
 			)
 			Expect(string(body)).To(ContainSubstring("invalid credentials"))
+		})
+		It("Should require a session to reset credentials", func() {
+			_, body := post(
+				"/api/v1/auth/credentials/reset",
+				"",
+				credentials.ResetRequest{},
+			)
+			Expect(
+				string(body),
+			).To(ContainSubstring("no authentication token provided"))
 		})
 		It("Should require a session to create an invite", func() {
 			_, body := post(
@@ -1537,6 +1555,46 @@ var _ = Describe("HTTP", func() {
 				Username: "renamed",
 				Password: creds.Password,
 			}}})
+		})
+		It("Should reset the credentials of another user", func() {
+			var root session.CreateResponse
+			Expect(call(
+				"/api/v1/auth/session/create",
+				"",
+				session.CreateRequest{
+					Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				},
+				&root,
+			)).To(Equal(http.StatusOK))
+			token := root.Token
+			var created apiuser.CreateResponse
+			Expect(call(
+				"/api/v1/user/create",
+				token,
+				apiuser.CreateRequest{
+					Users: []user.User{{Name: "bob", Role: root.User.Role}},
+				},
+				&created,
+			)).To(Equal(http.StatusOK))
+			bob := created.Users[0]
+			var key apiapikey.CreateResponse
+			Expect(call(
+				"/api/v1/auth/api-key/create",
+				token,
+				apiapikey.CreateRequest{Subject: bob.ResourceID(), Name: "ci"},
+				&key,
+			)).To(Equal(http.StatusOK))
+			keyToken := logIn(auth.Proof{Variant: auth.APIKeyProof{
+				APIKeyCredentials: auth.APIKeyCredentials{Key: key.Token},
+			}})
+			Expect(call(
+				"/api/v1/auth/credentials/reset",
+				token,
+				credentials.ResetRequest{User: bob.Key},
+				nil,
+			)).To(Equal(http.StatusOK))
+			Expect(call("/api/v1/auth/session/renew", keyToken, struct{}{}, nil)).
+				To(Equal(http.StatusBadRequest))
 		})
 		It("Should refuse a first password for a caller that has one", func() {
 			token := logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})

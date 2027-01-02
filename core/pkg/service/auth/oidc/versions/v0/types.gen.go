@@ -46,3 +46,16 @@ func (l Link) Validate() error {
 	v.NotEmptyString("account", l.Account)
 	return v.Error()
 }
+
+// UnlinkedAccount is a provider account that a reset of the credentials of its user
+// unlinked. While that user exists, a login with the account creates no other user.
+type UnlinkedAccount struct {
+	// Key is the unique identifier for this record.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Issuer is the issuer URL of the provider that proved the account.
+	Issuer string `json:"issuer" msgpack:"issuer"`
+	// Account is the provider's permanent ID for the account.
+	Account string `json:"account" msgpack:"account"`
+	// User is the user the provider account was linked to.
+	User user.Key `json:"user" msgpack:"user"`
+}

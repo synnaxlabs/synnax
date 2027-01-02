@@ -814,6 +814,78 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewRetrieve().Where(oidc.MatchKeys(l.Key)).Entry(&oidc.Link{}).
 				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		})
+		Describe("Reset", func() {
+			var (
+				sub     string
+				account oidc.Account
+			)
+			reset := func(ctx SpecContext) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Reset(ctx, subject)
+				})).To(Succeed())
+			}
+			BeforeEach(func(ctx SpecContext) {
+				sub = uuid.New().String()
+				account = oidc.Account{
+					Provider: "idp", Issuer: provider.Issuer(), ID: sub,
+				}
+				MustSucceed(link(ctx, svc, subject, account))
+				reset(ctx)
+			})
+			It("Should create no second user at the next login", func(ctx SpecContext) {
+				Expect(logIn(svc, ctx, "idp", sub)).Error().
+					To(MatchError(auth.ErrAccountUnlinked))
+				Expect(svc.NewRetrieve().Where(oidc.MatchAccounts(sub)).
+					Exists(ctx, db)).To(BeFalse())
+			})
+			It("Should log the user in again once the account is linked", func(
+				ctx SpecContext,
+			) {
+				l := MustSucceed(link(ctx, svc, subject, account))
+				Expect(logIn(svc, ctx, "idp", sub)).To(Equal(auth.Identity{
+					Subject:    user.ResourceID(subject),
+					Credential: l.Key,
+				}))
+				By("Forgetting the reset")
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, l.Key)
+				})).To(Succeed())
+				MustSucceed(logIn(svc, ctx, "idp", sub))
+			})
+			It("Should create a user once the old one is deleted", func(
+				ctx SpecContext,
+			) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return userSvc.NewWriter(tx).Delete(ctx, subject)
+				})).To(Succeed())
+				identity := MustSucceed(logIn(svc, ctx, "idp", sub))
+				Expect(identity.Subject).ToNot(Equal(user.ResourceID(subject)))
+			})
+			It("Should not hold the same account ID at another provider", func(
+				ctx SpecContext,
+			) {
+				other := uuid.New().String()
+				MustSucceed(link(ctx, svc, subject, oidc.Account{
+					Provider: "idp", Issuer: "https://other.example", ID: other,
+				}))
+				reset(ctx)
+				identity := MustSucceed(logIn(svc, ctx, "idp", other))
+				Expect(identity.Subject).ToNot(Equal(user.ResourceID(subject)))
+			})
+			It("Should keep its hold when another provider links the same ID", func(
+				ctx SpecContext,
+			) {
+				MustSucceed(link(ctx, svc, createUser(ctx), oidc.Account{
+					Provider: "idp", Issuer: "https://other.example", ID: sub,
+				}))
+				Expect(logIn(svc, ctx, "idp", sub)).Error().
+					To(MatchError(auth.ErrAccountUnlinked))
+			})
+			It("Should accept a user with no links", func(ctx SpecContext) {
+				reset(ctx)
+			})
+		})
 		It("Should delete every link of a deleted user", func(ctx SpecContext) {
 			for _, issuer := range []string{provider.Issuer(), "https://other.example"} {
 				MustSucceed(link(ctx, svc, subject, oidc.Account{

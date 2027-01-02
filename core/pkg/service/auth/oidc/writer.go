@@ -13,6 +13,7 @@ import (
 	"context"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 )
@@ -49,7 +50,37 @@ func (w Writer) Create(
 	if err := w.svc.table.NewCreate().Entry(&l).Exec(ctx, w.tx); err != nil {
 		return Link{}, err
 	}
+	if err := w.svc.unlinked.NewDelete().
+		Where(w.svc.unlinkedAccounts.Filter(l.Account)).
+		Where(matchIssuer(l.Issuer)).
+		Exec(ctx, w.tx); err != nil {
+		return Link{}, err
+	}
 	return l, nil
+}
+
+// Reset removes each link of u. Unlike after [Writer.Delete], a later login with one of
+// the accounts creates no second user while u exists. The person logs in with the
+// account again once an invite or u links it.
+func (w Writer) Reset(ctx context.Context, u user.Key) error {
+	var links []Link
+	if err := w.svc.NewRetrieve().
+		Where(MatchUsers(u)).
+		Entries(&links).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	unlinked := lo.Map(links, func(l Link, _ int) *UnlinkedAccount {
+		return &UnlinkedAccount{
+			Key: uuid.New(), Issuer: l.Issuer, Account: l.Account, User: u,
+		}
+	})
+	if err := w.svc.unlinked.NewCreate().
+		Entries(&unlinked).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	return w.Delete(ctx, lo.Map(links, func(l Link, _ int) LinkKey { return l.Key })...)
 }
 
 // Delete removes the links with the given keys. Unknown keys are ignored.

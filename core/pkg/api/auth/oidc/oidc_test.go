@@ -55,6 +55,14 @@ func grantAccount(sub string) auth.OIDCCredentials {
 	}
 }
 
+// resetLinks unlinks each account of u, as a reset of the credentials of u does.
+func resetLinks(ctx context.Context, u user.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return oidcSvc.NewWriter(tx).Reset(ctx, u)
+	})).To(Succeed())
+}
+
 func linkAccount(ctx context.Context, token, sub string) oidc.Link {
 	GinkgoHelper()
 	return MustSucceed(linkOIDC(
@@ -189,6 +197,20 @@ var _ = Describe("OIDC links", func() {
 				Expect(session.Credential).To(Equal(link.Key))
 			},
 		)
+		It("Should link an account again that a reset unlinked", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			resetLinks(ctx, bob.Key)
+			Expect(
+				authSvc.LogIn(ctx, oidcProof(grantAccount(sub)), auth.Origin{}),
+			).Error().To(MatchError(auth.ErrAccountUnlinked))
+			linkAccount(ctx, bobToken, sub)
+			token := logIn(ctx, oidcProof(grantAccount(sub)))
+			Expect(MustSucceed(authSvc.Authenticate(ctx, token)).Subject).
+				To(Equal(bob.ResourceID()))
+		})
 		It("Should refuse an account the provider rejects", func(ctx SpecContext) {
 			creds := grantAccount(uuid.New().String())
 			creds.Verifier = "wrong"

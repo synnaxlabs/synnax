@@ -43,3 +43,30 @@ func (lv *Link) DecodeOrc(r *orc.Reader) error {
 	}
 	return nil
 }
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (ua UnlinkedAccount) EncodeOrc(w *orc.Writer) error {
+	w.Write(ua.Key[:])
+	w.String(ua.Issuer)
+	w.String(ua.Account)
+	w.Write(ua.User[:])
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (ua *UnlinkedAccount) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(ua.Key[:]); err != nil {
+		return err
+	}
+	if ua.Issuer, err = r.String(); err != nil {
+		return err
+	}
+	if ua.Account, err = r.String(); err != nil {
+		return err
+	}
+	if _, err := r.Read(ua.User[:]); err != nil {
+		return err
+	}
+	return nil
+}

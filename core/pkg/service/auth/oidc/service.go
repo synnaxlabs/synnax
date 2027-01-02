@@ -137,11 +137,14 @@ func (c ServiceConfig) Validate() error {
 
 // Service stores links and checks proofs of provider accounts.
 type Service struct {
-	cfg       ServiceConfig
-	table     *gorp.Table[LinkKey, *Link]
-	indexes   indexes
-	providers map[string]*provider
-	issuers   set.Set[string]
+	cfg      ServiceConfig
+	table    *gorp.Table[LinkKey, *Link]
+	unlinked *gorp.Table[uuid.UUID, *UnlinkedAccount]
+	// unlinkedAccounts holds the provider's ID of each unlinked account.
+	unlinkedAccounts *gorp.LookupIndex[uuid.UUID, *UnlinkedAccount, string]
+	indexes          indexes
+	providers        map[string]*provider
+	issuers          set.Set[string]
 	// reads holds the providers whose discovery documents Run reads next.
 	reads chan *provider
 	mu    struct {
@@ -298,7 +301,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		cfg:       cfg,
+		cfg: cfg,
+		unlinkedAccounts: gorp.NewLookupIndex[uuid.UUID, *UnlinkedAccount, string](
+			"account",
+			func(u *UnlinkedAccount) string { return u.Account },
+		),
 		indexes:   newIndexes(),
 		providers: make(map[string]*provider, len(cfg.Providers)),
 		issuers:   make(set.Set[string], len(cfg.Providers)),
@@ -311,6 +318,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Instrumentation: cfg.Instrumentation,
 	}); err != nil {
 		return nil, err
+	}
+	if s.unlinked, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[uuid.UUID, *UnlinkedAccount]{
+			DB: cfg.DB,
+			Indexes: []gorp.Index[uuid.UUID, *UnlinkedAccount]{
+				s.unlinkedAccounts,
+			},
+			References:      unlinkedAccountReferences(),
+			Instrumentation: cfg.Instrumentation,
+		},
+	); err != nil {
+		return nil, errors.Combine(err, s.table.Close())
 	}
 	s.reads = make(chan *provider, len(cfg.Providers))
 	for _, p := range cfg.Providers {
@@ -364,7 +384,7 @@ func (s *Service) Close() error {
 		return err
 	}
 	s.transport.CloseIdleConnections()
-	return s.table.Close()
+	return errors.Combine(s.unlinked.Close(), s.table.Close())
 }
 
 // NewRetrieve opens a query for stored links.
@@ -526,9 +546,9 @@ func exchange(
 
 // Authenticate implements [auth.Authenticator]. The first login of an unlinked account
 // creates a user with the new user role and links the account to it when the provider
-// enables user creation. Otherwise it returns [auth.ErrAccountUnlinked]. A link is
-// found by the issuer and the account, so renaming a provider in the config keeps its
-// links.
+// enables user creation. Otherwise it returns [auth.ErrAccountUnlinked], also while a
+// user exists that a reset unlinked the account from. A link is found by the issuer and
+// the account, so renaming a provider in the config keeps its links.
 func (s *Service) Authenticate(
 	ctx context.Context,
 	proof auth.Proof,
@@ -556,6 +576,13 @@ func (s *Service) Authenticate(
 			return err
 		}
 		if !s.providers[account.Provider].UserCreationEnabled {
+			return auth.ErrAccountUnlinked
+		}
+		held, err := s.heldForUser(ctx, tx, account)
+		if err != nil {
+			return err
+		}
+		if held {
 			return auth.ErrAccountUnlinked
 		}
 		link, err = s.createUser(ctx, tx, account)
@@ -599,6 +626,27 @@ func (s *Service) Version(
 		)
 	}
 	return 0, nil
+}
+
+// heldForUser reports whether a reset unlinked account from a user that still exists.
+func (s *Service) heldForUser(
+	ctx context.Context,
+	tx gorp.Tx,
+	account Account,
+) (bool, error) {
+	return s.unlinked.NewRetrieve().
+		Where(s.unlinkedAccounts.Filter(account.ID)).
+		Where(matchIssuer(account.Issuer)).
+		Exists(ctx, tx)
+}
+
+// matchIssuer returns a filter for the unlinked accounts of the provider at issuer.
+func matchIssuer(issuer string) gorp.Filter[uuid.UUID, *UnlinkedAccount] {
+	return gorp.Match[uuid.UUID](
+		func(_ gorp.Context, u *UnlinkedAccount) (bool, error) {
+			return u.Issuer == issuer, nil
+		},
+	)
 }
 
 func (s *Service) createUser(

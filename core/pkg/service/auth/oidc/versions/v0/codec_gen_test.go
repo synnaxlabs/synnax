@@ -55,6 +55,35 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v0.Link]()).To(Equal("Link"))
 		})
 	})
+	Describe("UnlinkedAccount", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v0.UnlinkedAccount) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v0.UnlinkedAccount
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v0.UnlinkedAccount{
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Issuer:  "test_2",
+				Account: "test_3",
+				User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+			}),
+			Entry("zero values", v0.UnlinkedAccount{
+				Key:     uuid.Nil(),
+				Issuer:  "",
+				Account: "",
+				User:    uuid.Nil(),
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v0.UnlinkedAccount]()).To(Equal("UnlinkedAccount"))
+			Expect(types.Name[*v0.UnlinkedAccount]()).To(Equal("UnlinkedAccount"))
+		})
+	})
 })
 
 func BenchmarkEncodeDecodeLink(b *testing.B) {
@@ -73,6 +102,28 @@ func BenchmarkEncodeDecodeLink(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v0.Link
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeUnlinkedAccount(b *testing.B) {
+	seed := v0.UnlinkedAccount{
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Issuer:  "test_2",
+		Account: "test_3",
+		User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v0.UnlinkedAccount
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -121,6 +172,55 @@ func FuzzDecodeLink(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.Link
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeUnlinkedAccount(f *testing.F) {
+	{
+		seed := v0.UnlinkedAccount{
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Issuer:  "test_2",
+			Account: "test_3",
+			User:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.UnlinkedAccount{
+			Key:     uuid.Nil(),
+			Issuer:  "",
+			Account: "",
+			User:    uuid.Nil(),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v0.UnlinkedAccount
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v0.UnlinkedAccount
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
