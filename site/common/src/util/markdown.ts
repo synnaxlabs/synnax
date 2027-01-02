@@ -85,6 +85,8 @@ const clean = (el: Element, base: URL, labels: Map<string, string>): void => {
     if (child.tagName === "img") resolve(props, "src", base);
     if (names.includes("lyra-note") || names.includes("article-description"))
       child.tagName = "blockquote";
+    // A post with a cover has its h1 there, outside the article.
+    if (names.includes("article-title")) child.tagName = "h1";
     if (child.tagName === "pre" && typeof props.dataLanguage === "string")
       for (const code of find(child, (e) => e.tagName === "code"))
         code.properties.className = [`language-${props.dataLanguage}`];
