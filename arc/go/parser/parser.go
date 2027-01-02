@@ -57,8 +57,8 @@ type Config struct {
 	FreeLines bool
 	// UnitlessProducts gives no unit to a product and a quotient of two units, and to a
 	// power, accepts each sum and remainder that a v0.62 Core accepted, and sets
-	// constraints.System.LateUnits. Only the upgrade of the text of such a Core sets it,
-	// and only to analyze the text: the compiler does not read it.
+	// constraints.System.LateUnits. Only the upgrade of the text of such a Core sets
+	// it, and only to analyze the text: the compiler does not read it.
 	UnitlessProducts bool
 }
 
