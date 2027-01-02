@@ -1,0 +1,273 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import {
+  AccessDeniedError,
+  type link,
+  type status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
+import { errors, sync, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+
+/**
+ * Whether a Core or a link works. "silent" is a Core that does not answer over a link
+ * that is up, and "unknown" is anything while this Core itself is out of reach.
+ */
+export type State = link.State | "silent" | "unknown";
+
+const MESSAGES: Record<State, string> = {
+  connected: "Connected",
+  connecting: "Connecting",
+  disconnected: "Not connected",
+  shut_down: "Shut down",
+  other_release: "Another release",
+  silent: "No answer",
+  unknown: "Unknown",
+};
+
+/** @returns whether a person must look at a Core or a link in this state. */
+export const isBroken = (state: State): boolean =>
+  state === "disconnected" || state === "silent";
+
+/** What a Core says about itself. */
+export interface Report {
+  /** Its own links. */
+  links: link.Link[];
+  /** The status of each of its tasks that failed. */
+  failed: status.Status[];
+}
+
+/** What the page knows of a Core after it asked. */
+export interface Reading {
+  /** The last answer, also while the Core is away, or null before the first one. */
+  report: Report | null;
+  /** Why the Core does not answer now, or null when it does. */
+  error: Error | null;
+}
+
+/** The key of the Core that the Console is connected to. No link leads to it. */
+export const HERE = "here";
+
+/** A Core in the picture. */
+export interface Member {
+  /** The key of the link that leads to it, or {@link HERE}. */
+  key: string;
+  name: string;
+  state: State;
+  /** What the state is, in words for a person. */
+  message: string;
+  /** Why it is in this state, and what to do. */
+  description?: string;
+  /** When it went away. */
+  since?: TimeStamp;
+  version?: string;
+  address?: string;
+  failed: status.Status[];
+}
+
+/** The link between two Cores. */
+export interface Pair {
+  key: string;
+  /** The keys of the two Cores. */
+  ends: [string, string];
+  state: State;
+  message: string;
+  description?: string;
+}
+
+export interface Cluster {
+  members: Member[];
+  pairs: Pair[];
+}
+
+/** A busy link is slow at times, and that is no problem that a person must see. */
+const LIMIT = TimeSpan.seconds(4);
+
+/** A Core that refuses a read has answered, and there is nothing to show from it. */
+const readAllowed = async <T>(read: Promise<T[]>): Promise<T[]> => {
+  try {
+    return await read;
+  } catch (e) {
+    if (AccessDeniedError.matches(e)) return [];
+    throw errors.fromUnknown(e);
+  }
+};
+
+/**
+ * Reads the links and the failed tasks of a Core.
+ * @throws if the Core does not answer within four seconds.
+ */
+export const retrieveReport = async (client: Synnax): Promise<Report> => {
+  const reads = Promise.all([
+    readAllowed(client.links.retrieve({ includeStatus: true })),
+    readAllowed(client.statuses.retrieve({ where: { variant: { eq: "error" } } })),
+  ]);
+  const [links, statuses] = await sync.withTimeout(
+    reads,
+    LIMIT,
+    () => new Error(`The Core did not answer within ${LIMIT.toString()}.`),
+  );
+  return {
+    links,
+    failed: statuses.filter(({ owner }) => owner?.type === task.TYPE_RESOURCE_ID.type),
+  };
+};
+
+/** Whether the other Core went away, so that the time of its status says since when. */
+const isAway = (state: State): boolean =>
+  state === "disconnected" || state === "shut_down";
+
+interface Condition extends Pick<Member, "state" | "message" | "description"> {}
+
+const UNKNOWN: Condition = { state: "unknown", message: MESSAGES.unknown };
+
+/**
+ * Says what a link is for a reader who sees many Cores.
+ * @param owner - The name of the Core that reports the link. It calls itself "this
+ * Core", which the picture cannot do.
+ */
+const conditionOf = ({ status }: link.Link, owner: string): Condition => {
+  if (status == null) return { state: "connecting", message: MESSAGES.connecting };
+  const { details, message, description } = status;
+  return {
+    state: details.state,
+    message,
+    description: description?.replaceAll(/\bthis Core\b/gi, () => owner),
+  };
+};
+
+const addressOf = ({ route }: link.Link): string | undefined => {
+  if (route.type !== "dial") return undefined;
+  const { host, port } = route.address;
+  return port == null ? host : `${host}:${port}`;
+};
+
+const memberOf = (l: link.Link, owner: string, reading?: Reading): Member => {
+  const condition = conditionOf(l, owner);
+  const isSilent = condition.state === "connected" && reading?.error != null;
+  return {
+    key: l.key,
+    name: l.name,
+    ...condition,
+    ...(isSilent && {
+      state: "silent",
+      message: MESSAGES.silent,
+      description: reading.error?.message,
+    }),
+    since: isAway(condition.state) ? l.status?.time : undefined,
+    version: l.status?.details.version,
+    address: addressOf(l),
+    failed:
+      condition.state === "connected" && !isSilent
+        ? (reading?.report?.failed ?? [])
+        : [],
+  };
+};
+
+/** The state that matters more comes first when the two ends of a link disagree. */
+const WORST: State[] = [
+  "disconnected",
+  "silent",
+  "shut_down",
+  "other_release",
+  "connecting",
+  "connected",
+  "unknown",
+];
+
+const pairKey = (a: string, b: string): string => [a, b].sort().join("/");
+
+export interface CreateClusterParams {
+  /** The name, release, and failed tasks of this Core. */
+  here: Pick<Member, "name" | "version" | "address" | "failed">;
+  /** Whether the Console reaches this Core now. */
+  isConnected: boolean;
+  /** The links of this Core. */
+  links: link.Link[];
+  /** What each linked Core answered, by the key of its link. */
+  readings: Record<link.Key, Reading>;
+}
+
+/** Two links can lead to one Core, which the picture shows once. */
+const uniqueByCluster = (links: link.Link[]): link.Link[] => {
+  const seen = new Set<string>();
+  const isDown = ({ status }: link.Link): number =>
+    status?.details.state === "connected" ? 0 : 1;
+  // The link that works speaks for its Core.
+  const sorted = links.toSorted(
+    (a, b) => isDown(a) - isDown(b) || (a.key < b.key ? -1 : 1),
+  );
+  return sorted.filter(({ status }) => {
+    const cluster = status?.details.cluster;
+    if (cluster == null) return true;
+    if (seen.has(cluster)) return false;
+    seen.add(cluster);
+    return true;
+  });
+};
+
+/** Puts together every linked Core, and every link that one of them reports. */
+export const createCluster = ({
+  here,
+  isConnected,
+  links: all,
+  readings,
+}: CreateClusterParams): Cluster => {
+  const links = uniqueByCluster(all);
+  const members: Member[] = [
+    { ...here, key: HERE, state: "connected", message: MESSAGES.connected },
+    ...links.map((l) => memberOf(l, here.name, readings[l.key])),
+  ];
+  const pairs = new Map<string, Pair>();
+  links.forEach((l) =>
+    pairs.set(l.key, {
+      key: l.key,
+      ends: [HERE, l.key],
+      ...conditionOf(l, here.name),
+    }),
+  );
+  // A Core knows another one only by its cluster, and by no key that this Core has.
+  const byCluster = new Map<string, string>();
+  links.forEach(({ key, status }) => {
+    const cluster = status?.details.cluster;
+    if (cluster != null) byCluster.set(cluster, key);
+  });
+  const states = new Map(members.map(({ key, state }) => [key, state]));
+  links.forEach(({ key: from, name }) =>
+    readings[from]?.report?.links.forEach((l) => {
+      const cluster = l.status?.details.cluster;
+      const to = cluster == null ? undefined : byCluster.get(cluster);
+      if (to == null || to === from) return;
+      const key = pairKey(from, to);
+      // A Core that is away keeps its links, so that the picture stays as it is.
+      const condition =
+        states.get(from) === "connected" ? conditionOf(l, name) : UNKNOWN;
+      const other = pairs.get(key);
+      if (other == null || WORST.indexOf(condition.state) < WORST.indexOf(other.state))
+        pairs.set(key, {
+          key,
+          ends: from < to ? [from, to] : [to, from],
+          ...condition,
+        });
+    }),
+  );
+  if (isConnected) return { members, pairs: [...pairs.values()] };
+  return {
+    members: members.map(({ key, name, version, address }) => ({
+      key,
+      name,
+      version,
+      address,
+      failed: [],
+      ...UNKNOWN,
+    })),
+    pairs: [...pairs.values()].map(({ key, ends }) => ({ key, ends, ...UNKNOWN })),
+  };
+};

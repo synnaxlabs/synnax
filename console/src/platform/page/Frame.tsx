@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -179,11 +179,25 @@ export const Frame = ({ page, name, groups, back }: FrameProps): ReactElement =>
       </Flex.Box>
       <div className={CSS.BE("page", "section")}>
         {section != null && (
-          <Flex.Box y className={CSS.BE("page", "content")}>
-            <Text.Text level="h3" gap="medium">
-              {section.icon}
-              {section.name}
-            </Text.Text>
+          <Flex.Box
+            y
+            className={CSS.cls(
+              CSS.BE("page", "content"),
+              section.fills && CSS.BEM("page", "content", "fills"),
+            )}
+          >
+            <Flex.Box
+              x
+              align="center"
+              justify="between"
+              className={CSS.BE("page", "title")}
+            >
+              <Text.Text level="h3" gap="medium">
+                {section.icon}
+                {section.name}
+              </Text.Text>
+              {section.Actions != null && <section.Actions />}
+            </Flex.Box>
             <Suspense fallback={null}>
               <section.Content />
             </Suspense>

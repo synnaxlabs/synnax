@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import {
   framer,
   installation,
   license,
+  link,
   secret,
   user,
 } from "@synnaxlabs/client";
@@ -95,4 +96,11 @@ export const LICENSE: Item = {
   name: "License",
   icon: <Icon.License />,
   useVisible: () => Access.useRetrieveGranted(license.RESOURCE_ID),
+};
+
+export const TOPOLOGY: Item = {
+  key: "topology",
+  name: "Topology",
+  icon: <Icon.Topology />,
+  useVisible: () => Access.useRetrieveGranted(link.TYPE_RESOURCE_ID),
 };

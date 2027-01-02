@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { link } from "@synnaxlabs/client";
 import { type record, verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 
 const RESOURCE_NAME = "link";
 const PLURAL_RESOURCE_NAME = "links";
@@ -42,6 +43,16 @@ export const useList = ({
       itemQuery: (key) => ({ ...BASE_QUERY, key }),
     },
   );
+
+/** Every link that the query matches with its status, kept live. */
+export const { useResult: useResultList } = Flux.createRetrieve<ListQuery, link.Link[]>(
+  {
+    name: PLURAL_RESOURCE_NAME,
+    ...flux.listReads(({ client, query }) =>
+      client.links.watch({ ...BASE_QUERY, ...query }),
+    ),
+  },
+);
 
 /** Reads a link with its status, and follows both. */
 export const { useResult } = Flux.createRetrieve<link.RetrieveSingleParams, link.Link>({

@@ -1,0 +1,145 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "@/feature/cluster/Topology.css";
+
+import { link } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
+import { useNow, useResize } from "@synnaxlabs/lyra/hooks";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Access, Link, Synnax } from "@synnaxlabs/pluto";
+import { box, type dimensions } from "@synnaxlabs/x";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactElement,
+  useState,
+} from "react";
+
+import { createCluster, type Reading, retrieveReport } from "@/feature/cluster/members";
+import { Panel } from "@/feature/cluster/Panel";
+import { Picture, type Target } from "@/feature/cluster/Picture";
+import { Reader } from "@/feature/cluster/Reader";
+import { Core } from "@/platform/core";
+import { CoreLink } from "@/platform/core-link";
+import { CSS } from "@/platform/css";
+
+const B = "cluster-topology";
+
+const ALL_LINKS = {};
+
+/** Below this width, in pixels, the panel goes under the picture. */
+const MIN_WIDTH = 800;
+/** The size of the panel beside the picture and under it, in pixels. */
+const PANEL = { width: 348, height: 240 };
+
+/** Every linked Core and every link between two of them, in one picture. */
+export const Topology = (): ReactElement => {
+  const { variant, status, data: links } = Link.useResultList(ALL_LINKS);
+  const { data: report } = Core.usePoll(retrieveReport);
+  const { nodeVersion } = Synnax.useConnectionStatus().details;
+  const isConnected = Core.useConnected();
+  const name = CoreLink.useHereName();
+  const now = useNow(CoreLink.nextMinute);
+  const [readings, setReadings] = useState<Record<link.Key, Reading>>({});
+  const [chosen, setChosen] = useState<Target | null>(null);
+  const [lit, setLit] = useState<string | null>(null);
+  const [whole, setWhole] = useState<dimensions.Dimensions | null>(null);
+  const ref = useResize<HTMLDivElement>((b) => {
+    // A hidden tab measures 0.
+    if (box.width(b) > 0) setWhole(box.dims(b));
+  });
+  if (variant === "error") return <Status.Summary status={status} />;
+  const cluster = createCluster({
+    here: { name, version: nodeVersion, failed: report?.failed ?? [] },
+    isConnected,
+    links: links ?? [],
+    readings,
+  });
+  const isChosen =
+    chosen != null &&
+    (chosen.type === "core" ? cluster.members : cluster.pairs).some(
+      ({ key }) => key === chosen.key,
+    );
+  const isNarrow = whole != null && whole.width < MIN_WIDTH;
+  const besidePanel = whole && {
+    width: whole.width - (isNarrow ? 0 : PANEL.width),
+    height: whole.height - (isNarrow ? PANEL.height : 0),
+  };
+  const handleReading = (key: link.Key, reading: Reading | null): void =>
+    setReadings((prev) => ({
+      ...prev,
+      [key]: {
+        report: reading?.report ?? prev[key]?.report ?? null,
+        error: reading?.error ?? null,
+      },
+    }));
+  const handleKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && !e.defaultPrevented) setChosen(null);
+  };
+  return (
+    <div
+      ref={ref}
+      onKeyDown={handleKeyDown}
+      className={CSS.cls(CSS.B(B), isNarrow && CSS.BM(B, "narrow"))}
+      style={
+        {
+          "--console-cluster-panel-width": `${PANEL.width}px`,
+          "--console-cluster-panel-height": `${PANEL.height}px`,
+        } as CSSProperties
+      }
+    >
+      {links?.map(({ key, status }) => (
+        <Reader
+          key={key}
+          linkKey={key}
+          isConnected={isConnected && status?.details.state === "connected"}
+          onChange={handleReading}
+        />
+      ))}
+      {whole != null && besidePanel != null && links != null && (
+        <>
+          <Picture
+            cluster={cluster}
+            now={now}
+            space={isChosen ? besidePanel : whole}
+            // A narrow page has no room to spare for a panel that is closed.
+            reserved={isNarrow ? whole : besidePanel}
+            chosen={chosen}
+            lit={lit}
+            onChoose={setChosen}
+          />
+          {isChosen && (
+            <Panel
+              cluster={cluster}
+              now={now}
+              chosen={chosen}
+              onChoose={setChosen}
+              onLit={setLit}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+};
+
+/** Links another Core to this one. */
+export const TopologyActions = (): ReactElement | null => {
+  const canCreate = Access.useCreateGranted(link.TYPE_RESOURCE_ID);
+  const openCreate = CoreLink.useCreateModal();
+  if (!canCreate) return null;
+  return (
+    <Button.Button onClick={() => void openCreate()}>
+      <Icon.Add />
+      Link a Core
+    </Button.Button>
+  );
+};
