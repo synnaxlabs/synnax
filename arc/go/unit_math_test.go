@@ -430,13 +430,11 @@ var _ = Describe("Units of a calculation", func() {
 			"f64 delta_degC(tc - t0) -> out", "ΔK", 20.0),
 	)
 
-	It("Should give a temperature the exact number of its literal", func(ctx SpecContext) {
+	It("Should give a temperature the exact number of a screen", func(ctx SpecContext) {
+		c, f := types.ReadUnit("°C"), types.ReadUnit("°F")
 		Expect(write(ctx, `
-			func f(t f64 degC) f64 {
-				if f64 degF(t) == -38.7degC { return 1 }
-				return 0
-			}
-			tc -> f(t=-38.7degC) -> out`, "")).To(Equal(1.0))
+			func f(t f64 degC) f64 { return f64(f64 degF(t)) }
+			tc -> f(t=-38.7degC) -> out`, "")).To(Equal(types.Temperature(-38.7, c, f)))
 	})
 
 	DescribeTable("Should compare readings of two temperatures in the unit of the left",

@@ -96,6 +96,15 @@ var _ = Describe("Units of channels", func() {
 				"sequence main() {\nheld f64 K := 300.0\nstage s {\n"+
 				"f64 K(f64(p_psi)) -> held\nheld -> f(t=held) -> out_bar\n"+
 				"}\n}\np_psi => main()", 50-273.15),
+		Entry("from a constant in °C to a sequence with an input in K",
+			"start f64 degC := 50degC\nsequence report(t f64 K) {\nstage s {\n"+
+				"f64(t) -> out_bar\n}\n}\nsequence main() {\nstage s {\n"+
+				"p_psi > 10psi => report(t=start)\n}\n}\np_psi => main()", 50+273.15),
+		Entry("from a variable in °C to a sequence with an input in K",
+			"sequence report(t f64 K) {\nstage s {\nf64(t) -> out_bar\n}\n}\n"+
+				"sequence main() {\nheld f64 degC := 0.0\nstage s {\n"+
+				"f64 degC(f64(p_psi)) -> held\nheld > 10degC => report(t=held)\n"+
+				"}\n}\np_psi => main()", 50+273.15),
 		Entry("from a temperature in °C to a variable in K",
 			"sequence main() {\nheld f64 K := 300.0\nstage s {\n"+
 				"f64 degC(f64(p_psi)) -> held\nf64(held) -> out_bar\n"+
