@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,8 +23,8 @@ import { Table as PTable } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { createElement, type ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { createElement, Fragment, type ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/feature/table";
@@ -47,6 +47,8 @@ import {
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
+  CaptureStatuses,
+  type CaptureStatusesProps,
   createTestClientWithGrants,
   openContextMenu,
   openSubmenu,
@@ -110,7 +112,15 @@ describe("Table cell menu", () => {
     body: Partial<table.New> = createGrid(),
     { editable = true, as = client }: { editable?: boolean; as?: typeof client } = {},
   ) => {
-    const { key, store } = await renderTable(inPointer(Tab), {
+    const statuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+    const Captured = () =>
+      createElement(
+        Fragment,
+        null,
+        createElement(Tab),
+        createElement(CaptureStatuses, { onStatuses: statuses }),
+      );
+    const { key, store } = await renderTable(inPointer(Captured), {
       as,
       table: body,
       preloadedState: (key) =>
@@ -152,7 +162,7 @@ describe("Table cell menu", () => {
         return cell;
       });
     };
-    return { key, store, open, choose, select, state, retrieve, cells, elOf };
+    return { key, store, open, choose, select, state, retrieve, cells, elOf, statuses };
   };
 
   it("should offer the edits of a cell in the order of a schematic", async () => {
@@ -745,6 +755,67 @@ describe("Table cell menu", () => {
       await waitFor(async () => {
         const [d] = await menu.cells("d");
         expect(d).toMatchObject({ config: { textStyle } });
+      });
+    });
+
+    describe("a copied redline", () => {
+      const createReadout = async (unit: string, threshold: number) => {
+        const { key } = await client.channels.create({
+          name: uniqueName("channel"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          unit,
+        });
+        return table.cellConfigZ.parse({
+          variant: "readout",
+          channel: key,
+          redline: { bands: [{ key: "high", threshold, color: "#FF0000" }] },
+        });
+      };
+      const pasteRedline = async (config: table.CellConfig) => {
+        const d = { config: await createReadout("bar", 1) };
+        const as = createTestClient();
+        const menu = await renderMenu(["d"], createGrid({ d }), { as });
+        act(() => {
+          menu.store.dispatch(
+            Session.Table.copyProperties({
+              cells: [[{ config, borders: {} }]],
+              inlines: {},
+            }),
+          );
+        });
+        await menu.open("d");
+        await openSubmenu("Paste properties");
+        await menu.choose("Redline");
+        return {
+          statuses: menu.statuses,
+          cell: async () => (await menu.cells("d"))[0],
+        };
+      };
+
+      it("should convert when it comes from another window", async () => {
+        const { cell } = await pasteRedline(await createReadout("psi", 800));
+        await waitFor(async () => {
+          const bands = [{ threshold: expect.closeTo(55.158, 3) }];
+          expect(await cell()).toMatchObject({ config: { redline: { bands } } });
+        });
+      });
+
+      it("should refuse when its channel is deleted", async () => {
+        const config = await createReadout("psi", 800);
+        if (config.variant !== "readout") throw new Error("not a readout");
+        await client.channels.delete(config.channel);
+        const { statuses, cell } = await pasteRedline(config);
+        await waitFor(() =>
+          expect(statuses).toHaveBeenLastCalledWith([
+            expect.objectContaining({
+              message: "Failed to paste properties",
+              description: expect.stringContaining("a copied cell is deleted"),
+            }),
+          ]),
+        );
+        const bands = [{ threshold: 1 }];
+        expect(await cell()).toMatchObject({ config: { redline: { bands } } });
       });
     });
 

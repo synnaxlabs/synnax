@@ -126,21 +126,35 @@ const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 const affectedProgramsReqZ = z.union([
   z.strictObject({ arc: keyZ }),
   z.strictObject({ channel: channel.keyZ, actions: channel.actionZ.array() }),
-  z.strictObject({ tasks: task.keyZ.array() }),
+  z.strictObject({ tasks: task.keyZ.array(), correctUnits: z.boolean().optional() }),
 ]);
 
 /**
  * The change to check: an Arc that starts to read its channels in their units, edits
- * of a channel, or a deploy of tasks.
+ * of a channel, or a deploy of tasks. The option correctUnits is as in the options of
+ * a provision of a task.
  */
 export type AffectedProgramsParams =
   | { arc: Key }
   | { channel: channel.Key; actions: channel.Action[] }
-  | { tasks: task.Key[] };
+  | { tasks: task.Key[]; correctUnits?: boolean };
+
+const unitMoveZ = z.object({
+  channel: channel.keyZ,
+  name: z.string(),
+  old: z.string(),
+  new: z.string(),
+});
+/**
+ * A channel whose new samples get the unit new, while its stored samples stay in the
+ * unit old.
+ */
+export interface UnitMove extends z.infer<typeof unitMoveZ> {}
 
 const affectedProgramsZ = z.object({
   programs: channel.affectedProgramZ.array(),
   hidden: z.number(),
+  unitMoves: unitMoveZ.array(),
 });
 
 /**
@@ -156,6 +170,8 @@ export interface AffectedPrograms {
   programs: channel.AffectedProgram[];
   /** The number of records that the user cannot retrieve. */
   hidden: number;
+  /** The channels that get another unit, without those the user cannot retrieve. */
+  unitMoves: UnitMove[];
 }
 
 /** The fields of an Arc's task to change. A field left out stays as it is. */

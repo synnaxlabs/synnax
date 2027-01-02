@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -210,14 +210,21 @@ const pollBothOrientations = async (key: string, rotated: string): Promise<void>
 
 // Opens a tab of the properties. A tab draws only its own fields. The toolbar has its
 // own Control tab, so the search stays in the Properties tabs.
-const openTab = async (name: string): Promise<void> => {
-  const rail = await waitFor(() => {
+const findRail = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
     const el = document.querySelector<HTMLElement>(".pluto-properties-tabs");
     assertDefined(el);
     return el;
   });
-  fireEvent.click(await within(rail).findByRole("tab", { name }));
+
+const openTab = async (name: string): Promise<void> => {
+  fireEvent.click(await within(await findRail()).findByRole("tab", { name }));
 };
+
+const readTabs = async (): Promise<(string | null)[]> =>
+  within(await findRail())
+    .getAllByRole("tab")
+    .map((tab) => tab.textContent);
 
 const SMALL: text.Ref = { type: "fixed", size: 12, weight: 400 };
 const LARGE: text.Ref = { type: "fixed", size: 20, weight: 700 };
@@ -618,6 +625,64 @@ describe("Schematic toolbar Properties", () => {
       });
     });
 
+    describe("a tank with its own scale", () => {
+      const createScaledTank =
+        (scaleSide: "left" | "right", places?: unknown) =>
+        (): Record<string, unknown> => ({
+          ...createTankConfig(),
+          channel: command,
+          readoutVisible: true,
+          scaleVisible: true,
+          scaleSide,
+          ...(places == null ? {} : { places: schematic.placesZ.parse(places) }),
+        });
+      const scaleBox = (): box.Box => {
+        const el = document.querySelector(".console-schematic-places__scale");
+        if (el == null) throw new Error("the picture shows no scale");
+        return box.construct(el);
+      };
+      const bodyBox = (): box.Box => {
+        const el = document.querySelector(".console-schematic-places__body");
+        if (el == null) throw new Error("the picture shows no body");
+        return box.construct(el);
+      };
+
+      it.each(["left", "right"] as const)(
+        "shows the scale on the %s and puts the readout past it",
+        async (side) => {
+          const items = [{ item: "readout", side }];
+          await openPlaces({ createConfig: createScaledTank(side, { items }) });
+          const scale = scaleBox();
+          const readout = box.construct(
+            screen.getByRole("button", { name: "Readout" }),
+          );
+          if (side === "left") {
+            expect(box.right(scale)).toBeLessThan(box.left(bodyBox()));
+            expect(box.right(readout)).toBeLessThan(box.left(scale));
+          } else {
+            expect(box.left(scale)).toBeGreaterThan(box.right(bodyBox()));
+            expect(box.left(readout)).toBeGreaterThan(box.right(scale));
+          }
+        },
+      );
+
+      it("starts the readout in the center, where a drag can put the name too", async () => {
+        const key = await openPlaces({ createConfig: createScaledTank("right") });
+        const readout = box.construct(screen.getByRole("button", { name: "Readout" }));
+        const middle = box.center(bodyBox());
+        expect(xy.distance(box.center(readout), middle)).toBeLessThan(2);
+        await dragToReadout();
+        await expect
+          .poll(async () => {
+            const config = schematic.tankNodeConfigZ.parse(
+              await retrieveConfig(key, "n1"),
+            );
+            return config.places.items.find(({ item }) => item === "label")?.side;
+          })
+          .toBe("center");
+      });
+    });
+
     describe("a control that nobody placed", () => {
       const boxOf = (name: string): box.Box =>
         box.construct(screen.getByRole("button", { name }));
@@ -856,7 +921,7 @@ describe("Schematic toolbar Properties", () => {
         createConfig: createGroupedConfig,
         locked: ["g1"],
         parents,
-        sessionState: { selected: ["g1", "n1", "n2"] },
+        sessionState: { selected: ["n1", "n2"] },
       });
       await openTab("Label");
       expect(screen.queryByRole("tab", { name: "Arrange" })).toBeNull();
@@ -877,7 +942,7 @@ describe("Schematic toolbar Properties", () => {
         createConfig: createGroupedConfig,
         locked: ["g1"],
         parents,
-        sessionState: { selected: ["g1", "n1", "n2"] },
+        sessionState: { selected: ["n1", "n2"] },
       });
       expect(await screen.findByLabelText("Change symbol")).toBeDefined();
     });
@@ -900,15 +965,217 @@ describe("Schematic toolbar Properties", () => {
       expect(fixedHexOf((await retrieveConfig(key, "n3")).color)).toBe(RED);
     });
 
-    it("routes a group selected with its members to the multi form", async () => {
+    it("routes a container selected with its members to the multi form", async () => {
       await renderProperties({
         nodeKeys,
-        createConfig: createGroupedConfig,
+        createConfig: (key) =>
+          key === "g1"
+            ? Schematic.Node.createConfig({
+                variant: "group_box",
+                wall: {
+                  kind: "sealed",
+                  outline: { type: "builtin", name: "outline_can" },
+                  dimensions: { width: 300, height: 200 },
+                },
+              })
+            : createValveConfig(),
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
-      await screen.findByRole("tab", { name: "Arrange" });
-      expect(screen.queryByText("Group")).toBeNull();
+      expect(await readTabs()).toContain("Control");
+      expect(screen.queryByText("Group layout")).toBeNull();
+    });
+  });
+
+  describe("group", () => {
+    const parents = { n1: "g", n2: "g", n3: "g", n4: "g", n5: "g" };
+    const nodeKeys = ["g", ...Object.keys(parents)];
+
+    const renderGroup = async (
+      fields: Partial<Omit<schematic.GroupBoxNodeConfig, "variant">> = {},
+      locked: string[] = [],
+    ) =>
+      await renderProperties({
+        nodeKeys,
+        locked,
+        parents,
+        names: { g: "Supplies" },
+        createConfig: (key) =>
+          key === "g"
+            ? Schematic.Node.GroupBox.createConfig(fields)
+            : createValveConfig(),
+      });
+
+    const groupOf = async (key: string): Promise<schematic.GroupBoxNodeConfig> =>
+      schematic.groupBoxNodeConfigZ.parse(await retrieveConfig(key, "g"));
+
+    const ROW: schematic.GroupLayout = { type: "row", gap: 12, align: "start" };
+
+    const padding = (label: string): HTMLInputElement =>
+      screen.getByRole("textbox", { name: label });
+
+    const commit = (input: HTMLInputElement, value: string): void => {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.blur(input);
+    };
+
+    it("shows the settings of a group selected as a whole, not of its parts", async () => {
+      await renderGroup();
+      expect(await readTabs()).toEqual(["Arrange", "Style", "Label"]);
+      expect(await screen.findByText("Group layout")).toBeDefined();
+      expect(screen.getByText("Supplies")).toBeDefined();
+      expect(screen.queryByLabelText("Change symbol")).toBeNull();
+    });
+
+    it("offers a locked group nothing that moves its parts", async () => {
+      await renderGroup({}, ["g"]);
+      expect(await readTabs()).toEqual(["Style", "Label"]);
+    });
+
+    it("stores each layout that a person picks, and none for Free", async () => {
+      const { key } = await renderGroup();
+      fireEvent.click(await screen.findByText("Row"));
+      await expect.poll(async () => (await groupOf(key)).layout).toEqual(ROW);
+      fireEvent.click(screen.getByText("Bottom"));
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toEqual({ ...ROW, align: "end" });
+      fireEvent.click(screen.getByText("Column"));
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toEqual({ ...ROW, type: "column", align: "end" });
+      expect(screen.getByText("Right")).toBeDefined();
+      fireEvent.click(screen.getByText("Free"));
+      await expect.poll(async () => (await groupOf(key)).layout).toBeUndefined();
+      expect(screen.queryByText("Gap")).toBeNull();
+    });
+
+    it("starts a grid about as wide as it is tall", async () => {
+      const { key, result } = await renderGroup();
+      fireEvent.click(await screen.findByText("Grid"));
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toEqual({ ...ROW, type: "grid", columns: 3 });
+      commit(getInputByItemLabel(result.container, "Columns"), "4");
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toMatchObject({ columns: 4 });
+    });
+
+    it("starts a grid of one column for a group with no parts", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["g"],
+        createConfig: () => Schematic.Node.GroupBox.createConfig(),
+      });
+      fireEvent.click(await screen.findByText("Grid"));
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toEqual({ ...ROW, type: "grid", columns: 1 });
+    });
+
+    it("offers no Align and no spacing for the parts of a group with a layout", async () => {
+      await renderProperties({
+        nodeKeys: ["g", "n1", "n2", "n3"],
+        sessionState: { selected: ["n1", "n2", "n3"] },
+        parents: { n1: "g", n2: "g", n3: "g" },
+        createConfig: (key) =>
+          key === "g"
+            ? Schematic.Node.GroupBox.createConfig({ layout: ROW })
+            : createValveConfig(),
+      });
+      await screen.findByText("Rotate");
+      expect(screen.queryByText("Align")).toBeNull();
+      expect(screen.queryByText("Spacing")).toBeNull();
+    });
+
+    it("stores the gap", async () => {
+      const { key, result } = await renderGroup({ layout: ROW });
+      await screen.findByText("Gap");
+      commit(getInputByItemLabel(result.container, "Gap"), "24");
+      await expect
+        .poll(async () => (await groupOf(key)).layout)
+        .toEqual({ ...ROW, gap: 24 });
+    });
+
+    it("rotates the parts of a free group, and of no laid out one", async () => {
+      const { key, result } = await renderGroup();
+      await screen.findByText("Rotate");
+      fireEvent.click(getIconButton(result.container, "rotate-group-cw"));
+      const turned = location.rotate("left", "clockwise");
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).orientation)
+        .toEqual(turned);
+      fireEvent.click(screen.getByText("Row"));
+      await waitFor(() => expect(screen.queryByText("Rotate")).toBeNull());
+    });
+
+    it("sets the padding in pairs of sides, or each side by itself", async () => {
+      const { key } = await renderGroup();
+      await screen.findByText("Padding");
+      commit(padding("Top and bottom padding"), "10");
+      const pair = { top: 10, right: 0, bottom: 10, left: 0 };
+      await expect.poll(async () => (await groupOf(key)).padding).toEqual(pair);
+      fireEvent.click(screen.getByLabelText("Set each side"));
+      commit(padding("Top padding"), "30");
+      await expect
+        .poll(async () => (await groupOf(key)).padding)
+        .toEqual({ ...pair, top: 30 });
+      fireEvent.click(screen.getByLabelText("Set each side"));
+      expect(padding("Top and bottom padding").value).toBe("");
+      expect(padding("Top and bottom padding").placeholder).toBe("Mixed");
+      expect(padding("Left and right padding").value).toBe("0");
+    });
+
+    it("opens with a field for each side when opposite sides differ", async () => {
+      await renderGroup({ padding: { top: 40, right: 20, bottom: 20, left: 20 } });
+      await screen.findByText("Padding");
+      expect(
+        ["Top", "Right", "Bottom", "Left"].map((s) => padding(`${s} padding`).value),
+      ).toEqual(["40", "20", "20", "20"]);
+    });
+
+    it("gives the group its padding from its look until a person sets one", async () => {
+      await renderGroup();
+      await screen.findByText("Padding");
+      expect(padding("Left and right padding").value).toBe("0");
+      await openTab("Style");
+      await screen.findByText("Appearance");
+      setRoleColor("Fill", RED);
+      await openTab("Arrange");
+      await waitFor(() => expect(padding("Left and right padding").value).toBe("16"));
+    });
+
+    it("stores the fill, the border, and the radius", async () => {
+      const { key, result } = await renderGroup();
+      await openTab("Style");
+      await screen.findByText("Appearance");
+      expect(getInputByItemLabel(result.container, "Border radius").value).toBe("9");
+      setRoleColor("Fill", RED);
+      setRoleColor("Border", BLUE);
+      commit(getInputByItemLabel(result.container, "Border radius"), "4");
+      await expect
+        .poll(async () => await groupOf(key))
+        .toMatchObject({
+          fillColor: fixed(RED),
+          strokeColor: fixed(BLUE),
+          borderRadius: 4,
+        });
+    });
+
+    it("edits the name and the label", async () => {
+      const { key, result } = await renderGroup();
+      await openTab("Label");
+      fireEvent.change(getInputByItemLabel(result.container, "Name"), {
+        target: { value: "Power" },
+      });
+      await waitFor(async () =>
+        expect(await retrieveNames(key)).toMatchObject({ g: "Power" }),
+      );
+      expect(getSwitch("Show").checked).toBe(true);
+      fireEvent.click(getSwitch("Show"));
+      await expect
+        .poll(async () => (await groupOf(key)).label)
+        .toMatchObject({ hidden: true });
     });
   });
 
@@ -1012,17 +1279,16 @@ describe("Schematic toolbar Properties", () => {
       );
     });
 
-    it("shows the first series color as the stroke of auto-stroked gauges", async () => {
-      const [first] = (
-        await client.colors.retrieve({ groups: [clientColor.SERIES_PALETTE] })
-      ).sort(clientColor.compare);
+    it("shows the gray that gauges with no color fill with as their color", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: () => Schematic.Node.createConfig({ variant: "gauge" }),
       });
       await openTab("Style");
       await screen.findByText("Colors");
-      await waitFor(() => expect(shownColor("Color")).toBe(color.hex(first.light)));
+      await waitFor(() =>
+        expect(shownColor("Color")).toBe(color.hex(LIGHT.colors.gray.l9)),
+      );
     });
 
     it("shows Auto when kinds with different auto colors are all on Auto", async () => {
@@ -1736,10 +2002,10 @@ describe("Schematic toolbar Properties", () => {
     const wallOf = async (key: string): Promise<schematic.Wall | undefined> =>
       schematic.groupBoxNodeConfigZ.parse(await retrieveConfig(key, "c")).wall;
 
-    it("edits only the name of a group with no wall", async () => {
+    it("edits only the name of an assembly", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["g"],
-        createConfig: () => Schematic.Node.createConfig({ variant: "group_box" }),
+        createConfig: () => Schematic.Node.GroupBox.createConfig({ assembly: true }),
       });
       expect(await screen.findByText("Group")).toBeDefined();
       expect(screen.queryByText("Sealed")).toBeNull();

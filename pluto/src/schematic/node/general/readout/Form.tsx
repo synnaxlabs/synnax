@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,6 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
@@ -24,7 +23,6 @@ import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
-import { Value } from "@/vis/value";
 
 /** The name of the symbol. */
 export const NAME = "Readout";
@@ -57,31 +55,6 @@ const TextFields = (): ReactElement => {
   );
 };
 
-// The width is automatic until a person types one or drags the side of the readout.
-const WidthField = (): ReactElement => (
-  <Base.Field path={path.inlineSize} label="Width" padHelpText={false}>
-    {({ value, onChange }) => {
-      const auto = value == null;
-      const clear = (): void => onChange(undefined);
-      return (
-        <Input.Numeric
-          {...Form.VALUE_WIDTH_INPUT_PROPS}
-          value={value}
-          onChange={onChange}
-          onClear={clear}
-          // A drag with no width to start from would start at zero.
-          showDragHandle={!auto}
-          endContent={
-            auto ? <Input.AutoBadge /> : Form.VALUE_WIDTH_INPUT_PROPS.endContent
-          }
-        >
-          {!auto && <Input.AutoButton onClick={clear} />}
-        </Input.Numeric>
-      );
-    }}
-  </Base.Field>
-);
-
 export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactElement => {
   const tabs: Properties.TabKey[] = ["telemetry", "style", "label"];
   // Redlines color a number by its size, which text and the name of an entry have not.
@@ -100,7 +73,11 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
               fallback={colorFallbacks.strokeColor}
             />
             <Form.FillField />
-            <WidthField />
+            <Form.AutoWidthField
+              path={path.inlineSize}
+              label="Width"
+              inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
+            />
           </Base.Section>
         </Base.Sections>
       </Tabs.Content>
@@ -111,7 +88,7 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
         <TelemForm />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} />
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

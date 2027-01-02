@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, table } from "@synnaxlabs/client";
+import { type channel, NotFoundError, table } from "@synnaxlabs/client";
 import { type Table, Unit } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 
@@ -62,6 +62,7 @@ const CATEGORIES: Record<Exclude<Field, Content>, Key> = {
   redline: "redline",
   mode: "control",
   onClickDelay: "control",
+  step: "control",
 };
 
 const sharedFields = (source: Config, target: Config, category: Key): Field[] =>
@@ -81,13 +82,36 @@ const sharedFields = (source: Config, target: Config, category: Key): Field[] =>
 export const applies = (source: Config, target: Config, category: Key): boolean =>
   category === "style" || sharedFields(source, target, category).length > 0;
 
-/** Reads the unit of a channel. Returns empty text when it has none. */
-export type UnitOf = (key: channel.Key) => string;
+/**
+ * Reads the unit of a channel. Returns empty text when it has none, and undefined when
+ * the channel is deleted.
+ */
+export type UnitOf = (key: channel.Key) => string | undefined;
+
+// Converts the numbers of source for target, whose channels have the units from and to.
+const carry = <S extends Unit.Settings>(
+  source: S,
+  from: string | undefined,
+  target: Unit.Settings,
+  to: string | undefined,
+): S => {
+  // No number converts when one of the channels has no unit.
+  if (from === "" || to === "") return source;
+  if (from == null || to == null) {
+    const cell = from == null ? "a copied cell" : "a cell you paste onto";
+    throw new NotFoundError(
+      `The channel of ${cell} is deleted, so its numbers cannot convert to another ` +
+        "unit. Choose another channel for that cell, then copy and paste again.",
+    );
+  }
+  return Unit.carry(source, from, { recorded: to, units: target.units });
+};
 
 /**
  * @returns the target with the properties of the source in the given categories. A
  * paste never sets a channel, text, units, an enumeration, or a field that the target
- * does not have. A redline converts to the unit of the target.
+ * does not have. A redline and a step convert to the unit of the target.
+ * @throws NotFoundError if a number needs the unit of a deleted channel.
  */
 export const paste = (
   source: Config,
@@ -101,11 +125,26 @@ export const paste = (
       ...source.sparkline,
       channels: target.sparkline.channels,
     };
-    from.redline = Unit.carry(source, unitOf(source.channel), {
-      recorded: unitOf(target.channel),
-      units: target.units,
-    }).redline;
+    if (categories.includes("redline") && source.redline.bands.length > 0)
+      from.redline = carry(
+        source,
+        unitOf(source.channel),
+        target,
+        unitOf(target.channel),
+      ).redline;
   }
+  if (
+    source.variant === "setpoint" &&
+    target.variant === "setpoint" &&
+    categories.includes("control") &&
+    source.step != null
+  )
+    from.step = carry(
+      source,
+      unitOf(source.commandChannel),
+      target,
+      unitOf(target.commandChannel),
+    ).step;
   const next: record.Unknown = { ...target };
   for (const category of categories)
     for (const field of sharedFields(source, target, category))

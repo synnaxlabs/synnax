@@ -23,7 +23,7 @@ export interface View extends Pick<
 }
 
 /** The view of a device from the typed device table. */
-const fromTyped = ({
+export const toView = ({
   key,
   rack,
   name,
@@ -43,13 +43,13 @@ const fromTyped = ({
 
 /** The views of the devices the keys name, or undefined until they resolve. */
 export const useViews = (keys: ni.device.Key[]): View[] | undefined =>
-  useTypedByKeys(keys)?.map(fromTyped);
+  useTypedByKeys(keys)?.map(toView);
 
 /** Retrieves the views of the devices the keys name. */
 export const retrieveViews = async (
   client: Synnax,
   keys: ni.device.Key[],
-): Promise<View[]> => (await client.ni.devices.retrieve(keys)).map(fromTyped);
+): Promise<View[]> => (await client.ni.devices.retrieve(keys)).map(toView);
 
 const NO_KEYS: ni.device.Key[] = [];
 

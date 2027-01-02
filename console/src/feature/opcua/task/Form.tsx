@@ -351,6 +351,7 @@ const ChannelList = <C extends Channel>({
   const { path } = rest;
   const fieldListReturn = Form.useFieldList(path);
   const { data, push } = fieldListReturn;
+  const addChannels = Task.useAddChannels(path);
   const newChannels = (nodes: Device.ScannedNode[]): C[] => {
     const channels = ctx.get(path).value;
     const held = new Set(channels.map(Device.nodeIdentity));
@@ -383,7 +384,7 @@ const ChannelList = <C extends Channel>({
     const dropped = items.filter(isOwnNode);
     const variables = dropped.filter(isVariable);
     const folders = dropped.filter(isFolder);
-    push(newChannels(variables.map(({ data }) => data)));
+    addChannels(newChannels(variables.map(({ data }) => data)));
     if (folders.length > 0) addFolders(folders.map(({ data }) => data));
     return [...variables, ...folders];
   };

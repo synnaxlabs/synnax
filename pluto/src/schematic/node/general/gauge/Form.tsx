@@ -8,85 +8,45 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Form as Base } from "@synnaxlabs/lyra/form";
-import type { Input } from "@synnaxlabs/lyra/input";
+import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { deep, type text } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { Form } from "@/schematic/node/common/form";
-import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
-import { Gauge } from "@/vis/gauge";
-import { Properties } from "@/vis/properties";
-import { Value } from "@/vis/value";
+import { Gauge } from "@/schematic/node/common/gauge";
+import type { FormProps } from "@/schematic/node/spec";
+import { Gauge as VisGauge } from "@/vis/gauge";
 
 const path = deep.path<schematic.GaugeNodeConfig>();
 
-export const colorFallbacks = {
-  strokeColor: Gauge.colorFallback,
-} satisfies ColorFallbacks;
+const SHAPES: { key: schematic.GaugeShape; name: string }[] = [
+  { key: "half", name: "180°" },
+  { key: "two_thirds", name: "240°" },
+  { key: "three_quarters", name: "270°" },
+];
 
-const GAUGE_BAR_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
-  min: 1,
-  max: 50,
-  step: 1,
-  bounds: { lower: 1, upper: 50 },
-  endContent: "px",
-  integer: true,
-  dragScale: { x: 0.1, y: 0.1 },
-};
+const ShapeField = (): ReactElement => (
+  <Form.Field<schematic.GaugeShape> path={path.shape} padHelpText={false}>
+    {({ value, onChange }) => (
+      <Select.Buttons value={value} onChange={onChange}>
+        {SHAPES.map(({ key, name }) => (
+          <Select.Item key={key} itemKey={key}>
+            {name}
+          </Select.Item>
+        ))}
+      </Select.Buttons>
+    )}
+  </Form.Field>
+);
 
-const handleLevelChange = (v: text.Level, { set }: Base.ContextValue): void => {
-  if (v === "small") set(path.barWidth, 4);
-  else if (v === "h5") set(path.barWidth, 8);
-  else set(path.barWidth, 10);
-};
-
-export const GaugeForm = ({ places, tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs
-    tabs={["telemetry", "style", "label"]}
-    tab={tab}
-    onTabChange={onTabChange}
-  >
-    <Tabs.Content itemKey="style">
-      <Base.Sections x>
-        <Base.Section title="Appearance">
-          <Form.ColorField
-            path={path.strokeColor}
-            label="Stroke"
-            fallback={colorFallbacks.strokeColor}
-          />
-          <Base.Field
-            path={path.level}
-            label="Size"
-            padHelpText={false}
-            onChange={handleLevelChange}
-          >
-            {({ value, onChange }) => (
-              <Select.Text.Level value={value} onChange={onChange} />
-            )}
-          </Base.Field>
-          <Base.NumericField
-            path={path.barWidth}
-            label="Bar width"
-            padHelpText={false}
-            inputProps={GAUGE_BAR_WIDTH_INPUT_PROPS}
-          />
-        </Base.Section>
-      </Base.Sections>
-    </Tabs.Content>
-    <Tabs.Content itemKey="label">
-      <Form.LabelSections places={places} />
-    </Tabs.Content>
-    <Tabs.Content itemKey="telemetry">
-      <Base.Sections x>
-        <Value.TelemForm>
-          <Base.Section title="Range">
-            <Form.RangeField path={path.bounds} unordered />
-          </Base.Section>
-        </Value.TelemForm>
-      </Base.Sections>
-    </Tabs.Content>
-  </Properties.Tabs>
+export const GaugeForm = (props: FormProps): ReactElement => (
+  <Gauge.Form {...props}>
+    <ShapeField />
+    <Form.SwitchField
+      path={path.scaleVisible}
+      label="Scale"
+      padHelpText={false}
+      visible={VisGauge.takesNumbers(Form.useFieldValue(path.size))}
+    />
+  </Gauge.Form>
 );
