@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,8 @@ const BUILTIN = new Map<string, Icon.ReactElement>([
   ["Engineer", <Icon.Safety key="engineer" />],
   ["Operator", <Icon.Control key="operator" />],
   ["Viewer", <Icon.Visible key="viewer" />],
+  ["Managing Core with backups", <Icon.Safety key="managing-core-with-backups" />],
+  ["Viewer with backups", <Icon.Visible key="viewer-with-backups" />],
   ["Driver", <Icon.Rack key="driver" />],
 ]);
 

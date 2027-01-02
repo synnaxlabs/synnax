@@ -26,13 +26,16 @@ const BUILTIN_ICONS: Record<string, string> = {
   Engineer: "safety",
   Operator: "control",
   Viewer: "visible",
+  "Managing Core with backups": "safety",
+  "Viewer with backups": "visible",
+  Driver: "rack",
 };
 
-const ownerKey = async (): Promise<access.role.Key> => {
+const retrieveRole = async (name: string): Promise<access.role.Role> => {
   const roles = await client.access.roles.retrieve({});
-  const owner = roles.find((r) => r.name === "Owner");
-  if (owner == null) throw new Error("no Owner role");
-  return owner.key;
+  const role = roles.find((r) => r.name === name);
+  if (role == null) throw new Error(`no role ${name}`);
+  return role;
 };
 
 describe("Role.Select", () => {
@@ -42,7 +45,7 @@ describe("Role.Select", () => {
   });
 
   const open = async (props: Partial<Role.SelectProps> = {}): Promise<void> => {
-    const value = await ownerKey();
+    const { key: value } = await retrieveRole("Owner");
     await render(<Role.Select value={value} onChange={vi.fn()} {...props} />, {
       wrapper,
     });
@@ -53,9 +56,9 @@ describe("Role.Select", () => {
     await open();
     for (const [name, icon] of Object.entries(BUILTIN_ICONS)) {
       await fillInPage(page.getByPlaceholder("Search roles..."), name);
-      const option = page.getByRole("option", {
-        name: new RegExp(`^${name}(?! with backups)`),
-      });
+      // The whole text, as the name of one role can start the name of another.
+      const { description } = await retrieveRole(name);
+      const option = page.getByText(`${name}${description}`, { exact: true });
       await expect.element(option).toBeInTheDocument();
       expect(option.element().querySelector(`.lyra-icon--${icon}`)).not.toBeNull();
     }
