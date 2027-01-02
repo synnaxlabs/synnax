@@ -175,6 +175,10 @@ derefs
 desugars
 dewesoft
 dframes
+diagalias
+diagboth
+diagdot
+diagplain
 diffable
 differencer
 diskpart
@@ -526,6 +530,7 @@ nobrowse
 noctx
 nodesource
 nodesselection
+nodiag
 nodiscard
 nodistro
 nodrag
@@ -853,6 +858,7 @@ uform
 ulint
 unacked
 unaddressable
+unaliased
 unaries
 unban
 unbuilt

@@ -1599,7 +1599,7 @@ var _ = Describe("Input lists", func() {
 			ctx, list := inputList(bCtx, "target stage, run sequence = 1")
 			var inputs types.Params
 			function.CollectInputs(ctx, list, &inputs)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(inputs).To(Equal(types.Params{
 				{Name: "target", Type: types.Stage()},
 				{Name: "run", Type: types.Sequence()},
@@ -1675,7 +1675,7 @@ var _ = Describe("Input lists", func() {
 				Name: "main", Kind: symbol.KindSequence,
 			}))
 			function.AddInputsToScope(ctx, list, scope)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			target := MustSucceed(scope.Resolve(bCtx, "target"))
 			Expect(target.Kind).To(Equal(symbol.KindInput))
 			Expect(target.Type).To(Equal(types.Stage()))
