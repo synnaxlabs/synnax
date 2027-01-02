@@ -522,6 +522,8 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
+	// channelGraph reconciles the calculated channels with the changes to channels.
+	channelGraph *calcgraph.Graph
 	// closer is for properly shutting down the service layer.
 	closer xio.MultiCloser
 	// guard orders Run against Close.
@@ -555,6 +557,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return l.Channel.Run(ctx) })
+	g.Go(func() error { return l.channelGraph.Run(ctx) })
 	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
@@ -890,15 +893,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
+	if l.channelGraph, err = calcgraph.Open(ctx, calcgraph.Config{
 		Instrumentation: cfg.Child("channel.calculation.graph"),
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Calculation:     l.Calculation,
 		Status:          l.Status,
 		Group:           l.Group,
-	})
-	if !ok(err, channelGraph) {
+	}); !ok(err, l.channelGraph) {
 		return nil, err
 	}
 	if l.Signals, err = signals.New(signals.Config{
@@ -917,7 +919,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Framer:          cfg.Distribution.Framer,
 			Channel:         l.Channel,
 			Calculation:     l.Calculation,
-			ChannelGraph:    channelGraph,
+			ChannelGraph:    l.channelGraph,
 			Reserved:        l.Signals.Publishes,
 		},
 	); !ok(err, l.Framer) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -106,6 +106,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Status:      statusSvc,
 			Group:       groups,
 		}))
+		StartRun(channelGraph.Run)
 		calc = MustOpen(calculation.OpenService(calculation.ServiceConfig{
 			DB:           node.DB,
 			Framer:       node.Framer,
