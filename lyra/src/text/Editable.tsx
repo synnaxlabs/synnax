@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import { type destructor, strings } from "@synnaxlabs/x";
 import {
   type InputEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type ReactElement,
   type SyntheticEvent,
   useLayoutEffect,
@@ -202,6 +203,7 @@ export const Editable = ({
   className,
   allowDoubleClick = true,
   onDoubleClick,
+  onContextMenu,
   allowEmpty = false,
   style,
   outline = true,
@@ -236,7 +238,7 @@ export const Editable = ({
     if (ref.current != null) reflowVertical(ref.current);
   }, [value, maxInlineSize]);
 
-  const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
+  const handleDoubleClick = (e: MouseEvent<HTMLDivElement>): void => {
     if (allowDoubleClick) setEditable(true);
     onDoubleClick?.(e);
   };
@@ -308,6 +310,13 @@ export const Editable = ({
 
   const isolate = (e: SyntheticEvent): void => {
     if (isolated && editable) e.stopPropagation();
+  };
+
+  // The menu of an item around the name would take the focus and end the edit. The
+  // browser's menu keeps it.
+  const handleContextMenu = (e: MouseEvent<HTMLDivElement>): void => {
+    if (editable) e.stopPropagation();
+    onContextMenu?.(e);
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -404,6 +413,7 @@ export const Editable = ({
         onInput?.(e);
       }}
       onDoubleClick={handleDoubleClick}
+      onContextMenu={handleContextMenu}
       contentEditable={editable}
       suppressContentEditableWarning
       style={style}

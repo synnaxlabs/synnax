@@ -12,6 +12,7 @@ import { type ReactElement, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { Menu } from "@/menu";
 import { renderThemed, selectedByTripleClick, withBodySelectionOff } from "@/styletest";
 import { Text } from "@/text";
 
@@ -72,7 +73,49 @@ const typeLongName = async (el: Element): Promise<void> => {
   expect(el.scrollLeft).toBeGreaterThan(0);
 };
 
+const ItemWithMenu = (): ReactElement => {
+  const ctx = Menu.useContextMenu();
+  return (
+    <Menu.ContextMenu {...ctx} menu={() => <Menu.Item itemKey="open">Open</Menu.Item>}>
+      <div onContextMenu={ctx.open}>
+        <Field />
+      </div>
+    </Menu.ContextMenu>
+  );
+};
+
 describe("Editable", () => {
+  describe("in an item with a context menu", () => {
+    const menu = (): Element | null => document.querySelector('[role="menu"]');
+
+    it("should open the menu of the item on a right click at rest", async () => {
+      const { getByText } = await renderThemed(<ItemWithMenu />);
+      await userEvent.click(getByText("Name"), { button: "right" });
+      await expect.poll(menu).not.toBeNull();
+    });
+
+    it("should go on with the edit after a right click in the name", async () => {
+      const { getByText } = await renderThemed(<ItemWithMenu />);
+      const el = getByText("Name").element();
+      await userEvent.dblClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard("Oth");
+      await userEvent.click(el, { button: "right" });
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(el);
+    });
+
+    it("should go on with the edit after the Menu key", async () => {
+      const { getByText } = await renderThemed(<ItemWithMenu />);
+      const el = getByText("Name").element();
+      await userEvent.dblClick(el);
+      await expect.poll(() => document.activeElement).toBe(el);
+      await userEvent.keyboard("Oth{ContextMenu}er{Enter}");
+      await expect.poll(() => el.textContent).toBe("Other");
+      expect(menu()).toBeNull();
+    });
+  });
+
   describe("under a body with selection off", () => {
     it("should not let a user select a name at rest", async () => {
       const { getByText } = await renderThemed(
