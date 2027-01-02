@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -461,7 +461,7 @@ class ChannelNumber extends ChannelValue<number, typeof channelNumberPropsZ> {
   ): number {
     return this.props.shortest
       ? conversion.storedSetting(value, dataType)
-      : conversion.value(value);
+      : conversion.value(value, dataType);
   }
 
   private show(recorded: string): unit.Shown {
@@ -538,7 +538,8 @@ class ChannelSample extends ChannelValue<number | string, typeof channelSamplePr
     const { newestSeries: newest } = this;
     if (newest == null || typeof result.data === "string") return result;
     const { conversion } = unit.show(unitOf(newest, this.labels), this.props.units);
-    if (conversion != null) result.data = conversion.value(result.data);
+    if (conversion != null)
+      result.data = conversion.value(result.data, newest.dataType);
     return result;
   }
 

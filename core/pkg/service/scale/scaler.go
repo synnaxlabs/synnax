@@ -48,7 +48,7 @@ func (s *Service) NewScaler(
 	snap gorp.Snapshot,
 	keys []Key,
 ) (*Scaler, error) {
-	scales, err := s.byKey(ctx, snap, keys)
+	scales, err := s.ByKey(ctx, snap, keys)
 	if err != nil {
 		return nil, err
 	}

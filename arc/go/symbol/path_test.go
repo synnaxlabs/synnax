@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -867,6 +867,41 @@ var _ = Describe("Struct fields", func() {
 		Expect(root.ResolveName(ctx, parser.Name{Head: "tank_a", Tail: "size"})).
 			Error().
 			To(MatchError(ContainSubstring("struct 'tank' has no field 'size'")))
+	})
+
+	It("Should capture the path of a field of a struct variable", func() {
+		Expect(root.Captures("tank_a.vlv")).To(BeTrue())
+		Expect(root.ChannelText("tank_a.vlv")).To(Equal("'tank_a.vlv'"))
+		Expect(root.Captures("tank_a.size")).To(BeFalse())
+	})
+
+	It("Should capture the path of an exported field of a module struct", func(
+		ctx SpecContext,
+	) {
+		lib := &symbol.Symbol{Name: "lib", Kind: symbol.KindModule, UserDefined: true}
+		lib.AddChild(
+			&symbol.Symbol{
+				Name: "t", Kind: symbol.KindVariable, Struct: decl, Exported: true,
+			},
+			&symbol.Symbol{
+				Name:     symbol.FieldName("t", "pt"),
+				Kind:     symbol.KindVariable,
+				Type:     types.Chan(types.F64()),
+				Exported: true,
+			},
+			&symbol.Symbol{
+				Name: symbol.FieldName("t", "vlv"),
+				Kind: symbol.KindVariable,
+				Type: types.Chan(types.F64()),
+			},
+		)
+		MustSucceed(root.Add(ctx, symbol.Symbol{
+			Name: "lib", Kind: symbol.KindModuleAlias, Target: lib,
+		}))
+		Expect(root.Captures("lib.t.pt")).To(BeTrue())
+		Expect(root.ChannelText("lib.t.pt")).To(Equal("'lib.t.pt'"))
+		Expect(root.Captures("lib.t.vlv")).To(BeFalse())
+		Expect(root.Captures("lib.t.size")).To(BeFalse())
 	})
 
 	It("Should reject a field that is also the path of a channel", func(

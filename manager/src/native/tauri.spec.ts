@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,6 +159,9 @@ describe("Native.tauri", () => {
     bridge.showData();
     bridge.showSettings();
     bridge.change({ type: "setup" }, "a Secret_word");
+    bridge.tell({ message: "Failed to stop the Core", detail: "It hangs." });
+    bridge.copy("test-cell-2:9090");
+    bridge.showMenu([{ type: "separator" }]);
     expect(calls).toEqual([
       ["change", { change: { type: "set", port: 9091, disk_reserve: 2000 } }],
       ["open_window", { question: "restart" }],
@@ -171,6 +174,31 @@ describe("Native.tauri", () => {
       ["show_data", {}],
       ["show_settings", {}],
       ["change", { change: { type: "setup" }, password: "a Secret_word" }],
+      ["tell", { message: "Failed to stop the Core", detail: "It hangs." }],
+      ["copy_text", { text: "test-cell-2:9090" }],
+      ["show_menu", { entries: [{ type: "separator" }] }],
     ]);
+  });
+
+  it("should return the answer of the person", async () => {
+    const calls = mockCommands({ ask: true });
+    const prompt = { message: "Restart the Core?", detail: "It is away." };
+    expect(await Native.tauri().ask(prompt, "Restart")).toBe(true);
+    expect(calls).toEqual([["ask", { ...prompt, confirm: "Restart" }]]);
+  });
+
+  it("should hand on each pick from the menu until it ends", async () => {
+    const calls = mockCommands();
+    const onPick = vi.fn();
+    const end = Native.tauri().watchMenu(onPick);
+    await vi.waitFor(async () => {
+      await emit("pick", "stop");
+      expect(onPick).toHaveBeenCalledWith("stop");
+    });
+    onPick.mockClear();
+    end();
+    await emit("pick", "restart");
+    expect(onPick).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 });

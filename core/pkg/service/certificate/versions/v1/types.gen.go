@@ -27,6 +27,8 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
 // Key is a unique identifier for a certificate.
 type Key = v0.Key
 
@@ -41,7 +43,7 @@ type Base struct {
 	// Core.
 	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Name is a human-readable name for the certificate.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Uses are the resources that use the certificate and that the caller can read,
 	// filled only when a retrieve request asks for them.
 	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
@@ -54,6 +56,9 @@ func (b Base) Validate() error {
 	v.MaxLength("handle", b.Handle, 63)
 	v.Ternary("handle", !validatePattern0.MatchString(string(b.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", b.Name)
+	if b.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(b.Name)), "Name must contain text and must not start or end with a space")
+	}
 	return v.Error()
 }
 

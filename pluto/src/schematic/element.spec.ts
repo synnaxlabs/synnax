@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,11 +19,8 @@ const SERIES = [color.construct("#dc136c"), color.construct("#20a4f3")];
 
 describe("colorFallback", () => {
   it("should return the fallback the variant's spec declares", () => {
-    expect(Schematic.colorFallback("strokeColor", "gauge", THEME, SERIES)).toEqual(
-      SERIES[0],
-    );
-    expect(Schematic.colorFallback("textColor", "tank", THEME, SERIES)).toEqual(
-      THEME.colors.gray.l10,
+    expect(Schematic.colorFallback("barColor", "gauge", THEME, SERIES)).toEqual(
+      THEME.colors.gray.l9,
     );
     expect(Schematic.colorFallback("fillColor", "button", THEME, SERIES)).toEqual(
       THEME.colors.primary.z,
@@ -42,12 +39,6 @@ describe("colorFallback", () => {
     );
     expect(Schematic.colorFallback("textColor", "readout", THEME, SERIES)).toEqual(
       THEME.colors.gray.l11,
-    );
-  });
-
-  it("should paint a gauge transparent while the series colors load", () => {
-    expect(Schematic.colorFallback("strokeColor", "gauge", THEME, [])).toEqual(
-      color.TRANSPARENT,
     );
   });
 

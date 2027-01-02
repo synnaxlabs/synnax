@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,7 +29,8 @@ func (s *Service) Hash(
 	key *Key,
 ) error {
 	_, err := s.table.HashEntry(ctx, snap, h, key, func(srv *Server) {
-		srv.Name, srv.Status, srv.Group = "", nil, nil
+		srv.Name, srv.Handle, srv.Status = "", "", nil
+		srv.Group, srv.Project = nil, nil
 	})
 	return err
 }

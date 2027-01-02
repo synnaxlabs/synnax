@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ package ranges
 import (
 	"context"
 	"fmt"
+	stdstrings "strings"
 	"uuid"
 
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -32,12 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/synnaxlabs/x/zyn"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -199,9 +198,6 @@ func (*module) ModuleName() string { return moduleName }
 func (m *module) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {
 	case createMemberName:
-		if err := createSchema.Validate(cfg.Node.Inputs.ValueMap()); err != nil {
-			return nil, errors.Wrap(err, "ranges.create inputs")
-		}
 		return &createNode{
 			State:  cfg.State,
 			db:     m.db,
@@ -210,20 +206,11 @@ func (m *module) Create(cfg node.Config) (node.Node, error) {
 		}, nil
 
 	case endMemberName:
-		if err := endSchema.Validate(cfg.Node.Inputs.ValueMap()); err != nil {
-			return nil, errors.Wrap(err, "ranges.end inputs")
-		}
 		return &endNode{State: cfg.State, db: m.db, rng: m.rng, report: m.report}, nil
 	default:
 		return nil, query.ErrNotFound
 	}
 }
-
-var createSchema = zyn.Object(map[string]zyn.Schema{
-	"name":   zyn.String(),
-	"parent": zyn.String(),
-	"color":  zyn.String(),
-})
 
 type createNode struct {
 	*node.State
@@ -272,7 +259,7 @@ func dispatchCreate(
 		c = &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: parsed}}
 	}
 	r := ranger.Range{
-		Name:      name,
+		Name:      stdstrings.TrimSpace(name),
 		TimeRange: telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax},
 		Color:     c,
 	}
@@ -297,10 +284,6 @@ func dispatchCreate(
 	}
 	return r.Key.String()
 }
-
-var endSchema = zyn.Object(map[string]zyn.Schema{
-	"key": zyn.String(),
-})
 
 type endNode struct {
 	*node.State

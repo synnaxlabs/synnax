@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,15 +18,14 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Lens } from "@/schematic/lens";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import { telem } from "@/telem/aether";
 import { Text as PText } from "@/text";
 import { Options } from "@/vis/options";
 import { Readout } from "@/vis/readout";
-import { Value } from "@/vis/value";
 
-interface UnnamedProps extends Pick<Value.UseProps, "look" | "fill"> {
+interface UnnamedProps extends Pick<Readout.UseNumericProps, "look" | "fill"> {
   nodeKey: string;
   channel: channel.Key;
   position: xy.XY;
@@ -43,7 +42,7 @@ const Unnamed = ({
 }: UnnamedProps): ReactElement => {
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const faded = Lens.useFaded(nodeKey);
-  const { width } = Value.use({
+  const { width } = Readout.useNumeric({
     aetherKey: `${nodeKey}-unnamed`,
     faded,
     look,
@@ -111,8 +110,8 @@ export const Name = ({
       strokeColor={stroke}
       fillColor={fill}
       strip={
-        states.some((s) => s.color != null) ? (
-          <Primitive.StateStrip value={entry?.color} />
+        Options.hasColors(states) ? (
+          <BasePrimitive.StateFill value={entry?.color} />
         ) : undefined
       }
     >

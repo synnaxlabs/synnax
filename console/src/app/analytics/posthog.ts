@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -169,7 +169,7 @@ const init = (posthog: PostHog, params: Params, sessionID: string): void => {
     capture_pageview: false,
     capture_pageleave: false,
     // Replays show the text of the app and what the user types, except passwords.
-    // Plots, logs, and values draw on canvases in a worker, which replays show blank.
+    // Plots, logs, and readouts draw on canvases in a worker, which replays show blank.
     session_recording: { maskAllInputs: false },
     capture_exceptions: true,
     capture_heatmaps: false,

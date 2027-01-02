@@ -345,8 +345,13 @@ such as `50psi is 3.44738 bar`. To use the units, start the automation and click
 **Redeploy**. A dialog lists what changes, and **Cancel** keeps the numbers. When the
 unit changes no number, the automation uses it on its own.
 
+An automation keeps the unit that it was written in when the channel gets another one.
+With `p > 50` on a channel that changes from psi to bar, `50` stays 50 psi, and Arc
+converts each sample. The editor names each such channel. Click **Use bar** there once
+the numbers in the text are in bar.
+
 An automation skips a sample that was recorded in a unit that does not convert to the
-unit of the channel, and shows a warning.
+one that it uses, and shows a warning.
 
 <Divider.Divider x />
 

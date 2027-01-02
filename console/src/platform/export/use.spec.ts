@@ -7,17 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { type imex, lineplot, panel, ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
+import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Export } from "@/platform/export";
+import { Runtime } from "@/platform/runtime";
 import {
   captureBrowserDownloads,
   type CapturedDownloads,
+  fakeSaveFileHandle,
+  installSaveFilePicker,
   renderHookWithConsole,
 } from "@/testutil";
 
@@ -39,8 +43,8 @@ describe("Export.use", () => {
       run: Export.use(),
       notifications: Status.useNotifications(),
     }));
-    const stream = vi.fn();
-    act(() => result.current.run({ stream, name: "My Plot", extension: "json" }));
+    const source = vi.fn();
+    act(() => result.current.run({ source, name: "My Plot", extension: "json" }));
     await waitFor(() =>
       expect(
         result.current.notifications.statuses.some(
@@ -51,9 +55,113 @@ describe("Export.use", () => {
         ),
       ).toBe(true),
     );
-    // The disconnected check runs before the stream fetcher, so no request is made.
-    expect(stream).not.toHaveBeenCalled();
+    // The disconnected check comes before the source, so no request is made.
+    expect(source).not.toHaveBeenCalled();
     expect(downloads.anchors).toHaveLength(0);
+  });
+
+  describe("left-out links", () => {
+    const LINK: imex.UnnamedLink = {
+      path: "projects/stand/panels/operations.json",
+      record: panel.resourceID(uuid.create()),
+      field: "root.tabs.0.resource",
+      target: ranger.resourceID(uuid.create()),
+      name: "Fill 1",
+    };
+
+    /** Renders the hook, and returns how to export a file and read the warnings. */
+    const renderExport = async () => {
+      const { result } = await renderHookWithConsole(
+        () => ({ run: Export.use(), notifications: Status.useNotifications() }),
+        { client },
+      );
+      const count = (variant: string) =>
+        result.current.notifications.statuses.filter((s) => s.variant === variant);
+      return {
+        export: (...unnamed: imex.UnnamedLink[]) =>
+          act(() =>
+            result.current.run({
+              source: async () => ({
+                stream: Runtime.toStream(new Uint8Array([1])),
+                unnamed,
+              }),
+              name: "Stand",
+              extension: "zip",
+            }),
+          ),
+        saved: () => count("success"),
+        failed: () => count("error"),
+        warnings: () =>
+          count("warning").map(({ name, message, description }) => ({
+            name,
+            message,
+            description,
+          })),
+      };
+    };
+
+    it("should list each link in one warning", async () => {
+      const { export: run, warnings } = await renderExport();
+      run(LINK, { ...LINK, field: "root.tabs.1.resource", name: undefined });
+      await waitFor(() =>
+        expect(warnings()).toEqual([
+          {
+            name: "Stand",
+            message: "Export left out 2 links",
+            description: [
+              "The file cannot name these records, so an import leaves out these links, " +
+                "and each panel tab that shows one.",
+              "Fill 1: `root.tabs.0.resource` in `projects/stand/panels/operations.json`",
+              "A record that you cannot read, or that is gone: `root.tabs.1.resource` " +
+                "in `projects/stand/panels/operations.json`",
+            ].join("\n"),
+          },
+        ]),
+      );
+    });
+
+    it("should warn only for a file that leaves out a link", async () => {
+      const { export: run, saved, warnings } = await renderExport();
+      run();
+      await waitFor(() => expect(saved()).toHaveLength(1));
+      run(LINK);
+      await waitFor(() => expect(warnings()).toHaveLength(1));
+      expect(warnings()[0].message).toEqual("Export left out 1 link");
+    });
+
+    it("should not warn when the person cancels the save", async () => {
+      const pick = vi
+        .fn()
+        .mockRejectedValueOnce(new DOMException("aborted", "AbortError"))
+        .mockResolvedValue(fakeSaveFileHandle("stand.zip"));
+      installSaveFilePicker(pick);
+      const { export: run, warnings } = await renderExport();
+      run(LINK);
+      await waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
+      run(LINK, LINK);
+      await waitFor(() => expect(warnings()).toHaveLength(1));
+      expect(warnings()[0].message).toEqual("Export left out 2 links");
+    });
+
+    it("should not warn when the save fails", async () => {
+      const full = new WritableStream<Uint8Array>({
+        write: () => {
+          throw new Error("disk full");
+        },
+      });
+      installSaveFilePicker(
+        vi
+          .fn()
+          .mockResolvedValueOnce(fakeSaveFileHandle("stand.zip", full))
+          .mockResolvedValue(fakeSaveFileHandle("stand.zip")),
+      );
+      const { export: run, failed, warnings } = await renderExport();
+      run(LINK);
+      await waitFor(() => expect(failed()).toHaveLength(1));
+      run(LINK, LINK);
+      await waitFor(() => expect(warnings()).toHaveLength(1));
+      expect(warnings()[0].message).toEqual("Export left out 2 links");
+    });
   });
 });
 
