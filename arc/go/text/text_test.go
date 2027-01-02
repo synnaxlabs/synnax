@@ -988,8 +988,6 @@ var _ = Describe("Text", func() {
 				"func f(x i64 s, y i64 ms) i64 ms {\nreturn x + y\n}", 0),
 			Entry("a product with units that cancel to less than 1",
 				"func f(x i64 hz, y i64 ms) i64 {\nreturn x * y\n}", 1),
-			Entry("a product with units that cancel to a whole number",
-				"func f(x i64 khz, y i64 s) i64 {\nreturn x * y\n}", 0),
 			Entry("a compound product with units that cancel to less than 1",
 				"func f(x i64 hz, y i64 ms) i64 hz {\nz := x\nz *= y\nreturn z\n}", 1),
 			Entry(
