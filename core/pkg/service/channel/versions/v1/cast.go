@@ -56,9 +56,9 @@ func (c Cast) report(where, at string) (message, description string) {
 	if c.Unread {
 		return "Could not check a cast to a time span", fmt.Sprintf(
 			"%s holds %s at %s. The cast reads a value of unknown type, since an "+
-				"import of the Arc failed. If the value is a rate, the result "+
-				"changes: 10hz became 10%s, and now becomes 100ms. To keep the "+
-				"number of a rate x, write a cast such as i64 %s(i64(x)).",
+				"import of the Arc failed. The cast kept the number of a rate, so "+
+				"10hz became 10%s. Arc no longer casts a rate to a time span. To "+
+				"keep the number of a rate x, write a cast such as i64 %s(i64(x)).",
 			where, c.Text, at, c.To, c.To,
 		)
 	}
@@ -103,15 +103,14 @@ const sharedNote = "The result of the cast was the same series as its operand, s
 	"write to an element of one changed both. It is now a copy, so such a write " +
 	"changes only one."
 
-// Casts rewrites each cast of a v0.62 Core that Arc now reads in another way or
-// refuses, to a text with the value that it had: a cast from a rate to a time span, and
-// a cast to a series. `i64 ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the
-// number of the rate. Each Result has the casts to warn about in Casts: the ones that
-// dropped a unit, the ones whose new text makes a copy of a series that the text
-// writes, and the ones that it keeps because it cannot replace them or cannot read the
-// type of the operand. Before that, it writes a cast around each operator that gave no
-// unit in a v0.62 Core and can give one now, as in `f64(volts * amps)`. It runs after
-// the dash pass.
+// Casts rewrites each cast of a v0.62 Core that Arc now refuses, to a text with the
+// value that it had: a cast from a rate to a time span, and a cast to a series. `i64
+// ms(rate)` becomes `i64 ms(i64(rate))`, which keeps the number of the rate. Each
+// Result has the casts to warn about in Casts: the ones that dropped a unit, the ones
+// whose new text makes a copy of a series that the text writes, and the ones that it
+// keeps because it cannot replace them or cannot read the type of the operand. Before
+// that, it writes a cast around each operator that gave no unit in a v0.62 Core and can
+// give one now, as in `f64(volts * amps)`. It runs after the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.
 	Renames *Renames

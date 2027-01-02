@@ -189,13 +189,14 @@ func unitsConvert(a, b *Unit) bool {
 	return a.Dimensions.Equal(b.Dimensions) && a.Scale != 0 && b.Scale != 0
 }
 
-// UnitsReciprocal reports whether from is a rate that converts to the time span to.
+// UnitsReciprocal reports whether from is a unit of rates and to one of time spans.
 func UnitsReciprocal(from, to *Unit) bool {
 	return from != nil && to != nil && from.Dimensions.Equal(DimFrequency) &&
 		to.Dimensions.Equal(DimTime)
 }
 
-// WriteConverts reports whether a value in from converts on its way to a target in to.
+// WriteConverts reports whether a value in from converts for a target in to that takes
+// it. Only the period of an interval takes a rate.
 func WriteConverts(from, to *Unit) bool {
 	return UnitsConvertible(from, to) || UnitsReciprocal(from, to)
 }

@@ -168,7 +168,8 @@ The time between two fires.
   the top level, it fires when the automation starts.
 
 The `period` also takes a rate, as a literal, a variable, or an expression, in any
-frequency unit. A rate variable that the automation writes changes the period.
+frequency unit. The rate can be an integer or a float, such as `0.5hz`. A rate variable
+that the automation writes changes the period.
 
 ```arc channels="heartbeat, fast_heartbeat" types="heartbeat u8, fast_heartbeat u8"
 import time
@@ -177,7 +178,8 @@ time.interval(period=1s) -> heartbeat
 time.interval(period=10hz) -> fast_heartbeat
 ```
 
-A rate rounds to the nearest nanosecond, so `60hz` fires each 16.666667 ms.
+The period of a rate rounds to the nearest nanosecond, so `60hz` fires each 16.666667
+ms.
 
 The `period` must be more than `0ns`. A rate must be more than `0hz` and less than
 `2GHz`, because the period of a higher rate rounds to `0ns`.

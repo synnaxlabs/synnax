@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2907,6 +2907,39 @@ var _ = Describe("ProgramState", func() {
 				Entry("a negative rate",
 					1.0, unit("ns", 1), int64(-4), int64(-250_000_000)),
 			)
+
+			DescribeTable("Should give a time span input the period of a float rate",
+				func(t types.Type, rate telem.Series, want int64) {
+					hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1}
+					s := build(t, hz, unit("ns", 1), int64(0))
+					*s.Node("v").Output(0) = rate
+					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+				},
+				Entry("an f64",
+					types.F64(), telem.NewSeriesV(0.5), int64(2_000_000_000)),
+				Entry("an f32",
+					types.F32(), telem.NewSeriesV[float32](0.5), int64(2_000_000_000)),
+				Entry("an i32",
+					types.I32(), telem.NewSeriesV[int32](10), int64(100_000_000)),
+				Entry("a period that rounds up",
+					types.F64(), telem.NewSeriesV(1.5), int64(666_666_667)),
+				Entry("a rate of zero", types.F64(), telem.NewSeriesV(0.0), int64(0)),
+				Entry("a negative rate",
+					types.F64(), telem.NewSeriesV(-0.5), int64(-2_000_000_000)),
+				Entry("NaN", types.F64(), telem.NewSeriesV(math.NaN()), int64(0)),
+				Entry("an infinite rate",
+					types.F64(), telem.NewSeriesV(math.Inf(1)), int64(0)),
+				Entry("a period above the range of the input",
+					types.F64(), telem.NewSeriesV(1e-12), int64(math.MaxInt64)),
+			)
+
+			It("Should give a time span input a period of 0 for a value with no number",
+				func() {
+					hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1}
+					s := build(types.F64(), hz, unit("ns", 1), int64(0))
+					*s.Node("v").Output(0) = telem.NewSeriesV("fast")
+					Expect(s.Node("c").NumericInput[int64]("span")).To(BeZero())
+				})
 
 			It("Should give a float time span input the period of a rate", func() {
 				hz := &types.Unit{Dimensions: types.DimFrequency, Scale: 1, Name: "hz"}

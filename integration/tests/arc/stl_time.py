@@ -112,7 +112,7 @@ func count_intervals_rate_mod() {
     interval_count_rate_mod = interval_count_rate_mod + 1
 }
 time.interval(period=10hz) -> count_intervals_rate_mod()
-// A rate held in a variable, in hertz and in kilohertz. A float rate takes a cast.
+// A rate held in a variable, in hertz and in kilohertz.
 rate_hz := 10hz
 func count_intervals_hz() {
     interval_count_hz = interval_count_hz + 1
@@ -122,12 +122,30 @@ rate_khz := 0.01khz
 func count_intervals_khz() {
     interval_count_khz = interval_count_khz + 1
 }
-time.interval(period=i64 ns(rate_khz)) -> count_intervals_khz()
+time.interval(period=rate_khz) -> count_intervals_khz()
 // A rate read from a channel. A rate of 0 stops the interval. A new rate starts it.
 func count_intervals_chan() {
     interval_count_chan = interval_count_chan + 1
 }
 time.interval(period=i64 hz(interval_rate_in)) -> count_intervals_chan()
+// A float rate: a literal, an expression, an f32, and a channel.
+func count_intervals_float() {
+    interval_count_float = interval_count_float + 1
+}
+time.interval(period=0.01khz) -> count_intervals_float()
+func count_intervals_expr() {
+    interval_count_expr = interval_count_expr + 1
+}
+time.interval(period=rate_khz * 2) -> count_intervals_expr()
+rate_f32 f32 khz := 0.01khz
+func count_intervals_f32() {
+    interval_count_f32 = interval_count_f32 + 1
+}
+time.interval(period=rate_f32) -> count_intervals_f32()
+func count_intervals_float_chan() {
+    interval_count_float_chan = interval_count_float_chan + 1
+}
+time.interval(period=f64 khz(interval_rate_float_in)) -> count_intervals_float_chan()
 // ──────────────────────────── time.wait ─────────────────────────────
 // wait{3s} must take about 3 s. 3 s is long enough to measure with wall-clock timers
 // and short enough to keep the test fast. The [2.5, 4.0] s window allows for OS
@@ -218,6 +236,22 @@ sequence main_reassign() {
 }
 start_wait_reassign_cmd => main_reassign()
 """
+
+# (source, error) for each program that gives a rate to a time span.
+RATE_ERROR_CASES = (
+    (
+        "func f() {\n    d i64 ms := 10hz\n}\nstart_stl_time_cmd -> f()\n",
+        "cannot write hz to 'd' (ms)",
+    ),
+    (
+        "func f() {\n    d := i64 ms(10hz)\n}\nstart_stl_time_cmd -> f()\n",
+        "cannot cast a rate in hz to a time span in ms",
+    ),
+    (
+        "import time\nrate := 10hz\ntime.interval(i64 ns(rate)) -> interval_count\n",
+        "cannot cast a rate in hz to a time span in ns",
+    ),
+)
 
 # How far a measured wait can be under or over its duration (seconds). See the
 # regression comment in the Arc source above.
@@ -461,17 +495,32 @@ def python_zone_strftime(ns: int, fmt: str, zone: str) -> str | None:
     return stamp.astimezone(ZoneInfo(zone)).strftime(fmt)
 
 
-# (channel, label) for the free-running interval counters.
+# (channel, label, fires in 1 s) for the free-running interval counters.
 INTERVAL_CHANNELS = (
-    ("interval_count", "standalone"),
-    ("interval_count_mod", "module"),
-    ("interval_count_ms", "ms variable"),
-    ("interval_count_ns", "ns variable"),
-    ("interval_count_bare", "variable with no unit"),
-    ("interval_count_rate", "standalone rate"),
-    ("interval_count_rate_mod", "module rate"),
-    ("interval_count_hz", "hz variable"),
-    ("interval_count_khz", "khz variable"),
+    ("interval_count", "standalone", 10),
+    ("interval_count_mod", "module", 10),
+    ("interval_count_ms", "ms variable", 10),
+    ("interval_count_ns", "ns variable", 10),
+    ("interval_count_bare", "variable with no unit", 10),
+    ("interval_count_rate", "standalone rate", 10),
+    ("interval_count_rate_mod", "module rate", 10),
+    ("interval_count_hz", "hz variable", 10),
+    ("interval_count_khz", "khz variable", 10),
+    ("interval_count_float", "float literal", 10),
+    ("interval_count_expr", "float expression", 20),
+    ("interval_count_f32", "f32 variable", 10),
+)
+
+# (counter, rate channel, a rate that fires 10 times in 1 s, rates that stop it).
+RATE_CHANNELS = (
+    ("interval_count_chan", "interval_rate_in", 10, (0, -10)),
+    # 1e-20 khz has a period past the highest time span.
+    (
+        "interval_count_float_chan",
+        "interval_rate_float_in",
+        0.01,
+        (0.0, -0.01, float("nan"), 1e-20),
+    ),
 )
 
 # (start_cmd, toggle, label, seconds) for the concurrent waits, shortest first.
@@ -496,7 +545,9 @@ class StlTime(ArcCase):
 
     - time.now() returns a valid nanosecond timestamp.
     - time.format() matches fixed stamps for every format code and time zone.
-    - time.interval() fires at its period, from a literal and from a variable.
+    - time.interval() fires at its period, and at a rate, from a literal, a variable,
+      an expression, and a channel. A rate with no period stops it.
+    - No other time span takes a rate.
     - time.wait() lasts its duration, from a literal and from a variable.
     """
 
@@ -533,6 +584,10 @@ class StlTime(ArcCase):
         "interval_count_hz",
         "interval_count_khz",
         "interval_count_chan",
+        "interval_count_float",
+        "interval_count_expr",
+        "interval_count_f32",
+        "interval_count_float_chan",
         "toggle_cmd",
         "toggle_cmd_mod",
         "toggle_cmd_var_s",
@@ -585,6 +640,11 @@ class StlTime(ArcCase):
                 ("interval_count_khz", sy.DataType.INT64),
                 ("interval_rate_in", sy.DataType.INT64),
                 ("interval_count_chan", sy.DataType.INT64),
+                ("interval_count_float", sy.DataType.INT64),
+                ("interval_count_expr", sy.DataType.INT64),
+                ("interval_count_f32", sy.DataType.INT64),
+                ("interval_rate_float_in", sy.DataType.FLOAT64),
+                ("interval_count_float_chan", sy.DataType.INT64),
                 *((start_cmd, sy.DataType.UINT8) for start_cmd, _, _, _ in WAIT_CASES),
             ],
         )
@@ -732,43 +792,62 @@ class StlTime(ArcCase):
 
     def _test_interval_rate(self) -> None:
         self.log("=== time.interval ===")
-        baselines = {ch: self.read_tlm(ch, 0) for ch, _ in INTERVAL_CHANNELS}
+        baselines = {ch: self.read_tlm(ch, 0) for ch, _, _ in INTERVAL_CHANNELS}
         hold(1.0, reason="fixed window to count fires")
-        for ch, label in INTERVAL_CHANNELS:
-            self._assert_interval_rate(label, self.read_tlm(ch, 0) - baselines[ch])
-
-    def _assert_interval_rate(self, label: str, fires: int | float) -> None:
-        self.log(f"[{label}] fired {fires} times in 1s (expected ~10)")
-        if fires < 5 or fires > 15:
-            self.fail(
-                f"[{label}] interval fired {fires} times in 1s, "
-                f"expected 5-15 (nominal 10)"
+        for ch, label, expected in INTERVAL_CHANNELS:
+            self._assert_interval_rate(
+                label, self.read_tlm(ch, 0) - baselines[ch], expected
             )
 
-    def _test_interval_zero_rate(self) -> None:
-        self.log("=== time.interval at a rate of 0 ===")
-        counter = "interval_count_chan"
-        self.writer.write("interval_rate_in", 10)
-        self.wait_for_ge(counter, 3)
-        self.writer.write("interval_rate_in", 0)
-        hold(0.5, reason="the rate of 0 reaches the interval")
+    def _assert_interval_rate(
+        self, label: str, fires: int | float, expected: int = 10
+    ) -> None:
+        self.log(f"[{label}] fired {fires} times in 1s (expected ~{expected})")
+        low, high = expected - 5, expected + 5
+        if fires < low or fires > high:
+            self.fail(
+                f"[{label}] interval fired {fires} times in 1s, "
+                f"expected {low}-{high} (nominal {expected})"
+            )
+
+    def _test_interval_stops(self) -> None:
+        self.log("=== time.interval at a rate that stops it ===")
+        for counter, rate_channel, rate, stops in RATE_CHANNELS:
+            for stop in stops:
+                self._check_interval_stop(counter, rate_channel, rate, stop)
+
+    def _check_interval_stop(
+        self, counter: str, rate_channel: str, rate: float, stop: float
+    ) -> None:
+        before = self.read_tlm(counter, 0)
+        self.writer.write(rate_channel, rate)
+        self.wait_for_ge(counter, before + 3)
+        self.writer.write(rate_channel, stop)
+        hold(0.5, reason="the rate that stops it reaches the interval")
         stopped = self.read_tlm(counter, 0)
         running = self.read_tlm("interval_count", 0)
         hold(1.0, reason="fixed window to count fires")
         fires = self.read_tlm(counter, 0) - stopped
-        self.log(f"{counter} fired {fires} times in 1s at a rate of 0 (expected 0)")
+        self.log(f"{counter} fired {fires} times in 1s at {stop} (expected 0)")
         if fires != 0:
-            self.fail(f"interval fired {fires} times in 1s at a rate of 0")
+            self.fail(f"{counter} fired {fires} times in 1s at a rate of {stop}")
         self._assert_interval_rate(
             "next to a stopped interval", self.read_tlm("interval_count", 0) - running
         )
-        self.writer.write("interval_rate_in", 10)
+        self.writer.write(rate_channel, rate)
         self.wait_for_gt(counter, stopped)
         restarted = self.read_tlm(counter, 0)
         hold(1.0, reason="fixed window to count fires")
         self._assert_interval_rate(
-            "restarted from a rate of 0", self.read_tlm(counter, 0) - restarted
+            f"restarted from a rate of {stop}", self.read_tlm(counter, 0) - restarted
         )
+
+    def _test_rate_errors(self) -> None:
+        self.log("=== a rate for a time span ===")
+        for source, error in RATE_ERROR_CASES:
+            self._assert_configure_error(
+                source, name_prefix="ArcRateError", substr=error
+            )
 
     def _assert_wait_duration(
         self, duration: sy.TimeSpan, label: str, expected: float
@@ -815,5 +894,6 @@ class StlTime(ArcCase):
         self._test_format_zones()
         self._test_format_zone_literal()
         self._test_interval_rate()
-        self._test_interval_zero_rate()
+        self._test_interval_stops()
         self._test_wait_timing()
+        self._test_rate_errors()

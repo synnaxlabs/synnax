@@ -477,15 +477,17 @@ func convertFloat(
 	targetType types.Type,
 ) (ParsedValue, error) {
 	if types.UnitsReciprocal(from, targetType.Unit) {
-		nonZero := value != 0
-		if nonZero {
+		if math.IsNaN(value) {
+			value = 0
+		} else if value != 0 {
 			value = types.PeriodFactor(from, targetType.Unit) / value
 		}
+		period := value
 		if targetType.IsInteger() {
 			value = math.RoundToEven(value)
 		}
 		parsed, err := convertToTargetKind(value, targetType, targetType.Unit)
-		parsed.Truncated = nonZero && value == 0
+		parsed.Truncated = period != 0 && value == 0
 		return parsed, err
 	}
 	factor, err := units.ScaleFactor(from, targetType.Unit)

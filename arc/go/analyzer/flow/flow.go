@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -680,13 +680,12 @@ func checkFlowUnits(
 		return false, true
 	}
 	write := expression.Write{
-		AST:           ctx.AST,
-		Expr:          prevNode.Expression(),
-		Value:         prevNode.Identifier(),
-		Source:        source,
-		Target:        target,
-		Subject:       "'" + name + "'",
-		SameDimension: !isVariable,
+		AST:     ctx.AST,
+		Expr:    prevNode.Expression(),
+		Value:   prevNode.Identifier(),
+		Source:  source,
+		Target:  target,
+		Subject: "'" + name + "'",
 	}
 	// A fix cannot change a declaration in another module.
 	if sym.Root() == ctx.Scope.Root() {

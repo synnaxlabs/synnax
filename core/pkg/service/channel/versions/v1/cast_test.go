@@ -76,6 +76,12 @@ var _ = Describe("Casts", func() {
 			"-i64 ms(i64(rate * 2)) + 5ms",
 			"hz>ms",
 		),
+		Entry("a product that had no unit", "i64 ms(rate * 2s)",
+			"i64 ms(i64(rate * 2s))"),
+		Entry("a quotient that had no unit", "i64 ms(10 / 2s)",
+			"i64 ms(i64(10 / 2s))"),
+		Entry("an operand of a product that had no unit", "f64(i64 ms(rate) * 2s * 3)",
+			"f64(i64(i64 ms(i64(rate)) * 2s) * 3)", "hz>ms"),
 		Entry("an element", "i64 ms(rates[1])", "i64 ms(i64(rates[1]))", "hz>ms"),
 		Entry("a cast in a cast", "i64 ms(i64 hz(i64 ms(rate)))",
 			"i64 ms(i64(i64 hz(i64 ms(i64(rate)))))", "hz>ms", "hz>ms"),
@@ -697,10 +703,10 @@ var _ = Describe("Casts", func() {
 		Entry("of a value of unknown type",
 			v1.Cast{Text: "i64 s(m.x())", To: "s", Unread: true},
 			"Could not check a cast to a time span",
-			"reads a value of unknown type, since an import of the Arc failed. If the "+
-				"value is a rate, the result changes: 10hz became 10s, and now becomes "+
-				"100ms. To keep the number of a rate x, write a cast such as "+
-				"i64 s(i64(x))."),
+			"reads a value of unknown type, since an import of the Arc failed. The "+
+				"cast kept the number of a rate, so 10hz became 10s. Arc no longer "+
+				"casts a rate to a time span. To keep the number of a rate x, write a "+
+				"cast such as i64 s(i64(x))."),
 		Entry("between a series and a number",
 			v1.Cast{Text: "f64(xs)", Number: true},
 			"Kept a cast that Arc no longer has",

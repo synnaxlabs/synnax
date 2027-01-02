@@ -738,7 +738,7 @@ func castValue(cast parser.ITypeCastContext, t types.Type) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if types.WriteConverts(castType.Unit, t.Unit) {
+	if types.UnitsConvertible(castType.Unit, t.Unit) {
 		parsed, err = literal.Convert(
 			parsed.Value, castType.Unit, t,
 		)
@@ -1523,12 +1523,11 @@ func analyzeChannelAssignment(
 	expected := chanValueType
 	if chanValueType.Unit != nil && exprType.Unit != nil {
 		converts, ok := expression.CheckUnits(ctx, expression.Write{
-			AST:           ctx.AST,
-			Expr:          expr,
-			Source:        exprType,
-			Target:        chanValueType,
-			Subject:       "'" + parser.AssignmentName(ctx.AST).String() + "'",
-			SameDimension: true,
+			AST:     ctx.AST,
+			Expr:    expr,
+			Source:  exprType,
+			Target:  chanValueType,
+			Subject: "'" + parser.AssignmentName(ctx.AST).String() + "'",
 		})
 		if !ok {
 			return

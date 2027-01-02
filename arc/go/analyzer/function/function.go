@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/statement"
 	"github.com/synnaxlabs/arc/analyzer/structs"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -100,7 +101,7 @@ func CollectInputs[T antlr.ParserRuleContext](
 				lit, "struct parameter '%s' cannot have a default", inputName,
 			))
 		} else if lit != nil && cfg.BodyType() == nil {
-			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
+			value, err := parseDefault(lit, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(
 					invalidDefault(err, "input parameter", inputName, lit),
@@ -195,7 +196,7 @@ func collectTriggers(
 
 		var defaultValue any
 		if lit := trigger.Literal(); lit != nil {
-			value, err := literal.Parse(ctx.Child(lit).AST, triggerType)
+			value, err := parseDefault(lit, triggerType)
 			if err != nil {
 				ctx.Diagnostics.Add(invalidDefault(err, "parameter", triggerName, lit))
 				// The zero value keeps the parameter optional, so a call has no error.
@@ -429,7 +430,7 @@ func addTriggersToScope(
 
 		var defaultValue any
 		if lit := trigger.Literal(); lit != nil {
-			value, err := literal.Parse(ctx.Child(lit).AST, triggerType)
+			value, err := parseDefault(lit, triggerType)
 			if err != nil {
 				ctx.Diagnostics.Add(invalidDefault(err, "parameter", triggerName, lit))
 			} else {
@@ -497,7 +498,7 @@ func AddInputsToScope[T antlr.ParserRuleContext](
 
 		var defaultValue any
 		if lit := cfg.Literal(); lit != nil && cfg.BodyType() == nil {
-			value, err := literal.Parse(ctx.Child(lit).AST, inputType)
+			value, err := parseDefault(lit, inputType)
 			if err != nil {
 				ctx.Diagnostics.Add(
 					invalidDefault(err, "input parameter", inputName, lit),
@@ -558,6 +559,22 @@ func addStructInput[T antlr.ParserRuleContext](
 	for _, err := range fieldErrs {
 		ctx.Diagnostics.Add(diagnostics.Error(err, cfg))
 	}
+}
+
+// parseDefault returns the default value lit of a parameter of type t.
+func parseDefault(
+	lit parser.ILiteralContext,
+	t types.Type,
+) (literal.ParsedValue, error) {
+	if num := lit.NumericLiteral(); num != nil && num.IDENTIFIER() != nil {
+		unit, ok := units.Resolve(num.IDENTIFIER().GetText())
+		if ok && types.UnitsReciprocal(unit, t.Unit) {
+			return literal.ParsedValue{}, codes.DimensionMismatch.Errorf(
+				"cannot write %s to a time span in %s", unit.Name, t.Unit.Name,
+			)
+		}
+	}
+	return literal.Parse(lit, t)
 }
 
 // invalidDefault reports a default value of a parameter that does not parse. param

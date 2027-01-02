@@ -3,11 +3,11 @@ section: breaking
 topic: Arc
 ---
 
-- Two groups of casts that 0.62 compiled change in Arc. A cast from a rate to a time
-  span kept the number of the rate, so `i64 ms(10hz)` was 10 ms, not the period of 100
-  ms. A cast to a series, such as `series i64 ms(xs)`, no longer compiles. The Core
-  rewrites them in stored and imported Arcs and in calculated channels to a text with
-  the same value, such as `i64 ms(i64(10hz))` and `(xs / 1s * 1ms)`. When the cast
+- Two groups of casts that 0.62 compiled no longer compile in Arc. A cast from a rate to
+  a time span kept the number of the rate, so `i64 ms(10hz)` was 10 ms, not the period
+  of 100 ms. The other group is a cast to a series, such as `series i64 ms(xs)`. The
+  Core rewrites them in stored and imported Arcs and in calculated channels to a text
+  with the same value, such as `i64 ms(i64(10hz))` and `(xs / 1s * 1ms)`. When the cast
   dropped a unit, the Core also adds a warning status with the Arc and the line. When an
   import of the Arc fails, the Core cannot tell whether `i64 ms(m.rate())` takes a rate,
   so it keeps the cast and adds a warning status. To run a flow at a rate, use

@@ -260,6 +260,45 @@ TEST(TimeModuleTest, ShortestSpanUnsetForZeroVarBoundPeriod) {
     EXPECT_EQ(factory->shortest_span(), x::telem::TimeSpan::max());
 }
 
+/// @brief it should fold the period of a float rate into the shortest span.
+TEST(TimeModuleTest, ShortestSpanTakesThePeriodOfAReassignedFloatRate) {
+    TestSetup setup("interval", "period", 0);
+    types::Unit hz;
+    hz.name = "hz";
+    hz.scale = 1;
+    hz.dimensions.time = -1;
+    types::Unit ns;
+    ns.name = "ns";
+    ns.scale = 1;
+    ns.dimensions.time = 1;
+    const types::Type rate{.kind = types::Kind::F64, .unit = hz};
+    types::Type ref{
+        .kind = types::Kind::VarRef,
+        .name = "rate",
+        .elem = x::mem::indirect<types::Type>(rate)
+    };
+    ref.unit = ns;
+    setup.ir.nodes[0].inputs[0].type = ref;
+    ir::Node constant;
+    constant.key = "const_rate";
+    constant.type = "constant";
+    types::Param value;
+    value.name = "value";
+    value.type = rate;
+    value.value = 0.5;
+    constant.inputs.push_back(value);
+    setup.ir.nodes.push_back(constant);
+    ir::Edge edge;
+    edge.source = ir::Handle("const_rate", "output");
+    edge.target = ir::Handle("rate", "output");
+    setup.ir.edges.push_back(edge);
+    const auto factory = new_module();
+    ASSERT_NIL_P(factory->create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
+    ));
+    EXPECT_EQ(factory->shortest_span(), 2 * x::telem::SECOND);
+}
+
 /// @brief Test that shortest_span is the shortest span across nodes.
 TEST(TimeModuleTest, ShortestSpanIsTheMinimumAcrossNodes) {
     TestSetup setup1("interval", "period", (600 * x::telem::MILLISECOND).nanoseconds());

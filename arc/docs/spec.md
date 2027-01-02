@@ -180,11 +180,13 @@ TemporalUnit ::= 'ns' | 'us' | 'ms' | 's' | 'min' | 'h' | 'd'
 FrequencyUnit ::= 'hz' | 'khz' | 'mhz' | 'ghz' | 'Hz' | 'kHz' | 'MHz' | 'GHz'
 ```
 
-Examples: `100ms`, `5s`, `1min` (minute), `1d` (day), `10hz` (= 100ms period), `1khz` (=
-1ms period), `50psi`, `10kPa`
+Examples: `100ms`, `5s`, `1min` (minute), `1d` (day), `10hz`, `1khz`, `50psi`, `10kPa`
 
-**Note**: `min` is minutes; `m` alone is the meter (a length unit). Frequency units
-convert to timespan by inverting the period.
+**Note**: `min` is minutes; `m` alone is the meter (a length unit).
+
+A rate, such as `10hz`, never converts to a time span, by a write or by a cast
+(`E2008`). Only the `period` of `time.interval` takes a rate, an integer or a float:
+`time.interval(10hz)` fires each 100 ms.
 
 ### Temporal values
 

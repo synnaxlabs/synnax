@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -6,6 +6,8 @@
 // As of the Change Date specified in that file, in accordance with the Business Source
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
+
+#include <limits>
 
 #include "gtest/gtest.h"
 
@@ -1731,6 +1733,54 @@ INSTANTIATE_TEST_SUITE_P(
         }
     ),
     [](const testing::TestParamInfo<RateCase> &info) { return info.param.name; }
+);
+
+struct FloatRateCase {
+    std::string name;
+    double rate;
+    int64_t expected;
+};
+
+class NumericInputFloatRateTest : public testing::TestWithParam<FloatRateCase> {};
+
+/// @brief numeric_input should give an integer time span input the period of a float
+/// rate.
+TEST_P(NumericInputFloatRateTest, GivesATimeSpanInputThePeriodOfARate) {
+    const auto &tc = GetParam();
+    const auto s = new_unit_input_state(
+        types::Kind::F64,
+        rate_unit("hz", 1),
+        time_unit("ns", 1),
+        0
+    );
+    const auto v = ASSERT_NIL_P(s->node("v"));
+    const auto c = ASSERT_NIL_P(s->node("c"));
+    *v.output(0) = x::telem::Series(std::vector<double>{tc.rate});
+    EXPECT_EQ(c.numeric_input<int64_t>("span"), tc.expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Rates,
+    NumericInputFloatRateTest,
+    testing::Values(
+        FloatRateCase{"under_one", 0.5, 2000000000},
+        FloatRateCase{"a_period_that_rounds_up", 1.5, 666666667},
+        FloatRateCase{"zero", 0, 0},
+        FloatRateCase{"negative", -0.5, -2000000000},
+        FloatRateCase{"nan", std::numeric_limits<double>::quiet_NaN(), 0},
+        FloatRateCase{"infinite", std::numeric_limits<double>::infinity(), 0},
+        FloatRateCase{
+            "a_period_above_the_range",
+            1e-12,
+            std::numeric_limits<int64_t>::max()
+        },
+        FloatRateCase{
+            "a_period_below_the_range",
+            -1e-12,
+            std::numeric_limits<int64_t>::min()
+        }
+    ),
+    [](const testing::TestParamInfo<FloatRateCase> &info) { return info.param.name; }
 );
 
 /// @brief numeric_input should give a float time span input the period of a rate.

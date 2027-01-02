@@ -616,8 +616,6 @@ var _ = Describe("Text", func() {
 			Entry("typed nanoseconds", `d i64 ns := 5s`, 5*telem.Second),
 			Entry("negated", `d := -5s`, -5*telem.Second),
 			Entry("double negated", `d := --5s`, 5*telem.Second),
-			Entry("a rate into a typed time span",
-				`d i64 ms := 10hz`, 100*telem.Millisecond),
 			Entry("an integer above 2^53",
 				`d := 9007199254740993us`, telem.TimeSpan(9007199254740993000)),
 			Entry("a cast of an integer above 2^53",
@@ -708,19 +706,63 @@ var _ = Describe("Text", func() {
 					"(ns)"),
 		)
 
-		DescribeTable("Should take a rate that a cast converts as an argument",
-			func(ctx SpecContext, source string) {
+		DescribeTable("Should reject a rate for a time span",
+			func(ctx SpecContext, source, message string) {
 				_, diagnostics := analyzeText(ctx, source)
-				Expect(diagnostics).To(HaveNoDiagnostics())
+				Expect(diagnostics.Errors()).To(HaveLen(1), diagnostics.String())
+				Expect(diagnostics.Errors()[0].Message).
+					To(Equal("incompatible dimensions: " + message))
 			},
-			Entry("a literal for a wait",
-				"import time\ncount_ch -> time.wait(duration=i64 ns(10hz)) -> flag_ch"),
-			Entry("a variable for a wait",
+			Entry("a top-level declaration",
+				"d i64 ms := 10hz", "cannot write hz to 'd' (ms)"),
+			Entry("a declaration from a literal",
+				"func f() i64 ms {\nd i64 ms := 10hz\nreturn d\n}",
+				"cannot write hz to 'd' (ms)"),
+			Entry("a float declaration",
+				"func f() f64 s {\nd f64 s := 10hz\nreturn d\n}",
+				"cannot write hz to 'd' (s)"),
+			Entry("a declaration from a calculation",
+				"func f(r i64 khz) i64 ns {\nd i64 ns := r * 2\nreturn d\n}",
+				"cannot write khz to 'd' (ns)"),
+			Entry("a stateful declaration",
+				"func f() i64 ms {\nd i64 ms $= 10hz\nreturn d\n}",
+				"cannot write hz to 'd' (ms)"),
+			Entry("an assignment",
+				"func f(r i64 hz) i64 ms {\nd i64 ms := 1ms\nd = r\nreturn d\n}",
+				"cannot write hz to 'd' (ms)"),
+			Entry("a compound assignment",
+				"func f() i64 ms {\nd i64 ms := 1ms\nd += 10hz\nreturn d\n}",
+				"cannot write hz to 'd' (ms)"),
+			Entry(
+				"a flow",
+				"sequence main() {\nd i64 ms := 1ms\nstage s1 {\n10hz -> d\n}\n}"+runMain,
+				"cannot write hz to 'd' (ms)",
+			),
+			Entry("a result",
+				"func f(r i64 hz) i64 ms {\nreturn r\n}",
+				"cannot write hz to the result of 'f' (ms)"),
+			Entry("a field of a struct",
+				"struct pulse {\nd i64 ms,\n}\np := pulse{d = 10hz}",
+				"cannot write hz to 'p.d' (ms)"),
+			Entry("an element of a series",
+				"func f() i64 ms {\nxs := [1ms]\nxs[0] = 10hz\nreturn xs[0]\n}",
+				"cannot write hz to 'xs' (ms)"),
+			Entry("a series literal",
+				"func f() i64 ms {\nxs series i64 ms := [10hz]\nreturn xs[0]\n}",
+				"cannot write hz to 'xs' (ms)"),
+			Entry("a cast of a literal",
+				"func f() i64 ms {\nreturn i64 ms(10hz)\n}",
+				"cannot cast a rate in hz to a time span in ms"),
+			Entry("a cast of a variable",
+				"func f(r f64 khz) i64 ns {\nreturn i64 ns(r)\n}",
+				"cannot cast a rate in khz to a time span in ns"),
+			Entry("a cast for a wait",
+				"import time\ncount_ch -> time.wait(duration=i64 ns(10hz)) -> flag_ch",
+				"cannot cast a rate in hz to a time span in ns"),
+			Entry("a cast for an interval",
 				"import time\nr := 10hz\n"+
-					"count_ch -> time.wait(duration=i64 ns(r)) -> flag_ch"),
-			Entry("a variable for a function in a function",
-				"func hold(x i64 ns) i64 ns {\nreturn x\n}\n"+
-					"func f(r i64 hz) i64 ns {\nreturn hold(i64 ns(r))\n}"),
+					"count_ch -> time.interval(period=i64 ns(r)) -> flag_ch",
+				"cannot cast a rate in hz to a time span in ns"),
 		)
 
 		var (
@@ -953,14 +995,6 @@ var _ = Describe("Text", func() {
 			Entry("a calculation as an input",
 				"d := 90s\nfunc hold(x i64 min) i64 min {\nreturn x\n}\n"+
 					"count_ch -> hold(x=d * 2) -> sink_ch", 1),
-			Entry("a rate with a period that rounds to 0 in a function",
-				"func f() i64 s {\ny i64 s := 10hz\nreturn y\n}", 1),
-			Entry("a rate with a period that rounds in a function",
-				"func f() i64 ms {\ny i64 ms := 60hz\nreturn y\n}", 0),
-			Entry("a rate variable in a function",
-				"func f(r i64 hz) i64 s {\nreturn r\n}", 0),
-			Entry("a rate with a period that rounds to 0 at the top level",
-				"d i64 s := 10hz", 1),
 			Entry("a rate parameter with a period that rounds to 0",
 				"import time\nstage s(r i64 hz) {\n"+
 					"count_ch -> time.interval(period=r) -> flag_ch\n}\n"+
@@ -1006,9 +1040,6 @@ var _ = Describe("Text", func() {
 				"func f() {\nd i64 min $= 90s\n}",
 				"func f() {\nd f64 min $= 90s\n}",
 				"func f() {\nd i64 s $= 90s\n}"),
-			Entry("a rate with a period that rounds to 0",
-				"func f() {\nd i64 s := 10hz\n}",
-				"func f() {\nd f64 s := 10hz\n}"),
 			Entry("a declaration of another integer type",
 				"func f() {\nd i32 min := 90s\n}",
 				"func f() {\nd f64 min := 90s\n}",
@@ -1463,12 +1494,9 @@ var _ = Describe("Text", func() {
 				"d := 5s\nfunc hold(x f64 ns) f64 {\nreturn x\n}\n"+
 					"count_ch -> hold(x=d) -> flag_ch",
 				"expected f64, got i64"),
-			Entry("a float rate for an integer time span",
-				"r := 0.5hz\ncount_ch -> interval(period=r) -> flag_ch",
+			Entry("a float time span for the period of an interval",
+				"p := 0.5s\ncount_ch -> interval(period=p) -> flag_ch",
 				"expected i64, got f64"),
-			Entry("a literal float rate for an integer time span",
-				"count_ch -> interval(period=0.5hz) -> flag_ch",
-				"float is not compatible with i64 ns"),
 			Entry("a time span for a rate",
 				"d := 5s\nfunc pace(x i64 hz) i64 hz {\nreturn x\n}\n"+
 					"count_ch -> pace(x=d) -> sink_ch",
@@ -1566,6 +1594,61 @@ var _ = Describe("Text", func() {
 			Expect(period.Type.Elem.Unit.Name).To(Equal("hz"))
 			Expect(types.InputPeriod(period.Type)).To(Equal(1e9))
 			Expect(period.Value).To(Equal(100 * telem.Millisecond))
+		})
+
+		DescribeTable("Should give an interval the period of a float rate",
+			func(ctx SpecContext, declaration, period string, want telem.TimeSpan) {
+				inter, diagnostics := analyzeText(ctx, "import time\n"+declaration+
+					"\ncount_ch -> time.interval(period="+period+") -> flag_ch")
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				input := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(input.Value).To(Equal(want))
+			},
+			Entry("a literal", "", "0.5hz", 2*telem.Second),
+			Entry("a literal in kilohertz", "", "0.01khz", 100*telem.Millisecond),
+			Entry("a variable", "r := 0.5hz", "r", 2*telem.Second),
+			Entry("an f32 variable", "r f32 hz := 0.5hz", "r", 2*telem.Second),
+		)
+
+		It(
+			"Should give a rate that is not finite a period of 0",
+			func(ctx SpecContext) {
+				source := `
+			import math
+			import time
+			sequence main() {
+			    r f64 hz := math.inf
+			    stage s1 {
+			        r = 0.5hz
+			        count_ch -> time.interval(period=r) -> flag_ch
+			    }
+			}
+			stage {
+			    main()
+			}`
+				inter, diagnostics := analyzeText(ctx, source)
+				Expect(diagnostics).To(HaveNoDiagnostics())
+				period := MustBeOK(
+					findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+				)
+				Expect(period.Value).To(Equal(telem.TimeSpan(0)))
+			},
+		)
+
+		It("Should give a computed float rate the type of the input", func(
+			ctx SpecContext,
+		) {
+			source := "import time\n" +
+				"count_ch -> time.interval(period=0.25hz+0.25hz) -> flag_ch"
+			inter, diagnostics := analyzeText(ctx, source)
+			Expect(diagnostics).To(HaveNoDiagnostics())
+			period := MustBeOK(
+				findNodeByKey(inter.Nodes, "time.interval_0").Inputs.Get("period"),
+			)
+			arg := findNodeByKey(inter.Nodes, period.Type.Name)
+			Expect(arg.Outputs[0].Type).To(Equal(types.TimeSpan()))
 		})
 
 		It("Should give a computed rate the unit of the input", func(ctx SpecContext) {

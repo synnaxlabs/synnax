@@ -82,11 +82,12 @@ var _ = Describe("CheckUnits", func() {
 		Entry("a target that is not a number", "x", types.String(), false, 0),
 	)
 
-	DescribeTable("rates that a time span takes",
+	DescribeTable("rates that a target takes as its period",
 		func(bCtx SpecContext, source string, to types.Type, converts bool) {
 			diag, got, ok := check(bCtx, source, expression.Write{
-				Source: i64(unitHz),
-				Target: to,
+				Source:    i64(unitHz),
+				Target:    to,
+				TakesRate: true,
 			})
 			Expect(ok).To(BeTrue())
 			Expect(got).To(Equal(converts))
@@ -105,8 +106,9 @@ var _ = Describe("CheckUnits", func() {
 	DescribeTable("rates with a period that rounds to 0",
 		func(bCtx SpecContext, source string, to types.Type, message string) {
 			diag, converts, ok := check(bCtx, source, expression.Write{
-				Source: i64(unitHz),
-				Target: to,
+				Source:    i64(unitHz),
+				Target:    to,
+				TakesRate: true,
 			})
 			Expect(ok).To(BeTrue())
 			Expect(converts).To(BeFalse())
@@ -146,60 +148,20 @@ var _ = Describe("CheckUnits", func() {
 			"incompatible dimensions: cannot write s to 'd' (hz)"),
 		Entry("a rate for a pressure", i64(unitHz), i64(unitPa),
 			"incompatible dimensions: cannot write hz to 'd' (Pa)"),
+		Entry("a rate for a time span", i64(unitHz), i64(unitNS),
+			"incompatible dimensions: cannot write hz to 'd' (ns)"),
 		Entry("a series of rates for a series of time spans",
 			types.Series(i64(unitHz)), types.Series(i64(unitNS)),
 			"incompatible dimensions: cannot write hz to 'd' (ns)"),
-		Entry("a rate for each element of a series of time spans",
-			i64(unitHz), types.Series(i64(unitNS)),
-			"incompatible dimensions: cannot write hz to 'd' (ns)"),
 	)
 
-	DescribeTable(
-		"series in another unit of one dimension",
-		func(bCtx SpecContext, source string, to *types.Unit, converts bool, warnings int) {
-			diag, got, ok := check(bCtx, source, expression.Write{
-				Source: types.Series(i64(unitS)),
-				Target: types.Series(i64(to)),
-			})
-			Expect(ok).To(BeTrue())
-			Expect(got).To(Equal(converts))
-			Expect(diag.Errors()).To(BeEmpty())
-			Expect(testutil.Warnings(diag)).To(HaveLen(warnings), diag.String())
-		},
-		Entry("a smaller unit", "x", unitMS, true, 0),
-		Entry("a larger unit, which truncates", "x", unitMin, true, 1),
-		Entry(
-			"a literal, which the compiler writes in the unit",
-			"[1s]",
-			unitMS,
-			false,
-			0,
-		),
-	)
-
-	It("Should reject a rate for a target of its own dimension only", func(
+	It("Should convert a time span for a target that takes a rate", func(
 		bCtx SpecContext,
 	) {
 		diag, converts, ok := check(bCtx, "x", expression.Write{
-			Source:        i64(unitHz),
-			Target:        i64(unitNS),
-			SameDimension: true,
-		})
-		Expect(ok).To(BeFalse())
-		Expect(converts).To(BeFalse())
-		Expect(diag.Errors()).To(HaveLen(1), diag.String())
-		Expect(diag.Errors()[0].Message).To(Equal(
-			"incompatible dimensions: cannot write hz to 'd' (ns)",
-		))
-	})
-
-	It("Should convert a time span for a target of its own dimension only", func(
-		bCtx SpecContext,
-	) {
-		diag, converts, ok := check(bCtx, "x", expression.Write{
-			Source:        i64(unitS),
-			Target:        i64(unitMS),
-			SameDimension: true,
+			Source:    i64(unitS),
+			Target:    i64(unitMS),
+			TakesRate: true,
 		})
 		Expect(ok).To(BeTrue())
 		Expect(converts).To(BeTrue())
@@ -278,8 +240,6 @@ var _ = Describe("Unit fixes", func() {
 			"func f(x i64 Pa) {\nd i64 psi := 5psi\nd = x\n}",
 			fix("d f64 psi := 5psi", "f64 Pa(x)")),
 		Entry("a declaration from a variable", "func f(x i64 s) {\nd i64 min := x\n}"),
-		Entry("a rate with a period that rounds to 0",
-			"func f() {\nd i64 s := 10hz\n}", fix("d f64 s := 10hz")),
 	)
 
 	DescribeTable("a cast that removes a unit",
@@ -294,8 +254,6 @@ var _ = Describe("Unit fixes", func() {
 			"func f() {\nd f64 ms := f64(1.5s)\n}", fix("1.5s"), fix("1.5ms")),
 		Entry("a variable", "func f(x i64 s) {\nd i64 ms := 0ms\nd = i64(x)\n}",
 			fix("i64 ms(x)")),
-		Entry("a rate for a time span",
-			"func f(x i64 hz) {\nd i64 ms := 0ms\nd = i64(x)\n}", fix("i64 ms(x)")),
 	)
 
 	DescribeTable("a value with a unit for a name with no unit",

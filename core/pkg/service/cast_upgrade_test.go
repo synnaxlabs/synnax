@@ -84,6 +84,41 @@ var _ = Describe("Cast upgrade", func() {
 		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
 	})
 
+	It("Should compile an Arc after the rewrite of each kind of rate cast", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"sensor"}, func([]channelv1.Channel) {})
+		storeModule(ctx, n, "export func rate() i64 hz { return 10hz }\n"+
+			"export func period(r i64 hz) i64 ms { return i64 ms(r) }")
+		arcs := storeArcs(ctx, n, []string{`import m
+import time
+rate := 10hz
+slow := 0.5hz
+func tick() {}
+func f() i64 ms {
+    rates := [10hz, 20hz]
+    a := i64 ms(rate)
+    b := i64 ms(slow)
+    c := f64 s(2.5khz)
+    d := u8 s(rate)
+    e := i64 ms(i64 hz(i64 ms(rate)))
+    g := i64 ms(rates[1]) + i64 ms(rate * 2)
+    h := f"{i64 ms(rate)}"
+    k i64 ms := 10 / 2s
+    l := i64 ms(10 / 2s) + i64 ms(rate * 2s)
+    n := i64 ms(rate) * 2s
+    return a + b + e + g + m.period(m.rate()) + i64 ms(m.rate())
+}
+time.interval(i64 ms(10hz)) -> tick()
+time.interval(period=i64 ns(rate)) -> tick()
+start := 1
+start -> time.wait(duration=i64 ns(10hz)) -> tick()`}, nil)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(statusDescriptions(ctx, n, message)).To(HaveLen(15))
+		MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+	})
+
 	It("Should rewrite an imported file and warn", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))

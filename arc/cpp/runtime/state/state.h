@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -82,22 +82,27 @@ T scale_input(const T v, const double up, const double down) {
     return static_cast<T>(product);
 }
 
-/// @brief returns the period of the rate v, which an integer rounds, or 0 for 0.
+/// @brief returns the period of rate, or 0 for 0 and NaN. An integer rounds, and holds
+/// its highest value for a longer period.
 template<typename T>
-T period_input(const T v, const double factor) {
-    if (v == 0) return 0;
-    const double period = factor / static_cast<double>(v);
+T period_input(const double rate, const double factor) {
+    if (rate == 0 || std::isnan(rate)) return 0;
+    const double period = factor / rate;
     if constexpr (std::is_floating_point_v<T>) return static_cast<T>(period);
-    return static_cast<T>(std::nearbyint(period));
+    using Limits = std::numeric_limits<T>;
+    const double rounded = std::nearbyint(period);
+    if (rounded >= static_cast<double>(Limits::max())) return Limits::max();
+    if (rounded <= static_cast<double>(Limits::min())) return Limits::min();
+    return static_cast<T>(rounded);
 }
 
 /// @brief converts v, the value of a variable, to the unit of the input that reads it.
 template<typename T>
-T convert_input(const T v, const types::Type &type) {
+T convert_input(const x::telem::SampleValue &v, const types::Type &type) {
     if (const double factor = types::input_period(type); factor != 0)
-        return period_input(v, factor);
+        return period_input<T>(x::telem::cast<double>(v), factor);
     const auto [up, down] = types::input_scale(type);
-    return scale_input(v, up, down);
+    return scale_input(x::telem::cast<T>(v), up, down);
 }
 
 /// @brief the arguments of a node that other nodes compute. The State must outlive it.
@@ -307,7 +312,7 @@ public:
         if (err) return 0;
         const auto &p = this->params[i];
         if (const auto s = this->ref_input(i); s != nullptr && !s->empty())
-            return convert_input(s->at<T>(-1), p.type);
+            return convert_input<T>(s->at(-1), p.type);
         if (const auto v = types::to_sample_value(p.value, p.type))
             return x::telem::cast<T>(*v);
         return 0;

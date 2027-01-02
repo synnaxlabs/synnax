@@ -151,7 +151,7 @@ func compileStatefulVariable(
 			name,
 		)
 	}
-	if types.WriteConverts(exprType.Unwrap().Unit, varType.Unwrap().Unit) {
+	if types.UnitsConvertible(exprType.Unwrap().Unit, varType.Unwrap().Unit) {
 		if err = expression.EmitCast(ctx, exprType, varType); err != nil {
 			return err
 		}

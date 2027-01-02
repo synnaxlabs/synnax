@@ -1244,6 +1244,16 @@ var _ = Describe("Function Analyzer", func() {
 					),
 				),
 				Entry(
+					"rate for a time span input",
+					`func foo(d i64 ms = 10hz) i64 ms { return d }`,
+					ContainSubstring("cannot write hz to a time span in ms"),
+				),
+				Entry(
+					"rate for a time span parameter",
+					`func foo() {d i64 ms = 10hz} i64 ms { return d }`,
+					ContainSubstring("cannot write hz to a time span in ms"),
+				),
+				Entry(
 					"integer for a series input",
 					`func foo(s series i64 = 5) i64 { return len(s) }`,
 					ContainSubstring("cannot assign integer to series i64"),

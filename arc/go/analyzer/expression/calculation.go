@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,8 +42,8 @@ type Write struct {
 	Declaration antlr.ParserRuleContext
 	// Lowered is set when lowering gives the truncation warning.
 	Lowered bool
-	// SameDimension is set when the target takes no value in the reciprocal unit.
-	SameDimension bool
+	// TakesRate is set when the target is a time span that takes the period of a rate.
+	TakesRate bool
 	// RoundsToZero is set when the known value of a rate has a period that rounds to 0.
 	RoundsToZero bool
 }
@@ -56,8 +56,7 @@ func CheckUnits[T antlr.ParserRuleContext](
 ) (converts, ok bool) {
 	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
 	if types.UnitsIncompatible(from, to) &&
-		(w.SameDimension || w.Target.Kind == types.KindSeries ||
-			!types.UnitsReciprocal(from, to)) {
+		(!w.TakesRate || !types.UnitsReciprocal(from, to)) {
 		ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
 			w.AST,
 			"cannot write %s to %s (%s)",
@@ -134,10 +133,6 @@ func truncationOf[T antlr.ParserRuleContext](
 				"(" + sourceText(value) + ")",
 		})
 	}
-	// A time span has no unit that holds a rate as written.
-	if types.UnitsReciprocal(from, to) {
-		return d
-	}
 	init, ok := converted(decl.Expression(), t, to, from)
 	if !ok {
 		return d
@@ -170,7 +165,7 @@ func warnDroppedUnit[T antlr.ParserRuleContext](
 	from := ctx.Constraints.ApplySubstitutions(
 		atypes.InferFromExpression(ctx.Child(value)),
 	).Unwrap().Unit
-	if !types.WriteConverts(from, to) {
+	if !types.UnitsConvertible(from, to) {
 		return
 	}
 	d := codes.UnitDropped.Atf(

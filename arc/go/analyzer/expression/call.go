@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -214,16 +214,22 @@ func checkArgType[T antlr.ParserRuleContext](
 	if paramType.Kind != types.KindChan &&
 		paramType.Unwrap().Kind != types.KindVariable {
 		converts, ok := CheckUnits(ctx, Write{
-			AST:           arg.AST,
-			Expr:          arg.Expr,
-			Source:        argType,
-			Target:        paramType,
-			Subject:       fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName),
-			Declaration:   parameterType(ctx, fnName, param.Name),
-			Lowered:       readsFlowVariable(ctx, arg.Expr),
-			SameDimension: param.Name != reciprocalInput,
+			AST:         arg.AST,
+			Expr:        arg.Expr,
+			Source:      argType,
+			Target:      paramType,
+			Subject:     fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName),
+			Declaration: parameterType(ctx, fnName, param.Name),
+			Lowered:     readsFlowVariable(ctx, arg.Expr),
+			TakesRate:   param.Name == reciprocalInput,
 		})
 		if !ok {
+			return
+		}
+		// The period of a rate rounds to the time span, so a rate of any number type
+		// converts.
+		if types.UnitsReciprocal(argType.Unit, paramType.Unit) {
+			takeType(ctx, arg.Expr, paramType)
 			return
 		}
 		if converts {
@@ -271,6 +277,19 @@ func TakeUnit[T antlr.ParserRuleContext](
 	if node.Kind == symbol.KindConstant {
 		node.Type.Inputs[0].Type = types.WithUnit(node.Type.Inputs[0].Type, unit)
 	}
+}
+
+// takeType gives the node registered for expr the type t of the target of its value.
+func takeType[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	expr parser.IExpressionContext,
+	t types.Type,
+) {
+	node, err := ctx.Scope.Root().GetChildByParserRule(expr)
+	if err != nil || len(node.Type.Outputs) == 0 {
+		return
+	}
+	node.Type.Outputs[0].Type = t
 }
 
 // computedArgType returns the output type of the node registered for a computed

@@ -1093,6 +1093,10 @@ var _ = Describe("Convert", func() {
 		Entry("a rate of zero", 0.0, hz, in(types.I64(), ns), telem.TimeSpan(0), false),
 		Entry("a negative rate",
 			-5.0, hz, in(types.I64(), ms), telem.TimeSpan(-200), false),
+		Entry("a rate of NaN",
+			math.NaN(), hz, in(types.I64(), ns), telem.TimeSpan(0), false),
+		Entry("an infinite rate",
+			math.Inf(1), hz, in(types.I64(), ns), telem.TimeSpan(0), false),
 		Entry("a rate to a float", 4.0, hz, in(types.F64(), s), 0.25, false),
 	)
 
