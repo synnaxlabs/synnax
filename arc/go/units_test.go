@@ -116,6 +116,33 @@ var _ = Describe("Units of channels", func() {
 			"sequence main() {\nstage s {\np_psi -> out_bar\n}\n}\np_psi => main()",
 			bar),
 	)
+
+	// The cutoffs are far from the time step, so each filter passes the step from 0 to
+	// 100 psi whole.
+	DescribeTable("Should convert the output of a filter to a channel in another unit",
+		func(ctx SpecContext, filter string) {
+			h := newRuntimeHarness(
+				ctx,
+				"import math\np_psi -> math."+filter+" -> out_bar",
+				channelSymbols(map[string]channelDef{
+					"p_psi":   {dt: units.In(types.F64(), "psi"), id: int(psiKey)},
+					"out_bar": {dt: units.In(types.F64(), "bar"), id: int(barKey)},
+				}),
+				channels.Digest{Key: psiKey, DataType: telem.Float64T},
+				channels.Digest{Key: barKey, DataType: telem.Float64T},
+			)
+			defer h.Close(ctx)
+			h.Step(ctx, psiKey, telem.NewSeriesV(0.0))
+			h.Flush()
+			h.Step(ctx, psiKey, telem.NewSeriesV(100.0))
+			out, _ := h.Flush()
+			Expect(readAll[float64](out, barKey)).
+				To(HaveExactElements(BeNumerically("~", 2*bar, 1e-4)))
+		},
+		Entry("low_pass", "low_pass(cutoff=1000000000hz)"),
+		Entry("high_pass", "high_pass(cutoff=0.000001hz)"),
+		Entry("band_pass", "band_pass(low=0.000001hz, high=1000000000hz)"),
+	)
 })
 
 var _ = Describe("CompileModule", func() {
