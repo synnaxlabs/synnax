@@ -172,7 +172,7 @@ const ResourceItem = ({ onDrop: _, targetKey, drop, ...rest }: ResourceItemProps
       {...rest}
       draggingOver={draggingOver}
       onDragStart={(e) => onDragStart(itemKey, e)}
-      draggable={canMove || Item.haulable}
+      draggable={canMove || Item.portable}
       {...onDropDrops}
       onDragLeave={() => setDraggingOver(false)}
       onDragEnd={onDragEnd}
