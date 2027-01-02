@@ -986,7 +986,7 @@
           "maxLength": 1024
         },
         "name": {
-          "description": "name is the human-readable channel name.",
+          "description": "name is the human-readable channel name. It can hold any visible text, but no '.' and no invisible character, and it cannot start or end with a space. A name is unique in its group.",
           "type": "string",
           "minLength": 1
         },

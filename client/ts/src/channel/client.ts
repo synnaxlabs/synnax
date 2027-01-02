@@ -49,7 +49,6 @@ import {
   countWithinResponseZ,
   type Key,
   keyZ,
-  type Name,
   type Payload,
   payloadZ,
   resourceID,
@@ -359,7 +358,7 @@ const lookupWhere = (lookups: Lookup[]): Where => ({
  */
 const listWhere = (lookups: Lookup[]): Where => {
   const keys = lookups.filter((l): l is Key => typeof l === "number");
-  const paths = lookups.filter((l): l is Name => typeof l === "string");
+  const paths = lookups.filter((l): l is string => typeof l === "string");
   if (keys.length === 0) return { path: { in: paths } };
   return { or: [{ key: { in: keys } }, { path: { in: paths } }] };
 };
@@ -384,7 +383,7 @@ const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
 };
 
 /** @returns the first string of lookups whose path more than one of payloads has. */
-const sharedPath = (lookups: Lookup[], payloads: Payload[]): Name | undefined => {
+const sharedPath = (lookups: Lookup[], payloads: Payload[]): string | undefined => {
   const seen = new Set<string>();
   const shared = new Set<string>();
   payloads.forEach(({ path }) => {
@@ -393,7 +392,7 @@ const sharedPath = (lookups: Lookup[], payloads: Payload[]): Name | undefined =>
     seen.add(path);
   });
   return lookups.find(
-    (l): l is Name => typeof l === "string" && shared.has(l.normalize("NFC")),
+    (l): l is string => typeof l === "string" && shared.has(l.normalize("NFC")),
   );
 };
 
@@ -682,7 +681,7 @@ export class Client extends query.Retriever<
    * ```
    */
   override async retrieve(
-    params: Key | Name | RetrieveSingleParams | OneParams,
+    params: Key | string | RetrieveSingleParams | OneParams,
     options?: RetrieveOptions,
   ): Promise<Channel>;
 
@@ -881,7 +880,7 @@ export class Client extends query.Retriever<
   async delete(params: Params, opts: DeleteOptions = {}): Promise<void> {
     const refs = lookups(params);
     const keys = refs.filter((l): l is Key => typeof l === "number");
-    const names = refs.filter((l): l is Name => typeof l === "string");
+    const names = refs.filter((l): l is string => typeof l === "string");
     if (names.length > 0) {
       const project = await this.projectKey(opts.project);
       this.store.delete(await this.writer.delete({ keys, names, project }));

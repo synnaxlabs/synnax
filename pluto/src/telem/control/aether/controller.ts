@@ -728,7 +728,7 @@ export class Controller
     channelsOrData:
       | channel.Params
       | framer.CrudeFrame
-      | Record<channel.Key | channel.Name, framer.CrudeSamples>,
+      | Record<channel.Key | string, framer.CrudeSamples>,
     series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
     await this.send(async () => await this.writer?.write(channelsOrData, series));

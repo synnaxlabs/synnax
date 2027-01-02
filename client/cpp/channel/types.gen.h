@@ -45,9 +45,9 @@ class Where;
 namespace synnax::channel {
 
 struct Where;
+struct Cursor;
 struct UnitUse;
 struct Channel;
-struct Cursor;
 struct Order;
 struct RetrieveResponse;
 struct RetrieveRequest;
@@ -60,8 +60,6 @@ using Key = std::uint32_t;
 
 /// @brief UnitKey is the number of a unit in the units of its channel.
 using UnitKey = std::uint16_t;
-
-using Name = std::string;
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -123,6 +121,25 @@ struct Where {
     from_proto(const ::service::channel::pb::Where &pb);
 };
 
+/// @brief Cursor is a position in an order of channels: the sort value and the key of a
+/// channel.
+struct Cursor {
+    /// @brief key is the key of the channel at the position.
+    Key key = 0;
+    /// @brief name is the name of the channel at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
+
+    static Cursor parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::channel::pb::Cursor;
+    [[nodiscard]] std::pair<::api::channel::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::channel::pb::Cursor &pb);
+};
+
 /// @brief UnitUse is the unit that a program reads and writes a channel in.
 struct UnitUse {
     /// @brief channel is the channel.
@@ -148,7 +165,7 @@ struct Channel {
     /// Synnax.
     Key key = Key(0);
     /// @brief name is the human-readable channel name.
-    Name name;
+    std::string name;
     /// @brief leaseholder is the node that holds the lease for this channel. Mostly for
     /// internal use.
     ::synnax::node::Key leaseholder = ::synnax::node::Key(0);
@@ -188,25 +205,6 @@ struct Channel {
     to_proto() const;
     static std::pair<Channel, x::errors::Error>
     from_proto(const ::api::channel::pb::Channel &pb);
-};
-
-/// @brief Cursor is a position in an order of channels: the sort value and the key of a
-/// channel.
-struct Cursor {
-    /// @brief key is the key of the channel at the position.
-    Key key = 0;
-    /// @brief name is the name of the channel at the position, when the order sorts by
-    /// it.
-    std::optional<Name> name;
-
-    static Cursor parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::channel::pb::Cursor;
-    [[nodiscard]] std::pair<::api::channel::pb::Cursor, x::errors::Error>
-    to_proto() const;
-    static std::pair<Cursor, x::errors::Error>
-    from_proto(const ::api::channel::pb::Cursor &pb);
 };
 
 /// @brief Order is a sort of channels.

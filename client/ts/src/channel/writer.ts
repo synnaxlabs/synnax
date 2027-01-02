@@ -12,7 +12,7 @@ import type { DataType } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type New, newZ } from "@/channel/payload";
-import { type Key, keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";
+import { type Key, keyZ, type Payload, payloadZ } from "@/channel/types.gen";
 import { project } from "@/project";
 
 const createReqZ = z.object({
@@ -23,7 +23,7 @@ const createResZ = z.object({ channels: payloadZ.array() });
 
 const deleteReqZ = z.object({
   keys: keyZ.array().optional(),
-  names: nameZ.array().optional(),
+  names: payloadZ.shape.name.array().optional(),
   project: project.keyZ.optional(),
 });
 const deleteResZ = z.object({ keys: keyZ.array().default(() => []) });

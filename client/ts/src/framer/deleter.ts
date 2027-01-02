@@ -25,7 +25,7 @@ const resZ = z.object({});
 /** The channels of a request, as the Core takes them. */
 export interface Channels {
   keys: channel.Key[];
-  names: channel.Name[];
+  names: string[];
   /** The project to read each of names in. */
   project?: project.Key;
 }

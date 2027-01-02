@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { channel } from "@/channel";
 import { ValidationError } from "@/index";
 
-describe("nameZ", () => {
+describe("name", () => {
   describe("valid names", () => {
     const validNames = [
       ["temperature", "lowercase letters"],
@@ -32,14 +32,14 @@ describe("nameZ", () => {
     ];
     validNames.forEach(([name, description]) => {
       it(`should accept ${name} (${description})`, () => {
-        expect(channel.nameZ.validate(name)).toBe(true);
+        expect(channel.payloadZ.shape.name.validate(name)).toBe(true);
       });
     });
   });
 
   describe("invalid names", () => {
     it("should reject empty string", () => {
-      const result = channel.nameZ.safeParse("");
+      const result = channel.payloadZ.shape.name.safeParse("");
       expect(result.success).toBe(false);
       expect(result.error?.issues[0].message).toContain("Name is required");
     });

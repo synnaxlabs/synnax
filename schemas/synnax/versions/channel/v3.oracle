@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,8 +17,6 @@ import "schemas/x/versions/telem/v0"
 Key = v0.Key
 
 LocalKey = v0.LocalKey
-
-Name = v0.Name
 
 Tombstone = v2.Tombstone
 
@@ -46,8 +44,13 @@ Channel struct {
         @go name   "RawKey"
         @key
     }
-    name        Name                 {
-        @doc value "is the human-readable channel name."
+    name        string               {
+        @doc value         """
+            is the human-readable channel name. It can hold any visible text, but no '.'
+            and no invisible character, and it cannot start or end with a space. A name
+            is unique in its group.
+        """
+        @validate required
     }
     data_type   telem.DataType       {
         @doc value         "is the data type of samples stored in this channel."

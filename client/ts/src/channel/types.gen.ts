@@ -218,15 +218,26 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   },
   () => whereZ,
 );
+const cursorZSchema = z.object({
+  /** key is the key of the channel at the position. */
+  key: keyZ,
+  /** name is the name of the channel at the position, when the order sorts by it. */
+  name: z.string().optional(),
+});
+type CursorZSchema = typeof cursorZSchema;
+export interface CursorZ extends CursorZSchema {}
+/**
+ * Cursor is a position in an order of channels: the sort value and the key of a
+ * channel.
+ */
+export const cursorZ: CursorZ = cursorZSchema;
+export interface Cursor extends z.infer<typeof cursorZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
 /** Order is a sort of channels. */
 export const orderZ: OrderZ = orderZSchema;
 export interface Order extends z.infer<typeof orderZ> {}
-
-export const nameZ = z.string().min(1, "Name is required");
-export type Name = z.infer<typeof nameZ>;
 const affectedProgramZSchema = z.object({
   /** record is the Arc, the channel that the calculation writes, or the task. */
   record: resource.idZ,
@@ -259,27 +270,50 @@ export interface UseZ extends UseZSchema {}
 /** Use is a record that reads or writes a channel. */
 export const useZ: UseZ = useZSchema;
 export interface Use extends z.infer<typeof useZ> {}
-const cursorZSchema = z.object({
-  /** key is the key of the channel at the position. */
-  key: keyZ,
-  /** name is the name of the channel at the position, when the order sorts by it. */
-  name: nameZ.optional(),
+const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
+  /** searchTerm keeps the channels that match the term, closest match first. */
+  searchTerm: z.string().optional(),
+  /** order sorts the channels. An absent order returns them in no set order. */
+  order: orderZ.optional(),
+  /** after starts the channels strictly past this position in their order. */
+  after: cursorZ.optional(),
+  /** includeUses includes the uses of each record. */
+  includeUses: z.boolean().optional(),
+  /** includePath includes the path of each record. */
+  includePath: z.boolean().optional(),
+  /**
+   * byPoint makes the search term also match a channel by the name of a device and the
+   * address where a task uses it there, such as "daq left ain2". It is for lists that a
+   * person reads.
+   */
+  byPoint: z.boolean().optional(),
+  /**
+   * project is the project to read each path of the where in, and each name of a strict
+   * where: from the top of the project and of the Global tier. An absent project reads
+   * them in every project. A project that does not exist fails as not found.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * strict looks up each key, name, and path of the where as the Core does: a name is
+   * the channel of that name at the top level, and a missing one fails as not found. A
+   * strict where holds only key, name, and path matches, at the top level or as the
+   * branches of one or. A strict retrieve takes no search term, order, cursor, or
+   * limit. A name or path at which several projects hold a channel fails.
+   */
+  strict: z.boolean().optional(),
 });
-type CursorZSchema = typeof cursorZSchema;
-export interface CursorZ extends CursorZSchema {}
-/**
- * Cursor is a position in an order of channels: the sort value and the key of a
- * channel.
- */
-export const cursorZ: CursorZ = cursorZSchema;
-export interface Cursor extends z.infer<typeof cursorZ> {}
+type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
+export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
+/** RetrieveRequest is a request to retrieve channels. */
+export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
+export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 const payloadZSchema = z.object({
   /**
    * key is the unique identifier for this channel, automatically assigned by Synnax.
    */
   key: keyZ.default(0),
   /** name is the human-readable channel name. */
-  name: nameZ,
+  name: z.string().min(1, "Name is required"),
   /**
    * leaseholder is the node that holds the lease for this channel. Mostly for internal
    * use.
@@ -356,43 +390,6 @@ export interface PayloadZ extends PayloadZSchema {}
  */
 export const payloadZ: PayloadZ = payloadZSchema;
 export interface Payload extends z.infer<typeof payloadZ> {}
-const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
-  /** searchTerm keeps the channels that match the term, closest match first. */
-  searchTerm: z.string().optional(),
-  /** order sorts the channels. An absent order returns them in no set order. */
-  order: orderZ.optional(),
-  /** after starts the channels strictly past this position in their order. */
-  after: cursorZ.optional(),
-  /** includeUses includes the uses of each record. */
-  includeUses: z.boolean().optional(),
-  /** includePath includes the path of each record. */
-  includePath: z.boolean().optional(),
-  /**
-   * byPoint makes the search term also match a channel by the name of a device and the
-   * address where a task uses it there, such as "daq left ain2". It is for lists that a
-   * person reads.
-   */
-  byPoint: z.boolean().optional(),
-  /**
-   * project is the project to read each path of the where in, and each name of a strict
-   * where: from the top of the project and of the Global tier. An absent project reads
-   * them in every project. A project that does not exist fails as not found.
-   */
-  project: project.keyZ.optional(),
-  /**
-   * strict looks up each key, name, and path of the where as the Core does: a name is
-   * the channel of that name at the top level, and a missing one fails as not found. A
-   * strict where holds only key, name, and path matches, at the top level or as the
-   * branches of one or. A strict retrieve takes no search term, order, cursor, or
-   * limit. A name or path at which several projects hold a channel fails.
-   */
-  strict: z.boolean().optional(),
-});
-type RetrieveRequestZSchema = typeof retrieveRequestZSchema;
-export interface RetrieveRequestZ extends RetrieveRequestZSchema {}
-/** RetrieveRequest is a request to retrieve channels. */
-export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
-export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 const retrieveResponseZSchema = /* @__PURE__ */ filter.retrieveResponseZ({
   /** channels are the channels the request selects. */
   channels: payloadZ.array().default(() => []),

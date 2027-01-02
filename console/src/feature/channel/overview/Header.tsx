@@ -46,7 +46,7 @@ const Name = ({ ch, canEdit }: PartProps): ReactElement => {
       setRefused(null);
       return;
     }
-    const issue = channel.nameZ.safeParse(name).error?.issues[0]?.message;
+    const issue = channel.payloadZ.shape.name.safeParse(name).error?.issues[0]?.message;
     if (issue != null) {
       setRefused({ name, message: issue });
       return;

@@ -32,11 +32,6 @@ type Key = v2.Key
 // it is the number of the channel on the node in the first 12 bits.
 type LocalKey = v2.LocalKey
 
-// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
-// and no invisible character, and it cannot start or end with a space. A name is unique
-// in its group.
-type Name = v2.Name
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v2.Tombstone
@@ -71,8 +66,10 @@ type UnitUse struct {
 type Channel struct {
 	// RawKey is the key of the channel.
 	RawKey Key `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
-	Name Name `json:"name" msgpack:"name"`
+	// Name is the human-readable channel name. It can hold any visible text, but no '.'
+	// and no invisible character, and it cannot start or end with a space. A name is
+	// unique in its group.
+	Name string `json:"name" msgpack:"name"`
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// Virtual is true if this channel does not persist data and is used only for

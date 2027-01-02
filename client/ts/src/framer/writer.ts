@@ -349,11 +349,11 @@ export class Writer {
     data: CrudeSamples[],
   ): Promise<void>;
   async write(
-    frame: CrudeFrame | Record<channel.Key | channel.Name, CrudeSamples>,
+    frame: CrudeFrame | Record<channel.Key | string, CrudeSamples>,
   ): Promise<void>;
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | string, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void>;
 
@@ -387,7 +387,7 @@ export class Writer {
    */
   async write(
     channelsOrData:
-      channel.Params | Record<channel.Key | channel.Name, CrudeSamples> | CrudeFrame,
+      channel.Params | Record<channel.Key | string, CrudeSamples> | CrudeFrame,
     series?: CrudeSamples | CrudeSamples[],
   ): Promise<void> {
     if (this.endErr != null) throw this.endErr;

@@ -57,7 +57,7 @@ type MovePayload patch.Move
 
 // RenamePayload renames the channel.
 type RenamePayload struct {
-	Name Name `json:"name" msgpack:"name"`
+	Name string `json:"name" msgpack:"name"`
 }
 
 // SetUnitPayload changes the unit of the new samples of the channel. The samples that

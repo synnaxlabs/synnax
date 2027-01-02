@@ -106,7 +106,7 @@ export interface ClientConfig {
    * channel, or one that the caller cannot retrieve.
    */
   retrieveTopLevel: (
-    names: channel.Name[],
+    names: string[],
     project?: project.Lookup,
   ) => Promise<channel.Payload[]>;
   /** Looks up the key of a project. See {@link project.Client.lookUpKey}. */
@@ -209,13 +209,13 @@ export class Client {
 
   async write(
     start: CrudeTimeStamp,
-    data: Record<channel.Key | channel.Name, CrudeSamples>,
+    data: Record<channel.Key | string, CrudeSamples>,
     opts?: WriteOptions,
   ): Promise<void>;
 
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    channels: channel.Params | Record<channel.Key | string, CrudeSamples>,
     dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
     opts?: WriteChannelOptions,
   ): Promise<void>;
@@ -244,7 +244,7 @@ export class Client {
    */
   async write(
     start: CrudeTimeStamp,
-    channels: channel.Params | Record<channel.Key | channel.Name, CrudeSamples>,
+    channels: channel.Params | Record<channel.Key | string, CrudeSamples>,
     dataOrOpts?: CrudeSamples | CrudeSamples[] | WriteOptions,
     opts?: WriteChannelOptions,
   ): Promise<void> {
@@ -438,7 +438,7 @@ export class Client {
    */
   async timesWithData(
     tr: CrudeTimeRange,
-    channel: channel.Key | channel.Name,
+    channel: channel.Key | string,
     { project }: channel.ProjectOptions = {},
   ): Promise<TimeRange[]> {
     const { unary, retrieveChannels } = this.cfg;
@@ -522,7 +522,7 @@ export class Client {
     project?: project.Lookup,
   ): Promise<Channels> {
     const lookups = channel.lookups(params);
-    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
+    const names = lookups.filter((l): l is string => typeof l === "string");
     return {
       keys: lookups.filter((l): l is channel.Key => typeof l === "number"),
       names,
