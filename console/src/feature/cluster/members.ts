@@ -53,11 +53,11 @@ export interface Reading {
 }
 
 /** The key of the Core that the Console is connected to. No link leads to it. */
-export const HERE = "here";
+const HERE = "here";
 
 /** A Core in the picture. */
 export interface Member {
-  /** The key of the link that leads to it, or {@link HERE}. */
+  /** The key of the link that leads to it, or `here` for this Core. */
   key: string;
   name: string;
   state: State;

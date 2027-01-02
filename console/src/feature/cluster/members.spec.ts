@@ -11,12 +11,7 @@ import { link } from "@synnaxlabs/client";
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import {
-  type Cluster,
-  createCluster,
-  HERE,
-  type Reading,
-} from "@/feature/cluster/members";
+import { type Cluster, createCluster, type Reading } from "@/feature/cluster/members";
 
 const createLink = (
   name: string,
@@ -81,7 +76,7 @@ describe("createCluster", () => {
       [a.key]: reports(createLink("Stranger", uuid.create())),
     });
     expect(members.map(({ name }) => name)).toEqual(["Engine", "Pumps"]);
-    expect(pairs.map(({ ends }) => ends)).toEqual([[HERE, a.key]]);
+    expect(pairs.map(({ ends }) => ends)).toEqual([[members[0].key, a.key]]);
   });
 
   it("should keep the links of a Core that went away, in an unknown state", () => {
