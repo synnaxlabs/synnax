@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, renderHook } from "@testing-library/react";
+import type { FocusEvent } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTimeline } from "@/components/common/useTimeline";
@@ -109,6 +110,65 @@ describe("useTimeline", () => {
       advance(1000);
       expect(result.current.activeTab).toBe(1);
       expect(result.current.stepIndex).toBe(0);
+    });
+  });
+
+  describe("focus", () => {
+    // A focus event on a tab. jsdom has no :focus-visible, so the target answers it.
+    const focus = (visible: boolean): FocusEvent =>
+      ({ target: { matches: () => visible } }) as unknown as FocusEvent;
+
+    // A blur event of a tab, whose focus stays in the container or leaves it.
+    const blur = (inside: boolean): FocusEvent =>
+      ({ currentTarget: { contains: () => inside } }) as unknown as FocusEvent;
+
+    it("should pause while the keyboard focus is in the container", () => {
+      const { result } = renderHook(() => useTimeline(EXAMPLES));
+      act(() => result.current.containerProps.onFocus(focus(true)));
+      advance(1000);
+      expect(result.current.stepIndex).toBe(0);
+      expect(result.current.containerProps.style).toEqual({ "--play-state": "paused" });
+      act(() => result.current.containerProps.onBlur(blur(false)));
+      advance(100);
+      expect(result.current.stepIndex).toBe(1);
+    });
+
+    it("should play on after a click, which also leaves focus on a tab", () => {
+      const { result } = renderHook(() => useTimeline(EXAMPLES));
+      act(() => result.current.containerProps.onFocus(focus(false)));
+      advance(100);
+      expect(result.current.stepIndex).toBe(1);
+    });
+
+    it("should hold the step when the focus moves to another tab", () => {
+      const { result } = renderHook(() => useTimeline(EXAMPLES));
+      act(() => result.current.containerProps.onFocus(focus(true)));
+      const { playKey } = result.current;
+      act(() => result.current.containerProps.onBlur(blur(true)));
+      expect(result.current.containerProps.style).toEqual({ "--play-state": "paused" });
+      act(() => result.current.containerProps.onFocus(focus(true)));
+      expect(result.current.playKey).toBe(playKey);
+    });
+
+    it("should not restart a step that plays when a clicked tab loses focus", () => {
+      const { result } = renderHook(() => useTimeline(EXAMPLES));
+      act(() => result.current.containerProps.onFocus(focus(false)));
+      const { playKey } = result.current;
+      act(() => result.current.containerProps.onBlur(blur(false)));
+      expect(result.current.playKey).toBe(playKey);
+    });
+
+    it("should hold the step until both the pointer and the focus leave", () => {
+      const { result } = renderHook(() => useTimeline(EXAMPLES));
+      act(() => result.current.containerProps.onFocus(focus(true)));
+      act(() => result.current.containerProps.onMouseEnter());
+      const { playKey } = result.current;
+      act(() => result.current.containerProps.onMouseLeave());
+      advance(1000);
+      expect(result.current.stepIndex).toBe(0);
+      expect(result.current.playKey).toBe(playKey);
+      act(() => result.current.containerProps.onBlur(blur(false)));
+      expect(result.current.playKey).not.toBe(playKey);
     });
   });
 });

@@ -26,6 +26,12 @@ describe("VizTabs", () => {
     expect(screen.getByText("Beta").className).toBe("viz-tab viz-tab--active");
   });
 
+  it("should tell a screen reader which tab is active", () => {
+    render(<VizTabs tabs={TABS} active={1} onSelect={vi.fn()} />);
+    expect(screen.getByRole("button", { pressed: true }).textContent).toBe("Beta");
+    expect(screen.getByRole("button", { pressed: false }).textContent).toBe("Alpha");
+  });
+
   it("should report the index of the clicked tab", () => {
     const onSelect = vi.fn();
     render(<VizTabs tabs={TABS} active={0} onSelect={onSelect} />);

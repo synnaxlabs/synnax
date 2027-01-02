@@ -26,6 +26,7 @@ export const VizTabs = ({ tabs, active, onSelect }: VizTabsProps): ReactElement 
     {tabs.map(({ key, title, icon: TabIcon }, i) => (
       <button
         key={key}
+        aria-pressed={i === active}
         className={`viz-tab${i === active ? " viz-tab--active" : ""}`}
         onClick={() => onSelect(i)}
       >
