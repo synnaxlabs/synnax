@@ -489,6 +489,160 @@ An Owner gives the user a role with more permissions. See
 </Problem.Fix>
 </Problem.Body>
 
+### The login card does not show the provider
+
+<Problem.Body>
+<Problem.Cause>
+
+The Core could not read the discovery document of the provider, or provider login is
+off. When password login is also off, the card shows **No way to log in**. For a
+document that it cannot read, the log of the Core has the line
+`OIDC provider unavailable` with the cause.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Make sure that the Core computer can open the `issuer` URL plus
+`/.well-known/openid-configuration`, and that the `issuer` value in that document is the
+same as `issuer` in the configuration file. When the login card opens, the Core reads
+the document again, at most once every 30 seconds. Thus wait 30 seconds, open the card,
+and open it again after a few seconds. If the log has no such line, check that the Core
+reads the file with `oidc-providers`, that you restarted it, and that `--auth-methods`
+includes `oidc`.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The provider shows an error about the redirect address
+
+<Problem.Body>
+<Problem.Cause>
+
+The provider does not have the address that the Console returns to. Google calls the
+error `redirect_uri_mismatch`, and Microsoft Entra ID calls it `AADSTS50011`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Add the
+[redirect address](/reference/enterprise/openid-connect#register-the-core-at-the-provider)
+of the Console to the client at the provider. For the browser Console, use the scheme,
+host, and port of the page with a `/` at the end, and no path. Leave out port 443. For
+the desktop Console, the provider must accept any port on `127.0.0.1`. Okta may not, so
+with Okta use the browser Console.
+
+</Problem.Fix>
+</Problem.Body>
+
+### The provider refused the login
+
+<Problem.Body>
+<Problem.Cause>
+
+The provider returned an error, or the Core did not accept its answer. When the message
+ends with a reason, the reason comes from the provider. When it tells you to read the
+log, the log of the Core has the line `OIDC provider refused a login` with the cause.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Find the cause:
+
+- **`invalid_client`** -> `client-id` or `client-secret` is wrong, or the secret ended.
+  Make a new secret at the provider, put it in the configuration file, and restart the
+  Core.
+- **`invalid_grant`** -> the login took too long or was used twice. Log in again.
+- **`token is expired`** -> the clock of the Core or the provider is wrong. Correct it.
+- **`the token response has no ID token`** -> the client at the provider is not an
+  OpenID Connect client. Make one that is.
+
+</Problem.Fix>
+</Problem.Body>
+
+### You cancelled the login, or the provider refused it
+
+<Problem.Body>
+<Problem.Cause>
+
+The person closed the login at the provider, or the provider does not let the account
+use the Core. The provider can show its own text in place of this message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Log in again. If it fails again, give the account access to the client of the Core at
+the provider, such as an assignment in Okta.
+
+</Problem.Fix>
+</Problem.Body>
+
+### No user is linked to this account
+
+<Problem.Body>
+<Problem.Cause>
+
+The provider accepted the account, but no Synnax user has it. The log of the Core has
+the line `OIDC account has no linked user`.
+
+</Problem.Cause>
+<Problem.Fix>
+
+[Send the person an invite](/reference/enterprise/users#invite-a-user). A person who can
+log in with a password can
+[link the account](/reference/enterprise/openid-connect#give-people-access) instead.
+
+</Problem.Fix>
+</Problem.Body>
+
+### This invite code is not valid
+
+<Problem.Body>
+<Problem.Cause>
+
+The invite was used, was replaced or revoked, or is more than 24 hours old.
+
+</Problem.Cause>
+<Problem.Fix>
+
+[Create a new invite](/reference/enterprise/users#invite-a-user) and send it to the
+person.
+
+</Problem.Fix>
+</Problem.Body>
+
+### Provider login needs HTTPS
+
+<Problem.Body>
+<Problem.Cause>
+
+The browser Console is open on a page without HTTPS, where a browser cannot log in
+through a provider.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the Console at the `https://` address of the Core, or use the desktop Console. For
+a Core that runs with `--insecure`, [set up TLS](/reference/enterprise/tls).
+
+</Problem.Fix>
+</Problem.Body>
+
+### The login timed out
+
+<Problem.Body>
+<Problem.Cause>
+
+The browser did not return to the Console. The desktop Console waits five minutes for a
+login, and a new login ends the one before it.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Log in again, and finish the login in the browser on the same computer.
+
+</Problem.Fix>
+</Problem.Body>
+
 <Divider.Divider x />
 
 ## License problems

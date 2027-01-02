@@ -61,6 +61,10 @@ export const ENTERPRISE_NAV: Nav.PageNavNode = {
       name: "Users",
     },
     {
+      href: "/reference/enterprise/openid-connect",
+      name: "OpenID Connect login",
+    },
+    {
       href: "/reference/enterprise/service",
       name: "Run as a service",
     },

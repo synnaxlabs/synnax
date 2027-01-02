@@ -1,0 +1,285 @@
+---
+title: "Set up OpenID Connect login"
+description:
+  "Let users log in to a Synnax Core through your identity provider, such as Keycloak,
+  Microsoft Entra ID, Okta, or Google."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@synnaxlabs/site-common/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+export const components = mdxOverrides;
+
+With OpenID Connect (OIDC), users log in to a Synnax Core with their company account.
+You register the Core at your identity provider, add the provider to the configuration
+file of the Core, and then give each person access. To let everyone at your company in
+through a link, see
+[let your company log in from a link](#let-your-company-log-in-from-a-link).
+
+Before you start, make sure that:
+
+- You can edit the configuration file of the Core and restart it.
+- The Core can reach the provider over HTTPS.
+- The Core uses [TLS](/reference/enterprise/tls), if people use the browser Console. A
+  browser can log in through a provider only on a page served over HTTPS.
+
+<Divider.Divider x />
+
+## Register the Core at the provider
+
+These steps are the same for each provider. The
+[differences between providers](#differences-between-providers) are below.
+
+1. At the provider, create an OpenID Connect client that uses the authorization code
+   flow.
+2. Add the redirect address of each Console that people use:
+
+   | Console | Redirect address                                                                           |
+   | ------- | ------------------------------------------------------------------------------------------ |
+   | Desktop | `http://127.0.0.1/callback`                                                                |
+   | Browser | The scheme, host, and port of the page, then `/`, such as `https://core.example.com:9090/` |
+
+   The desktop Console uses a free port for each login, so the provider must accept any
+   port on `127.0.0.1`. For the browser Console, add each address that people open it
+   from, with no path. Leave out port 443, as a browser does.
+
+3. Copy the client ID, and the client secret if the provider makes one.
+4. Find the issuer URL of the provider. The page at that URL plus
+   `/.well-known/openid-configuration` must open, and its `issuer` value must be the
+   same as the URL.
+
+<Divider.Divider x />
+
+## Differences between providers
+
+### Keycloak
+
+1. [Create a client](https://www.keycloak.org/docs/latest/server_admin/index.html#oidc_clients)
+   with the type **OpenID Connect**. Turn on **Client authentication** and **Standard
+   flow**.
+2. Add both redirect addresses to **Valid redirect URIs**. Keycloak
+   [accepts any port](https://www.keycloak.org/securing-apps/oidc-layers) for
+   `http://127.0.0.1`.
+3. Copy the client secret from the **Credentials** tab.
+4. To end sessions when Keycloak logs a user out, turn off **Front channel logout** and
+   set **Backchannel logout URL** to the
+   [logout address of the Core](#end-sessions-from-the-provider).
+
+The issuer is `https://sso.example.com/realms/your-realm`.
+
+### Microsoft Entra ID
+
+1. [Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app)
+   for a single tenant.
+2. Under **Authentication**, add the browser address to the **Web** platform.
+3. Add `http://127.0.0.1/callback` to `redirectUris` of `web` in the
+   [application manifest](https://learn.microsoft.com/en-us/entra/identity-platform/reference-microsoft-graph-app-manifest).
+   The portal
+   [does not accept this address](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url#prefer-127001-over-localhost)
+   in its text box. Entra ID ignores the port of a loopback address.
+4. Create a client secret. It has an end date: replace it in the configuration file
+   before that date, or logins stop.
+
+The issuer is `https://login.microsoftonline.com/your-tenant-id/v2.0`. Use the tenant
+ID. `common` and `organizations` do not work, because their `issuer` value is not the
+same as the URL.
+
+### Okta
+
+1. [Create an app integration](https://help.okta.com/oie/en-us/content/topics/apps/apps_app_integration_wizard_oidc.htm)
+   with the sign-in method **OIDC - OpenID Connect** and the type **Web Application**.
+2. Add the browser address to **Sign-in redirect URIs**.
+3. Under **Assignments**, select who can log in to the Core.
+
+The issuer is the
+[address of your Okta organization](https://developer.okta.com/docs/concepts/auth-servers/),
+such as `https://your-org.okta.com`.
+
+Login through Okta from the desktop Console is not confirmed, because Okta may not
+accept any port on `127.0.0.1`, so use the browser Console or a password.
+
+### Google
+
+Google has separate client types for browser and desktop apps, so you
+[create two clients](https://support.google.com/cloud/answer/15549257):
+
+1. For the browser Console, create a client of the type **Web application**. Add the
+   browser address to **Authorized redirect URIs**. Google
+   [refuses an IP address and a private domain](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation),
+   so the Core needs a public domain name.
+2. For the desktop Console, create a client of the type **Desktop app**. It needs
+   [no redirect address](https://developers.google.com/identity/protocols/oauth2/native-app).
+3. Add one entry for each client to `oidc-providers`, with names such as
+   `google-browser` and `google-desktop`. The login card shows both, and each works only
+   in its own Console. An account that is linked through one can log in through both.
+
+The issuer of both is `https://accounts.google.com`. To let only your Google Workspace
+organization log in, set the
+[user type](https://support.google.com/cloud/answer/15549945) to **Internal**. With
+**External**, any Google account can log in, so do not set
+[`user-creation-enabled`](#give-people-access) then.
+
+<Divider.Divider x />
+
+## Add the provider to the Core
+
+1. Add the provider to the
+   [configuration file](/reference/enterprise/cli-reference#configuration-files) of the
+   Core. A Core that runs as a [service](/reference/enterprise/service) has its own
+   `config.yaml`.
+
+   ```yaml
+   oidc-providers:
+     - name: company-sso
+       issuer: https://sso.example.com/realms/your-realm
+       client-id: your-client-id
+       client-secret: your-client-secret
+   ```
+
+   Leave out `client-secret` if the provider gave you none. For the other fields, see
+   the
+   [provider reference](/reference/enterprise/cli-reference#openid-connect-providers).
+
+2. Restart the Core.
+3. Open the login card of the Core. It shows **Log in with** and the name of the
+   provider. If it does not, see
+   [the login card does not show the provider](/reference/enterprise/troubleshooting#the-login-card-does-not-show-the-provider).
+
+Keep password login on until an Owner has logged in through the provider.
+
+<Divider.Divider x />
+
+## Give people access
+
+A provider account cannot log in until it is linked to a Synnax user. The Core never
+links an account because its name or email matches a user.
+
+- **New person** -> [register a user](/reference/enterprise/users#register-a-user), then
+  [send an invite](/reference/enterprise/users#invite-a-user). The person enters the
+  code on the login card and logs in through the provider, which links the account.
+- **Person who already logs in with a password** -> the person opens the **Profile**
+  page of Settings and clicks **Link** and the name of the provider.
+- **Every account of the provider** -> set `user-creation-enabled: true` on the
+  provider. The first login of an account then creates a user with the **Viewer** role.
+
+<Note.Note variant="warning">
+  With `user-creation-enabled`, every account that the provider accepts can read all the
+  data of the Core. Never set it for a provider where anyone can make an account.
+</Note.Note>
+
+### Let your company log in from a link
+
+A few people at your company use Synnax, and they send a link to a colleague who has no
+Synnax user. To let the colleague log in with a company Google account:
+
+1. Give the Core a public domain name and [TLS](/reference/enterprise/tls), with a
+   certificate that the browsers of your colleagues trust. Its address is then, for
+   example, `https://core.example.com:9090`.
+2. At Google, set the user type to **Internal**, so that only accounts of your company
+   can log in. Then create the browser client. See [Google](#google).
+3. Add the provider to the configuration file of the Core, with `user-creation-enabled`,
+   and restart the Core:
+
+   ```yaml
+   oidc-providers:
+     - name: google
+       issuer: https://accounts.google.com
+       client-id: your-client-id
+       client-secret: your-client-secret
+       user-creation-enabled: true
+   ```
+
+4. Send the address of the Core, or a link that you copied in the browser Console at
+   that address. The colleague opens it in a browser and clicks **Log in with Google**.
+
+The first login creates a user with the **Viewer** role. A Viewer can read all the data
+of the Core and changes nothing. This is true for every account of your company, not
+only for the people who get a link. To let a person do more, an Owner
+[changes the role](/reference/enterprise/users#change-a-role).
+
+With another provider, do the same steps, and let only the accounts of your company use
+the client.
+
+<Divider.Divider x />
+
+## Require a second factor
+
+Synnax has no second factor for a username and password. To require one, require it at
+the provider and turn password login off:
+
+1. At the provider, require a second factor for each person who can log in to the Core.
+   The Core does not check that the provider used one.
+2. Make sure that an Owner has logged in through the provider, and that each other
+   person has a linked account.
+3. Make sure that each Driver and script logs in with an API key. With password login
+   off, one that uses a password cannot connect to the Core. A Driver that logs
+   `Failed to enroll Driver` can still use a password: to fix it, see
+   [install the Driver](/reference/enterprise/driver/install).
+4. In the configuration file of the Core, leave `password` out of
+   [`auth-methods`](/reference/enterprise/cli-reference#auth-methods), so that no one
+   can go around the provider:
+
+   ```yaml
+   auth-methods:
+     - oidc
+     - api_key
+   ```
+
+5. Restart the Core. Sessions opened with a password end.
+
+API keys do not pass through the provider, so they have no second factor. Drivers need
+them, so keep `api_key` on, and delete each key that no Driver or script uses.
+
+The command `synnax-driver login` needs a password. To add a Driver on Windows, turn
+password login on for that time. On other systems, create the Driver in the Console and
+give it the API key.
+
+A site with no internet connection can run its own provider, such as Keycloak, on its
+own network.
+
+<Note.Note variant="warning">
+  With password login off, the root user cannot log in with a password either. If the
+  provider is down, or you remove it from the configuration file, no one can log in
+  through it. Open sessions and API keys continue to work while the provider is down.
+</Note.Note>
+
+To get back in, add `password` to `auth-methods`, restart the Core, and log in as the
+root user. The Core keeps the root password while password login is off. If you do not
+know it, [set a new one](/reference/enterprise/users#the-root-user) at the same restart.
+You need access to the computer of the Core for this.
+
+<Divider.Divider x />
+
+## When a person leaves
+
+The Core checks an account with the provider only at login. A session that is open stays
+open after you block the account at the provider. A password or an API key of the user
+also continues to work. Do both steps, in this order:
+
+1. Block the account at the provider, or remove its access to the Core. If you delete
+   only the user and `user-creation-enabled` is set, the next login makes a new user.
+2. [Delete the user](/reference/enterprise/users#delete-users) in the Console. This ends
+   all sessions of the user at once, and removes the password, the API keys, and the
+   linked accounts. First give each script that uses one of the API keys a key of
+   another user.
+
+### End sessions from the provider
+
+With back-channel logout, the provider tells the Core when it logs a user out, and the
+Core ends the sessions that the user opened through that account. Set the back-channel
+logout URL of the client to this path on the address of the Core:
+
+```text
+https://core.example.com:9090/api/v1/auth/oidc/backchannel-logout
+```
+
+The provider must reach the Core at that address and trust its certificate. Sessions
+opened with a password or an API key stay open, so still delete the user when a person
+leaves.
+
+Keycloak supports back-channel logout. Google,
+[Microsoft Entra ID](https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc#single-sign-out),
+and [Okta](https://developer.okta.com/docs/guides/single-logout/openidconnect/main/) do
+not document it for OpenID Connect clients. With them, a session stays open until you
+delete the user, or until it is idle for the
+[session idle timeout](/reference/enterprise/cli-reference#start), 7 days by default.
