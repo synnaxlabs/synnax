@@ -128,6 +128,13 @@ Memory struct {
             and all go when a person asks to copy everything again.
         """
     }
+    asked     channel.Key[]             {
+        @doc value """
+            are the channels on this Core that a person asked to copy again, until the
+            other Core is owed nothing old of them. Only then may this Core replace the
+            old samples of a copy that gets single samples.
+        """
+    }
     deletes   Span[]                    {
         @doc value "holds the deletes that the other Core has not made, oldest first."
     }

@@ -20,8 +20,9 @@ import (
 )
 
 // Adopted holds, for each channel here, the times for which its copy had samples when a
-// link took it over. Nobody asked to replace those, so an Engine deletes none of them,
-// and sends only what the copy lacks. It is safe for concurrent use.
+// link took it over. Nobody asked to replace those, so an Engine deletes none of them
+// for a group, and sends only the groups that the copy lacks. It is safe for concurrent
+// use.
 type Adopted struct {
 	mu        sync.Mutex
 	byChannel map[channel.Key][]telem.TimeRange
@@ -71,11 +72,7 @@ func (a *Adopted) Keep(key channel.Key, owed []telem.TimeRange) []telem.TimeRang
 	}
 	end := ranges[len(ranges)-1].End
 	last := telem.TimeRange{Start: end - 1, End: end}
-	left := without(ranges, []telem.TimeRange{last})
-	if len(owed) > 0 {
-		owed = join(slices.Clone(owed))
-	}
-	left = append(overlap(left, owed), last)
+	left := overlap(ranges, join(append(slices.Clone(owed), last)))
 	a.set(key, left)
 	return left
 }

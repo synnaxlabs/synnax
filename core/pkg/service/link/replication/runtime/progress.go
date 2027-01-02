@@ -291,6 +291,13 @@ type progress struct {
 	deletes  *engine.Deletes
 	// adopted holds what the copies had when the link took them over.
 	adopted *engine.Adopted
+	// asked holds the channels to copy again because a person asked, until the other
+	// Core is owed nothing old of them.
+	asked *engine.Asked
+	// again is true from when a person asks to copy everything again until the next
+	// start. What the start finds there counts as asked too, also when the progress
+	// held none of it.
+	again bool
 	// coverage puts what leaves this Core in deletes.
 	coverage *cover.Coverage
 	// sinceAsk holds the deletes here of every channel since a person asked for the
@@ -343,6 +350,7 @@ func newProgress(
 		fills:     late.NewFills(maxFills),
 		deletes:   deletes,
 		adopted:   engine.NewAdopted(),
+		asked:     engine.NewAsked(),
 		coverage:  cover.New(deletes, commits),
 		sinceAsk:  engine.NewDeletes(),
 		positions: make(map[channel.Key]telem.TimeStamp),
@@ -368,6 +376,7 @@ func (p *progress) load(m Memory) {
 	p.deleted = set.New(m.Deleted...)
 	p.lost = set.New(m.Lost...)
 	p.thinned = set.New(m.Thinned...)
+	p.asked.Add(m.Asked...)
 	p.trackLocked()
 	var fills []late.Fill
 	for _, span := range m.Fills {
@@ -506,6 +515,8 @@ func (p *progress) goBackLocked(ends map[channel.Key]telem.TimeStamp) {
 // that works. p.mu must be held.
 func (p *progress) forgetLocked() {
 	p.memory = Memory{Core: p.memory.Core}
+	p.again = false
+	p.asked.Keep(func(channel.Key) bool { return false })
 	clear(p.positions)
 	clear(p.deleted)
 	clear(p.lost)
@@ -534,6 +545,7 @@ func (p *progress) forgetCopies(ctx context.Context) error {
 		Start:    p.memory.Start,
 		Lost:     slices.Sorted(maps.Keys(p.positions)),
 		Thinned:  p.memory.Thinned,
+		Asked:    slices.Sorted(maps.Keys(p.positions)),
 		Deletes:  p.memory.Deletes,
 		ReadBack: p.memory.ReadBack,
 	}
@@ -559,6 +571,8 @@ func (p *progress) forgetCopies(ctx context.Context) error {
 	p.refusedUnits = nil
 	p.fills.Start(left.Start)
 	p.adopted.Track(nil)
+	p.asked.Add(left.Asked...)
+	p.again = true
 	return nil
 }
 
@@ -810,7 +824,9 @@ func (p *progress) begin(
 	p.memory.Projects = fromPairs(pairs)
 	started := make(map[channel.Key][]telem.TimeRange)
 	for _, c := range added {
-		if !lo.HasKey(p.positions, c.Key()) {
+		if p.again {
+			p.asked.Add(c.Key())
+		} else if !lo.HasKey(p.positions, c.Key()) {
 			started[c.Key()] = adopted[c.Key()]
 		}
 		p.positions[c.Key()] = p.memory.Start
@@ -820,6 +836,7 @@ func (p *progress) begin(
 	for key, ranges := range started {
 		p.adopted.Set(key, ranges)
 	}
+	p.again = false
 }
 
 // cover makes the policies of from those that decide which deletes cross, unless the
@@ -911,6 +928,22 @@ func (p *progress) collectLocked() {
 	p.memory.Lost = slices.Sorted(maps.Keys(p.lost))
 	p.memory.Thinned = slices.Sorted(maps.Keys(p.thinned))
 	p.memory.Adopted = p.keepAdoptedLocked()
+	p.memory.Asked = p.keepAskedLocked()
+}
+
+// keepAskedLocked drops the asked channels of which the other Core is owed nothing old,
+// and returns those left. p.mu must be held, and the positions and the late data of the
+// memory must be those of now.
+func (p *progress) keepAskedLocked() channel.Keys {
+	owed := make(set.Set[channel.Key])
+	for _, span := range p.memory.Fills {
+		owed.Add(span.Channels...)
+	}
+	return p.asked.Keep(func(key channel.Key) bool {
+		sent, ok := p.positions[key]
+		return ok &&
+			(owed.Contains(key) || p.lost.Contains(key) || sent <= p.memory.Start)
+	})
 }
 
 // keepAdoptedLocked drops the adopted times that the other Core is not owed any more,

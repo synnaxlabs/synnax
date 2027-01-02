@@ -81,6 +81,13 @@ func (mv Memory) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
+	w.Bool(mv.Asked != nil)
+	if mv.Asked != nil {
+		w.Uint32(uint32(len(mv.Asked)))
+		for i := range mv.Asked {
+			w.Uint32(uint32(mv.Asked[i]))
+		}
+	}
 	w.Bool(mv.Deletes != nil)
 	if mv.Deletes != nil {
 		w.Uint32(uint32(len(mv.Deletes)))
@@ -254,6 +261,28 @@ func (mv *Memory) DecodeOrc(r *orc.Reader) error {
 			for i := range mv.Adopted {
 				if err = mv.Adopted[i].DecodeOrc(r); err != nil {
 					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			mv.Asked = make([]channel.Key, n)
+			for i := range mv.Asked {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					mv.Asked[i] = channel.Key(rawV)
 				}
 			}
 		}

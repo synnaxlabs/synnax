@@ -92,6 +92,10 @@ type Memory struct {
 	// time goes once this Core owes nothing of it, except for the last sample, and all
 	// go when a person asks to copy everything again.
 	Adopted []Span `json:"adopted" msgpack:"adopted"`
+	// Asked are the channels on this Core that a person asked to copy again, until the
+	// other Core is owed nothing old of them. Only then may this Core replace the old
+	// samples of a copy that gets single samples.
+	Asked []channel.Key `json:"asked" msgpack:"asked"`
 	// Deletes holds the deletes that the other Core has not made, oldest first.
 	Deletes []Span `json:"deletes" msgpack:"deletes"`
 	// ReadBack is the last read-back that a person asked for. Absent when every sample

@@ -12,6 +12,7 @@ package runtime_test
 import (
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -264,7 +266,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
 	)
 
-	It("Should add a late sample inside old averages without being asked", func(
+	It("Should add a late sample between old averages without being asked", func(
 		ctx SpecContext,
 	) {
 		here.store(ctx, keys, 1, 2, 3, 4, 5, 6)
@@ -338,6 +340,35 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		here.store(ctx, keys, 51)
 		here.settle(ctx, keys, 44)
 		becomes(ctx, other, all.values...)
+	})
+
+	It("Should replace old samples at once when the memory could not be read", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		copyAs(ctx, eachFourth, eachFourth.values...)
+		here.close()
+		testutil.Corrupt[uuid.UUID, *runtime.Memory](ctx, here.DB)
+		here.reopen(ctx)
+		here.apply(ctx, wholeCoreAs(line, all.Samples))
+		again(ctx)
+		becomes(ctx, other, all.values...)
+	})
+
+	It("Should replace nothing any more once what a person asked for is there", func(
+		ctx SpecContext,
+	) {
+		storeOld(ctx)
+		copyAs(ctx, all, all.values...)
+		here.cut(line)
+		again(ctx)
+		Expect(here.memoryOf(ctx, other)).
+			To(HaveField("Asked", Equal([]channel.Key{keys[0]})))
+		here.restore(line)
+		here.settle(ctx, keys, 24)
+		Eventually(here.memoryOf).WithArguments(ctx, other).
+			WithTimeout(10 * time.Second).
+			Should(HaveField("Asked", BeEmpty()))
 	})
 
 	It("Should fill only the groups that a taken over copy lacks", func(

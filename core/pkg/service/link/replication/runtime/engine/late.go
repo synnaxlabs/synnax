@@ -48,8 +48,7 @@ type lateSender struct {
 	*plain
 	owed
 	frames *queue
-	// replaced holds the channels whose copies lose what they hold at the times that
-	// the sender sends.
+	// replaced holds the channels of Copy.Replaced.
 	replaced set.Set[channel.Key]
 	// window is the length of the next part.
 	window Window
@@ -82,6 +81,12 @@ func (s *lateSender) run(ctx context.Context) error {
 	}
 }
 
+// replaces reports whether the copy of the channel with key loses what it holds at the
+// times that the sender sends.
+func (s *lateSender) replaces(key channel.Key) bool {
+	return s.replaced.Contains(key) && s.cfg.Asked.contains(key)
+}
+
 // sendPart sends the newest part of the spans. It returns false when there is nothing
 // to send, or when the other Core did not take the part.
 func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
@@ -109,7 +114,7 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	defer s.parts.Unlock()
 	start := time.Now()
 	if unknown := lo.Filter(s.spans, func(sp *span, i int) bool {
-		return !sp.asked && s.replaced.Contains(sp.Channel) &&
+		return !sp.asked && s.replaces(sp.Channel) &&
 			len(within(free[i], part)) > 0
 	}); len(unknown) > 0 {
 		return s.ask(ctx, unknown)
@@ -205,8 +210,9 @@ func (s *lateSender) read(
 	return it.Error()
 }
 
-// makeRoom deletes what the replaced copies hold at the times of reads. The spans still
-// owe those times until the other Core stored them.
+// makeRoom deletes what the replaced copies hold at the times of reads. What left this
+// Core since it loaded the spans stays there. The spans still owe the times until the
+// other Core stored them.
 func (s *lateSender) makeRoom(
 	ctx context.Context,
 	reads map[telem.TimeRange]channel.Keys,
@@ -215,10 +221,18 @@ func (s *lateSender) makeRoom(
 	deletes := make(map[telem.TimeRange]channel.Keys)
 	for r, keys := range reads {
 		for _, sp := range s.spans {
-			if !s.replaced.Contains(sp.Channel) || !slices.Contains(keys, sp.Channel) {
+			if !slices.Contains(keys, sp.Channel) || !s.replaces(sp.Channel) {
 				continue
 			}
-			for _, tr := range within(sp.held, r) {
+			held := within(sp.held, r)
+			if len(held) == 0 {
+				continue
+			}
+			here, err := s.cfg.Channel.TimesWithData(ctx, sp.Channel, r)
+			if err != nil {
+				return err
+			}
+			for _, tr := range overlap(held, here) {
 				if !slices.Contains(deletes[tr], sp.Channel) {
 					deletes[tr] = append(deletes[tr], sp.Channel)
 				}
@@ -249,7 +263,7 @@ func (s *lateSender) makeRoom(
 }
 
 // ask asks the other Core for which times of spans it holds samples, and takes those
-// out of the spans. A replaced copy only keeps its adopted times. It returns false, and
+// out of the spans of the copies that it does not replace. It returns false, and
 // changes nothing, when a delete waits for the part. It returns ErrRefused when the
 // other Core holds the same times of each span as the sender knew. Samples can land
 // there between an answer and the next part, such as those of a commit whose answer a
@@ -280,10 +294,9 @@ func (s *lateSender) ask(ctx context.Context, spans []*span) (bool, error) {
 		held := answers[i]
 		changed = changed || !sp.asked || !slices.Equal(held, sp.held)
 		sp.asked, sp.held = true, held
-		if s.replaced.Contains(sp.Channel) {
-			held = overlap(held, s.cfg.Adopted.of(sp.Channel, sp.TimeRange))
+		if !s.replaces(sp.Channel) {
+			sp.ranges = without(sp.ranges, held)
 		}
-		sp.ranges = without(sp.ranges, held)
 	}
 	if !changed {
 		return true, ErrRefused

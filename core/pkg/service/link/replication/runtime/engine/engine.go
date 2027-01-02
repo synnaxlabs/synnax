@@ -69,7 +69,7 @@ type Copy struct {
 	Aggregation telem.Aggregation
 	// Replaced is true for a copy that can hold other samples than it gets now, such as
 	// fewer of them, or averages. The Engine deletes what such a copy holds at the
-	// times that it sends, except for Config.Adopted.
+	// times that it sends, while Config.Asked holds its channel.
 	Replaced bool
 	// Waits is true for a copy that takes no samples yet. The Engine sends it nothing,
 	// and keeps what it owes for a later Engine.
@@ -116,6 +116,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Adopted *Adopted
+	// Asked holds the channels whose copies lose what they hold where the Engine sends
+	// late samples. The Engine only fills the others.
+	//
+	// [REQUIRED]
+	Asked *Asked
 	// Crosses returns those of keys, channels here, whose copies must lose what is
 	// deleted here. The Engine calls it right before each delete on the other Core. For
 	// the other channels it only looks again for what this Core stores after a delete.
@@ -207,6 +212,7 @@ func (c Config) Override(other Config) Config {
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
 	c.Adopted = override.Nil(c.Adopted, other.Adopted)
+	c.Asked = override.Nil(c.Asked, other.Asked)
 	c.Crosses = override.Nil(c.Crosses, other.Crosses)
 	c.Copies = override.Nil(c.Copies, other.Copies)
 	c.GiveUnits = override.Nil(c.GiveUnits, other.GiveUnits)
@@ -231,6 +237,7 @@ func (c Config) Validate() error {
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
 	v.NotNil("adopted", c.Adopted)
+	v.NotNil("asked", c.Asked)
 	v.NotNil("crosses", c.Crosses)
 	v.NotNil("copies", c.Copies)
 	v.NotNil("give_units", c.GiveUnits)
