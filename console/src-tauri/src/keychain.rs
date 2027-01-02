@@ -13,7 +13,8 @@
 
 use std::sync::Mutex;
 
-use keyring::{Entry, Error};
+use desktop::credentials;
+use keyring_core::{Entry, Error};
 use tauri::State;
 
 /// The keychain service every Console token is stored under.
@@ -25,7 +26,7 @@ const SERVICE: &str = "com.synnaxlabs.console";
 pub struct Lock(Mutex<()>);
 
 fn entry(account: &str) -> Result<Entry, String> {
-    Entry::new(SERVICE, account).map_err(|e| e.to_string())
+    credentials::entry(SERVICE, account, None).map_err(|e| e.to_string())
 }
 
 fn delete(entry: &Entry, expected: Option<&str>) -> Result<(), String> {
@@ -81,13 +82,18 @@ mod tests {
     use super::*;
 
     fn stored(token: &str) -> Entry {
-        let inner = keyring_core::mock::Store::new()
+        let entry = keyring_core::mock::Store::new()
             .unwrap()
             .build(SERVICE, "account", None)
             .unwrap();
-        let entry = Entry { inner };
         entry.set_password(token).unwrap();
         entry
+    }
+
+    #[test]
+    fn names_an_entry_by_the_service_and_its_account() {
+        let names = (SERVICE.to_string(), "account".to_string());
+        assert_eq!(entry("account").unwrap().get_specifiers(), Some(names));
     }
 
     #[test]

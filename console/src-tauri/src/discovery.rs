@@ -11,7 +11,6 @@
 //! file, and the API key in the OS keychain. The client libraries read the key through
 //! the helper program that the discovery file names.
 
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,6 +18,8 @@ use std::process::ExitCode;
 use keyring_core::{Entry, Error};
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 use serde_json::{Map, Value};
+
+use crate::credentials;
 
 /// The keychain service and account of the API key.
 pub const KEY_SERVICE: &str = "com.synnaxlabs.desktop";
@@ -82,16 +83,9 @@ pub fn legacy_path(home: &Path) -> PathBuf {
 
 /// Returns the keychain entry of the API key.
 pub fn key_entry() -> io::Result<Entry> {
-    keyring::Entry::store_status()
-        .as_ref()
-        .map_err(|err| io::Error::other(err.to_string()))?;
-    let mut modifiers = HashMap::new();
     // The uninstall docs name the Windows credential by this target name.
     let target = format!("{KEY_ACCOUNT}@{KEY_SERVICE}");
-    if cfg!(windows) {
-        modifiers.insert("target", target.as_str());
-    }
-    Entry::new_with_modifiers(KEY_SERVICE, KEY_ACCOUNT, &modifiers).map_err(io::Error::other)
+    credentials::entry(KEY_SERVICE, KEY_ACCOUNT, Some(&target)).map_err(io::Error::other)
 }
 
 /// Returns the API key that Synnax Desktop 1.1 saved in plaintext in the discovery file
@@ -234,6 +228,14 @@ mod tests {
 
     fn stored(path: &Path) -> serde_json::Value {
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn names_the_key_entry_by_its_service_and_account() {
+        let entry = key_entry().unwrap();
+        // On Windows, the target name replaces them.
+        let names = (!cfg!(windows)).then(|| (KEY_SERVICE.to_string(), KEY_ACCOUNT.to_string()));
+        assert_eq!(entry.get_specifiers(), names);
     }
 
     #[test]

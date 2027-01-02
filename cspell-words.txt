@@ -971,7 +971,9 @@ xtime
 xtypes
 xyflow
 yakt
+zbus
 zeroable
 zidx
 zitadel
 zram
+zvariant
