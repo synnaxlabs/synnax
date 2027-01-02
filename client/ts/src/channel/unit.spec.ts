@@ -98,6 +98,27 @@ describe("unit", () => {
     ]);
   });
 
+  it("should take back a unit that the Core refuses", async () => {
+    // The Core refuses a change while a writer has a stored channel open.
+    const ch = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      unit: "psi",
+    });
+    const writer = await client.openWriter({
+      start: TimeStamp.now(),
+      channels: ch.key,
+    });
+    try {
+      const sent = client.channels.dispatch(ch.key, channel.setUnit({ unit: "bar" }));
+      expect(cachedUnit(client, ch.key)).toEqual(["bar", 0, { 0: "psi" }]);
+      await expect(sent).rejects.toThrow("cannot change the unit while");
+      expect(cachedUnit(client, ch.key)).toEqual(["psi", 0, { 0: "psi" }]);
+    } finally {
+      await writer.close();
+    }
+  });
+
   it("should learn a unit that another client sets", async () => {
     const live = createTestClient();
     await waitForCacheCurrent(live);
