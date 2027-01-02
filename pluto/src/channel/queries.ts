@@ -46,6 +46,7 @@ import { expressionRefusal } from "@/channel/expressionRefusal";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
+import { Project } from "@/project";
 import { Synnax } from "@/synnax";
 
 /**
@@ -632,7 +633,10 @@ export interface UseListReturn extends Flux.UseListReturn<
   matches: (key: channel.Key) => boolean | null;
 }
 
-/** Lists the channels that are not built-in, unless the query sets `where.builtin`. */
+/**
+ * Lists the channels that are not built-in, unless the query sets `where.builtin`. In a
+ * document, it leaves out those that the document cannot refer to.
+ */
 export const useList = ({
   query: base,
   filter,
@@ -642,7 +646,11 @@ export const useList = ({
   "itemQuery" | "name"
 > = {}): UseListReturn => {
   const client = Synnax.use();
-  const listQuery = base === null ? null : normalizeListQuery(base ?? {});
+  const where = Project.useDocumentWhere(base?.where);
+  const listQuery =
+    base === null
+      ? null
+      : normalizeListQuery({ ...base, ...(where != null && { where }) });
   const list = Flux.useList((c) => c.channels, {
     ...rest,
     filter,

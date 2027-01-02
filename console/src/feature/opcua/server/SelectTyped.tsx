@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import "@/feature/opcua/server/SelectTyped.css";
 
 import { opcua } from "@synnaxlabs/client";
-import { Location } from "@synnaxlabs/pluto";
+import { Location, Project } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK } from "@/feature/opcua/server/Connect";
@@ -45,8 +45,10 @@ export const TYPED_SOURCE: Device.SelectSource = {
   },
 };
 
-const TypedAny = ({ children }: Device.AnyProps): ReactElement =>
-  children(useMultiple({ limit: 1 }).length > 0);
+const TypedAny = ({ children }: Device.AnyProps): ReactElement => {
+  const isUsable = Project.useDocumentFilter();
+  return children(useMultiple({}).some(isUsable));
+};
 
 /** Reads the typed OPC UA servers for a task form with no server. */
 export const TYPED_NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {

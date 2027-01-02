@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -132,6 +132,7 @@ export interface VisualizationQuery {
   groups?: group.Key[];
   grouped?: boolean;
   projects?: project.Key[];
+  not?: { projects: project.Key[] };
 }
 
 /** The calls that every visualization client answers. */
@@ -167,12 +168,13 @@ export type RetrieveSiblingsQuery = {
 
 export interface Sibling extends record.KeyedNamed<string> {
   type: VisualizationType;
+  /** The project that holds the visualization. Absent when global. */
+  project?: project.Key;
 }
 
 /**
- * Retrieves the visualizations of the given types that share the queried
- * visualization's project, excluding the visualization itself. Returns an empty list
- * when the visualization belongs to no project.
+ * Retrieves the visualizations of the given types that the queried visualization can
+ * refer to, excluding itself: the global ones and those of its project.
  * @throws if the resource is not a visualization.
  */
 export const retrieveSiblings = async (
@@ -185,12 +187,16 @@ export const retrieveSiblings = async (
   const [source] = await VISUALIZATIONS[resourceID.type](client).retrieve({
     key: [resourceID.key],
   });
-  if (source?.project == null) return [];
-  const projects = [source.project];
+  if (source == null) return [];
+  const others = (await client.projects.retrieve({}))
+    .map(({ key }) => key)
+    .filter((key) => key !== source.project);
+  // A view in no project is global, so the usable views are those in no other project.
+  const usable = others.length === 0 ? {} : { not: { projects: others } };
   const siblings = await Promise.all(
     types.map(async (type) =>
-      (await VISUALIZATIONS[type](client).retrieve({ projects })).map(
-        ({ key, name }) => ({ key, name, type }),
+      (await VISUALIZATIONS[type](client).retrieve(usable)).map(
+        ({ key, name, project }) => ({ key, name, type, project }),
       ),
     ),
   );

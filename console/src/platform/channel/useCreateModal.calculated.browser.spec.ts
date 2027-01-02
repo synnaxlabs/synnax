@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,7 +33,11 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { createActiveState } from "@/platform/project/testutil";
+import {
+  createActiveState,
+  createInEachScope,
+  expectScopedOptions,
+} from "@/platform/project/testutil";
 import {
   CaptureStatuses,
   findDialogTriggerByText,
@@ -254,6 +258,46 @@ describe("useCreateModal calculated", { timeout: MONACO_TIMEOUT }, () => {
   });
 
   describe("reset channel picker", () => {
+    it("should offer the channels of the open project and the global ones", async () => {
+      const open = await client.projects.create({ name: uniqueName("open") });
+      const prefix = await createInEachScope(
+        client,
+        open.key,
+        async (name, project) =>
+          await client.channels.create({
+            name,
+            dataType: DataType.BOOLEAN,
+            virtual: true,
+            project,
+          }),
+      );
+      await openModal({}, { open });
+      fireEvent.click(screen.getByText("Average"));
+      await waitFor(() => expect(screen.getByText("Reset channel")).toBeTruthy());
+      fireEvent.click(await findDialogTriggerByText("Select channel"));
+      await expectScopedOptions(prefix, "Search channels...");
+    });
+
+    it("should offer a global channel only the global channels", async () => {
+      const own = await client.projects.create({ name: uniqueName("project") });
+      const prefix = await createInEachScope(
+        client,
+        own.key,
+        async (name, project) =>
+          await client.channels.create({
+            name,
+            dataType: DataType.BOOLEAN,
+            virtual: true,
+            project,
+          }),
+      );
+      await openModal();
+      fireEvent.click(screen.getByText("Average"));
+      await waitFor(() => expect(screen.getByText("Reset channel")).toBeTruthy());
+      fireEvent.click(await findDialogTriggerByText("Select channel"));
+      await expectScopedOptions(prefix, "Search channels...", "global");
+    });
+
     it("should list boolean channels and exclude other data types", async () => {
       const base = uniqueName("reset");
       await client.channels.create({

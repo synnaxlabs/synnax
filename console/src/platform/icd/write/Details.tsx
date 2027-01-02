@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import { type FC, type ReactElement, type ReactNode, useState } from "react";
 import { CSS } from "@/platform/css";
 import { ChannelField } from "@/platform/icd/ChannelField";
 import { defaultDataType, encodes, valueKind } from "@/platform/icd/dataType";
+import { Document } from "@/platform/icd/Document";
 import {
   BinaryField,
   JSONField,
@@ -276,17 +277,19 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <Form.Sections>
         <Form.Form<typeof ICD.formSchema> {...format}>
-          {FIELD_SECTIONS[payload.format]({
-            payload: payloadPath,
-            field: key,
-            commanded: binding?.type === "channel",
-            autoFocus,
-            onNameChange:
-              created && json != null ? (name) => rename(json, name) : undefined,
-            actions: (
-              <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
-            ),
-          })}
+          <Document icdKey={icdKey}>
+            {FIELD_SECTIONS[payload.format]({
+              payload: payloadPath,
+              field: key,
+              commanded: binding?.type === "channel",
+              autoFocus,
+              onNameChange:
+                created && json != null ? (name) => rename(json, name) : undefined,
+              actions: (
+                <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
+              ),
+            })}
+          </Document>
         </Form.Form>
         <Form.Section
           title="Source"

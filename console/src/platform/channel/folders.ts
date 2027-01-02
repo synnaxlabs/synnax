@@ -68,6 +68,21 @@ export const useFolders = (
   return [...paths].sort((a, b) => a.localeCompare(b));
 };
 
+/**
+ * @returns a filter that accepts the folders that a channel of the project can go in:
+ * those of the project and the global ones. It accepts every folder until they load.
+ */
+export const useFolderFilter = (
+  projectKey?: project.Key,
+): ((folder: group.Group) => boolean) => {
+  const { data } = Group.useResultList({ where: FOLDERS });
+  const byKey = new Map(data?.map((folder) => [folder.key, folder]));
+  return (folder) => {
+    const holder = Group.projectOf(folder, byKey);
+    return holder == null || holder === projectKey;
+  };
+};
+
 /** @returns the path of the folder of a new channel that does not exist yet, if any. */
 export const newFolder = (
   folders: string[] | undefined,

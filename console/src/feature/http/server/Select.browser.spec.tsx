@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
 import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { Tree } from "@/platform/tree";
 import {
   awaitGranted,
@@ -57,6 +58,29 @@ const search = async (name: string): Promise<HTMLElement> => {
 };
 
 describe("HTTP.Server.Select", () => {
+  it("should offer the servers of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const { key: rack } = await client.racks.create({ name: uniqueName("http_rack") });
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.http.servers.create({
+          rack,
+          name,
+          address: { host: "api.example.com" },
+          project,
+        }),
+    );
+    await renderWithDeviceForm(<HTTP.Server.Select />, {
+      deviceKey: "",
+      client,
+      project: own.key,
+    });
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search HTTP servers...");
+  });
+
   it("should open the connect form from the footer", async () => {
     await renderSelect();
     fireEvent.click(await findDialogTrigger());

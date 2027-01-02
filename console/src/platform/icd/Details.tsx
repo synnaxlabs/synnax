@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import {
 
 import { CSS } from "@/platform/css";
 import { takesScale } from "@/platform/icd/dataType";
+import { Document } from "@/platform/icd/Document";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
 import { FormattedField, orError, parseUnsigned } from "@/platform/icd/FormattedField";
@@ -250,13 +251,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <Form.Sections>
         <Form.Form<typeof ICD.formSchema> {...format}>
-          {FIELD_SECTIONS[messageFormat]({
-            payload: payloadPath,
-            field: field.key,
-            actions: (
-              <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
-            ),
-          })}
+          <Document icdKey={icdKey}>
+            {FIELD_SECTIONS[messageFormat]({
+              payload: payloadPath,
+              field: field.key,
+              actions: (
+                <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
+              ),
+            })}
+          </Document>
         </Form.Form>
         {children}
         <Form.Section title="Channel">

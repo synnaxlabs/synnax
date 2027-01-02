@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Status } from "@synnaxlabs/pluto";
+import { Project, Status } from "@synnaxlabs/pluto";
 import type { FC } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/http/server/Connect";
@@ -37,6 +37,7 @@ const ListItem = (props: List.ItemRenderProps<http.server.Key>) => {
           {Device.formatAddress(address.host, address.port)}
         </Text.Text>
       </Flex.Box>
+      <Project.GlobalMark record={item} />
       <Status.Indicator status={status} tooltipLocation="left" />
     </LSelect.Item>
   );

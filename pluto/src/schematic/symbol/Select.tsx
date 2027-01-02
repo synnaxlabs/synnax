@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import type { ReactElement } from "react";
 
 import type { Flux } from "@/flux";
+import { Project } from "@/project";
 import { type ListQuery, useList } from "@/schematic/symbol/queries";
 
 const ListItem = ({
@@ -27,6 +28,7 @@ const ListItem = ({
     <Select.Item itemKey={itemKey} {...rest}>
       <Icon.Schematic />
       {item.name}
+      <Project.GlobalMark record={item} />
     </Select.Item>
   );
 };

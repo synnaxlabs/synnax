@@ -9,14 +9,14 @@
 
 import "@/platform/channel/SelectPrimary.css";
 
-import { channel, group, project, type resource } from "@synnaxlabs/client";
+import type { channel, project } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Group } from "@synnaxlabs/pluto";
+import { Channel, Project } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
 import { type ReactElement, useEffect } from "react";
 
@@ -46,29 +46,6 @@ const NO_READS = "The expression reads no channels";
 // Marks the primary in the form for a save, which is no edit of the user.
 const MARK_OPTIONS = { notifyOnChange: false, markTouched: false } as const;
 
-interface UseProjectReturn {
-  project?: project.Key;
-  /** Whether the project is still unknown. */
-  loading: boolean;
-}
-
-/** @returns the project that holds the record, or the record if it is a project. */
-const useProject = (res?: resource.ID): UseProjectReturn => {
-  const ch = Channel.useResult(
-    res?.type === channel.TYPE_RESOURCE_ID.type ? { key: Number(res.key) } : null,
-  );
-  const folders = Group.useResultAncestors(
-    res?.type === group.TYPE_RESOURCE_ID.type ? { keys: [res.key] } : null,
-  );
-  if (res?.type === project.TYPE_RESOURCE_ID.type)
-    return { project: res.key, loading: false };
-  const top = folders.data?.find(({ parent }) => parent?.type === "project");
-  return {
-    project: ch.data?.project ?? top?.parent?.key,
-    loading: ch.variant === "loading" || folders.variant === "loading",
-  };
-};
-
 /**
  * @returns the query of the channels that reads names in the project, or null for no
  * channels. The Core reads a bare name as the channel of that name at the top level, as
@@ -97,8 +74,10 @@ export const SelectPrimary = ({
   onChange,
   ...rest
 }: SelectPrimaryProps): ReactElement => {
-  const { resource, reads } = useCalculatedFormContext("Channel.SelectPrimary");
-  const { project, loading } = useProject(resource);
+  const { reads } = useCalculatedFormContext("Channel.SelectPrimary");
+  const document = Project.useDocument();
+  const loading = document === null;
+  const project = document ?? undefined;
   const storedReads = Form.useFieldValue(path.reads);
   const { touched } = Form.useFieldState(path.expression);
   const selected = Channel.useResult(

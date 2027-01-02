@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,7 @@ const ListItem = ({
         {item.name}
       </Text.Text>
       <Entries entries={item.entries} />
+      <Project.GlobalMark record={item} />
     </Select.Item>
   );
 };
@@ -92,13 +93,13 @@ export const SelectSingle = ({
   query,
   ...rest
 }: SelectSingleProps): ReactElement => {
-  const usable = Project.useDocumentFilter();
+  const usable = Project.useDocumentFilter(filter);
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Synnax) => client.enumerations,
     {
       name: "enumerations",
       query: query === null ? null : { order: { field: "name" }, ...query },
-      filter: (e) => usable(e) && (filter == null || filter(e)),
+      filter: usable,
     },
   );
   const hasMenu = useHasOptionMenu();

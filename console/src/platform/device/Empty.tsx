@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,8 +35,8 @@ export interface NoneSelectedParams {
 /** The devices of a task form with no device. */
 export interface NoneSelectedSource extends Pick<SelectSource, "retrieve"> {
   /**
-   * Renders its children with whether at least one device exists. It mounts only while
-   * the task has no device.
+   * Renders its children with whether the task can use at least one device. It mounts
+   * only while the task has no device.
    */
   Any: FC<AnyProps>;
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -243,7 +243,7 @@ describe("useList", () => {
       expect(result.current.getItem).toBe(getItem);
     });
 
-    it("should have its readers read again when the filter changes", async () => {
+    it("should still read a record that the filter leaves out of the list", async () => {
       await create("a");
       const b = await create("b");
       const { control, frameWrapper } = createFrameWrapper(byName());
@@ -253,7 +253,7 @@ describe("useList", () => {
       );
       await waitFor(() => expect(result.current?.name).toEqual("b"));
       act(() => control.hide(b.key));
-      expect(result.current).toBeUndefined();
+      expect(result.current?.name).toEqual("b");
     });
   });
 

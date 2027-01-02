@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -321,7 +321,7 @@ describe("queries", () => {
       });
       const keys = siblings.map((p) => p.key);
       expect(keys).toContain(l1.key);
-      expect(keys).toHaveLength(1);
+      expect(siblings.map((p) => p.type).filter((t) => t !== "log")).toEqual([]);
     });
 
     it("should return siblings filtered by multiple types", async () => {
@@ -469,7 +469,8 @@ describe("queries", () => {
       });
       await client.schematics.create({ project: p2.key, name: "P2 Schematic" });
       const lp1 = await client.linePlots.create({ project: p1.key, name: "P1 Plot" });
-      await client.linePlots.create({ project: p2.key, name: "P2 Plot" });
+      const lp2 = await client.linePlots.create({ project: p2.key, name: "P2 Plot" });
+      const shared = await client.linePlots.create({ name: id.create() });
 
       const siblings = await Project.retrieveSiblings(client, {
         resourceID: schematic.resourceID(s1.key),
@@ -477,7 +478,23 @@ describe("queries", () => {
       });
       const keys = siblings.map((p) => p.key);
       expect(keys).toContain(lp1.key);
-      expect(keys).toHaveLength(1);
+      expect(keys).toContain(shared.key);
+      expect(keys).not.toContain(lp2.key);
+    });
+
+    it("should return only global views for a global view", async () => {
+      const proj = await client.projects.create({ name: id.create() });
+      const source = await client.schematics.create({ name: id.create() });
+      const shared = await client.schematics.create({ name: id.create() });
+      const own = await client.schematics.create({ project: proj.key, name: "Own" });
+      const siblings = await Project.retrieveSiblings(client, {
+        resourceID: schematic.resourceID(source.key),
+        types: ["schematic"],
+      });
+      const keys = siblings.map((p) => p.key);
+      expect(keys).toContain(shared.key);
+      expect(keys).not.toContain(own.key);
+      expect(keys).not.toContain(source.key);
     });
 
     describe("nested group visibility", () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,15 +12,17 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { color, deep, type record } from "@synnaxlabs/x";
+import { color, deep } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
 import { Color } from "@/color";
 import { Project } from "@/project";
+import { Resource } from "@/resource";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
@@ -53,9 +55,36 @@ const ClickMode = ({
 
 const ClickModeSelect = Component.renderProp(ClickMode);
 
-interface Sibling extends record.KeyedNamed {
+interface Page extends Pick<Project.Sibling, "key" | "name"> {
   icon: Icon.ReactElement;
+  /** Tells whether the page is global. Absent for a page of another project. */
+  member?: Project.Member;
 }
+
+const pageTexts = ({ name }: Page): [string] => [name];
+
+const PageItem = (props: List.ItemRenderProps<string>): ReactElement | null => {
+  const page = List.useItem<string, Page>(props.itemKey);
+  if (page == null) return null;
+  return (
+    <Select.Item {...props}>
+      {page.icon}
+      <Select.ItemName itemKey={props.itemKey}>{page.name}</Select.ItemName>
+      {page.member != null && <Project.GlobalMark record={page.member} />}
+    </Select.Item>
+  );
+};
+
+const pageItem = Component.renderProp(PageItem);
+
+const createPage = (
+  page: schematic.Page,
+  name: string,
+  member?: Project.Member,
+): Page => {
+  const PageIcon = PAGE_ICONS[page.type];
+  return { key: resource.idToString(page), name, member, icon: <PageIcon /> };
+};
 
 const selectKey = (page: schematic.Page): string =>
   page.key.length === 0 ? "" : resource.idToString(page);
@@ -110,7 +139,7 @@ const LabelTextFields = (): ReactElement => {
 export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
-  const [siblings, setSiblings] = useState<Sibling[]>([]);
+  const [siblings, setSiblings] = useState<Page[]>([]);
   useEffect(() => {
     setSiblings([]);
     if (client == null || schematicKey == null) return;
@@ -120,21 +149,28 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
         types: [...schematic.PAGE_TYPES],
       });
       setSiblings(
-        retrieved.flatMap(({ key, name, type }) => {
+        retrieved.flatMap(({ key, name, type, project }) => {
           const pageType = schematic.pageTypeZ.safeParse(type);
           if (!pageType.success) return [];
-          const PageIcon = PAGE_ICONS[pageType.data];
-          return {
-            key: resource.idToString({ type: pageType.data, key }),
-            name,
-            icon: <PageIcon />,
-          };
+          return createPage({ type: pageType.data, key }, name, { project });
         }),
       );
-    }, "Failed to retrieve project pages");
+    }, "Failed to retrieve pages");
   }, [client, schematicKey, handleError]);
   const handlePageChange = useHandlePageChange();
   const page = Base.useFieldValue(path.page);
+  const { data: stored = [] } = Resource.useResultMultiple(
+    page.key.length === 0 ? null : { ids: [page] },
+  );
+  const { data, search } = List.useStaticData<string, Page>({
+    data: siblings,
+    texts: pageTexts,
+  });
+  // A stored page can now be in another project. The field still names it, and the list
+  // shows it only while it is the pick.
+  const { getItem } = List.useStaticData<string, Page>({
+    data: [...siblings, ...stored.map(({ name }) => createPage(page, name))],
+  });
   return (
     <Base.Sections x>
       <Base.Section title="Label">
@@ -144,20 +180,18 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
       </Base.Section>
       <Base.Section title="Navigation">
         <Input.Item label="Page" padHelpText={false}>
-          <Select.Simple<string>
+          <Select.Single<string, Page | undefined>
             value={selectKey(page)}
             onChange={handlePageChange}
+            data={data}
+            getItem={getItem}
+            onSearch={search}
             resourceName="page"
-            emptyContent="No other pages in this project"
+            emptyContent="No other pages"
             allowNone
           >
-            {siblings.map(({ key, name, icon }) => (
-              <Select.Item key={key} itemKey={key} textValue={name}>
-                {icon}
-                {name}
-              </Select.Item>
-            ))}
-          </Select.Simple>
+            {pageItem}
+          </Select.Single>
         </Input.Item>
         <Base.Field
           path={path.doubleClickNavigationDisabled}

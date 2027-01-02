@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type resource, status, type Synnax, task } from "@synnaxlabs/client";
+import {
+  ni,
+  type project,
+  type resource,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { createRunningRack, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Access, Errors, Flux } from "@synnaxlabs/pluto";
+import { Access, Errors, Flux, Project } from "@synnaxlabs/pluto";
 import { deep, id, verbs } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -431,6 +438,8 @@ export interface RenderWithDeviceFormOptions extends Pick<
   /** Renders the form read-only with "preview". Defaults to "normal". */
   mode?: Form.Mode;
   client?: Synnax | null;
+  /** The project of the edited record. With none, each record is usable. */
+  project?: project.Key;
 }
 
 /**
@@ -446,6 +455,7 @@ export const renderWithDeviceForm = async (
     channels,
     mode,
     client = null,
+    project,
     onCaughtError,
   }: RenderWithDeviceFormOptions,
 ): Promise<RenderResult & { store: TestStore }> => {
@@ -457,7 +467,7 @@ export const renderWithDeviceForm = async (
       channels={channels}
       mode={mode}
     >
-      {ui}
+      <Project.DocumentProvider value={project ?? null}>{ui}</Project.DocumentProvider>
     </DeviceFormFixture>,
     { wrapper, onCaughtError },
   );

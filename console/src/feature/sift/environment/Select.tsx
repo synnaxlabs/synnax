@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,7 @@ import { sift } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
-import { Flux, Location, Status } from "@synnaxlabs/pluto";
+import { Flux, Location, Project, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/sift/environment/Connect";
@@ -42,6 +42,7 @@ const ListItem = (props: List.ItemRenderProps<sift.environment.Key>) => {
           format={NETWORK.location}
         />
       </Flex.Box>
+      <Project.GlobalMark record={item} />
       <Status.Indicator status={status} tooltipLocation="left" />
     </LSelect.Item>
   );
@@ -68,6 +69,7 @@ const SelectList = ({
   resourceName = "Sift environment",
   ...rest
 }: Device.SelectListProps): ReactElement => {
+  const filter = Project.useDocumentFilter();
   const { data, getItem, subscribe, status, more, search } = Flux.useList<
     sift.environment.RetrieveRequest,
     sift.environment.Environment,
@@ -75,6 +77,7 @@ const SelectList = ({
   >((client) => client.sift.environments, {
     name: "Sift environments",
     query: BASE_QUERY,
+    filter,
     itemQuery: (key: sift.environment.Key) => ({ ...BASE_QUERY, key }),
   });
   return (

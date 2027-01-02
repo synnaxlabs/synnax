@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
+import { Access, Project, Synnax as PSynnax, Task } from "@synnaxlabs/pluto";
 import { caseconv, deep, errors, narrow, patch, primitive } from "@synnaxlabs/x";
 import { createContext, type FC, useContext, useEffect, useRef, useState } from "react";
 import * as z from "zod";
@@ -341,6 +341,10 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
     // read-only rather than fields that revert once the save is refused.
     const canEdit = Access.useUpdateGranted(task.resourceID(taskKey));
 
+    // The pickers of the form offer what a task of this project can refer to.
+    const project =
+      PForm.useFieldValue(formPath.project, { optional: true, ctx: form }) ?? undefined;
+
     const deployChecked = useRef(false);
     const deploys = useDeploys();
     const runDeploy = useDeploy();
@@ -432,35 +436,37 @@ export const wrapForm = <S extends task.Schemas = task.Schemas>({
             {...form}
             mode={canEdit ? "normal" : "preview"}
           >
-            {saveZ != null && <SaveCheck schema={saveZ} />}
-            {showHeader && <Header />}
-            {Properties != null && (
-              <Flex.Box className={CSS.B("task-properties")} x wrap>
-                <Properties />
-              </Flex.Box>
-            )}
-            <Section.Section
-              x
-              className={CSS.B("task-channel-form-container")}
-              grow
-              empty
-            >
-              <Errors.SuspenseBoundary>
-                <FlushesContext value={nested}>
-                  <ChannelSlotsProvider taskKey={taskKey}>
-                    <Form />
-                  </ChannelSlotsProvider>
-                </FlushesContext>
-              </Errors.SuspenseBoundary>
-            </Section.Section>
-            {showControls && (
-              <TaskControls
-                configuring={deploys.isActive(taskKey)}
-                failure={failure}
-                onDeploy={handleDeploy}
-                onStop={handleStop}
-              />
-            )}
+            <Project.DocumentProvider value={project}>
+              {saveZ != null && <SaveCheck schema={saveZ} />}
+              {showHeader && <Header />}
+              {Properties != null && (
+                <Flex.Box className={CSS.B("task-properties")} x wrap>
+                  <Properties />
+                </Flex.Box>
+              )}
+              <Section.Section
+                x
+                className={CSS.B("task-channel-form-container")}
+                grow
+                empty
+              >
+                <Errors.SuspenseBoundary>
+                  <FlushesContext value={nested}>
+                    <ChannelSlotsProvider taskKey={taskKey}>
+                      <Form />
+                    </ChannelSlotsProvider>
+                  </FlushesContext>
+                </Errors.SuspenseBoundary>
+              </Section.Section>
+              {showControls && (
+                <TaskControls
+                  configuring={deploys.isActive(taskKey)}
+                  failure={failure}
+                  onDeploy={handleDeploy}
+                  onStop={handleStop}
+                />
+              )}
+            </Project.DocumentProvider>
           </PForm.Form>
         </Flex.Box>
       </Flex.Box>

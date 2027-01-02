@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import type { z } from "zod";
 
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
+import { Project } from "@/project";
 
 const RESOURCE_NAME = "ICD";
 const PLURAL_RESOURCE_NAME = "ICDs";
@@ -62,10 +63,21 @@ export const { useResult: useResultList } = Flux.createRetrieve<ListQuery, icd.I
   ...flux.listReads(({ client, query }) => client.icds.watch(query)),
 });
 
-export const useList = (
-  params: Omit<Flux.UseListParams<ListQuery, icd.ICD>, "itemQuery" | "name"> = {},
-): Flux.UseListReturn<icd.Key, icd.ICD> =>
-  Flux.useList((client) => client.icds, { ...params, name: PLURAL_RESOURCE_NAME });
+/** Lists ICDs. In a document, it leaves out those of other projects. */
+export const useList = ({
+  filter,
+  ...rest
+}: Omit<
+  Flux.UseListParams<ListQuery, icd.ICD>,
+  "itemQuery" | "name"
+> = {}): Flux.UseListReturn<icd.Key, icd.ICD> => {
+  const usable = Project.useDocumentFilter(filter);
+  return Flux.useList((client) => client.icds, {
+    ...rest,
+    filter: usable,
+    name: PLURAL_RESOURCE_NAME,
+  });
+};
 
 export interface CreateParams extends icd.New {}
 

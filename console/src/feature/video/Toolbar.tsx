@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,14 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Access, Channel, Panel as PPanel, Ranger, Video } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Channel,
+  Panel as PPanel,
+  Project,
+  Ranger,
+  Video,
+} from "@synnaxlabs/pluto";
 import { DataType, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -50,6 +57,7 @@ const Internal = (): ReactElement => {
   const name = Video.useName();
   const channel = Video.useChannel();
   const range = Video.useRange();
+  const project = Video.useProject();
   const dispatch = Video.useSingleDispatch();
   const id = video.resourceID(key);
   const editable = Access.useUpdateGranted(id);
@@ -77,13 +85,15 @@ const Internal = (): ReactElement => {
       <Base.Body>
         <Flex.Box y className={CSS.BE("video-toolbar", "body")}>
           <Input.Item label="Channel" className={CSS.BE("video-toolbar", "field")}>
-            <Channel.SelectSingle
-              value={channel}
-              onChange={handleChannelChange}
-              allowNone
-              query={CHANNEL_QUERY}
-              disabled={!editable}
-            />
+            <Project.DocumentProvider value={project}>
+              <Channel.SelectSingle
+                value={channel}
+                onChange={handleChannelChange}
+                allowNone
+                query={CHANNEL_QUERY}
+                disabled={!editable}
+              />
+            </Project.DocumentProvider>
           </Input.Item>
           <Input.Item label="Range" className={CSS.BE("video-toolbar", "field")}>
             <Ranger.Select

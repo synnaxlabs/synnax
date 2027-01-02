@@ -279,20 +279,21 @@ export interface CreatedPanel {
 /**
  * Creates a single-leaf panel doc holding the given tabs on the Core and selects it in
  * the session store, so Panel.useOpenTab and the tab-scoped panel hooks resolve against
- * it through the client's cache.
+ * it through the client's cache. The panel goes in the project `owner`, or a new one.
  */
 export const createSelectedPanel = async (
   store: TestStore,
   client: Synnax,
   tabs: panel.Tab[] = [],
   key: panel.Key = uuid.create(),
+  owner?: project.Key,
 ): Promise<CreatedPanel> => {
   const doc = panel.panelZ.parse({
     key,
     name: uniqueName("panel"),
     root: { variant: "leaf", tabs },
   });
-  const project = await createPanelProject(client);
+  const project = owner ?? (await createPanelProject(client));
   await client.panels.create({ ...doc, project });
   // Prime the query cache the way the mosaic's retrieve does, and keep the
   // answer live for the test: unsubscribed answers go stale by design.
@@ -532,6 +533,8 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
   taskKey?: task.Key;
   /** Row to create and open when `taskKey` is omitted. */
   task?: task.New;
+  /** Project of the panel. A task of a project must share it. Defaults to a new one. */
+  project?: project.Key;
   /**
    * When provided, a CaptureStatuses probe is mounted alongside the renderer and this
    * callback receives the notification list on every change.
@@ -643,7 +646,13 @@ const renderTaskFormTabSteps = async (
     key: uuid.create(),
     resource: task.resourceID(taskKey),
   };
-  const created = await createSelectedPanel(store, client, [tab]);
+  const created = await createSelectedPanel(
+    store,
+    client,
+    [tab],
+    undefined,
+    options.project,
+  );
   if (as !== client) {
     // The panel scopes resolve against the rendering client's cache, so prime it
     // the same way createSelectedPanel primes the creating client's.

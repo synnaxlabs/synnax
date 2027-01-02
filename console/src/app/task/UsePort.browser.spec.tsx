@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   type labjack,
+  type project,
   type rack,
   type task,
 } from "@synnaxlabs/client";
@@ -24,12 +25,14 @@ import { Task as LabJackTask } from "@/feature/labjack/task";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
 import { pressSubmit } from "@/platform/modals/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import {
   answerNextCommand,
   pickChannel,
   reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
+import { Session } from "@/session";
 import { CaptureStatuses, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
@@ -116,9 +119,13 @@ const press = async (modal: HTMLElement, name: RegExp): Promise<void> => {
   await act(async () => fireEvent.click(button));
 };
 
-const openDialog = async (device: labjack.device.Device, port: string) => {
+const openDialog = async (
+  device: labjack.device.Device,
+  port: string,
+  openProject?: project.Key,
+) => {
   let notices: Notices = [];
-  await renderMenuItem(
+  const { store } = await renderMenuItem(
     <Task.Context>
       <CaptureStatuses
         onStatuses={(next) => {
@@ -134,6 +141,8 @@ const openDialog = async (device: labjack.device.Device, port: string) => {
     </Task.Context>,
     { client },
   );
+  if (openProject != null)
+    act(() => void store.dispatch(Session.Project.select(openProject)));
   fireEvent.click(await screen.findByRole("button", { name: /ports used$/ }));
   fireEvent.click(await screen.findByRole("button", { name: `Use ${port}` }));
   const dialog = await findModal(new RegExp(`^Use ${port}\\b.* on ${device.name}$`));
@@ -151,6 +160,26 @@ const openDialog = async (device: labjack.device.Device, port: string) => {
 };
 
 describe("UsePort", () => {
+  it("should offer the channels of the open project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const device = await client.labjack.devices.create({
+      rack: (await createRack()).key,
+      name: uniqueName("daq"),
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+      project: own.key,
+    });
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) => await createChannel({ name, project }),
+    );
+    const { dialog } = await openDialog(device, "AIN0", own.key);
+    fireEvent.click(within(dialog).getByLabelText("Channel"));
+    await expectScopedOptions(prefix, "Search channels...");
+  });
+
   it("should create a channel on the port and deploy a running task by default", async () => {
     const on = await createRack();
     const device = await createLabJack(on);

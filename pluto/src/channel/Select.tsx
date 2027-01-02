@@ -28,6 +28,7 @@ import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
 import type { Flux } from "@/flux";
+import { Project } from "@/project";
 
 interface ListItemProps extends List.ItemRenderProps<channel.Key> {
   /** The search term that the list answers. */
@@ -48,6 +49,7 @@ const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | nul
           <Folder channel={item} />
         </MatchedPoint>
       )}
+      {item != null && <Project.GlobalMark record={item} />}
     </Select.Item>
   );
 };

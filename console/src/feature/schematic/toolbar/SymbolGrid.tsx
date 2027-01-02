@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Group, Schematic, Synnax } from "@synnaxlabs/pluto";
+import { Access, Schematic, Synnax } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
 import {
   createContext,
@@ -29,6 +29,7 @@ import * as z from "zod";
 import { Symbol } from "@/feature/schematic/symbol";
 import { PreviewBox } from "@/feature/schematic/toolbar/PreviewBox";
 import { useCreateGroup } from "@/feature/schematic/toolbar/SymbolGroups";
+import { useCustomGroups } from "@/feature/schematic/toolbar/useCustomGroups";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
@@ -274,7 +275,7 @@ const DuplicateTo = ({
   onSelectGroup,
 }: DuplicateToProps): ReactElement | null => {
   const client = Synnax.use();
-  const groups = Group.useResultList(Schematic.Symbol.GROUP_QUERY);
+  const list = useCustomGroups() ?? [];
   const canCreateGroup = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
   const createGroup = useCreateGroup();
   const openEdit = Symbol.Edit.useModal();
@@ -289,7 +290,6 @@ const DuplicateTo = ({
     onSelectGroup(key);
     openEdit({ symbolKey: copy.key });
   };
-  const list = groups.variant === "success" ? groups.data : [];
   const handleDuplicate = (key?: group.Key) =>
     handleError(
       async () => await duplicate(key ?? (await createGroup())),

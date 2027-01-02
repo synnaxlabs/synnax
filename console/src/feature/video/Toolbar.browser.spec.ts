@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Video } from "@/feature/video";
 import { client, createCameraChannel, renderVideo } from "@/feature/video/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { createTestRange } from "@/platform/range/testutil";
 import { getIconButton, openContextMenu, pickOption } from "@/testutil";
 
@@ -51,6 +52,24 @@ describe("Video toolbar", () => {
     await waitFor(async () =>
       expect((await client.videos.retrieve(key)).channel).toBe(camera.key),
     );
+  });
+
+  it("should offer the channels of its project and the global ones", async () => {
+    const { key } = await renderVideo(Toolbar);
+    const { project } = await client.videos.retrieve(key);
+    const prefix = await createInEachScope(
+      client,
+      project,
+      async (name, project) =>
+        await client.channels.create({
+          name,
+          dataType: DataType.VIDEO,
+          virtual: true,
+          project,
+        }),
+    );
+    fireEvent.click(await screen.findByText("Select channel"));
+    await expectScopedOptions(prefix, "Search channels...");
   });
 
   it("should clear the channel", async () => {

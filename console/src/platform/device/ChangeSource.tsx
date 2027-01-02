@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Channel, Flux, Task } from "@synnaxlabs/pluto";
+import { Access, Channel, Flux, Project, Task } from "@synnaxlabs/pluto";
 import { errors, unique, type verbs } from "@synnaxlabs/x";
 import {
   type ComponentType,
@@ -319,6 +319,10 @@ export const createChangeSourceProvider = (
     const { data: tasks } = Task.useResultMultiple({
       where: { key: { in: unique.unique(lines.map((line) => line.task)) } },
     });
+    // Tasks in different projects share only the global devices.
+    const projects = unique.unique((tasks ?? []).map(({ project }) => project));
+    const shared = projects.length === 1 ? projects[0] : undefined;
+    const project = tasks == null ? null : shared;
     const typeOf = ({ task }: SourceLine): string =>
       tasks?.find(({ key }) => key === task)?.type ?? "";
     const kindOf = (line: SourceLine): string =>
@@ -428,16 +432,18 @@ export const createChangeSourceProvider = (
           status={refusedField === "device" ? "error" : undefined}
           helpText={refusedField === "device" ? refused?.message : undefined}
         >
-          <List
-            value={device ?? (homes.length === 1 ? homes[0] : undefined)}
-            onChange={(next: string | null) => {
-              if (next == null) return;
-              setDevice(next);
-              setTerminal(undefined);
-              setPicks({});
-              setTaskPicks({});
-            }}
-          />
+          <Project.DocumentProvider value={project}>
+            <List
+              value={device ?? (homes.length === 1 ? homes[0] : undefined)}
+              onChange={(next: string | null) => {
+                if (next == null) return;
+                setDevice(next);
+                setTerminal(undefined);
+                setPicks({});
+                setTaskPicks({});
+              }}
+            />
+          </Project.DocumentProvider>
         </Input.Item>
         <ChannelLines>
           {lines.map((line) => {

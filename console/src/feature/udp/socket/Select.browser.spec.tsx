@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,12 +9,14 @@
 
 import { udp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { UDP } from "@/feature/udp";
-import { createSocket } from "@/feature/udp/testutil";
+import { createRack, createSocket } from "@/feature/udp/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { findDialogTrigger } from "@/testutil";
 
 const client = createTestClient();
@@ -30,6 +32,29 @@ describe("UDP.Socket.Select", () => {
     await waitFor(() => expect(trigger.textContent).toContain(socket.name));
     expect(screen.queryByText("Disconnected")).toBeNull();
     expect(screen.queryByText("Connected")).toBeNull();
+  });
+
+  it("should offer the sockets of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const rack = await createRack(client);
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.udp.sockets.create({
+          rack: rack.key,
+          name,
+          local: { port: 5032 },
+          project,
+        }),
+    );
+    await renderWithDeviceForm(<UDP.Socket.Select />, {
+      deviceKey: "",
+      client,
+      project: own.key,
+    });
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search devices...");
   });
 
   it("should list a socket at the address it sends to", async () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat, status } from "@synnaxlabs/client";
+import { ethercat, type project, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EtherCAT } from "@/feature/ethercat";
 import { createMaster, createSlave } from "@/feature/ethercat/testutil";
 import { renderSelectInForm } from "@/platform/device/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -23,6 +24,7 @@ const client = createTestClient();
 const renderSelect = async (
   onConfigure: (key: string) => void,
   channels: unknown[] = [],
+  project?: project.Key,
 ) =>
   await renderSelectInForm(
     {
@@ -30,7 +32,7 @@ const renderSelect = async (
       onConfigure,
       source: EtherCAT.Slave.SELECT_SOURCE,
     },
-    { client, channels },
+    { client, channels, project },
   );
 
 describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
@@ -45,6 +47,28 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
     await pickOption(slave.name, "Search EtherCAT slaves...");
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     await waitFor(() => expect(onConfigure).toHaveBeenCalledWith(slave.key));
+  });
+
+  it("should offer the slaves of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.ethercat.slaves.create({
+          rack: rack.key,
+          master: master.key,
+          name,
+          serial: 1,
+          vendorId: 2,
+          productCode: 3,
+          revision: 1,
+          project,
+        }),
+    );
+    await renderSelect(vi.fn(), [], own.key);
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search EtherCAT slaves...");
   });
 
   it("should keep the slaves on the bus of the first channel's slave", async () => {

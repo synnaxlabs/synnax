@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,13 +23,13 @@ import { Task } from "@/platform/task";
 // A typed server holds its connection, so every server is configured.
 const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
   client,
-  { rack, limit },
+  { rack },
 ) =>
   (
     await client.opcua.servers.retrieve(
-      rack == null ? { limit } : { where: { rack: { eq: rack } }, limit },
+      rack == null ? {} : { where: { rack: { eq: rack } } },
     )
-  ).map(({ key }) => ({ key, configured: true }));
+  ).map(({ key, project }) => ({ key, project, configured: true }));
 
 const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
   deviceKey,

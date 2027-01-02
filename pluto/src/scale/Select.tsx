@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import { createContext, type ReactElement, use } from "react";
 
 import { CSS } from "@/css";
 import { Flux } from "@/flux";
+import { Project } from "@/project";
 import { useDue } from "@/scale/due";
 import { fits } from "@/scale/fits";
 import { Units } from "@/scale/Units";
@@ -51,6 +52,7 @@ const ListItem = ({
         </Text.Text>
       )}
       <Units scale={item} />
+      <Project.GlobalMark record={item} />
     </Select.Item>
   );
 };
@@ -70,13 +72,15 @@ export interface SelectSingleProps extends Omit<
   rawUnit?: string;
 }
 
+/** Picks a scale. In a document, it leaves out those of other projects. */
 export const SelectSingle = ({
   rawUnit = "",
   ...rest
 }: SelectSingleProps): ReactElement => {
+  const filter = Project.useDocumentFilter();
   const { data, getItem, subscribe, status, more, search } = Flux.useList(
     (client: Synnax) => client.scales,
-    { name: "scales", query: { order: { field: "name" } } },
+    { name: "scales", query: { order: { field: "name" } }, filter },
   );
   return (
     <RawUnitContext value={rawUnit}>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { Project } from "@/project";
 import { Node } from "@/schematic/node";
 import { OffPageReference } from "@/schematic/node/general/offPageReference";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
@@ -136,7 +137,9 @@ describe("OffPageReferenceForm", () => {
       methods = Form.use<typeof CONFIG_Z>({ values, schema: CONFIG_Z });
       return (
         <SynnaxWrapper>
-          <Form.Form<typeof CONFIG_Z> {...methods}>{children}</Form.Form>
+          <Project.DocumentProvider value={proj.key}>
+            <Form.Form<typeof CONFIG_Z> {...methods}>{children}</Form.Form>
+          </Project.DocumentProvider>
         </SynnaxWrapper>
       );
     };
@@ -182,6 +185,36 @@ describe("OffPageReferenceForm", () => {
       }),
     );
     expect(getColor()).not.toBe(before);
+  });
+
+  it("should offer a global page, and say that it is global", async () => {
+    const shared = await createTestClient().linePlots.create({ name: id.create() });
+    const { getByText, findByText, getByRole } = await createPageFormFixture();
+    fireEvent.click(getByText("Select page"));
+    await findByText(shared.name);
+    const option = getByRole("option", { name: new RegExp(shared.name) });
+    expect(option.textContent).toMatch(/Global$/);
+  });
+
+  it("should name a stored page of another project until the user picks another", async () => {
+    const client = createTestClient();
+    const other = await client.projects.create({ name: `other ${id.create()}` });
+    const stored = await client.linePlots.create({
+      project: other.key,
+      name: `stored_${id.create()}`,
+    });
+    const { findByText, findByRole, queryByText, queryByRole, targetName } =
+      await createPageFormFixture({
+        initialPage: () => ({ type: "lineplot", key: stored.key }),
+      });
+    fireEvent.click(await findByText(stored.name));
+    const option = await findByRole("option", { name: new RegExp(stored.name) });
+    expect(option.textContent).not.toMatch(/Global$/);
+    fireEvent.click(await findByText(targetName));
+    await waitFor(() => expect(queryByText(stored.name)).toBeNull());
+    fireEvent.click(await findByText(targetName));
+    await findByRole("option", { name: new RegExp(targetName) });
+    expect(queryByRole("option", { name: new RegExp(stored.name) })).toBeNull();
   });
 
   it("should not recolor when replacing an existing page", async () => {

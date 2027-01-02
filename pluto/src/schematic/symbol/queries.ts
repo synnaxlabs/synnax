@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import { deep, verbs } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { Flux } from "@/flux";
+import { Project } from "@/project";
 import { Region } from "@/schematic/node/common/region";
 
 const RESOURCE_NAME = "schematic symbol";
@@ -83,27 +84,33 @@ export const useResolved = (key: string | null): Resolved => {
   return { missing, failed: !missing };
 };
 
-/** Lists the symbol groups, which are top-level groups of the symbol scope. */
+/** Lists the symbol groups: the global ones and those of each project. */
 export const GROUP_QUERY = {
   scope: schematic.symbol.TYPE_RESOURCE_ID.type,
-  nested: false,
 } satisfies group.RetrieveMultipleParams;
 
 export type ListQuery = schematic.symbol.RetrieveMultipleParams;
 
-/** Lists symbols by name, unless the query sets an order. */
+/**
+ * Lists symbols by name, unless the query sets an order. In a document, it leaves out
+ * those of other projects.
+ */
 export const useList = ({
   query,
+  filter,
   ...rest
 }: Omit<
   Flux.UseListParams<ListQuery, schematic.symbol.Symbol>,
   "name"
-> = {}): Flux.UseListReturn<schematic.symbol.Key, schematic.symbol.Symbol> =>
-  Flux.useList((client) => client.schematics.symbols, {
+> = {}): Flux.UseListReturn<schematic.symbol.Key, schematic.symbol.Symbol> => {
+  const usable = Project.useDocumentFilter(filter);
+  return Flux.useList((client) => client.schematics.symbols, {
     ...rest,
     name: "symbols",
     query: query === null ? null : { order: { field: "name" }, ...query },
+    filter: usable,
   });
+};
 
 export type FormQuery = {
   key: string;

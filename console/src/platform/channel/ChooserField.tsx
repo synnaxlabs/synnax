@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
-import type { Channel } from "@synnaxlabs/pluto";
+import { type Channel, Project } from "@synnaxlabs/pluto";
 import type { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -19,13 +19,14 @@ import { CSS } from "@/platform/css";
 /** Props for {@link ChooserField}. */
 export interface ChooserFieldProps {
   path: deep.Target<channel.Key[]>;
-  /** The channels to choose from. */
+  /** The channels to choose from. In a document, only those that it can refer to. */
   query: Channel.ListQuery;
 }
 
 /** Binds a {@link Chooser} to a form field. It fills the box that holds it. */
 export const ChooserField = ({ path, query }: ChooserFieldProps): ReactElement => {
-  const choices = useChoices(query);
+  const where = Project.useDocumentWhere(query.where);
+  const choices = useChoices({ ...query, ...(where != null && { where }) });
   return (
     <Form.Field<channel.Key[]>
       path={path}

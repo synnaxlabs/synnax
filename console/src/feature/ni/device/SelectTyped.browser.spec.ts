@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, status } from "@synnaxlabs/client";
+import { ni, type project, status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -17,6 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NI } from "@/feature/ni";
 import type { Device } from "@/platform/device";
 import { renderSelectInForm } from "@/platform/device/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { findDialogTrigger, pickOption } from "@/testutil";
 
 const client = createTestClient();
@@ -24,6 +25,7 @@ const client = createTestClient();
 const renderSelect = async (
   onConfigure: (key: string) => void,
   variant?: Device.SelectProps["variant"],
+  project?: project.Key,
 ) =>
   await renderSelectInForm(
     {
@@ -32,7 +34,7 @@ const renderSelect = async (
       variant,
       source: NI.Device.TYPED_SOURCE,
     },
-    { client },
+    { client, project },
   );
 
 describe("NI.Device.TYPED_SOURCE", async () => {
@@ -65,6 +67,25 @@ describe("NI.Device.TYPED_SOURCE", async () => {
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(dev.name);
     expect(onConfigure).not.toHaveBeenCalled();
+  });
+
+  it("should offer the devices of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.ni.devices.create({
+          rack: rack.key,
+          name,
+          resourceName: id.create(),
+          model: "PXIe-4300",
+          project,
+        }),
+    );
+    await renderSelect(vi.fn(), undefined, own.key);
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search NI devices...");
   });
 
   it("should give the trigger the variant and keep its status badge", async () => {
