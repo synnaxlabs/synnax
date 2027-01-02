@@ -233,6 +233,11 @@ math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on
 units uses the values before they wrap, and its arithmetic result wraps: `a > s`
 compares 180 with `s`.
 
+When the compiler knows the value, it gives warning `W2002`. It knows a calculation of
+integer literals, such as `s i8 s := 1min + 100s`, and an integer variable of a function
+that such a calculation declares with `:=` and that nothing assigns, such as `a`. A
+literal alone that does not fit is an error (`E2007`).
+
 A series converts as a number does, element by element, in a write and in a calculation.
 The result is a new series:
 

@@ -897,15 +897,17 @@ func hasMultipleNamedOutputs(t basetypes.Type) bool {
 	return len(t.Outputs) > 1 || (len(t.Outputs) == 1 && !hasDefault)
 }
 
-// inDeclaredFunction reports whether scope is in the body of a func declaration. A flow
-// expression is also a function, but its variable reads become inputs.
+// inDeclaredFunction reports whether scope is in the body of a func declaration, or of
+// a function of a graph. A flow expression is also a function, but its variable reads
+// become inputs.
 func inDeclaredFunction(scope *symbol.Symbol) bool {
 	fn, err := scope.ClosestAncestorOfKind(symbol.KindFunction)
 	if err != nil {
 		return false
 	}
-	_, ok := fn.AST.(parser.IFunctionDeclarationContext)
-	return ok
+	_, declared := fn.AST.(parser.IFunctionDeclarationContext)
+	_, block := fn.AST.(parser.IBlockContext)
+	return declared || block
 }
 
 func analyzeNamedPrimary(
@@ -929,6 +931,10 @@ func analyzeNamedPrimary(
 			*ctx.VarReads,
 			context.VarRead{Var: resolved, Site: ctx.AST},
 		)
+	}
+	if _, ok := resolved.AST.(parser.ILocalVariableContext); ok &&
+		resolved.Kind == symbol.KindVariable && inDeclaredFunction(resolved) {
+		ctx.Values.Reads[ctx.AST] = resolved
 	}
 	if tracksChannelRead(resolved) {
 		if !ctx.KeyOnly {

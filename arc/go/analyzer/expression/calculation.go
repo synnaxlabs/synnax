@@ -44,6 +44,8 @@ type Write struct {
 	Lowered bool
 	// SameDimension is set when the target takes no value in the reciprocal unit.
 	SameDimension bool
+	// Operand is set when an operator uses the value and writes its result.
+	Operand bool
 	// RoundsToZero is set when the known value of a rate has a period that rounds to 0.
 	RoundsToZero bool
 }
@@ -98,6 +100,11 @@ func CheckUnits[T antlr.ParserRuleContext](
 		TakeUnit(ctx, w.Expr, to)
 	}
 	reportWrite(ctx, w)
+	if !w.Operand && !types.UnitsReciprocal(from, to) {
+		ctx.Values.Writes = append(ctx.Values.Writes, acontext.UnitWrite{
+			AST: w.AST, Expr: w.Expr, Source: w.Source, Target: w.Target,
+		})
+	}
 	if !w.Lowered && truncates(ctx, w, isLiteral) {
 		ctx.Diagnostics.Add(truncationOf(ctx, w, from, to, isLiteral))
 	}

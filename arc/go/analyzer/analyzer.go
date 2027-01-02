@@ -61,7 +61,7 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 		substituteTypeMap(ctx)
 	}
 	expression.CheckSeriesNegations(ctx)
-	constant.Check(ctx)
+	constant.Check(ctx, ctx.AST)
 	checkFieldValues(ctx)
 	checkComputedReads(ctx)
 }
@@ -146,7 +146,7 @@ func liftReassignedVarReads(ctx acontext.Context[parser.IProgramContext]) {
 	}
 }
 
-func substituteTypeMap(ctx acontext.Context[parser.IProgramContext]) {
+func substituteTypeMap[T antlr.ParserRuleContext](ctx acontext.Context[T]) {
 	for node, typ := range ctx.TypeMap {
 		ctx.TypeMap[node] = ctx.Constraints.ApplySubstitutions(typ)
 	}
@@ -715,6 +715,22 @@ func AnalyzeBlock(ctx acontext.Context[parser.IBlockContext]) {
 		}
 		applyTypeSubstitutionsToSymbols(ctx, ctx.Scope)
 	}
+}
+
+// AnalyzeFunctionBody analyzes the body of a function that has no declaration, such as
+// the expression of a calculation.
+func AnalyzeFunctionBody(ctx acontext.Context[parser.IBlockContext]) {
+	statement.AnalyzeFunctionBody(ctx)
+	if !ctx.Diagnostics.Ok() {
+		return
+	}
+	if err := ctx.Constraints.Unify(); err != nil {
+		addUnificationError(ctx.Diagnostics, err, ctx.AST)
+		return
+	}
+	substituteTypeMap(ctx)
+	expression.CheckSeriesNegations(ctx)
+	constant.Check(ctx, ctx.AST)
 }
 
 func applyTypeSubstitutionsToSymbols[T antlr.ParserRuleContext](

@@ -407,6 +407,29 @@ var _ = Describe("Graph", func() {
 			Expect(diagnostics).To(HaveNoDiagnostics())
 		})
 
+		It("Should warn of a known value that does not fit in its unit", func(
+			ctx SpecContext,
+		) {
+			body := func(key, raw string) ir.Function {
+				return ir.Function{Key: key, Body: ir.Body{Raw: raw}}
+			}
+			g := MustSucceed(graph.Parse(arc.Graph{Functions: []ir.Function{
+				body("fits", "{\ny i8 min := 2\nx i8 s := y\n}"),
+				body("overflows", "{\ny i8 min := 3\nx i8 s := y\n}"),
+				body("element", "{\nx series i8 s := [2min + 2min]\n}"),
+			}}))
+			root := symbol.NewRoot(nil, stl.NewSymbols())
+			symbol.AutoImportModules(root)
+			_, diags := graph.Analyze(ctx, g, root)
+			Expect(diags.Ok()).To(BeTrue())
+			Expect(*diags).To(ConsistOf(
+				HaveField("Message",
+					"unit precision loss: 3 min is 180 s, which overflows i8"),
+				HaveField("Message",
+					"unit precision loss: 4 min is 240 s, which overflows i8"),
+			))
+		})
+
 		It("Should type the same constant in two bodies apart", func(ctx SpecContext) {
 			limit := func(key string, t types.Type) ir.Function {
 				return ir.Function{

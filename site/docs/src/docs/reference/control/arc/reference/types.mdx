@@ -312,6 +312,11 @@ An integer wraps when the new unit takes it out of the range of its type. With
 `s := i64 s(a)`. An operator on two units, such as `a > s`, uses the values before they
 wrap. An element of a series wraps before the operator uses it.
 
+The editor warns when it knows a value that does not fit, as it does here:
+`3 min is 180 s, which overflows i8`. It knows a calculation of numbers, such as
+`1min + 100s`, and a variable of a function that you declare with one and do not assign
+again.
+
 A rate converts to a time span as its period, and an integer rounds. As an argument,
 only `period` of `time.interval` takes a rate. A time span does not convert to a rate,
 and a series of time spans does not take a rate.

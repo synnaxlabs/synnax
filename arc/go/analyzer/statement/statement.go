@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
-	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
@@ -593,7 +592,6 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	} else if _, ok := checkUnits(ctx, name, ctx.AST, expr, exprType, varType); !ok {
 		return false
 	}
-	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	return checkValueType(
 		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
 	)
@@ -1537,7 +1535,6 @@ func analyzeChannelAssignment(
 			expected.Unit = exprType.Unit
 		}
 	}
-	units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 
 	checkValueType(
 		ctx, expected, exprType, expr, "channel write type compatibility",
@@ -1902,14 +1899,15 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 		expression.CheckOperandUnits(ctx, target, source)
 		expression.ReportConversion(ctx, expr, source, target)
 	}
-	_, ok := checkUnits(
-		ctx,
-		varScope.Name,
-		declaration,
-		expr,
-		compoundSource(op, source, target),
-		target,
-	)
+	_, ok := expression.CheckUnits(ctx, expression.Write{
+		AST:         ctx.AST,
+		Expr:        expr,
+		Source:      compoundSource(op, source, target),
+		Target:      target,
+		Subject:     "'" + varScope.Name + "'",
+		Declaration: declaration,
+		Operand:     true,
+	})
 	return ok
 }
 
@@ -1958,6 +1956,7 @@ func analyzeAssignment(ctx context.Context[parser.IAssignmentContext]) {
 	if !assignable(ctx, varScope, target) {
 		return
 	}
+	ctx.Values.Assigned.Add(varScope)
 
 	if compoundOp := ctx.AST.CompoundOp(); compoundOp != nil {
 		analyzeCompoundAssignment(ctx, varScope, compoundOp)
@@ -2055,7 +2054,6 @@ func analyzeValueAssignment(
 	if !ok {
 		return
 	}
-	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	// Check structural compatibility (series/channel structure must match)
 	if !types.StructuralMatch(varType, exprType) {
 		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(

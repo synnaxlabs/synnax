@@ -97,11 +97,13 @@ func Analyze(
 		aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(typ)
 	}
 	expression.CheckSeriesNegations(aCtx)
+	var bodies []antlr.Tree
 	for _, fn := range g.Functions {
 		if fn.Body.Raw != "" {
-			constant.Check(aCtx.Child(fn.Body.AST))
+			bodies = append(bodies, fn.Body.AST)
 		}
 	}
+	constant.Check(aCtx, bodies...)
 	if !aCtx.Diagnostics.Ok() {
 		return ir.IR{}, aCtx.Diagnostics
 	}

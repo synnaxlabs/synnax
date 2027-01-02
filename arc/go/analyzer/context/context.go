@@ -53,6 +53,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
 
@@ -83,6 +84,26 @@ type CallEdge struct {
 type VarRead struct {
 	Var  *symbol.Symbol
 	Site parser.IPrimaryExpressionContext
+}
+
+// UnitWrite is a write of a value whose unit converts to the unit of its target.
+type UnitWrite struct {
+	// AST is where a diagnostic goes.
+	AST antlr.ParserRuleContext
+	// Expr is the value. It is nil for a value that is not an expression.
+	Expr parser.IExpressionContext
+	// Source and Target are the types of the value and of the target.
+	Source, Target types.Type
+}
+
+// Values holds what a post-pass needs to find a known value that does not fit its type.
+type Values struct {
+	// Writes holds each write that converts a unit, in source order.
+	Writes []UnitWrite
+	// Reads maps each read of a := variable of a func declaration to the variable.
+	Reads map[antlr.Tree]*symbol.Symbol
+	// Assigned holds each variable that an assignment writes.
+	Assigned set.Set[*symbol.Symbol]
 }
 
 // Context is a generic container for analysis state that flows through the semantic
@@ -116,6 +137,8 @@ type Context[AST antlr.ParserRuleContext] struct {
 	// VarReads collects reads that a post-pass checks once each top-level variable
 	// has its final type.
 	VarReads *[]VarRead
+	// Values collects the writes and the variables of the constant check.
+	Values *Values
 	// AST is the current AST node being analyzed.
 	AST AST
 	// TypeHint is the expected type from surrounding context for type inference.
@@ -379,7 +402,11 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		FmtStrings:  make(parser.FmtStrings),
 		CallEdges:   &[]CallEdge{},
 		VarReads:    &[]VarRead{},
-		AST:         ast,
+		Values: &Values{
+			Reads:    make(map[antlr.Tree]*symbol.Symbol),
+			Assigned: make(set.Set[*symbol.Symbol]),
+		},
+		AST: ast,
 	}
 }
 
@@ -402,6 +429,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
 		VarReads:            ctx.VarReads,
+		Values:              ctx.Values,
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,
