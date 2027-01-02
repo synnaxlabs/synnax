@@ -24,7 +24,12 @@ import { Task as LabJackTask } from "@/feature/labjack/task";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
 import { pressSubmit } from "@/platform/modals/testutil";
-import { answerNextCommand, pickChannel } from "@/platform/task/testutil";
+import {
+  answerNextCommand,
+  pickChannel,
+  reportTaskRunning,
+  reportTaskStopped,
+} from "@/platform/task/testutil";
 import { CaptureStatuses, uniqueToken } from "@/testutil";
 
 const client = createTestClient();
@@ -146,13 +151,14 @@ const openDialog = async (device: labjack.device.Device, port: string) => {
 };
 
 describe("UsePort", () => {
-  it("should create a channel on the port and deploy the task by default", async () => {
+  it("should create a channel on the port and deploy a running task by default", async () => {
     const on = await createRack();
     const device = await createLabJack(on);
     const ch = await createChannel();
     const read = await createTask(on, "labjack_read", device, [
       { type: "analog", port: "AIN0", channel: ch.key, range: 1 },
     ]);
+    await reportTaskRunning(client, read);
     const { dialog, typeName, notices } = await openDialog(device, "AIN6");
     expect(
       await within(dialog).findByText(
@@ -176,6 +182,66 @@ describe("UsePort", () => {
       { variant: "success", name: read.name, message: "Added channel on AIN6" },
     ]);
     expect(notices()[0].description).toBeUndefined();
+  });
+
+  it("should leave a stopped task stopped by default", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await createChannel();
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    await reportTaskStopped(client, read);
+    const redeploy = vi.spyOn(client.tasks, "redeploy");
+    onTestFinished(() => redeploy.mockRestore());
+    const { dialog, typeName, notices } = await openDialog(device, "AIN6");
+    await within(dialog).findByRole("button", { name: /^Create and deploy/ });
+    typeName(uniqueToken());
+    await act(async () => pressSubmit());
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await entriesOf(read.key)).toHaveLength(2);
+    expect(redeploy).not.toHaveBeenCalled();
+    expect(notices()).toMatchObject([
+      {
+        message: "Added channel on AIN6",
+        description: `Deploy ${read.name} for the change to take effect.`,
+      },
+    ]);
+  });
+
+  it("should not start a task that stops during the save", async () => {
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const ch = await createChannel();
+    const read = await createTask(on, "labjack_read", device, [
+      { type: "analog", port: "AIN0", channel: ch.key },
+    ]);
+    await reportTaskRunning(client, read);
+    const redeploy = vi.spyOn(client.tasks, "redeploy");
+    const provision = client.tasks.provision.bind(client.tasks);
+    const save = vi
+      .spyOn(client.tasks, "provision")
+      .mockImplementationOnce(async (...args) => {
+        const saved = await provision(...args);
+        await reportTaskStopped(client, saved);
+        await waitFor(async () =>
+          expect((await client.tasks.retrieve(read.key)).status?.message).toBe(
+            "Task stopped",
+          ),
+        );
+        return saved;
+      });
+    onTestFinished(() => {
+      redeploy.mockRestore();
+      save.mockRestore();
+    });
+    const { dialog, typeName } = await openDialog(device, "AIN6");
+    typeName(uniqueToken());
+    await within(dialog).findByText(new RegExp(`^The channel joins ${read.name},`));
+    await act(async () => pressSubmit());
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(await entriesOf(read.key)).toHaveLength(2);
+    expect(redeploy).not.toHaveBeenCalled();
   });
 
   it("should leave the deploy for later when the user says so", async () => {

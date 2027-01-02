@@ -116,6 +116,8 @@ interface SaveParams {
   channel: channel.Key;
   name: string;
   deploy: boolean;
+  /** Whether the task ran when the person chose to deploy. */
+  running: boolean;
   /** Asks before a deploy that changes what others use. A no resolves to null. */
   confirmDeploy: ReturnType<typeof PlatformTask.useConfirmDeploy>;
 }
@@ -206,6 +208,11 @@ const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
     if (!data.deploy) return { task: saved, deployed: false };
     const options = await data.confirmDeploy(client, [saved.key]);
     if (options == null) return { task: saved, deployed: false };
+    if (data.running) {
+      // A deploy of a task that stopped in the meantime starts it again.
+      const running = await PlatformTask.retrieveRunning(client, [saved.key]);
+      if (running.length === 0) return { task: saved, deployed: false };
+    }
     try {
       await client.tasks.redeploy({ stop: [], deploy: [saved.key] }, options);
       return { task: saved, deployed: true };
@@ -283,6 +290,7 @@ const UsePort = ({
       });
     },
   });
+  const isRunning = target?.status?.details.running === true;
   const busy = variant === "loading";
   Modals.useBusy(busy);
   const isReady = !busy && tasks != null && (picked !== NEW || isNamed);
@@ -294,6 +302,7 @@ const UsePort = ({
       channel: picked,
       name,
       deploy,
+      running: isRunning,
       confirmDeploy,
     });
 
@@ -344,9 +353,9 @@ const UsePort = ({
   const verb = picked === NEW ? "Create" : "Use";
   const saveLabel = `${verb} ${picked === NEW && isOutput ? "channels" : "channel"}`;
   const deployLabel = `${verb} and deploy`;
-  // A task that exists uses the channel only after a deploy. A new task starts with
-  // settings that the user has not seen.
-  const deploys = tasks == null || target != null;
+  // A running task uses the channel only after a deploy. A deploy of any other task
+  // starts hardware, which takes a click and never the key of the main button.
+  const deploys = tasks == null || isRunning;
   return (
     <Modals.ConfirmLayout
       title="Device.Use port"

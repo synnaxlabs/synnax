@@ -178,10 +178,10 @@
     source** with the port filled in.
   - The channel joins the task on the device with the most channels of its kind, and the
     dialog names that task. A select shows only when several tasks fit.
-  - With a task, the main button is **Create and deploy**, since the channel has no data
-    before a deploy, and **Create channel** saves without one. With no task, **Create
-    channel** is the main button, since the user has not seen the settings of the new
-    task.
+  - With a running task, the main button is **Create and deploy**, since the channel has
+    no data before a deploy, and **Create channel** saves without one. With a stopped
+    task or none, **Create channel** is the main button: a deploy starts hardware, so it
+    takes a click on the other button.
   - A port with a name on the terminal and an address shows both: "EIO0 (DIO8)".
 - A device select item is two lines in 48 px: the name, then the location 3 px below it,
   with the status dot at the right. It has no logo, because the select lists one make
