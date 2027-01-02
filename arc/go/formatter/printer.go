@@ -524,7 +524,9 @@ func (p *printer) isTriggerList(idx int, tokens []antlr.Token) bool {
 		i++
 	} else {
 		for i < len(tokens) && (p.isType(tokens[i].GetTokenType()) ||
-			tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER) {
+			tokens[i].GetTokenType() == parser.ArcLexerIDENTIFIER ||
+			tokens[i].GetTokenType() == parser.ArcLexerINTEGER_LITERAL ||
+			isUnitOperator(tokens[i].GetTokenType())) {
 			i++
 		}
 	}
