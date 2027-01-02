@@ -11,7 +11,8 @@ import { track } from "@/components/version/links";
 
 /**
  * Starts the version menus that `selector` matches. A menu closes on a page load, on a
- * click outside it, and on Escape, and its links follow the reader's place in the page.
+ * click outside it, and on Escape, which gives focus back to its button. Its links
+ * follow the reader's place in the page.
  */
 export const start = (selector: string): void => {
   const close = (except?: EventTarget | null): void => {
@@ -22,6 +23,10 @@ export const start = (selector: string): void => {
   document.addEventListener("astro:page-load", () => close());
   document.addEventListener("click", ({ target }) => close(target));
   document.addEventListener("keydown", ({ key }) => {
-    if (key === "Escape") close();
+    if (key !== "Escape") return;
+    const { activeElement } = document;
+    close();
+    // The closed menu hides the link that had focus.
+    activeElement?.closest(selector)?.querySelector("summary")?.focus();
   });
 };
