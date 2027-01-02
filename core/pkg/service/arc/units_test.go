@@ -2096,7 +2096,8 @@ var _ = Describe("Units", func() {
 					Record: arc.ResourceID(module),
 					Name:   "lc_exporter",
 					Changes: []channel.ProgramChange{{
-						Message: "the module converts other numbers, or exports one " +
+						Message: "the module, or a module that it imports, " +
+							"converts other numbers, or exports one " +
 							"in another unit",
 					}},
 				},
@@ -2127,7 +2128,8 @@ var _ = Describe("Units", func() {
 					Record: arc.ResourceID(outer),
 					Name:   "lc_outer",
 					Changes: []channel.ProgramChange{{
-						Message: "the module converts other numbers, or exports one " +
+						Message: "the module, or a module that it imports, " +
+							"converts other numbers, or exports one " +
 							"in another unit",
 					}},
 				},
