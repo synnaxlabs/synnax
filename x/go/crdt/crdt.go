@@ -117,8 +117,7 @@ type Text struct {
 	// str caches the materialized string; strValid reports whether it is current.
 	str      string
 	strValid bool
-	// live is the number of non-deleted characters, maintained incrementally so Len is
-	// constant time.
+	// live is the number of non-deleted characters.
 	live int
 }
 
@@ -320,9 +319,6 @@ func (t *Text) charAt(index int) (*element, int, bool) {
 	return nil, 0, false
 }
 
-// Len returns the number of live characters in the document.
-func (t *Text) Len() int { return t.live }
-
 // Collectable returns the ids of the tombstoned characters that may be dropped from the
 // document without changing its value or orphaning a surviving character: those whose
 // entire subtree is also tombstoned, so no live character anchors to them, directly or
@@ -393,16 +389,6 @@ func (t *Text) String() string {
 	return t.str
 }
 
-// IndexToID returns the id of the character at the given live index. The second return
-// is false if the index is out of range.
-func (t *Text) IndexToID(index int) (ID, bool) {
-	e, off, ok := t.charAt(index)
-	if !ok {
-		return ID{}, false
-	}
-	return e.charID(off), true
-}
-
 // liveAfter reports whether a live character follows offset off in the subtree of e:
 // later in the run, or in a right child's subtree.
 func liveAfter(e *element, off int) bool {
@@ -424,7 +410,7 @@ func subtreeLive(e *element) bool {
 // Insert inserts text at the given live index and returns the operations that describe
 // the edit. The operations are applied to this document before they are returned, and
 // must be broadcast to other replicas for them to converge. index is measured in code
-// points and may equal Len to append.
+// points and may equal the number of live characters to append.
 func (t *Text) Insert(index int, text string) []Insert {
 	runes := []rune(text)
 	if len(runes) == 0 {

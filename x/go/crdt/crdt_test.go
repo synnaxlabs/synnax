@@ -11,13 +11,16 @@ package crdt_test
 
 import (
 	"slices"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/set"
-	. "github.com/synnaxlabs/x/testutil"
 )
+
+// length returns the number of live characters in t.
+func length(t *crdt.Text) int { return utf8.RuneCountInString(t.String()) }
 
 var _ = Describe("CRDT", func() {
 	Describe("Local editing", func() {
@@ -25,7 +28,6 @@ var _ = Describe("CRDT", func() {
 			t := crdt.New(1)
 			t.Insert(0, "hello")
 			Expect(t.String()).To(Equal("hello"))
-			Expect(t.Len()).To(Equal(5))
 		})
 
 		It("Should materialize backward insertions", func() {
@@ -48,7 +50,7 @@ var _ = Describe("CRDT", func() {
 		It("Should append at the end", func() {
 			t := crdt.New(1)
 			t.Insert(0, "ab")
-			t.Insert(t.Len(), "cd")
+			t.Insert(length(t), "cd")
 			Expect(t.String()).To(Equal("abcd"))
 		})
 
@@ -63,7 +65,7 @@ var _ = Describe("CRDT", func() {
 			t := crdt.New(1)
 			t.Insert(0, "ab")
 			t.Delete(1, 1)
-			t.Insert(t.Len(), "c")
+			t.Insert(length(t), "c")
 			Expect(t.String()).To(Equal("ac"))
 		})
 
@@ -71,16 +73,6 @@ var _ = Describe("CRDT", func() {
 			t := crdt.New(1)
 			t.Insert(0, "héllo→世界")
 			Expect(t.String()).To(Equal("héllo→世界"))
-			Expect(t.Len()).To(Equal(8))
-		})
-
-		It("Should report the id at a live index", func() {
-			t := crdt.New(1)
-			ops := t.Insert(0, "ab")
-			id := MustBeOK(t.IndexToID(1))
-			Expect(id).To(Equal(ops[1].ID))
-			_, ok := t.IndexToID(2)
-			Expect(ok).To(BeFalse())
 		})
 	})
 
@@ -188,7 +180,7 @@ var _ = Describe("CRDT", func() {
 			b.Load(a.Snapshot())
 			Expect(b.String()).To(Equal("shared"))
 			opsA := a.Insert(0, "A")
-			opsB := b.Insert(b.Len(), "B")
+			opsB := b.Insert(length(b), "B")
 			b.ApplyInsert(opsA...)
 			a.ApplyInsert(opsB...)
 			Expect(a.String()).To(Equal(b.String()))

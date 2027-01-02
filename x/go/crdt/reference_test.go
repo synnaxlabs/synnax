@@ -72,8 +72,7 @@ type refText struct {
 	// str caches the materialized string; strValid reports whether it is current.
 	str      string
 	strValid bool
-	// live is the number of non-deleted characters, maintained incrementally so Len is
-	// constant time.
+	// live is the number of non-deleted characters.
 	live int
 }
 
@@ -185,9 +184,6 @@ func (t *refText) visible() []*refElement {
 	return out
 }
 
-// Len returns the number of live characters in the document.
-func (t *refText) Len() int { return t.live }
-
 // Collectable returns the ids of the tombstoned characters that may be dropped from the
 // document without changing its value or orphaning a surviving character: those whose
 // entire subtree is also tombstoned, so no live character anchors to them, directly or
@@ -235,16 +231,6 @@ func (t *refText) String() string {
 	return t.str
 }
 
-// IndexToID returns the id of the character at the given live index. The second return
-// is false if the index is out of range.
-func (t *refText) IndexToID(index int) (crdt.ID, bool) {
-	vis := t.visible()
-	if index < 0 || index >= len(vis) {
-		return crdt.ID{}, false
-	}
-	return vis[index].id, true
-}
-
 // refSubtreeLive reports whether the subtree of e holds a live character.
 func refSubtreeLive(e *refElement) bool {
 	return !e.deleted ||
@@ -255,7 +241,7 @@ func refSubtreeLive(e *refElement) bool {
 // Insert inserts text at the given live index and returns the operations that
 // describe the edit. The operations are applied to this document before they are
 // returned, and must be broadcast to other replicas for them to converge. index is
-// measured in code points and may equal Len to append.
+// measured in code points and may equal the number of live characters to append.
 func (t *refText) Insert(index int, text string) []crdt.Insert {
 	runes := []rune(text)
 	if len(runes) == 0 {

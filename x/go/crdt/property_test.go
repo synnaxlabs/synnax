@@ -30,7 +30,7 @@ type edit func(*crdt.Text)
 // the generated operations against another replica.
 func randomEdit(rng *rand.Rand, d *crdt.Text) edit {
 	const alphabet = "abcdefghijklmnopqrstuvwxyz"
-	n := d.Len()
+	n := length(d)
 	if n > 0 && rng.IntN(3) == 0 {
 		index := rng.IntN(n)
 		ops := d.Delete(index, 1+rng.IntN(n-index))
@@ -126,7 +126,7 @@ var _ = Describe("Non-interleaving property", func() {
 			a.Load(inserts, deletes)
 			b.Load(inserts, deletes)
 
-			pos := rng.IntN(base.Len() + 1)
+			pos := rng.IntN(length(base) + 1)
 			runLen := 2 + rng.IntN(4)
 			opsA := a.Insert(pos, strings.Repeat("A", runLen))
 			opsB := b.Insert(pos, strings.Repeat("B", runLen))

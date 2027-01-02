@@ -13,6 +13,7 @@ import (
 	"context"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -260,7 +261,7 @@ func replaceText(
 	doc := textOf(b).Doc
 	client := crdt.New(editor)
 	client.Load(doc.Inserts, doc.Deletes)
-	deletes := client.Delete(0, client.Len())
+	deletes := client.Delete(0, utf8.RuneCountInString(client.String()))
 	inserts := client.Insert(0, raw)
 	acts := make([]arc.Action, 0, len(deletes)+len(inserts))
 	for _, op := range deletes {
