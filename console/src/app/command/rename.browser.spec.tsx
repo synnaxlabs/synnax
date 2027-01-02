@@ -54,8 +54,8 @@ const RenameTab = (): null => {
   return null;
 };
 
-// The focused tab, which renames its name on Mod+E as its tab commands do. Its area
-// sits deeper than the tree's, so only the focus lets the tree win.
+// The focused tab, which renames its name on Mod+E and F2 as its tab commands do. Its
+// area sits deeper than the tree's, so only the focus lets the tree win.
 const Shell = (): ReactElement => (
   <Shortcut.Area active>
     <Shortcut.Area active>
@@ -77,11 +77,16 @@ const focusTab = (store: TestStore): void =>
     store.dispatch(Session.Panel.select({ key: PANEL }));
   });
 
-const pressRename = (target: Element): void => {
+const pressModE = (target: Element): void => {
   fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
   fireEvent.keyDown(target, { key: "e", code: "KeyE", ctrlKey: true });
   fireEvent.keyUp(target, { key: "e", code: "KeyE", ctrlKey: true });
   fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
+};
+
+const pressF2 = (target: Element): void => {
+  fireEvent.keyDown(target, { key: "F2", code: "F2" });
+  fireEvent.keyUp(target, { key: "F2", code: "F2" });
 };
 
 const isEditing = (id: string): boolean =>
@@ -131,7 +136,10 @@ const renderSelectedPlot = async (extra?: ReactElement) => {
   return { plot, nameID };
 };
 
-describe("Mod+E", () => {
+describe.each([
+  { keys: "Mod+E", pressRename: pressModE },
+  { keys: "F2", pressRename: pressF2 },
+])("$keys", ({ pressRename }) => {
   it("should rename the selected tree item in place while the tree has focus", async () => {
     const { plot, nameID } = await renderSelectedPlot();
     const tree = screen.getByRole("tree");
@@ -205,5 +213,16 @@ describe("Mod+E", () => {
     act(() => pressRename(document.body));
     await awaitTextEditing(PlatformPanel.tabNameID(TAB));
     expect(isEditing(nameID)).toBe(false);
+  });
+});
+
+describe("F2", () => {
+  it("should rename nothing while a text field has the focus", async () => {
+    const { nameID } = await renderSelectedPlot(<input aria-label="Field" />);
+    const field = screen.getByRole("textbox", { name: "Field" });
+    act(() => field.focus());
+    act(() => pressF2(field));
+    expect(isEditing(nameID)).toBe(false);
+    expect(isEditing(PlatformPanel.tabNameID(TAB))).toBe(false);
   });
 });
