@@ -114,7 +114,8 @@ response. To change it, open the **Health check** section:
 - **Request** -> the method and the path of the request. An empty path asks for the base
   address. If the server answers the check path with an error such as 404, the status is
   "Health check failed".
-- **Headers** and **Query parameters** -> names and values to send with the request.
+- **Headers** and **Query parameters** -> names and values to send with the request. A
+  query parameter name can repeat, and the request sends each value in order.
 - **Body** -> the body of the request. Shows for each method but GET, HEAD, and DELETE.
 - **Reply** -> **Any success** passes on any successful response. **Expected value**
   also checks one value in the JSON response. Set a **JSON pointer**, such as `/status`,

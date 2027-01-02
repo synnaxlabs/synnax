@@ -247,20 +247,20 @@ func (m *move) create(
 	return false, m.dropDevice(ctx, err)
 }
 
-// addCheckQuery adds the parameters of query to the health check of next. It keeps each
-// one that the check already has, with a note.
+// addCheckQuery adds each parameter of query whose name the health check of next lacks
+// to the check, in order. It returns a note for each name that the check has.
 func addCheckQuery(next *server.Server, query []xhttp.QueryParam) []string {
 	var notes []string
 	own := lo.Map(next.HealthCheck.QueryParams, parameterAt)
-	for _, q := range lo.UniqBy(query, parameterOf) {
-		if slices.Contains(own, q.Parameter) {
-			notes = append(
-				notes,
-				fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter),
-			)
+	for _, q := range query {
+		if !slices.Contains(own, q.Parameter) {
+			next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
 			continue
 		}
-		next.HealthCheck.QueryParams = append(next.HealthCheck.QueryParams, q)
+		note := fmt.Sprintf("The health check keeps its own `%s`.", q.Parameter)
+		if !slices.Contains(notes, note) {
+			notes = append(notes, note)
+		}
 	}
 	return notes
 }

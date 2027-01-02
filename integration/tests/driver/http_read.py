@@ -112,15 +112,15 @@ class HTTPReadParameters(HTTPReadTaskCase):
     each answer.
 
     The first request fills its path from a path parameter and sends the default of a
-    query parameter, so the simulator scales the temperature to 20. The second sends one
-    query parameter with the endpoint's value and one with its default, so the simulator
-    counts 2. The third sends the default of a header parameter, so the simulator
-    authenticates the API key.
+    query parameter, so the simulator scales the temperature to 20. The second sends a
+    repeated query parameter with two values of the endpoint and one with its default,
+    so the simulator counts 3. The third sends the default of a header parameter, so the
+    simulator authenticates the API key.
     """
 
     task_name = "HTTP Read Parameters"
     # The value of the channel of each endpoint, in the order of the endpoints.
-    EXPECTED = [20.0, 2.0, 1.0]
+    EXPECTED = [20.0, 3.0, 1.0]
 
     def run(self) -> None:
         self.test_task_exists()
@@ -183,6 +183,7 @@ class HTTPReadParameters(HTTPReadTaskCase):
                 ],
                 parameters=[
                     (sy.icd.HTTPParameter(name="a", location="query"), "1"),
+                    (sy.icd.HTTPParameter(name="a", location="query"), "3"),
                     (
                         sy.icd.HTTPParameter(name="b", location="query", default="2"),
                         None,

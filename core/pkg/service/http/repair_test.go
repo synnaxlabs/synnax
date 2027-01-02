@@ -172,6 +172,23 @@ var _ = Describe("Upgrade repair", func() {
 			[]string{},
 			[]string{"city=New York", "tag=a+b"},
 		),
+		Entry(
+			"a query in the path that repeats a name",
+			map[string]any{"path": "/cmd?a=2&b=3&a=1"},
+			"/cmd",
+			[]string{},
+			[]string{"a=2", "b=3", "a=1"},
+		),
+		Entry(
+			"a repeated query parameter",
+			map[string]any{"query_params": []any{
+				map[string]any{"parameter": "a", "value": "2"},
+				map[string]any{"parameter": "a", "value": "1"},
+			}},
+			"/cmd",
+			[]string{},
+			[]string{"a=2", "a=1"},
+		),
 	)
 
 	DescribeTable("Should import a row that could never have worked, and refuse "+
@@ -198,8 +215,13 @@ var _ = Describe("Upgrade repair", func() {
 			"header value must not hold a control character",
 		),
 		Entry(
-			"a query in the path that repeats a name",
-			map[string]any{"path": "/cmd?a=1&a=2"},
+			"a query in the path with the name of a query parameter",
+			map[string]any{
+				"path": "/cmd?a=1",
+				"query_params": []any{
+					map[string]any{"parameter": "a", "value": "2"},
+				},
+			},
 			"path must not hold a query",
 		),
 	)
@@ -240,7 +262,7 @@ var _ = Describe("Upgrade repair", func() {
 				"endpoints": []any{map[string]any{
 					"key":          "ep",
 					"method":       "GET",
-					"path":         "/now?a=1&a=2",
+					"path":         "/now?pretty",
 					"headers":      []any{},
 					"query_params": []any{},
 					"fields":       []any{},

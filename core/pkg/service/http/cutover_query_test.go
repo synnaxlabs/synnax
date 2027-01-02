@@ -11,6 +11,7 @@ package http_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -329,23 +330,30 @@ var _ = Describe("DeviceMigration of a host with a query", func() {
 				"path": "/health?unit=f&unit=k",
 			},
 		}
-		at(ctx, "10.0.0.5?unit=hunter2&area=1&area=2")
+		at(ctx, "10.0.0.5?unit=hunter2&area=2&flag=1&unit=hunter3&area=1")
 		store(ctx, []http.ReadEndpoint{read("/status", bind(1, value.Key()))}, nil)
 		s := move(ctx)
-		// The Driver sends the last value of a name in a health check.
-		Expect(s.HealthCheck.QueryParams).To(Equal([]xhttp.QueryParam{
+		// v0.62.1 sent each value of a name that the host repeated.
+		host := []xhttp.QueryParam{
+			{Parameter: "area", Value: "2"},
+			{Parameter: "flag", Value: "1"},
+			{Parameter: "area", Value: "1"},
+		}
+		Expect(s.HealthCheck.QueryParams).To(Equal(append([]xhttp.QueryParam{
 			{Parameter: "unit", Value: "f"},
 			{Parameter: "unit", Value: "k"},
-			{Parameter: "area", Value: "1"},
+		}, host...)))
+		Expect(params(ctx)).To(Equal([][]xhttp.QueryParam{
+			append([]xhttp.QueryParam{{Parameter: "unit"}}, host...),
 		}))
-		Expect(params(ctx)).To(Equal([][]xhttp.QueryParam{{
-			{Parameter: "unit"}, {Parameter: "area", Value: "1"},
-		}}))
+		count := func(text string) func(string) int {
+			return func(s string) int { return strings.Count(s, text) }
+		}
 		Expect(report(ctx)).To(HaveExactElements(And(
-			ContainSubstring("`GET /status` keeps its own `unit`."),
-			ContainSubstring("The health check keeps its own `unit`."),
-			ContainSubstring("The host repeated `area`"),
-			Not(ContainSubstring("hunter2")),
+			WithTransform(count("`GET /status` keeps its own `unit`."), Equal(1)),
+			WithTransform(count("The health check keeps its own `unit`."), Equal(1)),
+			Not(ContainSubstring("hunter")),
+			Not(ContainSubstring("`area`")),
 		)))
 	})
 })

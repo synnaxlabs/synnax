@@ -283,6 +283,9 @@ values = sy.icd.WriteMessage(
 A parameter with a default can leave out its binding, so another task can send the same
 request with other values. A header or path parameter cannot have an empty value.
 
+Some servers take a list as a repeated query parameter, such as `?id=7&id=9`. Add one
+query parameter for each value, all with the same name. The request sends them in order.
+
 <Divider.Divider x />
 
 ## Set a default or an enum mapping

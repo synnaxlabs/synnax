@@ -68,10 +68,11 @@ func CheckHeaderValue(value string) error {
 	)
 }
 
-// CheckHTTPNames returns a problem, at its path in r, for each parameter of r whose
-// name an earlier parameter of its location holds, each path parameter that the path
-// of r does not name once, and each name in the path of r that names no path
-// parameter. A parameter with no name gets none of these problems.
+// CheckHTTPNames returns a problem, at its path in r, for each header or path parameter
+// of r whose name an earlier parameter of its location holds, each path parameter that
+// the path of r does not name once, and each name in the path of r that names no path
+// parameter. The name of a query parameter can repeat, as some servers take a list that
+// way. A parameter with no name gets none of these problems.
 func CheckHTTPNames(r HTTPRequest) []validate.PathError {
 	var problems []validate.PathError
 	add := func(path []string, format string, args ...any) {
@@ -90,7 +91,8 @@ func CheckHTTPNames(r HTTPRequest) []validate.PathError {
 		switch {
 		case p.Name == "":
 			continue
-		case names[p.Location].Contains(p.Name):
+		case p.Location != HTTPParameterLocationQuery &&
+			names[p.Location].Contains(p.Name):
 			add(at, "duplicate %s %q", parameterNouns[p.Location], p.Name)
 		case p.Location == HTTPParameterLocationPath && inPath[p.Name] == 0:
 			add(at, "the path does not hold {%s}", p.Name)
@@ -156,12 +158,12 @@ func ParameterNoun(l HTTPParameterLocation) string { return parameterNouns[l] }
 
 // checkHTTP adds a problem for each rule that the HTTP request of m, the message at
 // path, breaks: a path with a query, a fragment, or whitespace; a parameter with no
-// name, a name that another parameter of its location holds, or a key that a field or
-// another parameter of m holds; a header name that is not a token; an empty default of
-// a header or a path parameter, or a header default with a control character; a path
-// parameter that the path does not name once; a name in the path that names no path
-// parameter; a request that sends no body for a payload that encodes to bytes; and a
-// reply time, which an HTTP task does not read.
+// name, a header or path parameter name that another parameter of its location holds,
+// or a key that a field or another parameter of m holds; a header name that is not a
+// token; an empty default of a header or a path parameter, or a header default with a
+// control character; a path parameter that the path does not name once; a name in the
+// path that names no path parameter; a request that sends no body for a payload that
+// encodes to bytes; and a reply time, which an HTTP task does not read.
 func (c *checker) checkHTTP(path []string, m Message) {
 	if m.HTTP == nil {
 		return

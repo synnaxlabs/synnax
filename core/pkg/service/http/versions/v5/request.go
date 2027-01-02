@@ -55,11 +55,10 @@ func (r *stagedRequest) requestName() string {
 // repair returns a validation error at path when r uses TRACE or CONNECT, which v5
 // removed and the Driver sent as themselves. It makes any other method that is not
 // valid GET, as the Driver sent it, repairs r as repairRequest does, and
-// percent-encodes each brace of the path, as literalBraces does. It then drops
-// each header with no value, each later header with the name of an earlier one, and
-// each later query parameter with the name of an earlier one, as v0.62.1 sent the
-// first. A header named Content-Type drops too, in any letter case when anyCase is
-// true. note receives each change at path.
+// percent-encodes each brace of the path, as literalBraces does. It then drops each
+// header with no value and each later header with the name of an earlier one. A header
+// named Content-Type drops too, in any letter case when anyCase is true. note receives
+// each change at path.
 func (r *stagedRequest) repair(
 	anyCase bool,
 	path string,
@@ -96,16 +95,6 @@ func (r *stagedRequest) repair(
 			return true
 		}
 		seen.Add(h.Name)
-		return false
-	})
-	seen = make(set.Set[string], len(r.queryParams))
-	r.queryParams = slices.DeleteFunc(r.queryParams, func(q http.QueryParam) bool {
-		if seen.Contains(q.Parameter) {
-			note(path+".query_params", "a second query parameter "+q.Parameter+
-				" was dropped, because the endpoint sent the first")
-			return true
-		}
-		seen.Add(q.Parameter)
 		return false
 	})
 	return nil
