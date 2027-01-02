@@ -84,7 +84,8 @@ describe("video", () => {
     it("should keep the bytes of each sample", () => {
       const s = new Series({ data: samples, dataType: DataType.VIDEO });
       expect(s.length).toBe(samples.length);
-      samples.forEach((sample, i) => expect(s.at(i, true)).toEqual(sample));
+      for (const [i, sample] of samples.entries())
+        expect(s.at(i, true)).toEqual(sample);
       expect(Array.from(s)).toEqual(samples);
     });
 

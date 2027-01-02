@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { CreatePromptStub } from "@/enumeration/testutil";
 import { Node } from "@/schematic/node";
 import { Button } from "@/schematic/node/general/button";
 import {
@@ -31,7 +32,12 @@ describe("ButtonForm", () => {
   let wrapper: FC<PropsWithChildren>;
   let ch: channel.Channel;
   beforeAll(async () => {
-    wrapper = await createAsyncSynnaxWrapper({ client });
+    const Base = await createAsyncSynnaxWrapper({ client });
+    wrapper = ({ children }) => (
+      <Base>
+        <CreatePromptStub>{children}</CreatePromptStub>
+      </Base>
+    );
     ch = await client.channels.create({
       name: id.create(),
       dataType: DataType.UINT8,
@@ -49,6 +55,29 @@ describe("ButtonForm", () => {
     );
     fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
     await waitFor(() => expect(value(path.commandChannel)).toBe(0));
+  });
+
+  it("should unbind the state channel when it is cleared", async () => {
+    const config = Node.createConfig({ variant: "button", stateChannel: ch.key });
+    const { findByLabelText, value } = renderForm(
+      <Button.spec.Form tab="control" onTabChange={vi.fn()} />,
+      config,
+      schematic.buttonNodeConfigZ,
+      wrapper,
+    );
+    fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
+    await waitFor(() => expect(value(path.stateChannel)).toBe(0));
+  });
+
+  it("should edit the enumeration and the staleness timeout of its state", async () => {
+    const { findByRole, getByText } = renderForm(
+      <Button.spec.Form tab="control" onTabChange={vi.fn()} />,
+      Node.createConfig({ variant: "button" }),
+      schematic.buttonNodeConfigZ,
+      wrapper,
+    );
+    expect(await findByRole("button", { name: "Enumeration" })).toBeDefined();
+    expect(getByText("Staleness")).toBeDefined();
   });
 });
 

@@ -103,6 +103,10 @@ constexpr bool is_idempotent(const Method m) {
     return m != Method::POST && m != Method::PATCH;
 }
 
+/// @brief the name and the value of each query parameter of a request, in the order
+/// that the request sends them. A name can repeat.
+using QueryParams = std::vector<std::pair<std::string, std::string>>;
+
 /// @brief static request configuration, set once at task setup time.
 struct RequestConfig {
     /// @brief HTTP method.
@@ -110,7 +114,7 @@ struct RequestConfig {
     /// @brief URL path (appended to base_url).
     std::string path;
     /// @brief query parameters.
-    std::map<std::string, std::string> query_params;
+    QueryParams query_params;
     /// @brief per-request headers.
     std::map<std::string, std::string> headers;
     /// @brief request body Content-Type; omitted when empty.
@@ -156,7 +160,8 @@ struct Request {
     std::string body;
     /// @brief true when sending the request twice has the same effect as once, even
     /// though its method is not idempotent. The processor then follows a 301 or 302
-    /// with the same method and body.
+    /// with the same method and body, and sends the request again when a connection
+    /// that it reuses ends with no response.
     bool idempotent = false;
 
     /// @returns the method and public URL of the request, to name it in a status.
@@ -187,6 +192,10 @@ struct Response {
     std::string body;
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
+    /// @brief best estimate of when the server read the values in the body: halfway
+    /// between the send of the last request, after any connect, TLS handshake, or
+    /// redirect, and the start of its response. Always within time_range.
+    x::telem::Timestamp sample_time;
     /// @brief true when any byte of the request reached the wire, so the server may
     /// have acted on it even when the request failed.
     bool sent = false;
@@ -209,8 +218,9 @@ struct MessageRequest {
 
 /// @brief builds the request that sends msg with the values of bindings. A parameter
 /// takes the string of its value binding, or else its default. A header or a query
-/// parameter with neither is not sent. A {name} in the path of a path parameter takes
-/// its value as one encoded segment, and any other {name} stays.
+/// parameter with neither is not sent. The query parameters keep the order of msg, and
+/// a repeated name sends each value. A {name} in the path of a path parameter takes its
+/// value as one encoded segment, and any other {name} stays.
 /// A binding of a parameter that is not a string value is not read. The Core refuses
 /// such a binding and the other problems of the parameters at save.
 /// @returns CONFIGURATION_ERROR when msg has no HTTP request, which names msg. Returns

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -399,6 +399,14 @@ describe("ContextMenu", () => {
       fireEvent.click(screen.getByText("Action 1"));
       expect(screen.queryByRole("menu")).toBeNull();
       expect(document.activeElement).toBe(opener);
+    });
+
+    it("should keep the menu and its focus on a click on a disabled item", () => {
+      open();
+      const menu = screen.getByRole("menu");
+      fireEvent.click(screen.getByText("Action 2"));
+      expect(screen.queryByRole("menu")).toBe(menu);
+      expect(document.activeElement).toBe(menu);
     });
   });
 

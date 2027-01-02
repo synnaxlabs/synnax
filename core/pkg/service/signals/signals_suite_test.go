@@ -13,7 +13,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"os"
 	"sync/atomic"
 	"testing"
 	"uuid"
@@ -42,7 +41,7 @@ func TestMain(m *testing.M) {
 	if err := flag.Set("test.memprofilerate", "1"); err != nil {
 		panic(err)
 	}
-	os.Exit(m.Run())
+	m.Run()
 }
 
 func TestSignals(t *testing.T) {

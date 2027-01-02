@@ -11,7 +11,7 @@ import "zod/compile";
 import "@synnaxlabs/lyra/dist/base.css";
 
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
-import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
+import { failOnConsoleOutput, reportBigInts } from "@synnaxlabs/x/testutil";
 
 failOnConsoleOutput({
   ignore: [
@@ -22,6 +22,7 @@ failOnConsoleOutput({
     /ResizeObserver loop completed with undelivered notifications/,
   ],
 });
+reportBigInts();
 setupBrowser();
 
 declare module "vitest/browser" {

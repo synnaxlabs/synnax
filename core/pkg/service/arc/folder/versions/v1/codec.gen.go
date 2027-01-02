@@ -26,6 +26,7 @@ func (f Folder) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(f.Handle)
 	if f.Project != nil {
 		w.Bool(true)
 		w.Write((*f.Project)[:])
@@ -56,6 +57,9 @@ func (f *Folder) DecodeOrc(r *orc.Reader) error {
 			}
 			f.Parent = &hv
 		}
+	}
+	if f.Handle, err = r.String(); err != nil {
+		return err
 	}
 	{
 		present, err := r.Bool()

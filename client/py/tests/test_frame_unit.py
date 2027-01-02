@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -214,16 +215,20 @@ class TestReadUnits:
         assert _units(adapter, ch, 1, 1) == [("V", "psi")] * 2
         assert len(client.requests) == 1
 
-    def test_learn_of_a_deleted_channel(self) -> None:
-        """Should leave the unit empty when the Core does not know it, and ask once."""
-        ch = _channel(0, {0: "psi"})
-        client = ChannelUnaryClient([ch])
-        adapter = _open([ch], client=client)
-        client.replace([])
+    def test_learn_many(self) -> None:
+        """Should look up the new units of every channel of a frame in one request, and
+        ask once for one that was deleted since."""
+        channels = [_channel(n) for n in range(3)]
+        client = ChannelUnaryClient(channels)
+        adapter = _open(channels, client=client)
+        client.replace([_channel(n, {0: "", 1: "psi"}) for n in range(2)])
         client.requests.clear()
-        assert _units(adapter, ch, 3) == [("", None)]
-        assert _units(adapter, ch, 3) == [("", None)]
-        assert len(client.requests) == 1
+        keys = [ch.key for ch in channels]
+        for _ in range(2):
+            series = [sy.Series([1.0], unit_key=1) for _ in keys]
+            fr = adapter.adapt(sy.Frame(keys, series))
+            assert [s.unit for s in fr.series] == ["psi", "psi", ""]
+        assert client.requests == [keys]
 
 
 class TestUnitsOfWrite:
@@ -281,6 +286,41 @@ class TestUnit:
         assert frame.to_df()[pressure.name].to_list() == pytest.approx([68.94757, 100])
         latest = client.read_latest(pressure.key, unit="bar")
         assert latest.to_numpy() == pytest.approx([1])
+
+    def test_copy(self, client: sy.Synnax, pressure: sy.Channel) -> None:
+        """Should refuse a copy in another unit until the script names it."""
+        data = client.read(sy.TimeRange(_at(1), _at(2)), pressure.key, unit="kPa")
+        copy = client.channels.create(
+            name=f"copy_{random_name()}", data_type="float64", unit="psi"
+        )
+        with pytest.raises(sy.ValidationError, match=r'pass unit="kPa"$'):
+            client.write(_at(1), copy.key, data, time=[_at(1)])
+        client.write(_at(1), copy.key, data, time=[_at(1)], unit="kPa")
+        copied = client.read(sy.TimeRange.MAX, copy.key)
+        assert copied.to_numpy() == pytest.approx([10])
+
+    @pytest.mark.parametrize(
+        "write",
+        [
+            lambda ch, _: ch.write(_at(3), [1.0], time=[_at(3)], unit="bar"),
+            lambda ch, rng: rng.write(ch.key, [1.0], time=[_at(3)], unit="bar"),
+            lambda ch, rng: rng.write({"time": [_at(3)], ch.key: [1.0]}, unit="bar"),
+        ],
+        ids=["channel", "range", "range by key"],
+    )
+    def test_write_on_a_channel_or_range(
+        self,
+        client: sy.Synnax,
+        pressure: sy.Channel,
+        write: Callable[[sy.Channel, sy.Range], None],
+    ) -> None:
+        """Should take samples in the unit that a write on a channel or range names."""
+        rng = client.ranges.create(
+            name=random_name(), time_range=sy.TimeRange(_at(3), _at(4))
+        )
+        write(pressure, rng)
+        data = client.read(rng.time_range, pressure.key)
+        assert data.to_numpy() == pytest.approx([14.503774])
 
     def test_read_stored(self, client: sy.Synnax, pressure: sy.Channel) -> None:
         """Should give the numbers as recorded, one series for each unit."""

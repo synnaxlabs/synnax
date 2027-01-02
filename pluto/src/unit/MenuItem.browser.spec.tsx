@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,10 @@
 import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { id } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { render, type RenderResult } from "vitest-browser-react";
 
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -54,6 +54,9 @@ describe("Unit.MenuItem", () => {
   let none: channel.Key;
 
   beforeAll(async () => {
+    // The default window has no room for a submenu beside its menu. A submenu that
+    // opens on the hover before a click then covers the item and takes the click.
+    await page.viewport(1600, 900);
     wrapper = await createAsyncSynnaxWrapper({ client });
     [psi, bar, celsius, none] = await Promise.all(
       ["psi", "bar", "\u00b0C", ""].map(createChannel),
@@ -133,11 +136,12 @@ describe("Unit.MenuItem", () => {
     await expect.poll(() => c.getByRole("menuitem").query()).toBeNull();
   });
 
-  it("should leave out a target whose channel has no unit", async () => {
+  it("should leave out a target with names, or whose channel has no unit", async () => {
     const { c, handleChange } = await open({
       a: { channel: psi, units: "" },
       b: { channel: none, units: "of max" },
       c: { channel: 0, units: "" },
+      d: { commandChannel: bar, units: "", enumeration: uuid.create() },
     });
     await pick(c, /^bar/);
     expect([...handleChange.mock.calls[0][0].keys()]).toEqual(["a"]);

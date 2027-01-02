@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import "schemas/synnax/versions/color/v1"
 import "schemas/synnax/versions/enumeration/v1"
 import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
+import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 
 ButtonMode enum {
@@ -97,6 +98,56 @@ ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
     @go marshal
 }
 
+BoundedTelemConfig struct extends NumericTelemConfig, StalenessConfig {
+    bounds         spatial.Endpoints = { lower = 0, upper = 100 } {
+        @doc value """
+            is the range of values that the visualization shows, in its unit. It can go
+            from high to low.
+        """
+    }
+    units          string = "" {
+        @doc value "is the unit suffix shown with the number."
+    }
+    redline        color.Scale = {} {
+        @doc value "holds the limits as threshold bands."
+    }
+    target_channel channel.Key = 0 {
+        @doc value """
+            is the channel whose value the target marks, or 0 when there is no target.
+        """
+    }
+
+    @doc value  """
+        is how a visualization reads a channel and shows its value within a range.
+    """
+    @go marshal
+}
+
+GaugeConfig struct extends BoundedTelemConfig {
+    bar_color     color.Ref? {
+        @doc value """
+            is the color of the bar that fills to the value, a named color or a fixed
+            color. Absent draws gray, and a transparent color draws no bar.
+        """
+    }
+    bar_width     uint16?    {
+        @doc value    """
+            is the thickness of the bar in pixels. Absent takes it from the size.
+        """
+        @validate min 1
+    }
+    redline_width uint16?    {
+        @doc value    """
+            is the thickness of the redline in pixels, beside the bar or alone. Absent
+            takes it from the size.
+        """
+        @validate min 1
+    }
+
+    @doc value  "is a channel shown along a range, on a ring or on a straight scale."
+    @go marshal
+}
+
 CommandConfig struct {
     command_channel channel.Key = 0 {
         @doc value """
@@ -132,9 +183,15 @@ SettableConfig struct extends CommandConfig, StalenessConfig {
     @go marshal
 }
 
-ButtonConfig struct extends CommandConfig {
+ButtonConfig struct extends SettableConfig {
     mode             ButtonMode = ButtonModeFire {
         @doc value "is the actuation behavior of the button."
+    }
+    enumeration      enumeration.Key? {
+        @doc value """
+            is the enumeration whose entries color the state that the device reports.
+            Absent reads 0 as off and any other value as on.
+        """
     }
     confirm_required bool = false {
         @doc value """
@@ -143,13 +200,19 @@ ButtonConfig struct extends CommandConfig {
         """
     }
 
-    @doc value  "is a button that writes to a channel."
+    @doc value  """
+        is a button that writes to a channel, and can show the state that the device
+        reports.
+    """
     @go marshal
 }
 
 SelectConfig struct extends SettableConfig {
     enumeration enumeration.Key? {
         @doc value "is the enumeration whose entries the select offers."
+    }
+    units       string = "" {
+        @doc value "is the unit of the entry values. Empty follows the command channel."
     }
 
     @doc value  "is a list to pick a value from."
@@ -159,6 +222,14 @@ SelectConfig struct extends SettableConfig {
 SetpointConfig struct extends SettableConfig {
     units string = "" {
         @doc value "is the unit suffix shown after the value."
+    }
+    step  float64? {
+        @doc value       """
+            is how much one press of a step button changes the value, in the units of
+            the setpoint. Absent shows no step buttons.
+        """
+        @validate finite
+        @validate gt     0
     }
 
     @doc value  "is a number that a person sets."
