@@ -31,6 +31,8 @@ REPO = "synnaxlabs/synnax"
 SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 # Mints a new installation token this many seconds before the current one expires.
 REFRESH_MARGIN = 5 * 60
+# Refusals that a later try can get past.
+TRANSIENT = (401, 429)
 
 Send = Callable[[urllib.request.Request], dict]
 
@@ -41,6 +43,18 @@ def send(req: urllib.request.Request) -> dict:
     with urllib.request.urlopen(req, timeout=10, context=SSL_CONTEXT) as resp:
         body = resp.read()
     return json.loads(body) if body else {}
+
+
+def refused(e: Exception) -> bool:
+    """Whether GitHub would refuse the call the same way again, such as without the
+    permission. A revoked token (401) and a rate limit (403 or 429) pass."""
+    return (
+        isinstance(e, urllib.error.HTTPError)
+        and 400 <= e.code < 500
+        and e.code not in TRANSIENT
+        and e.headers.get("x-ratelimit-remaining") != "0"
+        and "retry-after" not in e.headers
+    )
 
 
 def _b64url(data: bytes) -> str:
@@ -90,10 +104,13 @@ class GitHub:
         self.token = ""
         self.expires = 0.0
 
-    def request(self, url: str, *, token: str, method: str = "GET") -> dict:
+    def request(
+        self, url: str, *, token: str, method: str = "GET", body: dict | None = None
+    ) -> dict:
         return self.send(
             urllib.request.Request(
                 url,
+                data=None if body is None else json.dumps(body).encode(),
                 method=method,
                 headers={
                     "Authorization": f"Bearer {token}",
@@ -132,10 +149,12 @@ class GitHub:
             self.expires = datetime.fromisoformat(minted["expires_at"]).timestamp()
             return self.token
 
-    def call(self, path: str, *, method: str = "GET") -> dict:
+    def call(self, path: str, *, method: str = "GET", body: dict | None = None) -> dict:
         token = self.installation_token()
         try:
-            return self.request(f"{API}/repos/{REPO}{path}", token=token, method=method)
+            return self.request(
+                f"{API}/repos/{REPO}{path}", token=token, method=method, body=body
+            )
         except urllib.error.HTTPError as e:
             # GitHub revoked the token early, so the next call mints a new one.
             if e.code == 401:
@@ -203,6 +222,34 @@ class GitHub:
         """Starts a new attempt of the run with its failed jobs and the jobs that
         depend on them. Needs the app's actions write permission."""
         self.call(f"/actions/runs/{run_id}/rerun-failed-jobs", method="POST")
+
+    def cancel(self, run_id: int) -> None:
+        """Cancels the run, unless it finished already. Needs the app's actions write
+        permission."""
+        try:
+            self.call(f"/actions/runs/{run_id}/cancel", method="POST")
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                raise
+
+    def dispatch(self, workflow: str, *, inputs: dict[str, str]) -> None:
+        """Starts the workflow file on main. Needs the app's actions write
+        permission."""
+        self.call(
+            f"/actions/workflows/{workflow}/dispatches",
+            method="POST",
+            body={"ref": "main", "inputs": inputs},
+        )
+
+    def head(self, branch: str) -> str | None:
+        """The commit the branch points at, None when the branch does not exist. Needs
+        no permission, because the repository is public."""
+        try:
+            return self.call(f"/git/ref/heads/{branch}")["object"]["sha"]
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
 
     def unfinished_runs(self) -> list[int]:
         """The runs that can hold a queued job. A run whose hosted jobs already

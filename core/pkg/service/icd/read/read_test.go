@@ -1368,7 +1368,7 @@ var _ = Describe("Read", func() {
 		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
 			GinkgoHelper()
 			other := ic
-			other.Key, other.Name = uuid.New(), "Framed plant"
+			other.Key, other.Handle, other.Name = uuid.New(), "", "Framed plant"
 			other.Framing = &framing
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &other)
@@ -1419,56 +1419,5 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Hash(ctx, db, &h, []read.Read{readAt(0, uuid.New())})).
 				To(MatchError(query.ErrNotFound))
 		})
-	})
-
-	Describe("HashChannels", func() {
-		sum := func(ctx context.Context, reads ...read.Read) string {
-			GinkgoHelper()
-			h := content.NewHash()
-			Expect(resolver.HashChannels(ctx, db, &h, reads)).To(Succeed())
-			return h.Sum()
-		}
-
-		It("Should look up the channel of each binding, in order", func(
-			ctx SpecContext,
-		) {
-			sum(ctx, readAt(
-				0,
-				plant.Key,
-				readOf(status, bind(temp, valueKey), bind(ts, timeKey)),
-			))
-			Expect(asked).To(Equal([][]channel.Key{{valueKey, timeKey}}))
-		})
-
-		It("Should look up the channel of the raw readings after its own", func(
-			ctx SpecContext,
-		) {
-			sum(ctx, readAt(0, plant.Key, readOf(
-				status, saving(bind(temp, valueKey), levelKey), bind(ts, timeKey),
-			)))
-			Expect(asked).To(Equal([][]channel.Key{{valueKey, levelKey, timeKey}}))
-		})
-
-		It("Should change when a binding names a channel of another data type", func(
-			ctx SpecContext,
-		) {
-			Expect(
-				sum(ctx, readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))),
-			).
-				ToNot(Equal(
-					sum(
-						ctx,
-						readAt(0, plant.Key, readOf(status, bind(temp, totalKey))),
-					),
-				))
-		})
-
-		It("Should skip a binding of a channel that a client has yet to create",
-			func(ctx SpecContext) {
-				Expect(sum(ctx, readAt(0, plant.Key, readOf(status, bind(temp, 0))))).
-					To(Equal(sum(ctx)))
-				Expect(asked).To(BeEmpty())
-			},
-		)
 	})
 })

@@ -38,22 +38,35 @@ export const useCommand = (): ((
   const openProject = Session.Project.useSelectOptionalSelected();
   const deploys = PlatformTask.useDeploys();
   const runDeploy = PlatformTask.useDeploy();
+  const confirmDeploy = PlatformTask.useConfirmDeploy();
   const { capture } = Analytics.use();
   const { updateAsync: runCommand } = Task.useCommand();
   const captureDeploy = Arc.useCaptureDeploy();
   const { update: runArcCommand } = Task.useCommand({ afterSuccess: captureDeploy });
 
+  const confirmStored = async (
+    client: Synnax,
+    tasks: task.Task[],
+  ): Promise<task.ProvisionOptions | null> => {
+    const keys = tasks.map(({ key }) => key);
+    // An open form can hold an edit that the Core has not stored yet.
+    await Promise.all(keys.map(async (key) => await client.tasks.settled(key)));
+    return await confirmDeploy(client, keys);
+  };
+
   const deploy = async (
     client: Synnax,
     { key, type, payload }: task.Task,
+    confirmed: Promise<task.ProvisionOptions | null>,
     turn: Promise<void>,
   ): Promise<void> =>
     await runDeploy(key, {
       deploy: async (signal) => {
         await turn;
-        if (signal.aborted) return;
+        const options = await confirmed;
+        if (options == null || signal.aborted) return;
         const form = await FORMS[type].load();
-        if (await form.deploy({ client, key, signal, openProject }))
+        if (await form.deploy({ client, key, signal, openProject, options }))
           capture("task_started", { type });
       },
       read: () => {
@@ -68,23 +81,28 @@ export const useCommand = (): ((
       targets.map(({ key }) => ({ task: key, type: command }));
     const arcTasks = tasks.filter(({ type }) => type === arc.task.TYPE);
     let otherTasks = tasks.filter(({ type }) => type !== arc.task.TYPE);
-    if (command === "stop") otherTasks.forEach(({ key }) => deploys.cancel(key));
+    if (command === "stop") for (const { key } of otherTasks) deploys.cancel(key);
     else if (client != null) {
-      const toDeploy = otherTasks.filter(
+      const undeployed = otherTasks.filter(
         (t) => PlatformTask.undeployed(t.payload) && canDeploy(client, t),
       );
-      otherTasks = otherTasks.filter((t) => !toDeploy.includes(t));
-      // Each deploy can create channels, and two of them could want one name, so one
-      // deploy runs at a time.
-      void toDeploy.reduce(
-        async (turn, t) => await deploy(client, t, turn),
-        Promise.resolve(),
-      );
+      otherTasks = otherTasks.filter((t) => !undeployed.includes(t));
+      // A deploy that runs already asks on its own.
+      const toDeploy = undeployed.filter(({ key }) => !deploys.isActive(key));
+      if (toDeploy.length > 0) {
+        const confirmed = confirmStored(client, toDeploy);
+        // Each deploy can create channels, and two of them could want one name, so one
+        // deploy runs at a time.
+        void toDeploy.reduce(
+          async (turn, t) => await deploy(client, t, confirmed, turn),
+          Promise.resolve(),
+        );
+      }
     }
     if (otherTasks.length > 0)
       void runCommand(commandsOf(otherTasks)).then((ran) => {
         if (ran && command === "start")
-          otherTasks.forEach(({ type }) => capture("task_started", { type }));
+          for (const { type } of otherTasks) capture("task_started", { type });
       });
     if (arcTasks.length > 0) runArcCommand(commandsOf(arcTasks));
   };

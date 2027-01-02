@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -66,7 +67,7 @@ func (t NamedTable[K, E]) TakeFreeName(ctx context.Context, tx gorp.Tx, e E) err
 	if !ok || !t.RenameIfTaken {
 		return nil
 	}
-	name, err := t.FreeName(ctx, tx, s)
+	name, err := t.FreeName(ctx, tx, e.GorpKey(), s)
 	if err != nil {
 		return err
 	}
@@ -74,15 +75,21 @@ func (t NamedTable[K, E]) TakeFreeName(ctx context.Context, tx gorp.Tx, e E) err
 	return nil
 }
 
-// FreeName returns the name of s, or, when an entry in tx holds it at the place of s,
-// the name with the first number that is free, such as "Overview (1)".
+// FreeName returns the name of s, or, when an entry in tx other than the one with key
+// holds it at the place of s, the name with the first number that is free, such as
+// "Overview (1)".
 func (t NamedTable[K, E]) FreeName(
 	ctx context.Context,
 	tx gorp.Tx,
+	key K,
 	s Sibling,
 ) (string, error) {
+	self := gorp.NewTarget(string(t.Type), key)
 	free, err := firstFree(s, func(s Sibling) (bool, error) {
-		return withoutClash(t.Index.Taken(ctx, tx, s))
+		clashes, err := t.Index.Clashes(ctx, tx, s)
+		return slices.ContainsFunc(clashes, func(c gorp.UniqueError) bool {
+			return c.Holder != self
+		}), err
 	}, numberedName(s.Name))
 	return free.Name, err
 }
@@ -144,7 +151,7 @@ func (t NamedTable[K, E]) NumberDuplicates(
 ) ([]Rename, error) {
 	entries, err := placedEntries(ctx, tx, t.SiblingOf, func(e E) bool {
 		return slices.Contains(builtins, e.GorpKey())
-	})
+	}, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -211,16 +218,19 @@ func (t NamedTable[K, E]) heldElsewhere(
 type placedEntry[K gorp.Key] struct {
 	key   K
 	place Sibling
+	order string
 }
 
-// placedEntries returns the stored entries that have a place, in key order: first those
-// that isBuiltin reports, then the others with no project, then those of a project. A
-// nil isBuiltin reports none.
+// placedEntries returns the stored entries that have a place: first those that
+// isBuiltin reports, then the others with no project, then those of a project, each in
+// the order of the text that orderOf returns, then of their keys. A nil isBuiltin
+// reports none, and a nil orderOf orders by key alone.
 func placedEntries[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	tx gorp.Tx,
 	siblingOf func(E) (Sibling, bool),
 	isBuiltin func(E) bool,
+	orderOf func(E) string,
 ) (placed []placedEntry[K], err error) {
 	stored, closer, err := gorp.WrapReader[K, E](tx).OpenNexter(ctx)
 	if err != nil {
@@ -234,6 +244,9 @@ func placedEntries[K gorp.Key, E gorp.Entry[K]](
 			continue
 		}
 		entry := placedEntry[K]{key: e.GorpKey(), place: place}
+		if orderOf != nil {
+			entry.order = orderOf(e)
+		}
 		if isBuiltin != nil && isBuiltin(e) {
 			placed = append(placed, entry)
 		} else if _, isOwned := place.Unowned(); isOwned {
@@ -241,6 +254,11 @@ func placedEntries[K gorp.Key, E gorp.Entry[K]](
 		} else {
 			global = append(global, entry)
 		}
+	}
+	for _, tier := range [][]placedEntry[K]{placed, global, owned} {
+		slices.SortStableFunc(tier, func(a, b placedEntry[K]) int {
+			return strings.Compare(a.order, b.order)
+		})
 	}
 	return slices.Concat(placed, global, owned), nil
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2026 Synnax Labs, Inc.
+ * Copyright 2027 Synnax Labs, Inc.
  *
  * Use of this software is governed by the Business Source License included in the file
  * licenses/BSL.txt.
@@ -206,6 +206,11 @@
     z-index: 160;
     border-radius: var(--pluto-border-radius-large);
     box-shadow: inset 0 0 0 1px var(--pluto-primary-z-40);
+}
+
+/* A mark holds the look of a flash while the user points at the tab's resource. */
+.pluto-panel-mosaic__flash--held {
+    animation: none;
 }
 
 /* The flash is the only sign that an open worked, so it stays, with no fade. */

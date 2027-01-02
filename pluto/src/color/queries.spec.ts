@@ -494,6 +494,7 @@ describe("queries", () => {
           Color.useCreateForm({
             query: null,
             initialValues: {
+              handle: "",
               name: "",
               light: xcolor.construct("#FF0000"),
               group: palette.key,
@@ -511,6 +512,19 @@ describe("queries", () => {
       const stored = await createTestClient().colors.retrieve(name);
       expect(stored.group).toBe(palette.key);
       expect(stored.position).toBe("a0");
+    });
+
+    it("should create a named color without the spaces at the ends of its name", async () => {
+      const { result } = renderHook(() => Color.useCreateForm({ query: null }), {
+        wrapper,
+      });
+      const name = `created-${id.create()}`;
+      act(() => {
+        result.current.form.set(Color.createFormPath.name, ` ${name} `);
+        result.current.save();
+      });
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      expect((await createTestClient().colors.retrieve(name)).name).toBe(name);
     });
   });
 

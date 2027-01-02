@@ -42,30 +42,18 @@ const beforeValidate = ({
   set(formPath.path, get(formPath.path).value.replace(/\s/g, ""));
 };
 
-/** Saves the controller only when the Driver on its rack reaches it. */
-const beforeSave = async ({
-  client,
-  get,
-}: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
-  await testConnection(client, {
-    rack: get(formPath.rack).value,
-    address: get(formPath.address).value,
-    path: get(formPath.path).value,
-  });
-  return true;
-};
-
 const useConnectForm = Device.createUseConnectForm({
   useForm,
   integration: INTEGRATION_KEY,
   name: NAME,
   initialValues: ZERO_FORM_VALUES,
   beforeValidate,
+  test: testConnection,
 });
 
 /** The connect form of a Logix controller. Closes with the key of the controller. */
 const Connect = (props: Device.ConnectProps): ReactElement => {
-  const result = useConnectForm({ ...props, beforeSave });
+  const result = useConnectForm(props);
   return (
     <Device.ConnectForm
       {...result}

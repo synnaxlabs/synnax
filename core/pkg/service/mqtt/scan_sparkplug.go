@@ -256,7 +256,7 @@ func (s *scanner) browseTags(
 // requestRebirth subscribes client to the messages of node and asks node for a rebirth.
 func requestRebirth(
 	ctx context.Context,
-	client paho.Client,
+	client *session,
 	node sparkplug.NodeID,
 	operationTimeout time.Duration,
 ) error {
@@ -273,7 +273,7 @@ func requestRebirth(
 		return err
 	}
 	return wait(ctx, client.Publish(
-		rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
+		ctx, rebirth.Topic, rebirth.QoS, rebirth.Retained, rebirth.Payload,
 	), operationTimeout)
 }
 

@@ -33,7 +33,7 @@ func NewPair() (certificate, privateKey string) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: "plant"},
-		NotAfter:     time.Now().Add(365 * 24 * time.Hour),
+		NotAfter:     time.Now().AddDate(1, 0, 0),
 	}
 	der := testutil.MustSucceed(
 		x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key),

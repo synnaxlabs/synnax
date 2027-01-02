@@ -18,8 +18,8 @@ import { Search } from "@/platform/search";
 const ICON = <Icon.Schematic />;
 
 /** What the schematic drives sets it apart from one that only shows values. */
-const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
-  const { nodes, project } = Schematic.use({ key: resourceKey });
+export const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
+  const { nodes } = Schematic.use({ key: resourceKey });
   const controls = nodes
     .flatMap(({ config }) => Schematic.Node.commandChannelsOf(config))
     .filter(primitive.isNonZero);
@@ -42,9 +42,6 @@ const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {
           label: "Reads",
           value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
         },
-        {
-          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
-        },
       ]}
     />
   );
@@ -55,6 +52,7 @@ const ListItem = Search.createPanelListItem({
   typeName: "Schematic",
   useRename: Schematic.useRename,
   Fields,
+  useProject: Schematic.useProject,
   ContextMenu,
 });
 

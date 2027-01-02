@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -125,17 +125,13 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			if err := fillFromNodes(ctx, tx, cfg.Channel, rows); err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: &renames}
-				if err := m.run(ctx, d); err != nil {
-					return err
-				}
-				if err := cfg.Legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			return renames.Report(ctx, tx, ins, cfg.Status)
+			return cfg.Legacy.Move(
+				ctx, tx, ins, cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{cfg: cfg, svc: s, tx: tx, ins: ins, renames: renames}
+					return m.run(ctx, d)
+				},
+			)
 		},
 	)
 }
@@ -168,6 +164,7 @@ func (m *move) run(ctx context.Context, d device.Device) error {
 	if err = m.credentials(ctx, d, p.Connection, &next); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).
 			WithRenameIfTaken(true).
+			WithHandlesLater().
 			Create(ctx, &next)
 	}
 	if err != nil {

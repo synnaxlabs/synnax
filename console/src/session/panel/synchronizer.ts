@@ -38,10 +38,10 @@ type Params = Synchronizer.Params<RequiredStoreState, RequiredAction>;
 
 const selectKeys = (state: StoreState): string[] => {
   const keys = new Set<string>();
-  Object.values(state.panels.windows).forEach((win) => {
+  for (const win of Object.values(state.panels.windows)) {
     if (win.selected != null) keys.add(win.selected);
-    Object.keys(win.panels).forEach((key) => keys.add(key));
-  });
+    for (const key of Object.keys(win.panels)) keys.add(key);
+  }
   return [...keys];
 };
 
@@ -112,11 +112,11 @@ const applyMembership = (
   // A draft holds work only while it holds a tab, so closing its last one deletes it.
   const user = cachedUser(client);
   const emptied = new Set<panel.Key>();
-  candidates.forEach(({ key, owner, root }) => {
-    if (owner == null || owner !== user) return;
+  for (const { key, owner, root } of candidates) {
+    if (owner == null || owner !== user) continue;
     if (hasTabs(root)) state.failed.delete(key);
     else if (!state.failed.has(key)) emptied.add(key);
-  });
+  }
   // A retrieve can race a delete and return an already-deleted panel; the
   // local tombstone is authoritative.
   const live = candidates.filter(
@@ -131,7 +131,7 @@ const applyMembership = (
     const previous = win.state.mounted.find((key) => keys.includes(key));
     if (previous != null) store.dispatch(select({ key: previous, windowKey: win.key }));
   }
-  emptied.forEach((key) => deleteEmptied(params, state, key));
+  for (const key of emptied) deleteEmptied(params, state, key);
   store.dispatch(
     reconcileOrder({ panels: live.map(({ key, name }) => ({ key, name })) }),
   );
@@ -297,7 +297,7 @@ const createTabSelections = (
     if (win.state.selected != null) keys.add(win.state.selected);
     if (keys.size === 0) return;
     const panels = await client.panels.retrieve({ key: [...keys] });
-    panels.forEach((pan) => reconcileTabs(store, leafGroups, pan));
+    for (const pan of panels) reconcileTabs(store, leafGroups, pan);
   },
   listen: ({ client, store }) => {
     const removeOnSet = client.panels.onSet((pan) =>

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,11 +45,11 @@ const MIN_DOT_DISTANCE = 5;
 // Places that share a middle, such as three alignments of a wide name, share a dot.
 const dotsOf = ({ spots, target }: HintsProps): xy.XY[] => {
   const dots: xy.XY[] = [];
-  spots.forEach((spot) => {
-    if (spot === target) return;
+  for (const spot of spots) {
+    if (spot === target) continue;
     const at = box.center(spot.box);
     if (dots.every((d) => xy.distance(d, at) > MIN_DOT_DISTANCE)) dots.push(at);
-  });
+  }
   return dots;
 };
 
@@ -130,9 +130,10 @@ export interface UsePlaceDragProps<I extends Places.Placeable> {
   sides: Places.Sides<I>;
   places: schematic.Places;
   frame: Places.Frame;
-  allowCenter: boolean;
+  inside: Places.Inside;
   inset?: Custom.Placement["inset"];
   foot?: number;
+  scale?: Places.Scale;
   onChange: (next: schematic.Places) => void;
 }
 
@@ -153,10 +154,9 @@ const shift = <I extends Places.Placeable>(
   offset: xy.XY,
 ): Places.Sides<I> => {
   const next = { ...sides };
-  Object.values(sides).forEach((side) => {
+  for (const side of Object.values(sides))
     if (side.items.some(({ item }) => item.itemKey === itemKey))
       next[side.side] = Places.nudge(side, itemKey, offset);
-  });
   return next;
 };
 
@@ -175,9 +175,10 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   sides,
   places,
   frame,
-  allowCenter,
+  inside,
   inset,
   foot,
+  scale,
   onChange,
 }: UsePlaceDragProps<I>): UsePlaceDragReturn<I> => {
   const [drawn, setDrawn] = useState<Drawn | null>(null);
@@ -230,7 +231,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
     const settled = items.map((i) =>
       i.itemKey === itemKey ? { ...i, floating: false } : i,
     );
-    return Places.arrange(settled, places, frame, allowCenter);
+    return Places.arrange(settled, places, frame, inside);
   };
 
   const start = Cursor.useDrag({
@@ -241,13 +242,13 @@ export const usePlaceDrag = <I extends Places.Placeable>({
       if (body == null || el == null) return;
       const { zoom, boxOf } = measure();
       const sizes = new Map<string, dimensions.Dimensions>();
-      items.forEach(({ itemKey: key }) => {
+      for (const { itemKey: key } of items) {
         const item = elementOf(key);
-        if (item == null) return;
+        if (item == null) continue;
         const size = box.dims(boxOf(item));
         // An item with nothing to show takes no place.
         if (size.width > 0 && size.height > 0) sizes.set(key, size);
-      });
+      }
       const outer = Diagram.selectNode(nodeKey);
       const { left = 0, top = 0, right = 0, bottom = 0 } = inset ?? {};
       const drawing = box.construct(
@@ -267,10 +268,10 @@ export const usePlaceDrag = <I extends Places.Placeable>({
         spots: Places.spots(
           all,
           itemKey,
-          { box: drawing, foot },
+          { box: drawing, foot, scale },
           sizes,
           SPACING,
-          allowCenter,
+          inside,
         ),
         pointer: box.construct(loc, loc),
         free: isFree(e),
@@ -327,7 +328,7 @@ export const usePlaceDrag = <I extends Places.Placeable>({
   };
 
   let shown = sides;
-  if (preview != null) shown = Places.arrange(items, preview, frame, allowCenter);
+  if (preview != null) shown = Places.arrange(items, preview, frame, inside);
   else if (drawn != null) shown = shift(sides, drawn.itemKey, drawn.offset);
   return {
     sides: shown,

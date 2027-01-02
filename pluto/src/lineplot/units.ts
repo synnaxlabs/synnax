@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -121,14 +121,6 @@ const axisUnitsOf = (picked: string, recorded: string[]): AxisUnits => {
   return { units, others: Array.from(drawn) };
 };
 
-const useAxisUnitsBase = (params: AxisParams): AxisUnits => {
-  const { units } = useAxis(params);
-  return axisUnitsOf(units, useRecordedUnits(params));
-};
-
-/** @returns the units that an axis and its lines draw in. */
-export const useAxisUnits = Scope.bindHook(useAxisUnitsBase);
-
 /**
  * @returns the edits that give the axis the unit that it draws in, for an edit that
  * writes a number in it. The number then means the same after the first channel of the
@@ -162,11 +154,11 @@ const changeAxisUnits = (
         manualBounds,
       }),
     );
-  rules.forEach(({ key: rule, axis, position }) => {
-    if (axis !== key) return;
+  for (const { key: rule, axis, position } of rules) {
+    if (axis !== key) continue;
     const next = conversion.setting(position);
     actions.push(lineplot.setRulePosition({ key: rule, position: next }));
-  });
+  }
   return actions;
 };
 
@@ -176,7 +168,9 @@ export type AxisUnitsSelectProps = Pick<
   "value" | "auto" | "sources" | "onChange"
 >;
 
-const useAxisUnitsSelectBase = (params: AxisParams): AxisUnitsSelectProps => {
+const useAxisUnitsBase = (
+  params: AxisParams,
+): AxisUnits & { select: AxisUnitsSelectProps } => {
   const { key, axisKey } = params;
   const client = Synnax.use();
   const { dispatch } = useDispatch();
@@ -189,18 +183,22 @@ const useAxisUnitsSelectBase = (params: AxisParams): AxisUnitsSelectProps => {
   // its first channel goes away.
   const fixed = manualBounds.lower || manualBounds.upper || ruleKeys.length > 0;
   return {
-    value: fixed ? units : picked,
-    auto: fixed ? undefined : auto,
-    sources: [units, ...others],
-    onChange: (next) => {
-      const plot = client?.linePlots.watch(key).getCached();
-      if (!query.isLive(plot)) return;
-      const to = next === "" ? auto : next;
-      const actions = changeAxisUnits(plot, axisKey, { from: units, to, picked: next });
-      dispatch({ key, actions });
+    units,
+    others,
+    select: {
+      value: fixed ? units : picked,
+      auto: fixed ? undefined : auto,
+      sources: [units, ...others],
+      onChange: (next) => {
+        const plot = client?.linePlots.watch(key).getCached();
+        if (!query.isLive(plot)) return;
+        const to = next === "" ? auto : next;
+        const change = { from: units, to, picked: next };
+        dispatch({ key, actions: changeAxisUnits(plot, axisKey, change) });
+      },
     },
   };
 };
 
-/** @returns the props of a `Unit.Select` that sets the unit of an axis. */
-export const useAxisUnitsSelect = Scope.bindHook(useAxisUnitsSelectBase);
+/** @returns the units that an axis and its lines draw in, and what sets them. */
+export const useAxisUnits = Scope.bindHook(useAxisUnitsBase);

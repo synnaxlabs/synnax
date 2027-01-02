@@ -69,7 +69,7 @@ const createNameFind = <K extends record.Key, E extends record.Keyed<K>>(
   data: readonly E[],
   texts: Required<UseStaticDataParams<K, E>>["texts"],
 ): Find<K> => {
-  const names = createIndex<K, E>(data, (entry) => [texts(entry)[0]]);
+  const names = createIndex<K, E>(data, (entry) => texts(entry).slice(0, 1));
   const all = createIndex<K, E>(data, texts);
   return (term) => {
     const found = new Set(all.search(term));
@@ -82,7 +82,7 @@ const createNameFind = <K extends record.Key, E extends record.Keyed<K>>(
           .filter((entry) => search.matches(text(entry), term, { typos: false }))
           .map(({ key }) => key),
       );
-    const byName = matching((entry) => texts(entry)[0]);
+    const byName = matching((entry) => texts(entry)[0] ?? "");
     return unique.unique([
       ...named.filter((key) => byName.has(key)),
       ...matching((entry) => texts(entry).join(" ")),

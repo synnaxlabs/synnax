@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,7 @@ import { StudioVideo, type StudioVideoProps } from "@/remotion/StudioVideo";
 
 /** Placeholder metadata; the CLI overrides everything via calculateMetadata. */
 const DEFAULT_PROPS: StudioVideoProps = {
+  capture: "capture",
   meta: {
     version: 1,
     fps: 60,
@@ -40,6 +41,7 @@ const DEFAULT_PROPS: StudioVideoProps = {
 
 /** Placeholder film; the CLI supplies the real plan via inputProps. */
 const DEFAULT_FILM_PROPS: FilmProps = {
+  capture: DEFAULT_PROPS.capture,
   meta: { ...DEFAULT_PROPS.meta, theme: "dark" },
   plan: {
     format: "portrait",

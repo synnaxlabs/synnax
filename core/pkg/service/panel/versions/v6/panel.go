@@ -13,7 +13,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 )
 
-// Version is the portable schema version of the Panel shape this package defines. A
-// panel has no single-resource file form, so it is hand-written rather than generated
-// from a @go imex marker.
+// Version is the portable schema version of the Panel shape this package defines. It is
+// hand-written, since Oracle refuses to mark a type that reaches an enum with a removed
+// member, as an older file could hold that member. No file of a panel alone is older
+// than the removal.
 const Version imex.Version = 6

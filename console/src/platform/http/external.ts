@@ -8,3 +8,4 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/http/AuthenticationField";
+export * from "@/platform/http/grantSources";

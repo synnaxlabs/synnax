@@ -90,14 +90,13 @@ describe("Frozen", () => {
     it("should hold each cell in just one part", () => {
       const frozen = construct();
       const parts = Frozen.partsOf(frozen);
-      SIZES.y.forEach((_, y) =>
-        SIZES.x.forEach((_, x) => {
+      for (const y of SIZES.y.keys())
+        for (const x of SIZES.x.keys()) {
           const stays = Frozen.staysOf(frozen, { x, y });
           expect(parts.filter((p) => p.x === stays.x && p.y === stays.y)).toHaveLength(
             1,
           );
-        }),
-      );
+        }
     });
   });
 

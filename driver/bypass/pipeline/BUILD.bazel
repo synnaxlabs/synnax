@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -100,6 +100,7 @@ cc_test(
     deps = [
         "//client/cpp/errors",
         "//driver/bypass/pipeline",
+        "//driver/common",
         "//driver/control:testutil",
         "//driver/pipeline",
         "//driver/pipeline/testutil",
@@ -110,6 +111,7 @@ cc_test(
         "//x/cpp/fs:file",
         "//x/cpp/sync",
         "//x/cpp/testutil",
+        "//x/cpp/unit",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],

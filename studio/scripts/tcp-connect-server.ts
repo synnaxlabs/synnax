@@ -14,7 +14,6 @@ export const integrations = INTEGRATIONS;
 
 /**
  * Docs `reference/hardware/tcp/connect-server` (Connect a TCP device): connect the gas
- * analyzer at 192.168.1.20 on port 4001 from the devices toolbar. The Console saves the
- * device without connecting to it.
+ * analyzer, simulated on port 4001, from the devices toolbar.
  */
 export default connectScript(GAS_ANALYZER);
