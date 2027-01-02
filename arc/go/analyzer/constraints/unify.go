@@ -365,12 +365,11 @@ func (s *System) unifyTypeVariableWithVisited(
 	return nil
 }
 
-// substitution returns the substitution of the variable tv. A variable in place of a
-// literal takes the unit of tv, which can be that of a calculation with the literal.
+// substitution returns the substitution of the variable tv. A variable in place of tv
+// takes the unit of tv, which can be that of a calculation with a literal.
 func (s *System) substitution(tv types.Type) (types.Type, bool) {
 	t, exists := s.Substitutions[tv.Name]
-	if t.Kind == types.KindVariable &&
-		(tv.Unit != nil || s.literals.Contains(tv.Name)) {
+	if t.Kind == types.KindVariable && tv.Unit != nil {
 		t = types.WithUnit(t, tv.Unit)
 	}
 	return t, exists
