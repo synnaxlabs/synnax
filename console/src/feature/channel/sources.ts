@@ -57,7 +57,7 @@ export const split = (uses: readonly channel.Use[]): Split => {
 };
 
 /** The record that feeds or takes a channel, and the place of it on a device. */
-export interface Place extends Omit<channel.Point, "device" | "names"> {
+export interface Place extends Omit<channel.Point, "device"> {
   /** What writes the channel, or else the task that sends it to a device. */
   source?: resource.ID;
   device?: resource.ID;
@@ -71,8 +71,8 @@ export const placesOf = (uses: readonly channel.Use[]): Place[] => {
   const { sources, outputs } = split(uses);
   return [...sources, ...outputs].map(({ id, points }) => {
     const point = points.find(({ device }) => device != null) ?? points.at(0);
-    const { address = "", disabled = false } = point ?? {};
-    return { source: id, device: point?.device, address, disabled };
+    const { address = "", names = [], disabled = false } = point ?? {};
+    return { source: id, device: point?.device, address, names, disabled };
   });
 };
 
