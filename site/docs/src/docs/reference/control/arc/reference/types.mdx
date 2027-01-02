@@ -296,6 +296,7 @@ converts it. With `volts` in V, `amps` in A, and `p_psi` in psi:
 | `p_psi * 2s`             | In psi·s                                 |
 | `3m ^ 2`                 | `9` m²                                   |
 | `2s / 500ms`             | `4`, with no unit: both are times        |
+| `2kHz * 5ms`             | `10`, with no unit: the units cancel     |
 | `f64(volts * amps)`      | The number of watts, with no unit        |
 | `v f64 := 2.0`, `v = 3m` | Error, `missing unit`: write `v f64 m`   |
 
@@ -308,6 +309,10 @@ unit. Any other exponent, such as a variable, gives a result with no unit.
 Whole numbers drop the fraction of a quotient before its unit converts: with
 `x i64 psi := 149psi`, `x / 50pct` is `200`, because 149 / 50 is `2`. An exponent of
 `(1/2)` on a whole number is `0`.
+
+When units cancel, the operator converts its result to a plain number, so the order of
+the factors does not change it: `2.5 / 4mV * volts` is `volts * 2.5 / 4mV`. In whole
+numbers, `3Hz * 500ms` is `1`.
 
 A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
 ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and

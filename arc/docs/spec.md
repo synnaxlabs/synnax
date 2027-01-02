@@ -211,8 +211,10 @@ timestamp := time.now() // i64 ns
 
 - **Addition/Subtraction**: The units of the operands must convert
 - **Multiplication/Division**: The units multiply or divide. Two units that convert meet
-  in the smaller one first, so their quotient has no unit. A quotient keeps an angle or
-  a ratio that only one of them names: mm over mm/rev is in rev, and %·V over V is in %
+  in the smaller one first, so their quotient has no unit. When units cancel in another
+  way, such as Hz times ms, the operator converts its result to a plain number. A
+  quotient keeps an angle or a ratio that only one of them names: mm over mm/rev is in
+  rev, and %·V over V is in %
 - **Exponentiation**: The exponent must have no unit. An exponent that is a literal
   raises the unit, and with any other exponent the result has no unit
 
@@ -222,6 +224,7 @@ time f64 s := 2.0
 speed := distance / time // f64 m/s
 area := distance ^ 2 // f64 m²
 ratio := distance / 1km // f64 with no unit, 0.01
+cycles := 2khz * 5.0ms // f64 with no unit, 10
 ```
 
 Two listed units convert when they measure the same: psi converts to bar, and a torque

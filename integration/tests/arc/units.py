@@ -31,6 +31,7 @@ units_distance / 2h -> units_speed
 units_volts * units_amps -> units_power
 math.abs(-2km) / units_time -> units_call_speed
 math.abs(-2) * units_amps -> units_call_amps
+2.5 / 4mV * units_volts -> units_cancelled
 
 func body(v f64 psi) {
     units_body_bar = v
@@ -95,6 +96,7 @@ RESULTS = {
     "units_power": ("kW", 1.0),
     "units_call_speed": ("m/s", 500.0),
     "units_call_amps": ("A", 10.0),
+    "units_cancelled": ("%", 125_000.0),
 }
 """The unit of each output that takes a product or a quotient of units, and its
 number."""
@@ -111,7 +113,8 @@ class Units(ArcCase):
        a channel in any unit as it is.
     3. A comparison of a channel in bar with 50 psi changes at 3.447 bar.
     4. A distance in km over a time in h reaches a channel in m/s, and V times A reaches
-       a channel in kW.
+       a channel in kW. Units that cancel, V over mV, give a plain number, which reaches
+       a channel in % as it is.
     5. A whole number in a call keeps its own unit: 2 km over a time in s reaches a
        channel in m/s. With no unit, it leaves the unit of the other factor as it is.
     6. A program keeps the unit of a channel that moves to another one: its plain
