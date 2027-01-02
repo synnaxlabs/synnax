@@ -299,6 +299,9 @@ await client.replication.copyAgain(central.key);
 
 </Client.Tabs>
 
+When a Core stores samples at a time for which the copy still has others, the copy keeps
+its own. To replace them, delete that time on the other Core, then choose Copy again.
+
 If a policy now copies less detail, such as averages in place of all samples, this call
 deletes the full samples on Central that Engine still has, and puts the averages there.
 You can get them back only while Engine has them.
