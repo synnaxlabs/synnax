@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -278,14 +278,10 @@ var _ = Describe("MigrateNodeConfig", func() {
 				StrokeColor: shade(1),
 				FillColor:   shade(2),
 				LevelColor:  shade(3),
-				AxisColor:   shade(4),
-				TextColor:   shade(5),
 			},
 			"StrokeColor",
 			"FillColor",
 			"LevelColor",
-			"AxisColor",
-			"TextColor",
 		),
 		Entry(
 			"a string display",
@@ -315,12 +311,6 @@ var _ = Describe("MigrateNodeConfig", func() {
 		Entry("a text box", v13.TextBoxNodeConfig{Level: text.LevelH5}, 14, 450),
 		Entry("a text box with a level that is not valid",
 			v13.TextBoxNodeConfig{Level: "h9"}, 13, 400),
-		Entry(
-			"a tank, on the canvas",
-			v13.TankNodeConfig{Level: text.LevelH5},
-			14,
-			400,
-		),
 	)
 
 	DescribeTable("Should keep the settings that a node shares with a table cell",

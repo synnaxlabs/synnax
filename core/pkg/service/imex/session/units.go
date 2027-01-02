@@ -109,7 +109,7 @@ func (a *Applier) export(
 		types[resource.ID{}] = treeTypes
 	}
 	for _, key := range units.Projects {
-		types[project.ResourceID(key)] = copyTypes
+		types[project.ResourceID(key)] = projectTypes
 	}
 	for owner := range types {
 		written, err := tree.unit(owner, types[owner])

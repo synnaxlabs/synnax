@@ -11,7 +11,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { parsePositive, run } from "@/cli/common";
-import { loadTimeline, runCapture, runRender } from "@/cli/pipeline";
+import { loadTimeline, runCapture, runRender, withCompositor } from "@/cli/pipeline";
 import type { Timeline } from "@/timeline";
 
 const usage = `usage: pnpm produce --script <path> --out <dir> [options]
@@ -113,17 +113,21 @@ const main = async (): Promise<void> => {
     `${path.basename(outDir)}-${theme}.mp4`,
   );
   console.log(`rendering ${timeline.meta.frames} frames...`);
-  await runRender({
-    timeline,
-    captureDir: outDir,
-    outputLocation,
-    target: values.target,
-    draft: values.draft,
-    onProgress: (progress) => {
-      if (Math.round(progress * 100) % 10 === 0)
-        process.stdout.write(`\r${Math.round(progress * 100)}%`);
-    },
-  });
+  await withCompositor(
+    async (compositor) =>
+      await runRender({
+        compositor,
+        timeline,
+        captureDir: outDir,
+        outputLocation,
+        target: values.target,
+        draft: values.draft,
+        onProgress: (progress) => {
+          if (Math.round(progress * 100) % 10 === 0)
+            process.stdout.write(`\r${Math.round(progress * 100)}%`);
+        },
+      }),
+  );
   console.log(`\nwrote ${outputLocation}`);
 };
 

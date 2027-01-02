@@ -276,10 +276,15 @@ type unitFolder struct {
 	holds set.Set[string]
 }
 
-// foldersOf returns each folder that holds a record of recs, by its scope and names.
+// foldersOf returns each folder that holds a record of recs, by its scope and names. It
+// leaves out the folders of devices: each one is below a rack, which is not in the
+// unit, and can hold the devices of other projects too.
 func foldersOf(recs []*unitRecord) map[string]*unitFolder {
 	folders := make(map[string]*unitFolder)
 	for _, r := range recs {
+		if resource.IsDevice(r.typ) {
+			continue
+		}
 		dir := path.Dir(r.filePath)
 		for n := len(r.folders); n > 0; n, dir = n-1, path.Dir(dir) {
 			scope := folderScope(r.typ)

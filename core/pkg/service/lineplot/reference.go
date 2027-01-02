@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -51,10 +51,7 @@ func detachChannel(p *LinePlot, t channel.Key) {
 	c := &p.Channels
 	if c.X1 != nil && held(*c.X1) {
 		c.X1 = nil
-		x := &p.Axes.X1
-		x.Kind = absoluteTime()
-		x.Bounds = nil
-		x.ManualBounds = ManualBounds{}
+		resetX(&p.Axes.X1, absoluteTime())
 	}
 	for _, y := range []*[]channel.Key{&c.Y1, &c.Y2, &c.Y3, &c.Y4} {
 		*y = slices.DeleteFunc(*y, held)

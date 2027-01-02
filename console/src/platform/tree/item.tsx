@@ -183,7 +183,7 @@ export const DefaultContent = ({
         overflow="fade"
         highlight={highlight}
       />
-      <MatchGroup id={resource.id} />
+      <MatchGroup itemKey={resource.key} />
       {children}
     </Tree.Item>
   );

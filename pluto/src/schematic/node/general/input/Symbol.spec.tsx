@@ -17,15 +17,15 @@ import { Input } from "@/schematic/node/general/input";
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
 import { input } from "@/vis/input/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
 
 const NODE_KEY = "i1";
 
 const Wrapper = createSynnaxWrapper({
   client: null,
-  additionalRegistry: { ...stringValue.REGISTRY, ...input.REGISTRY },
+  additionalRegistry: { ...readout.REGISTRY, ...input.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
   controlled: true,
   renderContext: canvasTest.record(),
@@ -62,10 +62,7 @@ const StaleWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: {
     ...input.REGISTRY,
-    ...stalenessTest.createRegistry(
-      stringValue.StringValue.TYPE,
-      stringValue.StringValue.z,
-    ),
+    ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z),
   },
   telemFactories: [new telemTest.TestFactory()],
   controlled: true,

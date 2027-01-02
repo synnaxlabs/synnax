@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -33,9 +33,6 @@
 #include "driver/spool/drainer.h"
 
 namespace driver::spool {
-namespace {
-/// @returns the unit that each channel of header was written in, by the key of the
-/// channel. A segment with no units is from before channels had them.
 synnax::framer::Units units_of(const Header &header) {
     synnax::framer::Units units;
     for (const auto &[channel, text]: header.unit_texts)
@@ -54,6 +51,7 @@ synnax::framer::Units units_of(const Header &header) {
     return units;
 }
 
+namespace {
 std::uint64_t byte_size(const x::telem::Frame &fr) {
     std::uint64_t size = 0;
     for (std::size_t i = 0; i < fr.size(); i++)

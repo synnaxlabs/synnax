@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -146,7 +146,7 @@ TEST_F(RecordsTest, SyncUnknownRackName) {
 TEST_F(RecordsTest, SyncRackNameWithWhitespace) {
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
-    ASSERT_NIL(records.sync("\u00A0 " + this->plant + " \n"));
+    ASSERT_NIL(records.sync("\xC2\xA0 " + this->plant + " \n"));
     const auto files = this->on_rack();
     ASSERT_EQ(files.size(), 1);
     ASSERT_EQ(files[0].name, this->plant + " OPC UA Driver certificate");

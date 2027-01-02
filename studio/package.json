@@ -6,7 +6,7 @@
     "check-types": "tsc --noEmit",
     "test": "vitest",
     "cov": "vitest --coverage",
-    "install-browsers": "playwright install chromium",
+    "install-browsers": "node -e \"require('@remotion/renderer').ensureBrowser()\" && playwright install chromium",
     "lint": "eslint",
     "fix": "eslint --fix",
     "produce": "tsx src/cli/produce.ts",

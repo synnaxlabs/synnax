@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -140,7 +142,8 @@ var _ = Describe("ImEx", func() {
 			output(ctx, channel.Channel{Name: "double"})
 			id := MustSucceed(importOne(ctx, read(double), imex.ImportOptions{}))
 			Expect(json.Marshal(MustSucceed(svc.Export(ctx, node.DB, id)))).
-				To(MatchJSON(double))
+				To(MatchJSON(strings.TrimSuffix(double, "}") +
+					`, "units": [{"channel": ` + supply.Key().String() + `, "unit": ""}]}`))
 		})
 
 		It("Should fail for a calculation that does not exist", func(ctx SpecContext) {
@@ -521,13 +524,11 @@ var _ = Describe("ImEx", func() {
 				))
 			})
 
-			It("Should read a channel in its first unit when a file names none", func(
+			It("Should read a channel in the unit of now when a file names none", func(
 				ctx SpecContext,
 			) {
 				MustSucceed(update(ctx, read(content("gauge * 2", ""))))
-				Expect(retrieve(ctx, id).Units).To(Equal([]channel.UnitUse{
-					{Channel: gauge.Key(), Unit: 0},
-				}))
+				Expect(retrieve(ctx, id).Units).To(BeEmpty())
 			})
 
 			It("Should give a new calculation the units of its file", func(
@@ -552,7 +553,8 @@ var _ = Describe("ImEx", func() {
 					return channels.NewWriter(tx).
 						AddUnits(ctx, map[channel.Key]string{out: "psi"})
 				})).To(Succeed())
-				Expect(versions.DecodeUnits(read(string(exported(ctx))))).To(BeEmpty())
+				Expect(versions.DecodeUnits(read(string(exported(ctx))))).
+					To(ConsistOf(channelversions.FileUnit{Channel: supply.Key()}))
 			})
 		})
 

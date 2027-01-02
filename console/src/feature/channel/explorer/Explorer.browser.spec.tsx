@@ -911,7 +911,8 @@ describe("channel explorer", () => {
       );
       await renderExplorer(await createSizedView("none", [small, large]), { viewer });
       await screen.findByText("Failed to read the saved data");
-      expect(listed()).toEqual([small.name, large.name]);
+      // The explorer reads the channels and their sizes apart, so either can be first.
+      await waitFor(() => expect(listed()).toEqual([small.name, large.name]));
       fails = false;
       fireEvent.click(screen.getByText("Try again"));
       await findSize(large, "3.2 KB");
@@ -1149,7 +1150,7 @@ describe("channel explorer", () => {
     });
   });
 
-  describe("value", () => {
+  describe("readout", () => {
     /** Creates a stored channel whose newest sample is the value. */
     const createSampled = async (value: number): Promise<channel.Channel> => {
       const ch = await newStoredChannel(client);

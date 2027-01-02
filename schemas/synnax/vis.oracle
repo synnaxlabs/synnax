@@ -123,6 +123,9 @@ SelectConfig struct extends SettableConfig {
         @ref kind      use
         @ref on_delete restrict
     }
+    units       string = "" {
+        @doc value "is the unit of the entry values. Empty follows the command channel."
+    }
 
     @doc value  "is a list to pick a value from."
     @go marshal
@@ -190,11 +193,34 @@ SetpointConfig struct extends SettableConfig {
     @go marshal
 }
 
-GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
+GaugeConfig struct extends BoundedTelemConfig {
+    bar_color     color.Ref? {
+        @doc value """
+            is the color of the bar that fills to the value, a named color or a fixed
+            color. Absent draws gray, and a transparent color draws no bar.
+        """
+    }
+    bar_width     uint16?    {
+        @doc value """
+            is the thickness of the bar in pixels. Absent takes it from the size.
+        """
+    }
+    redline_width uint16?    {
+        @doc value """
+            is the thickness of the redline in pixels, beside the bar or alone. Absent
+            takes it from the size.
+        """
+    }
+
+    @doc value  "is a channel shown along a range, on a ring or on a straight scale."
+    @go marshal
+}
+
+BoundedTelemConfig struct extends NumericTelemConfig, StalenessConfig {
     bounds         spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value """
-            is the range of values along the gauge, in its unit. It can go from high to
-            low.
+            is the range of values that the visualization shows, in its unit. It can go
+            from high to low.
         """
     }
     units          string = "" {
@@ -211,24 +237,9 @@ GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
         @ref kind      use
         @ref on_delete weak
     }
-    bar_color      color.Ref?        {
-        @doc value """
-            is the color of the bar that fills to the value, a named color or a fixed
-            color. Absent draws gray, and a transparent color draws no bar.
-        """
-    }
-    bar_width      uint16?           {
-        @doc value """
-            is the thickness of the bar in pixels. Absent takes it from the size.
-        """
-    }
-    redline_width  uint16?           {
-        @doc value """
-            is the thickness of the redline in pixels, beside the bar or alone. Absent
-            takes it from the size.
-        """
-    }
 
-    @doc value  "is a channel shown along a range, on a ring or on a straight scale."
+    @doc value  """
+        is how a visualization reads a channel and shows its value within a range.
+    """
     @go marshal
 }

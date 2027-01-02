@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -156,11 +155,10 @@ var _ = Describe("ReadStored on an OS file", func() {
 			p := make([]byte, 3*segment.BlockSize)
 			Expect(rd.ReadStored(f, com, p, 7)).To(Succeed())
 			var err error
-			allocs := testing.AllocsPerRun(20, func() {
+			ExpectNoAllocs(func() {
 				err = rd.ReadStored(f, com, p, 7)
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(allocs).To(BeZero())
 			Expect(p).To(Equal(stream[7 : 7+len(p)]))
 		})
 
@@ -176,11 +174,10 @@ var _ = Describe("ReadStored on an OS file", func() {
 			p := make([]byte, 30*segment.BlockSize)
 			Expect(rd.ReadStored(f, com, p, 7)).To(Succeed())
 			var err error
-			allocs := testing.AllocsPerRun(20, func() {
+			ExpectNoAllocs(func() {
 				err = rd.ReadStored(f, com, p, 7)
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(allocs).To(BeZero())
 			Expect(p).To(Equal(stream[7 : 7+len(p)]))
 		})
 	})

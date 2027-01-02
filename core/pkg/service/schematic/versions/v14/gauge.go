@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,6 +18,7 @@ import (
 	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
+	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
@@ -32,9 +33,10 @@ func migrateGauge(
 		return nil, err
 	}
 	n.LabeledConfig = labeled
-	n.GaugeConfig = migrateReading(
-		v.NumericTelemConfig, v.StalenessConfig, v.Bounds, v.Units, v.StrokeColor,
+	n.BoundedTelemConfig = migrateReading(
+		v.NumericTelemConfig, v.StalenessTimeout, v.Bounds, v.Units,
 	)
+	n.BarColor = barColor(v.StrokeColor)
 	n.BarWidth = new(max(v.BarWidth, 1))
 	n.Shape = GaugeShapeThreeQuarters
 	n.Size = gaugeSize(v.Level)
@@ -59,7 +61,7 @@ func gaugeSize(l text.Level) ComponentSize {
 	return ComponentSizeSmall
 }
 
-// migrateScale lifts a v13 scale to v14, which draws the number of a scale before its
+// migrateScale lifts a v13 scale to v14, which draws the readout of a scale before its
 // bar. MigrateNode moves the node by scaleShift, so the bar stays where it was.
 func migrateScale(
 	ctx context.Context,
@@ -72,9 +74,10 @@ func migrateScale(
 		return nil, err
 	}
 	n.LabeledConfig = labeled
-	n.GaugeConfig = migrateReading(
-		v.NumericTelemConfig, v.StalenessConfig, v.Bounds, v.Units, v.LevelColor,
+	n.BoundedTelemConfig = migrateReading(
+		v.NumericTelemConfig, v.StalenessTimeout, v.Bounds, v.Units,
 	)
+	n.BarColor = barColor(v.LevelColor)
 	if v.LevelHidden {
 		n.BarColor = fixed(&xcolor.Color{})
 	}
@@ -85,31 +88,33 @@ func migrateScale(
 	n.BarWidth = new(pixels(across))
 	n.Length = pixels(along)
 	n.ScaleHidden = v.ScaleHidden
-	n.ValueHidden = v.CaretHidden
+	n.ReadoutHidden = v.CaretHidden
 	return n, nil
 }
 
-// migrateReading returns what a gauge and a scale share. An absent color drew the first
-// series color, so it becomes a reference to that color.
+// migrateReading returns what a gauge, a scale, and a tank share.
 func migrateReading(
 	numeric v13.NumericTelemConfig,
-	staleness v13.StalenessConfig,
+	stalenessTimeout telem.TimeSpan,
 	bounds spatial.Bounds,
 	units string,
-	color *xcolor.Color,
-) vis.GaugeConfig {
-	ref := fixed(color)
-	if ref == nil {
-		ref = &servicecolor.Ref{
-			Variant: servicecolor.NamedRef{Key: servicecolor.Series1},
-		}
-	}
-	return vis.GaugeConfig{
+) vis.BoundedTelemConfig {
+	return vis.BoundedTelemConfig{
 		NumericTelemConfig: migrateNumeric(numeric),
-		StalenessTimeout:   vis.MigrateStalenessTimeout(staleness.StalenessTimeout),
+		StalenessTimeout:   vis.MigrateStalenessTimeout(stalenessTimeout),
 		Bounds:             spatial.Endpoints(bounds),
 		Units:              units,
-		BarColor:           ref,
+	}
+}
+
+// barColor returns the color of a bar that v13 drew in c. An absent color drew the
+// first series color, so it becomes a reference to that color.
+func barColor(c *xcolor.Color) *servicecolor.Ref {
+	if c != nil {
+		return fixed(c)
+	}
+	return &servicecolor.Ref{
+		Variant: servicecolor.NamedRef{Key: servicecolor.Series1},
 	}
 }
 
@@ -136,12 +141,8 @@ var (
 
 // scaleShift returns how far the node of v moves, so its bar stays where it was.
 func scaleShift(v v13.ScaleNodeConfig) spatial.XY {
-	// The ticks sat on one of two sides of the bar. The top of a bar that stands meant
-	// its left, and the left of one that lies meant its top.
 	var before float64
-	isBefore := v.Side == spatial.OuterLocationLeft ||
-		v.Side == spatial.OuterLocationTop
-	if isBefore && !v.ScaleHidden {
+	if isBefore(v.Side) && !v.ScaleHidden {
 		before = gutter
 	}
 	if lies(v.Orientation) {
