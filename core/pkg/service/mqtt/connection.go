@@ -263,11 +263,7 @@ func (c *connection) publishOffline(client *session, hostID string) {
 		return
 	}
 	pub := sparkplug.EncodeState(hostID, false, telem.Now())
-	// The session ends stateTimeout after its context, which also ends this publish.
-	token := client.Publish(
-		context.Background(), pub.Topic, pub.QoS, pub.Retained, pub.Payload,
-	)
-	if err := waitTimeout(token, stateTimeout); err != nil {
+	if err := waitTimeout(client.publishLast(pub), stateTimeout); err != nil {
 		c.ins.L.Warn("failed to publish the offline STATE message", zap.Error(err))
 	}
 }
@@ -944,6 +940,22 @@ func (s *session) Publish(
 	retained bool,
 	payload any,
 ) paho.Token {
+	return s.publish(ctx.Done(), topic, qos, retained, payload)
+}
+
+// publishLast publishes pub after the context of the session ended. Only the session
+// bounds it, which ends stateTimeout after that context.
+func (s *session) publishLast(pub sparkplug.Publication) paho.Token {
+	return s.publish(nil, pub.Topic, pub.QoS, pub.Retained, pub.Payload)
+}
+
+func (s *session) publish(
+	stop <-chan struct{},
+	topic string,
+	qos byte,
+	retained bool,
+	payload any,
+) paho.Token {
 	if !s.startSend() {
 		return s.over
 	}
@@ -972,7 +984,7 @@ func (s *session) Publish(
 	select {
 	case <-queued:
 		return d
-	case <-ctx.Done():
+	case <-stop:
 		return d
 	case <-s.ended:
 		return s.over
