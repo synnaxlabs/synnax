@@ -218,7 +218,7 @@ const Core = ({
   onClick,
 }: CoreProps): ReactElement => {
   const { name, state, message, load } = member;
-  const { text, short = text, variant } = noteOf(member, now);
+  const { text, short, variant } = noteOf(member, now);
   const isUp = state === "connected";
   const lines = [
     {

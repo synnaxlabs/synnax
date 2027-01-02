@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { framer, metrics } from "@synnaxlabs/client";
-import { TimeSpan } from "@synnaxlabs/x";
+import type { TimeSpan } from "@synnaxlabs/x";
 
 /** What a ring of a Core shows. */
 export type Metric = "disk" | "memory" | "cpu";
@@ -64,17 +64,14 @@ const leftText = (left: TimeSpan): string =>
     : `${Math.round(left.hours)} h`;
 
 /** @returns when the disk of a Core is full, or null while nobody must act on it. */
-export const diskNoteOf = ({ disk, filling }: metrics.Load): DiskNote | null => {
-  if (disk == null) return null;
-  const room = roomOf(disk);
-  if (room === 0) return { text: "Disk full", short: "Disk full", variant: "error" };
-  const rate = filling?.valueOf() ?? 0;
-  if (rate <= 0) return null;
-  const left = TimeSpan.days(room / rate);
+export const diskNoteOf = ({ diskFullIn }: metrics.Load): DiskNote | null => {
+  if (diskFullIn == null) return null;
+  if (diskFullIn.isZero)
+    return { text: "Disk full", short: "Disk full", variant: "error" };
   // The color goes by the number that a person reads, so one text has one color.
-  const hours = Math.round(left.hours);
+  const hours = Math.round(diskFullIn.hours);
   if (hours > WEEKEND_HOURS) return null;
-  const text = leftText(left);
+  const text = leftText(diskFullIn);
   return {
     text: `Disk full in ${text}`,
     short: `Full in ${text}`,
