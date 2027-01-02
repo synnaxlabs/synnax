@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,7 +30,7 @@ var _ = Describe("Buf Formatter", func() {
 package x;
 message  M { int32   a=1;  }
 `)
-		out := MustSucceed(format.NewBufFormat().Format(ctx, raw, "/abs/x.proto"))
+		out := MustSucceed(format.NewBuf().Format(ctx, raw, "/abs/x.proto"))
 		Expect(string(out)).To(ContainSubstring("message M {"))
 		Expect(string(out)).To(ContainSubstring("int32 a = 1;"))
 	})
@@ -42,8 +42,8 @@ message M {
   int32 a = 1;
 }
 `)
-		first := MustSucceed(format.NewBufFormat().Format(ctx, raw, "/abs/x.proto"))
-		second := MustSucceed(format.NewBufFormat().Format(ctx, first, "/abs/x.proto"))
+		first := MustSucceed(format.NewBuf().Format(ctx, raw, "/abs/x.proto"))
+		second := MustSucceed(format.NewBuf().Format(ctx, first, "/abs/x.proto"))
 		Expect(string(first)).To(Equal(string(second)))
 	})
 
@@ -52,7 +52,7 @@ message M {
 package x;
 message {{{
 `)
-		Expect(format.NewBufFormat().Format(ctx, raw, "/abs/x.proto")).Error().
+		Expect(format.NewBuf().Format(ctx, raw, "/abs/x.proto")).Error().
 			To(MatchError(ContainSubstring("buf format")))
 	})
 })
