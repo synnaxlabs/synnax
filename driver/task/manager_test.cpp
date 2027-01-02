@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -528,6 +528,8 @@ class CancelledConfigureFactory final : public Factory {
 public:
     /// @brief the description of the configure's own error, or empty for none.
     std::string error;
+    /// @brief how long a configure runs on after it sent its own error.
+    x::telem::TimeSpan linger = x::telem::TimeSpan(0);
     /// @brief true once a configure started to wait for its cancel.
     std::atomic<bool> waiting{false};
 
@@ -550,6 +552,7 @@ public:
         };
         status.description = this->error;
         ctx->set_status(status);
+        std::this_thread::sleep_for(this->linger.chrono());
         return {nullptr, true};
     }
 };
@@ -3907,6 +3910,24 @@ TEST_F(TaskManagerTest, StopKeepsTheErrorOfABootConfigureThatFailedOnItsOwn) {
     factory->error = "Npcap is not installed";
     auto *f = factory.get();
     start_manager(std::move(factory), {.poll_interval = 100 * x::telem::MILLISECOND});
+    ASSERT_EVENTUALLY_TRUE(f->waiting.load());
+    send_stop(client, task);
+    const auto stopped = WAIT_FOR_TASK_STATUS(streamer, task, result_of("stop-cmd"));
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(stopped.message, "Failed to configure task");
+    EXPECT_EQ(stopped.description, "Npcap is not installed");
+}
+
+/// @brief it should answer a stop with the error of a boot configure that runs on
+/// through several polls after it sent the error.
+TEST_F(TaskManagerTest, StopKeepsTheErrorOfABootConfigureThroughAPoll) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    auto factory = std::make_unique<CancelledConfigureFactory>();
+    factory->error = "Npcap is not installed";
+    factory->linger = 500 * x::telem::MILLISECOND;
+    auto *f = factory.get();
+    start_manager(std::move(factory), {.poll_interval = 50 * x::telem::MILLISECOND});
     ASSERT_EVENTUALLY_TRUE(f->waiting.load());
     send_stop(client, task);
     const auto stopped = WAIT_FOR_TASK_STATUS(streamer, task, result_of("stop-cmd"));
