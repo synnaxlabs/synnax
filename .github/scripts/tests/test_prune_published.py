@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+import http_read
 import prune_published
 
 
@@ -109,6 +110,8 @@ class TestPublishedFiles:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Should not swallow non-404 failures."""
+
+        monkeypatch.setattr(http_read, "WAITS", ())
 
         def raise_server_error(url: str, timeout: float) -> io.BytesIO:
             raise urllib.error.HTTPError(url, 503, "Unavailable", Message(), None)

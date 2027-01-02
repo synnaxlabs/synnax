@@ -7,12 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import io
 import json
+import urllib.request
 from datetime import date
 from pathlib import Path
 
 import pytest
 
+import check_node_lines
 from check_node_lines import (
     PUBLISHED,
     ROOT,
@@ -129,3 +132,13 @@ class TestMain:
         self.write(tmp_path, ENGINES)
         assert main(tmp_path, lambda: SCHEDULE, date(2027, 5, 1)) == 1
         assert capsys.readouterr().err.count("::error::") == len(PUBLISHED)
+
+    def test_should_read_the_schedule_of_node(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.write(tmp_path, ENGINES)
+        answers = {check_node_lines.SCHEDULE: json.dumps(SCHEDULE).encode()}
+        monkeypatch.setattr(
+            urllib.request, "urlopen", lambda url, timeout: io.BytesIO(answers[url])
+        )
+        assert main(tmp_path, today=TODAY) == 0

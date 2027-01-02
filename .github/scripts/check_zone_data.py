@@ -14,9 +14,10 @@ Usage: check_zone_data.py
 
 import re
 import sys
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+
+import http_read
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATOR = Path("x/go/tz/gen.go")
@@ -34,9 +35,7 @@ def pinned(generator: str) -> str:
 
 
 def _fetch() -> str:
-    with urllib.request.urlopen(VERSION, timeout=30) as response:
-        version: bytes = response.read()
-    return version.decode()
+    return http_read.read(VERSION).decode()
 
 
 def main(root: Path = ROOT, fetch: Callable[[], str] = _fetch) -> int:

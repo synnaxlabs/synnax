@@ -112,7 +112,7 @@ jobs:
         run: |
           platform=$(go env GOOS)-$(go env GOARCH)
           mod=golang.org/toolchain@v0.0.1-$(go env GOVERSION).$platform
-          go mod download "$mod"
+          ../.github/scripts/retry.sh go mod download "$mod"
           root=$(go env GOMODCACHE)/$mod
           if command -v cygpath > /dev/null; then root=$(cygpath -u "$root"); fi
           chmod +x "$root"/bin/* "$root"/pkg/tool/*/*

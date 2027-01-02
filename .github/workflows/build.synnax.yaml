@@ -787,7 +787,7 @@ jobs:
           RELEASE: ${{ inputs.driver_release }}
         run: |
           mkdir -p core/pkg/driver/assets
-          gh release download "$RELEASE" \
+          .github/scripts/retry.sh gh release download "$RELEASE" --clobber \
             --pattern "synnax-driver-v*-$OS_NAME$EXE" \
             --output "core/pkg/driver/assets/driver$EXE"
           chmod +x "core/pkg/driver/assets/driver$EXE"
@@ -799,7 +799,7 @@ jobs:
           RELEASE: ${{ inputs.console_release }}
         run: |
           mkdir -p core/pkg/console/dist
-          gh release download "$RELEASE" \
+          .github/scripts/retry.sh gh release download "$RELEASE" --clobber \
             --pattern "console-web-*.tar.gz" --output console-web.tar.gz
           tar -xzf console-web.tar.gz -C core/pkg/console/dist
 
@@ -811,7 +811,7 @@ jobs:
         run: |
           read -ra FILES <<< "$CONSOLE_UPDATE_FILES"
           for FILE in "${FILES[@]}"; do
-            gh release download "$RELEASE" \
+            .github/scripts/retry.sh gh release download "$RELEASE" --clobber \
               --dir core/pkg/console/update --pattern "$FILE"
           done
 
@@ -1223,7 +1223,8 @@ jobs:
           fi
           # One call per name, so a missing binary fails the job.
           for NAME in "${NAMES[@]}"; do
-            gh release download "$RELEASE_TAG" --dir files --pattern "$NAME"
+            .github/scripts/retry.sh gh release download "$RELEASE_TAG" --clobber \
+              --dir files --pattern "$NAME"
           done
 
       # The seed goes to the tool on stdin, since the name of its variable depends on
@@ -1474,7 +1475,7 @@ jobs:
           RELEASE: ${{ inputs.driver_release }}
         run: |
           mkdir -p core/pkg/driver/assets
-          gh release download "$RELEASE" \
+          .github/scripts/retry.sh gh release download "$RELEASE" --clobber \
             --pattern "synnax-driver-v*-linux" --output core/pkg/driver/assets/driver
           chmod +x core/pkg/driver/assets/driver
 
@@ -1485,7 +1486,7 @@ jobs:
           RELEASE: ${{ inputs.console_release }}
         run: |
           mkdir -p core/pkg/console/dist
-          gh release download "$RELEASE" \
+          .github/scripts/retry.sh gh release download "$RELEASE" --clobber \
             --pattern "console-web-*.tar.gz" --output console-web.tar.gz
           tar -xzf console-web.tar.gz -C core/pkg/console/dist
 
@@ -1497,7 +1498,7 @@ jobs:
         run: |
           read -ra FILES <<< "$CONSOLE_UPDATE_FILES"
           for FILE in "${FILES[@]}"; do
-            gh release download "$RELEASE" \
+            .github/scripts/retry.sh gh release download "$RELEASE" --clobber \
               --dir core/pkg/console/update --pattern "$FILE"
           done
 
