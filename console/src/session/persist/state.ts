@@ -18,7 +18,12 @@ import {
 } from "@synnaxlabs/x";
 import * as z from "zod";
 
-import { type Entry, openSugaredKV, type SugaredKV } from "@/session/persist/kv";
+import {
+  type Entry,
+  openSugaredKV,
+  type Read,
+  type SugaredKV,
+} from "@/session/persist/kv";
 import { Runtime } from "@/session/runtime";
 
 // On desktop this names session.json inside the tauri local app data directory: on
@@ -291,7 +296,13 @@ class Partition<S extends object> {
   private readonly schemas: SliceSchemas<S>;
   /** Maps each slice to the part of it this partition stores. */
   private readonly transform: SliceTransform<S> | null;
-  /** The slices last known to be in the ring, so an idle partition is left alone. */
+  /** The state a session starts from, as a save would store it. */
+  private readonly initial: S;
+  /**
+   * The slices this tab last read or saved, so an idle partition is left alone. The
+   * ring can hold newer ones from another browser tab. Null before the first read and
+   * after a revert, when a save writes every slice.
+   */
   private committed: Partial<S> | null = null;
   private staged: Partial<S> | null = null;
   private readonly onError: (error: Error) => void;
@@ -301,12 +312,14 @@ class Partition<S extends object> {
     base: string,
     schemas: SliceSchemas<S>,
     transform: SliceTransform<S> | null,
+    initial: S,
     onError: (error: Error) => void,
   ) {
     this.db = db;
     this.base = base;
     this.schemas = schemas;
     this.transform = transform;
+    this.initial = initial;
     this.onError = onError;
   }
 
@@ -318,7 +331,7 @@ class Partition<S extends object> {
     const out: Partial<S> = {};
     const slot = (await this.readSlot()) ?? 0;
     const data = (await this.db.get(this.stateKey(slot))) as Partial<S> | null;
-    // Committed mirrors the bytes in the ring, not their parse: parsing fills
+    // Committed starts as the bytes in the ring, not their parse: parsing fills
     // defaults staging strips back out, and comparing across that gap would rewrite
     // an idle partition every launch.
     const committed: Partial<S> = {};
@@ -341,32 +354,48 @@ class Partition<S extends object> {
   }
 
   /**
-   * The entries that put the state's slices in the next ring slot and move the pointer
-   * onto it. The caller writes them, then calls {@link commit}.
-   * @returns null when the slices match the ones already committed, so an idle
-   * partition is left alone and the ring holds sessions rather than the last second of
-   * writes.
-   * @throws {Error} if the store refuses the pointer read.
+   * Takes the state's slices as the next ones to save.
+   * @returns false when this tab has nothing new to save, so an idle partition is left
+   * alone and the ring holds sessions rather than the last second of writes.
    */
-  async stage(state: S): Promise<Entry[] | null> {
+  stage(state: S): boolean {
     // What an earlier failed write staged never reached the ring.
     this.staged = null;
-    const data: Partial<S> = {};
-    this.keys().forEach((key) => {
-      const slice = state[key];
-      data[key] = this.transform == null ? slice : this.transform(key, slice);
-    });
-    if (this.committed != null && deep.equal(this.committed, data)) return null;
-    const stored = await this.readSlot();
-    const slot = stored == null ? 0 : nextSlot(stored);
+    const data = this.stored(state);
+    if (this.committed != null && deep.equal(this.committed, data)) return false;
     this.staged = data;
+    return true;
+  }
+
+  /**
+   * The entries that put the staged slices in the next ring slot and move the pointer
+   * onto it. A slice this tab did not change keeps the value in the ring, which another
+   * browser tab may have saved. The caller writes the entries in the same
+   * {@link SugaredKV.update} it reads in, then calls {@link commit}.
+   * @throws {Error} if the store refuses a read.
+   */
+  async entries(read: Read): Promise<Entry[]> {
+    const { committed, staged } = this;
+    if (staged == null) return [];
+    const current = await this.readSlot(read);
+    const value = { ...staged };
+    if (committed != null && current != null) {
+      const latest = (await read(this.stateKey(current))) as Partial<S> | null;
+      // The tab started from the initial value of a slice the ring did not hold.
+      const initial = this.stored(this.initial);
+      this.keys().forEach((key) => {
+        const unchanged = deep.equal(committed[key] ?? initial[key], staged[key]);
+        if (unchanged && latest?.[key] != null) value[key] = latest[key];
+      });
+    }
+    const slot = current == null ? 0 : nextSlot(current);
     return [
-      { key: this.stateKey(slot), value: data },
+      { key: this.stateKey(slot), value },
       { key: this.slotKey(), value: { slot } },
     ];
   }
 
-  /** Marks what {@link stage} returned as the slices now in the ring. */
+  /** Marks the staged slices as saved. */
   commit(): void {
     if (this.staged == null) return;
     this.committed = this.staged;
@@ -409,6 +438,16 @@ class Partition<S extends object> {
     return record.keys(this.schemas);
   }
 
+  /** The parts of the state's slices that this partition stores. */
+  private stored(state: S): Partial<S> {
+    const out: Partial<S> = {};
+    this.keys().forEach((key) => {
+      const slice = state[key];
+      out[key] = this.transform == null ? slice : this.transform(key, slice);
+    });
+    return out;
+  }
+
   /** Every key the partition occupies, for deleting it whole. */
   occupied(): string[] {
     const slots = Array.from({ length: HISTORY_LENGTH }, (_, slot) =>
@@ -430,8 +469,10 @@ class Partition<S extends object> {
    * pointer is corrupt.
    * @throws {Error} if the store refuses the read.
    */
-  private async readSlot(): Promise<number | null> {
-    const stored = slotPointerZ.safeParse(await this.db.get(this.slotKey()));
+  private async readSlot(
+    read: Read = async (key) => await this.db.get(key),
+  ): Promise<number | null> {
+    const stored = slotPointerZ.safeParse(await read(this.slotKey()));
     return stored.success ? stored.data.slot : null;
   }
 }
@@ -461,6 +502,8 @@ class Engine<S extends object> {
   private readonly db: SugaredKV;
   private readonly partitions = new Map<string, Partition<S>>();
   private readonly initial: S;
+  /** The initial state, as a save would store it. */
+  private readonly initialSaved: S;
   private readonly scopes: Scopes<S>;
   /** The project partition's schemas: its own slices plus window-slice remainders. */
   private readonly projectSchemas: SliceSchemas<S>;
@@ -515,6 +558,8 @@ class Engine<S extends object> {
     }
     this.exclude = exclude;
     this.vault = vault;
+    const saved = this.persisted(initial);
+    this.initialSaved = vault?.strip(saved) ?? saved;
     this.migrate = migrate;
     this.onError = onError;
     this.reload = reload;
@@ -532,29 +577,37 @@ class Engine<S extends object> {
    * @throws {Error} if the store rejects the write.
    */
   async persist(rawState: S, context: Context): Promise<Error | null> {
-    let state = deep.copy(rawState);
-    this.exclude.forEach((exclude) => (state = exclude(state)));
-    const refused = await this.lock(state);
-    if (this.vault != null) state = this.vault.strip(state);
+    const unlocked = this.persisted(rawState);
+    const refused = await this.lock(unlocked);
+    const state = this.vault?.strip(unlocked) ?? unlocked;
     const partitions = [
       ...this.activePartitions(context),
       ...this.windowPartitions(context, state),
     ];
-    const entries: Entry[] = [];
-    for (const partition of partitions)
-      entries.push(...((await partition.stage(state)) ?? []));
+    const changed = partitions.filter((partition) => partition.stage(state));
     const closed = this.closedWindows(context, state);
     const stale = closed.flatMap((base) => this.partitions.get(base)?.occupied() ?? []);
-    if (entries.length === 0 && stale.length === 0) return refused;
+    if (changed.length === 0 && stale.length === 0) return refused;
     try {
-      if (entries.length > 0) await this.db.setMany(entries);
+      if (changed.length > 0)
+        await this.db.update(async (read) => {
+          const entries: Entry[] = [];
+          for (const partition of changed)
+            entries.push(...(await partition.entries(read)));
+          return entries;
+        });
       if (stale.length > 0) await this.db.deleteMany(stale);
     } catch (err) {
       throw new Error("failed to write the session state", { cause: err });
     }
-    partitions.forEach((partition) => partition.commit());
+    changed.forEach((partition) => partition.commit());
     closed.forEach((base) => this.partitions.delete(base));
     return refused;
+  }
+
+  /** A copy of the state without the fields that no save keeps. */
+  private persisted(state: S): S {
+    return this.exclude.reduce((out, exclude) => exclude(out), deep.copy(state));
   }
 
   /**
@@ -806,7 +859,15 @@ class Engine<S extends object> {
     return map.getOrInsert(
       this.partitions,
       base,
-      () => new Partition(this.db, base, schemas, transform, this.onError),
+      () =>
+        new Partition(
+          this.db,
+          base,
+          schemas,
+          transform,
+          this.initialSaved,
+          this.onError,
+        ),
     );
   }
 

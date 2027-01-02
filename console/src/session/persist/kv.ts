@@ -17,6 +17,9 @@ export interface Entry {
   value: unknown;
 }
 
+/** Reads the value for a key, or null if the store does not hold the key. */
+export type Read = (key: string) => Promise<unknown>;
+
 /**
  * A SugaredKV is a spiced up key-value store that provides a few extra goodies needed
  * for efficient persistence.
@@ -34,6 +37,13 @@ export interface SugaredKV {
    * bytes did not land.
    */
   setMany(entries: Entry[]): Promise<void>;
+  /**
+   * Write the entries that build returns, as {@link setMany} does. In a browser, no
+   * other tab can write between a read that build makes and this write. Build must
+   * await nothing but its reads, or the browser closes the transaction early.
+   * @throws {Error} if build throws or the store rejects the write. Nothing is written.
+   */
+  update(build: (read: Read) => Promise<Entry[]>): Promise<void>;
   /** Delete every key as one unit, for the same reason {@link setMany} exists. */
   deleteMany(keys: string[]): Promise<void>;
   /** Get the number of key-value pairs in the store. */
@@ -65,6 +75,11 @@ class TauriKV implements SugaredKV {
     for (const { key, value } of entries) await store.set(key, value);
     // One save for the batch: the plugin rewrites the whole file per call.
     await store.save();
+  }
+
+  // Only the main window saves the session, so nothing else writes the file.
+  async update(build: (read: Read) => Promise<Entry[]>): Promise<void> {
+    await this.setMany(await build(async (key) => await this.get(key)));
   }
 
   async delete(key: string): Promise<void> {
@@ -131,15 +146,30 @@ class IndexedDBKV implements SugaredKV {
   }
 
   async setMany(entries: Entry[]): Promise<void> {
+    await this.update(async () => entries);
+  }
+
+  async update(build: (read: Read) => Promise<Entry[]>): Promise<void> {
     const db = await this.open();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(OBJECT_STORE, "readwrite");
-      const store = tx.objectStore(OBJECT_STORE);
-      for (const { key, value } of entries) store.put(value, key);
+    const tx = db.transaction(OBJECT_STORE, "readwrite");
+    const store = tx.objectStore(OBJECT_STORE);
+    const committed = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () =>
         reject(new Error(`${this.name} write failed`, { cause: tx.error }));
     });
+    try {
+      const entries = await build(
+        async (key) => (await this.settle<unknown>(store.get(key))) ?? null,
+      );
+      for (const { key, value } of entries) store.put(value, key);
+    } catch (err) {
+      // The abort rejects this too, and the caller gets the first error.
+      committed.catch(() => {});
+      tx.abort();
+      throw new Error(`${this.name} write failed`, { cause: err });
+    }
+    await committed;
   }
 
   async delete(key: string): Promise<void> {
@@ -204,8 +234,13 @@ class IndexedDBKV implements SugaredKV {
     op: (store: IDBObjectStore) => IDBRequest<V>,
   ): Promise<V> {
     const db = await this.open();
+    return await this.settle(
+      op(db.transaction(OBJECT_STORE, mode).objectStore(OBJECT_STORE)),
+    );
+  }
+
+  private async settle<V>(request: IDBRequest<V>): Promise<V> {
     return await new Promise<V>((resolve, reject) => {
-      const request = op(db.transaction(OBJECT_STORE, mode).objectStore(OBJECT_STORE));
       request.onsuccess = () => resolve(request.result);
       request.onerror = () =>
         reject(new Error(`${this.name} operation failed`, { cause: request.error }));

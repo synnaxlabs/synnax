@@ -145,6 +145,31 @@ describe("openSugaredKV (IndexedDBKV)", () => {
     }
   });
 
+  it("should let no other handle write between an update's read and its write", async () => {
+    const increment = async () =>
+      await Persist.openSugaredKV("base").update(async (read) => [
+        { key: "count", value: (((await read("count")) as number | null) ?? 0) + 1 },
+      ]);
+    await Promise.all([increment(), increment(), increment()]);
+    await expect(Persist.openSugaredKV("base").get("count")).resolves.toBe(3);
+  });
+
+  it("should write nothing when an update throws", async () => {
+    const kv = Persist.openSugaredKV("base");
+    const failed = kv.update(async (read) => {
+      await read("key");
+      throw new Error("no merge");
+    });
+    await expect(failed).rejects.toMatchObject({ cause: new Error("no merge") });
+    // A value that cannot be cloned fails after the entry before it was put.
+    const uncloneable = kv.setMany([
+      { key: "key", value: 1 },
+      { key: "other", value: () => {} },
+    ]);
+    await expect(uncloneable).rejects.toThrow();
+    await expect(kv.length()).resolves.toBe(0);
+  });
+
   it("should ask the engine to keep the database", async () => {
     // jsdom ships no Storage Manager, so the standard API is supplied here.
     const persist = vi.fn(async () => true);
@@ -233,6 +258,17 @@ describe("openSugaredKV (TauriKV)", () => {
     ]);
     expect(opened().entries.size).toBe(3);
     expect(opened().saves).toBe(1);
+  });
+
+  it("should save once for an update", async () => {
+    const kv = openKV();
+    await kv.set("count", 1);
+    await kv.update(async (read) => [
+      { key: "count", value: ((await read("count")) as number) + 1 },
+      { key: "other", value: true },
+    ]);
+    await expect(kv.get("count")).resolves.toBe(2);
+    expect(opened().saves).toBe(2);
   });
 
   it("should save once for a batch of deletes", async () => {

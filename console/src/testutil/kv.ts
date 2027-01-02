@@ -25,6 +25,12 @@ export class MemoryKV implements Session.Persist.SugaredKV {
     for (const { key, value } of entries) this.store.set(key, value);
   }
 
+  async update(
+    build: (read: Session.Persist.Read) => Promise<Session.Persist.Entry[]>,
+  ): Promise<void> {
+    await this.setMany(await build(async (key) => await this.get(key)));
+  }
+
   async delete(key: string): Promise<void> {
     await this.deleteMany([key]);
   }
