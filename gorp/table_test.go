@@ -48,7 +48,7 @@ func (e longNameEntry) GorpKey() int32 { return e.ID }
 // migrationNameEntry is an entry whose table prefix covers the migration prefix.
 type migrationNameEntry struct{ ID int32 }
 
-func (migrationNameEntry) CustomTypeName() string { return "migr" }
+func (migrationNameEntry) CustomTypeName() string { return "migration" }
 
 func (e migrationNameEntry) GorpKey() int32 { return e.ID }
 
