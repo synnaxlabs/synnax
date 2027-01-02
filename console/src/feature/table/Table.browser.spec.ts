@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -257,6 +257,33 @@ describe("Table control menu", () => {
   it("offers control to a user who can command", async () => {
     await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
     expect(await screen.findByText("Take control")).toBeDefined();
+  });
+
+  it("says how to edit while the table holds control", async () => {
+    await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
+    fireEvent.click(await screen.findByText("Take control"));
+    const edit = await screen.findByRole("button", { name: "Enable editing" });
+    await waitFor(() => expect(edit.getAttribute("aria-disabled")).toBe("true"));
+    fireEvent.pointerOver(edit, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      "Release control to edit",
+    );
+  });
+
+  it("says on the edit menu item how to edit while the table holds control", async () => {
+    await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] });
+    fireEvent.click(await screen.findByText("Take control"));
+    const button = await screen.findByRole("button", { name: "Enable editing" });
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
+    expect(button.getAttribute("aria-description")).toBe("Release control to edit");
+    fireEvent.contextMenu(screen.getByText("Cell A"));
+    const edit = await screen.findByRole("menuitem", { name: "Enable editing" });
+    expect(edit.getAttribute("aria-disabled")).toBe("true");
+    expect(edit.getAttribute("aria-description")).toBe("Release control to edit");
+    fireEvent.pointerOver(edit, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      "Release control to edit",
+    );
   });
 
   it("offers no control to a user who cannot command", async () => {

@@ -1401,6 +1401,36 @@ describe("Schematic tab content", () => {
       expect(zoom.contains(covered)).toBe(true);
     });
 
+    it("should say how to edit while the schematic holds control", async () => {
+      await renderSchematic(Content, {
+        schematic: { nodes: [TANK] },
+        sessionState: { editable: false },
+        additionalRegistry: { ...STUB_REGISTRY, ...createControlRegistry(1) },
+        visible: true,
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Acquire control" }));
+      const edit = await screen.findByRole("button", { name: "Enable editing" });
+      await waitFor(() => expect(edit.getAttribute("aria-disabled")).toBe("true"));
+      fireEvent.pointerOver(edit, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "Release control to edit",
+      );
+    });
+
+    it("should say on the edit menu item how to edit while the schematic holds control", async () => {
+      await openMenu({ ...EDIT, create: [framer.TYPE_RESOURCE_ID] }, 1);
+      fireEvent.click(await screen.findByText("Take control"));
+      await screen.findByRole("button", { name: "Release control" });
+      fireEvent.contextMenu(getCanvas());
+      const edit = await screen.findByRole("menuitem", { name: "Enable editing" });
+      expect(edit.getAttribute("aria-disabled")).toBe("true");
+      expect(edit.getAttribute("aria-description")).toBe("Release control to edit");
+      fireEvent.pointerOver(edit, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        "Release control to edit",
+      );
+    });
+
     it("should leave the snap controls out of view mode", async () => {
       await renderControls(false);
       expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();

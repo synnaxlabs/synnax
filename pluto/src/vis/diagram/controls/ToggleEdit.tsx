@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,20 +12,32 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Control } from "@/telem/control";
 import { useContext } from "@/vis/diagram/Context";
+import { CONTROLLED_TOOLTIP } from "@/vis/diagram/controlled";
 
 export interface ToggleEditProps extends Omit<
   Button.ToggleProps,
   "value" | "onChange" | "children"
 > {}
 
-export const ToggleEdit = ({ onClick, ...rest }: ToggleEditProps): ReactElement => {
+export const ToggleEdit = ({
+  onClick,
+  disabled,
+  ...rest
+}: ToggleEditProps): ReactElement => {
   const { editable, onEditableChange } = useContext();
+  const { status } = Control.useContext();
+  const controlled = status === "acquired";
+  const action = `${editable ? "Disable" : "Enable"} editing`;
   return (
     <Button.Toggle
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
-      tooltip={`${editable ? "Disable" : "Enable"} editing`}
+      aria-label={action}
+      aria-description={controlled ? CONTROLLED_TOOLTIP : undefined}
+      tooltip={controlled ? CONTROLLED_TOOLTIP : action}
+      disabled={disabled || controlled}
       {...rest}
       onChange={() => onEditableChange(!editable)}
       value={editable}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import type { ReactElement } from "react";
 
 import { Control } from "@/telem/control";
 import { useContext } from "@/vis/diagram/Context";
+import { CONTROLLED_TOOLTIP } from "@/vis/diagram/controlled";
 
 export interface ToggleEditItemProps extends Omit<
   Menu.ItemProps,
@@ -25,11 +26,15 @@ export const ToggleEditItem = ({
 }: ToggleEditItemProps): ReactElement => {
   const { editable, onEditableChange } = useContext();
   const { status } = Control.useContext();
+  const controlled = status === "acquired";
   return (
     <Menu.Item
       itemKey="toggle-edit"
       onClick={() => onEditableChange(!editable)}
-      disabled={disabled || status === "acquired"}
+      disabled={disabled || controlled}
+      aria-description={controlled ? CONTROLLED_TOOLTIP : undefined}
+      tooltip={controlled ? CONTROLLED_TOOLTIP : undefined}
+      tooltipLocation="right"
       {...rest}
     >
       {editable ? <Icon.EditOff /> : <Icon.Edit />}

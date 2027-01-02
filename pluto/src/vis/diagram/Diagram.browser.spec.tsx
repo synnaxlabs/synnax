@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,7 +38,9 @@ import {
 } from "react";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { aether } from "@/aether/aether";
 import { CSS } from "@/css";
+import { createControl, TestProvider } from "@/telem/control/parts/testutil";
 import { render } from "@/testutil";
 import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
@@ -187,6 +189,7 @@ const renderDiagram = async (
     | "onMove"
     | "diagramRef"
   > = {},
+  registry: aether.ComponentRegistry = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
   const onViewportChange = vi.fn<(viewport: RFViewport) => void>();
@@ -200,7 +203,10 @@ const renderDiagram = async (
       {children}
     </Harness>
   );
-  const result = render(harness(), { registry: diagram.REGISTRY, render: true });
+  const result = render(harness(), {
+    registry: { ...diagram.REGISTRY, ...registry },
+    render: true,
+  });
   await waitFor(() => expect(node("b")).not.toBeNull());
   const rerender = (overrides: Overrides): void => result.rerender(harness(overrides));
   return { onSelectionChange, onViewportChange, rerender };
@@ -277,6 +283,33 @@ describe("Diagram", () => {
         screen.getByRole("button", { name: "Fit view to contents" }),
       ).toBeDefined();
     });
+
+    it.each([
+      { name: "button", role: "button", item: <Diagram.Controls.ToggleEdit /> },
+      { name: "menu item", role: "menuitem", item: <Diagram.Menu.ToggleEditItem /> },
+    ])(
+      "should say on the edit $name how to edit while the view holds control",
+      async ({ role, item }) => {
+        const control = createControl();
+        await renderDiagram(
+          <TestProvider>{item}</TestProvider>,
+          { editable: false },
+          control.registry,
+        );
+        const getEdit = () => screen.getByRole(role, { name: "Enable editing" });
+        expect(getEdit()).not.toHaveAttribute("aria-disabled");
+        expect(getEdit()).not.toHaveAccessibleDescription();
+        await control.setStatus("acquired");
+        await waitFor(() => expect(getEdit()).toHaveAttribute("aria-disabled", "true"));
+        // The tooltip is closed, and a screen reader still gets the reason.
+        expect(screen.queryByRole("tooltip")).toBeNull();
+        expect(getEdit()).toHaveAccessibleDescription("Release control to edit");
+        fireEvent.pointerOver(getEdit(), { pointerType: "mouse" });
+        expect((await screen.findByRole("tooltip")).textContent).toBe(
+          "Release control to edit",
+        );
+      },
+    );
 
     it("should show the zoom level and keep its menu open after a pick", async () => {
       const { onViewportChange } = await renderDiagram(<Diagram.Controls.Zoom />);

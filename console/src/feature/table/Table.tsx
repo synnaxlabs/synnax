@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,7 @@ import { PropertiesCommands } from "@/feature/table/PropertiesCommands";
 import { useChangeVariant } from "@/feature/table/useChangeVariant";
 import { useChooseList } from "@/feature/table/useChooseList";
 import { useConfirmReplace } from "@/feature/table/useConfirmLosses";
-import { useView } from "@/feature/table/view";
+import { CONTROLLED_TOOLTIP, useView } from "@/feature/table/view";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
@@ -103,7 +103,13 @@ const TableControls = (props: ProblemsProps): ReactElement => {
             onChange={view.toggleEditing}
             size="small"
             tooltipLocation={location.BOTTOM_LEFT}
-            tooltip={`${editing ? "Disable" : "Enable"} editing`}
+            aria-label={`${editing ? "Disable" : "Enable"} editing`}
+            aria-description={isAcquired ? CONTROLLED_TOOLTIP : undefined}
+            tooltip={
+              isAcquired
+                ? CONTROLLED_TOOLTIP
+                : `${editing ? "Disable" : "Enable"} editing`
+            }
             disabled={isAcquired}
           >
             {editing ? <Icon.EditOff /> : <Icon.Edit />}
