@@ -109,6 +109,12 @@ func checkOutput(output channel.Channel, units []channel.UnitUse) error {
 	return errors.Combine(checkUnit(output, units), checkWhole(output, units))
 }
 
+// blocking returns err, for which ChangeUnits refuses a change, as a change of a
+// calculation.
+func blocking(err error) channel.ProgramChange {
+	return channel.ProgramChange{Message: err.Error(), Blocking: true}
+}
+
 // checkUnit returns an error wrapping validate.ErrValidation when the results of a
 // calculation that uses units do not convert to the unit of output, its channel. A
 // calculation gives no other results until someone changes it.
@@ -294,9 +300,7 @@ func (s *Service) channelChanges(
 		if !ch.Moves() {
 			found = append(found, ch.WriteChanges(c.Units)...)
 		} else if err := checkOutput(ch.Next, changes.Uses(c.Units)); err != nil {
-			return append(found, channel.ProgramChange{
-				Message: err.Error(), Blocking: true,
-			}), nil
+			return append(found, blocking(err)), nil
 		}
 	}
 	if !corrected && !retypes(c, changes) {
