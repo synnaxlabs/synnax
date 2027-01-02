@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { link, secret, Synnax, user } from "@synnaxlabs/client";
+import { type link, type secret, type Synnax, user } from "@synnaxlabs/client";
+import { createTestUser, testCoreAddress } from "@synnaxlabs/client/testutil";
 import { waitFor } from "@testing-library/react";
 
-const createSecret = async (client: Synnax, name: string): Promise<secret.Key> => {
+const createSecret = async (
+  client: Synnax,
+  name: string,
+  value = "key",
+): Promise<secret.Key> => {
   const { key } = await client.secrets.create({
     name: `${name} API key`,
     source: "stored",
-    value: "key",
+    value,
   });
   return key;
 };
@@ -29,6 +34,34 @@ export const createIdleLink = async (
     route: { type: "dial", address: { host: "central.example.com" } },
     secret: await createSecret(client, name),
   });
+
+/**
+ * Links the Core to itself, so it is also the other Core.
+ * @param role - The name of the role that the user of the link has there.
+ */
+export const createLinkToItself = async (
+  client: Synnax,
+  name: string,
+  role = "Engineer",
+): Promise<link.Link> => {
+  const [{ key: roleKey }] = await client.access.roles.retrieve({
+    where: { name: { eq: role } },
+  });
+  const { user: visitor } = await createTestUser(client, { role: roleKey });
+  const { token } = await client.auth.apiKeys.create({
+    name: "Link",
+    subject: user.resourceID(visitor.key),
+  });
+  return await client.links.create({
+    name,
+    route: {
+      type: "dial",
+      address: testCoreAddress(),
+      transport: { type: "plaintext" },
+    },
+    secret: await createSecret(client, name, token),
+  });
+};
 
 /**
  * Creates a link that waits for the other Core to connect, once it has its status. The

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,9 +20,11 @@ import {
   PROFILE,
   SECRETS,
   SERVICE,
+  TOPOLOGY,
   USERS,
 } from "@/app/settings/items";
 import { Account } from "@/feature/account";
+import { Cluster } from "@/feature/cluster";
 import { Core } from "@/feature/core";
 import { CoreLink } from "@/feature/core-link";
 import { Disk } from "@/feature/disk";
@@ -124,6 +126,18 @@ const ACCOUNT: Page.Group = {
 export const GROUPS: Page.Group[] = [
   ACCOUNT,
   { key: "console", name: "Console", sections: CONSOLE },
+  {
+    key: "cluster",
+    name: "Cluster",
+    sections: [
+      {
+        ...TOPOLOGY,
+        Content: Cluster.Topology,
+        Actions: Cluster.TopologyActions,
+        fills: true,
+      },
+    ],
+  },
   {
     key: "core",
     name: "Core",
