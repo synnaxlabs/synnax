@@ -55,16 +55,15 @@ func applyUnitSuffix(t types.Type, ctx parser.IUnitSuffixContext) (types.Type, e
 		t.Unit = unit
 		return t, nil
 	}
+	if _, under, _ := strings.Cut(text, "/"); strings.Contains(under, "*") {
+		text += ", write each * before the first /"
+	}
 	for _, factor := range ctx.AllUnitFactor() {
 		name := factor.IDENTIFIER().GetText()
 		if _, ok := units.Resolve(name); !ok {
-			return types.Type{}, codes.UnknownUnit.Errorf("unknown unit: %s", name)
+			text = name
+			break
 		}
-	}
-	if _, under, _ := strings.Cut(text, "/"); strings.Contains(under, "*") {
-		return types.Type{}, codes.UnknownUnit.Errorf(
-			"unknown unit: %s, write each * before the first /", text,
-		)
 	}
 	return types.Type{}, codes.UnknownUnit.Errorf("unknown unit: %s", text)
 }
