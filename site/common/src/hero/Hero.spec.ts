@@ -132,6 +132,53 @@ describe("Hero.Hero", () => {
     });
   });
 
+  describe("priority", () => {
+    const loading = async (priority?: boolean): Promise<unknown[][]> => {
+      const root = await render({
+        still: "console/line-plots/hero",
+        layout: "layered",
+        tone: "deep",
+        palette: "blue-violet",
+        alt: "A hero",
+        priority,
+      });
+      return elements(root)
+        .filter((child) => child.tagName === "img")
+        .map((img) => [img.properties.loading, img.properties.fetchPriority]);
+    };
+
+    it("should load the images when they near the view by default", async () => {
+      expect(await loading()).toEqual([
+        ["lazy", undefined],
+        ["lazy", undefined],
+      ]);
+    });
+
+    it("should load the images first with priority", async () => {
+      expect(await loading(true)).toEqual([
+        ["eager", "high"],
+        ["eager", "high"],
+      ]);
+    });
+
+    it("should load an inset hero when it nears the view, with priority too", async () => {
+      // MDX does not check the types of its props, so a page can pass both.
+      const props = {
+        still: "console/schematics/hero",
+        layout: "framed",
+        inset: true,
+        palette: "green-blue",
+        alt: "A hero",
+        priority: true,
+      } as const;
+      const [img] = elements(await render(props)).filter(
+        (child) => child.tagName === "img",
+      );
+      expect(img.properties.loading).toBe("lazy");
+      expect(img.properties.fetchPriority).toBeUndefined();
+    });
+  });
+
   describe("inset", () => {
     it("should mark the hero inset instead of a tone", async () => {
       const root = await render({

@@ -103,6 +103,29 @@ describe("Image", () => {
     expect(attr(img, "height")).toBe(400);
   });
 
+  it.each([
+    [undefined, "lazy", undefined],
+    [true, "eager", "high"],
+  ])(
+    "should load a vector image by its priority of %s",
+    async (priority, loading, fetchPriority) => {
+      stubImageSize(800, 400);
+      const [img] = all(
+        await render({
+          id: "logo",
+          alt: "",
+          extension: "svg",
+          themed: false,
+          priority,
+        }),
+        "img",
+      );
+      expect(attr(img, "loading")).toBe(loading);
+      expect(attr(img, "fetchPriority")).toBe(fetchPriority);
+      expect(attr(img, "priority")).toBeUndefined();
+    },
+  );
+
   it("should throw for a themed vector image", async () => {
     await expect(render({ id: "logo", alt: "", extension: "svg" })).rejects.toThrow(
       "docs image logo: a vector image cannot be themed",

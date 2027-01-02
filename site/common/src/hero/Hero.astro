@@ -64,6 +64,8 @@ interface CoverProps {
      * opposite corners of a dark base.
      */
     tone: "soft" | "deep";
+    /** Loads the picture first. Set only for the one hero at the top of a page. */
+    priority?: boolean;
 }
 
 interface InsetProps {
@@ -113,6 +115,7 @@ export type Props = (StillProps | ImageMediaProps | VideoMediaProps) &
 
 const props = Astro.props;
 const { layout, palette, alt } = props;
+const priority = props.inset !== true && props.priority;
 const [from, to] = PALETTES[palette];
 let toolbar: Rect | undefined;
 let still: string | undefined;
@@ -159,7 +162,13 @@ const style = [
 >
     <div class="window">
         {still != null ? (
-            <Image id={still} extension="webp" alt={alt} sizes={WINDOW_SIZES} />
+            <Image
+                id={still}
+                extension="webp"
+                alt={alt}
+                sizes={WINDOW_SIZES}
+                priority={priority}
+            />
         ) : "image" in props ? (
             <Image
                 id={props.image}
@@ -167,6 +176,7 @@ const style = [
                 extension={props.extension}
                 alt={alt}
                 sizes={WINDOW_SIZES}
+                priority={priority}
             />
         ) : (
             "video" in props && (
@@ -176,7 +186,13 @@ const style = [
     </div>
     {layout === "layered" && still != null && (
         <div class="toolbar">
-            <Image id={still} extension="webp" alt="" sizes={TOOLBAR_SIZES} />
+            <Image
+                id={still}
+                extension="webp"
+                alt=""
+                sizes={TOOLBAR_SIZES}
+                priority={priority}
+            />
         </div>
     )}
 </div>
