@@ -1117,16 +1117,16 @@ var _ = Describe("Compiler", func() {
 
 		DescribeTable("Should name the function as the source does when memory cannot "+
 			"hold an output",
-			func(ctx SpecContext, output types.Type, message any) {
+			func(ctx SpecContext, output types.Type, message string) {
 				Expect(compiler.Compile(ctx, ir.IR{Functions: ir.Functions{{
 					Key:     "write$user",
 					Outputs: types.Params{{Name: "high", Type: output}},
-				}}})).Error().To(MatchError(message))
+				}}})).Error().To(MatchError(ContainSubstring(message)))
 			},
 			Entry("an output with no type", types.Type{},
 				`function write has output "high" with unresolved type`),
 			Entry("a function", types.Function(types.FunctionProperties{}),
-				ContainSubstring(`function write has output "high" of type`)),
+				`function write has output "high" of type`),
 		)
 
 		It("Should compile a named output that holds a series", func(ctx SpecContext) {
