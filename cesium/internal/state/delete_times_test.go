@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -170,8 +170,8 @@ var _ = Describe("A delete of several time ranges", func() {
 		Expect(a.tombstones()).To(HaveExactElements(HaveLen(2)))
 	})
 
-	It("Should end only the ones that a live recording needs", func() {
-		w := MustOpen(s.OpenWriter(context.Background(), clockWriter(60, false, 9, 6)))
+	It("Should end only the ones that a live recording needs", func(ctx SpecContext) {
+		w := MustOpen(s.OpenWriter(ctx, clockWriter(60, false, 9, 6)))
 		c9, c6 := MustSucceed(w.NewSegment(9)), MustSucceed(w.NewSegment(6))
 		n := MustSucceed(w.NewAlignment())
 		c := commit(2, n, 0, 60, 70, slot(c9, 16), slot(c6, 8))
