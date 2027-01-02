@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource, schematic } from "@synnaxlabs/client";
+import { type project, resource, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
+import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { theme } from "@synnaxlabs/lyra/theme";
@@ -21,6 +22,7 @@ import { type ReactElement, useEffect, useState } from "react";
 
 import { Color } from "@/color";
 import { Project } from "@/project";
+import { Resource } from "@/resource";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
 import { Orientation } from "@/schematic/node/common/orientation";
@@ -53,9 +55,34 @@ const ClickMode = ({
 
 const ClickModeSelect = Component.renderProp(ClickMode);
 
-interface Sibling extends Pick<Project.Sibling, "key" | "name" | "project"> {
+interface Page extends Pick<Project.Sibling, "key" | "name" | "project"> {
   icon: Icon.ReactElement;
 }
+
+const pageTexts = ({ name }: Page): [string] => [name];
+
+const PageItem = (props: List.ItemRenderProps<string>): ReactElement | null => {
+  const page = List.useItem<string, Page>(props.itemKey);
+  if (page == null) return null;
+  return (
+    <Select.Item {...props}>
+      {page.icon}
+      <Select.ItemName itemKey={props.itemKey}>{page.name}</Select.ItemName>
+      <Project.GlobalMark record={page} />
+    </Select.Item>
+  );
+};
+
+const pageItem = Component.renderProp(PageItem);
+
+const createPage = (
+  page: schematic.Page,
+  name: string,
+  project?: project.Key,
+): Page => {
+  const PageIcon = PAGE_ICONS[page.type];
+  return { key: resource.idToString(page), name, project, icon: <PageIcon /> };
+};
 
 const selectKey = (page: schematic.Page): string =>
   page.key.length === 0 ? "" : resource.idToString(page);
@@ -110,7 +137,7 @@ const LabelTextFields = (): ReactElement => {
 export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
-  const [siblings, setSiblings] = useState<Sibling[]>([]);
+  const [siblings, setSiblings] = useState<Page[]>([]);
   useEffect(() => {
     setSiblings([]);
     if (client == null || schematicKey == null) return;
@@ -123,19 +150,25 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
         retrieved.flatMap(({ key, name, type, project }) => {
           const pageType = schematic.pageTypeZ.safeParse(type);
           if (!pageType.success) return [];
-          const PageIcon = PAGE_ICONS[pageType.data];
-          return {
-            key: resource.idToString({ type: pageType.data, key }),
-            name,
-            project,
-            icon: <PageIcon />,
-          };
+          return createPage({ type: pageType.data, key }, name, project);
         }),
       );
     }, "Failed to retrieve pages");
   }, [client, schematicKey, handleError]);
   const handlePageChange = useHandlePageChange();
   const page = Base.useFieldValue(path.page);
+  const { data: stored = [] } = Resource.useResultMultiple(
+    page.key.length === 0 ? null : { ids: [page] },
+  );
+  const { data, search } = List.useStaticData<string, Page>({
+    data: siblings,
+    texts: pageTexts,
+  });
+  // The list leaves out a stored page that is now in another project, but the field
+  // still names it.
+  const { getItem } = List.useStaticData<string, Page>({
+    data: [...siblings, ...stored.map(({ name }) => createPage(page, name))],
+  });
   return (
     <Base.Sections x>
       <Base.Section title="Label">
@@ -145,21 +178,18 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
       </Base.Section>
       <Base.Section title="Navigation">
         <Input.Item label="Page" padHelpText={false}>
-          <Select.Simple<string>
+          <Select.Single<string, Page | undefined>
             value={selectKey(page)}
             onChange={handlePageChange}
+            data={data}
+            getItem={getItem}
+            onSearch={search}
             resourceName="page"
             emptyContent="No other pages"
             allowNone
           >
-            {siblings.map(({ key, name, project, icon }) => (
-              <Select.Item key={key} itemKey={key} textValue={name}>
-                {icon}
-                {name}
-                <Project.GlobalMark record={{ project }} />
-              </Select.Item>
-            ))}
-          </Select.Simple>
+            {pageItem}
+          </Select.Single>
         </Input.Item>
         <Base.Field
           path={path.doubleClickNavigationDisabled}

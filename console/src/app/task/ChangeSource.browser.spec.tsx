@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import {
   type channel,
   DataType,
   type labjack,
+  type project,
   type rack,
   type Synnax,
   task,
@@ -38,6 +39,7 @@ import { createNIDevice } from "@/feature/ni/task/testutil";
 import { createIntegerCopier } from "@/platform/arc/testutil";
 import { Device } from "@/platform/device";
 import { renderMenuItem } from "@/platform/device/testutil";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { CaptureStatuses, pickOption } from "@/testutil";
 
@@ -74,10 +76,12 @@ const createRead = async (
   on: rack.Rack,
   device: labjack.device.Device,
   ports: Ports,
+  project?: project.Key,
 ): Promise<task.Task> =>
   await on.createTask({
     name: uniqueName("read"),
     type: "labjack_read",
+    project,
     config: {
       device: device.key,
       channels: Object.entries(ports).map(([port, ch]) => ({
@@ -290,6 +294,30 @@ describe("ChangeSource", () => {
       await renderButton(ch, await roles.get("Viewer"));
       expect(screen.queryByRole("button", { name: ITEM })).toBeNull();
     });
+  });
+
+  it("should offer the devices that the task of the channel can use", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const on = await createRack();
+    const device = await createLabJack(on);
+    const [ch] = await createChannels(1);
+    await createRead(on, device, { AIN0: ch }, own.key);
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.labjack.devices.create({
+          rack: on.key,
+          name,
+          serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+          connection: "LJM_ctUSB",
+          model: "t7",
+          project,
+        }),
+    );
+    const { dialog } = await openDialog(ch);
+    fireEvent.click(await within(dialog).findByText(device.name));
+    await expectScopedOptions(prefix, "Search LabJack devices...");
   });
 
   it("should change the source of a channel to another port of its device", async () => {

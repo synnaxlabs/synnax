@@ -279,7 +279,7 @@ export interface CreatedPanel {
 /**
  * Creates a single-leaf panel doc holding the given tabs on the Core and selects it in
  * the session store, so Panel.useOpenTab and the tab-scoped panel hooks resolve against
- * it through the client's cache. The panel goes in the project `owner`, or in a new one.
+ * it through the client's cache. The panel goes in the project `owner`, or a new one.
  */
 export const createSelectedPanel = async (
   store: TestStore,
@@ -533,7 +533,7 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
   taskKey?: task.Key;
   /** Row to create and open when `taskKey` is omitted. */
   task?: task.New;
-  /** Project of the panel, which a task of a project must share. A new one by default. */
+  /** Project of the panel. A task of a project must share it. Defaults to a new one. */
   project?: project.Key;
   /**
    * When provided, a CaptureStatuses probe is mounted alongside the renderer and this

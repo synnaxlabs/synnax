@@ -68,8 +68,11 @@ describe("Sift stream form", () => {
 
   it("should offer the channels of its project and the global ones", async () => {
     const own = await client.projects.create({ name: uniqueName("project") });
-    const prefix = await createInEachScope(client, own.key, async (name, project) =>
-      client.channels.create({ name, dataType: DataType.FLOAT32, project }),
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.channels.create({ name, dataType: DataType.FLOAT32, project }),
     );
     await renderStream({
       task: { ...ZERO_DRAFT, project: own.key },

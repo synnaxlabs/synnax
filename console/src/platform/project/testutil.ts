@@ -45,8 +45,8 @@ export const createInEachScope = async (
 const SCOPES = ["own", "other", "global"] as const;
 
 /**
- * Searches the open picker for the records of {@link createInEachScope}, and checks that
- * it offers the one of the project and the global one, and marks only the global one.
+ * Searches the open picker for the records of {@link createInEachScope}. Checks that it
+ * offers the one of the project and the global one, and marks only the global one.
  */
 export const expectScopedOptions = async (
   prefix: string,

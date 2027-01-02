@@ -440,8 +440,11 @@ describe("Enumeration.Settings", () => {
       entries: [],
       project: own.key,
     });
-    const prefix = await createInEachScope(client, own.key, async (name, project) =>
-      client.enumerations.create({ name, entries: [], project }),
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.enumerations.create({ name, entries: [], project }),
     );
     await client.schematics.create({
       project: own.key,

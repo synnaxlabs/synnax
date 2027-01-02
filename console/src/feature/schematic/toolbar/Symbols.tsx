@@ -17,7 +17,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Group, Project, Schematic } from "@synnaxlabs/pluto";
+import { Access, Project, Schematic } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 import * as z from "zod";
 
@@ -328,18 +328,17 @@ export const Symbols = ({
   const project = Schematic.useProject();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
   const set = Session.Schematic.useSelectSymbolSet({ key });
-  const customResult = Group.useResultList(Schematic.Symbol.GROUP_QUERY);
+  const custom = useCustomGroups();
   const [recentOpen, setRecentOpen] = useState(false);
   const menuProps = Menu.useContextMenu();
   const createGroup = useCreateGroup();
   const handleError = Status.useErrorHandler();
   const canCreateGroup = Access.useCreateGranted(group.TYPE_RESOURCE_ID);
   const groups = Schematic.Node.SET_GROUPS[set];
-  const custom = customResult.variant === "success" ? customResult.data : [];
   // A group that left the list (a deleted group, or one of another set) shows the
   // set's first group until the user picks again.
   const listed = z.validate(group.keyZ, groupKey)
-    ? customResult.variant !== "success" || custom.some((g) => g.key === groupKey)
+    ? custom == null || custom.some((g) => g.key === groupKey)
     : groups.some((g) => g.key === groupKey);
   const shown = listed ? groupKey : groups[0].key;
   const searching = searchTerm.length > 0;
@@ -379,7 +378,7 @@ export const Symbols = ({
           <Flex.Box y empty className={CSS.BE("schematic", "symbols", "groups")}>
             <Menu.ContextMenu
               {...menuProps}
-              menu={(props) => <GroupContextMenu {...props} groups={custom} />}
+              menu={(props) => <GroupContextMenu {...props} groups={custom ?? []} />}
             >
               <div
                 className={CSS.BE("schematic", "symbols", "groups-scroll")}
@@ -396,7 +395,7 @@ export const Symbols = ({
                       count={symbols.length}
                     />
                   ))}
-                  {custom.map((item) => (
+                  {custom?.map((item) => (
                     <CustomGroupItem key={item.key} item={item} />
                   ))}
                 </Menu.Menu>

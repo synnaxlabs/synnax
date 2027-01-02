@@ -170,8 +170,10 @@ describe("UsePort", () => {
       model: "t7",
       project: own.key,
     });
-    const prefix = await createInEachScope(client, own.key, async (name, project) =>
-      createChannel({ name, project }),
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) => await createChannel({ name, project }),
     );
     const { dialog } = await openDialog(device, "AIN0", own.key);
     fireEvent.click(within(dialog).getByLabelText("Channel"));

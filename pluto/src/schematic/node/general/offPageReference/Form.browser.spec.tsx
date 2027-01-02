@@ -16,9 +16,9 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { Project } from "@/project";
 import { Node } from "@/schematic/node";
 import { OffPageReference } from "@/schematic/node/general/offPageReference";
-import { Project } from "@/project";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
 
 const path = deep.path<schematic.OffPageReferenceNodeConfig>();
@@ -194,6 +194,21 @@ describe("OffPageReferenceForm", () => {
     await findByText(shared.name);
     const option = getByRole("option", { name: new RegExp(shared.name) });
     expect(option.textContent).toMatch(/Global$/);
+  });
+
+  it("should name a stored page of another project, and not offer it", async () => {
+    const client = createTestClient();
+    const other = await client.projects.create({ name: `other ${id.create()}` });
+    const stored = await client.linePlots.create({
+      project: other.key,
+      name: `stored_${id.create()}`,
+    });
+    const { findByText, queryByRole, targetName } = await createPageFormFixture({
+      initialPage: () => ({ type: "lineplot", key: stored.key }),
+    });
+    fireEvent.click(await findByText(stored.name));
+    await findByText(targetName);
+    expect(queryByRole("option", { name: new RegExp(stored.name) })).toBeNull();
   });
 
   it("should not recolor when replacing an existing page", async () => {

@@ -75,13 +75,11 @@ export const useFolders = (
 export const useFolderFilter = (
   projectKey?: project.Key,
 ): ((folder: group.Group) => boolean) => {
-  Group.useResultListLoaded({ where: FOLDERS });
   const { data } = Group.useResultList({ where: FOLDERS });
   const byKey = new Map(data?.map((folder) => [folder.key, folder]));
   return (folder) => {
-    let { parent } = folder;
-    while (parent?.type === "group") parent = byKey.get(parent.key)?.parent;
-    return parent?.type !== "project" || parent.key === projectKey;
+    const holder = Group.projectOf(folder, byKey);
+    return holder == null || holder === projectKey;
   };
 };
 

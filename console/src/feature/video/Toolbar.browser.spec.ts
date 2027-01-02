@@ -57,13 +57,16 @@ describe("Video toolbar", () => {
   it("should offer the channels of its project and the global ones", async () => {
     const { key } = await renderVideo(Toolbar);
     const { project } = await client.videos.retrieve(key);
-    const prefix = await createInEachScope(client, project, async (name, project) =>
-      client.channels.create({
-        name,
-        dataType: DataType.VIDEO,
-        virtual: true,
-        project,
-      }),
+    const prefix = await createInEachScope(
+      client,
+      project,
+      async (name, project) =>
+        await client.channels.create({
+          name,
+          dataType: DataType.VIDEO,
+          virtual: true,
+          project,
+        }),
     );
     fireEvent.click(await screen.findByText("Select channel"));
     await expectScopedOptions(prefix, "Search channels...");

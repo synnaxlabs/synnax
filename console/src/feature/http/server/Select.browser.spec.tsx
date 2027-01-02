@@ -9,7 +9,6 @@
 
 import { http, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -62,20 +61,22 @@ describe("HTTP.Server.Select", () => {
   it("should offer the servers of the edited record's project and the global ones", async () => {
     const own = await client.projects.create({ name: uniqueName("project") });
     const { key: rack } = await client.racks.create({ name: uniqueName("http_rack") });
-    const prefix = await createInEachScope(client, own.key, async (name, project) =>
-      client.http.servers.create({
-        rack,
-        name,
-        address: { host: "api.example.com" },
-        project,
-      }),
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.http.servers.create({
+          rack,
+          name,
+          address: { host: "api.example.com" },
+          project,
+        }),
     );
-    await renderWithDeviceForm(
-      <Project.DocumentProvider value={own.key}>
-        <HTTP.Server.Select />
-      </Project.DocumentProvider>,
-      { deviceKey: "", client },
-    );
+    await renderWithDeviceForm(<HTTP.Server.Select />, {
+      deviceKey: "",
+      client,
+      project: own.key,
+    });
     fireEvent.click(await findDialogTrigger());
     await expectScopedOptions(prefix, "Search HTTP servers...");
   });

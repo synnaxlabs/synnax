@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import { sift, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -21,6 +22,7 @@ import {
 import { Device } from "@/platform/device";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
+import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import {
   awaitGranted,
   createTestClientWithGrants,
@@ -48,6 +50,24 @@ describe("Sift.Environment.Select", () => {
       expect(trigger.textContent).toContain(env.name);
       expect(trigger.textContent).toMatch(/Unknown|Connected|Disconnected/);
     });
+  });
+
+  it("should offer the environments of the edited record's project and the global ones", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const rack = await createRack(client);
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await createEnvironment(client, rack.key, { name, project }),
+    );
+    await renderWithDeviceForm(<Sift.Environment.Select />, {
+      deviceKey: "",
+      client,
+      project: own.key,
+    });
+    fireEvent.click(await findDialogTrigger());
+    await expectScopedOptions(prefix, "Search Sift environments...");
   });
 
   it("should bracket an IPv6 host before the port", async () => {

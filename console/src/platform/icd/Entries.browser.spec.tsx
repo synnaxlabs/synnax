@@ -315,23 +315,54 @@ describe("ICD.Entries", () => {
   it("should offer the messages of the ICDs of its project and the global ones", async () => {
     const own = await client.projects.create({ name: uniqueName("project") });
     const entry = await createEntry(client, icd.payloadZ.parse({ format: "text" }));
-    const prefix = await createInEachScope(client, own.key, async (name, project) =>
-      client.icds.create({
-        name,
-        messages: [
-          {
-            key: uuid.create(),
-            name: "Message 1",
-            payload: icd.payloadZ.parse({ format: "text" }),
-            replies: [],
-          },
-        ],
-        project,
-      }),
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.icds.create({
+          name,
+          messages: [
+            {
+              key: uuid.create(),
+              name: "Message 1",
+              payload: icd.payloadZ.parse({ format: "text" }),
+              replies: [],
+            },
+          ],
+          project,
+        }),
     );
     await renderEntries({ entries: [entry], project: own.key });
     fireEvent.click(await findDialogTriggerByText("Message 1"));
     await expectScopedOptions(prefix, "Search message formats...");
+  });
+
+  it("should offer a field of a global ICD only the global enumerations", async () => {
+    const own = await client.projects.create({ name: uniqueName("project") });
+    const payload = icd.jsonPayloadZ.parse({
+      format: "json",
+      fields: [
+        icd.jsonFieldZ.parse({ name: "state", pointer: "/state", type: "integer" }),
+      ],
+    });
+    const entry = await createEntry(client, payload);
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.enumerations.create({ name, entries: [], project }),
+    );
+    await renderEntries({ entries: [entry], project: own.key });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^state/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Enumeration/ }));
+    fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+      target: { value: prefix },
+    });
+    await waitFor(() => {
+      const [option, ...rest] = screen.getAllByRole("option");
+      expect(option).toHaveTextContent(`${prefix}_global`);
+      expect(rest).toHaveLength(0);
+    });
   });
 
   it("should make an entry read a new message of another format", async () => {

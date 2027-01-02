@@ -687,6 +687,27 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByDisplayValue("Ball (copy)")).toBeDefined();
   });
 
+  it("should list the folders of its project and the global ones", async () => {
+    const { schematic } = await renderSymbolsToolbar();
+    const prefix = await createInEachScope(
+      client,
+      schematic.project,
+      async (name, owner) =>
+        await client.groups.create({
+          scope: "schematic_symbol",
+          name,
+          parent: owner == null ? undefined : project.resourceID(owner),
+        }),
+    );
+    await screen.findByText(`${prefix}_own`);
+    await screen.findByText(`${prefix}_global`);
+    expect(screen.queryByText(`${prefix}_other`)).toBeNull();
+    const menu = within(await openDuplicateTo());
+    expect(menu.getByText(`${prefix}_own`)).toBeDefined();
+    expect(menu.getByText(`${prefix}_global`)).toBeDefined();
+    expect(menu.queryByText(`${prefix}_other`)).toBeNull();
+  });
+
   it("duplicates a built-in symbol into a group it creates", async () => {
     await renderSymbolsToolbar();
     fireEvent.click(within(await openDuplicateTo()).getByText("Create folder…"));

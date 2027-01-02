@@ -9,14 +9,17 @@
 
 import type { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Modbus } from "@/feature/modbus";
 import { Device } from "@/platform/device";
-import { RackProbe, renderWithDeviceForm } from "@/platform/device/testutil";
+import {
+  RackProbe,
+  renderSelectInForm,
+  renderWithDeviceForm,
+} from "@/platform/device/testutil";
 import { createInEachScope, expectScopedOptions } from "@/platform/project/testutil";
 import { findDialogTrigger } from "@/testutil";
 
@@ -75,23 +78,24 @@ describe("Modbus.Server.TYPED_SOURCE", async () => {
 
   it("should offer the servers of the edited record's project and the global ones", async () => {
     const own = await client.projects.create({ name: uniqueName("project") });
-    const prefix = await createInEachScope(client, own.key, async (name, project) =>
-      client.modbus.servers.create({
-        rack: rack.key,
-        name,
-        connection: tcp("127.0.0.1"),
-        project,
-      }),
+    const prefix = await createInEachScope(
+      client,
+      own.key,
+      async (name, project) =>
+        await client.modbus.servers.create({
+          rack: rack.key,
+          name,
+          connection: tcp("127.0.0.1"),
+          project,
+        }),
     );
-    await renderWithDeviceForm(
-      <Project.DocumentProvider value={own.key}>
-        <Device.Select
-          icon={Modbus.Server.NETWORK.icon}
-          onConfigure={vi.fn()}
-          source={Modbus.Server.TYPED_SOURCE}
-        />
-      </Project.DocumentProvider>,
-      { deviceKey: "", client },
+    await renderSelectInForm(
+      {
+        icon: Modbus.Server.NETWORK.icon,
+        onConfigure: vi.fn(),
+        source: Modbus.Server.TYPED_SOURCE,
+      },
+      { client, project: own.key },
     );
     fireEvent.click(await findDialogTrigger());
     await expectScopedOptions(prefix, "Search Modbus servers...");
