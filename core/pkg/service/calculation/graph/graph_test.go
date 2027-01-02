@@ -2385,10 +2385,7 @@ var _ = Describe("Graph", func() {
 				Status:      statusSvc,
 				Group:       groupSvc,
 			}))
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "run_early_calc", DataType: telem.Int64T,
-				Expression: "return run_early_missing + 1",
-			}))
+			calc := createBrokenCalc(ctx, "run_early_calc", "run_early_dep")
 			StartRun(g.Run)
 			expectStatus(ctx, calc.Key())
 		})
