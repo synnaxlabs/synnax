@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -172,7 +172,7 @@ const ResourceItem = ({ onDrop: _, targetKey, drop, ...rest }: ResourceItemProps
       {...rest}
       draggingOver={draggingOver}
       onDragStart={(e) => onDragStart(itemKey, e)}
-      draggable={canMove}
+      draggable={canMove || Item.portable}
       {...onDropDrops}
       onDragLeave={() => setDraggingOver(false)}
       onDragEnd={onDragEnd}

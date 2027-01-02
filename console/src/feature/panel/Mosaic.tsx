@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import "@/feature/panel/Mosaic.css";
 
-import { NotFoundError, panel, resource, TooLargeError } from "@synnaxlabs/client";
+import { NotFoundError, panel, type resource, TooLargeError } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -20,7 +20,14 @@ import { Portal } from "@synnaxlabs/lyra/portal";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Errors,
+  Flux,
+  Mosaic as PMosaic,
+  Panel,
+  Synnax,
+} from "@synnaxlabs/pluto";
 import { errors, strings } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { useDispatch } from "react-redux";
@@ -235,12 +242,6 @@ const content = Component.renderProp(Content);
 const tabName = Component.renderProp(TabName);
 const contextMenu = Component.renderProp(TabMenuItems);
 
-const resolveDroppedTab = (raw: string): panel.NewTab | undefined => {
-  const parsed = resource.idZ.safeParse(raw);
-  if (!parsed.success) return undefined;
-  return { variant: "resource", resource: parsed.data };
-};
-
 // Same principle as the no-panel state: the watermark plus a link that opens a
 // tab in the scoped panel through the mosaic's regular create flow.
 const EmptyTabContent = ({
@@ -288,6 +289,7 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   const handleReopen = (tabKey: panel.TabKey) =>
     dispatch(Session.Panel.flashTab({ tabKey }));
   const handleFlashEnd = () => dispatch(Session.Panel.endFlash({}));
+  const resolveDroppedTab = PlatformPanel.useResolveHaulKey();
   return (
     <Panel.Mosaic
       className={CSS.B("mosaic")}
@@ -315,9 +317,9 @@ const Internal = ({ onCreateTab, onFileDrop }: MosaicProps): ReactElement => {
   );
 };
 
-// The mosaic's own leaves handle file drops, but with no panel open there are no
-// leaves, so this state is the drop target itself. It reports a drop with no leaf,
-// and the tabs open in the panel useOpenTabs creates for them.
+// The mosaic's own leaves handle drops, but with no panel open there are no leaves,
+// so this state is the drop target itself. It reports a file drop with no leaf, and
+// dropped tabs open in the panel useOpenTabs creates for them.
 const EMPTY_DROP_KEY = "empty-mosaic";
 
 interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
@@ -327,10 +329,27 @@ interface EmptyContentProps extends Pick<MosaicProps, "onFileDrop"> {}
 const EmptyContent = ({ onFileDrop }: EmptyContentProps): ReactElement => {
   const createPanel = useCreate();
   const canCreate = Access.useCreateGranted(panel.TYPE_RESOURCE_ID);
+  const openTabs = PlatformPanel.useOpenTabs();
+  const resolveDroppedTab = PlatformPanel.useResolveHaulKey();
+  const handleError = Status.useErrorHandler();
   const acceptsFiles = onFileDrop != null;
+  const hasFiles = (items: Haul.Item[]): boolean =>
+    Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
   const canDrop: Haul.CanDrop = ({ items }) =>
-    acceptsFiles && Haul.filterByType(Haul.FILE_TYPE, items).length > 0;
+    (acceptsFiles && hasFiles(items)) ||
+    (canCreate && PMosaic.filterTabCreateHaulItems(items).length > 0);
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
+    if (!hasFiles(items)) {
+      handleError(async () => {
+        const tabs = await Promise.all(
+          PMosaic.filterTabCreateHaulItems(items).map(
+            async ({ key }) => await resolveDroppedTab(key),
+          ),
+        );
+        openTabs(tabs.filter((tab): tab is panel.NewTab => tab != null));
+      }, "Failed to open tab");
+      return items;
+    }
     if (event == null) return [];
     // No leaf exists to target, so the root key and center stand in; the handler
     // creates a fresh panel and the placement never applies.

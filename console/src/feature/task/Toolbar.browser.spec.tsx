@@ -28,6 +28,7 @@ import {
 } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
+  createPanelProject,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -53,6 +54,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
@@ -67,6 +69,7 @@ import {
 } from "@/feature/labjack/testutil";
 import { NI } from "@/feature/ni";
 import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
+import { ProbeMosaic } from "@/feature/panel/testutil";
 import { Task } from "@/feature/task";
 import { Analytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
@@ -82,6 +85,7 @@ import {
   createTaskStatus,
 } from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
+import { Session } from "@/session";
 import {
   awaitTextEditing,
   CaptureStatuses,
@@ -90,6 +94,7 @@ import {
   createConsoleWrapper,
   getBySelector,
   getIconButton,
+  HaulProvider,
   openContextMenu,
   queryIconButton,
   resolveFocusedTab,
@@ -104,6 +109,7 @@ interface CreateTaskOptions {
   running?: boolean;
   type?: string;
   drifted?: boolean;
+  project?: project.Key;
 }
 
 const createdTasks: task.Key[] = [];
@@ -153,6 +159,7 @@ const createTask = async ({
   running,
   type = NI.Task.ANALOG_READ_TYPE,
   drifted,
+  project,
 }: CreateTaskOptions = {}) => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   createdRacks.push(rack.key);
@@ -160,6 +167,7 @@ const createTask = async ({
     name: uniqueName("task"),
     type,
     config,
+    project,
   });
   createdTasks.push(t.key);
   testTasks.push(t.key);
@@ -264,6 +272,8 @@ interface RenderToolbarOptions {
   as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
+  /** Renders the layout beside the toolbar, as a drop target. */
+  layout?: boolean;
 }
 
 // A client keeps its list answer after the list unmounts and serves it without a fetch,
@@ -272,6 +282,7 @@ const renderToolbar = async ({
   as,
   analytics = Analytics.NOOP,
   onStatuses,
+  layout = false,
 }: RenderToolbarOptions = {}) => {
   if (typeof as !== "object") as = await createTestTasksClient(as ?? "Owner");
   onTestFinished(async () => await as.close());
@@ -287,7 +298,10 @@ const renderToolbar = async ({
       <Analytics.Provider sink={analytics}>
         <Tree.Provider items={{}}>
           <Task.RegistryProvider registry={Task.REGISTRY}>
-            {Task.TOOLBAR.content}
+            <HaulProvider>
+              {Task.TOOLBAR.content}
+              {layout && <ProbeMosaic types={["task", "arc"]} tabs={Task.TABS} />}
+            </HaulProvider>
             <Modals.Stack />
             {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
           </Task.RegistryProvider>
@@ -295,7 +309,9 @@ const renderToolbar = async ({
       </Analytics.Provider>
     </Synnax.TestProvider>
   );
-  const { rerender } = render(withStatus(), { wrapper });
+  // The layout suspends while it loads the selected panel, so the act that renders it
+  // must be awaited.
+  const { rerender } = await act(async () => render(withStatus(), { wrapper }));
   const setStatus = (next: connection.Status) => rerender(withStatus(next));
   return { created, store, setStatus };
 };
@@ -553,6 +569,15 @@ describe("task/Toolbar Arc rows", () => {
     expect(await awaitArcTab(created)).toBe(a.key);
   });
 
+  it("opens an Arc dropped on the layout as its tab", async () => {
+    const { arc: a } = await createBoundArc();
+    const { created } = await renderToolbar({ layout: true });
+    await screen.findByText(a.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(a.name), leaf);
+    expect(await awaitArcTab(created)).toBe(a.key);
+  });
+
   it("starts the Arc from its start button", async () => {
     const { arc: a, task: t } = await createBoundArc();
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
@@ -714,6 +739,35 @@ describe("task/Toolbar", () => {
     // text node, detaching a match held across an await before the event lands.
     fireEvent.doubleClick(screen.getByText(t.name));
     expect(await awaitTaskResourceTab(created)).toBe(t.key);
+  });
+
+  it("opens a task dropped on the layout as its tab", async () => {
+    const t = await createTask();
+    const { created } = await renderToolbar({ layout: true });
+    await screen.findByText(t.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(t.name), leaf);
+    expect(await awaitTaskResourceTab(created)).toBe(t.key);
+  });
+
+  it("refuses to open a task of another project dropped on the layout", async () => {
+    const owner = await createPanelProject(client);
+    const t = await createTask({ project: owner });
+    const onStatuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+    const { created, store } = await renderToolbar({ layout: true, onStatuses });
+    await screen.findByText(t.name);
+    const leaf = await waitFor(() => getBySelector(document, ".pluto-mosaic__leaf"));
+    await userEvent.dragAndDrop(screen.getByText(t.name), leaf);
+    await waitFor(() => expect(onStatuses.mock.lastCall?.[0]).toHaveLength(1));
+    expect(onStatuses.mock.lastCall?.[0][0]).toMatchObject({
+      message: "Failed to open tab",
+      description:
+        "What you dropped belongs to another project. Open it from its toolbar to " +
+        "switch to that project.",
+    });
+    expect(await tabCount(created)).toBe(0);
+    expect(Session.Panel.selectSelectedTabs(store.getState())).toEqual([]);
+    expect(Session.Project.selectSelected(store.getState())).toBe(created.project);
   });
 
   describe("start of a task that was never deployed", () => {

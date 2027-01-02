@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import "@/feature/task/Toolbar.css";
 import { arc, task } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -177,6 +178,8 @@ const ListItem = ({
   );
 };
 
+const TASK_FACTS = ["Task"];
+
 interface TaskListItemProps extends List.ItemProps<task.Key> {
   onStopStart: (command: PlatformTask.Command, key: task.Key) => void;
   onSetDataSaving: (params: DataSaving.SetParams) => void;
@@ -218,10 +221,15 @@ const TaskListItem = ({
     onSetDataSaving({ keys: [itemKey], dataSaving: dataSaving !== true });
   const handleRename = (name: string) => onRename({ key: itemKey, name });
   const handleDoubleClick = () => onEdit(itemKey);
+  const dragProps = Panel.useDrag(
+    task.resourceID(itemKey),
+    <Haul.Preview icon={icon} name={task_?.name ?? ""} facts={TASK_FACTS} />,
+  );
   return (
     <Select.Item
       {...rest}
       onDoubleClick={handleDoubleClick}
+      {...dragProps}
       justify="between"
       align="center"
     >

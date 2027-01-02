@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -134,7 +134,7 @@ const Line = ({
           setDragging(true);
           startDrag({
             event,
-            items: [Ranger.createHaulItem(range.payload)],
+            items: Range.createHaulItems(range.payload),
             preview: (
               <Ranger.HaulPreview
                 range={range.payload}

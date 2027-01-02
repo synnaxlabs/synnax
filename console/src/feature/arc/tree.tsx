@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,6 +89,7 @@ const TreeItem = Tree.createItem({
   icon: ({ id }) => <TypeIcon arcKey={id.key} />,
   typeName: "Arc",
   haulPreview,
+  haulItems: ({ id }) => [Panel.createHaulItem(id)],
   hasChildren: false,
   useOnSelect: Panel.useOpenResource,
   useRename,

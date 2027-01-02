@@ -49,6 +49,45 @@ const Harness = ({
   </Haul.Provider>
 );
 
+interface TargetProps {
+  onDrop: () => void;
+}
+
+/** A drop target for items of type "range". */
+const Target = ({ onDrop }: TargetProps): ReactElement => {
+  const dropProps = Haul.useDrop({
+    type: "target",
+    canDrop: ({ items }) => items.some(({ type }) => type === "range"),
+    onDrop: ({ items }) => {
+      onDrop();
+      return items;
+    },
+  });
+  return <div data-testid="target" {...dropProps} />;
+};
+
+interface TargetLeafProps extends Pick<Mosaic.FrameProps, "onCreate"> {
+  items: Haul.Item[];
+  onTargetDrop: () => void;
+}
+
+/** A leaf whose content holds its own drop target. */
+const TargetLeaf = ({
+  items,
+  onCreate,
+  onTargetDrop,
+}: TargetLeafProps): ReactElement => (
+  <Haul.Provider>
+    <DragSource items={items} />
+    <Mosaic.Frame onCreate={onCreate}>
+      <Mosaic.Leaf nodeKey={1} data-testid="leaf-1">
+        <Target onDrop={onTargetDrop} />
+        <Mosaic.Shield />
+      </Mosaic.Leaf>
+    </Mosaic.Frame>
+  </Haul.Provider>
+);
+
 /** Renders the harness with a hauled tab and returns its drop handler. */
 const renderTabDrag = (): Mock => {
   const onDrop = vi.fn();
@@ -354,6 +393,48 @@ describe("Mosaic", () => {
       render(<Harness items={[{ type: "unrelated", key: "u" }]} />);
       beginDrag(leaf());
       expect(shield()).toBeNull();
+    });
+
+    it("should leave the content uncovered for a yielding tab-create drag", () => {
+      render(
+        <Harness items={[Mosaic.createTabCreateHaulItem("y", { yielding: true })]} />,
+      );
+      beginDrag(leaf());
+      expect(shield()).toBeNull();
+    });
+
+    it("should create a yielding tab dropped on content with no target of its own", () => {
+      const onCreate = vi.fn();
+      render(
+        <Harness
+          onCreate={onCreate}
+          items={[Mosaic.createTabCreateHaulItem("y", { yielding: true })]}
+        />,
+      );
+      beginDrag(leaf());
+      drop(screen.getByText("Content a"), 200, 150);
+      expect(onCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ nodeKey: 1, tabKeys: ["y"] }),
+      );
+    });
+
+    it("should give a yielding drag to a drop target in the content", () => {
+      const onCreate = vi.fn();
+      const onTargetDrop = vi.fn();
+      render(
+        <TargetLeaf
+          onCreate={onCreate}
+          onTargetDrop={onTargetDrop}
+          items={[
+            { type: "range", key: "r" },
+            Mosaic.createTabCreateHaulItem("r", { yielding: true }),
+          ]}
+        />,
+      );
+      beginDrag(leaf());
+      drop(screen.getByTestId("target"), 200, 150);
+      expect(onTargetDrop).toHaveBeenCalledTimes(1);
+      expect(onCreate).not.toHaveBeenCalled();
     });
 
     // Without the shield a tab's own content swallows the drag, so the leaf never

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { computed, resolve, withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
@@ -1174,6 +1175,109 @@ describe("Panel.Mosaic", () => {
       }, ROUND_TRIP);
     });
 
+    const Messages = (): ReactElement => (
+      <>
+        {Status.useNotifications().statuses.map(({ key, message, description }) => (
+          <span key={key}>{`${message}: ${description}`}</span>
+        ))}
+      </>
+    );
+
+    /** Renders the panel, and drops a tab-create item with the key on its one leaf. */
+    const dropOnLeaf = async (
+      panelKey: panel.Key,
+      key: string,
+      props: Omit<Panel.MosaicProps, "children">,
+    ): Promise<RenderResult> => {
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(key)];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      const utils = await renderHauled(
+        <Panel.Suspended panelKey={panelKey}>
+          <Panel.Mosaic {...props}>{children}</Panel.Mosaic>
+        </Panel.Suspended>,
+        <>
+          <DragSource />
+          <Messages />
+        </>,
+      );
+      // The add button shows once edit access resolves, which the drop needs.
+      await waitFor(() =>
+        expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
+      );
+      const leaf = utils.container.querySelector(".pluto-mosaic__leaf")!;
+      const b = leaf.getBoundingClientRect();
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
+          dataTransfer: new DataTransfer(),
+        });
+        fireEvent.drop(leaf, {
+          clientX: b.left + b.width / 2,
+          clientY: b.top + b.height / 2,
+          dataTransfer: new DataTransfer(),
+        });
+      });
+      return utils;
+    };
+
+    const tabsOf = async (key: panel.Key): Promise<panel.Tab[]> =>
+      panel.tabs((await client.panels.retrieve(key)).root);
+
+    it("should open a dropped tab only once its promise resolves", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const added = resourceTab();
+      await createPlots([added]);
+      const resolved = Promise.withResolvers<panel.NewTab>();
+      const onSelect = vi.fn();
+      await dropOnLeaf(p.key, "dropped", {
+        onSelect,
+        resolveDroppedTab: () => resolved.promise,
+      });
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(await tabsOf(p.key)).toHaveLength(1);
+      await act(async () => resolved.resolve(added));
+      await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(added.key));
+      await waitFor(
+        async () => expect(await tabsOf(p.key)).toContainEqual(added),
+        ROUND_TRIP,
+      );
+    });
+
+    it.each([
+      [
+        "throws",
+        () => {
+          throw new Error("no room for it");
+        },
+      ],
+      ["rejects", async () => await Promise.reject(new Error("no room for it"))],
+    ])(
+      "should open no tab and show why when resolveDroppedTab %s",
+      async (_, resolveDroppedTab) => {
+        const p = await createPanel(resourceTab());
+        const onSelect = vi.fn();
+        const utils = await dropOnLeaf(p.key, "dropped", {
+          onSelect,
+          resolveDroppedTab,
+        });
+        expect(
+          await utils.findByText("Failed to open tab: No room for it"),
+        ).toBeTruthy();
+        expect(onSelect).not.toHaveBeenCalled();
+        expect(await tabsOf(p.key)).toHaveLength(1);
+      },
+    );
+
     // The document keeps one tab per resource, so a dropped resource that is already
     // open lands as the existing tab, and that tab is the one to select. With the tab
     // already in focus, the drop is reported as a reopen.
@@ -1189,9 +1293,30 @@ describe("Panel.Mosaic", () => {
       const raw = JSON.stringify(id);
       const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
         key === raw ? { variant: "resource", resource: id } : undefined;
+      await dropOnLeaf(p.key, raw, {
+        selected: inFocus ? [open.key] : undefined,
+        onSelect,
+        onReopen,
+        resolveDroppedTab,
+      });
+
+      const [called, other] = inFocus ? [onReopen, onSelect] : [onSelect, onReopen];
+      await waitFor(() => expect(called).toHaveBeenCalledExactlyOnceWith(open.key));
+      expect(other).not.toHaveBeenCalled();
+    });
+
+    // Content renders through a portal, so a yielding drag over it never reaches the
+    // leaf. The content itself opens the tab beside its own.
+    it("should open a yielding tab dropped on the content of a tab", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const id = resourceID();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
       const DragSource = (): ReactElement => {
         const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
-        const items = [Mosaic.createTabCreateHaulItem(raw)];
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
         return (
           <div
             draggable
@@ -1201,40 +1326,186 @@ describe("Panel.Mosaic", () => {
           </div>
         );
       };
-      const utils = await renderHauled(
-        <Panel.Suspended panelKey={p.key}>
-          <Panel.Mosaic
-            selected={inFocus ? [open.key] : undefined}
-            onSelect={onSelect}
-            onReopen={onReopen}
-            resolveDroppedTab={resolveDroppedTab}
-          >
-            {children}
-          </Panel.Mosaic>
-        </Panel.Suspended>,
-        <DragSource />,
-      );
-      // The add button shows once edit access resolves, which the drop needs.
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
       await waitFor(() =>
         expect(utils.container.querySelector(".lyra-icon--add")).not.toBeNull(),
       );
-
-      const leaf = utils.container.querySelector(".pluto-mosaic__leaf")!;
-      const b = leaf.getBoundingClientRect();
+      const content = utils.container.querySelector(
+        ".pluto-panel-mosaic__content-drop",
+      );
+      if (content == null) throw new Error("no tab content");
       await act(async () => {
         fireEvent.dragStart(utils.getByText("source"), {
           dataTransfer: new DataTransfer(),
         });
-        fireEvent.drop(leaf, {
-          clientX: b.left + b.width / 2,
-          clientY: b.top + b.height / 2,
+        fireEvent.drop(content, { dataTransfer: new DataTransfer() });
+      });
+      await waitFor(async () => {
+        const fetched = await client.panels.retrieve(p.key);
+        expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
+      }, ROUND_TRIP);
+    });
+
+    describe("a drag that starts in the content of a tab", () => {
+      /** Renders two panes, and drags a row out of the content of the first. */
+      const dragRow = async () => {
+        const [list, other] = [viewTab(), resourceTab()];
+        const p = await createPanel(list, other);
+        await client.panels.dispatch(
+          p.key,
+          panel.splitTab({ key: other.key, direction: "x" }),
+        );
+        const id = resourceID();
+        const raw = JSON.stringify(id);
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        const resolveDroppedTab = vi.fn((key: string): panel.NewTab | undefined =>
+          key === raw ? { variant: "resource", resource: id } : undefined,
+        );
+        const Row = (): ReactElement => {
+          const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-row" });
+          return (
+            <div
+              draggable
+              onDragStart={(event) => startDrag({ event, items, preview: null })}
+              onDragEnd={(event) => onDragEnd(event.nativeEvent)}
+            >
+              row
+            </div>
+          );
+        };
+        const Content = (): ReactElement =>
+          Panel.useTabKey() === list.key ? <Row /> : <TabContentProbe />;
+        let utils!: RenderResult;
+        await act(async () => {
+          utils = render(
+            <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+              <Haul.Provider>
+                <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                  <Panel.Suspended panelKey={p.key}>
+                    <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                      {() => <Content />}
+                    </Panel.Mosaic>
+                  </Panel.Suspended>
+                </Errors.SuspenseBoundary>
+              </Haul.Provider>
+            </Shortcut.Provider>,
+            { wrapper },
+          );
+        });
+        const contentOf = (el: HTMLElement): HTMLElement => {
+          const content = el.closest<HTMLElement>(".pluto-panel-mosaic__content-drop");
+          assert(content != null);
+          return content;
+        };
+        const row = await utils.findByText("row");
+        const own = contentOf(row);
+        const beside = contentOf(await utils.findByText(contentText(other)));
+        const start = () => {
+          fireEvent.dragStart(row, { dataTransfer: new DataTransfer() });
+          fireEvent.dragEnter(own);
+        };
+        const isOpen = async () => {
+          const { root } = await client.panels.retrieve(p.key);
+          return panel.findTabByResource(root, id) != null;
+        };
+        start();
+        return { row, own, beside, start, isOpen, resolveDroppedTab };
+      };
+
+      it("should open its tab in another pane, and nothing when it drops back", async () => {
+        const { row, own, beside, start, isOpen, resolveDroppedTab } = await dragRow();
+        expect(beside.hasAttribute("data-droppable")).toBe(true);
+        expect(own.hasAttribute("data-droppable")).toBe(false);
+        expect(own.hasAttribute("data-drag-over")).toBe(false);
+        fireEvent.dragLeave(own, { relatedTarget: beside });
+        fireEvent.dragEnter(beside);
+        expect(beside.hasAttribute("data-drag-over")).toBe(true);
+        fireEvent.dragLeave(beside, { relatedTarget: own });
+        fireEvent.dragEnter(own);
+        expect(own.hasAttribute("data-drag-over")).toBe(false);
+        fireEvent.drop(own, { dataTransfer: new DataTransfer() });
+        fireEvent.dragEnd(row, { dataTransfer: new DataTransfer() });
+        expect(resolveDroppedTab).not.toHaveBeenCalled();
+        start();
+        fireEvent.drop(beside, { dataTransfer: new DataTransfer() });
+        await waitFor(async () => expect(await isOpen()).toBe(true), ROUND_TRIP);
+      });
+    });
+
+    it("should open a tab dropped on the new tab button of a leaf", async () => {
+      const shown = resourceTab();
+      const p = await createPanel(shown);
+      const id = resourceID();
+      const raw = JSON.stringify(id);
+      const resolveDroppedTab = (key: string): panel.NewTab | undefined =>
+        key === raw ? { variant: "resource", resource: id } : undefined;
+      const DragSource = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+        const items = [Mosaic.createTabCreateHaulItem(raw, { yielding: true })];
+        return (
+          <div
+            draggable
+            onDragStart={(event) => startDrag({ event, items, preview: null })}
+          >
+            source
+          </div>
+        );
+      };
+      let utils!: RenderResult;
+      await act(async () => {
+        utils = render(
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragSource />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic resolveDroppedTab={resolveDroppedTab}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
+          { wrapper },
+        );
+      });
+      const button = await waitFor(() => {
+        const el = utils.container.querySelector(".pluto-panel-mosaic__create");
+        if (el == null) throw new Error("no new tab button");
+        return el;
+      });
+      await act(async () => {
+        fireEvent.dragStart(utils.getByText("source"), {
           dataTransfer: new DataTransfer(),
         });
       });
-
-      const [called, other] = inFocus ? [onReopen, onSelect] : [onSelect, onReopen];
-      expect(called).toHaveBeenCalledExactlyOnceWith(open.key);
-      expect(other).not.toHaveBeenCalled();
+      expect(button.hasAttribute("data-droppable")).toBe(true);
+      fireEvent.dragEnter(button);
+      expect(button.hasAttribute("data-drag-over")).toBe(true);
+      await act(async () => {
+        fireEvent.drop(button, { dataTransfer: new DataTransfer() });
+      });
+      await waitFor(async () => {
+        const fetched = await client.panels.retrieve(p.key);
+        expect(panel.findTabByResource(fetched.root, id)).toBeDefined();
+      }, ROUND_TRIP);
     });
   });
 

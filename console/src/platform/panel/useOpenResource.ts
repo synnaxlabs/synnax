@@ -15,6 +15,28 @@ import { useGetRetrieveProject } from "@/platform/panel/tab";
 import { type OpenTabOptions, useOpenTab } from "@/platform/panel/useOpenTab";
 import { Session } from "@/session";
 
+/**
+ * Returns a callback that reports whether a panel of the open project can show what the
+ * given project holds. Every panel can show a global resource, which has no project.
+ */
+export const useGetInOpenProject = (): ((project?: project.Key) => boolean) => {
+  const store = Session.useStore();
+  return (project) =>
+    project == null ||
+    project === Session.Project.selectOptionalSelected(store.getState());
+};
+
+/** Retrieves the project that holds a resource, or undefined for a global resource. */
+export type RetrieveProject = (id: resource.ID) => Promise<project.Key | undefined>;
+
+/** Returns {@link RetrieveProject} for the registered tab types. */
+export const useRetrieveProject = (): RetrieveProject => {
+  const client = Synnax.use();
+  const getRetrieveProject = useGetRetrieveProject();
+  return async ({ type, key }) =>
+    client == null ? undefined : await getRetrieveProject(type)?.({ client, key });
+};
+
 export interface OpenInProjectParams {
   resource: resource.ID;
   /** The project that holds the resource. A global resource has none. */
@@ -37,9 +59,9 @@ export type OpenInProject = (
 export const useOpenInProject = (): OpenInProject => {
   const store = Session.useStore();
   const openTab = useOpenTab();
+  const inOpenProject = useGetInOpenProject();
   return ({ resource, project, key }, options) => {
-    const selected = Session.Project.selectOptionalSelected(store.getState());
-    if (project == null || project === selected) {
+    if (project == null || inOpenProject(project)) {
       openTab({ variant: "resource", resource, key }, options);
       return;
     }
@@ -56,15 +78,10 @@ export type OpenResourceAsync = (
 
 /** Returns {@link useOpenInProject} for a resource whose project the caller lacks. */
 export const useOpenResourceAsync = (): OpenResourceAsync => {
-  const client = Synnax.use();
   const openInProject = useOpenInProject();
-  const getRetrieveProject = useGetRetrieveProject();
-  return async (id, options) => {
-    const retrieveProject = getRetrieveProject(id.type);
-    const project =
-      client == null ? undefined : await retrieveProject?.({ client, key: id.key });
-    openInProject({ resource: id, project }, options);
-  };
+  const retrieveProject = useRetrieveProject();
+  return async (id, options) =>
+    openInProject({ resource: id, project: await retrieveProject(id) }, options);
 };
 
 /** Returns {@link useOpenResourceAsync} as a callback that reports its own errors. */
