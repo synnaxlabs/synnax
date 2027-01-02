@@ -16,7 +16,7 @@ import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 import { CSS } from "@/css";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
-import { useDepth } from "@/schematic/node/groupBox/context";
+import { Face, type Shape } from "@/schematic/node/groupBox/Face";
 import {
   createOutlineSpec,
   faceOf,
@@ -26,7 +26,6 @@ import {
 import { shapesOf } from "@/schematic/node/groupBox/shapes";
 import { useTrace } from "@/schematic/node/groupBox/trace";
 import { Symbol } from "@/schematic/symbol";
-import { Backdrop } from "@/vis/backdrop";
 
 interface Drawn {
   spec?: schematic.symbol.Spec;
@@ -76,8 +75,6 @@ export interface WallProps {
    */
   position?: xy.XY;
 }
-
-type Shape = Backdrop.UseProps["shapes"][number];
 
 /** BACKED marks a shape whose fill the canvas draws, so the wall draws only its
  * stroke. */
@@ -151,18 +148,6 @@ const stretch = (
     fill,
     runs: runs.map((run) => run.map(({ x, y }) => ({ x: x * k.x, y: y * k.y }))),
   }));
-};
-
-interface FaceProps {
-  nodeKey: string;
-  box: box.Box;
-  shapes: Shape[];
-}
-
-// A face draws under the faces of the containers that it holds.
-const Face = ({ nodeKey, box: b, shapes }: FaceProps): null => {
-  Backdrop.use({ aetherKey: nodeKey, box: b, shapes, order: useDepth(nodeKey) });
-  return null;
 };
 
 /**

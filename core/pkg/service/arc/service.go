@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -240,12 +240,13 @@ type Service struct {
 	written  *stamp.Set[Key]
 	taskSync *debounce.Keyed[syncKey]
 	// resyncs and deletes hold the Arcs that a transaction changed and deleted.
-	// followCommit reads them once the transaction commits.
-	resyncs *gorp.Attachment[Key]
+	// followCommit reads them once the transaction commits. resyncs holds an Arc until
+	// its channel lists are those of its source.
+	resyncs *unsynced
 	deletes *gorp.Attachment[Key]
 	// editedModules holds the modules whose program a transaction changed. followCommit
-	// resyncs their importers.
-	editedModules *gorp.Attachment[Key]
+	// resyncs their importers. It holds a module until resyncs holds its importers.
+	editedModules *unsynced
 	// importerSync schedules a resync of every importer of an edited module.
 	importerSync *debounce.Keyed[Key]
 	// pathChanges marks each transaction that may change which module an import path
@@ -332,17 +333,25 @@ func (s *Service) newRoot(
 	hidden bool,
 	opts ...symbol.RootOption,
 ) *symbol.Symbol {
-	loader := arctext.NewLoader(arctext.LoaderConfig{
+	return symbol.NewRoot(channels, standardSymbols(), append([]symbol.RootOption{
+		symbol.WithModules(newLoader(source, paths, hidden)),
+		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
+		symbol.WithChannelNamesHidden(hidden),
+	}, opts...)...)
+}
+
+// newLoader returns a loader of the modules that source reads, for one root of newRoot.
+func newLoader(
+	source func(context.Context, string) (arctext.Module, error),
+	paths func(context.Context) ([]string, error),
+	hidden bool,
+) *arctext.Loader {
+	return arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
 		Ambient:            standardSymbols,
 		ChannelNamesHidden: hidden,
 	})
-	return symbol.NewRoot(channels, standardSymbols(), append([]symbol.RootOption{
-		symbol.WithModules(loader),
-		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
-		symbol.WithChannelNamesHidden(hidden),
-	}, opts...)...)
 }
 
 func standardSymbols() []*symbol.Symbol {
@@ -1459,7 +1468,7 @@ func newService(cfg ServiceConfig) *Service {
 		params:        cfg.Table.params,
 		resyncs:       cfg.Table.resyncs,
 		deletes:       gorp.NewAttachment[Key](),
-		editedModules: gorp.NewAttachment[Key](),
+		editedModules: newUnsynced(),
 		pathChanges:   gorp.NewAttachment[struct{}](),
 		sweeper: newTextSweeper(
 			cfg.Now,

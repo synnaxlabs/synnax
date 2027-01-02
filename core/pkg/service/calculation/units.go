@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -136,7 +137,7 @@ func outputRefusal(
 	if err == nil {
 		return nil
 	}
-	return []channel.ProgramChange{{Message: err.Error(), Refused: true}}
+	return []channel.ProgramChange{{Message: err.Error(), Blocking: true}}
 }
 
 // checkUnit returns an error wrapping validate.ErrValidation when the results of a
@@ -145,8 +146,7 @@ func outputRefusal(
 func checkUnit(output channel.Channel, units []channel.UnitUse) error {
 	key, _ := channel.UnitOf(output, units)
 	gives, has := output.Units[key], output.UnitText()
-	if gives == "" || has == "" || !unit.Differ(gives, has) ||
-		unit.Converts(gives, has) {
+	if gives == "" || has == "" || unit.Converts(gives, has) {
 		return nil
 	}
 	return validate.Errorf(
@@ -296,7 +296,7 @@ func (s *Service) AffectedBy(
 			continue
 		}
 		programs = append(programs, channel.AffectedProgram{
-			Record: output.ResourceID(), Name: output.Name, Changes: found,
+			Record: output.ResourceID(), Name: output.Name, Changes: lo.Uniq(found),
 		})
 	}
 	return programs, hidden, nil

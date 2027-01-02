@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -279,6 +279,23 @@ var _ = Describe("Siblings of two tiers", func() {
 			Expect(
 				group.NameProject(err, name),
 			).To(MatchError(HavePrefix("groups.2.name")))
+		})
+
+		It("Should keep the text around each error that it names", func(
+			ctx SpecContext,
+		) {
+			store(ctx, stand3, "pressure")
+			clash := create(ctx, "pressure", nil)
+			Expect(group.NameProject(errors.Join(
+				errors.Wrap(clash, "a.json"),
+				errors.New("b.json: another error"),
+				errors.Wrap(clash, "c.json"),
+			), name)).To(MatchError(
+				"a.json: name: a folder named pressure already exists in the project " +
+					"stand_3\nb.json: another error\n" +
+					"c.json: name: a folder named pressure already exists in the project " +
+					"stand_3",
+			))
 		})
 
 		It("Should keep the text for a project with no name to show", func(

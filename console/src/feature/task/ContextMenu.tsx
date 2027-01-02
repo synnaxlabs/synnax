@@ -24,6 +24,7 @@ import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Export } from "@/platform/export";
 import { Framer } from "@/platform/framer";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
@@ -179,7 +180,10 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem onClick={() => onRename(single)} />
+        <>
+          <Base.RenameItem onClick={() => onRename(single)} />
+          <Handle.ChangeMenuItem id={task.resourceID(single.key)} />
+        </>
       )}
       <Menu.Divider />
       {canUpdate && (

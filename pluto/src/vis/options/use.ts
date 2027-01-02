@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,10 @@ export interface State
 /** @returns the name a state shows, falling back to its value. */
 export const optionName = ({ name, value }: Pick<State, "name" | "value">): string =>
   name || `Option ${value}`;
+
+/** @returns whether any state has a color. With none, no strip shows the state. */
+export const hasColors = (states: Pick<State, "color">[]): boolean =>
+  states.some(({ color }) => color != null);
 
 export interface UseReturn {
   /** The entries of the enumeration. Empty with no enumeration. */

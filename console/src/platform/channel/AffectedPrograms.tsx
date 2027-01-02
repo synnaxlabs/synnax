@@ -39,7 +39,7 @@ export const AffectedPrograms = ({
               key={line}
               level="small"
               color={9}
-              status={change.refused ? "error" : undefined}
+              status={change.refused || change.blocking ? "error" : undefined}
             >
               {line}
             </Text.Text>

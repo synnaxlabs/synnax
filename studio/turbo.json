@@ -10,6 +10,8 @@
         "videos.ts",
         "vite.config.ts"
       ]
-    }
+    },
+    "test": { "cache": false },
+    "cov": { "cache": false }
   }
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource, Synnax } from "@synnaxlabs/client";
+import type { channel, resource, Synnax } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import type { destructor } from "@synnaxlabs/x";
@@ -34,6 +34,8 @@ export interface Resource extends resource.Resource {
   key: string;
   /** Set for a record that can show under several parents. */
   place?: Place;
+  /** Where the channel sits on devices. Set for a channel in the list of channels. */
+  points?: channel.Point[];
 }
 
 export interface GetResource {

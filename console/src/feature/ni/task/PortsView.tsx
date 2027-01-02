@@ -249,12 +249,13 @@ export const PortsView = <C extends Task.Channel>({
   onSelect,
 }: PortsViewProps<C>): ReactElement => {
   const { get } = Form.useContext();
-  const { push, remove } = Form.useFieldList(path);
+  const { remove } = Form.useFieldList(path);
+  const addChannels = Task.useAddChannels(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const add = (device: ni.device.Key, port?: number) => {
     const channel = create(get(path).value, device, port);
-    push(channel);
+    addChannels([channel], selected[0]);
     onSelect([channel.key]);
   };
   const removeDevice = (device: ni.device.Key) => {
@@ -400,12 +401,12 @@ export const LinesView = <C extends DigitalChannel>({
   onSelect,
 }: LinesViewProps<C>): ReactElement => {
   const { get } = Form.useContext();
-  const { push } = Form.useFieldList(path);
+  const addChannels = Task.useAddChannels(path);
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const add = (device: ni.device.Key, placement: Channel.LinePlacement = {}) => {
     const channel = create(get(path).value, { ...placement, device });
-    push(channel);
+    addChannels([channel], selected[0]);
     onSelect([channel.key]);
   };
   const first = (key: ni.device.Key) => channels.findIndex((c) => c.device === key);

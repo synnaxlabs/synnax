@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,7 @@
 #include "driver/bypass/outage.h"
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
+#include "driver/spool/drainer.h"
 #include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
@@ -1280,19 +1281,6 @@ class Forwarder {
         this->sync_failed_at = std::chrono::steady_clock::now();
     }
 
-    /// @returns the data type and the key of the unit of each channel of header, by
-    /// key. A header with no units is from before channels had them.
-    static std::map<std::uint32_t, std::pair<x::telem::DataType, std::uint16_t>>
-    formats_of(const spool::Header &header) {
-        std::map<std::uint32_t, std::pair<x::telem::DataType, std::uint16_t>> formats;
-        for (size_t i = 0; i < header.channels.size(); i++) {
-            const std::uint16_t unit = header.unit_keys.empty() ? 0
-                                                                : header.unit_keys[i];
-            formats.emplace(header.channels[i], std::pair{header.data_types[i], unit});
-        }
-        return formats;
-    }
-
     /// @brief holds the shared segments of the same task and channels, in the same data
     /// types and units, that no reader has open, such as those of a run before a Driver
     /// restart, and puts them first in outage. The backlog writer names one type and
@@ -1306,13 +1294,15 @@ class Forwarder {
         this->claimed = true;
         this->header = header;
         if (header.task.is_nil()) return false;
-        const auto formats = formats_of(header);
+        const auto types = spool::types_of(header);
+        const auto units = spool::units_of(header);
         auto keys = this->spool->claim(
             [&](const spool::Header &h) {
                 // A frame names a time group by its position, so the groups must
                 // keep their order.
                 return h.cluster == header.cluster && h.task == header.task &&
-                       formats_of(h) == formats && h.time_groups == header.time_groups;
+                       spool::types_of(h) == types && spool::units_of(h) == units &&
+                       h.time_groups == header.time_groups;
             },
             this->owner
         );
@@ -2433,11 +2423,8 @@ class Forwarder {
         config.start = start;
         config.enable_auto_commit = false;
         if (!this->header) return config;
-        for (const auto &[channel, format]: formats_of(*this->header))
-            config.units.try_emplace(
-                channel,
-                synnax::channel::Unit{.key = format.second}
-            );
+        for (const auto &[channel, unit]: spool::units_of(*this->header))
+            config.units.try_emplace(channel, unit);
         return config;
     }
 

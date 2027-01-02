@@ -1,0 +1,46 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@cpp output "x/cpp/containers"
+
+Circle struct {
+    radius float64
+}
+
+Square struct {
+    side float64
+}
+
+Shape union on type {
+    circle Circle
+    square Square
+}
+
+Box struct<T> {
+    items    T[]
+    optional T[]?
+    named    map<string, T>
+    by_id    map<uuid, T>?
+}
+
+Filled struct<T = uint16> {
+    items T[]
+    named map<string, T>
+}
+
+Shapes = map<string, Shape>
+
+Holder struct {
+    ids             map<string, uuid>
+    shapes          map<string, Shape>
+    shapes_by_num   map<uint8, Shape>
+    default_shapes  map<string, Shape> = {}
+    optional_shapes map<uuid, Shape>?
+    aliased         Shapes?
+}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,9 +15,8 @@ import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Flux } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { errors, strings } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { createPrompt } from "@/platform/modals/factory";
@@ -38,6 +37,8 @@ export interface RenameParams {
   allowEmpty?: boolean;
   initialValue?: string;
   label?: string;
+  /** Says what the value does, in one line under the field. */
+  description?: string;
   title?: string;
   icon?: Icon.ReactElement;
   alternative?: RenameAlternative;
@@ -45,8 +46,8 @@ export interface RenameParams {
    * shows the reason and stays open. */
   validate?: (name: string) => string | undefined;
   /** Saves the name while the prompt is open, and resolves to whether it saved. The
-   * prompt closes only on a saved name. Pass opts to the update, and the prompt shows a
-   * name that the Core refuses. */
+   * prompt closes only on a saved name, and shows the message of an error. Pass opts to
+   * an update, and the prompt shows a name that the Core refuses. */
   save?: (name: string, opts: Flux.UpdateOptions) => Promise<boolean>;
 }
 
@@ -58,29 +59,19 @@ const Rename = ({
   initialValue = "",
   icon,
   alternative,
+  description,
   validate,
   save,
   close,
 }: Session.Modals.ContentProps<RenameParams, string>) => {
   const [name, setName] = useState(initialValue);
   const nameRef = useSyncedRef(name);
-  const handleError = Status.useErrorHandler();
-  const [saving, setSaving] = useState(false);
-  useBusy(saving);
   const [error, setError] = useState<string | undefined>(undefined);
   const trimmed = strings.trimSpace(name);
   const blank = trimmed === "";
-  const handleClick = () => {
-    if (!blank) {
-      const reason = validate?.(trimmed);
-      if (reason == null) return void commit();
-      return setError(reason);
-    }
-    if (allowEmpty) return close();
-    setError(`${label} is required`);
-  };
-  const commit = async () => {
-    if (save == null) return close(trimmed);
+  const [saving, setSaving] = useState(false);
+  useBusy(saving);
+  const handleSave = async (save: NonNullable<RenameParams["save"]>) => {
     const opts: Flux.UpdateOptions = {
       showError: (error) => {
         const refusal = Flux.refusalOf(error);
@@ -94,10 +85,20 @@ const Rename = ({
     try {
       saved = await save(trimmed, opts);
     } catch (e) {
-      handleError(e, "Failed to save name");
+      setError(errors.fromUnknown(e).message);
     }
     setSaving(false);
     if (saved) close(trimmed);
+  };
+  const handleClick = () => {
+    if (!blank) {
+      const reason = validate?.(trimmed);
+      if (reason != null) return setError(reason);
+      if (save == null) return close(trimmed);
+      return void handleSave(save);
+    }
+    if (allowEmpty) return close();
+    setError(`${label} is required`);
   };
   return (
     <Modal.Frame>
@@ -106,7 +107,7 @@ const Rename = ({
         <Input.Item
           label={label}
           required={!allowEmpty}
-          helpText={error}
+          helpText={error ?? description}
           status={error != null ? "error" : "success"}
           padHelpText
         >

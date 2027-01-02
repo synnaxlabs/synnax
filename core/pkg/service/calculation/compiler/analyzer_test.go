@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -286,12 +286,12 @@ var _ = Describe("Analyze", func() {
 		Entry(
 			"for a parse error at the end of the text",
 			"return 1 +",
-			"1:10 error [E1000]: syntax error: mismatched input '}'",
+			"1:10 error [E1000]: syntax error: the expression ends after '+'",
 		),
 		Entry(
 			"for a parse error at the end of a second line",
 			"x := 1\nreturn x +",
-			"2:10 error [E1000]: syntax error: mismatched input '}'",
+			"2:10 error [E1000]: syntax error: the expression ends after '+'",
 		),
 	)
 
@@ -627,6 +627,66 @@ var _ = Describe("Analyze", func() {
 					RawKey:     distchannel.NewKey(1, 7),
 				}
 				res := MustSucceed(analyze(ctx, a, third))
+				Expect(res.ChanDataType).To(Equal(telem.Float64T))
+			},
+		)
+
+		It(
+			"Should resolve an analyzed derivative as a float64 channel",
+			func(ctx SpecContext) {
+				deriv := formula{
+					Name:       "deriv",
+					Expression: "return sensor",
+					RawKey:     distchannel.NewKey(1, 2),
+					Operations: []calculation.Operation{
+						{Variant: calculation.DerivativeOperation{}},
+					},
+				}
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I32()),
+						ID:   1,
+					},
+					{
+						Name: "deriv",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   int(deriv.Key()),
+					},
+				}), nil)
+				MustSucceed(analyze(ctx, a, deriv))
+				res := MustSucceed(analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "return deriv",
+					RawKey:     distchannel.NewKey(1, 3),
+				}))
+				Expect(res.ChanDataType).To(Equal(telem.Float64T))
+			},
+		)
+
+		It(
+			"Should resolve an analyzed derivative that is not stored yet as a "+
+				"float64 channel",
+			func(ctx SpecContext) {
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I32()),
+					ID:   1,
+				}}), nil)
+				MustSucceed(analyze(ctx, a, formula{
+					Name:       "deriv",
+					Expression: "return sensor",
+					Operations: []calculation.Operation{
+						{Variant: calculation.DerivativeOperation{}},
+					},
+				}))
+				res := MustSucceed(analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "return deriv",
+				}))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
 			},
 		)
