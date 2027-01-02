@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"sync/atomic"
+	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -53,7 +54,10 @@ func (c *Caller) Calls() Calls {
 // A request fails with ErrDown when it never left this Core. It fails with an error
 // that wraps freighter.ErrInterrupted when the connection ended after that, so the
 // other Core may have acted on it.
-type Calls struct{ transport *http.Transport }
+type Calls struct {
+	transport *http.Transport
+	conn      *Conn
+}
 
 var _ http.RoundTripper = Calls{}
 
@@ -76,7 +80,7 @@ func (c *Caller) Use(conn *Conn, check func(Calls) error, up func()) error {
 	if err != nil {
 		return closeFor(conn, err)
 	}
-	calls := &Calls{transport: &http.Transport{
+	calls := &Calls{conn: conn, transport: &http.Transport{
 		DialContext: func(context.Context, string, string) (net.Conn, error) {
 			return c.openStream(session, conn)
 		},
@@ -101,6 +105,16 @@ func closeFor(conn *Conn, err error) error {
 		return cause
 	}
 	return err
+}
+
+// Delay returns the shortest time that a message took to the other Core and back in the
+// last one to two seconds, or false with no connection. On a line that stays full, it
+// includes the wait behind other data. It is zero until the first message came back.
+func (c Calls) Delay() (time.Duration, bool) {
+	if c.conn == nil {
+		return 0, false
+	}
+	return c.conn.trips.get(), true
 }
 
 // RoundTrip implements http.RoundTripper.

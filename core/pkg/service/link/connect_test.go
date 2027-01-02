@@ -1869,6 +1869,48 @@ var _ = Describe("Connections", func() {
 		})
 	})
 
+	Describe("Traffic", func() {
+		It("Should tell the copies of the last 10 seconds of each connected link", func(
+			ctx SpecContext,
+		) {
+			toB := a.keepAnswering(ctx)
+			a.link.CountSent(toB, telem.Kilobyte)
+			Expect(a.link.Traffic()).To(BeEmpty())
+			toA := b.dial(ctx, a, "Core A", true)
+			b.keep()
+			Eventually(a.statusOf).WithArguments(ctx, toB).Should(beConnected())
+			Eventually(b.statusOf).WithArguments(ctx, toA).Should(beConnected())
+			Eventually(b.link.Traffic).Should(ConsistOf(And(
+				HaveField("Link", toA),
+				HaveField("Delay", And(
+					BeNumerically(">", 0), BeNumerically("<", telem.Second),
+				)),
+			)))
+
+			b.link.CountSent(toA, 20*telem.Kilobyte)
+			b.link.CountSent(toA, 10*telem.Kilobyte)
+			b.link.CountReceived(toA, 50*telem.Kilobyte)
+			b.link.CountSent(uuid.New(), telem.Gigabyte)
+			b.link.CountReceived(uuid.New(), telem.Gigabyte)
+			rates := func(sent, received telem.Size) OmegaMatcher {
+				return ConsistOf(And(
+					HaveField("Sent", sent), HaveField("Received", received),
+				))
+			}
+			Expect(b.link.Traffic()).To(rates(0, 0))
+			b.clock.Advance(time.Second)
+			Expect(b.link.Traffic()).To(rates(3*telem.Kilobyte, 5*telem.Kilobyte))
+			b.clock.Advance(9 * time.Second)
+			b.link.CountSent(toA, 10*telem.Kilobyte)
+			Expect(b.link.Traffic()).To(rates(3*telem.Kilobyte, 5*telem.Kilobyte))
+			b.clock.Advance(time.Second)
+			Expect(b.link.Traffic()).To(rates(telem.Kilobyte, 0))
+
+			a.line.cut()
+			Eventually(b.link.Traffic).Should(BeEmpty())
+		})
+	})
+
 	Describe("Leave", func() {
 		DescribeTable("the status on the other Core, whoever dialed",
 			func(ctx SpecContext, isDialer bool, end func(*runningCore), want func(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -464,6 +464,25 @@ describe("Notifications.useForward", () => {
     expect(screen.queryByText(message)).toBeNull();
     await report("The channel is deleted.");
     expect(screen.getByText(message)).toBeTruthy();
+  });
+
+  it("should notify the backups of a linked Core only on an error", async () => {
+    await renderForward();
+    const key = `link_backup:${uniqueName("core")}`;
+    const write = async (variant: "success" | "error"): Promise<string> => {
+      const { message } = await client.statuses.set({
+        key,
+        name: "",
+        variant,
+        message: uniqueName("backed up"),
+        time: TimeStamp.now(),
+      });
+      return message;
+    };
+    const success = await write("success");
+    await settleWrites(client);
+    expect(screen.queryByText(success)).toBeNull();
+    expect(await screen.findByText(await write("error"))).toBeTruthy();
   });
 
   it("should notify a Sift upload only on an error", async () => {

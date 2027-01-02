@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("Destination", func() {
@@ -109,6 +110,9 @@ var _ = Describe("Destination", func() {
 		},
 		Entry("the name", []string{"name"}, func() any { return "Core C" }),
 		Entry("the handle", []string{"handle"}, func() any { return "core_c" }),
+		Entry("the backups", []string{"backups"}, func() any {
+			return map[string]any{"interval": telem.Hour, "keep": 1}
+		}),
 		Entry("the user that the other Core calls as", []string{"route", "user"},
 			func() any { return other.String() }),
 	)

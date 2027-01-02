@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,43 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/link"
-import "schemas/synnax/task"
 import "schemas/x/telem"
 
 @go output "core/pkg/service/link/backup"
 @py output "client/py/synnax/link/backup"
 @ts output "client/ts/src/link/backup"
 
-TaskConfig struct extends task.StartConfig {
-    link     link.Key       {
-        @doc value     """
-            is the link to the Core whose backups this Core keeps. A link has at most
-            one backup task.
-        """
-        @ref kind      use
-        @ref on_delete restrict
-        @ref unique
+StatusDetails struct {
+    link link.Key         {
+        @doc value "is the link whose other Core this Core keeps backups of."
     }
-    interval telem.TimeSpan = 24h {
-        @doc value "is the time from the start of one backup to the next."
-    }
-    keep     uint32 = 7 {
-        @doc value "is the number of backups to keep. A new one replaces the oldest."
-    }
-
-    @doc value           """
-        configures a link backup task, which keeps the newest backups of a linked Core
-        on this one.
-    """
-    @go entry            "link_backup_config"
-    @go imex             body
-    @go marshal
-    @go migrate
-    @patch
-    @retrieve references
-}
-
-StatusData struct {
     last telem.TimeStamp? {
         @doc value """
             is when the newest backup that this Core holds was made. Absent when it
@@ -52,12 +25,12 @@ StatusData struct {
         """
     }
 
-    @doc value "is the status data of a link backup task."
+    @doc value "is what the status of the backups of a linked Core holds."
 }
 
 Key struct {
-    link link.Key        {
-        @doc value "is the link to the Core that the backup is of."
+    core uuid            {
+        @doc value "is the key of the cluster that the backup is of."
     }
     time telem.TimeStamp {
         @doc value "is when the download of the backup started, to the second."
