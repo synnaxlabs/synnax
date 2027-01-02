@@ -323,9 +323,8 @@ func (w *unitApply) writeLine(l *unitLine) error {
 	return err
 }
 
-// listUnmatched lists the links of the file of l, a device that stays as it is, which
-// an
-// apply of the file would leave out.
+// listUnmatched lists the links that an apply of the file of l would leave out, when l
+// is a device that stays as it is.
 func (w *unitApply) listUnmatched(l *unitLine) error {
 	if !resource.IsDevice(l.target.typ) {
 		return nil

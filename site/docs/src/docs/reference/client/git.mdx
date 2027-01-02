@@ -102,7 +102,7 @@ rig/
   project before you apply its file. To leave its file out, use `--keep`, also for each
   task that uses it.
 - **A device file names its password and its certificate.** When the Core does not have
-  the secret or the certificate yet, an apply leaves that link empty, and the plan names
+  the secret or the certificate yet, an apply does not set that link, and the plan names
   it. Create it, then apply the file with `--take`.
 
 <Note.Note variant="info">
