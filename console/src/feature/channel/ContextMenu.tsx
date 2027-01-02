@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ import { Retention } from "@/platform/retention";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
-export type MenuItemKey = "open" | "openCalculated" | "plot" | "rename";
+export type MenuItemKey = "open" | "plot" | "rename";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
@@ -42,6 +42,8 @@ export interface ContextMenuProps {
   editName?: Menu.EditName;
   /** Downloads channels to a file of the name. Without it, the download form opens. */
   onDownload?: PChannel.MenuProps["onDownload"];
+  /** Called once a delete of the saved data is done. */
+  onDataDeleted?: () => void;
   /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -58,6 +60,7 @@ export const ContextMenu = ({
   onRename,
   editName,
   onDownload,
+  onDataDeleted,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -73,7 +76,6 @@ export const ContextMenu = ({
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
   const { rename: renameCommand } = Tree.useMenuCommands();
-  const openCalculated = Channel.useCalculatedModal();
   const openInProject = Panel.useOpenInProject();
   const canOpenTab = Panel.useCanOpenTab() === true;
   const plan = Impact.useDialog();
@@ -138,17 +140,6 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate && (
         <>
-          {single != null &&
-            channel.isCalculationReadable(single.payload) &&
-            !replacedItems.includes("openCalculated") && (
-              <Menu.Item
-                itemKey="openCalculated"
-                onClick={() => openCalculated({ channelKey: single.key })}
-              >
-                <Icon.Edit />
-                Edit calculation
-              </Menu.Item>
-            )}
           {single != null && !single.builtin && !replacedItems.includes("rename") && (
             <Base.RenameItem
               onClick={() => handleRename(single)}
@@ -176,7 +167,10 @@ export const ContextMenu = ({
         />
       )}
       {stored.length > 0 && (
-        <Framer.DeleteDataMenuItem channels={stored.map(({ key }) => key)} />
+        <Framer.DeleteDataMenuItem
+          channels={stored.map(({ key }) => key)}
+          onDeleted={onDataDeleted}
+        />
       )}
       {extraMenuItems}
       <Menu.Divider />

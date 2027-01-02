@@ -21,7 +21,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/websocket/server/queries";
-import { INTEGRATION_KEY, MAKE } from "@/feature/websocket/server/types";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/websocket/server/types";
 import { Device } from "@/platform/device";
 import { Form as PlatformForm } from "@/platform/form";
 import { HTTP } from "@/platform/http";
@@ -40,6 +40,8 @@ const useConnectForm = Device.createUseConnectForm({
   name: "WebSocket",
   initialValues: INITIAL_VALUES,
   beforeValidate,
+  test: async (client, values) =>
+    await Device.testDevice(client, SCAN_TYPE, values, HTTP.grantSources(values)),
 });
 
 const REQUEST_PATHS = [formPath.headers, formPath.query];

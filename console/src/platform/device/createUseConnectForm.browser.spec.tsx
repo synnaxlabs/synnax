@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack } from "@synnaxlabs/client";
+import { rack, status } from "@synnaxlabs/client";
 import { createRunningRack, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -19,6 +19,7 @@ import * as z from "zod";
 
 import { Device } from "@/platform/device";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
+import { getBySelector } from "@/testutil";
 
 const client = createTestClient();
 
@@ -117,6 +118,27 @@ describe("createUseConnectForm", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("should show the message and the reason of the reply of the Driver apart", async () => {
+    const reply = { message: "Health check failed", description: "HTTP 404." };
+    const error = status.toError({ variant: "error", ...reply });
+    await open(vi.fn<Test>().mockRejectedValue(error));
+    connect();
+    expect(await screen.findByText(reply.message)).toBeTruthy();
+    expect(screen.getByText(reply.description)).toBeTruthy();
+    expect(screen.queryByText("Failed to connect")).toBeNull();
+  });
+
+  it("should head an error that has a status with the message of the status", async () => {
+    const message = "You do not have permission to do that";
+    const error = Object.assign(new Error("no access to secret"), {
+      toStatus: () => ({ message, description: "Ask an administrator." }),
+    });
+    await open(vi.fn<Test>().mockRejectedValue(error));
+    connect();
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText("no access to secret")).toBeNull();
+  });
+
   it("should save with no second test on Save anyway", async () => {
     const test = failingTest();
     const { save, result } = await open(test);
@@ -154,12 +176,43 @@ describe("createUseConnectForm", () => {
     const test = failingTest();
     const { save, result } = await open(test, { stored: true });
     type("Name", "Stand 4 PLC");
-    connect();
+    fireEvent.click(findButton("Save"));
     expect(await result()).toBe(STORED.key);
     expect(test).not.toHaveBeenCalled();
     expect(save).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ name: "Stand 4 PLC" }),
     );
+  });
+
+  it("should say Save only while a press tests nothing", async () => {
+    await open(vi.fn<Test>(), { stored: true });
+    await screen.findByDisplayValue("Stand 3 PLC");
+    findButton("Connect");
+    type("Name", "Stand 4 PLC");
+    await waitFor(() => findButton("Save"));
+    expect(screen.queryByRole("button", { name: /^Connect/ })).toBeNull();
+    type("Host", "10.0.0.2");
+    await waitFor(() => findButton("Connect"));
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+  });
+
+  it("should offer one way to save a stored device renamed after a failed test", async () => {
+    await open(failingTest(), { stored: true });
+    await screen.findByDisplayValue("Stand 3 PLC");
+    connect();
+    await screen.findByText("Save anyway");
+    type("Name", "Stand 4 PLC");
+    await waitFor(() => findButton("Save"));
+    expect(screen.queryByText("Save anyway")).toBeNull();
+  });
+
+  it.each([
+    ["a new device", false, "Connect"],
+    ["a stored device", true, "Edit connection"],
+  ])("should name the step of %s in the header", async (_, stored, step) => {
+    await open(vi.fn<Test>(), { stored });
+    const header = getBySelector(document, ".lyra-modal__header");
+    expect(header.textContent).toContain(`Device${step}Test device`);
   });
 
   it("should test a stored device whose name and connection changed", async () => {

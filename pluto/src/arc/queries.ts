@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -120,23 +120,12 @@ export const { useUpdate: useDelete } = Flux.createUpdate<arc.Key | arc.Key[]>({
   },
 });
 
-export const formSchema = z
-  .object({
-    key: arc.keyZ.optional(),
-    name: resource.nameZ,
-    mode: arc.modeZ,
-    type: arc.typeZ,
-  })
-  .superRefine(({ name, type }, ctx) => {
-    if (type !== "module" || name === "") return;
-    const res = arc.identifierZ.safeParse(name);
-    if (!res.success)
-      ctx.addIssue({
-        code: "custom",
-        path: ["name"],
-        message: res.error.issues[0].message,
-      });
-  });
+export const formSchema = z.object({
+  key: arc.keyZ.optional(),
+  name: resource.nameZ,
+  mode: arc.modeZ,
+  type: arc.typeZ,
+});
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -287,22 +276,18 @@ const { useResult: useResultChanges } = Flux.createRetrieve<
 export const useChanges = (query: RetrieveChangesQuery): arc.Change[] =>
   useResultChanges(query).data ?? [];
 
-/** An Arc that starts to use the units of its channels, or an edit of a channel. */
-export type AffectedProgramsQuery = { arc: arc.Key } | { channel: Channel.EditParams };
-
-/** The programs that a change affects. Reads nothing while the query is null. */
+/** The programs that an edit of a channel affects. Reads nothing while it is null. */
 export const {
   useResult: useResultAffectedPrograms,
   /** Discards an answer, so that the next read of its query asks the Core again. */
   useInvalidate: useInvalidateAffectedPrograms,
-} = Flux.createRetrieve<AffectedProgramsQuery, arc.AffectedPrograms>({
+} = Flux.createRetrieve<Channel.EditParams, arc.AffectedPrograms>({
   name: "Affected programs",
   retrieve: async ({ client, query }) =>
-    await client.arcs.retrieveAffectedPrograms(
-      "arc" in query
-        ? query
-        : { channel: query.channel.key, actions: Channel.editActions(query.channel) },
-    ),
+    await client.arcs.retrieveAffectedPrograms({
+      channel: query.key,
+      actions: Channel.editActions(query),
+    }),
 });
 
 const notDeployed = (name: string) =>

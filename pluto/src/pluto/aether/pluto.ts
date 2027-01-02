@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -31,14 +31,13 @@ import { eraser } from "@/vis/eraser/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
 import { latestSample } from "@/vis/latestSample/aether";
+import { level } from "@/vis/level/aether";
 import { line } from "@/vis/line/aether";
-import { scale } from "@/vis/scale/aether";
+import { readout } from "@/vis/readout/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { staleness } from "@/vis/staleness/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 /** @returns the registry of every component that the worker can build. */
 export const createRegistry = (): aether.ComponentRegistry => ({
@@ -55,13 +54,13 @@ export const createRegistry = (): aether.ComponentRegistry => ({
   ...line.REGISTRY,
   ...lineplot.REGISTRY,
   ...range.REGISTRY,
-  ...scale.REGISTRY,
+  ...level.REGISTRY,
   ...color.REGISTRY,
   ...setpoint.REGISTRY,
   ...staleness.REGISTRY,
   ...stateIndicator.REGISTRY,
   ...status.REGISTRY,
-  ...stringValue.REGISTRY,
+  ...readout.REGISTRY,
   ...symbolNode.REGISTRY,
   ...synnax.REGISTRY,
   ...telem.createRegistry(
@@ -69,7 +68,6 @@ export const createRegistry = (): aether.ComponentRegistry => ({
     (client) => new VideoFactory(client),
   ),
   ...theming.REGISTRY,
-  ...value.REGISTRY,
   ...log.REGISTRY,
   ...video.REGISTRY,
   ...table.REGISTRY,

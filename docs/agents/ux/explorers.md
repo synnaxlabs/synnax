@@ -13,10 +13,11 @@
 - Each bar is 42 px (7rem) tall. The filter bar grows when its chips wrap.
 - A narrow explorer never pushes a control out of the island. Below 900 px the chips
   take their own line under Filter and the actions. A chip wider than its line cuts its
-  value first, then its other parts, and fades each cut. Below 528 px the layouts show
-  only their icons, below 372 px the sort does, and below 282 px Filter does. Each one
-  is then a square with a tooltip that names it. Below 420 px the search folds to its
-  icon, and a press opens it over the views until it loses the focus with no term.
+  value first, then its other parts, and fades each cut. Below 528 px the layouts and
+  the grouping show only their icons, below 372 px the sort does, and below 282 px
+  Filter does. Each one is then a square with a tooltip that names it. Below 420 px the
+  search folds to its icon, and a press opens it over the views until it loses the focus
+  with no term.
 - The bars have no edit toggle. The search shows on every view. On a static view, and on
   a saved view that the user may update, the user changes the filters, the sort, and the
   layout. Other saved views show the filter chips, the sort, and the layout read-only.
@@ -26,8 +27,14 @@
   the grouping, in place of a layout select. The channel explorer groups by Folder,
   Device, Task, or No grouping. A group is one level deep: its heading gives the full
   path of a folder, joined with dots, and the count of its items.
+- The channel explorer sorts by Name or Largest first. While the largest are first, each
+  channel shows the size of its saved data, with a bar against the largest channel, in
+  place of its newest value. The heading of a group shows its total, and the group that
+  holds the most comes first. A channel with nothing saved says "No data". In a narrow
+  pane, the bar goes and the size stays.
 - While items are selected, the filter bar shows how many ("3 selected") with a close
-  button and Esc, those that a scroll or a search hides included.
+  button and Esc, those that a scroll or a search hides included. While the sort is by
+  size, it adds their total ("3 selected, 861 MB").
 - Mod+A selects every item only in an explorer that reads all its items at once. In one
   that reads pages, it would miss the items of a page not yet read.
 - A list shows no names over its columns. The parts of an item at its right edge, such
@@ -108,6 +115,18 @@
   and the state at the right edge. The state is that of the named record, and a click
   anywhere on the item opens that record. A task looks as it does in the Tasks toolbar.
   Labeled fields are for facts about the record of the page, such as Details.
+- A section whose change acts on live data, such as Calculation on a channel page, reads
+  as plain text and has an edit mode, so nobody takes typing for a live edit. A pencil
+  in the header opens it. The text stays where it was and becomes an editor. Nothing
+  changes before Save. A calculation has no other place to edit it: no menu, no palette
+  action, and a dialog that only creates.
+- The edit mode ends with Cancel and the filled Save (Cmd+Enter) at the bottom right, as
+  a dialog does. The header then holds no action. Cancel waits while a save is in
+  flight. A refused save keeps the text. Its error shows under the field at fault, or
+  else at the left of the buttons.
+- Each input in the edit mode has its name on its line and its help text under it. These
+  lines have no hover background. The plain text leaves out a field that is not set,
+  such as the primary input of a calculation. The edit mode always shows its input.
 - A section that shows one picture, such as Saved data, SHOULD need no labels: the
   place, the unit, and the words of a fact say what it is. Its main number sits beside
   its title in gray, and "Deletes after 90 days" sits at the right edge of the header.

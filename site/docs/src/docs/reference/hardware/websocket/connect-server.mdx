@@ -59,8 +59,10 @@ authentication, and headers. The Synnax Driver connects to it as a client. The
    [maximum message size](#maximum-message-size).
 9. Click **Connect**.
 
-The Console saves the server, but it does not connect to it. The Driver connects when a
-task on the server starts, and closes the connection when the last task stops.
+Before it saves, the Console has the Driver connect to the server once. If the test
+fails, the dialog shows the reason and keeps your entries. To save a server that is off,
+click **Save anyway**. After that, the Driver connects when a task on the server starts,
+and closes the connection when the last task stops.
 
   </Fragment>
   <Fragment slot="python">
@@ -159,12 +161,12 @@ certificate that Synnax keeps.
 The Driver sends the credentials on the request that opens the connection. Under
 **Security**, select how it logs in to the server in **Authentication**.
 
-| Console option | Sends                                                                                            |
-| -------------- | ------------------------------------------------------------------------------------------------ |
-| None           | No credentials.                                                                                  |
-| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                     |
-| API key        | The **Key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
-| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.            |
+| Console option | Sends                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------- |
+| None           | No credentials.                                                                                      |
+| Bearer token   | The **Token** in the header `Authorization: Bearer <token>`.                                         |
+| API key        | The **API key** in a header or a query parameter. Select one in **Send in**, and give it a **Name**. |
+| Username       | The **Username**, and the **Password** if you set one, in the `Authorization` header.                |
 
 In code, set `auth` to one of these types. `token`, `key`, and `password` are secret
 keys, not plain text. `username` is plain text. `password` is optional. With no

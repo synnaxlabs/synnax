@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -42,6 +42,7 @@ import (
 	v11 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v11"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -56,6 +57,7 @@ import (
 )
 
 //go:embed testdata/released/v0.61.4/*.hex testdata/released/v0.62.0/*.hex
+//go:embed testdata/released/v0.62.2/*.hex
 var released embed.FS
 
 // openStore returns a DB on kvDB that holds the schematic migrations through
@@ -666,7 +668,9 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		Expect(tankCopy.Data.Looks[0].Stroke).To(Equal(paint))
 	})
 
-	It("Should move the lock of each group box onto its node", func(ctx SpecContext) {
+	It("Should keep each group box where it is, with its outline and its lock", func(
+		ctx SpecContext,
+	) {
 		db := openShipped(ctx)
 		stored := decodeReleased[v13.Schematic]("locked_groups.hex")
 		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
@@ -678,7 +682,14 @@ var _ = Describe("A store from core/v0.62.0", func() {
 			return n.Key, n.Locked
 		})
 		Expect(locked).To(Equal([]string{"locked"}))
-		Expect(sc.Nodes[0].Config.Variant).To(Equal(schematic.GroupBoxNodeConfig{}))
+		var box schematic.GroupBoxNodeConfig
+		box.SetDefaults()
+		box.Label.Hidden = true
+		box.Padding = &schematic.Padding{Top: 40, Right: 20, Bottom: 20, Left: 20}
+		for i, x := range map[int]float64{0: 0, 3: 400} {
+			Expect(sc.Nodes[i].Config.Variant).To(Equal(box))
+			Expect(sc.Nodes[i].Position).To(Equal(spatial.XY{X: x}))
+		}
 		parents := lo.Map(sc.Nodes, func(n schematic.Node, _ int) *string {
 			return n.Parent
 		})
@@ -1534,4 +1545,116 @@ var _ = Describe("Stored v13 selects", func() {
 			{Key: "on", Name: "On", Value: 1},
 		}))
 	})
+
+	It("Should send the same quantity once its channel gets a unit and moves to "+
+		"another one", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("valve_panel_a.hex")
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		svc := openService(ctx, db)
+		const command channel.Key = 1048588
+		// expectUnits checks the unit of each select that the panel has.
+		expectUnits := func(unit string) {
+			GinkgoHelper()
+			var units []string
+			for _, n := range retrieveSchematic(ctx, db, stored.Key).Nodes {
+				if c, ok := n.Config.Variant.(schematic.SelectNodeConfig); ok {
+					Expect(c.CommandChannel).To(Equal(command))
+					units = append(units, c.Units)
+				}
+			}
+			Expect(units).To(HaveLen(7))
+			Expect(units).To(HaveEach(unit))
+		}
+		expectUnits("")
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.AdoptUnits(ctx, tx, map[channel.Key]channel.UnitLabel{
+				command: {New: "psi"},
+			}, nil)
+		})).To(Succeed())
+		expectUnits("")
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.KeepUnits(ctx, tx, command, channel.UnitMove{
+				Old: "psi", New: "bar",
+			}, nil)
+		})).To(Succeed())
+		expectUnits("psi")
+	})
+})
+
+var _ = Describe("Controls from core/v0.62.2", func() {
+	// expectControls checks that each button and the setpoint keep their settings, and
+	// that no button shows a state and no setpoint shows step buttons. An import drops
+	// the key of each channel that its Core does not have.
+	expectControls := func(s schematic.Schematic, imported bool) {
+		GinkgoHelper()
+		ch := func(key channel.Key) channel.Key {
+			if imported {
+				return 0
+			}
+			return key
+		}
+		plain := defaults.Fill(vis.ButtonConfig{})
+		styled := plain
+		styled.CommandChannel = ch(1048584)
+		styled.OnClickDelay = 500 * telem.Millisecond
+		styled.Mode = vis.ButtonModePulse
+		styled.FillColor = &servicecolor.Ref{Variant: servicecolor.FixedRef{
+			Value: color.Color{R: 220, G: 40, B: 40, A: 255},
+		}}
+		held := plain
+		held.CommandChannel = ch(1048585)
+		held.Mode = vis.ButtonModeMomentary
+		setpoint := defaults.Fill(vis.SetpointConfig{})
+		setpoint.CommandChannel = ch(1048586)
+		setpoint.StateChannel = ch(1048587)
+		setpoint.StalenessTimeout = 10 * telem.Second
+		setpoint.Units = "psi"
+		got := make(map[string]any, len(s.Nodes))
+		for _, n := range s.Nodes {
+			Expect(n.Config.Validate()).To(Succeed(), n.Name)
+			switch c := n.Config.Variant.(type) {
+			case schematic.ButtonNodeConfig:
+				got[n.Name] = c.ButtonConfig
+			case schematic.SetpointNodeConfig:
+				got[n.Name] = c.SetpointConfig
+			}
+		}
+		Expect(got).To(Equal(map[string]any{
+			"Plain": plain, "Styled": styled, "Held": held, "Setpoint": setpoint,
+		}))
+	}
+
+	It("Should open with no state and no step buttons", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeRecord[v13.Schematic]("v0.62.2", "controls.hex")
+		Expect(gorp.NewCreate[v13.Key, *v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		expectControls(retrieveSchematic(ctx, db, stored.Key), false)
+	})
+
+	It("Should import from a file with no state and no step buttons",
+		func(ctx SpecContext) {
+			var id resource.ID
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = imexSvc.Import(
+					ctx,
+					tx,
+					LoadEnvelope("testdata/released/v0.62.2/controls.json"),
+					imex.ImportOptions{
+						Parent:        proj.ResourceID(),
+						RenameIfTaken: true,
+					},
+				)
+				return err
+			})).To(Succeed())
+			expectControls(
+				retrieveSchematic(ctx, db, MustSucceed(uuid.Parse(id.Key))),
+				true,
+			)
+		})
 })

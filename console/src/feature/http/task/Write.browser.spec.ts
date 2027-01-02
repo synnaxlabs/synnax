@@ -27,6 +27,7 @@ import {
 } from "@/platform/icd/testutil";
 import {
   clickListButton,
+  commitFieldInput,
   deployAndAwaitTask,
   expectRedeployTooltip,
   findDetailsButton,
@@ -98,7 +99,12 @@ const createEndpoint = (
   icd: ic.key,
   message: {
     message: message.key,
-    bindings: fields.map((f) => ({ type: "channel", field: f.key, channel: 0 })),
+    bindings: fields.map((f) => ({
+      type: "channel",
+      field: f.key,
+      channel: 0,
+      name: "",
+    })),
     disabledBindings: [],
   },
 });
@@ -460,7 +466,7 @@ describe("Write", () => {
       }),
     );
     await selectField("value");
-    await screen.findByDisplayValue(
+    await screen.findByPlaceholderText(
       `${channel.escapeInvalidName(httpServer.name)}_valves_3_value_cmd`,
     );
   });
@@ -472,7 +478,7 @@ describe("Write", () => {
       createEndpoint("ep1", ic, message, [value]),
     ]);
     const source = await selectField("value");
-    await screen.findByDisplayValue(
+    await screen.findByPlaceholderText(
       `${channel.escapeInvalidName(httpServer.name)}_setpoint_value_cmd`,
     );
     expect(source.getByText("New channel")).toBeTruthy();
@@ -489,7 +495,7 @@ describe("Write", () => {
     const name = `${channel.escapeInvalidName(httpServer.name)}_valve_1_value_cmd`;
     const fields = await screen.findAllByRole("treeitem", { name: /^value/ });
     fireEvent.click(fields[1]);
-    expect(await screen.findByDisplayValue(`${name}_2`)).toBeTruthy();
+    expect(await screen.findByPlaceholderText(`${name}_2`)).toBeTruthy();
   });
 
   it("should give two endpoints of one method and path command channels of their own", async () => {
@@ -509,6 +515,27 @@ describe("Write", () => {
     expect(first).not.toBe(0);
     expect(second).not.toBe(0);
     expect(second).not.toBe(first);
+  });
+
+  it("should create the command channel of a field in the folder that its name gives", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const { container, draft } = await renderWrite([
+      createEndpoint("ep1", ic, message, [value]),
+    ]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^value/ }));
+    const path = `${uniqueName("engine")}.fuel.valve_cmd`;
+    commitFieldInput(await screen.findByLabelText("Channel name"), path);
+    const { config } = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      HTTP.Task.WRITE_SCHEMAS,
+    );
+    const [made] = await client.channels.lookUp(firstChannels(config.endpoints), {
+      includePath: true,
+    });
+    expect(made.path).toBe(path);
   });
 
   it("should keep the command channels of a deployed endpoint when its path changes", async () => {
@@ -572,7 +599,7 @@ describe("Write", () => {
     fireEvent.blur(input);
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].message?.bindings).toEqual([
-        { type: "channel", field: value.key, channel: 0 },
+        { type: "channel", field: value.key, channel: 0, name: "" },
         { type: "value", field: mode.key, value: { type: "string", value: "auto" } },
       ]),
     );
@@ -616,7 +643,7 @@ describe("Write", () => {
     });
     ep.message = {
       message: message.key,
-      bindings: [{ type: "channel", field: value.key, channel: cmd.key }],
+      bindings: [{ type: "channel", field: value.key, channel: cmd.key, name: "" }],
       disabledBindings: [],
     };
     const { draft } = await renderWrite([ep]);
@@ -780,8 +807,8 @@ describe("Write", () => {
     ]);
     expect(channels.map((ch) => ch.dataType.toString())).toEqual(["float64", "uint8"]);
     expect(off.message?.bindings).toEqual([
-      { type: "channel", field: value.key, channel: 0 },
-      { type: "channel", field: open.key, channel: 0 },
+      { type: "channel", field: value.key, channel: 0, name: "" },
+      { type: "channel", field: open.key, channel: 0, name: "" },
     ]);
   });
 });

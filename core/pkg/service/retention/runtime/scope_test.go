@@ -10,6 +10,9 @@
 package runtime_test
 
 import (
+	"slices"
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -93,4 +96,38 @@ var _ = Describe("Applied", func() {
 			Expect(appliedTo(ctx, channel.Key(1<<20+9999))).Error().
 				To(MatchError(query.ErrNotFound))
 		})
+})
+
+var _ = Describe("Losses", func() {
+	rule := func(keep *telem.TimeSpan) retention.Rule {
+		return retention.Rule{Key: uuid.New(), Keep: keep}
+	}
+	var (
+		short   = rule(new(7 * telem.Day))
+		long    = rule(new(30 * telem.Day))
+		forever = rule(nil)
+		applied = func(r retention.Rule, keys ...channel.Key) []runtime.Applied {
+			return []runtime.Applied{{Rule: r, Channels: keys}}
+		}
+	)
+
+	DescribeTable("Should return the channels that a shorter rule applies to now",
+		func(before, after []runtime.Applied, losses []runtime.Loss) {
+			Expect(runtime.Losses(before, after)).To(Equal(losses))
+		},
+		Entry("a shorter rule", applied(long, 1, 2), applied(short, 2, 1),
+			[]runtime.Loss{
+				{Channel: 2, Before: long, After: short},
+				{Channel: 1, Before: long, After: short},
+			}),
+		Entry("a first rule", nil, applied(long, 1),
+			[]runtime.Loss{{Channel: 1, After: long}}),
+		Entry("a first rule that keeps all data", nil, applied(forever, 1), nil),
+		Entry("a longer rule", applied(short, 1), applied(long, 1), nil),
+		Entry("the same rule", applied(short, 1), applied(short, 1), nil),
+		Entry("no rule any more", applied(short, 1), nil, nil),
+		Entry("one of two channels",
+			slices.Concat(applied(long, 1), applied(short, 2)), applied(short, 1, 2),
+			[]runtime.Loss{{Channel: 1, Before: long, After: short}}),
+	)
 })

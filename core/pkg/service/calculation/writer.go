@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package calculation
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -166,26 +167,13 @@ func (w Writer) CreateOutput(
 	}
 	output.DataType = result.ChanDataType
 	if err = w.channelWriter().Create(ctx, &output); err != nil {
-		return nil, withoutPosition(err)
+		return nil, channel.WithoutPosition(err)
 	}
 	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
 	return []channel.Channel{output}, nil
-}
-
-// withoutPosition returns err, an error of a channel create of one output, without the
-// position 0 that starts its path.
-func withoutPosition(err error) error {
-	pe, ok := errors.AsType[validate.PathError](err)
-	if !ok || len(pe.Path) == 0 || pe.Path[0] != "0" {
-		return err
-	}
-	if len(pe.Path) == 1 {
-		return pe.Err
-	}
-	return validate.PathedError(pe.Err, pe.Path[1:]...)
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
@@ -430,8 +418,8 @@ func (w Writer) compileAnalyzed(
 }
 
 // settleUnits returns the units of c, which writes output. It leaves out the entries
-// that ignore the unit of a channel when c computes the same values without all of
-// them.
+// that ignore the unit of a channel when c reads and writes the same numbers without
+// all of them.
 func (w Writer) settleUnits(
 	ctx context.Context,
 	output channel.Channel,
@@ -461,7 +449,8 @@ func (w Writer) settleUnits(
 			return nil, err
 		}
 	}
-	if !mods[0].SameCode(mods[1]) {
+	if !mods[0].SameCode(mods[1]) ||
+		!maps.Equal(mods[0].Dependencies.Units, mods[1].Dependencies.Units) {
 		return c.Units, nil
 	}
 	return following.Units, nil

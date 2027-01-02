@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { scheduler } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -318,6 +318,20 @@ describe("Select rename", () => {
       expect([...shown]).toEqual(["Other"]);
     });
 
+    it("should end the edit once the new name arrives", async () => {
+      await rename(option("Second Item"));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        await userEvent.keyboard("Other{Enter}");
+        expect(countEditors()).toBe(1);
+        // The clock stops when the name arrives, before the limit of the wait for it.
+        await act(async () => await vi.advanceTimersByTimeAsync(50));
+        expect(countEditors()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should end only the edit on Escape", async () => {
       await rename(option("Second Item"));
       await userEvent.keyboard("Other{Escape}");
@@ -335,6 +349,25 @@ describe("Select rename", () => {
       await waitFor(() => expect(countEditors()).toBe(0));
       await userEvent.keyboard("{ArrowDown}{Enter}");
       await waitFor(() => expect(onChange).toHaveBeenCalledWith("2"));
+    });
+
+    it("should answer a key as soon as the edit ends", async () => {
+      await rename(option("Second Item"));
+      // The observer runs right after React removes the editor, before any other task.
+      const ended = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (countEditors() > 0) return;
+          observer.disconnect();
+          fireEvent.keyDown(search(), { key: "ArrowDown" });
+          fireEvent.keyUp(search(), { key: "ArrowDown" });
+          fireEvent.keyDown(search(), { key: "Enter" });
+          resolve();
+        });
+        observer.observe(document.body, { subtree: true, childList: true });
+      });
+      await userEvent.keyboard("Other{Enter}");
+      await ended;
+      expect(onChange).toHaveBeenCalledWith("2");
     });
 
     it("should move the caret on a click in the name", async () => {
@@ -419,7 +452,13 @@ describe("Select rename", () => {
   });
 
   describe("a save that a modal confirms", () => {
-    const Confirmed = (): ReactElement => {
+    interface ConfirmedProps {
+      /** Whether the list gets the new name after a save. */
+      lands?: boolean;
+    }
+
+    const Confirmed = ({ lands = true }: ConfirmedProps): ReactElement => {
+      const [entries, setEntries] = useState(TEST_DATA);
       const [settle, setSettle] = useState<{ saved: (ok: boolean) => void } | null>(
         null,
       );
@@ -428,10 +467,14 @@ describe("Select rename", () => {
         setSettle(null);
       };
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
-        data: TEST_DATA,
+        data: entries,
       });
-      const save = async (): Promise<boolean> =>
-        await new Promise<boolean>((saved) => setSettle({ saved }));
+      const save = async (name: string): Promise<boolean> => {
+        const ok = await new Promise<boolean>((saved) => setSettle({ saved }));
+        if (ok && lands)
+          setEntries((prev) => prev.map((e) => (e.key === "2" ? { ...e, name } : e)));
+        return ok;
+      };
       return (
         <>
           <Select.Single<string, TestEntry>
@@ -464,10 +507,19 @@ describe("Select rename", () => {
       );
     };
 
-    it.each(["Yes", "No"])("should keep the list open on %s", async (choice) => {
+    it.each([
+      { title: "on Yes", choice: "Yes", name: "Other" },
+      { title: "on No", choice: "No", name: "Second Item" },
+      {
+        title: "when the new name never arrives",
+        choice: "Yes",
+        lands: false,
+        name: "Second Item",
+      },
+    ])("should keep the list open $title", async ({ choice, lands, name }) => {
       await renderThemed(
         <Shortcut.Provider>
-          <Confirmed />
+          <Confirmed lands={lands} />
         </Shortcut.Provider>,
       );
       await userEvent.click(screen.getByText("First Item"));
@@ -480,7 +532,7 @@ describe("Select rename", () => {
       await waitFor(() => expect(confirm.isConnected).toBe(false));
       await waitFor(() => expect(countEditors()).toBe(0));
       expect(option.isConnected).toBe(true);
-      expect(option.textContent).toEqual("Second Item");
+      expect(option.textContent).toEqual(name);
       expect(document.activeElement).toBe(screen.getByRole("textbox"));
     });
   });

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -19,24 +19,18 @@ run in a row moves it. A run that did not compare keeps the state. The script pr
 base when the head is not ahead of it, and refuses a base that is not a commit SHA.
 """
 
-import io
 import json
 import re
-import subprocess
 import sys
-import zipfile
-from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any
 
-Api = Callable[..., bytes]
+from nightly_artifact import Api, gh, last
 
 ARTIFACT = "go-bench-base"
 STATE = "state.json"
 BENCH = "Go benchmarks / "
-WORKFLOW = ".github/workflows/nightly.yaml"
 SHA = re.compile(r"[0-9a-f]{40}")
 BASE_FAILED = re.compile(r"base (\S+) failed: ")
 HEAD_FAILED = re.compile(r"head (\S+) failed: ")
@@ -103,49 +97,15 @@ def advance(
     ]
 
 
-def gh(*args: str) -> bytes:
-    """Calls the GitHub API with the gh CLI."""
-    return subprocess.run(["gh", "api", *args], capture_output=True, check=True).stdout
-
-
-def trusted(run: dict[str, Any]) -> bool:
-    """Returns True if run is a scheduled nightly run of this repository on main."""
-    return bool(
-        run["event"] == "schedule"
-        and run["path"] == WORKFLOW
-        and run["head_branch"] == "main"
-        and run["head_repository"]["id"] == run["repository"]["id"]
-    )
-
-
 def last_state(api: Api, repo: str, run_id: int) -> tuple[int, str, State] | None:
     """Returns the run, head, and state of the newest earlier scheduled nightly run
     that left a state."""
-    found = [
-        a
-        for line in api(
-            "--paginate",
-            f"repos/{repo}/actions/artifacts?name={ARTIFACT}&per_page=100",
-            "--jq",
-            ".artifacts[] | tojson",
-        ).splitlines()
-        if not (a := json.loads(line))["expired"]
-        and a["workflow_run"]["head_repository_id"]
-        == a["workflow_run"]["repository_id"]
-        and a["workflow_run"]["id"] < run_id
-    ]
-    for artifact in sorted(found, key=lambda a: a["workflow_run"]["id"], reverse=True):
-        run = json.loads(
-            api(f"repos/{repo}/actions/runs/{artifact['workflow_run']['id']}")
-        )
-        if not trusted(run):
-            continue
-        data = api(f"repos/{repo}/actions/artifacts/{artifact['id']}/zip")
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            raw = json.loads(z.read(STATE))
-        state = State(sha(raw["base"]), int(raw.get("failures", 0)))
-        return run["id"], sha(run["head_sha"]), state
-    return None
+    found = last(api, repo, run_id, ARTIFACT, STATE)
+    if found is None:
+        return None
+    run, raw = found
+    state = State(sha(raw["base"]), int(raw.get("failures", 0)))
+    return run["id"], sha(run["head_sha"]), state
 
 
 def bench(
@@ -176,11 +136,11 @@ def bench(
 
 def base(api: Api, repo: str, run_id: int, head: str) -> tuple[State, list[str]]:
     """Returns the state of this run, and the warnings to post."""
-    last = last_state(api, repo, run_id)
-    if last is None:
+    previous = last_state(api, repo, run_id)
+    if previous is None:
         parent = json.loads(api(f"repos/{repo}/commits/{head}"))["parents"][0]["sha"]
         return State(sha(parent)), []
-    last_run, last_head, state = last
+    last_run, last_head, state = previous
     return advance(state, last_head, *result(*bench(api, repo, last_run)))
 
 

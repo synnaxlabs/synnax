@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -297,12 +297,23 @@ class TestArc:
         assert text_of(got).raw == "x := 1"
 
     def test_rename_module(self, client: sy.Synnax) -> None:
-        """Should refuse a module name that is not an identifier."""
-        name = f"mod_{uuid4().hex}"
-        module = client.arcs.create(name=name, type="module")
-        with pytest.raises(sy.ValidationError, match="letters, digits"):
-            client.arcs.rename(module.key, "not an identifier")
-        assert client.arcs.retrieve(key=module.key).name == name
+        """Should keep the handle of a module that takes any new name."""
+        handle = f"mod_{uuid4().hex}"
+        module = client.arcs.create(name=handle, type="module")
+        name = f"Pump start {uuid4()}"
+        client.arcs.rename(module.key, name)
+        got = client.arcs.retrieve(handle=handle)
+        assert got.key == module.key
+        assert got.name == name
+
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create an Arc with a handle and refuse it for a second Arc."""
+        handle = f"Pump_{uuid4().hex}"
+        arc = client.arcs.create(name=f"test-arc-{uuid4()}", handle=handle)
+        assert arc.handle == handle
+        assert client.arcs.retrieve(handle=[handle]) == [arc]
+        with pytest.raises(sy.ValidationError, match=f'handle "{handle}" is already'):
+            client.arcs.create(name=f"test-arc-{uuid4()}", handle=handle.lower())
 
     def test_rename_missing(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when no Arc has the key."""
@@ -637,6 +648,9 @@ class TestArcTask:
             )
             for name in ("level", "copy")
         )
+        client.channels.dispatch(
+            level.key, [sy.channel.set_unit(sy.channel.SetUnitPayload(unit="psi"))]
+        )
         arc = client.arcs.create(
             name=f"test-arc-copy-{uuid4()}",
             mode="text",
@@ -674,12 +688,28 @@ class TestArcTask:
         edit = sy.channel.set(
             sy.channel.SetPayload(path=["data_type"], value=sy.DataType.FLOAT64)
         )
-        for programs in (
-            client.arcs.retrieve_affected_programs(channel=level.key, actions=[edit]),
-            client.arcs.retrieve_affected_programs(tasks=[task.key]),
+        for programs, refused, moves in (
+            (
+                client.arcs.retrieve_affected_programs(
+                    channel=level.key, actions=[edit]
+                ),
+                [True],
+                [],
+            ),
+            # The new unit skips samples, and the new type stops the next start.
+            (
+                client.arcs.retrieve_affected_programs(tasks=[task.key]),
+                [False, True],
+                [(level.key, "psi", "V")],
+            ),
         ):
             assert [p.record.key for p in programs.programs] == [str(arc.key)]
-            assert [c.refused for c in programs.programs[0].changes] == [True]
+            assert [c.refused for c in programs.programs[0].changes] == refused
+            assert [(m.channel, m.old, m.new) for m in programs.unit_moves] == moves
+        corrected = client.arcs.retrieve_affected_programs(
+            tasks=[task.key], correct_units=True
+        )
+        assert corrected.unit_moves == []
         assert client.channels.retrieve(level.key).data_type == sy.DataType.INT16
 
     def test_retrieve_affected_programs_of_missing_arc(self, client: sy.Synnax) -> None:

@@ -11,7 +11,6 @@ package unit
 
 import (
 	"context"
-	"encoding/json/v2"
 	"path"
 	"slices"
 
@@ -43,14 +42,10 @@ const (
 // Push returns an error wrapping query.ErrNotFound when the Core has no such user or no
 // remote.
 func (s *Service) Push(ctx context.Context, by user.Key) (remote.Push, error) {
-	var u user.User
-	if err := s.cfg.User.NewRetrieve().
-		Where(user.MatchKeys(by)).
-		Entry(&u).
-		Exec(ctx, s.cfg.DB); err != nil {
+	author, err := s.authorOf(ctx, s.cfg.DB, by)
+	if err != nil {
 		return remote.Push{}, err
 	}
-	author := git.Author{Name: u.Name, Email: by.String() + emailDomain}
 	return s.cfg.Remote.Push(ctx, author, func(
 		ctx context.Context, tx gorp.Tx, taken remote.Taken,
 	) error {
@@ -147,14 +142,12 @@ func (p push) projects(
 		return nil, err
 	}
 	for folder, content := range files {
-		var named struct {
-			Name string `json:"name"`
-		}
-		if json.Unmarshal([]byte(content), &named) != nil || named.Name == "" {
+		name := nameOf(content)
+		if name == "" {
 			continue
 		}
-		folders[named.Name] = append(
-			folders[named.Name], path.Join(projectsFolder, folder),
+		folders[name] = append(
+			folders[name], path.Join(projectsFolder, folder),
 		)
 	}
 	return folders, nil

@@ -26,6 +26,7 @@ import { resizePage } from "@/testutil";
 interface FooterParams {
   variant: status.Variant;
   message?: string;
+  description?: string;
   onBack?: () => void;
   onConnect?: () => void;
   onSaveAnyway?: () => void;
@@ -36,6 +37,7 @@ interface FooterParams {
 const Footer: Modals.Content<FooterParams, void> = ({
   variant,
   message,
+  description,
   onBack,
   onConnect = () => {},
   onSaveAnyway,
@@ -49,6 +51,7 @@ const Footer: Modals.Content<FooterParams, void> = ({
       reason={reason ?? null}
       variant={variant}
       message={message}
+      description={description}
       testing={testing}
       onConnect={onConnect}
       onSaveAnyway={onSaveAnyway}
@@ -109,9 +112,13 @@ describe("ConnectFooter", () => {
     expect(screen.getByText("Start the Driver on Node 1.")).toBeTruthy();
   });
 
-  it("should show code in the message of a failed connection as code", async () => {
+  it("should show code in the reason of a failure as code", async () => {
     await renderModalOpener(useOpen, [
-      { variant: "error", message: "Cannot reach `opc.tcp://host:4840`." },
+      {
+        variant: "error",
+        message: "Failed to connect",
+        description: "Cannot reach `opc.tcp://host:4840`.",
+      },
     ]);
     const code = await screen.findByRole("code");
     expect(code.textContent).toBe("opc.tcp://host:4840");

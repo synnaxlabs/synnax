@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,6 +10,7 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
@@ -124,15 +125,14 @@ Broker struct {
         @ref kind      place
         @ref on_delete restrict
     }
-    name       string         {
-        @doc value         "is a human-readable name for the broker."
+    name       resource.Name  {
+        @doc value     "is a human-readable name for the broker."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     address    net.Address    {
         @doc value """
@@ -211,6 +211,7 @@ Broker struct {
     @create
     @doc value     "is an MQTT broker that a rack connects to."
     @go entry      "mqtt_broker"
+    @go imex
     @go marshal
     @go migrate
     @resource type "mqtt_broker"

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import type { FC, PropsWithChildren } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import { Arc } from "@/arc";
+import type { Channel } from "@/channel";
 import { Flux } from "@/flux";
 import {
   createAsyncSynnaxWrapper,
@@ -427,20 +428,21 @@ describe("Arc queries", () => {
       expect(result.current.form.get(path.name).status.variant).toBe("error");
     });
 
-    it("should not create a module whose name is not an identifier", async () => {
+    it("should create a module whose name is not a handle", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
       await waitFor(() => expect(result.current.variant).toBe("success"));
+      const suffix = id.create();
       act(() => {
-        result.current.form.set(path.name, "bad name");
+        result.current.form.set(path.name, `Pump Start ${suffix}`);
         result.current.form.set(path.type, "module");
       });
       await act(async () => {
         result.current.save();
       });
-      expect(result.current.form.value().key).toBeUndefined();
-      const { status } = result.current.form.get(path.name);
-      expect(status.variant).toBe("error");
-      expect(status.message).toContain("must start with a letter or underscore");
+      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+      const { key } = result.current.form.value();
+      assert(key != null);
+      expect((await client.arcs.retrieve(key)).handle).toEqual(`Pump_Start_${suffix}`);
     });
   });
 
@@ -693,9 +695,11 @@ describe("Arc queries", () => {
   });
 
   describe("units", () => {
-    const createReader = async (): Promise<{ ch: channel.Channel; arc: arc.Arc }> => {
+    const createReader = async (
+      unit = "",
+    ): Promise<{ ch: channel.Channel; arc: arc.Arc }> => {
       const [ch, out] = await client.channels.create([
-        { name: `pressure_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `pressure_${id.create()}`, dataType: "float32", virtual: true, unit },
         { name: `high_${id.create()}`, dataType: "boolean", virtual: true },
       ]);
       const created = await createTestArc({
@@ -727,26 +731,37 @@ describe("Arc queries", () => {
     });
 
     it("useResultAffectedPrograms asks again once its answer is discarded", async () => {
-      const { ch, arc: a } = await createReader();
-      const query = { arc: a.key };
+      const { ch, arc: a } = await createReader("bar");
+      const query = {
+        key: ch.key,
+        unitLabels: [{ key: channel.UNLABELED_UNIT, unit: "bar" }],
+      };
+      const initialProps: { query: Channel.EditParams | null } = { query };
       const { result, rerender } = renderHook(
-        (q: Arc.AffectedProgramsQuery | null) => ({
-          changes: Arc.useResultAffectedPrograms(q),
+        (props: typeof initialProps) => ({
+          changes: Arc.useResultAffectedPrograms(props.query),
           invalidate: Arc.useInvalidateAffectedPrograms(),
         }),
-        { wrapper, initialProps: query as Arc.AffectedProgramsQuery | null },
+        { wrapper, initialProps },
       );
       await waitFor(() => expect(result.current.changes.data?.programs).toEqual([]));
-      rerender(null);
-      await labelUnit(ch, "bar");
+      rerender({ query: null });
+      await labelUnit(ch, "psi");
       result.current.invalidate(query);
-      rerender(query);
+      rerender({ query });
       await waitFor(() =>
         expect(result.current.changes.data?.programs).toEqual([
           {
             record: arc.resourceID(a.key),
             name: a.name,
-            changes: [{ line: 1, message: "50psi is 3.44738 bar", refused: false }],
+            changes: [
+              {
+                line: 1,
+                message: "50psi is 3.44738 bar",
+                refused: false,
+                blocking: false,
+              },
+            ],
           },
         ]),
       );
