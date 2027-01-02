@@ -129,6 +129,17 @@ var _ = Describe("Type Unification", func() {
 				Entry("for a float with no unit", &float, nil, false),
 			)
 
+			It("Should take the unit of a later use with LateUnits", func() {
+				system := constraints.New()
+				system.LateUnits = true
+				lit := literal("lit", &integer, nil)
+				system.AddLiteral(lit)
+				Expect(system.AddEquality(generic, lit, nil, "test")).To(Succeed())
+				Expect(system.AddCompatible(generic, bar, nil, "test")).To(Succeed())
+				Expect(system.Unify()).To(Succeed())
+				Expect(system.ApplySubstitutions(generic)).To(Equal(bar))
+			})
+
 			DescribeTable("Should keep the unit of a calculation with the literal",
 				func(constraint *types.Type) {
 					system := constraints.New()

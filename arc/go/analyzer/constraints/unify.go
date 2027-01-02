@@ -299,7 +299,7 @@ func (s *System) literalIntoGeneric(a, b types.Type) (types.Type, types.Type, bo
 // keeps unit as a literal does, and returns that variable. So the value takes its unit
 // from the literal, even none, and never from a later use.
 func (s *System) fixUnit(generic types.Type, unit *types.Unit) types.Type {
-	if s.literals.Contains(generic.Name) {
+	if s.LateUnits || s.literals.Contains(generic.Name) {
 		return generic
 	}
 	fixed := types.WithUnit(generic, unit)
@@ -369,7 +369,7 @@ func (s *System) unifyTypeVariableWithVisited(
 // takes the unit of tv, which can be that of a calculation with a literal.
 func (s *System) substitution(tv types.Type) (types.Type, bool) {
 	t, exists := s.Substitutions[tv.Name]
-	if t.Kind == types.KindVariable && tv.Unit != nil {
+	if t.Kind == types.KindVariable && tv.Unit != nil && !s.LateUnits {
 		t = types.WithUnit(t, tv.Unit)
 	}
 	return t, exists

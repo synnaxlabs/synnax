@@ -73,6 +73,9 @@ type System struct {
 	literals set.Set[string]
 	// Constraints holds all type relationships to be solved.
 	Constraints []Constraint
+	// LateUnits lets a generic call on a literal take its unit from a later use, as a
+	// v0.62 Core did. Only the upgrade of the text of such a Core sets it.
+	LateUnits bool
 }
 
 // New creates an empty constraint system.

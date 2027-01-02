@@ -101,6 +101,7 @@ type hint struct {
 func (w *unitWriter) casts() []text.Edit {
 	// It knows no literals, so each takes the unit that it meets, as in a v0.62 Core.
 	w.solved = constraints.New()
+	w.solved.LateUnits = true
 	for _, c := range w.ctx.Constraints.Constraints {
 		if w.solved.UnifyConstraint(c) != nil {
 			break // A v0.62 Core refused the text too.
