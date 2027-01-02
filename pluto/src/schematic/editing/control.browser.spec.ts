@@ -462,7 +462,7 @@ describe("Schematic editing", () => {
         node: (rate: channel.Key) => NewNode["config"],
       ): Promise<Late> => {
         const draws = new Map<string, () => void>();
-        class LateValue extends readout.Numeric {
+        class LateReadout extends readout.Numeric {
           override afterUpdate(ctx: aether.Context): void {
             super.afterUpdate(ctx);
             draws.set(this.key, () =>
@@ -483,7 +483,7 @@ describe("Schematic editing", () => {
             position: { x: 300, y: 200 },
             config: node(await createChannel()),
           },
-          options: { registry: { [readout.Numeric.TYPE]: LateValue } },
+          options: { registry: { [readout.Numeric.TYPE]: LateReadout } },
           release: () => {
             for (const draw of draws.values()) draw();
           },

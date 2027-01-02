@@ -18,9 +18,9 @@ import { Notation } from "@/notation";
 import { Unit } from "@/unit";
 import { Staleness } from "@/vis/staleness";
 
-type ValueTelemFormT = vis.NumericTelemConfig & Unit.Settings;
+type TelemConfig = vis.NumericTelemConfig & Unit.Settings;
 
-const path = deep.path<ValueTelemFormT>();
+const path = deep.path<TelemConfig>();
 
 /** AveragingField edits how many samples a readout averages. */
 export const AveragingField = (): ReactElement => {

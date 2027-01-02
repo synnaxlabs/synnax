@@ -119,7 +119,7 @@ const LAYOUT_CTX: Parameters<readout.Numeric["layout"]>[0] = {
   viewportScale: scale.XY.IDENTITY,
 };
 
-describe("value/aether/Value", () => {
+describe("readout/aether/Numeric", () => {
   describe("schema", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = readout.Numeric.z.parse({ box: BOX, telem: TELEM });

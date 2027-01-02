@@ -135,7 +135,7 @@ const CASES: Case[] = [
   { zoom: 1.5, pan: xy.construct(-15, -9), whole: false },
 ];
 
-describe("Value", () => {
+describe("readout/aether/Numeric", () => {
   for (const { zoom, pan, whole } of CASES)
     it(`should draw at zoom ${zoom} what a ${zoom}x denser canvas draws`, () => {
       const viewport = scale.XY.magnify(xy.construct(zoom)).translate(pan);

@@ -138,14 +138,14 @@ const Contend = ({ keys }: { keys: channel.Key[] }): ReactElement => (
   </Flex.Box>
 );
 
-interface ValueNodeProps {
+interface ReadoutNodeProps {
   aetherKey: string;
   box: box.Box;
   telem: telem.NumberSourceSpec;
   cell: boolean;
 }
 
-const ValueNode = ({ aetherKey, box: b, telem: t, cell }: ValueNodeProps): null => {
+const ReadoutNode = ({ aetherKey, box: b, telem: t, cell }: ReadoutNodeProps): null => {
   Readout.useNumeric({
     aetherKey,
     box: b,
@@ -186,7 +186,7 @@ const Values = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   return (
     <Aether.Composite path={path}>
       {Array.from({ length: VALUES }, (_, i) => (
-        <ValueNode
+        <ReadoutNode
           key={i}
           aetherKey={`value-${i}`}
           box={cellBox(grid, i)}
@@ -213,7 +213,7 @@ const Table = ({ keys }: { keys: channel.Key[] }): ReactElement => {
   return (
     <Aether.Composite path={path}>
       {keys.map((key, i) => (
-        <ValueNode
+        <ReadoutNode
           key={key}
           aetherKey={`cell-${key}`}
           box={cellBox(grid, i)}
