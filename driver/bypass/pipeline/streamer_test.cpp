@@ -22,7 +22,6 @@
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
-#include "x/cpp/unit/unit.h"
 
 #include "driver/bypass/pipeline/streamer.h"
 #include "driver/pipeline/control.h"
@@ -224,7 +223,7 @@ TEST(StreamerTest, SetChannelsKeepsBusChannelsWhenCoreRejects) {
 }
 
 /// @brief it should read bar from a writer of the bus as psi, with the Core up and with
-/// the Core down, and say that nobody knows the unit of a writer that names none.
+/// the Core down, and leave a writer that names no unit.
 TEST(StreamerTest, ConvertsBusFramesIntoItsUnits) {
     const synnax::framer::Units bar{{1, {.key = 2, .text = "bar"}}};
     const synnax::framer::Units psi{{1, {.key = 1, .text = "psi"}}};
@@ -245,7 +244,6 @@ TEST(StreamerTest, ConvertsBusFramesIntoItsUnits) {
         bus->publish(float_frame(50));
         const auto plain = ASSERT_NIL_P(streamer->read());
         EXPECT_FLOAT_EQ(plain.at<float>(1, 0), 50);
-        EXPECT_EQ(plain.series->at(0).unit_key, x::unit::UNKNOWN_KEY);
         streamer->close_send();
         ASSERT_NIL(streamer->close());
     }

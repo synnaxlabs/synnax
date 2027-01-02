@@ -40,7 +40,8 @@ x::telem::Frame read(const x::telem::Frame &frame, const Units &from, Units to) 
     bus.publish(frame, Origin(1, {}, from));
     Delivery next;
     EXPECT_TRUE(sub->try_pop(next));
-    UnitReader(std::move(to)).convert(next.frame, next.units ? *next.units : Units{});
+    if (next.units != nullptr)
+        UnitReader(std::move(to)).convert(next.frame, *next.units);
     return std::move(next.frame);
 }
 }
@@ -235,12 +236,11 @@ TEST(UnitReaderTest, LeavesText) {
     EXPECT_EQ(out.series->at(0).unit_key, 0);
 }
 
-/// @brief it should give a frame of a writer that names no unit as it is, and say that
-/// nobody knows its unit.
+/// @brief it should give a frame of a writer that names no unit as it is.
 TEST(UnitReaderTest, LeavesAWriterThatNamesNoUnit) {
     const auto out = read(frame_of(5, {1}), {}, {{5, {.key = 1, .text = "psi"}}});
     EXPECT_FLOAT_EQ(out.series->at(0).at<float>(0), 1);
-    EXPECT_EQ(out.series->at(0).unit_key, x::unit::UNKNOWN_KEY);
+    EXPECT_EQ(out.series->at(0).unit_key, 0);
 }
 
 /// @brief it should give a reader that names no unit the unit that the writer named.

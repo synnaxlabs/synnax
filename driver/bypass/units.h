@@ -77,9 +77,9 @@ public:
     /// the reader reads, into a new buffer, since the readers of the bus share one. A
     /// reader from before the channel had a unit reads in the first unit of the
     /// channel. Samples that do not convert stay as they are, with the key of their own
-    /// unit. So do samples of a channel that lost its unit, or that the writer does not
-    /// name, but with UNKNOWN_KEY, since the reader can have loaded the channel before
-    /// that.
+    /// unit. So do samples of a channel that lost its unit, but with UNKNOWN_KEY, since
+    /// the reader can have loaded the channel before that. Text and booleans measure
+    /// nothing, so they get the key of the reader.
     /// @param written the units that the writer of frame names.
     void convert(x::telem::Frame &frame, const synnax::framer::Units &written) {
         if (this->units.empty()) return;
@@ -93,10 +93,7 @@ public:
                 continue;
             }
             const auto from = written.find(channel);
-            if (from == written.end()) {
-                if (!to->second.text.empty()) series.unit_key = x::unit::UNKNOWN_KEY;
-                continue;
-            }
+            if (from == written.end()) continue;
             settle(to->second, from->second);
             if (from->second.key == to->second.key &&
                 (!to->second.named() || from->second.text == to->second.text))

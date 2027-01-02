@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -441,6 +441,14 @@ public:
             canceler
         );
         if (auto err = forwarder->opened()) return {nullptr, err};
+        // A channel that cfg does not name is in the unit that it has at the open, as
+        // in the Core. The Core and the spool have cfg without these names.
+        for (const auto &ch: opener->channels())
+            if (ch.unit_key != 0)
+                cfg.units.try_emplace(
+                    ch.key,
+                    synnax::channel::Unit{.key = ch.unit_key, .text = ch.unit}
+                );
         // Writer closes the gate before it destroys the forwarder.
         this->states->open_gate(
             local,

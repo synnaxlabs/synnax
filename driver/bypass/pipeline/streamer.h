@@ -125,10 +125,9 @@ public:
         Delivery local;
         while (this->subscription->try_pop(local)) {
             if (local.frame.empty()) continue;
-            {
-                static const synnax::framer::Units UNNAMED{};
+            if (local.units != nullptr) {
                 std::lock_guard lock(this->units_mu);
-                this->units.convert(local.frame, local.units ? *local.units : UNNAMED);
+                this->units.convert(local.frame, *local.units);
             }
             VLOG(1) << "[bus.streamer] delivering local frame with "
                     << local.frame.size() << " channels (bypassed Core)";
