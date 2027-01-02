@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,9 @@ import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -63,7 +63,7 @@ const setup = async (name: string, rows: number = 1) => {
     client,
     additionalRegistry: {
       ...table.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...bandStrip.REGISTRY,
       ...setpoint.REGISTRY,
     },

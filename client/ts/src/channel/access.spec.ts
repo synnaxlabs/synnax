@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
+import { mustAt, uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { policy } from "@/access/policy";
@@ -65,12 +65,12 @@ describe("channel", () => {
       expect(retrieved.dataType.equals(randomChannel.dataType)).toBe(true);
     });
 
-    it("should make a calculation readable only to a caller who can retrieve it", async () => {
+    it("should name the calculation only to a caller who can retrieve it", async () => {
       const calculated = await newCalculatedChannel(client, "return 1");
       const userClient = await createClientWith(["retrieve"]);
       const hidden = await userClient.channels.retrieve(calculated.key);
       expect(hidden.calculated).toBe(true);
-      expect(channel.isCalculationReadable(hidden.payload)).toBe(false);
+      expect(hidden.payload.calculation).toBeUndefined();
       expect(
         await userClient.calculations.retrieve({
           output: calculated.key,
@@ -78,7 +78,7 @@ describe("channel", () => {
         }),
       ).toEqual([]);
       const shown = await client.channels.retrieve(calculated.key);
-      expect(channel.isCalculationReadable(shown.payload)).toBe(true);
+      expect(shown.payload.calculation).toBeDefined();
     });
 
     it("should allow the caller to create channels with the correct policy", async () => {
@@ -157,19 +157,22 @@ describe("channel", () => {
     });
 
     it("should refresh the other channels and drop a channel the caller lost on a reconcile", async () => {
-      const [kept, lost] = await client.channels.create([
+      const channels = await client.channels.create([
         { name: `ch_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
         { name: `ch_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
       ]);
+      const kept = mustAt(channels, 0);
+      const lost = mustAt(channels, 1);
       const r = await createEmptyRole(client);
-      const [, cut] = await client.access.policies.create(
-        [kept, lost].map((ch): policy.New => ({
+      const policies = await client.access.policies.create(
+        channels.map((ch): policy.New => ({
           name: ch.name,
           role: r.key,
           objects: [channel.resourceID(ch.key)],
           actions: ["retrieve"],
         })),
       );
+      const cut = mustAt(policies, 1);
       const u = await createTestUser(client, { role: r.key });
       const userClient = createTestClientAs(u.username, u.password);
       await userClient.channels.retrieve([kept.key, lost.key]);

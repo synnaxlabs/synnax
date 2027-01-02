@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { ICD } from "@/platform/icd";
@@ -278,6 +279,20 @@ describe("ICD inferred formats", () => {
       ["Untitled", "plant/oven"],
     ])("should reject %j as a name for %j", (name, base) => {
       expect(ICD.namedBy(name, base)).toBe(false);
+    });
+  });
+
+  describe("nameEnumerations", () => {
+    it("should leave out a space at the end of the name of a field", () => {
+      const { field, enumeration } = ICD.createReadField(
+        { pointer: "/mode", kind: "string", enumLabels: ["auto", "manual"] },
+        "mode ",
+      );
+      assertDefined(enumeration);
+      const created = new Map([[enumeration.key, enumeration]]);
+      expect(ICD.nameEnumerations("Plant", [field], created)).toEqual([
+        { ...enumeration, name: "Plant: mode" },
+      ]);
     });
   });
 });

@@ -37,6 +37,8 @@ const std::vector<std::pair<x::errors::Error, Kind>> KINDS = {
     {LICENSE_EXPIRED, Kind::TRANSIENT},
     {DISK_FULL, Kind::TRANSIENT},
     {IN_PROGRESS, Kind::TRANSIENT},
+    {auth::ERR_SESSION_REVOKED, Kind::REJECTED},
+    {auth::ERR_PASSWORD_CHANGED, Kind::REJECTED},
     {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
     {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
     {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},

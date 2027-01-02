@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
@@ -29,7 +30,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -129,11 +129,13 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		Entry("ICD", func() resource.ID { return flow.ResourceID() }),
 	)
 
-	It("Should leave the placement out of every member of a project bundle", func(
+	It("Should leave the placement out of every file of a project copy", func(
 		ctx SpecContext,
 	) {
-		files, _ := MustSucceed2(l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, nil))
-		Expect(files).To(HaveLen(6))
+		files := Contents(MustSucceed(l.Bundle.Export(ctx, db, proj.Key, readAll)))
+		Expect(
+			files,
+		).To(HaveKey("projects/exported/schematics/propulsion/schematic.json"))
 		for path, data := range files {
 			By(path)
 			expectUnplaced(data)

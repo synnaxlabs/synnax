@@ -11,11 +11,13 @@ package arc
 
 import (
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -339,6 +341,13 @@ func (s textSweeper) forgettable(doc text.Document) []crdt.ID {
 	return dead
 }
 
+// followsUnit returns whether an action drops the unit of a channel.
+func followsUnit(actions []Action) bool {
+	return slices.ContainsFunc(actions, func(a Action) bool {
+		return a.Type == ActionTypeFollowUnit
+	})
+}
+
 // containsTextEdit reports whether actions includes a character insertion or deletion,
 // the edits that restart an Arc's quiescence window.
 func containsTextEdit(actions []Action) bool {
@@ -350,22 +359,26 @@ func containsTextEdit(actions []Action) bool {
 	return false
 }
 
-// Handle applies the set to the Arc's name or project, or the graph's node inputs.
+// Handle applies the set to the Arc's name, handle, or project, or the graph's node
+// inputs.
 func (p SetPayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Set(p))
 }
 
-// Handle applies the remove to the Arc's name or project, or the graph's node inputs.
+// Handle applies the remove to the Arc's name, handle, or project, or the graph's node
+// inputs.
 func (p RemovePayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Remove(p))
 }
 
-// Handle applies the insert to the Arc's name or project, or the graph's node inputs.
+// Handle applies the insert to the Arc's name, handle, or project, or the graph's node
+// inputs.
 func (p InsertPayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Insert(p))
 }
 
-// Handle applies the move to the Arc's name or project, or the graph's node inputs.
+// Handle applies the move to the Arc's name, handle, or project, or the graph's node
+// inputs.
 func (p MovePayload) Handle(state Arc) (Arc, error) {
 	return edit(state, patch.Move(p))
 }
@@ -373,19 +386,22 @@ func (p MovePayload) Handle(state Arc) (Arc, error) {
 // document is the part of an Arc, outside its graph, that path actions edit.
 type document struct {
 	Name    string       `json:"name"`
+	Handle  string       `json:"handle"`
 	Project *project.Key `json:"project,omitzero"`
 }
 
-// edit applies a path action to the Arc's name or project, or to the inputs of the node
-// that its path names. A path to another field is rejected.
+// edit applies a path action to the Arc's name, handle, or project, or to the inputs of
+// the node that its path names. A path to another field is rejected.
 func edit(state Arc, a patch.Action) (Arc, error) {
 	if patch.Field(a) != "graph" {
 		b := state.Base()
-		d, err := patch.Edit(document{Name: b.Name, Project: b.Project}, a)
+		d, err := patch.Edit(
+			document{Name: b.Name, Handle: b.Handle, Project: b.Project}, a,
+		)
 		if err != nil {
 			return Arc{}, err
 		}
-		b.Name, b.Project = d.Name, d.Project
+		b.Name, b.Handle, b.Project = d.Name, d.Handle, d.Project
 		state.SetBase(b)
 		return state, nil
 	}
@@ -405,4 +421,12 @@ func edit(state Arc, a patch.Action) (Arc, error) {
 		return Arc{}, err
 	}
 	return state, editErr
+}
+
+// Handle removes the unit that the Arc names for the channel.
+func (p FollowUnitPayload) Handle(state Arc) (Arc, error) {
+	b := state.Base()
+	b.Units = channel.DropUnit(b.Units, p.Channel)
+	state.SetBase(b)
+	return state, nil
 }

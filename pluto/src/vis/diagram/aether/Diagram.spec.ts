@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,8 +14,8 @@ import { aetherTest } from "@/aether/testutil";
 import { telemTest } from "@/telem/aether/testutil";
 import { describeChildRenders, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const REGION = box.construct({ x: 0, y: 0 }, { x: 100, y: 100 });
 
@@ -128,7 +128,7 @@ describe("Diagram", () => {
   describe("elements", () => {
     // A value with no text draws nothing, so each value shows one.
     const valueAt = (y: number) => ({
-      type: value.Value.TYPE,
+      type: readout.Numeric.TYPE,
       state: {
         box: box.construct({ x: 0, y }, { width: 60, height: 30 }),
         telem: telemTest.numberSourceSpec(telemTest.source<number>(1)),
@@ -141,7 +141,7 @@ describe("Diagram", () => {
         state: { position: xy.ZERO, zoom: 1, region: REGION, visible: true },
         render: recorder,
         registry: {
-          ...value.REGISTRY,
+          ...readout.REGISTRY,
           [aetherTest.Composite.TYPE]: aetherTest.Composite,
         },
         children,
@@ -151,10 +151,10 @@ describe("Diagram", () => {
 
     it("should draw the elements after one that fails", () => {
       const { h } = mount({ a: valueAt(0), b: valueAt(40) });
-      vi.spyOn(h.child<value.Value>("a"), "draw").mockImplementation(() => {
+      vi.spyOn(h.child<readout.Numeric>("a"), "draw").mockImplementation(() => {
         throw new Error("element blew up");
       });
-      const next = vi.spyOn(h.child<value.Value>("b"), "draw");
+      const next = vi.spyOn(h.child<readout.Numeric>("b"), "draw");
       h.component.render();
       expect(next).toHaveBeenCalled();
       expect(h.providers.status?.state.statuses.at(-1)?.message).toEqual(
@@ -176,7 +176,7 @@ describe("Diagram", () => {
       const { h } = mount({ a: valueAt(0), b: valueAt(40) });
       const order: string[] = [];
       for (const key of ["a", "b"]) {
-        const el = h.child<value.Value>(key);
+        const el = h.child<readout.Numeric>(key);
         const draw = el.draw.bind(el);
         const afterDraw = el.afterDraw.bind(el);
         vi.spyOn(el, "draw").mockImplementation((...args) => {

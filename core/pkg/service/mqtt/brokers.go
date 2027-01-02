@@ -159,7 +159,7 @@ func (b brokers) config(ctx context.Context, key broker.Key) (clientConfig, erro
 			return err
 		}
 		var err error
-		cfg, err = b.clientConfig(ctx, snap, found)
+		cfg, err = b.clientConfig(ctx, snap, found, b.secrets.Lookup(ctx, snap))
 		return err
 	})
 	if err != nil {
@@ -168,12 +168,13 @@ func (b brokers) config(ctx context.Context, key broker.Key) (clientConfig, erro
 	return cfg, nil
 }
 
-// clientConfig returns the config of the client of br, with the password and the
-// certificates that the Core's rack reads in snap.
+// clientConfig returns the config of the client of br, with the password from lookup
+// and the certificates that the Core's rack reads in snap.
 func (b brokers) clientConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	br broker.Broker,
+	lookup secret.Lookup,
 ) (clientConfig, error) {
 	cfg := clientConfig{
 		clientID:  deriveClientID(br.Key.String()),
@@ -210,11 +211,11 @@ func (b brokers) clientConfig(
 	if a, ok := br.Auth.Variant.(broker.UsernameAuth); ok {
 		cfg.username = a.Username
 		if a.Password != nil {
-			values, err := b.secrets.Reveal(ctx, snap, *a.Password)
+			password, err := lookup(*a.Password)
 			if err != nil {
 				return clientConfig{}, err
 			}
-			cfg.password = string(values[*a.Password])
+			cfg.password = string(password)
 		}
 	}
 	return cfg, nil

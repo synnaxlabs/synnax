@@ -619,7 +619,7 @@ export const heal = (
   const nodes = new Map(current.nodes.map((n) => [n.key, n]));
   for (const key of removed) {
     const pipes = held(key);
-    pipes.forEach(drop);
+    for (const pipe of pipes) drop(pipe);
     const node = nodes.get(key);
     if (node == null) continue;
     if (!Edge.Lines.solid(Node.routingOf(node.config))) continue;
@@ -640,7 +640,7 @@ export const heal = (
     if (pipes.length >= before(node.key) || !goes) continue;
     vanished.push(node.key);
     if (pipes.length === 0) continue;
-    pipes.forEach((e) => edges.delete(e.key));
+    for (const e of pipes) edges.delete(e.key);
     const pipe = join(node.key, [pipes[0], pipes[1]], centerOf(node), estimate(nodes));
     edges.set(pipe.key, pipe);
   }
@@ -921,15 +921,14 @@ export const convert = ({
       paths.set(keys.head, [...t.points.slice(0, t.part + 1), t.at]);
       paths.set(keys.tail, [t.at, ...t.points.slice(t.part + 1)]);
       const reach = xy.distance(point.position, t.at);
-      pair.forEach((pipe, j) =>
+      for (const [j, pipe] of pair.entries())
         move(
           pipe,
           at,
           { node, param: PORT[sides[j]] },
           t.at,
           (c) => side(t, c) == null || xy.distance(point.position, c) <= reach,
-        ),
-      );
+        );
       const far = pipes.get(beyond)!;
       near = far.source.node === node ? far.source : far.target;
       const points = paths.get(beyond)!;

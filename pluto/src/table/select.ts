@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import {
   type RowLayout,
 } from "@/table/layout";
 import { Merge } from "@/table/merge";
+import { rectOf, sizesOf } from "@/table/sizing";
 
 const ARROWS: Record<string, xy.XY> = {
   ArrowUp: { x: 0, y: -1 },
@@ -36,6 +37,12 @@ interface Ends {
   anchor: string;
   head: string;
 }
+
+const endsOf = (cells: string[]): Ends | null => {
+  const [anchor] = cells;
+  const head = cells.at(-1);
+  return anchor == null || head == null ? null : { anchor, head };
+};
 
 // The cell that the keys go on from once the selected cells are gone.
 interface Place {
@@ -157,14 +164,13 @@ export const useSelect = ({
   // The caller owns the selection and can change it, so a block with an end that is no
   // longer selected gives way to one from the first to the last selected cell.
   const currentBlock = (): Ends | null => {
+    if (selectedRef.current.length === 0) return null;
     const keys = new Set(selectedRef.current);
     const cells = rowsRef.current.flatMap((r) => r.cells.filter((c) => keys.has(c)));
     const block = blockRef.current;
     if (block != null && cells.includes(block.anchor) && cells.includes(block.head))
       return block;
-    const [anchor] = cells;
-    const head = cells.at(-1);
-    return anchor == null || head == null ? null : { anchor, head };
+    return endsOf(cells);
   };
 
   const commit = (cells: string[], block: Ends | null): void => {
@@ -174,11 +180,7 @@ export const useSelect = ({
     onChange?.(cells);
   };
 
-  const select = (cells: string[]): void => {
-    const [anchor] = cells;
-    const head = cells.at(-1);
-    commit(cells, anchor == null || head == null ? null : { anchor, head });
-  };
+  const select = (cells: string[]): void => commit(cells, endsOf(cells));
 
   // Selects the block between two cells, which holds all of each merged cell in it. The
   // letters and the numbers select only their own columns and rows.
@@ -267,29 +269,35 @@ export const useSelect = ({
     if (editable) select(rowsRef.current.flatMap(({ cells }) => cells));
   };
 
-  // Scrolls no further than it takes to show the cell beside the frozen ones.
+  // Scrolls no further than it takes to show the cell beside the frozen ones. The cell
+  // may not be on the page, so its place comes from the sizes.
   const reveal = (cell: string): void => {
-    const view = ref.current?.closest(`.${SCROLL_CLASS}`);
-    const cells = Merge.allOf(mergesRef.current, [cell]);
-    const [el, lastEl] = [cells[0], cells[cells.length - 1]].map((key) =>
-      ref.current?.querySelector(`td[id="${key}"]`),
-    );
-    const at = findCellPosition(rowsRef.current, cells[0]);
-    if (view == null || el == null || lastEl == null || at == null) return;
+    const el = ref.current;
+    const view = el?.closest(`.${SCROLL_CLASS}`);
+    const own = findCellPosition(rowsRef.current, cell);
+    if (el == null || view == null || own == null) return;
+    const { start: at, end } = extentOf(cell, own);
+    const sizes = sizesOf({ rows: rowsRef.current, columns: columnsRef.current });
+    const rect = rectOf(sizes, at, end);
+    const table = el.getBoundingClientRect();
     const shown = view.getBoundingClientRect();
-    // The scrollbars cover what is past the client size.
-    const { clientWidth, clientHeight } = view;
-    const { left, top } = el.getBoundingClientRect();
-    const { right, bottom } = lastEl.getBoundingClientRect();
     const stays = Frozen.staysOf(frozen, at);
-    const by = (dir: direction.Direction, start: number, end: number): number => {
+    // The scrollbars cover what is past the client size.
+    const by = (
+      dir: direction.Direction,
+      start: number,
+      length: number,
+      size: number,
+    ) => {
       if (stays[dir]) return 0;
-      const [from, size] =
-        dir === "x" ? [shown.left, clientWidth] : [shown.top, clientHeight];
-      const before = start - from - inset - frozen.size[dir];
-      return before < 0 ? before : Math.min(before, Math.max(0, end - from - size));
+      const before = start - frozen.size[dir];
+      if (before < 0) return before;
+      return Math.min(before, Math.max(0, inset + start + length - size));
     };
-    view.scrollBy(by("x", left, right), by("y", top, bottom));
+    view.scrollBy(
+      by("x", table.left - shown.left + rect.left, rect.width, view.clientWidth),
+      by("y", table.top - shown.top + rect.top, rect.height, view.clientHeight),
+    );
   };
 
   useLayoutEffect(() => {

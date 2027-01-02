@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import { table } from "@/table/aether";
+import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import {
   describeChildRenders,
@@ -19,9 +20,8 @@ import {
   renderAether,
 } from "@/testutil/internal";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const REGION = box.construct({ x: 100, y: 50 }, { width: 400, height: 300 });
 
@@ -45,7 +45,7 @@ const createNumber = (
   source = telemTest.source<number>(1),
   state: Record<string, unknown> = {},
 ): MountChild => ({
-  type: value.Value.TYPE,
+  type: readout.Numeric.TYPE,
   state: {
     box: box.construct(xy.ZERO, size),
     ...state,
@@ -55,7 +55,7 @@ const createNumber = (
 });
 
 const createText = (source: telemTest.TestSource<string>): MountChild => ({
-  type: stringValue.StringValue.TYPE,
+  type: readout.Text.TYPE,
   state: {
     box: box.construct(xy.ZERO, size),
     telem: telemTest.stringSourceSpec(source),
@@ -76,7 +76,7 @@ const mount = (
   const h = renderAether(table.Table, {
     state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS), ...state },
     render: recorder,
-    registry: { ...table.REGISTRY, ...value.REGISTRY },
+    registry: { ...table.REGISTRY, ...readout.REGISTRY },
     children: Array.isArray(cells)
       ? Object.fromEntries(
           cells.map((at) => [at, cellChild(at, { [valueKey(at)]: createNumber() })]),
@@ -93,8 +93,8 @@ const mount = (
     recorder.upper2d.raw.calls
       .filter(({ op }) => op === "setTransform")
       .map(({ args }) => ({ x: Number(args[4]), y: Number(args[5]) }));
-  const valueOf = (at: string): value.Value => {
-    const found = h.child<table.Cell>(at).getChild<value.Value>(valueKey(at));
+  const valueOf = (at: string): readout.Numeric => {
+    const found = h.child<table.Cell>(at).getChild<readout.Numeric>(valueKey(at));
     if (found == null) throw new Error(`no value in ${at}`);
     return found;
   };
@@ -323,7 +323,7 @@ describe("aether Table", () => {
       const { component } = renderAether(table.Table, {
         state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS), visible },
         render: canvasTest.record(),
-        registry: { ...table.REGISTRY, ...value.REGISTRY, ...stringValue.REGISTRY },
+        registry: { ...table.REGISTRY, ...readout.REGISTRY },
         children: {
           A3: cellChild("A3", { number: createNumber(number), text: createText(text) }),
         },
@@ -372,7 +372,7 @@ describe("aether Table", () => {
       const h = renderAether(table.Table, {
         state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
         render: recorder,
-        registry: { ...table.REGISTRY, ...value.REGISTRY, ...bandStrip.REGISTRY },
+        registry: { ...table.REGISTRY, ...readout.REGISTRY, ...bandStrip.REGISTRY },
         children: {
           A1: cellChild("A1", {
             bar: {
@@ -400,7 +400,7 @@ describe("aether Table", () => {
       const h = renderAether(table.Table, {
         state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
         render: recorder,
-        registry: { ...table.REGISTRY, ...value.REGISTRY },
+        registry: { ...table.REGISTRY, ...readout.REGISTRY },
         children: {
           A1: cellChild("A1", { first: createNumber(), second: createNumber() }),
         },
@@ -408,7 +408,7 @@ describe("aether Table", () => {
       recorder.clear();
       h.component.render();
       const widthOf = (part: string) =>
-        h.child<table.Cell>("A1").getChild<value.Value>(part)?.state.width;
+        h.child<table.Cell>("A1").getChild<readout.Numeric>(part)?.state.width;
       return { ops: recorder.upper2d.raw.calls.map(({ op }) => op), widthOf };
     };
 
@@ -500,7 +500,7 @@ describe("aether Table", () => {
     const h = renderAether(table.Table, {
       state: { region: REGION, columns: lanes(COLUMNS), rows: lanes(ROWS) },
       render: recorder,
-      registry: { ...table.REGISTRY, ...stringValue.REGISTRY },
+      registry: { ...table.REGISTRY, ...readout.REGISTRY },
       children: {
         A1: cellChild("A1", {
           text: createText(telemTest.source<string>("Open")),
@@ -554,7 +554,7 @@ describe("aether Table", () => {
       expect(box.right(damage[0])).toBeLessThan(box.right(at(100)));
     });
 
-    it("draws the value no more", () => {
+    it("draws the readout no more", () => {
       const { draw, drawn } = eraseFirst();
       draw();
       expect(drawn()).toEqual([{ x: 160, y: 50 }]);
@@ -569,8 +569,8 @@ describe("aether Table", () => {
         render: canvasTest.record(),
         registry: {
           ...table.REGISTRY,
-          ...value.REGISTRY,
-          [stringValue.StringValue.TYPE]: stringValue.StringValue,
+          ...readout.REGISTRY,
+          [readout.Text.TYPE]: readout.Text,
         },
         children: Object.fromEntries(
           Object.entries(parts).map(([at, part]) => [
@@ -607,6 +607,18 @@ describe("aether Table", () => {
     it("gives only the cells that it is asked for, also one out of view", () => {
       const parts = { A1: createNumber(), C3: createNumber() };
       expect(textsOf(parts, ["C3"])()).toEqual({ C3: "1.00" });
+    });
+
+    it("gives null for a number and a text that still load", () => {
+      const number = telemTest.source(NaN);
+      const text = telemTest.source("");
+      for (const source of [number, text]) source.status = telem.LOADING_STATUS;
+      const parts = { A1: createNumber(number), B1: createText(text) };
+      const texts = textsOf(parts, ["A1", "B1"]);
+      expect(texts()).toEqual({ A1: null, B1: null });
+      number.setValue(3);
+      text.setValue("Armed");
+      expect(texts()).toEqual({ A1: "3.00", B1: "Armed" });
     });
 
     it("leaves out a cell that has no value yet, and one that is gone", () => {

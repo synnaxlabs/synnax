@@ -55,11 +55,8 @@ describe("convergence property", () => {
       for (let r = 0; r < rounds; r++) {
         const roundEdits = docs.map((d) => randomEdit(rng, d));
         allEdits.push(...roundEdits);
-        roundEdits.forEach((e, origin) =>
-          docs.forEach((d, j) => {
-            if (j !== origin) e(d);
-          }),
-        );
+        for (const [origin, e] of roundEdits.entries())
+          for (const [j, d] of docs.entries()) if (j !== origin) e(d);
       }
       const [first, ...rest] = docs;
       assertDefined(first);

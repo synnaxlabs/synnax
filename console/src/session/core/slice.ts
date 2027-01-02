@@ -224,7 +224,7 @@ const { actions, reducer } = createSlice({
     },
     remove: (state, { payload: keys }: PayloadAction<RemovePayload>) => {
       const removed = array.toArray(keys);
-      removed.forEach((key) => delete state.cores[key]);
+      for (const key of removed) delete state.cores[key];
       state.order = state.order.filter((key) => !removed.includes(key));
       if (state.selected != null && removed.includes(state.selected))
         state.selected = undefined;
