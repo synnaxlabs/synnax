@@ -86,8 +86,11 @@ func (r *Runtime) PreviewProjects(
 	) (replication.Resolution, error) {
 		return r.cfg.Replication.ResolveDraft(ctx, snap, rule)
 	})
-	if err != nil || len(p.here) == 0 {
-		return []replication.ProjectPreview{}, err
+	if err != nil {
+		return nil, err
+	}
+	if len(p.here) == 0 {
+		return []replication.ProjectPreview{}, nil
 	}
 	if projects != nil {
 		p.picked = toPairs(projects)

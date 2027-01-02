@@ -310,7 +310,8 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should let two Cores keep a copy of each other", func(ctx SpecContext) {
-		l, back := plant.Pair(ctx, bench), bench.Pair(ctx, plant)
+		l := plant.Pair(ctx, bench)
+		back := bench.PairAs(ctx, plant, "To the plant", "From the bench")
 		onPlant := save(ctx, plant, of(bench.ClusterKey))
 		onBench := save(ctx, bench, of(plant.ClusterKey))
 		eventually(copied(ctx, bench, l.There)).
@@ -319,10 +320,11 @@ var _ = Describe("Run", func() {
 			Should(Equal(copies{onBench.Key: everything}))
 	})
 
-	It("Should use one of two links to a Core, and no status after its delete", func(
+	It("Should use one of two links to a Core, and then the other one", func(
 		ctx SpecContext,
 	) {
-		l, other := plant.Pair(ctx, bench), plant.Pair(ctx, bench)
+		l := plant.Pair(ctx, bench)
+		other := plant.PairAs(ctx, bench, "Second way out", "Second way in")
 		if other.Here.Compare(l.Here) < 0 {
 			l, other = other, l
 		}
@@ -336,6 +338,14 @@ var _ = Describe("Run", func() {
 			return plant.Link.NewWriter(tx).Delete(ctx, l.Here)
 		})).To(Succeed())
 		eventually(shown(ctx, plant, l.Here)).Should(BeEmpty())
+		// The bench still has its own link, and the rule on it.
+		eventually(shown(ctx, plant, other.Here)).Should(HaveExactElements(
+			HaveField("Description", ContainSubstring("Delete the old link there")),
+		))
+		Expect(bench.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return bench.Link.NewWriter(tx).Delete(ctx, l.There)
+		})).To(Succeed())
+		lookAgain(ctx, plant, other.Here)
 		eventually(copied(ctx, bench, other.There)).
 			Should(Equal(copies{p.Key: everything}))
 	})

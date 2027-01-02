@@ -302,7 +302,14 @@ var _ = Describe("Take", func() {
 			_ SpecContext, r *replication.OrderRule,
 		) {
 			r.Targets = []resource.ID{group.ResourceID(core.Metrics.Folder())}
-		}, "targets.0: the metrics of this Core stay on this Core"),
+		}, "targets.0: the metrics of a Core are never copied"),
+		Entry("with a folder in the metrics of this Core", func(
+			ctx SpecContext, r *replication.OrderRule,
+		) {
+			r.Targets = []resource.ID{group.ResourceID(createFolder(
+				ctx, tx, "Disk", new(group.ResourceID(core.Metrics.Folder())),
+			))}
+		}, "targets.0: the metrics of a Core are never copied"),
 		Entry("with a virtual channel", func(
 			ctx SpecContext, r *replication.OrderRule,
 		) {
@@ -360,7 +367,7 @@ var _ = Describe("Take", func() {
 	It("Should refuse a policy that another link has", func(ctx SpecContext) {
 		take(ctx, plant, order(first, 1, rig))
 		Expect(take(ctx, cloud, order(first, 2, tank))).
-			To(HaveExactElements(refused("Another link has this policy.")))
+			To(HaveExactElements(refused("Delete the old link there")))
 		Expect(targets(ctx, cloud)).To(BeEmpty())
 	})
 

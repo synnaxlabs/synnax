@@ -697,8 +697,6 @@ var _ = Describe("HTTP", func() {
 			},
 			Entry("user rename", "/user/rename"),
 			Entry("secret set", "/secret/set"),
-			Entry("replication rule create", "/link/replication/rule/create"),
-			Entry("replication rule dispatch", "/link/replication/rule/dispatch"),
 			Entry("certificate set", "/certificate/set"),
 			Entry("user change username", "/user/change-username"),
 			Entry("user set role", "/user/set-role"),

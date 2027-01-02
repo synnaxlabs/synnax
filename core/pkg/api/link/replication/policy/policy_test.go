@@ -170,9 +170,14 @@ var _ = Describe("Service", func() {
 			grant(ctx, access.ActionRetrieve, u.ResourceID(),
 				allPolicies, allLinks, allSamples)
 			keyed := KeyedCtx(AuthedCtx(ctx, u), uuid.New().String())
-			req := apipolicy.CreateRequest{Policies: []policy.Policy{newPolicy()}}
-			first := MustSucceed(create(keyed, req))
-			Expect(create(keyed, req)).To(Equal(first))
+			p := newPolicy()
+			send := func() (apipolicy.CreateResponse, error) {
+				return create(
+					keyed, apipolicy.CreateRequest{Policies: []policy.Policy{p}},
+				)
+			}
+			first := MustSucceed(send())
+			Expect(send()).To(Equal(first))
 			Expect(stored(ctx, first.Policies[0].Key)).To(Equal(first.Policies))
 		})
 	})

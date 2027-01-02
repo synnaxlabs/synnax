@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,14 +25,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/git"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 // NewBinder opens a bind.Service that checks access through the task holders and RBAC
-// of svc, the held tables of the API, and the mirror tables of channels, Git, and
-// sessions.
+// of svc, the held tables of the API, and the mirror tables of channels, Git,
+// sessions, and replication.
 func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 	ginkgo.GinkgoHelper()
 	return testutil.MustSucceed(bind.NewService(bind.ServiceConfig{
@@ -45,6 +47,8 @@ func NewBinder(db *gorp.DB, svc *service.Layer) *bind.Service {
 			channel.MirrorTables(),
 			git.MirrorTables(),
 			apiauth.MirrorTables(),
+			replication.MirrorTables(),
+			policy.MirrorTables(),
 		),
 	}))
 }

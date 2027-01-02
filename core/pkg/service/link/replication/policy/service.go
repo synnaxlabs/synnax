@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const goneTableName = "replication_policy_gone"
+const goneTableName = "gone_replication_policy"
 
 // ServiceConfig is the configuration for opening a Service.
 type ServiceConfig struct {

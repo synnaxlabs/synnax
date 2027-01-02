@@ -87,7 +87,7 @@ Gone struct {
         is a policy that was deleted. It stays, so that a Core with no connection at
         that time still hears of it.
     """
-    @go entry   "replication_policy_gone"
+    @go entry   "gone_replication_policy"
     @go marshal
     @go migrate
 }

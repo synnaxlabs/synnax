@@ -155,7 +155,8 @@ func (t *taking) judge(ctx context.Context, i int, o Order) error {
 	answer := func(r ResultVariant) { t.answers[i].Result = Result{Variant: r} }
 	last, isKnown := t.taken[o.Policy]
 	if isKnown && last.Link != t.Link {
-		answer(RefusedResult{Reason: "Another link has this policy."})
+		answer(RefusedResult{Reason: "That Core already copies for this policy over " +
+			"another link. Delete the old link there to use this one."})
 		return nil
 	}
 	if isKnown && last.Saved > o.Saved {

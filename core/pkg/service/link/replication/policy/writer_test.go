@@ -11,10 +11,12 @@ package policy_test
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -80,6 +82,23 @@ var _ = Describe("Writer", func() {
 		Expect(writer.CreateMany(ctx, &policies)).To(Succeed())
 		return policies[0]
 	}
+	// orders returns what policies ask of core. The store can also hold policies that
+	// other specs deleted.
+	orders := func(
+		ctx context.Context,
+		core uuid.UUID,
+		policies ...policy.Policy,
+	) []replication.Order {
+		GinkgoHelper()
+		return lo.Filter(
+			MustSucceed(svc.Orders(ctx, tx, core)),
+			func(o replication.Order, _ int) bool {
+				return slices.ContainsFunc(policies, func(p policy.Policy) bool {
+					return p.Key == o.Policy
+				})
+			},
+		)
+	}
 	refuse := func(ctx context.Context, p policy.Policy, reason string) {
 		GinkgoHelper()
 		Expect(writer.CreateMany(ctx, &[]policy.Policy{p})).To(beInvalid(reason))
@@ -114,7 +133,7 @@ var _ = Describe("Writer", func() {
 			Expect(writer.Delete(ctx, p.Key)).To(Succeed())
 			again := create(ctx, p)
 			Expect(again.Saved).To(BeNumerically(">", p.Saved))
-			Expect(svc.Orders(ctx, tx, plant)).To(HaveExactElements(SatisfyAll(
+			Expect(orders(ctx, plant, p)).To(HaveExactElements(SatisfyAll(
 				HaveField("Policy", p.Key), HaveField("Rule", Not(BeNil())),
 			)))
 		})
@@ -241,6 +260,18 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Delete", func() {
+		It("Should leave the other policies readable, and a new one possible", func(
+			ctx SpecContext,
+		) {
+			p, kept := create(ctx, of(plant)), create(ctx, of(bench))
+			Expect(writer.Delete(ctx, p.Key)).To(Succeed())
+			Expect(retrieve(ctx, kept.Key)).To(Equal(kept))
+			added := create(ctx, of(plant, rig))
+			var all []policy.Policy
+			Expect(svc.NewRetrieve().Entries(&all).Exec(ctx, tx)).To(Succeed())
+			Expect(all).To(ConsistOf(kept, added))
+		})
+
 		It("Should delete the policies, and ignore a key with none", func(
 			ctx SpecContext,
 		) {
@@ -263,7 +294,7 @@ var _ = Describe("Writer", func() {
 			p = create(ctx, p)
 			gone := create(ctx, of(bench))
 			Expect(writer.Delete(ctx, gone.Key)).To(Succeed())
-			Expect(svc.Orders(ctx, tx, plant)).To(HaveExactElements(
+			Expect(orders(ctx, plant, p, gone)).To(HaveExactElements(
 				Equal(replication.Order{
 					Policy: p.Key, Saved: p.Saved, Rule: &replication.OrderRule{
 						Targets: p.Cores[0].Targets,
@@ -277,7 +308,7 @@ var _ = Describe("Writer", func() {
 					HaveField("Rule", BeNil()),
 				),
 			))
-			Expect(svc.Orders(ctx, tx, bench)).
+			Expect(orders(ctx, bench, p, gone)).
 				To(HaveEach(HaveField("Rule", BeNil())))
 		})
 
@@ -286,13 +317,13 @@ var _ = Describe("Writer", func() {
 		) {
 			p := policy.Policy{Every: true, Samples: averages()}
 			p.Cores = []policy.Source{{Core: plant, Targets: []resource.ID{rig}}}
-			create(ctx, p)
-			Expect(svc.Orders(ctx, tx, plant)).To(HaveExactElements(
+			p = create(ctx, p)
+			Expect(orders(ctx, plant, p)).To(HaveExactElements(
 				HaveField("Rule", Equal(&replication.OrderRule{
 					Targets: []resource.ID{rig}, Samples: averages(),
 				})),
 			))
-			Expect(svc.Orders(ctx, tx, bench)).To(HaveExactElements(
+			Expect(orders(ctx, bench, p)).To(HaveExactElements(
 				HaveField("Rule", Equal(&replication.OrderRule{
 					Everything: true, Samples: averages(),
 				})),

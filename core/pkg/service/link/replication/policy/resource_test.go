@@ -62,6 +62,6 @@ var _ = Describe("Resources", func() {
 	})
 
 	It("Should name the table that a delete writes beside the policies", func() {
-		Expect(policy.MirrorTables()).To(ConsistOf("replication_policy_gone"))
+		Expect(policy.MirrorTables()).To(ConsistOf("gone_replication_policy"))
 	})
 })

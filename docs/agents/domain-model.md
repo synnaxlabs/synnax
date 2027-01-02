@@ -79,7 +79,7 @@ place a new fact, or review such a design. The principles behind it are in
     - Each kind has its own record type and service. No general policy record or engine
       goes over them. In code, `policy` alone means the access policy. A replication
       policy lives in `service/link/replication/policy`, and every stored and wire name
-      of it starts with `replication_policy`.
+      of it holds `replication_policy`.
     - A kind has up to three parts, each with one writer. The rule holds only what a
       person chose. The memory holds only the past facts that the next step needs and
       that the Core cannot work out again. The Core alone writes it, it has no API, and
