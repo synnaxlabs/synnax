@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,7 +59,7 @@ func UnsignedNegations[T antlr.ParserRuleContext](ctx context.Context[T]) []Nega
 		if !ok || negation.MINUS() == nil {
 			continue
 		}
-		typ = ctx.Constraints.ResolveExpression(typ)
+		typ = ctx.Constraints.ApplySubstitutions(typ)
 		if !typ.UnwrapChan().Unwrap().IsUnsignedInteger() || isInteger(operand) {
 			continue
 		}
