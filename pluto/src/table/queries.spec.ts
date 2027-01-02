@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { NotFoundError, query, table } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
-import { color, id, uuid } from "@synnaxlabs/x";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { color, DataType, id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { assert, beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Table } from "@/table";
 import {
@@ -965,6 +965,65 @@ describe("table queries", () => {
         });
       });
       await waitFor(() => expect(result.current.a).toEqual({ x: 0, y: 1 }));
+    });
+  });
+
+  describe("usePrepare", () => {
+    it("should leave no row to read when a large edit of another client shows", async () => {
+      await waitForStreamLive(client.connection);
+      const project = await client.projects.create({ name: id.create() });
+      const keys = Array.from({ length: 20 }, (_, y) => `a${y}`);
+      const { key } = await client.tables.create({
+        project: project.key,
+        name: "prepare",
+        rows: keys.map((cell, y) => ({
+          key: `r${y}`,
+          size: 36,
+          cells: [textCell(cell, "A")],
+        })),
+        columns: [{ key: "c0", size: 80 }],
+      });
+      const { result } = await renderHookSuspended(
+        () => {
+          Table.usePrepare({ key });
+          return {
+            rows: Table.useRows({ key }),
+            formats: Table.useFormats({ key }),
+            marks: Table.Merge.useMarks({ key }),
+            kept: Table.useKept({ key }),
+            groups: Table.useReadoutGroups({ key }),
+          };
+        },
+        { wrapper },
+      );
+      // Each reader keeps its result for a row once, in a WeakMap.
+      const kept = vi.spyOn(WeakMap.prototype, "set");
+      onTestFinished(() => kept.mockRestore());
+      const edited = new Set<unknown>();
+      // Runs after the handler of the hook, and before the edit shows.
+      const stop = client.tables.onPrepare(async ({ rows }) => {
+        rows.forEach((row) => edited.add(row));
+        kept.mockClear();
+        await Promise.resolve();
+      }, key);
+      onTestFinished(stop);
+      const { key: channel } = await client.channels.create({
+        name: `prepare_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const config = table.cellConfigZ.parse({ variant: "readout", channel });
+      const remote = createTestClient();
+      await remote.tables.retrieve(key);
+      await remote.tables.dispatch(
+        key,
+        keys.map((cell) => table.setCell({ cell: { key: cell, config } })),
+      );
+      await waitFor(() =>
+        expect(result.current.groups).toMatchObject([{ cells: keys }]),
+      );
+      expect(edited.size).toBe(keys.length);
+      expect(kept.mock.calls.filter(([row]) => edited.has(row))).toEqual([]);
     });
   });
 });
