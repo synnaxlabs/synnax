@@ -124,11 +124,13 @@ func (s *Service) projectOf(
 		return nil, nil
 	}
 	var p project.Project
-	err := s.cfg.Project.NewRetrieve().
+	if err := s.cfg.Project.NewRetrieve().
 		Where(project.MatchKeys(*c.Project)).
 		Entry(&p).
-		Exec(ctx, snap)
-	return &p, err
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return &p, nil
 }
 
 // authorOf returns the user with key as the author of a commit.
@@ -138,11 +140,13 @@ func (s *Service) authorOf(
 	key user.Key,
 ) (git.Author, error) {
 	var u user.User
-	err := s.cfg.User.NewRetrieve().
+	if err := s.cfg.User.NewRetrieve().
 		Where(user.MatchKeys(key)).
 		Entry(&u).
-		Exec(ctx, snap)
-	return git.Author{Name: u.Name, Email: key.String() + emailDomain}, err
+		Exec(ctx, snap); err != nil {
+		return git.Author{}, err
+	}
+	return git.Author{Name: u.Name, Email: key.String() + emailDomain}, nil
 }
 
 // pick returns the lines that c commits.
