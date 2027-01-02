@@ -355,6 +355,13 @@ var _ = Describe("Units of channels", func() {
 			"force * arm + torque + energy -> torque",
 			"incompatible dimensions: N·m vs J",
 			"a torque and an energy do not convert", ""),
+		Entry("a generic result of a literal in a product",
+			"import math\nmath.abs(-2V) * amp -> out_psi",
+			"incompatible dimensions: cannot write W to 'out_psi' (psi)",
+			"", "f64(math.abs(-2V) * amp) -> out_psi"),
+		Entry("a generic result of a literal in a sum",
+			"import math\nf64(amp + math.abs(-2mV)) -> out",
+			"incompatible dimensions: A vs mV", "", ""),
 		Entry("a unit under a number", "arm / 2s > 50m/s -> out_bool",
 			"undefined symbol: s", "", "arm / 2s > 50m/1s -> out_bool"),
 		Entry(
