@@ -155,7 +155,7 @@ func refusedFor(
 	snap gorp.Snapshot,
 	old link.Key,
 ) (ResultVariant, error) {
-	var l link.Link
+	var l *link.Link
 	if err := gorp.NewRetrieve[link.Key, *link.Link]().
 		Where(gorp.MatchKeys[link.Key, *link.Link](old)).
 		Entry(&l).
