@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -984,12 +984,14 @@ void Manager::execute_op(
             if (entry->instance == nullptr) {
                 LOG(WARNING) << "no task for command " << op.task_key;
                 // A start that failed on its own keeps its error, which says what to
-                // fix. A boot deploy is the first op of its task in a run, and a
-                // cancelled one gets no cleanup, so an error status now is its own.
-                const auto latest = this->statuses->latest(op.task_key);
-                const bool failed = latest.has_value() &&
-                                    latest->variant == synnax::status::VARIANT_ERROR;
-                if (op.cancelled != nullptr && op.cancelled->ended_by_stop() && !failed)
+                // fix.
+                if (auto failure = op.cancelled != nullptr ? op.cancelled->failure()
+                                                           : std::nullopt;
+                    failure.has_value() && !op.cmd.key.empty()) {
+                    failure->time = x::telem::Timestamp::now();
+                    failure->details.running = false;
+                    operation.answer(std::move(*failure));
+                } else if (op.cancelled != nullptr && op.cancelled->ended_by_stop())
                     this->answer_cancelled_start(op.task_key, operation);
                 else if (!op.cmd.key.empty())
                     this->refuse_command(op.task_key, operation);

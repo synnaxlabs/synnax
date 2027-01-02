@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -528,6 +528,8 @@ class CancelledConfigureFactory final : public Factory {
 public:
     /// @brief the description of the configure's own error, or empty for none.
     std::string error;
+    /// @brief how long a configure runs on after it sent its own error.
+    x::telem::TimeSpan linger = x::telem::TimeSpan(0);
     /// @brief true once a configure started to wait for its cancel.
     std::atomic<bool> waiting{false};
 
@@ -550,6 +552,7 @@ public:
         };
         status.description = this->error;
         ctx->set_status(status);
+        std::this_thread::sleep_for(this->linger.chrono());
         return {nullptr, true};
     }
 };
@@ -3915,6 +3918,44 @@ TEST_F(TaskManagerTest, StopKeepsTheErrorOfABootConfigureThatFailedOnItsOwn) {
     EXPECT_EQ(stopped.description, "Npcap is not installed");
 }
 
+/// @brief it should answer a stop with the error of a boot configure that runs on
+/// through several polls after it sent the error.
+TEST_F(TaskManagerTest, StopKeepsTheErrorOfABootConfigureThroughAPoll) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    auto factory = std::make_unique<CancelledConfigureFactory>();
+    factory->error = "Npcap is not installed";
+    factory->linger = 500 * x::telem::MILLISECOND;
+    auto *f = factory.get();
+    start_manager(std::move(factory), {.poll_interval = 50 * x::telem::MILLISECOND});
+    ASSERT_EVENTUALLY_TRUE(f->waiting.load());
+    send_stop(client, task);
+    const auto stopped = WAIT_FOR_TASK_STATUS(streamer, task, result_of("stop-cmd"));
+    EXPECT_EQ(stopped.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(stopped.message, "Failed to configure task");
+    EXPECT_EQ(stopped.description, "Npcap is not installed");
+}
+
+/// @brief it should send the error of a boot configure once when the stop that
+/// cancelled it has no key.
+TEST_F(TaskManagerTest, StopWithNoKeySendsNoSecondErrorOfABootConfigure) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    auto factory = std::make_unique<CancelledConfigureFactory>();
+    factory->error = "Npcap is not installed";
+    // The cache then sends the error before the stop runs.
+    factory->linger = 500 * x::telem::MILLISECOND;
+    auto *f = factory.get();
+    start_manager(std::move(factory));
+    ASSERT_EVENTUALLY_TRUE(f->waiting.load());
+    send_stop(client, task, "");
+    const auto got = statuses_until_command(task);
+    const auto errors = std::ranges::count_if(got, [](const auto &s) {
+        return s.variant == synnax::status::VARIANT_ERROR && s.details.cmd.empty();
+    });
+    EXPECT_EQ(errors, 1);
+}
+
 /// @brief it should join a second start of the same config to the running start, so
 /// the task starts once and both starts get its answer.
 TEST_F(TaskManagerTest, RepeatedStartJoinsTheRunningStart) {
@@ -5183,6 +5224,29 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     EXPECT_EQ(resent_failed.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(resent_failed.message, "Failed to start task");
     EXPECT_EQ(resent_failed.details.cmd, NO_COMMAND);
+}
+
+/// @brief it should give an error with no command to the newer operation of its task
+/// once an older one ended.
+TEST_F(SynnaxContextTest, GivesAnErrorToTheNewerOperationOfATask) {
+    const auto ctx = open_context(client, rack);
+    const auto key = x::uuid::create();
+    const auto begin = [&] {
+        return ctx->begin(key, "task", {}, "hash", x::telem::MINUTE);
+    };
+    const auto older = begin();
+    const auto newer = begin();
+    EXPECT_TRUE(ctx->end(older, "").empty());
+    synnax::task::Status error{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Failed to configure task",
+        .owner = synnax::task::resource_id(key),
+    };
+    ctx->set_status(error);
+    EXPECT_FALSE(older->failure().has_value());
+    ASSERT_TRUE(newer->failure().has_value());
+    EXPECT_EQ(newer->failure().value().message, "Failed to configure task");
+    EXPECT_TRUE(ctx->end(newer, "").empty());
 }
 
 /// @returns a status of server with message, which says whether the Driver reaches
