@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,7 +44,7 @@ type Writer interface {
 	// task warns, drops the frame, and keeps running: a command that waits out an
 	// outage is stale when it arrives. Any other error stops the task.
 	Write(ctx context.Context, fr framer.Frame) error
-	// Health blocks until the health of the writer changes or ctx is cancelled. A nil
+	// Health blocks until the health of the writer changes or ctx is canceled. A nil
 	// error reports a healthy writer. For an error that matches ErrTemporary the task
 	// warns until the next nil error. Any other error stops the task.
 	Health(ctx context.Context) error

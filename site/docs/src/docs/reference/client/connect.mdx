@@ -739,8 +739,11 @@ The TypeScript client offers SecP384r1MLKEM1024 and MLKEM1024 in Node.js with Op
 3.5 or later. When you set `tls.DEFAULT_ECDH_CURVE` or an OpenSSL configuration sets the
 groups, the client keeps them. In Node.js with an older OpenSSL, a request throws
 `KeyExchangeRefused` with the cause when a Core in `cnsa2` mode refuses the connection.
-In Bun, it offers MLKEM1024 when the Bun build has it, as Bun 1.4.5 does. Deno and
-browsers cannot choose the groups, so they cannot connect to a Core in `cnsa2` mode.
+In Bun, it offers MLKEM1024 when the Bun build has it, as Bun 1.4.5 does. In Deno and in
+browsers, the client cannot choose the groups. Deno cannot connect to a Core in `cnsa2`
+mode. A browser can connect only when it offers MLKEM1024, which Edge and Firefox do
+with a policy. See
+[Connect the Console to a CNSA 2.0 Core](/reference/enterprise/tls#connect-the-console-to-a-cnsa-20-core).
 
 <Divider.Divider x />
 
@@ -1096,7 +1099,8 @@ A Node.js script does not exit until you close the client.
   default="5 s"
 >
   How long to wait for a response. A number is seconds. An export, a plan, and an apply
-  of a tree have no limit.
+  of a tree have no limit. Neither do an export and an import of a project, nor a
+  request that can wait for the Git host.
 </Field.Item>
 
 <Field.Item

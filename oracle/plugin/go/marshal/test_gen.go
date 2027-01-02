@@ -156,16 +156,7 @@ func renderTestCodecFile(
 		return nil, nil
 	}
 	if r.fo.NeedsTypes {
-		const typesImport = "github.com/synnaxlabs/x/types"
-		if alias, ok := imports[typesImport]; ok {
-			// A uint12 or uint20 value already imports it. The caller reads imports to
-			// find name clashes, so it keeps the path.
-			r.fo.ExtraImports = maps.Clone(imports)
-			delete(r.fo.ExtraImports, typesImport)
-			r.fo.TypesAlias = alias
-		} else if importsName(imports, "types") {
-			r.fo.TypesAlias = "xtypes"
-		}
+		r.fo.setTypesAlias(imports)
 	}
 	tmpl, err := template.New("codec_test").Funcs(template.FuncMap{
 		"concreteGoType": concreteGoTypeForConstraint,
@@ -180,6 +171,20 @@ func renderTestCodecFile(
 		return nil, errors.Wrap(err, "failed to execute test template")
 	}
 	return content, nil
+}
+
+// setTypesAlias sets the alias of the x/types import of a file that also has imports.
+func (o *testFileOutput) setTypesAlias(imports map[string]string) {
+	const typesImport = "github.com/synnaxlabs/x/types"
+	if alias, ok := imports[typesImport]; ok {
+		// A uint12 or uint20 value already imports it. The caller reads imports to find
+		// name clashes, so it keeps the path.
+		o.ExtraImports = maps.Clone(imports)
+		delete(o.ExtraImports, typesImport)
+		o.TypesAlias = alias
+	} else if importsName(imports, "types") {
+		o.TypesAlias = "xtypes"
+	}
 }
 
 // importsName reports whether an import in imports binds name.

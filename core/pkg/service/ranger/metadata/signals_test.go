@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
@@ -91,5 +92,28 @@ var _ = Describe("Signals", func() {
 				),
 			))
 		}, 5*time.Second).Should(Succeed())
+	})
+
+	It("Should fail to open when another built-in holds the action channel", func(
+		ctx SpecContext,
+	) {
+		env := svctestutil.OpenSignals(ctx)
+		MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+			DB:    env.Node.DB,
+			Group: env.Group,
+		}))
+		ch := channel.Channel{
+			Name:     "sy_range_metadata_action_set",
+			DataType: telem.Uint8T,
+			Virtual:  true,
+			RawKey:   channel.FreeKey,
+		}
+		Expect(env.Node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return env.Channel.NewWriter(tx).Declare(ctx, &ch)
+		})).To(Succeed())
+		Expect(metadata.OpenService(ctx, metadata.ServiceConfig{
+			DB:      env.Node.DB,
+			Signals: env.Provider,
+		})).Error().To(MatchError(ContainSubstring("another data type")))
 	})
 })

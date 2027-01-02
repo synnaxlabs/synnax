@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -178,15 +178,15 @@ var _ = Describe("Keyed", func() {
 		It("Should cancel running callbacks, wait for them, and fail later triggers "+
 			"when ctx ends", func(ctx SpecContext) {
 			var (
-				started   = make(chan struct{})
-				cancelled = make(chan struct{})
+				started  = make(chan struct{})
+				canceled = make(chan struct{})
 			)
 			k := open(debounce.KeyedConfig[string]{
 				Delay: 10 * time.Millisecond,
 				Callback: func(ctx context.Context, _ string) {
 					close(started)
 					<-ctx.Done()
-					close(cancelled)
+					close(canceled)
 				},
 			})
 			stop := StartRun(k.Run)
@@ -194,7 +194,7 @@ var _ = Describe("Keyed", func() {
 			clk.Advance(10 * time.Millisecond)
 			Eventually(started).Should(BeClosed())
 			stop()
-			Expect(cancelled).To(BeClosed())
+			Expect(canceled).To(BeClosed())
 			Expect(k.Trigger("b")).To(MatchError(debounce.ErrStopped))
 		})
 

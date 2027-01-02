@@ -98,11 +98,11 @@ ReadoutConfig struct extends NumericTelemConfig, StalenessConfig {
     @go marshal
 }
 
-GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
+BoundedTelemConfig struct extends NumericTelemConfig, StalenessConfig {
     bounds         spatial.Endpoints = { lower = 0, upper = 100 } {
         @doc value """
-            is the range of values along the gauge, in its unit. It can go from high to
-            low.
+            is the range of values that the visualization shows, in its unit. It can go
+            from high to low.
         """
     }
     units          string = "" {
@@ -116,19 +116,27 @@ GaugeConfig struct extends NumericTelemConfig, StalenessConfig {
             is the channel whose value the target marks, or 0 when there is no target.
         """
     }
-    bar_color      color.Ref?        {
+
+    @doc value  """
+        is how a visualization reads a channel and shows its value within a range.
+    """
+    @go marshal
+}
+
+GaugeConfig struct extends BoundedTelemConfig {
+    bar_color     color.Ref? {
         @doc value """
             is the color of the bar that fills to the value, a named color or a fixed
             color. Absent draws gray, and a transparent color draws no bar.
         """
     }
-    bar_width      uint16?           {
+    bar_width     uint16?    {
         @doc value    """
             is the thickness of the bar in pixels. Absent takes it from the size.
         """
         @validate min 1
     }
-    redline_width  uint16?           {
+    redline_width uint16?    {
         @doc value    """
             is the thickness of the redline in pixels, beside the bar or alone. Absent
             takes it from the size.
@@ -196,6 +204,9 @@ ButtonConfig struct extends SettableConfig {
 SelectConfig struct extends SettableConfig {
     enumeration enumeration.Key? {
         @doc value "is the enumeration whose entries the select offers."
+    }
+    units       string = "" {
+        @doc value "is the unit of the entry values. Empty follows the command channel."
     }
 
     @doc value  "is a list to pick a value from."

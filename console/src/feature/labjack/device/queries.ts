@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,51 +15,23 @@ import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "LabJack device";
 
-const BASE_QUERY = { includeStatus: true } as const;
-
-export type RetrieveQuery = labjack.device.RetrieveSingleParams;
-
-/** The LabJack device with the key, with its status, from the typed device table. */
-export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve<
-  RetrieveQuery,
-  labjack.device.Device
->({
-  name: RESOURCE_NAME,
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) => await client.labjack.devices.retrieve(query),
-  onChange: ({ client, query }, handler) =>
-    client.labjack.devices.watch(query).onChange(handler),
-  getCached: ({ client, query }) => client.labjack.devices.watch(query).getCached(),
-});
-
-/** The LabJack devices that the request selects, with their statuses. */
-export const { use: useMultiple, useResult: useRetrieveMultiple } = Flux.createRetrieve<
+/** The LabJack devices, with their statuses. `useSuspended` waits for one to load. */
+export const {
+  use: useSuspended,
+  useRetrieve,
+  useMultiple,
+  useRetrieveMultiple,
+  useRename,
+  useDelete,
+} = Device.createQueries<
+  labjack.device.Device,
   labjack.device.RetrieveRequest,
-  labjack.device.Device[]
+  labjack.device.Action
 >({
-  name: "LabJack devices",
-  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
-  retrieve: async ({ client, query }) =>
-    (await client.labjack.devices.watch(query).retrieve()).records,
-  onChange: ({ client, query }, handler) =>
-    client.labjack.devices.watch(query).onChange((w) => handler(w?.records)),
-  getCached: ({ client, query }) =>
-    client.labjack.devices.watch(query).getCached()?.records,
-});
-
-export interface RenameParams extends Pick<labjack.device.Device, "key" | "name"> {}
-
-export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   name: RESOURCE_NAME,
-  verbs: verbs.RENAME,
-  update: async ({ client, data }) => {
-    const { key, name } = data;
-    await client.labjack.devices.dispatch(
-      key,
-      labjack.device.set({ path: ["name"], value: name }),
-    );
-    return data;
-  },
+  pluralName: "LabJack devices",
+  table: (client) => client.labjack.devices,
+  set: labjack.device.set,
 });
 
 export interface SaveParams extends Pick<
@@ -113,14 +85,3 @@ export const planReplace = async (
   { key, replacement, ports }: Device.ReplaceParams,
 ): Promise<task.Refit> =>
   await client.labjack.devices.replace(key, replacement, { ports, dryRun: true });
-
-export type DeleteParams = labjack.device.Key | labjack.device.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data }) => {
-    await client.labjack.devices.delete(data);
-    return data;
-  },
-});

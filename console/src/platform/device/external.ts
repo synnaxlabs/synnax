@@ -39,6 +39,7 @@ export * from "@/platform/device/integration";
 export * from "@/platform/device/listChannels";
 export * from "@/platform/device/LocationBadge";
 export * from "@/platform/device/ports";
+export * from "@/platform/device/portUse";
 export * from "@/platform/device/RackField";
 export * from "@/platform/device/ReplaceMenuItem";
 export * from "@/platform/device/scan";

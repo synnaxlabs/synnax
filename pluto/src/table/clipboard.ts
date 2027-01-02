@@ -138,9 +138,7 @@ const useClipboardBase = ({
     if (marked != null && marked.length > 0) return [];
     const t = getTable();
     if (client == null || t == null) return [];
-    const places = new Map(
-      t.rows.flatMap(({ cells }, y) => cells.map(({ key }, x) => [key, { x, y }])),
-    );
+    const places = Merge.placesOf(t);
     const shown = Borders.shown(t.rows);
     const held = Merge.heldIn(Merge.mergesOf(t), selectedRef.current);
     const keys: string[] = [];
@@ -148,7 +146,7 @@ const useClipboardBase = ({
     for (const cellKey of selectedRef.current) {
       const p = places.get(cellKey);
       if (p == null) continue;
-      const cell = t.rows[p.y].cells[p.x];
+      const { cell } = p;
       const borders = shown.get(cellKey) ?? {};
       const merge = held.get(cellKey)?.mark;
       keys.push(cellKey);

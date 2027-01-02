@@ -1011,8 +1011,7 @@ var _ = Describe("Function Analyzer", func() {
 				`, resolver)
 
 					abc := MustSucceed(ctx.Scope.Resolve(ctx, "abc"))
-					Expect(abc.Channels.Read).To(HaveLen(1))
-					Expect(abc.Channels.Read[50]).To(Equal("ox_pt_1"))
+					Expect(abc.Channels.Read).To(BeEmpty())
 					Expect(abc.Channels.Write).To(HaveLen(1))
 					Expect(abc.Channels.Write[50]).To(Equal("ox_pt_1"))
 				},
@@ -1100,9 +1099,8 @@ var _ = Describe("Function Analyzer", func() {
 				`, resolver)
 
 					abc := MustSucceed(ctx.Scope.Resolve(ctx, "abc"))
-					Expect(abc.Channels.Read).To(HaveLen(2))
+					Expect(abc.Channels.Read).To(HaveLen(1))
 					Expect(abc.Channels.Read[10]).To(Equal("sensor"))
-					Expect(abc.Channels.Read[20]).To(Equal("actuator"))
 					Expect(abc.Channels.Write).To(HaveLen(1))
 					Expect(abc.Channels.Write[20]).To(Equal("actuator"))
 				},
@@ -1136,9 +1134,7 @@ var _ = Describe("Function Analyzer", func() {
 				`, resolver)
 
 					abc := MustSucceed(ctx.Scope.Resolve(ctx, "abc"))
-					Expect(abc.Channels.Read).To(HaveLen(2))
-					Expect(abc.Channels.Read[100]).To(Equal("valve_a"))
-					Expect(abc.Channels.Read[200]).To(Equal("valve_b"))
+					Expect(abc.Channels.Read).To(BeEmpty())
 					Expect(abc.Channels.Write).To(HaveLen(2))
 					Expect(abc.Channels.Write[100]).To(Equal("valve_a"))
 					Expect(abc.Channels.Write[200]).To(Equal("valve_b"))
@@ -1168,8 +1164,7 @@ var _ = Describe("Function Analyzer", func() {
 					top := MustSucceed(ctx.Scope.Resolve(ctx, "top"))
 					Expect(top.Channels.Write).To(HaveLen(1))
 					Expect(top.Channels.Write[50]).To(Equal("ox_pt_1"))
-					Expect(top.Channels.Read).To(HaveLen(1))
-					Expect(top.Channels.Read[50]).To(Equal("ox_pt_1"))
+					Expect(top.Channels.Read).To(BeEmpty())
 				},
 			)
 		})
@@ -1776,6 +1771,12 @@ struct tank {
 			"func g(t tank) f32 {\n    return t.pt + t.limit\n}\n"+
 				"func f(t tank) f32 {\n    return g(t)\n}",
 			[]string{"pt", "limit"},
+		),
+		Entry(
+			"the fields of the function that a format string passes the struct to",
+			"func g(t tank) f32 {\n    return t.limit\n}\n"+
+				"func f(t tank) str {\n    return f\"{g(t)}\"\n}",
+			[]string{"limit"},
 		),
 		Entry(
 			"the fields of a function two calls away",

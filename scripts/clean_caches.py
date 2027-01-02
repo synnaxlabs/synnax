@@ -22,7 +22,9 @@ tools write into them:
 It leaves the home folders of other users alone, and the output bases of the workspaces
 in them.
 
-It looks in the home folder and the temp folder unless it gets other folders.
+It looks in the home folder and the temp folder unless it gets other folders. On macOS,
+it skips the folders that macOS asks the user about, such as Documents, and looks only
+in Caches in a Library folder.
 
 Usage: clean_caches.py [<folder>...] --cap-gb <size> [--dry-run]
 """
@@ -63,6 +65,10 @@ _SKIP = {
     "System Volume Information",
     "Windows",
 }
+if sys.platform == "darwin":
+    # macOS asks the user before it opens these. A scheduled job then waits forever,
+    # because nobody sees the question.
+    _SKIP |= {"Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"}
 _BASE_MARKER = "DO_NOT_BUILD_HERE"
 _DELETING = ".clean-caches-deleting"
 
@@ -123,13 +129,18 @@ def find(roots: list[Path], home: Path) -> Found:
         # A person can also write a file with the name of the marker.
         if {_BASE_MARKER, "execroot"} <= names:
             found.bases.add(path)
-        elif {"trim.txt", "00"} <= names:
+        # The tools write trim.txt too, but only after their own cleanup ends once.
+        # They make all 256 entry folders at once. Other folders with a README do not.
+        elif {"README", "00", "ff"} <= names:
             found.caches.add(path)
         # A source checkout, or a copy of one, holds no cache, but thousands of folders.
         # A home folder can be one too, when its owner keeps the settings in Git.
         elif depth < _DEPTH and (
             not names & {".git", ".gitignore"} or depth == 0 or path == home
         ):
+            # macOS also asks about many folders in Library, such as Photos.
+            if sys.platform == "darwin" and path.name == "Library":
+                folders = [p for p in folders if p.name == "Caches"]
             pending += [(p, depth + 1) for p in folders if p.name not in _SKIP]
     return found
 
@@ -307,6 +318,13 @@ def clean(
 ) -> None:
     """Cleans the caches below the roots, and prints what it deletes."""
     found = find(roots, home)
+    # The caches grow the fastest, and one output base can take an hour on a hard drive.
+    total, freed = trim(found.caches, cap, now - keep, dry_run)
+    print(
+        f"{len(found.caches)} caches: {total / _GB:.1f} GB, "
+        f"{'would free' if dry_run else 'freed'} {freed / _GB:.1f} GB",
+        flush=True,
+    )
     for path in sorted(found.stopped):
         _delete(path, "an earlier delete stopped", dry_run)
     for path in sorted(found.scratch):
@@ -323,11 +341,6 @@ def clean(
         if _idle(path, now - (_ORPHAN_KEEP if orphan else _BASE_KEEP)):
             why = "its workspace is gone" if orphan else "unused for 14 days"
             _delete(path, f"{why}, {workspace}", dry_run)
-    total, freed = trim(found.caches, cap, now - keep, dry_run)
-    print(
-        f"{len(found.caches)} caches: {total / _GB:.1f} GB, "
-        f"{'would free' if dry_run else 'freed'} {freed / _GB:.1f} GB"
-    )
 
 
 def main() -> None:

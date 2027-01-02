@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -420,7 +420,7 @@ func (s *Service) fillUses(
 	// devices holds nil for a device that the subject cannot retrieve.
 	devices := make(map[resource.ID]*resource.ID)
 	toPoint := func(p taskconfig.Point, _ int) Point {
-		res := Point{Address: p.Address, Disabled: p.Disabled}
+		res := Point{Address: p.Address, Names: p.Names, Disabled: p.Disabled}
 		if p.Device.IsZero() {
 			return res
 		}
@@ -492,7 +492,11 @@ func (s *Service) retrieve(
 		return s.lookUp(ctx, snap, req.Project, req.Where)
 	}
 	var res []channel.Channel
-	q, err := ApplyRetrieve(req, s.visible(snap, req.Project).Entries(&res))
+	r := s.visible(snap, req.Project)
+	if req.ByPoint {
+		r = r.ByPoint()
+	}
+	q, err := ApplyRetrieve(req, r.Entries(&res))
 	if err != nil {
 		return nil, err
 	}
@@ -983,6 +987,23 @@ func (s *Service) CountLimited(
 	CountLimitedRequest,
 ) (CountLimitedResponse, error) {
 	return CountLimitedResponse{Count: s.internal.CountLimited()}, nil
+}
+
+// CountWithin returns how many channels each group of the request holds, with the
+// channels of every group under it. It counts only what the subject can retrieve, so a
+// group that the subject cannot retrieve counts zero and the others still count.
+func (s *Service) CountWithin(
+	ctx context.Context,
+	snap bind.Snapshot,
+	req CountWithinRequest,
+) (CountWithinResponse, error) {
+	counts, err := s.internal.CountWithin(
+		ctx,
+		snap.Snapshot,
+		snap.Allowed,
+		req.Within...,
+	)
+	return CountWithinResponse{Counts: counts}, err
 }
 
 type DeleteRequest struct {

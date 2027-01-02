@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -72,7 +73,7 @@ func (a *Applier) Export(
 		types[resource.ID{}] = treeTypes
 	}
 	for _, key := range units.Projects {
-		types[project.ResourceID(key)] = copyTypes
+		types[project.ResourceID(key)] = projectTypes
 	}
 	for owner := range types {
 		written, err := tree.unit(owner, types[owner], shown)
@@ -85,6 +86,45 @@ func (a *Applier) Export(
 	return files, slices.SortedFunc(maps.Keys(shown), func(a, b resource.ID) int {
 		return cmp.Compare(a.String(), b.String())
 	}), nil
+}
+
+// ExportLinked is Export with every link, also with one to a record that readable
+// refuses or to one in a folder that it refuses. hidden are the paths of the files with
+// such a link, so the caller checks these too.
+func (a *Applier) ExportLinked(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	units Units,
+	readable func(resource.ID) bool,
+) (files []TreeFile, hidden set.Set[string], err error) {
+	refused := false
+	limited, _, err := a.Export(ctx, snap, units, func(id resource.ID) bool {
+		ok := readable == nil || readable(id)
+		refused = refused || !ok
+		return ok
+	})
+	if err != nil || !refused {
+		return limited, nil, err
+	}
+	if files, _, err = a.Export(ctx, snap, units, nil); err != nil {
+		return nil, nil, err
+	}
+	hidden = make(set.Set[string])
+	// Both exports have the same files, because only the links depend on readable.
+	for i, f := range files {
+		linked, err := f.Content()
+		if err != nil {
+			return nil, nil, err
+		}
+		content, err := limited[i].Content()
+		if err != nil {
+			return nil, nil, err
+		}
+		if content != linked {
+			hidden.Add(f.Path)
+		}
+	}
+	return files, hidden, nil
 }
 
 // unit returns the files of the records of types in owner, a project or the zero ID for
@@ -105,17 +145,26 @@ func (t *Tree) unit(
 		return nil, err
 	}
 	files = append(files, header)
-	for _, f := range files {
+	if owner.IsZero() && len(types) > 0 {
+		rule, err := of.coreRule()
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, rule...)
+	}
+	for i, f := range files {
 		for _, id := range f.Records {
 			rec, _, err := of.recs.get(id)
 			if err != nil {
 				return nil, err
 			}
 			shown.Add(id)
-			for _, folder := range rec.folders {
-				shown.Add(folder.ID)
-			}
+			files[i].Folders = lo.Map(
+				rec.folders,
+				func(r resource.Resource, _ int) resource.ID { return r.ID },
+			)
 		}
+		shown.Add(files[i].Folders...)
 	}
 	return files, nil
 }

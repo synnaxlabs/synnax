@@ -87,6 +87,13 @@ const pointZSchema = z.object({
    * Empty when the task names only the device.
    */
   address: z.string().default(""),
+  /**
+   * names are the other names of the address, such as the terminal of a digital line.
+   */
+  names: z
+    .string()
+    .array()
+    .default(() => []),
   /** disabled is whether the task skips the point. */
   disabled: z.boolean().default(false),
 });
@@ -95,6 +102,31 @@ export interface PointZ extends PointZSchema {}
 /** Point is a place where a task reads or writes a channel. */
 export const pointZ: PointZ = pointZSchema;
 export interface Point extends z.infer<typeof pointZ> {}
+const countWithinRequestZSchema = z.object({
+  /** within are the groups to count the channels of. */
+  within: group.keyZ.array().default(() => []),
+});
+type CountWithinRequestZSchema = typeof countWithinRequestZSchema;
+export interface CountWithinRequestZ extends CountWithinRequestZSchema {}
+/** CountWithinRequest asks how many channels each of some groups holds. */
+export const countWithinRequestZ: CountWithinRequestZ = countWithinRequestZSchema;
+export interface CountWithinRequest extends z.infer<typeof countWithinRequestZ> {}
+const countWithinResponseZSchema = z.object({
+  /**
+   * counts are how many channels each group of the request holds, in its order, with
+   * the channels of every group under it. Zero for a group that is missing or that the
+   * caller cannot retrieve.
+   */
+  counts: z
+    .uint32()
+    .array()
+    .default(() => []),
+});
+type CountWithinResponseZSchema = typeof countWithinResponseZSchema;
+export interface CountWithinResponseZ extends CountWithinResponseZSchema {}
+/** CountWithinResponse holds the count of the channels in each of some groups. */
+export const countWithinResponseZ: CountWithinResponseZ = countWithinResponseZSchema;
+export interface CountWithinResponse extends z.infer<typeof countWithinResponseZ> {}
 const countLimitedResponseZSchema = z.object({
   /** count is how many channels count against the license channel limit. */
   count: z.uint32(),
@@ -196,10 +228,7 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const nameZ = z.string().min(1, "Name is required");
 export type Name = z.infer<typeof nameZ>;
 const affectedProgramZSchema = z.object({
-  /**
-   * record is the Arc, the channel that the calculation writes, or the task that sends
-   * out commands.
-   */
+  /** record is the Arc, the channel that the calculation writes, or the task. */
   record: resource.idZ,
   /** name is the name of the record. */
   name: z.string(),
@@ -338,6 +367,12 @@ const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   includeUses: z.boolean().optional(),
   /** includePath includes the path of each record. */
   includePath: z.boolean().optional(),
+  /**
+   * byPoint makes the search term also match a channel by the name of a device and the
+   * address where a task uses it there, such as "daq left ain2". It is for lists that a
+   * person reads.
+   */
+  byPoint: z.boolean().optional(),
   /**
    * project is the project to read each path of the where in, and each name of a strict
    * where: from the top of the project and of the Global tier. An absent project reads

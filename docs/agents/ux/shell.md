@@ -158,6 +158,12 @@
 - "By kind" sections (schematics, plots, logs) were rejected: the user's folders order
   the list.
 
+## Component toolbar
+
+- The component toolbar at the bottom keeps the height that the user set, also when it
+  has nothing to show, such as "No properties to configure" on Settings. Rejected: a
+  toolbar that shrinks to its header.
+
 ## Channels toolbar
 
 - The open project's channel folders and channels fill the toolbar, with no heading. One
@@ -181,6 +187,23 @@
 - The search covers the open project and Global. While it is open, the results fill the
   toolbar and the section hides.
 - One tree with a project folder and a Global folder at its top was rejected.
+- The end of a channel's line says where the channel comes from, then its newest value:
+  "DAQ left AIN2 2.15". All of it is gray, so the names stand out. The device and the
+  port read as one place: one space between them, one tooltip, and the device a step
+  dimmer. Two columns of them were rejected.
+- A device with a problem colors its own name. A folder shows how many channels are in
+  it, those of its folders included, and a status dot while a device that feeds one of
+  them has a problem.
+- The name of a channel never gives up room. A long device name fades, or hides when too
+  little of it would show. A narrow toolbar drops the same fact on every line: the
+  device, then the value, then the port.
+- An eye in the header opens a menu that shows and hides the device, the port, and the
+  value (`menus.md`). The choice belongs to the person, on every Core.
+- A search hit shows its folder in place of the device and the port. A hit that the
+  search found by its device and its port shows those two in place of its folder, with
+  the matched words marked. So do the search palette and every channel select. In the
+  Devices toolbar, the search also finds the channels that tasks use, each once per
+  device, with its port and its device.
 - A double click adds the channel to the plot or log in focus, when it fits there and
   the user can edit it. With anything else in focus, it opens the page of the channel. A
   double click never changes a schematic or a table, because the user must choose the
@@ -199,6 +222,11 @@
   `menus.md`, and fades before the facts, which keep their place at the trailing edge.
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
+- A channel can also be found by a device and a port together, such as "daq left ain2".
+  A port matches only as typed or by its start, since a port one digit off is another
+  sensor. Ports that match as well come in port order. A device name alone does not list
+  its channels: the Devices toolbar does that.
+- When room runs out, the name of the device fades before the port.
 - A command MAY have up to three other words that find it, such as "preferences" for
   "Open settings". A person chooses them one command at a time, from what people type,
   and never by a rule that gives each verb its synonyms. A match on the name comes

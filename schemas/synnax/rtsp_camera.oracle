@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,6 +159,7 @@ Camera struct {
     @create
     @doc value     "is an RTSP camera that a rack connects to."
     @go entry      "rtsp_camera"
+    @go imex
     @go marshal
     @go migrate
     @resource type "rtsp_camera"

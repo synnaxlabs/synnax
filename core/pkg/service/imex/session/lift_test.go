@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
@@ -85,7 +86,10 @@ func (c core) applyTree(ctx SpecContext, dir string) []session.Unit {
 		read := MustSucceed(applier.Read(ctx, unit))
 		c.write(ctx, func(tx gorp.Tx) error {
 			res, err := applier.Apply(
-				ctx, tx, read, session.UnitOptions{Picks: racks[i]},
+				ctx, tx, read, session.UnitOptions{
+					Picks:  racks[i],
+					Allows: func(access.Action, resource.ID) bool { return true },
+				},
 			)
 			if err != nil {
 				return err
@@ -177,7 +181,7 @@ var _ = Describe("Files of an older version", func() {
 				c.Label, c.Color, c.Enumeration, c.Scale, c.ICD, c.RBAC.Role,
 				c.RBAC.Policy, c.Secret, c.Certificate, c.Schematic,
 				c.Schematic.Symbol, c.Log, c.Table, c.Video, c.Panel, c.Arc,
-				c.Channel, c.Calculation,
+				c.Channel, c.Calculation, c.Retention,
 				nextPlots{c.LinePlot},
 			} {
 				Expect(registry.RegisterImportExporter(ie)).To(Succeed())
@@ -204,6 +208,11 @@ var _ = Describe("Files of an older version", func() {
 			)))
 			Expect(MustSucceed(plan(ctx, unit, session.UnitOptions{})).Lines).
 				To(BeEmpty())
+			files, _ := MustSucceed2(applier.Export(ctx, c.db, session.Units{
+				Projects: []project.Key{p.Key},
+			}, nil))
+			Expect(applier.Compare(ctx, c.db, files, standFolder, unit.Files)).
+				To(SatisfyAll(HaveLen(2), HaveEach(HaveField("Equal", BeTrue()))))
 		})
 
 		It("Should not take a key that the lift makes for a change", func(

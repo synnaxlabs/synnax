@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -65,7 +65,8 @@ This analyzer enforces three conventions from github.com/synnaxlabs/x/testutil:
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	checkSuiteHasPerSpec(pass)
+	registered := packageScopePerSpec(pass)
+	checkSuiteHasPerSpec(pass, registered)
 	placed := make(set.Set[*ast.CallExpr])
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(n ast.Node) bool {
@@ -76,7 +77,7 @@ func run(pass *analysis.Pass) (any, error) {
 		})
 	}
 	if strings.TrimSuffix(pass.Pkg.Path(), "_test") != testutilPath {
-		reportMisplaced(pass, placed)
+		reportMisplaced(pass, registered, placed)
 	}
 	return nil, nil
 }
@@ -113,10 +114,9 @@ func checkSetup(
 	}
 }
 
-// reportMisplaced reports every perSpecCheck that is not at package scope and every
+// reportMisplaced reports every perSpecCheck that is not in registered and every
 // leakCheck that is not in placed.
-func reportMisplaced(pass *analysis.Pass, placed set.Set[*ast.CallExpr]) {
-	registered := packageScopePerSpec(pass)
+func reportMisplaced(pass *analysis.Pass, registered, placed set.Set[*ast.CallExpr]) {
 	for _, file := range pass.Files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -147,10 +147,10 @@ func reportMisplaced(pass *analysis.Pass, placed set.Set[*ast.CallExpr]) {
 	}
 }
 
-// checkSuiteHasPerSpec reports every RunSpecs call in a package that does not also
-// register perSpecCheck at package scope.
-func checkSuiteHasPerSpec(pass *analysis.Pass) {
-	if len(packageScopePerSpec(pass)) > 0 {
+// checkSuiteHasPerSpec reports every RunSpecs call in a package with no perSpecCheck
+// in registered.
+func checkSuiteHasPerSpec(pass *analysis.Pass, registered set.Set[*ast.CallExpr]) {
+	if len(registered) > 0 {
 		return
 	}
 	for _, file := range pass.Files {

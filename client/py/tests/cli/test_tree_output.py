@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -38,6 +38,7 @@ def line(path: object = "logs/events.json", **fields: object) -> dict[str, objec
         "side": "files",
         "choice": "apply",
         "running": False,
+        "shortened": 0,
         **fields,
     }
 
@@ -93,7 +94,7 @@ def core(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Core]:
     )
     commit(root)
     c = Core(root)
-    projects = sy.project.Client(client=c.http, file_transport=c.http)
+    projects = sy.project.Client(client=c.http, files=c.http)
     client = SimpleNamespace(
         projects=projects,
         racks=sy.rack.Client(client=c.http),
@@ -175,6 +176,40 @@ class TestTreeOutput:
                 "drops. To delete it: --take PATH. To leave it: --keep PATH\n",
             ),
             (
+                {"type": "retention_rule", "shortened": 1, "choice": None},
+                "  pick    logs/events.json  the Core would keep the recorded data of "
+                "1 channel for less time. To do it: --take PATH. To leave it: --keep "
+                "PATH\n",
+            ),
+            (
+                {
+                    "type": "retention_rule",
+                    "change": "delete",
+                    "shortened": 2,
+                    "choice": None,
+                },
+                "  pick    logs/events.json  the Core would keep the recorded data of "
+                "2 channels for less time. To do it: --take PATH. To leave it: --keep "
+                "PATH\n",
+            ),
+            (
+                {
+                    "type": "group",
+                    "change": "rename",
+                    "from": "channels/site",
+                    "shortened": 2,
+                    "choice": None,
+                },
+                "  pick    logs/events.json  from channels/site; the Core would keep "
+                "the recorded data of 2 channels for less time. To do it: --take "
+                "PATH\n",
+            ),
+            (
+                {"type": "retention_rule", "shortened": 2},
+                "  update  logs/events.json  the Core would keep the recorded data of "
+                "2 channels for less time\n",
+            ),
+            (
                 {"change": "create", "fits": ["logs/a.json", "logs/b.json"]},
                 "  create  logs/events.json  new, or a new name of logs/a.json or "
                 "logs/b.json. To pair them: --rename OLD NEW\n",
@@ -220,6 +255,16 @@ class TestTreeOutput:
             {"path": "arc/a.json", "rack": 1},
             {"path": "arc/b.json", "rack": 3},
         ]
+
+    def test_unmatched(self, core: Core, command: Command) -> None:
+        """Should name each secret and certificate that the Core does not have."""
+        link = {"field": "auth.password", "type": "secret", "name": "API password"}
+        core.reply_plan(line("devices/api.json", change="create", unmatched=[link]))
+        _, out, _ = command("plan")
+        assert (
+            'the Core has no secret "API password", so the apply does not set '
+            "auth.password. Once the Core has it: --take PATH" in out
+        )
 
     def test_holders(self, core: Core, command: Command) -> None:
         """Should name each record that holds a deleted one, and take the pick for

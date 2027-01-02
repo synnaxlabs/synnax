@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,6 +75,7 @@ const CONFIGS: Record<Cell.Variant, table.CellConfig> = {
     commandChannel: 6,
     stateChannel: 5,
     enumeration: KEY,
+    units: "psi",
     stalenessTimeout: 7_000_000_000,
     onClickDelay: 9,
     fillColor: RED,
@@ -114,8 +115,17 @@ describe("Cell.changeConfig", () => {
       ...Cell.changeConfig(CONFIGS[from], to),
     };
     const moved = new Set(["variant", "channel", "stateChannel", "fillColor"]);
+    if (from === "readout" && to === "select") moved.add("units");
     for (const [field, value] of Object.entries(CONFIGS[from]))
       if (field in changed && !moved.has(field)) expect(changed[field]).toEqual(value);
+  });
+
+  it.each([
+    ["without names", null, "psi"],
+    ["with names, which ignores them", KEY, ""],
+  ])("should give a select the units of a readout %s", (_, enumeration, units) => {
+    const readout = parse({ variant: "readout", units: "psi", enumeration });
+    expect(Cell.changeConfig(readout, "select").units).toBe(units);
   });
 
   it.each(PAIRS)("should keep a control color from a %s to a %s only", (from, to) => {
@@ -187,7 +197,7 @@ describe("Cell.lossesOf", () => {
   it.each([
     ["text", "readout", ["text"]],
     ["readout", "text", ["channel", "enumeration", "units"]],
-    ["readout", "select", ["units"]],
+    ["readout", "select", []],
     ["button", "switch", ["label", "enumeration"]],
     ["button", "select", ["label"]],
     ["setpoint", "readout", ["command channel", "step"]],

@@ -234,10 +234,18 @@ type UnitLine struct {
 	// Racks are the racks that a person can pick for a new record that needs one, when
 	// more than one fits.
 	Racks []rack.Key `json:"racks" msgpack:"racks"`
+	// Unmatched are the secrets and the certificates that the file of a device names
+	// and that the Core does not have. An apply does not set such a link: a new device
+	// has none, and a stored device keeps the one that it has, if any.
+	Unmatched []UnmatchedLink `json:"unmatched" msgpack:"unmatched"`
 	// Choice is what the apply does: the pick, or else the default. Absent when a
-	// person must pick, and then the apply fails: one of racks, or the delete of a
-	// channel with recorded data.
+	// person must pick, and then the apply fails: one of racks, the delete of a channel
+	// with recorded data, or a line with shortened above zero.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
+	// Shortened is how many channels with recorded data the Core keeps for less time
+	// because of the line, such as a shorter retention rule. Above zero, a person must
+	// pick.
+	Shortened uint32 `json:"shortened" msgpack:"shortened"`
 	// Running reports whether the record is a task that runs now, or an Arc whose task
 	// does. The apply does not deploy a changed task, so it goes on with its old
 	// config. The apply stops a task before it deletes it.
@@ -257,6 +265,27 @@ func (u UnitLine) Validate() error {
 	if u.Record != nil {
 		v.Exec(func() error { return validate.PathedError(u.Record.Validate(), "record") })
 	}
+	for i := range u.Unmatched {
+		v.Exec(func() error { return validate.PathedError(u.Unmatched[i].Validate(), "unmatched", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
+// UnmatchedLink is a link of a file to a record that the Core does not have.
+type UnmatchedLink struct {
+	// Field is the path of the link in the record, with its segments joined by a dot.
+	Field string `json:"field" msgpack:"field"`
+	// Type is the type of the record that the link names.
+	Type resource.Type `json:"type" msgpack:"type"`
+	// Name is the name of that record in the file.
+	Name string `json:"name" msgpack:"name"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (u UnmatchedLink) Validate() error {
+	v := validate.New()
+	v.Ternaryf("type", !u.Type.IsValid(), "invalid type: %v", u.Type)
 	return v.Error()
 }
 

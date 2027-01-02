@@ -719,6 +719,15 @@ the page it runs on, such as `https://core.example.com:9090/` when the Core serv
 Register each address the browser Console is opened from. A browser can log in through a
 provider only on a page served over HTTPS.
 
+To end a user's sessions when the provider logs the user out, set the back-channel
+logout URL of the client at the provider to `/api/v1/auth/oidc/backchannel-logout` on
+the address of the Core, such as
+`https://core.example.com:9090/api/v1/auth/oidc/backchannel-logout`. The provider sends
+its request to the Core directly, so it must be able to reach the Core and trust its
+certificate. The logout token must have a `sub` claim and be less than 10 minutes old,
+so keep the clocks of the Core and the provider correct. Not every provider supports
+back-channel logout.
+
 Fields of a provider:
 
 <Field.List>

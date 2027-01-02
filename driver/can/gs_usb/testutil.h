@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,6 +107,9 @@ struct Adapter {
     bool starved = false;
     /// @brief queue is the transfers that the host did not read yet.
     std::deque<Bytes> queue;
+    /// @brief idle is true once the host asks for a transfer while queue is empty, so
+    /// it is done with each transfer that it read before.
+    bool idle = false;
     /// @brief written is the transfers that the Driver sent.
     std::vector<Bytes> written;
     std::vector<Control> controls;
@@ -301,6 +304,7 @@ class FakeHost final : public Host {
         read(std::span<std::uint8_t> out, const x::telem::TimeSpan timeout) override {
             std::unique_lock lock(this->host.mu);
             auto &a = *this->adapter;
+            a.idle = a.queue.empty();
             this->host.changed.wait_for(lock, timeout.chrono(), [&a] {
                 return !a.queue.empty() || !a.plugged || a.error;
             });
@@ -310,6 +314,7 @@ class FakeHost final : public Host {
             }
             const auto transfer = std::move(a.queue.front());
             a.queue.pop_front();
+            a.idle = false;
             std::ranges::copy(transfer, out.begin());
             return {
                 {.size = transfer.size(), .starved = a.starved},
@@ -372,6 +377,13 @@ public:
     Adapter get(const std::shared_ptr<Adapter> &adapter) {
         const std::lock_guard lock(this->mu);
         return *adapter;
+    }
+
+    /// @returns true when the host read each transfer of adapter and is done with it.
+    /// An empty queue does not tell, because the host can still hold the last transfer.
+    bool settled(const std::shared_ptr<Adapter> &adapter) {
+        const std::lock_guard lock(this->mu);
+        return adapter->queue.empty() && adapter->idle;
     }
 
     /// @brief unplugs adapter.

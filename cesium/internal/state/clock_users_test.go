@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -39,14 +39,7 @@ var _ = Describe("Clock users in parts", func() {
 	// parted hands s the head of generation, whose part 7 holds user.
 	parted := func(generation uint64) {
 		GinkgoHelper()
-		Expect(s.Parted(
-			generation,
-			nil,
-			[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
-			[]state.Part{{ID: 7}},
-			nil,
-			func(uint64) {},
-		)).To(Succeed())
+		expectParted(s, generation, 6)
 		MustSucceed(s.Snapshot())
 	}
 	// open opens a state of a sample with edits whose steps use preload. Its key 6

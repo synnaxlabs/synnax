@@ -307,8 +307,9 @@ type BodyExporter interface {
 
 // Encode reduces data to its top-level fields and stamps them onto e as the body, after
 // the Version, Type, and Name headers. data wins for `type` and `name`; both must end
-// up non-empty. A top-level `key` or `handle` is always dropped: an import makes new
-// ones. On any error e is left untouched.
+// up non-empty, unless omit holds "name", for a record with no name. A top-level `key`
+// or `handle` is always dropped: an import makes new ones. On any error e is left
+// untouched.
 //
 // data may be a map[string]any, whose fields sort by name; any other value must be a
 // struct. A BodyExporter is reduced through ExportBody instead of directly.
@@ -327,9 +328,8 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 		return errors.Wrap(err, "encode envelope")
 	}
 	typ, name := e.Type, e.Name
-	// The headers come first. An import makes a new key and a new handle, because the
-	// record that the file came from can still hold its own.
-	members := make([]member, 3, len(fields)+3)
+	_, nameless := below(omit, "name")
+	members := make([]member, 0, len(fields)+3)
 	var left []member
 	for _, f := range fields {
 		switch f.name {
@@ -356,12 +356,18 @@ func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	if name == "" {
+	if name == "" && !nameless {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	members[0] = member{name: "version", value: e.Version}
-	members[1] = member{name: "type", value: typ}
-	members[2] = member{name: "name", value: name}
+	// The headers come first. An import makes a new key and a new handle, because the
+	// record that the file came from can still hold its own.
+	headers := []member{
+		{name: "version", value: e.Version}, {name: "type", value: typ},
+	}
+	if !nameless {
+		headers = append(headers, member{name: "name", value: name})
+	}
+	members = slices.Insert(members, 0, headers...)
 	e.Type, e.Name, e.members, e.omitted = typ, name, members, left
 	return nil
 }
@@ -622,9 +628,9 @@ type ImportOptions struct {
 }
 
 // CheckTree returns a validation error unless the envelope is a file of a tree. The
-// importers of access records and credentials call it, because their files name records
-// that a key does not name on another Core. So do those of channels and calculations,
-// which are entries of the one file of a folder.
+// importers of access records, credentials, and devices call it, because their files
+// name records that a key does not name on another Core. So do those of channels and
+// calculations, which are entries of the one file of a folder.
 func (o ImportOptions) CheckTree(t resource.Type) error {
 	if o.Tree {
 		return nil

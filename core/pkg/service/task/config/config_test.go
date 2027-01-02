@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,9 +22,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -1593,7 +1593,7 @@ var _ = Describe("With a detach reference", func() {
 		})
 	})
 
-	Describe("Registry.DeviceChannels", func() {
+	Describe("Registry.DevicePoints", func() {
 		var (
 			svc   *config.Service[arctask.Config, *arctask.Config]
 			tasks *tasktestutil.Tasks
@@ -1602,6 +1602,11 @@ var _ = Describe("With a detach reference", func() {
 			points      map[uuid.UUID][]config.Point
 			left, right resource.ID
 		)
+		every := func(gorp.Target) bool { return true }
+		// point returns the point that reg gives for ch on device.
+		point := func(device resource.ID, ch channel.Key) channel.Point {
+			return channel.Point{Device: device, Channel: ch}
+		}
 		// at returns a point for ch on device.
 		at := func(device resource.ID, ch channel.Key) config.Point {
 			return config.Point{Device: device, Channel: ch}
@@ -1640,15 +1645,45 @@ var _ = Describe("With a detach reference", func() {
 			left, right = createDevice(ctx), createDevice(ctx)
 		})
 
-		It("Should return the channels of the points on the devices, once each", func(
+		It("Should return the points on the devices in the order of each config", func(
 			ctx SpecContext,
 		) {
 			create(ctx, left, at(left, 1), at(left, 2), at(left, 1), at(right, 3))
 			create(ctx, right, at(right, 1), at(right, 4))
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
-				To(ConsistOf(channel.Key(1), channel.Key(2)))
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left, right})).
-				To(ConsistOf(channel.Key(1), channel.Key(2), channel.Key(4)))
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{
+					point(left, 1), point(left, 2), point(left, 1),
+				}))
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left, right}, every)).
+				To(Equal([]channel.Point{
+					point(left, 1), point(left, 2), point(left, 1),
+					point(right, 1), point(right, 4),
+				}))
+		})
+
+		It("Should return the address of each point and its other names", func(
+			ctx SpecContext,
+		) {
+			create(ctx, left, config.Point{
+				Device: left, Channel: 1, Address: "DIO8", Names: []string{"EIO0"},
+			})
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{{
+					Device: left, Channel: 1, Address: "DIO8", Names: []string{"EIO0"},
+				}}))
+		})
+
+		It("Should read only the configs that keep accepts", func(ctx SpecContext) {
+			create(ctx, left, at(left, 1))
+			var asked []gorp.Target
+			Expect(reg.DevicePoints(
+				ctx, ldb, ldb, []resource.ID{left},
+				func(holder gorp.Target) bool {
+					asked = append(asked, holder)
+					return false
+				},
+			)).To(BeEmpty())
+			Expect(asked).To(HaveLen(1))
 		})
 
 		It("Should count a skipped point and leave out a point with no channel", func(
@@ -1660,8 +1695,8 @@ var _ = Describe("With a detach reference", func() {
 				config.Point{Device: left, Channel: 1, Disabled: true},
 				at(left, 0),
 			)
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
-				To(ConsistOf(channel.Key(1)))
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{point(left, 1)}))
 		})
 
 		It("Should read the configs that the snapshot holds", func(ctx SpecContext) {
@@ -1670,17 +1705,19 @@ var _ = Describe("With a detach reference", func() {
 			Expect(targets.NewDelete().
 				Where(gorp.MatchKeys[uuid.UUID, *target](uuid.MustParse(left.Key))).
 				Exec(ctx, tx)).To(Succeed())
-			Expect(reg.DeviceChannels(ctx, ldb, tx, []resource.ID{left})).To(BeEmpty())
-			Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{left})).
-				To(ConsistOf(channel.Key(1)))
+			Expect(
+				reg.DevicePoints(ctx, ldb, tx, []resource.ID{left}, every),
+			).To(BeEmpty())
+			Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{left}, every)).
+				To(Equal([]channel.Point{point(left, 1)}))
 		})
 
 		It("Should return none for a device that no config names, or for no device",
 			func(ctx SpecContext) {
 				create(ctx, left, at(left, 1))
-				Expect(reg.DeviceChannels(ctx, ldb, ldb, []resource.ID{right})).
+				Expect(reg.DevicePoints(ctx, ldb, ldb, []resource.ID{right}, every)).
 					To(BeEmpty())
-				Expect(reg.DeviceChannels(ctx, ldb, ldb, nil)).To(BeEmpty())
+				Expect(reg.DevicePoints(ctx, ldb, ldb, nil, every)).To(BeEmpty())
 			},
 		)
 	})

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,10 +9,14 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
+import type { Target, Ticks } from "@/vis/gauge/aether/track";
+
 type Size = schematic.ComponentSize;
 
 /** The gap between the outer edge of the track and the target, in px. */
-export const TARGET_GAP = 2;
+const TARGET_GAP = 2;
+/** The text size of the numbers along a straight track, in px. */
+export const NUMBER_SIZE = 11;
 
 /** The lengths that the ring and the straight bar of one size share, in px. */
 interface SharedLook {
@@ -168,3 +172,14 @@ export const STRAIGHT: Record<Size, StraightLook> = {
 
 /** @returns whether a gauge and a scale of a size have room for numbers. */
 export const takesNumbers = (size: Size): boolean => ROUND[size].numbered;
+
+/** @returns where the target goes outside a ring or a straight bar. */
+export const targetOf = ({ target }: SharedLook): Target => ({
+  tip: TARGET_GAP,
+  end: TARGET_GAP + target,
+  line: 2.5,
+});
+
+/** @returns what the ticks go by. Zero is not at an end, so a tick says where it is. */
+export const ticksOf = ({ numbered: fits }: SharedLook, numbered: boolean): Ticks =>
+  numbered && fits ? { by: "round" } : { by: "zero", numbered: fits };

@@ -86,6 +86,49 @@ func MatchWithin(keys ...group.Key) Filter {
 	}
 }
 
+// CountWithin returns how many channels each group of keys holds, in the order of keys,
+// with the channels of every group under it. It counts only what allowed accepts. A key
+// counts zero when it has no group or allowed refuses its group, and the walk does not
+// go below a refused group. It reads no channel: the keys come from the index of
+// groups, which also gives the keys of a commit in flight, so call it with no
+// transaction open, as in DB.WithSnapshot.
+func (s *Service) CountWithin(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	allowed func(resource.ID) bool,
+	keys ...group.Key,
+) ([]uint32, error) {
+	var (
+		counts = make([]uint32, len(keys))
+		// held maps each group to its own channels, since an open group and the groups
+		// above it all count them.
+		held = make(map[group.Key]uint32)
+	)
+	for i, key := range keys {
+		folders, err := s.cfg.Group.Within(ctx, snap, allowed, key)
+		if err != nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			count, ok := held[folder]
+			if !ok {
+				members, err := s.indexes.group.Get(ctx, snap, folder)
+				if err != nil {
+					return nil, err
+				}
+				for _, member := range members {
+					if allowed(ResourceID(member)) {
+						count++
+					}
+				}
+				held[folder] = count
+			}
+			counts[i] += count
+		}
+	}
+	return counts, nil
+}
+
 // placesAt returns each place that path names, as snap sees the units that r reads: the
 // last segment, in each folder at the segments before it. A path of one segment names
 // the places at the top that an entry holds.

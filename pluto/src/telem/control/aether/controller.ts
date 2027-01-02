@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import {
   SessionEndedError,
   status as cstatus,
   type Synnax,
+  UnauthorizedError,
   ValidationError,
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
@@ -438,6 +439,7 @@ export class Controller
    * them as they are.
    * @throws ValidationError when the values do not convert to the unit of the writer,
    * or when control is released before they are sent.
+   * @throws UnauthorizedError when another writer takes control before they are resent.
    */
   async command(
     key: channel.Key,
@@ -447,10 +449,9 @@ export class Controller
     const { tenure } = this;
     const command = this.claim(key, tenure).then(
       async () =>
-        await this.withRetry(
+        await this.send(
           async () =>
             await this.writer?.write(key, await this.convert(key, values, units)),
-          undefined,
           tenure,
         ),
     );
@@ -486,12 +487,19 @@ export class Controller
     if (client == null || units === "") return values;
     const ch = await client.channels.retrieve(key);
     if (!unit.measures(ch.dataType)) return values;
-    const written = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    const named = ch.units?.[this.unitKeys.get(key) ?? ch.unitKey] ?? "";
+    const written = named === "" ? ch.unit : named;
     if (unit.show(written, units).mismatched)
       throw new ValidationError(
-        `${ch.name} takes ${written}, and ${units} does not convert to it.`,
+        `${ch.name} takes ${written}, and ${units} does not convert to it. ` +
+          "Pick another unit for the control.",
       );
     const { conversion } = unit.show(units, written);
+    // The writer opened while the channel had no unit, so each reader takes its numbers
+    // as they are. That is right only while the channel has had one unit.
+    const isOnlyUnit = Object.values(ch.units ?? {}).filter(Boolean).length === 1;
+    if (named !== written && (conversion != null || !isOnlyUnit))
+      throw new framer.WriterClosedError();
     if (conversion == null) return values;
     return values.map((value) => {
       const converted = conversion.value(Number(value));
@@ -676,30 +684,45 @@ export class Controller
     if (!this.state.disabled) this.checkTenure(tenure);
   }
 
+  /** @returns true when the writer had ended, and fn succeeded on a new one. */
   private async withRetry(
     fn: () => Promise<void>,
     message?: string,
     tenure: symbol | null = this.tenure,
-  ): Promise<void> {
-    if (this.state.disabled) return;
+  ): Promise<boolean> {
+    if (this.state.disabled) return false;
     await this.ensureWriter(tenure, message);
     const { writer } = this;
     try {
       await fn();
+      return false;
     } catch (e) {
       // The end of the writer showed this error, so a second status would repeat it.
-      if (e === this.lostErr) return;
+      if (e === this.lostErr) return false;
       if (!Controller.isWriterEnded(e)) throw errors.fromUnknown(e);
       // Another command can have opened the next writer already.
       if (writer != null && this.writer === writer) await this.closeWriter(writer);
       await this.ensureWriter(tenure, message);
       await fn();
+      return true;
     }
+  }
+
+  /** Sends a write, and fails when the Core drops one that a new writer sent again. */
+  private async send(fn: () => Promise<void>, tenure?: symbol | null): Promise<void> {
+    if (!(await this.withRetry(fn, undefined, tenure))) return;
+    // Control can move between writers, and only a commit reports a dropped write.
+    const res = await this.writer?.commitResult();
+    if (res?.authorized === false)
+      throw new UnauthorizedError(
+        "Control was lost before the command was sent. Take control, then send the command again.",
+      );
   }
 
   /**
    * Writes to the channels of the controller, as {@link framer.Writer.write} does.
    * @throws ValidationError when control is released before the write is sent.
+   * @throws UnauthorizedError when another writer takes control before it is resent.
    */
   async set(
     channelsOrData:
@@ -708,7 +731,7 @@ export class Controller
       | Record<channel.Key | channel.Name, framer.CrudeSamples>,
     series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
-    await this.withRetry(async () => await this.writer?.write(channelsOrData, series));
+    await this.send(async () => await this.writer?.write(channelsOrData, series));
   }
 
   /**

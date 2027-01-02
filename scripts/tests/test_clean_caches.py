@@ -68,9 +68,9 @@ def run(home: Path, cap: int = 0, dry_run: bool = False) -> None:
 class TestCaches:
     @staticmethod
     def cache(path: Path) -> Path:
-        for i in range(3):
-            (path / f"0{i}").mkdir(parents=True)
-        (path / "trim.txt").write_text("1")
+        for name in ("00", "01", "02", "ff"):
+            (path / name).mkdir(parents=True)
+        (path / "README").write_text("This directory holds cached build artifacts")
         return path
 
     @staticmethod
@@ -109,7 +109,7 @@ class TestCaches:
         age(cache / "00" / "1-d", DAY)
         run(home)
         assert not (cache / "00" / "1-d").exists()
-        assert (cache / "trim.txt").exists()
+        assert (cache / "README").exists()
 
     def test_dry_run(self, home: Path, capsys: pytest.CaptureFixture[str]) -> None:
         """Should only print what it would free."""
@@ -122,6 +122,15 @@ class TestCaches:
         """Should count a cache once when two of the folders hold it."""
         entry = self.entry(self.cache(home / "cache"), "00/1-a", 30)
         clean([home.parent, home], 150, home, NOW, 6 * HOUR, False)
+        assert entry.exists()
+
+    def test_other_folder(self, home: Path) -> None:
+        """Should keep the files of a folder that only looks like a cache."""
+        folder = home / "data"
+        (folder / "00").mkdir(parents=True)
+        (folder / "README").touch()
+        entry = self.entry(folder, "00/1-a", 30)
+        run(home)
         assert entry.exists()
 
     def test_other_file(self, home: Path) -> None:
@@ -140,6 +149,7 @@ class TestCaches:
         source.write_text("package main")
         cache = self.cache(home / "cache")
         link(cache / "00" / "1-d", source.parent)
+        (cache / "ff").rmdir()
         link(cache / "ff", source.parent)
         # Windows cannot set the time of a link, so the links are old in the future.
         clean([home], 0, home, time.time() + DAY, 6 * HOUR, False)
@@ -210,6 +220,16 @@ class TestScratch:
         age(folder, 0)
         run(home)
         assert not folder.exists()
+
+    def test_order(self, home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """Should trim the caches before it deletes a folder, which can be slow."""
+        folder = home / "go-build1"
+        folder.mkdir()
+        age(folder, DAY)
+        run(home)
+        first, second = capsys.readouterr().out.splitlines()
+        assert first.startswith("0 caches: ")
+        assert second.startswith(f"deleted {folder}: ")
 
     @pytest.mark.parametrize("name", ["go-build", "go-build1.bak", "photos.deleting"])
     def test_other_name(self, home: Path, name: str) -> None:
@@ -376,6 +396,18 @@ class TestFind:
         with locked(private):
             run(home)
         assert not folder.exists()
+
+    @pytest.mark.skipif(sys.platform != "darwin", reason="Only macOS asks")
+    @pytest.mark.parametrize("name", ["Desktop", "Library/Photos"])
+    def test_protected(self, home: Path, name: str) -> None:
+        """Should not open a folder that macOS asks the user about."""
+        folder, other = home / name / "go-build1", home / "Library/Caches/go-build1"
+        for path in (folder, other):
+            path.mkdir(parents=True)
+            age(path, DAY)
+        run(home)
+        assert folder.exists()
+        assert not other.exists()
 
     def test_windows_drive(self, home: Path) -> None:
         """Should leave the Windows drives alone in WSL."""

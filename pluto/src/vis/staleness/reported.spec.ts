@@ -15,13 +15,11 @@ import { telem } from "@/telem/aether";
 import { renderHook } from "@/testutil";
 import { Gauge } from "@/vis/gauge";
 import { gauge } from "@/vis/gauge/aether";
-import { Scale } from "@/vis/scale";
-import { scale } from "@/vis/scale/aether";
+import { Level } from "@/vis/level";
+import { level } from "@/vis/level/aether";
+import { Readout } from "@/vis/readout";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { StringValue } from "@/vis/stringValue";
-import { stringValue } from "@/vis/stringValue/aether";
-import { Value } from "@/vis/value";
-import { value } from "@/vis/value/aether";
 
 const PROPS = { aetherKey: "a", box: box.ZERO };
 const NUMBER = telem.streamChannelValue({ channel: 0 });
@@ -36,17 +34,17 @@ const GAUGE: Gauge.UseProps = {
 
 const REGISTRY = {
   ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z),
-  ...stalenessTest.createRegistry(stringValue.StringValue.TYPE, stringValue.stateZ),
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
+  ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
 };
 
 describe("staleness", () => {
   it.each([
     ["gauge", () => Gauge.use(GAUGE)],
-    ["scale", () => Scale.use({ ...PROPS, outline: "" })],
-    ["string value", () => StringValue.use(PROPS)],
-    ["value", () => Value.use({ ...PROPS, telem: NUMBER })],
+    ["level", () => Level.use({ ...PROPS, outline: "" })],
+    ["string value", () => Readout.useText(PROPS)],
+    ["value", () => Readout.useNumeric({ ...PROPS, telem: NUMBER })],
   ])("should be what the worker of a %s reports", async (_, useStale) => {
     const { result } = renderHook<{ stale: boolean }, unknown>(useStale, {
       registry: REGISTRY,

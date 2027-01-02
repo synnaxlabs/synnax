@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -41,6 +41,10 @@ on:
       freighter_image:
         description: The Freighter integration server image the tests ran against
         value: ${{ jobs.freighter-image.outputs.image }}
+      integration_build_run_id:
+        description:
+          The run that holds the builds that the integration tests ran against
+        value: ${{ jobs.integration.outputs.build_run_id }}
     secrets:
       APPLE_CERTIFICATE:
         required: false
@@ -1908,15 +1912,18 @@ jobs:
 
   studio:
     name: Studio
-    needs: changes
+    needs: [changes, core-image]
+    # The specs of the demo data run on a Core, whose checks that data must pass.
     if:
       inputs.full || needs.changes.outputs.studio == 'true' ||
+      needs.changes.outputs.core == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'studio')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      browsers: true
+      core_image: ${{ needs.core-image.outputs.image }}
       directory: studio
       package: studio
-      test: false
     secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}

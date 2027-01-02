@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -265,18 +265,18 @@ func (t frameStreamerRequestTranslator) Backward(
 	}
 	opened := *t.opened
 	*t.opened = true
-	// The relay applies the keys of the open request before its first frame, and those
-	// of each later request at the first response whose Applied counts it.
-	if opened {
-		if err := t.codec.Stage(ctx, rq.Keys); err != nil {
-			return framer.StreamerRequest{}, err
-		}
-		return rq, nil
-	}
 	if len(rq.Keys) == 0 {
 		return rq, nil
 	}
-	if err := t.codec.Update(ctx, rq.Keys); err != nil {
+	// The relay applies the keys of the open request before its first frame, and those
+	// of each later request at the first response whose KeyUpdate counts it.
+	var err error
+	if opened {
+		rq.DataTypes, err = t.codec.Resolve(ctx, rq.Keys)
+	} else {
+		err = t.codec.Update(ctx, rq.Keys)
+	}
+	if err != nil {
 		return framer.StreamerRequest{}, err
 	}
 	return rq, nil
@@ -286,8 +286,8 @@ func (t frameStreamerResponseTranslator) Forward(
 	ctx context.Context,
 	msg framer.StreamerResponse,
 ) (*StreamerResponse, error) {
-	if err := t.codec.Apply(msg.Applied); err != nil {
-		return nil, err
+	if u := msg.KeyUpdate; u != nil {
+		t.codec.Advance(u.Named, u.Keys, u.DataTypes)
 	}
 	if t.codec.Initialized() {
 		res := &StreamerResponse{

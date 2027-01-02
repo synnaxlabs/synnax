@@ -34,15 +34,24 @@ class _AttachConfigurationResponse(BaseModel):
 
 class Writer:
     _client: UnaryClient
+    _no_read_timeout: UnaryClient
     instrumentation: Instrumentation
 
     def __init__(
         self,
         *,
         client: UnaryClient,
+        no_read_timeout: UnaryClient,
         instrumentation: Instrumentation = NOOP,
     ) -> None:
+        """
+        :param client: Sends the requests that the Core answers by itself.
+        :param no_read_timeout: Sends the requests that can wait for the Git host. The
+            Core limits that wait, so this client must have no read timeout.
+        :param instrumentation: Traces each request.
+        """
         self._client = client
+        self._no_read_timeout = no_read_timeout
         self.instrumentation = instrumentation
 
     @trace("debug", key="range.create")
@@ -53,7 +62,7 @@ class Writer:
     @trace("debug", key="range.attach_configuration")
     def attach_configuration(self, key: Key) -> list[AttachWarning]:
         req = _AttachConfigurationRequest(key=key)
-        return self._client.send(
+        return self._no_read_timeout.send(
             "/range/attach-configuration", req, _AttachConfigurationResponse
         ).warnings
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,6 +45,8 @@ import {
 import { createOf, reduceAll } from "@/channel/reduce";
 import {
   countLimitedResponseZ,
+  countWithinRequestZ,
+  countWithinResponseZ,
   type Key,
   keyZ,
   type Name,
@@ -306,11 +308,23 @@ const retrieveResZ = retrieveResponseZ.extend({
 // Oracle cannot infer which fields a typed filter reads.
 const LIST_ACTION_FIELDS = [...LIST_FIELDS, "calculated"];
 
-/** The window in which the path reads of single queries share one request. */
-const PATH_READ_WINDOW = TimeSpan.milliseconds(10);
+/** The window in which the path and use reads of single queries share one request. */
+const READ_WINDOW = TimeSpan.milliseconds(10);
 
-/** Names one channel, and asks for its path when `includePath` is true. */
-export type RetrieveSingleParams = { key: Key; includePath?: boolean };
+/** @returns true if the records that use the channels decide which ones match. */
+const dependsOnUses = ({
+  where,
+  searchTerm = "",
+  byPoint,
+}: Pick<RetrieveRequest, "where" | "searchTerm" | "byPoint">): boolean =>
+  checksUses(where) || (byPoint === true && searchTerm !== "");
+
+/** Names one channel, and asks for its path and its uses. */
+export type RetrieveSingleParams = {
+  key: Key;
+  includePath?: boolean;
+  includeUses?: boolean;
+};
 
 type OneParams = query.OneInput<typeof retrieveParamsZ>;
 
@@ -321,7 +335,11 @@ const isOneParams = (params: object): params is RetrieveSingleParams | OneParams
 const stripComposed = ({ uses: _uses, path: _path, ...rest }: Payload): Payload => rest;
 
 const singleParamsZ = z.union([
-  z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
+  z.strictObject({
+    key: z.uint32(),
+    includePath: z.boolean().optional(),
+    includeUses: z.boolean().optional(),
+  }),
   z.uint32().transform((key) => ({ key })),
 ]);
 
@@ -417,13 +435,35 @@ export class Client extends query.Retriever<
   readonly setGroup: group.SetGroup<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
+  /** Counts the channels of each group that one tick asks for in one request. */
+  private readonly counts = new scheduler.Batcher<group.Key, number>({
+    interval: TimeSpan.ZERO,
+    exec: async (entries) => {
+      const { counts } = await this.cfg.unary.send(
+        "/channel/count-within",
+        { within: entries.map(({ req }) => req) },
+        countWithinRequestZ,
+        countWithinResponseZ,
+      );
+      entries.forEach(({ resolve }, i) => resolve(counts[i]));
+    },
+  });
   /** Reads the paths of the single queries of one window in one request. */
   private readonly pathReads = new scheduler.Batcher<Key>({
-    interval: PATH_READ_WINDOW,
+    interval: READ_WINDOW,
     exec: async (entries) => {
       const keys = [...new Set(entries.map(({ req }) => req))];
       const req = { where: { key: { in: keys } }, includePath: true };
       await this.paths.fill((await this.execRetrieve(req)).records);
+      entries.forEach(({ resolve }) => resolve());
+    },
+  });
+  /** Reads the uses of the single queries of one window in one request. */
+  private readonly usesReads = new scheduler.Batcher<Key>({
+    interval: READ_WINDOW,
+    exec: async (entries) => {
+      const keys = [...new Set(entries.map(({ req }) => req))];
+      await this.uses.fetch({ where: { key: { in: keys } }, includeUses: true });
       entries.forEach(({ resolve }) => resolve());
     },
   });
@@ -468,7 +508,7 @@ export class Client extends query.Retriever<
     const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
       selection.Predicate<RetrieveRequest> = {
       [selection.membership]: (q, changed) => {
-        if (!("where" in q) || !checksUses(q.where)) return false;
+        if ("key" in q || !dependsOnUses(q)) return false;
         const key = q.where?.key?.eq;
         return changed == null || key == null || changed.has(String(key));
       },
@@ -480,7 +520,7 @@ export class Client extends query.Retriever<
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
         const records = payloads.map(sugar);
-        if (!checksUses(req.where)) return { records, seq };
+        if (!dependsOnUses(req)) return { records, seq };
         // Keep membership and visible uses from the same reply.
         const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
         return {
@@ -530,8 +570,10 @@ export class Client extends query.Retriever<
       fetch: async (query) => [(await this.fetchSingle(query)).key],
       compose: ([ch], query) => this.composeRequest(ch, query),
       keyOf: (query) => query.key,
-      covers: (ch, query) => query.includePath !== true || paths.known(ch),
-      triggers: paths.triggers,
+      covers: (ch, query) =>
+        (query.includePath !== true || paths.known(ch)) &&
+        (query.includeUses !== true || uses.usesOf(ch.key) != null),
+      triggers: [uses.trigger, ...paths.triggers],
       single: true,
     });
     super(cache, {
@@ -869,6 +911,17 @@ export class Client extends query.Retriever<
     return count;
   }
 
+  /**
+   * Retrieves how many channels a group holds, with the channels of every group under
+   * it. It counts only what the caller can retrieve, and a group that is missing or
+   * that the caller cannot retrieve counts zero. Calls in the same tick share one
+   * request.
+   * @internal
+   */
+  async countWithin(within: group.Key): Promise<number> {
+    return await this.counts.enqueue(within);
+  }
+
   /** Renames the channels in one transaction, giving each key the name at its index. */
   async rename(key: Key, name: string, opts?: query.WriteOptions): Promise<void>;
   async rename(keys: Key[], names: string[], opts?: query.WriteOptions): Promise<void>;
@@ -930,14 +983,14 @@ export class Client extends query.Retriever<
   /** Rebuilds a cached channel with the fields that the request asks for. */
   private composeRequest(
     ch: Channel,
-    {
-      includeUses,
-      includePath,
-      where,
-    }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
+    request: Pick<
+      RetrieveRequest,
+      "includeUses" | "includePath" | "where" | "searchTerm" | "byPoint"
+    >,
   ): Channel {
+    const { includeUses, includePath } = request;
     const payload =
-      includeUses === true && !checksUses(where)
+      includeUses === true && !dependsOnUses(request)
         ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
         : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);
@@ -969,6 +1022,7 @@ export class Client extends query.Retriever<
   private async fetchSingle({
     key,
     includePath,
+    includeUses,
   }: RetrieveSingleParams): Promise<Channel> {
     let ch = this.store.get(key);
     if (ch == null) {
@@ -985,6 +1039,8 @@ export class Client extends query.Retriever<
     }
     if (includePath === true && !this.paths.known(ch))
       await this.pathReads.enqueue(key);
+    if (includeUses === true && this.uses.usesOf(key) == null)
+      await this.usesReads.enqueue(key);
     return ch;
   }
 

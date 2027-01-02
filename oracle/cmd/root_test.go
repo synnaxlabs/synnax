@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package cmd_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,7 +74,7 @@ func printOnce(msg string) types.GomegaMatcher {
 
 // releaseMiniRepo makes repoDir a Git repository whose HEAD is the stable release
 // core/v0.1.0, which the versions gate compares with.
-func releaseMiniRepo(repoDir string) {
+func releaseMiniRepo(ctx context.Context, repoDir string) {
 	GinkgoHelper()
 	Expect(os.RemoveAll(filepath.Join(repoDir, ".git"))).To(Succeed())
 	for _, args := range [][]string{
@@ -82,7 +83,7 @@ func releaseMiniRepo(repoDir string) {
 		{"commit", "-q", "-m", "release"},
 		{"tag", "core/v0.1.0"},
 	} {
-		proc := exec.Command("git", append([]string{
+		proc := exec.CommandContext(ctx, "git", append([]string{
 			"-c", "user.name=Test", "-c", "user.email=test@example.com",
 			"-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
 		}, args...)...)
@@ -184,13 +185,13 @@ var _ = Describe("output", Ordered, func() {
 var _ = Describe("check command", Ordered, func() {
 	var cleanup func()
 
-	BeforeAll(func() {
+	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		var repoDir string
 		repoDir, cleanup = setupMiniRepo(map[string]string{
 			"user.oracle": "User struct {\n    key  uuid\n    name string\n}\n",
 		})
-		releaseMiniRepo(repoDir)
+		releaseMiniRepo(ctx, repoDir)
 	})
 
 	AfterAll(func() { cleanup() })
@@ -436,13 +437,13 @@ var _ = Describe("fmt --diff flag", Ordered, func() {
 var _ = Describe("check command with bad schema", Ordered, func() {
 	var cleanup func()
 
-	BeforeAll(func() {
+	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		var repoDir string
 		repoDir, cleanup = setupMiniRepo(map[string]string{
 			"bad.oracle": "this is not valid oracle syntax {{{{",
 		})
-		releaseMiniRepo(repoDir)
+		releaseMiniRepo(ctx, repoDir)
 	})
 
 	AfterAll(func() { cleanup() })

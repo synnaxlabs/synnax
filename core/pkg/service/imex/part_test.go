@@ -36,7 +36,9 @@ var _ = Describe("Part", func() {
 			`"calculation":{"expression":"return pt_01","operations":[]}}]}`
 	)
 	part := imex.Part{
-		Field: "calculation", Type: "calculation", Shared: []string{"data_type"},
+		Field:  "calculation",
+		Type:   "calculation",
+		Shared: []string{"name", "data_type"},
 	}
 
 	It("Should join two files into one that holds each fact once", func() {
@@ -88,6 +90,43 @@ var _ = Describe("Part", func() {
 		Entry("of the part", channel, `{"name":`),
 	)
 
+	DescribeTable("Should split a text into those of its two files",
+		func(text, record, held string) {
+			gotRecord, gotHeld := MustSucceed2(part.Split(text))
+			Expect(gotRecord).To(Equal(record))
+			Expect(gotHeld).To(Equal(held))
+		},
+		Entry("with a part", both, channel, calculation),
+		Entry("with no part", source, source, ""),
+		Entry("with the version of a part and no part",
+			`{"calculation_version":0,"name":"pt_01"}`, `{"name":"pt_01"}`, ""),
+	)
+
+	DescribeTable("Should refuse to split a text",
+		func(text, message string) {
+			Expect(part.Split(text)).Error().To(MatchError(ContainSubstring(message)))
+		},
+		Entry("that is no JSON", `{"name":`, "unexpected EOF"),
+		Entry("with a part and no version", `{"name":"pt_01","calculation":{}}`,
+			"calculation_version: a file with a calculation holds it at the top"),
+		Entry("with a part that is no object",
+			`{"calculation_version":0,"calculation":[]}`,
+			"calculation: must be an object"),
+	)
+
+	It("Should leave the fields that are not shared out of the text of a part", func() {
+		rule := imex.Part{Field: "retention", Type: "retention_rule"}
+		const (
+			folder = `{"name":"power"}`
+			held   = `{"version":0,"type":"retention_rule","keep":"30d"}`
+			text   = `{"retention_version":0,"name":"power","retention":{"keep":"30d"}}`
+		)
+		Expect(rule.JoinText(folder, held)).To(Equal(text))
+		gotFolder, gotHeld := MustSucceed2(rule.Split(text))
+		Expect(gotFolder).To(Equal(folder))
+		Expect(gotHeld).To(Equal(held))
+	})
+
 	DescribeTable("Outside", func(field string, outside bool) {
 		Expect(part.Outside(field)).To(Equal(outside))
 	},
@@ -111,6 +150,23 @@ var _ = Describe("Part", func() {
 			env := read(list)
 			Expect(env.Unpack(format)).
 				To(Equal([]string{source, channel, calculation}))
+		})
+
+		It("Should return the file of each part of an entry with two", func() {
+			env := read(`{"version":3,"type":"channel","calculation_version":0,` +
+				`"retention_version":1,"channels":[{"name":"pt_01",` +
+				`"data_type":"float32","virtual":true},{"name":"pressure_avg",` +
+				`"data_type":"float64","virtual":true,"calculation":{` +
+				`"expression":"return pt_01","operations":[]},` +
+				`"retention":{"keep":"30d"}}]}`)
+			Expect(env.Unpack(
+				format, imex.Part{Field: "retention", Type: "retention_rule"},
+			)).To(Equal([]string{
+				source,
+				channel,
+				calculation,
+				`{"version":1,"type":"retention_rule","keep":"30d"}`,
+			}))
 		})
 
 		It("Should give a list with no part no version for one", func() {

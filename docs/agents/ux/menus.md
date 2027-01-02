@@ -43,6 +43,11 @@
   opens its picker as a submenu. A chip opens the same picker below the chip.
 - Values have 4 px corners. A picked value tints, with no checkbox, and picked values
   next to each other join into one highlight.
+- A menu that shows and hides facts has an icon and a name on each item, and an eye at
+  the right edge. A hidden fact is dim, with a slashed eye. Facts that read as one sit
+  together, such as Device and Port, and a divider sets the rest apart. A click keeps
+  the menu open. Rejected: the tint of a picked value, because facts that all show join
+  into one blue block, and a strip of toggle buttons, for the same reason.
 - A context menu acts on the item that the user clicked, with no headings. On a plot, a
   range name has the range actions, and a channel or a line has the channel actions.
   Rejected: a range group and a channel group under headings in one menu. Each heading
@@ -63,6 +68,8 @@
   time beside the ranges is not a range, so it has no menu. A select in a modal has no
   menu, because an item can open a tab behind the modal, and a picker inside a menu has
   none either.
+- The search of a channel select also finds a channel by its device and port, and the
+  option then shows the two in place of its folder (`shell.md`).
 - Rename edits the name in place where the menu opens over it: in a list or a tree, on a
   page, and in a select, both in the field and on an option of the open list. The list
   stays open, and the search gets the focus back. Where no name can be edited, such as

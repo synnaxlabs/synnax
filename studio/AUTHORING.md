@@ -11,13 +11,12 @@ list.
 2. Write `scripts/<name>.ts` (default export `async (session) => {}`).
 3. Register the id in `videos.ts`.
 4. Rehearse it until it plays to the end. A rehearsal records nothing, so it takes about
-   as long as the video plays. A wait that fails names its target and saves a picture of
-   the screen to `out/<id>/rehearsal/waitfor-timeout.png`:
+   as long as the video plays. When the script fails, `out/<id>/rehearsal/` holds a
+   picture of the screen (`failure.png`) and its elements (`failure.html`):
 
    ```bash
    cd studio
-   pnpm exec tsx src/cli/batch.ts "<id>" --rehearse \
-     --url http://localhost:5174 --port <your port>
+   pnpm exec tsx src/cli/batch.ts "<id>" --rehearse --port <your port>
    ```
 
 5. Draft it:
@@ -25,7 +24,7 @@ list.
    ```bash
    cd studio
    caffeinate -i pnpm exec tsx src/cli/batch.ts "<id>" --draft --force \
-     --url http://localhost:5174 --port <your port>
+     --port <your port>
    ```
 
 6. Verify frames (below). Iterate until the end frame shows the finished state and no
@@ -136,9 +135,9 @@ just changed.
 
 Each capture spawns its own in-memory core and refuses to start if the port is taken, so
 concurrent runs need distinct ports (`--port`). Both themes of an entry record at once
-on two ports, so leave two ports for each worker, such as 9200 and 9202. One Console dev
-server serves every worker: the rig points each browser at its own core through a
-localStorage override. An entry that puts the address on screen sets `port: 9090` in
-`videos.ts` instead; those produce one at a time, ahead of the pool, and need 9090 free.
-Do not edit `videos.ts`, `src/capture/*`, or `src/cli/*` while another worker is
-running.
+on two ports, so leave two ports for each worker, such as 9200 and 9202. With `--url`,
+one Console dev server serves every worker: the rig points each browser at its own core
+through a localStorage override. An entry that puts the address on screen sets
+`port: 9090` in `videos.ts` instead; those produce one at a time, ahead of the pool, and
+need 9090 free. Do not edit `videos.ts`, `src/capture/*`, or `src/cli/*` while another
+worker is running.
