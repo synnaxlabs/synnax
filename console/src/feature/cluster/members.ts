@@ -161,6 +161,7 @@ const addressOf = ({ route }: link.Link): string | undefined => {
 const memberOf = (l: link.Link, reading?: Reading): Member => {
   const condition = conditionOf(l);
   const isSilent = condition.state === "connected" && reading?.error != null;
+  const answer = isUp(l) && !isSilent ? reading?.report : undefined;
   return {
     key: l.key,
     name: l.name,
@@ -173,12 +174,8 @@ const memberOf = (l: link.Link, reading?: Reading): Member => {
     since: isAway(condition.state) ? l.status?.time : undefined,
     version: l.status?.details.version,
     address: addressOf(l),
-    failed:
-      condition.state === "connected" && !isSilent
-        ? (reading?.report?.failed ?? [])
-        : [],
-    load:
-      condition.state === "connected" && !isSilent ? reading?.report?.load : undefined,
+    failed: answer?.failed ?? [],
+    load: answer?.load,
   };
 };
 

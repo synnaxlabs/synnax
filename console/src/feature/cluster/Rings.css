@@ -40,9 +40,7 @@
 
 .console-cluster-rings__now {
     stroke: var(--console-cluster-ring);
-    transition:
-        stroke-dashoffset 0.6s ease-out,
-        opacity 0.12s;
+    transition: opacity 0.12s;
 }
 
 .console-cluster-rings__next {
@@ -107,10 +105,4 @@
 
 .console-cluster-rings__mark--next {
     opacity: 0.35;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .console-cluster-rings__now {
-        transition: none;
-    }
 }

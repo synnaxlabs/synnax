@@ -98,7 +98,7 @@ const createRoom = (
 const distance = (a: xy.XY, b: xy.XY): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** @returns the point of the line from a to b that is nearest to p. */
-const nearestOn = (p: xy.XY, a: xy.XY, b: xy.XY): xy.XY => {
+export const nearestOn = (p: xy.XY, a: xy.XY, b: xy.XY): xy.XY => {
   const x = b.x - a.x;
   const y = b.y - a.y;
   const part = ((p.x - a.x) * x + (p.y - a.y) * y) / (x * x + y * y || 1);
@@ -406,7 +406,7 @@ export const arrange = (count: number, edges: Ends[], shape: number): Picture =>
 const SQUEEZED = 0.15;
 const GROWTH = 1.07;
 /** The circles shrink as the room grows, so it stops while their words still fit. */
-const MAX_GROWTH = 1.22;
+const MAX_GROWTH = 1.15;
 
 /** @returns how much shorter the most squeezed link is than it asks for. */
 const squeezeOf = (points: xy.XY[], { edges }: Plan): number =>

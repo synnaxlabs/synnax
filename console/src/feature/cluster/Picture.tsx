@@ -22,7 +22,7 @@ import {
 
 import { placeAt, type Segment, type Spot, spotOf } from "@/feature/cluster/beside";
 import { CORE_RADIUS, CORE_SIZE, type Edge, fit } from "@/feature/cluster/layout";
-import { sharesOf } from "@/feature/cluster/load";
+import { percentText, sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -179,8 +179,6 @@ const Link = ({
 const TWO_LINES = 72;
 const THREE_LINES = 128;
 
-const percent = (share: number): string => `${Math.round(share * 100)}%`;
-
 const NAMES: Record<Focus["metric"], string> = {
   disk: "Disk",
   memory: "Memory",
@@ -193,8 +191,8 @@ const valueOf = (load: metrics.Load, focus: Focus | null): string => {
   const share = sharesOf(load)[focus.metric];
   if (share == null) return `${NAMES[focus.metric]} not reported`;
   if (focus.isNext && load.filling == null) return "Not known yet";
-  if (focus.isNext) return `+${percent(share.next)} in 24 h`;
-  return `${NAMES[focus.metric]} ${percent(share.now)}`;
+  if (focus.isNext) return `+${percentText(share.next)} in 24 h`;
+  return `${NAMES[focus.metric]} ${percentText(share.now)}`;
 };
 
 interface CoreProps {
@@ -220,14 +218,14 @@ const Core = ({
   onClick,
 }: CoreProps): ReactElement => {
   const { name, state, message, load } = member;
-  const { text, variant } = noteOf(member, now);
+  const { text, short = text, variant } = noteOf(member, now);
   const isUp = state === "connected";
   const lines = [
     {
       key: "state",
       text: !isUp ? message : load == null ? "" : valueOf(load, focus),
     },
-    { key: "note", text, variant },
+    { key: "note", text, short, variant },
   ].filter(({ text }) => text !== "");
   const room = size < TWO_LINES ? 0 : size < THREE_LINES ? 1 : 2;
   // With one line to spare, a problem goes before a number that nobody points at.
@@ -260,7 +258,7 @@ const Core = ({
       <Text.Text el="span" lineClamp={2} className={CSS.BE(B, "name")}>
         {name}
       </Text.Text>
-      {shown.map(({ key, text, variant }) => (
+      {shown.map(({ key, text, short = text, variant }) => (
         <span
           key={key}
           className={CSS.cls(
@@ -268,7 +266,7 @@ const Core = ({
             variant != null && CSS.BEM(B, "note", variant),
           )}
         >
-          {text}
+          {room === 1 ? short : text}
         </span>
       ))}
     </button>

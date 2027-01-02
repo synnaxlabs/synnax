@@ -49,6 +49,17 @@ describe("useArrangement", () => {
     expect(result.current.points).not.toEqual(points);
   });
 
+  it("should give late delays the picture of delays that were there at once", () => {
+    const late = createEdges().map((edge, i) => ({ ...edge, step: 4 + 5 * i }));
+    const { result, rerender } = renderHook(
+      ({ edges }) => useArrangement(3, edges, 1.5),
+      { initialProps: { edges: createEdges() } },
+    );
+    rerender({ edges: late });
+    const atOnce = renderHook(() => useArrangement(3, late, 1.5));
+    expect(result.current).toEqual(atOnce.result.current);
+  });
+
   it("should start a new step of a delay from the places of now", () => {
     const links = createEdges();
     const step = (b: number): Edge[] => [links[0], { ...links[1], step: b }];

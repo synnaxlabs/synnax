@@ -44,6 +44,10 @@ describe("diskNoteOf", () => {
   it.each([
     ["nothing while it lasts more than a weekend", 40, 9, null],
     ["a warning within a weekend", 40, 15, ["Disk full in 48 h", "warning"]],
+    // 30 GB of room, filled in 8.4 hours and in 7.6 hours.
+    ["an error for 8 hours, rounded down", 40, 85.7, ["Disk full in 8 h", "error"]],
+    ["an error for 8 hours, rounded up", 40, 94.7, ["Disk full in 8 h", "error"]],
+    ["a warning from 9 hours on", 40, 80, ["Disk full in 9 h", "warning"]],
     ["an error within a shift", 40, 120, ["Disk full in 6 h", "error"]],
     ["minutes when little is left", 11, 24, ["Disk full in 60 min", "error"]],
     [

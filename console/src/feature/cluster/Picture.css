@@ -52,6 +52,7 @@
         var(--pluto-p-size) * var(--console-cluster-text),
         var(--console-cluster-least)
     );
+    font-variant-numeric: tabular-nums;
     color: var(--pluto-gray-l10);
     text-align: center;
     cursor: pointer;
@@ -92,10 +93,12 @@
 
 .console-cluster-picture__note--warning {
     color: var(--pluto-warning-text);
+    white-space: nowrap;
 }
 
 .console-cluster-picture__note--error {
     color: var(--pluto-error-text);
+    white-space: nowrap;
 }
 
 .console-cluster-picture__core--off {
@@ -129,6 +132,7 @@
             var(--pluto-small-size) * var(--console-cluster-text),
             var(--console-cluster-least)
         );
+        font-variant-numeric: tabular-nums;
         text-anchor: middle;
         dominant-baseline: central;
         pointer-events: none;

@@ -9,7 +9,7 @@
 
 import type { dimensions, xy } from "@synnaxlabs/x";
 
-import { CORE_RADIUS } from "@/feature/cluster/layout";
+import { CORE_RADIUS, nearestOn } from "@/feature/cluster/layout";
 
 /** Two Cores with a link between them. */
 export type Segment = [xy.XY, xy.XY];
@@ -52,15 +52,6 @@ export const placeAt = (
   };
 };
 
-const nearestOn = ([a, b]: Segment, p: xy.XY): xy.XY => {
-  const [x, y] = [b.x - a.x, b.y - a.y];
-  const square = x * x + y * y;
-  if (square === 0) return a;
-  const part = ((p.x - a.x) * x + (p.y - a.y) * y) / square;
-  const along = Math.max(0, Math.min(1, part));
-  return { x: a.x + x * along, y: a.y + y * along };
-};
-
 /** @returns how far a text is from a point, or a negative number when it covers it. */
 const roomTo = (at: xy.XY, size: dimensions.Dimensions, p: xy.XY): number => {
   const x = Math.abs(p.x - at.x) - size.width / 2;
@@ -86,7 +77,7 @@ export const spotOf = (
     for (const core of cores)
       room = Math.min(room, roomTo(at, size, core) - CORE_RADIUS);
     for (const other of others)
-      room = Math.min(room, roomTo(at, size, nearestOn(other, at)));
+      room = Math.min(room, roomTo(at, size, nearestOn(at, ...other)));
     if (room >= GAP) return spot;
     if (room <= most) continue;
     [best, most] = [spot, room];

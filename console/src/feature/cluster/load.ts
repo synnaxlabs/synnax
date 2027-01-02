@@ -40,33 +40,44 @@ export const sharesOf = (load: metrics.Load): Partial<Record<Metric, Share>> => 
   cpu: { now: clamp(load.cpu / 100), next: 0 },
 });
 
+/** @returns a part from 0 to 1 in words. */
+export const percentText = (part: number): string => `${Math.round(part * 100)}%`;
+
 /** A shift is 8 hours, so a disk that lasts less needs a person now. */
-const SHIFT = TimeSpan.hours(8);
+const SHIFT_HOURS = 8;
 /** A weekend is 3 days, so a disk that lasts longer is no problem yet. */
-const WEEKEND = TimeSpan.days(3);
+const WEEKEND_HOURS = 72;
 
 export interface DiskNote {
   text: string;
+  /** The same in a circle with no room for the whole text. */
+  short: string;
   variant: "warning" | "error";
 }
 
-const leftText = (left: TimeSpan): string => {
-  if (left.valueOf() < TimeSpan.minutes(90).valueOf())
-    return `${Math.max(1, Math.round(left.minutes))} min`;
-  return `${Math.round(left.hours)} h`;
-};
+/** Minutes say more than hours up to here. */
+const MAX_MINUTES = 90;
+
+const leftText = (left: TimeSpan): string =>
+  left.minutes < MAX_MINUTES
+    ? `${Math.max(1, Math.round(left.minutes))} min`
+    : `${Math.round(left.hours)} h`;
 
 /** @returns when the disk of a Core is full, or null while nobody must act on it. */
 export const diskNoteOf = ({ disk, filling }: metrics.Load): DiskNote | null => {
   if (disk == null) return null;
   const room = roomOf(disk);
-  if (room === 0) return { text: "Disk full", variant: "error" };
+  if (room === 0) return { text: "Disk full", short: "Disk full", variant: "error" };
   const rate = filling?.valueOf() ?? 0;
-  const days = room / rate;
-  if (rate <= 0 || days > WEEKEND.days) return null;
-  const left = TimeSpan.days(days);
+  if (rate <= 0) return null;
+  const left = TimeSpan.days(room / rate);
+  // The color goes by the number that a person reads, so one text has one color.
+  const hours = Math.round(left.hours);
+  if (hours > WEEKEND_HOURS) return null;
+  const text = leftText(left);
   return {
-    text: `Disk full in ${leftText(left)}`,
-    variant: left.valueOf() > SHIFT.valueOf() ? "warning" : "error",
+    text: `Disk full in ${text}`,
+    short: `Full in ${text}`,
+    variant: hours > SHIFT_HOURS ? "warning" : "error",
   };
 };

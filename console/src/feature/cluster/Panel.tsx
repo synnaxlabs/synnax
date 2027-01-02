@@ -18,7 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { primitive, Size, type TimeStamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { sharesOf } from "@/feature/cluster/load";
+import { percentText, sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -36,12 +36,16 @@ const B = "cluster-panel";
 interface FactProps {
   name: string;
   value: string;
+  /** Numeric for a value that changes in place. */
+  variant?: Text.Variant;
 }
 
-const Fact = ({ name, value }: FactProps): ReactElement => (
+const Fact = ({ name, value, variant }: FactProps): ReactElement => (
   <Flex.Box x justify="between" gap="large">
     <Text.Text color={9}>{name}</Text.Text>
-    <Text.Text overflow="fade">{value}</Text.Text>
+    <Text.Text variant={variant} overflow="fade">
+      {value}
+    </Text.Text>
   </Flex.Box>
 );
 
@@ -60,10 +64,14 @@ const LoadFacts = ({ load }: LoadFactsProps): ReactElement => {
   }
   return (
     <Flex.Box y gap="medium" className={CSS.BE(B, "part")}>
-      <Fact name="Recording" value={`${load.recording.toString("semantic")}/s`} />
-      <Fact name="Disk" value={space} />
-      <Fact name="Memory" value={`${Math.round((memory?.now ?? 0) * 100)}%`} />
-      <Fact name="CPU" value={`${Math.round((cpu?.now ?? 0) * 100)}%`} />
+      <Fact
+        name="Recording"
+        value={`${load.recording.toString("semantic")}/s`}
+        variant="numeric"
+      />
+      <Fact name="Disk" value={space} variant="numeric" />
+      <Fact name="Memory" value={percentText(memory?.now ?? 0)} variant="numeric" />
+      <Fact name="CPU" value={percentText(cpu?.now ?? 0)} variant="numeric" />
     </Flex.Box>
   );
 };
@@ -239,7 +247,7 @@ const LinkPanel = ({
     >
       {delay != null && (
         <div className={CSS.BE(B, "part")}>
-          <Fact name="Delay" value={delayText(delay)} />
+          <Fact name="Delay" value={delayText(delay)} variant="numeric" />
         </div>
       )}
     </Frame>

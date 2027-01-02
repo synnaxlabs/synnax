@@ -54,7 +54,8 @@ export const useArrangement = (
     picture: stretch(base, held, true),
   }));
   if (shown.base === base && shown.edges === held) return shown.picture;
-  const isFirst = shown.base !== base;
+  // Delays that come late give the same picture as delays that were there at once.
+  const isFirst = shown.base !== base || shown.edges.every(({ step }) => step == null);
   const picture = stretch(isFirst ? base : shown.picture, held, isFirst);
   setShown({ base, edges: held, picture });
   return picture;

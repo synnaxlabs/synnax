@@ -17,6 +17,8 @@ import { Version } from "@/platform/version";
 
 export interface Note {
   text: string;
+  /** The same in a circle with no room for the whole text. */
+  short?: string;
   variant?: "warning" | "error";
 }
 
@@ -28,6 +30,7 @@ export const noteOf = (
   if (failed.length > 0)
     return {
       text: `${pluralize("task", failed.length, true)} failed`,
+      short: `${failed.length} failed`,
       variant: "error",
     };
   const disk = load == null ? null : diskNoteOf(load);
