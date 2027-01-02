@@ -267,7 +267,10 @@ under the same key. There is no setting: a forgotten label must not lose a test.
   how often it makes one (24 h), and how many it keeps (7). The files stay when the link
   goes. They lie in a folder for each Core, named by the key of its cluster, so a link
   that leads to another Core later does not mix them. When several links lead to one
-  Core, the largest number holds, so a new link never cuts what another one keeps.
+  Core, the largest number holds, so a new link never cuts what another one keeps. Only
+  the link with the lowest key deletes. A link that never connected can lead to that
+  Core too, so nothing is deleted while such a link has a lower key still, and the
+  status names it.
 
 ### 3.7 Rebuilding a lost Core
 

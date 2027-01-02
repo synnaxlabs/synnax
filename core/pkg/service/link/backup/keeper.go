@@ -15,6 +15,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -115,8 +116,9 @@ func (k *keeper) run(ctx context.Context) error {
 	for {
 		err := k.look(ctx)
 		down := errors.Is(err, link.ErrDown)
-		// What failed on the other Core before a cut can work after it.
-		if err == nil || down {
+		// What failed on the other Core before a cut can work after it, and a download
+		// of another link can end at any time.
+		if err == nil || down || errors.Is(err, errBusy) {
 			k.waits.Reset()
 		}
 		waits := &k.linkWaits
@@ -159,10 +161,10 @@ func (k *keeper) look(ctx context.Context) error {
 	}
 	var (
 		pruneErr error
-		most     = l
+		lim      = limit{most: l}
 	)
 	if newest != nil {
-		most, pruneErr = k.prune(ctx, l, *newest)
+		lim, pruneErr = k.prune(ctx, l, *newest)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -181,7 +183,7 @@ func (k *keeper) look(ctx context.Context) error {
 	if down && now.Sub(k.downSince) < linkGrace {
 		return err
 	}
-	k.show(ctx, l, most, newest, errors.Combine(err, pruneErr))
+	k.show(ctx, l, lim, newest, errors.Combine(err, pruneErr))
 	// An old backup that stays must not make the next one late.
 	return err
 }
@@ -285,58 +287,83 @@ func (s *Service) claim(core uuid.UUID) (release func(), ok bool) {
 	}, true
 }
 
+// limit says how many backups of a Core this Core keeps.
+type limit struct {
+	// most is the link that asks for the largest number, which holds.
+	most link.Link
+	// blocker is the name of the link that stops each delete, or empty for none.
+	blocker string
+}
+
 // prune removes the oldest backups of the Core of newest over the number to keep. Of
 // several links to that Core, the largest number holds, and only the link with the
-// lowest key deletes. prune returns the link with that number, and l when none asks for
-// more than l. A link that never told its Core can lead to this one too: its number
-// counts, and nothing is deleted while its key is lower.
+// lowest key deletes. A link that never told its Core can lead to this one too: its
+// number counts, and nothing is deleted while its key is lower still. prune reads the
+// links again, since l can be older than a download.
 func (k *keeper) prune(
 	ctx context.Context,
 	l link.Link,
 	newest Backup,
-) (most link.Link, err error) {
+) (limit, error) {
 	links, err := k.svc.links(ctx)
 	if err != nil {
-		return l, markHere(err)
+		return limit{most: l}, markHere(err)
 	}
-	most, deletes := l, true
+	own, ok := lo.Find(links, func(o link.Link) bool { return o.Key == l.Key })
+	if !ok {
+		// The link keeps no backups any more.
+		return limit{most: l}, nil
+	}
+	var (
+		lim    = limit{most: own}
+		lowest = own.Key
+		lost   []link.Link
+	)
 	for _, other := range links {
-		if other.Key == l.Key {
+		if other.Key == own.Key {
 			continue
 		}
 		core, err := k.svc.coreOf(ctx, other.Key)
 		if err != nil {
-			return l, markHere(err)
+			return lim, markHere(err)
 		}
 		if core != newest.Core && core != uuid.Nil() {
 			continue
 		}
-		if other.Key.Compare(l.Key) < 0 {
-			deletes = false
+		if other.Backups.Keep > lim.most.Backups.Keep {
+			lim.most = other
 		}
-		if other.Backups.Keep > most.Backups.Keep {
-			most = other
+		if core == uuid.Nil() {
+			lost = append(lost, other)
+		} else if other.Key.Compare(lowest) < 0 {
+			lowest = other.Key
 		}
 	}
-	if !deletes {
-		return most, nil
+	if blocker, ok := lo.Find(lost, func(o link.Link) bool {
+		return o.Key.Compare(lowest) < 0
+	}); ok {
+		lim.blocker = blocker.Name
 	}
-	if err = k.svc.prune(newest.Core, most.Backups.Keep); err != nil {
-		return most, failure{
+	if lim.blocker != "" || lowest != own.Key {
+		return lim, nil
+	}
+	if err = k.svc.prune(newest.Core, lim.most.Backups.Keep); err != nil {
+		return lim, failure{
 			message: "Failed to delete an old backup of " + l.Name,
 			description: "This Core has a new backup, but it cannot delete an older " +
 				"one: " + err.Error() + ". It tries again within a minute.",
 		}
 	}
-	return most, nil
+	return lim, nil
 }
 
 // show stores the status of the backups of l when it says something new: newest is the
-// newest backup that this Core holds, most is the link whose number to keep holds, and
-// err is what failed, if anything.
+// newest backup that this Core holds, lim says how many it keeps, and err is what
+// failed, if anything.
 func (k *keeper) show(
 	ctx context.Context,
-	l, most link.Link,
+	l link.Link,
+	lim limit,
 	newest *Backup,
 	err error,
 ) {
@@ -346,10 +373,17 @@ func (k *keeper) show(
 		now.last, details.Last = newest.Time, &newest.Time
 	}
 	now.variant, now.message, now.description = describe(l.Name, err)
-	if err == nil && most.Key != l.Key {
+	switch {
+	case err != nil:
+	case lim.blocker != "":
+		now.description = fmt.Sprintf(
+			"This Core deletes no old backup until the link %s connects, since that "+
+				"link can lead to the same Core.", lim.blocker,
+		)
+	case lim.most.Key != l.Key:
 		now.description = fmt.Sprintf(
 			"This Core keeps the newest %d backups, as many as the link %s asks for.",
-			most.Backups.Keep, most.Name,
+			lim.most.Backups.Keep, lim.most.Name,
 		)
 	}
 	if now == k.shown {

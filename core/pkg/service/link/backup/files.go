@@ -92,9 +92,7 @@ func (s *Service) Delete(keys ...Key) error {
 		if err != nil {
 			return err
 		}
-		if err = errors.Skip(
-			xfs.Remove(s.files, file), os.ErrNotExist,
-		); err != nil {
+		if err = xfs.Remove(s.files, file); err != nil {
 			return err
 		}
 		if err = s.files.SyncDir(path.Dir(file)); err != nil {

@@ -20,6 +20,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
@@ -29,7 +30,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
@@ -323,6 +326,23 @@ var _ = Describe("Run", func() {
 		Expect(b.files(a.cluster)).To(HaveExactElements(HaveSuffix("_Core A.tar")))
 	})
 
+	It("Should pass over a stray file when it deletes what a download left",
+		func(ctx SpecContext) {
+			// Only a real disk refuses to look for a file inside a file.
+			b.storage = DeferClose(storagetestutil.OpenLayer(
+				GinkgoT().Context(),
+				storage.LayerConfig{
+					KVFS: vfs.NewMem(), TSFS: fstestutil.FileSystems["osFS"](),
+				},
+			))
+			folder := MustSucceed(b.storage.Folder("linked-backups"))
+			Expect(xfs.WriteFile(folder, ".DS_Store", []byte("stray"))).To(Succeed())
+			b.writeFile(a.cluster, "download.partial", []byte("half"))
+			run()
+			Eventually(b.files).WithArguments(a.cluster).Should(BeEmpty())
+		},
+	)
+
 	Describe("A change of the link", func() {
 		It("Should make the first backup once the link says so",
 			func(ctx SpecContext) {
@@ -443,6 +463,26 @@ var _ = Describe("Run", func() {
 				},
 			)
 
+			It("Should keep as many as a larger number from during the download says",
+				func(ctx SpecContext) {
+					kept := make([]time.Time, 0, 4)
+					for i := range 3 {
+						old := start.Add(time.Duration(i-3) * interval)
+						b.writeFile(
+							a.cluster,
+							fmt.Sprintf("%010d_0.63.0_Core A.tar", old.Unix()),
+							newArchive(),
+						)
+						kept = append(kept, old)
+					}
+					backups.Keep = 10
+					keep(ctx, key, backups)
+					goOn()
+					settle()
+					Expect(times()).To(HaveExactElements(append(kept, start)))
+				},
+			)
+
 			It("Should end the download when the link keeps no backups",
 				func(ctx SpecContext) {
 					keep(ctx, key, nil)
@@ -506,7 +546,7 @@ var _ = Describe("Run", func() {
 		)
 
 		DescribeTable("Should delete none that a link that names no Core can ask for",
-			func(ctx SpecContext, isLower bool, ofLost uint32) {
+			func(ctx SpecContext, isLower bool, ofLost uint32, says string) {
 				lost, other := linkTwice(ctx)
 				if !isLower {
 					lost, other = other, lost
@@ -534,9 +574,23 @@ var _ = Describe("Run", func() {
 				run()
 				settleBoth()
 				Expect(times()).To(HaveExactElements(old, start))
+				Expect(findStatus(ctx, other)).To(SatisfyAll(
+					HaveField("Variant", status.VariantSuccess),
+					HaveField("Description", HavePrefix(says)),
+				))
 			},
-			Entry("with a lower key, whatever it asks for", true, uint32(1)),
-			Entry("with a higher key and a larger number", false, uint32(2)),
+			Entry(
+				"with a lower key, whatever it asks for", true, uint32(1),
+				"This Core deletes no old backup until the link Core A",
+			),
+			Entry(
+				"with a lower key and a larger number", true, uint32(2),
+				"This Core deletes no old backup until the link Core A",
+			),
+			Entry(
+				"with a higher key and a larger number", false, uint32(2),
+				"This Core keeps the newest 2 backups, as many as the link Core A",
+			),
 		)
 
 		It(
@@ -568,6 +622,10 @@ var _ = Describe("Run", func() {
 				).Error().
 					To(MatchError(query.ErrNotFound))
 				Expect(a.asked.Load()).To(BeEquivalentTo(1))
+				pass(10 * time.Minute)
+				Expect(clock.Deadlines()).To(HaveExactElements(
+					clock.Now().Add(time.Minute),
+				))
 				goOn()
 				Eventually(times).Should(HaveExactElements(old, start))
 				settleBoth()
@@ -591,12 +649,9 @@ var _ = Describe("Run", func() {
 						settleBoth()
 					}
 				}
-				// A link that found the other one in a download looks again after two
-				// minutes.
-				for range 2 {
-					clock.Advance(time.Minute)
-					settleBoth()
-				}
+				// A link that found the other one in a download looks again soon.
+				clock.Advance(time.Minute)
+				settleBoth()
 				Expect(a.asked.Load()).To(BeEquivalentTo(4))
 				Expect(times()).To(HaveExactElements(
 					start.Add(2*interval), start.Add(3*interval),
