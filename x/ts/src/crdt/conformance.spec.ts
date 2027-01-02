@@ -47,12 +47,10 @@ interface GenOp {
 const runBehavior = (v: BehaviorVector): crdt.Text[] => {
   const docs = Array.from({ length: v.replicas }, (_, i) => new crdt.Text(i + 1));
   const generated: GenOp[] = [];
-  const sync = (): void =>
-    docs.forEach((d, di) =>
-      generated.forEach((g) => {
-        if (g.owner !== di) g.apply(d);
-      }),
-    );
+  const sync = (): void => {
+    for (const [di, d] of docs.entries())
+      for (const g of generated) if (g.owner !== di) g.apply(d);
+  };
   for (const s of v.steps)
     if (s.type === "insert") {
       const doc = docs[s.replica - 1];
@@ -70,9 +68,8 @@ const runBehavior = (v: BehaviorVector): crdt.Text[] => {
 };
 
 describe("conformance vectors", () => {
-  vectors.behavior.forEach((v) => {
+  for (const v of vectors.behavior)
     it(`converges: ${v.name}`, () => {
       for (const d of runBehavior(v)) expect(d.toString()).toEqual(v.expected);
     });
-  });
 });

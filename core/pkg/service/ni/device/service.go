@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -59,6 +60,7 @@ func OpenService(ctx context.Context, cfgs ...hardware.Config) (s *Service, err 
 			"v63_ni_device_pending_status",
 			resource.TypeNIDevice,
 		),
+		v2.NewNameMigration(cfg.Status),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, *Device]{
 		DB:         cfg.DB,

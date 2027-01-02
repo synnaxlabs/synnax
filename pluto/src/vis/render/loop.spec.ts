@@ -702,7 +702,7 @@ describe("Loop", () => {
       const frameAt = (time: number): string[] => {
         draws.length = 0;
         t = time;
-        pending.splice(0).forEach((cb) => cb(time));
+        for (const cb of pending.splice(0)) cb(time);
         return [...draws];
       };
       return { loop, clear, present, timed, frameAt, now: () => t };
@@ -722,10 +722,10 @@ describe("Loop", () => {
         while (time < now());
         return frameAt(time);
       };
-      const warm = () =>
-        [0, 1].forEach((i) =>
-          loop.set(timed(`warm${i}`, { cost: 7, region: slot(20 + i) })),
-        );
+      const warm = () => {
+        for (const i of [0, 1])
+          loop.set(timed(`warm${i}`, { cost: 7, region: slot(20 + i) }));
+      };
       warm();
       frame();
       warm();
@@ -734,7 +734,9 @@ describe("Loop", () => {
       clocked.clear.mockClear();
       clocked.present.mockClear();
       /** Draws a low request of each of KEYS once, so the loop knows their costs. */
-      const setKeys = (): void => KEYS.forEach((k) => loop.set(timed(k)));
+      const setKeys = (): void => {
+        for (const k of KEYS) loop.set(timed(k));
+      };
       return { ...clocked, frame, setKeys };
     };
 
@@ -754,7 +756,9 @@ describe("Loop", () => {
 
     it("should leave a low request whose cost would take the frame past the budget", () => {
       const { loop, timed, frame } = createTimed();
-      const set = () => ["a0", "a1"].forEach((k) => loop.set(timed(k, { cost: 7 })));
+      const set = () => {
+        for (const k of ["a0", "a1"]) loop.set(timed(k, { cost: 7 }));
+      };
       set();
       frame();
       set();
@@ -779,8 +783,9 @@ describe("Loop", () => {
 
     it("should draw every high request past the budget", () => {
       const { loop, timed, frame } = createTimed();
-      const setHigh = () =>
-        KEYS.forEach((k) => loop.set(timed(k, { priority: "high" })));
+      const setHigh = () => {
+        for (const k of KEYS) loop.set(timed(k, { priority: "high" }));
+      };
       setHigh();
       frame();
       setHigh();
@@ -861,7 +866,7 @@ describe("Loop", () => {
           tool: timed("plot", { priority: "high", canvases: ["upper2d"] }),
           data: timed("plot", { canvases: ALL, region: REGION }),
         };
-        order.forEach((r) => loop.set(requests[r]));
+        for (const r of order) loop.set(requests[r]);
         expect(frame()).toEqual(["plot", "a0"]);
         expect(requests.data.render).toHaveBeenCalledOnce();
         expect(requests.tool.render).not.toHaveBeenCalled();
@@ -871,7 +876,9 @@ describe("Loop", () => {
     it("should draw a request held while the GL context was lost before newer requests", () => {
       const { loop, timed, frame } = createTimed();
       const held = () => timed("a0", { canvases: ["gl"] });
-      const setNewer = () => ["a1", "a2"].forEach((k) => loop.set(timed(k)));
+      const setNewer = () => {
+        for (const k of ["a1", "a2"]) loop.set(timed(k));
+      };
       loop.set(held());
       setNewer();
       frame();
@@ -981,7 +988,9 @@ describe("Loop", () => {
         const many = (k: string) =>
           timed(k, { cost: 1, region: slot(30 + MANY.indexOf(k)) });
         /** Sets a low request of each of MANY. */
-        const setMany = () => MANY.forEach((k) => loop.set(many(k)));
+        const setMany = () => {
+          for (const k of MANY) loop.set(many(k));
+        };
         setMany();
         frameAt(0);
         /** Draws a frame at each of times. @returns how many keys each drew. */
@@ -1341,10 +1350,10 @@ describe("Loop", () => {
         now: () => (t += 7),
       });
       stats.enabled = true;
-      const set = () =>
-        ["a", "b"].forEach((k) =>
-          loop.set({ ...request(k, ["gl"]), priority: "low" as const }),
-        );
+      const set = () => {
+        for (const k of ["a", "b"])
+          loop.set({ ...request(k, ["gl"]), priority: "low" as const });
+      };
       set();
       vi.advanceTimersToNextFrame();
       set();

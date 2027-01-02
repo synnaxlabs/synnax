@@ -2586,7 +2586,9 @@ var _ = Describe("Repair", func() {
 		// part, and runs fn, whose records go to log 3.
 		partedBy := func(ctx context.Context, write, fn func(db *cesium.DB)) {
 			GinkgoHelper()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			capped = []cesium.Option{
 				cesium.WithClock(clock), watch,
@@ -2771,7 +2773,9 @@ var _ = Describe("Repair", func() {
 		) {
 			disk := &unreadFS{FS: fs}
 			fs = disk
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			capped = []cesium.Option{
 				cesium.WithClock(clock), watch,
@@ -5419,7 +5423,9 @@ var _ = Describe("Repair", func() {
 		// segment a candidate for a rewrite, holds the rewrite until the last delete,
 		// and then waits for it.
 		clockRewrite := func(ctx context.Context) (func(*cesium.DB) func(), *uint64) {
-			fake := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			fake := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			// The clock fills its segment. The segment of the data stays open, so only
 			// the clock is rewritten.
 			capped = []cesium.Option{
@@ -5523,7 +5529,7 @@ var _ = Describe("Repair", func() {
 			"its copy holds its stamps and a cut takes out another clock segment",
 			func(ctx SpecContext) {
 				fake := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				capped = []cesium.Option{
 					cesium.WithFileSizeCap(extra + 88),

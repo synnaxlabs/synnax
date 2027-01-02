@@ -84,7 +84,7 @@ def job(
 
 OK_FAILED = job("OK", "failure", "Fail on a failed or cancelled job")
 # Run 43090120253 of the outage on 2026-11-11: every job passed and OK got no runner.
-NO_RUNNER = [job("Changes", "success"), job("Fail fast", "skipped"), job("OK", None)]
+NO_RUNNER = [job("Changes", "success"), job("Core / Test", "skipped"), job("OK", None)]
 # Run 50377973812 of the outage on 2026-12-18.
 CUT = [
     job("Changes", "failure", "Run actions/checkout@3d3c42e5aac5ba"),
@@ -336,8 +336,11 @@ class TestCandidates:
     def test_should_drop_a_head_whose_newest_run_is_a_later_attempt(self) -> None:
         assert self.ids([run(2, run_attempt=2), run(1)], pull(7)) == []
 
-    def test_should_keep_each_relay_run(self) -> None:
-        runs = [run(i, workflow="relay.review.yaml") for i in (2, 1)]
+    @pytest.mark.parametrize(
+        "workflow", ["relay.review.yaml", "relay.review-comment.yaml"]
+    )
+    def test_should_keep_each_relay_run(self, workflow: str) -> None:
+        runs = [run(i, workflow=workflow) for i in (2, 1)]
         assert self.ids(runs, pull(7)) == [2, 1]
 
     def test_should_find_the_pull_request_of_a_dispatch_by_its_title(self) -> None:

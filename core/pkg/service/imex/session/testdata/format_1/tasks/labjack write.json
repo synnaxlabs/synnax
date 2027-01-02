@@ -1,0 +1,30 @@
+{
+  "version": 4,
+  "type": "labjack_write",
+  "name": "labjack write",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "state_rate": 65.5,
+  "channels": [
+    {
+      "type": "analog",
+      "key": "ch-lj-ao",
+      "disabled": false,
+      "cmd_channel": "plant_1",
+      "state_channel": "plant_2",
+      "cmd_channel_name": "fixture_lj_dac1_cmd",
+      "state_channel_name": "fixture_lj_dac1_state",
+      "port": "DAC1"
+    },
+    {
+      "type": "digital",
+      "key": "ch-lj-do",
+      "disabled": true,
+      "cmd_channel": "plant_3",
+      "state_channel": "plant_4",
+      "cmd_channel_name": "fixture_lj_dio7_cmd",
+      "state_channel_name": "fixture_lj_dio7_state",
+      "port": "DIO7"
+    }
+  ]
+}

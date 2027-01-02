@@ -17,7 +17,6 @@ import {
   notation,
   spatial,
   telem,
-  text as xtext,
   uuid,
   zod,
 } from "@synnaxlabs/x";
@@ -90,12 +89,12 @@ export interface ComponentSizeZ extends ComponentSizeZSchema {}
 export const componentSizeZ: ComponentSizeZ = componentSizeZSchema;
 export type ComponentSize = z.infer<typeof componentSizeZ>;
 
-export const ORDER_FIELDS = ["name"] as const;
-const orderFieldZSchema = z.enum(ORDER_FIELDS);
-type OrderFieldZSchema = typeof orderFieldZSchema;
-export interface OrderFieldZ extends OrderFieldZSchema {}
-export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
-export type OrderField = z.infer<typeof orderFieldZ>;
+export const GAUGE_SHAPES = ["two_thirds", "three_quarters", "half"] as const;
+const gaugeShapeZSchema = z.enum(GAUGE_SHAPES);
+type GaugeShapeZSchema = typeof gaugeShapeZSchema;
+export interface GaugeShapeZ extends GaugeShapeZSchema {}
+export const gaugeShapeZ: GaugeShapeZ = gaugeShapeZSchema;
+export type GaugeShape = z.infer<typeof gaugeShapeZ>;
 
 export const VESSEL_SHAPES = ["vertical", "horizontal", "sphere"] as const;
 const vesselShapeZSchema = z.enum(VESSEL_SHAPES);
@@ -117,6 +116,13 @@ type VesselSupportsZSchema = typeof vesselSupportsZSchema;
 export interface VesselSupportsZ extends VesselSupportsZSchema {}
 export const vesselSupportsZ: VesselSupportsZ = vesselSupportsZSchema;
 export type VesselSupports = z.infer<typeof vesselSupportsZ>;
+
+export const ORDER_FIELDS = ["name"] as const;
+const orderFieldZSchema = z.enum(ORDER_FIELDS);
+type OrderFieldZSchema = typeof orderFieldZSchema;
+export interface OrderFieldZ extends OrderFieldZSchema {}
+export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
+export type OrderField = z.infer<typeof orderFieldZ>;
 const handleZSchema = z.object({
   /** node is the node identifier. */
   node: z.string(),
@@ -198,29 +204,6 @@ export interface ReadoutConfigZ extends ReadoutConfigZSchema {}
  */
 export const readoutConfigZ: ReadoutConfigZ = readoutConfigZSchema;
 export interface ReadoutConfig extends z.infer<typeof readoutConfigZ> {}
-
-const scaleIndicatorConfigZSchema = vis.numericTelemConfigZ
-  .extend(vis.stalenessConfigZ.shape)
-  .extend({
-    bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
-    levelColor: zod.nullToUndefined(color.refZ),
-    axisColor: zod.nullToUndefined(color.refZ),
-    textColor: zod.nullToUndefined(color.refZ),
-    units: z.string().default(""),
-    levelHidden: z.boolean().default(false),
-    caretHidden: z.boolean().default(false),
-    scaleHidden: z.boolean().default(false),
-    side: spatial.outerLocationZ.default("right"),
-    caretSide: spatial.outerLocationZ.default("right"),
-    textStyle: text.refZ.prefault({
-      type: "named",
-      key: "6e63e43e-025b-432c-97ff-b6c4ec14578a",
-    }),
-  });
-type ScaleIndicatorConfigZSchema = typeof scaleIndicatorConfigZSchema;
-export interface ScaleIndicatorConfigZ extends ScaleIndicatorConfigZSchema {}
-export const scaleIndicatorConfigZ: ScaleIndicatorConfigZ = scaleIndicatorConfigZSchema;
-export interface ScaleIndicatorConfig extends z.infer<typeof scaleIndicatorConfigZ> {}
 const pageZSchema = z.object({
   /** type is the kind of page referenced. */
   type: pageTypeZ,
@@ -264,6 +247,11 @@ const commandBindingZSchema = z.object({
   key: z.string(),
   /** channel is the channel that the command writes to. */
   channel: channel.keyZ,
+  /**
+   * units is the unit of the numbers that the command writes. Absent takes the unit of
+   * the channel.
+   */
+  units: zod.nullToUndefined(z.string()),
 });
 type CommandBindingZSchema = typeof commandBindingZSchema;
 export interface CommandBindingZ extends CommandBindingZSchema {}
@@ -353,6 +341,32 @@ export interface SideLayoutZ extends SideLayoutZSchema {}
 /** SideLayout lays out the items on one side of a symbol. */
 export const sideLayoutZ: SideLayoutZ = sideLayoutZSchema;
 export interface SideLayout extends z.infer<typeof sideLayoutZ> {}
+const paddingZSchema = z.object({
+  /** top is the space at the top. */
+  top: zod.uint16.default(0),
+  /** right is the space at the right. */
+  right: zod.uint16.default(0),
+  /** bottom is the space at the bottom. */
+  bottom: zod.uint16.default(0),
+  /** left is the space at the left. */
+  left: zod.uint16.default(0),
+});
+type PaddingZSchema = typeof paddingZSchema;
+export interface PaddingZ extends PaddingZSchema {}
+/** Padding is the space in pixels inside each edge of a box. */
+export const paddingZ: PaddingZ = paddingZSchema;
+export interface Padding extends z.infer<typeof paddingZ> {}
+const baseGroupLayoutZSchema = z.object({
+  /** gap is the space between two members in pixels. */
+  gap: zod.uint16.default(12),
+  /** align is where the members line up across the layout. */
+  align: sideAlignZ.default("start"),
+});
+type BaseGroupLayoutZSchema = typeof baseGroupLayoutZSchema;
+export interface BaseGroupLayoutZ extends BaseGroupLayoutZSchema {}
+/** BaseGroupLayout holds the fields that each layout of a group has. */
+export const baseGroupLayoutZ: BaseGroupLayoutZ = baseGroupLayoutZSchema;
+export interface BaseGroupLayout extends z.infer<typeof baseGroupLayoutZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -447,8 +461,8 @@ const placesZSchema = z.object({
     .default(() => []),
   /**
    * sides are the sides that a person laid out. A side with no entry stacks its items
-   * above and below the symbol, sets them side by side at its left and right, and
-   * centers them.
+   * above, below, and in the center of the symbol, sets them side by side at its left
+   * and right, and centers them.
    */
   sides: sideLayoutZ
     .array()
@@ -460,6 +474,61 @@ export interface PlacesZ extends PlacesZSchema {}
 /** Places is where the label, the readout, and the control state of a symbol sit. */
 export const placesZ: PlacesZ = placesZSchema;
 export interface Places extends z.infer<typeof placesZ> {}
+
+const rowGroupLayoutZSchema = baseGroupLayoutZ.extend({
+  type: z.literal("row"),
+});
+type RowGroupLayoutZSchema = typeof rowGroupLayoutZSchema;
+export interface RowGroupLayoutZ extends RowGroupLayoutZSchema {}
+/** RowGroupLayout puts the members side by side. */
+export const rowGroupLayoutZ: RowGroupLayoutZ = rowGroupLayoutZSchema;
+export interface RowGroupLayout extends z.infer<typeof rowGroupLayoutZ> {}
+
+const columnGroupLayoutZSchema = baseGroupLayoutZ.extend({
+  type: z.literal("column"),
+});
+type ColumnGroupLayoutZSchema = typeof columnGroupLayoutZSchema;
+export interface ColumnGroupLayoutZ extends ColumnGroupLayoutZSchema {}
+/** ColumnGroupLayout puts the members one below the other. */
+export const columnGroupLayoutZ: ColumnGroupLayoutZ = columnGroupLayoutZSchema;
+export interface ColumnGroupLayout extends z.infer<typeof columnGroupLayoutZ> {}
+
+const gridGroupLayoutZSchema = baseGroupLayoutZ.extend({
+  type: z.literal("grid"),
+  /** columns is the number of members side by side. */
+  columns: zod.uint8.min(1).default(2),
+});
+type GridGroupLayoutZSchema = typeof gridGroupLayoutZSchema;
+export interface GridGroupLayoutZ extends GridGroupLayoutZSchema {}
+/** GridGroupLayout fills lines of a fixed number of members, from the top. */
+export const gridGroupLayoutZ: GridGroupLayoutZ = gridGroupLayoutZSchema;
+export interface GridGroupLayout extends z.infer<typeof gridGroupLayoutZ> {}
+
+export const GROUP_LAYOUT_TYPES = ["row", "column", "grid"] as const;
+const groupLayoutTypeZSchema = z.enum(GROUP_LAYOUT_TYPES);
+type GroupLayoutTypeZSchema = typeof groupLayoutTypeZSchema;
+export interface GroupLayoutTypeZ extends GroupLayoutTypeZSchema {}
+export const groupLayoutTypeZ: GroupLayoutTypeZ = groupLayoutTypeZSchema;
+export type GroupLayoutType = z.infer<typeof groupLayoutTypeZ>;
+
+const groupLayoutZSchema = z.discriminatedUnion("type", [
+  rowGroupLayoutZ,
+  columnGroupLayoutZ,
+  gridGroupLayoutZ,
+]);
+type GroupLayoutZSchema = typeof groupLayoutZSchema;
+export interface GroupLayoutZ extends GroupLayoutZSchema {}
+/** GroupLayout is how a group lines its members up. */
+export const groupLayoutZ: GroupLayoutZ = groupLayoutZSchema;
+export type GroupLayout = RowGroupLayout | ColumnGroupLayout | GridGroupLayout;
+
+export const GROUP_LAYOUT_SCHEMAS: {
+  [K in GroupLayoutType]: z.ZodType<Extract<GroupLayout, { type: K }>>;
+} = {
+  row: rowGroupLayoutZ,
+  column: columnGroupLayoutZ,
+  grid: gridGroupLayoutZ,
+};
 
 /** Where is a filter that selects schematics. */
 export type Where = {
@@ -491,7 +560,7 @@ const cursorZSchema = z.object({
   /** key is the key of the schematic at the position. */
   key: keyZ,
   /** name is the name of the schematic at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}
@@ -606,20 +675,55 @@ export interface SetpointSymbolConfigZ extends SetpointSymbolConfigZSchema {}
 export const setpointSymbolConfigZ: SetpointSymbolConfigZ = setpointSymbolConfigZSchema;
 export interface SetpointSymbolConfig extends z.infer<typeof setpointSymbolConfigZ> {}
 
-const gaugeSymbolConfigZSchema = labeledConfigZ
-  .extend(vis.numericTelemConfigZ.shape)
-  .extend(vis.stalenessConfigZ.shape)
-  .extend({
-    strokeColor: zod.nullToUndefined(color.refZ),
-    bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
-    barWidth: zod.uint16.min(1).default(10),
-    units: z.string().default(""),
-    level: xtext.levelZ.default("h5"),
-  });
+const gaugeSymbolConfigZSchema = labeledConfigZ.extend(vis.gaugeConfigZ.shape).extend({
+  shape: gaugeShapeZ.default("two_thirds"),
+  size: componentSizeZ.default("medium"),
+  scaleVisible: z.boolean().default(false),
+});
 type GaugeSymbolConfigZSchema = typeof gaugeSymbolConfigZSchema;
 export interface GaugeSymbolConfigZ extends GaugeSymbolConfigZSchema {}
 export const gaugeSymbolConfigZ: GaugeSymbolConfigZ = gaugeSymbolConfigZSchema;
 export interface GaugeSymbolConfig extends z.infer<typeof gaugeSymbolConfigZ> {}
+
+const scaleSymbolConfigZSchema = labeledConfigZ
+  .extend(vis.gaugeConfigZ.shape)
+  .omit({ orientation: true })
+  .extend({
+    orientation: spatial.outerLocationZ.default("top"),
+    size: componentSizeZ.default("medium"),
+    length: zod.uint16.min(1).default(160),
+    scaleHidden: z.boolean().default(false),
+    readoutHidden: z.boolean().default(false),
+  });
+type ScaleSymbolConfigZSchema = typeof scaleSymbolConfigZSchema;
+export interface ScaleSymbolConfigZ extends ScaleSymbolConfigZSchema {}
+export const scaleSymbolConfigZ: ScaleSymbolConfigZ = scaleSymbolConfigZSchema;
+export interface ScaleSymbolConfig extends z.infer<typeof scaleSymbolConfigZ> {}
+
+const tankSymbolConfigZSchema = labeledConfigZ
+  .extend(vis.boundedTelemConfigZ.shape)
+  .extend({
+    strokeColor: zod.nullToUndefined(color.refZ),
+    fillColor: zod.nullToUndefined(color.refZ),
+    dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
+    borderRadius: zod.nullToUndefined(border.radiusZ),
+    shape: zod.nullToUndefined(vesselShapeZ),
+    heads: zod.nullToUndefined(vesselHeadsZ),
+    supports: zod.nullToUndefined(vesselSupportsZ),
+    nozzles: caseconv.preserveKeys(z.record(z.string(), nozzleZ).default(() => ({}))),
+    ends: zod.nullToUndefined(endsZ),
+    jacketCoverage: zod.nullToUndefined(z.number().min(10).max(100)),
+    levelColor: zod.nullToUndefined(color.refZ),
+    levelHidden: z.boolean().default(false),
+    readoutVisible: z.boolean().default(false),
+    scaleVisible: z.boolean().default(false),
+    scaleSide: spatial.xLocationZ.default("right"),
+    ticksHidden: z.boolean().default(false),
+  });
+type TankSymbolConfigZSchema = typeof tankSymbolConfigZSchema;
+export interface TankSymbolConfigZ extends TankSymbolConfigZSchema {}
+export const tankSymbolConfigZ: TankSymbolConfigZ = tankSymbolConfigZSchema;
+export interface TankSymbolConfig extends z.infer<typeof tankSymbolConfigZ> {}
 
 const pipeEdgeConfigZSchema = segmentedEdgeConfigZ.extend({
   variant: z.literal("pipe"),
@@ -934,21 +1038,9 @@ export interface SelectNodeConfigZ extends SelectNodeConfigZSchema {}
 export const selectNodeConfigZ: SelectNodeConfigZ = selectNodeConfigZSchema;
 export interface SelectNodeConfig extends z.infer<typeof selectNodeConfigZ> {}
 
-const scaleNodeConfigZSchema = labeledConfigZ
-  .extend(scaleIndicatorConfigZ.shape)
-  .extend({
-    variant: z.literal("scale"),
-    /**
-     * orientation is the axis the bar fills along: top for vertical, right for
-     * horizontal. Any other value reads as vertical.
-     */
-    orientation: spatial.outerLocationZ.default("top"),
-    /**
-     * dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
-     * to the rendered size.
-     */
-    dimensions: spatial.dimensionsZ.prefault({ width: 34, height: 160 }),
-  });
+const scaleNodeConfigZSchema = scaleSymbolConfigZ.extend({
+  variant: z.literal("scale"),
+});
 type ScaleNodeConfigZSchema = typeof scaleNodeConfigZSchema;
 export interface ScaleNodeConfigZ extends ScaleNodeConfigZSchema {}
 /** ScaleNodeConfig is the configuration for standalone scale symbols. */
@@ -1044,46 +1136,9 @@ export interface CylinderNodeConfigZ extends CylinderNodeConfigZSchema {}
 export const cylinderNodeConfigZ: CylinderNodeConfigZ = cylinderNodeConfigZSchema;
 export interface CylinderNodeConfig extends z.infer<typeof cylinderNodeConfigZ> {}
 
-const tankNodeConfigZSchema = labeledConfigZ
-  .extend(scaleIndicatorConfigZ.omit({ caretHidden: true, scaleHidden: true }).shape)
-  .extend({
-    variant: z.literal("tank"),
-    /** strokeColor is the color of the tank's wall, a named color or a fixed color. */
-    strokeColor: zod.nullToUndefined(color.refZ),
-    /** fillColor is the fill color of the tank body, a named color or a fixed color. */
-    fillColor: zod.nullToUndefined(color.refZ),
-    /** dimensions is the rendered size of the tank in pixels. */
-    dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
-    /**
-     * borderRadius is the corner radius of the tank, drawn while it has no heads. Absent
-     * draws 50 by 10 percent.
-     */
-    borderRadius: zod.nullToUndefined(border.radiusZ),
-    /** shape is how the tank stands. Absent stands it up. */
-    shape: zod.nullToUndefined(vesselShapeZ),
-    /**
-     * heads is how the ends of the tank close. Absent draws its corners from its border
-     * radius.
-     */
-    heads: zod.nullToUndefined(vesselHeadsZ),
-    /** supports is what the tank stands or hangs on. Absent draws none. */
-    supports: zod.nullToUndefined(vesselSupportsZ),
-    /**
-     * nozzles are the places on the tank's wall where pipes connect, by handle key. Empty
-     * places the eight default points, keyed "1" to "8".
-     */
-    nozzles: caseconv.preserveKeys(z.record(z.string(), nozzleZ).default(() => ({}))),
-    /** caretVisible shows the caret marking the current level. */
-    caretVisible: z.boolean().default(false),
-    /** scaleVisible shows the axis and its tick labels. */
-    scaleVisible: z.boolean().default(false),
-    /** side is the edge the axis is drawn along. */
-    side: spatial.outerLocationZ.default("left"),
-    /** jacketCoverage is the percent of the vessel height that this jacket covers. */
-    jacketCoverage: zod.nullToUndefined(z.number().min(10).max(100)),
-    /** ends is how pipes join the tank's nozzles. Absent takes the schematic's ends. */
-    ends: zod.nullToUndefined(endsZ),
-  });
+const tankNodeConfigZSchema = tankSymbolConfigZ.extend({
+  variant: z.literal("tank"),
+});
 type TankNodeConfigZSchema = typeof tankNodeConfigZSchema;
 export interface TankNodeConfigZ extends TankNodeConfigZSchema {}
 /** TankNodeConfig is the configuration for tank vessel symbols. */
@@ -1099,6 +1154,34 @@ const groupBoxNodeConfigZSchema = z.object({
    * fits its members.
    */
   wall: zod.nullToUndefined(wallZ),
+  /** label is the label that the box draws above its members. */
+  label: labelConfigZ.prefault({
+    maxInlineSize: 400,
+    align: "start",
+    textStyle: { type: "named", key: "d0db7361-03b0-458d-9949-a09db6eee12a" },
+  }),
+  /**
+   * strokeColor is the border color of the box, a named color or a fixed color. Absent
+   * draws no border.
+   */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /**
+   * fillColor is the fill color of the box, a named color or a fixed color. Absent
+   * draws no fill.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
+  /** borderRadius is the radius of the corners of the box in pixels. Absent draws 9. */
+  borderRadius: zod.nullToUndefined(zod.uint16),
+  /**
+   * padding is the space between the edges of the box and its members. Absent is 16
+   * pixels on each side of a box with a fill or a border, and none on another box.
+   */
+  padding: zod.nullToUndefined(paddingZ),
+  /**
+   * layout is how the box lines its members up. Absent, each member stays where it was
+   * put.
+   */
+  layout: zod.nullToUndefined(groupLayoutZ),
 });
 type GroupBoxNodeConfigZSchema = typeof groupBoxNodeConfigZSchema;
 export interface GroupBoxNodeConfigZ extends GroupBoxNodeConfigZSchema {}
@@ -1337,7 +1420,7 @@ const schematicZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is a human-readable name for the schematic. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /**
    * ends is how pipes join a symbol or tank that sets no ends of its own. Absent draws
    * plain ends.

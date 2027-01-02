@@ -82,7 +82,7 @@ var _ = Describe("Resources", func() {
 		Entry("a key with braces", "{9a1f4c52-3a4e-4d0e-8f0b-0d6a1f1b7c11}"),
 	)
 
-	It("Should leave rules out of each search, list, and tree", func(ctx SpecContext) {
+	It("Should leave rules out of each search and list", func(ctx SpecContext) {
 		folder := createFolder(ctx, tx, channeltestutil.UniqueChannelName())
 		Expect(svc.NewWriter(tx).Create(ctx, &retention.Rule{
 			Target: new(group.ResourceID(folder.Key)),
@@ -93,6 +93,36 @@ var _ = Describe("Resources", func() {
 			search.Query[resource.ID]{Term: folder.Name},
 		)).Keys).To(BeEmpty())
 		Expect(svc.Resources().List(ctx, tx, 100, nil)).To(BeEmpty())
-		Expect(svc.Resources().Placed(ctx, tx)).To(BeEmpty())
 	})
+
+	It("Should place each rule in its target", func(ctx SpecContext) {
+		folder := createFolder(ctx, tx, channeltestutil.UniqueChannelName())
+		inFolder := retention.Rule{Target: new(group.ResourceID(folder.Key))}
+		whole := retention.Rule{}
+		Expect(svc.NewWriter(tx).Create(ctx, &inFolder)).To(Succeed())
+		Expect(svc.NewWriter(tx).Create(ctx, &whole)).To(Succeed())
+		Expect(svc.Resources().Placed(ctx, tx)).To(ConsistOf(
+			resource.Placed{
+				ID:     retention.ResourceID(inFolder.Key),
+				Name:   folder.Name,
+				Places: []resource.ID{group.ResourceID(folder.Key)},
+			},
+			resource.Placed{ID: retention.ResourceID(whole.Key), Name: "Whole Core"},
+		))
+	})
+})
+
+var _ = Describe("SamplesOf", func() {
+	const key = "0b2e6f0e-6f5d-4c1b-9d0a-5a3a5b8f7c11"
+	DescribeTable("Should return the samples that a rule can delete",
+		func(target *resource.ID, channelKey string) {
+			Expect(retention.SamplesOf(retention.Rule{Target: target})).
+				To(Equal(resource.ID{Type: resource.TypeFramer, Key: channelKey}))
+		},
+		Entry("of a channel",
+			&resource.ID{Type: resource.TypeChannel, Key: "1048577"}, "1048577"),
+		Entry("of a folder", &resource.ID{Type: resource.TypeGroup, Key: key}, ""),
+		Entry("of a project", &resource.ID{Type: resource.TypeProject, Key: key}, ""),
+		Entry("of the whole Core", nil, ""),
+	)
 })

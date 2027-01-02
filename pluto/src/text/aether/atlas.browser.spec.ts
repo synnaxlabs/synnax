@@ -65,7 +65,7 @@ describe("Atlas with Inter", () => {
     await Promise.all(faces.map(async (f) => document.fonts.add(await f.load())));
   });
 
-  LABELS.forEach((label) => {
+  for (const label of LABELS) {
     it(`should measure ${label} as wide as the font does`, () => {
       const ctx = newContext(TABULAR);
       expect(atlasWidth(label, TABULAR)).toBeCloseTo(ctx.measureText(label).width, 0);
@@ -81,7 +81,7 @@ describe("Atlas with Inter", () => {
       expect(Math.abs(left - nativeLeft)).toBeLessThanOrEqual(1);
       expect(Math.abs(right - nativeRight)).toBeLessThanOrEqual(1);
     });
-  });
+  }
 
   it("should give two numbers with different digits one width", () => {
     expect(atlasWidth("10.1", TABULAR)).toEqual(atlasWidth("88.8", TABULAR));

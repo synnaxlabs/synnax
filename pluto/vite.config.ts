@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,19 @@ interface UnhandledError {
   stack?: string;
   stacks?: Array<{ file: string }>;
 }
+
+// Vite and Vitest split a whole dependency chunk into tokens when it has a URL from
+// `import.meta.url`. For the two largest chunks of Monaco, that blocks the server, and
+// with it every running spec, for seconds. These modules cause it, and the specs use
+// none of their URLs. A URL that one of them makes without a base throws.
+const MONACO_URL_MODULES = new RegExp(
+  `/monaco-vscode-(?:${[
+    "api/vscode/src/vs/base/common/network",
+    "api/vscode/src/vs/editor/standalone/browser/services/standaloneWebWorkerService",
+    "extensions-service-override/index",
+    "extensions-service-override/vscode/src/vs/workbench/services/extensions/browser/webWorkerExtensionHost",
+  ].join("|")})\\.js$`,
+);
 
 export default defineConfig({
   base: "/pluto/",
@@ -133,6 +146,19 @@ export default defineConfig({
       },
       {
         extends: true,
+        optimizeDeps: {
+          rolldownOptions: {
+            plugins: [
+              {
+                name: "monaco-urls",
+                transform: {
+                  filter: { id: MONACO_URL_MODULES },
+                  handler: (code) => code.replaceAll("import.meta.url", "undefined"),
+                },
+              },
+            ],
+          },
+        },
         // Specs see the cascade layers of production.
         css: {
           postcss: {

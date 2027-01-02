@@ -40,7 +40,7 @@ import (
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
-	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -332,7 +332,7 @@ func writeV062Data(ts xfs.FS, daqTime, ai0 channelv1.Channel) {
 func kvRecords(dir string, fs vfs.FS) map[string]string {
 	GinkgoHelper()
 	db := MustSucceed(pebble.Open(dir, &pebble.Options{
-		FS: fs, Logger: pebblekv.NewNoopLogger(),
+		FS: fs, Logger: NewNoopLogger(),
 	}))
 	defer func() { Expect(db.Close()).To(Succeed()) }()
 	it := MustSucceed(db.NewIter(nil))

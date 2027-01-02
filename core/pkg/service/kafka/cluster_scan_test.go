@@ -500,7 +500,7 @@ var _ = Describe("Cluster scan", func() {
 			}}
 			args := grantTest(ctx, c, password.Base().Key)
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
-			expectSettingsFailure(stat, "cannot read password")
+			expectSettingsFailure(stat, "cannot read secret")
 		})
 
 		Describe("Client certificates", func() {

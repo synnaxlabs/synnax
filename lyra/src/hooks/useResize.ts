@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/x";
 import { type RefCallback, useEffect, useRef } from "react";
 
+import { createResizeObserver } from "@/hooks/createResizeObserver";
 import { useSyncedRef } from "@/hooks/ref";
 
 /** Options for {@link useResize}. */
@@ -33,6 +34,11 @@ export interface UseResizeOpts {
    * borders and its scroll bars. A bar that shows or hides then counts as a change.
    */
   inner?: boolean;
+  /**
+   * True to observe through {@link createResizeObserver}, for a caller that measures
+   * the element itself when it mounts. Defaults to false.
+   */
+  deferred?: boolean;
 }
 
 /**
@@ -65,7 +71,13 @@ export const useResize = <E extends HTMLElement>(
   onResize: UseResizeHandler,
   opts: UseResizeOpts = {},
 ): RefCallback<E> => {
-  const { triggers = [], debounce = 0, enabled = true, inner = false } = opts;
+  const {
+    triggers = [],
+    debounce = 0,
+    enabled = true,
+    inner = false,
+    deferred = false,
+  } = opts;
   const debouncePeriod = new TimeSpan(debounce).valueOf();
   const onResizeRef = useSyncedRef(onResize);
   const triggersRef = useSyncedRef(triggers);
@@ -102,7 +114,9 @@ export const useResize = <E extends HTMLElement>(
       prev.current = next;
       onResizeRef.current(next, target);
     }, debouncePeriod);
-    const observer = new ResizeObserver(() => report());
+    const observer = deferred
+      ? createResizeObserver(() => report())
+      : new ResizeObserver(() => report());
     observer.observe(target);
     observation.current = { el: target, debouncePeriod, observer, report };
   };

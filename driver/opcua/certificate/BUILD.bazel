@@ -44,6 +44,7 @@ cc_library(
         ":certificate",
         "//client/cpp:synnax",
         "//x/cpp/errors",
+        "//x/cpp/strings",
         "//x/cpp/x509",
     ],
 )
