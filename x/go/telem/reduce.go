@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -180,6 +180,47 @@ func (g Group) Start() Alignment { return g.start }
 
 // Len returns the number of samples that g summarizes.
 func (g Group) Len() int64 { return int64(g.count) }
+
+// joinSize is the group size of a summary whose number of samples is not known. A power
+// of two divides a float without an error.
+const joinSize = 1 << 31
+
+// Summarize returns the summary of all samples of s as one group, whatever their
+// alignments are. Join adds more samples to it. It panics when s is empty or already
+// reduced, or when the data type is not numeric.
+func (s Series) Summarize(agg Aggregation) Group {
+	if s.Multiple() > 1 {
+		panic("telem: cannot reduce a series that is already reduced")
+	}
+	if s.Len() == 0 {
+		panic("telem: a summary needs a sample")
+	}
+	return reducerFor(s.DataType).summarize(s, agg)
+}
+
+// Join returns the summary of the samples of g followed by those of next, both of
+// which come from Series.Summarize. Their alignments need not follow each other. It
+// panics when the two have different data types or aggregations.
+func (g Group) Join(next Group) Group {
+	g.rankExtremes(0)
+	next.rankExtremes(2)
+	next.start = g.start
+	return g.merge(next)
+}
+
+// rankExtremes replaces the sample indices of the extremes with from and from + 1, in
+// the order of the two.
+func (g *Group) rankExtremes(from uint32) {
+	if g.highAt < g.lowAt {
+		g.lowAt, g.highAt = from+1, from
+	} else {
+		g.lowAt, g.highAt = from, from+1
+	}
+}
+
+// Points returns the points that the group reduces to, encoded as its data type: two
+// for extremes, and one for any other aggregation.
+func (g Group) Points() []byte { return g.data() }
 
 // merge returns the summary of the samples of g followed by those of next.
 func (g Group) merge(next Group) Group {
@@ -395,6 +436,8 @@ type numericReducer interface {
 		groupSize, shift uint32,
 		at Alignments,
 	) ([]byte, int, *Group, *Group)
+	// summarize returns the summary of all samples of s. See Series.Summarize.
+	summarize(s Series, agg Aggregation) Group
 	merge(a, b Group) Group
 	data(g Group) []byte
 }
@@ -549,6 +592,12 @@ func (c *alignmentCursor) within(end Alignment) int {
 			return count
 		}
 	}
+}
+
+func (r typedReducer[T]) summarize(s Series, agg Aggregation) Group {
+	return summarize(
+		xunsafe.CastSlice[byte, T](s.Data), 0, agg, joinSize, r.float,
+	).export(s.Alignment, s.DataType, agg, joinSize)
 }
 
 func (typedReducer[T]) merge(a, b Group) Group {
