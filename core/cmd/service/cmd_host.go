@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/setup"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/errors"
+	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/term"
 )
@@ -329,9 +330,21 @@ func syncFlagsToViper(cmd *cobra.Command, _ []string) error {
 				), validate.ErrValidation)
 			}
 		}
-		return nil
+		cmd.SilenceUsage = true
+		return checkCopiedSettings()
 	}
 	viper.SetDefault(cmdstart.FlagData, filepath.Join(ConfigDir(), "data"))
 	viper.SetDefault(cert.FlagCertsDir, filepath.Join(ConfigDir(), "certs"))
 	return nil
+}
+
+// checkCopiedSettings returns the error of cmdstart.CheckSettings when the service has
+// no config file. WriteConfig returns it only after the copy of the data, and a second
+// install refuses a service folder that already has data.
+func checkCopiedSettings() error {
+	exists, err := xos.FileExists(ConfigPath())
+	if err != nil || exists {
+		return err
+	}
+	return cmdstart.CheckSettings()
 }

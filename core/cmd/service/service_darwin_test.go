@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -126,6 +126,17 @@ var _ = Describe("macOS service", func() {
 		Entry("secrets", "data: /old\nsecrets-dir: keys", "secrets-dir", "keys"),
 		Entry("license", "data: /old\nlicense-file: key", "license-file", "key"),
 	)
+
+	It("Should refuse a setting of another type before it copies the data", func() {
+		if installed {
+			Skip("this computer has the Core service")
+		}
+		viper.SetConfigType("yaml")
+		Expect(viper.ReadConfig(strings.NewReader("data: /old\ninsecure: yes\n"))).
+			To(Succeed())
+		Expect(execute("install", "--copy-data")).Error().
+			To(MatchError(`invalid --insecure: "yes" is not true or false`))
+	})
 
 	It("Should take a relative path of a flag", func() {
 		if os.Geteuid() == 0 {
