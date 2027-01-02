@@ -282,6 +282,7 @@ gitdir
 githubcli
 gitlinks
 gitremoteversions
+gittestutil
 gleak
 globex
 glog

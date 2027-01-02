@@ -237,11 +237,18 @@ type UnitOptions struct {
 	// Allows reports whether the subject can do action to the record with id. Nil
 	// accepts nothing.
 	Allows func(action access.Action, id resource.ID) bool
+	// Restore takes the unit back to the files, which are older than its records. Each
+	// line then takes its file by default, also over a change that only the Core made,
+	// and the unit keeps the commit that it last applied.
+	Restore bool
 }
 
 // UnitResult is what an apply of a unit does, or would do.
 type UnitResult struct {
 	impact.UnitPlan
+	// Owner is the project that holds the records, also when the apply made it. It is
+	// nil for the Global tier.
+	Owner *project.Key
 	// Stops are the running tasks that the caller must stop before the apply deletes
 	// them.
 	Stops []resource.ID

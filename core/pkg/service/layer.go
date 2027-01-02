@@ -1153,26 +1153,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, roles) {
 		return nil, err
 	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[role.Key, role.Action]{
-			Name:     "sy_role_action_set",
-			Actions:  roles.Role.Actions(),
-			Resource: role.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[policy.Key, policy.Action]{
-			Name:     "sy_policy_action_set",
-			Actions:  roles.Policy.Actions(),
-			Resource: policy.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
 	passwordCipher, err := secret.OpenCipher(
 		ctx,
 		cfg.Distribution.DB,
@@ -1207,16 +1187,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}); !ok(err, nil) {
 			return nil, err
 		}
-	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[user.Key, user.Action]{
-			Name:     "sy_user_action_set",
-			Actions:  l.User.Actions(),
-			Resource: user.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
 	}
 	if l.Avatar, err = avatar.OpenService(ctx, avatar.ServiceConfig{
 		Instrumentation: cfg.Child("avatar"),
@@ -2375,7 +2345,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:   l.Channel,
 		Group:     l.Group,
 		Retention: l.Retention,
-		RecordOf:  l.TaskHolders.RecordOf,
+		RecordOf:  recordOf(l.TaskHolders),
 		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
@@ -2385,7 +2355,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
-		RecordOf: l.TaskHolders.RecordOf,
+		RecordOf: recordOf(l.TaskHolders),
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: lo.Assign(map[resource.Type]impact.Deleter{
@@ -2560,6 +2530,17 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			_, ok := holders.TaskOf(gorp.Target{Table: table})
 			return ok
 		},
+	}
+}
+
+// recordOf returns the function that gives the record that a holder stands for. The
+// coverage of a retention rule, which no client knows, stands for its rule.
+func recordOf(holders *taskconfig.Holders) func(gorp.Target) resource.ID {
+	return func(holder gorp.Target) resource.ID {
+		if holder.Table == retention.CoverageTable {
+			return resource.ID{Type: resource.TypeRetentionRule, Key: holder.Key}
+		}
+		return holders.RecordOf(holder)
 	}
 }
 

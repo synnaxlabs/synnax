@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -153,12 +153,7 @@ var _ = Describe("Drop", func() {
 					return nil
 				},
 			}))
-			for k := uint32(1); k <= 4; k++ {
-				Expect(
-					channels.NewCreate().Entry(&pdChannel{Key: k}).Exec(ctx, db),
-				).
-					To(Succeed())
-			}
+			createPDChannels(ctx, db, channels, 4)
 		}
 		create = func(ctx SpecContext, entries ...*dpTask) {
 			GinkgoHelper()

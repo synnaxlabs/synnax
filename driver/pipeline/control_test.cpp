@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,6 +40,11 @@ const x::breaker::Config ONE_FAST_RETRY{
     .max_retries = 1,
 };
 
+/// @returns no frames, for a mock streamer to read.
+std::shared_ptr<std::vector<x::telem::Frame>> no_frames() {
+    return std::make_shared<std::vector<x::telem::Frame>>();
+}
+
 /// @returns two one-channel frames, of 1.0 and then 2.0, for a mock streamer to read.
 std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     auto fr_1 = x::telem::Frame(1);
@@ -52,14 +57,17 @@ std::shared_ptr<std::vector<x::telem::Frame>> two_frames() {
     return reads;
 }
 
-/// @returns a control pipeline that streams cfg from factory to sink and retries once
-/// after a fast wait.
-Control retrying(
+/// @brief a breaker that waits 10 microseconds before each retry.
+const x::breaker::Config FAST_RETRY{.base_interval = x::telem::MICROSECOND * 10};
+
+/// @returns a control pipeline that streams cfg from factory to sink, with breaker.
+Control create_control(
     std::shared_ptr<StreamerFactory> factory,
     std::shared_ptr<Sink> sink,
-    synnax::framer::StreamerConfig cfg = {}
+    synnax::framer::StreamerConfig cfg = {},
+    const x::breaker::Config &breaker = {}
 ) {
-    return Control(std::move(factory), std::move(cfg), std::move(sink), ONE_FAST_RETRY);
+    return Control(std::move(factory), std::move(cfg), std::move(sink), breaker);
 }
 
 /// @returns a sink whose first write fails with err.
@@ -85,12 +93,7 @@ TEST(ControlPipeline, testHappyPath) {
         std::vector{testutil::StreamerConfig{reads, read_errors, x::errors::NIL}}
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        streamer_factory,
-        streamer_config,
-        sink,
-        x::breaker::Config{}
-    );
+    auto control = create_control(streamer_factory, sink, streamer_config);
     control.start();
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
@@ -101,14 +104,14 @@ TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
     const auto sets = std::make_shared<testutil::ChannelSets>();
     const auto factory = std::make_shared<testutil::StreamerFactory>(
         std::vector{testutil::StreamerConfig{
-            std::make_shared<std::vector<x::telem::Frame>>(),
+            no_frames(),
             {},
             x::errors::NIL,
             sets,
         }}
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    auto control = create_control(factory, sink, {.channels = {1}});
     control.start();
     ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 1);
     ASSERT_EVENTUALLY_TRUE(sink->opens.load() >= 1);
@@ -121,10 +124,7 @@ TEST(ControlPipeline, SetChannelsReachesOpenStreamer) {
 
 /// @brief it should open the next streamer with the channels that set_channels named.
 TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
-    const auto factory = testutil::simple_streamer_factory(
-        {1},
-        std::make_shared<std::vector<x::telem::Frame>>()
-    );
+    const auto factory = testutil::simple_streamer_factory({1}, no_frames());
     const auto sink = std::make_shared<testutil::Sink>();
     const synnax::channel::Unit psi{.key = 1, .text = "psi"};
     const synnax::channel::Unit volts{.key = 0, .text = "V"};
@@ -146,12 +146,12 @@ TEST(ControlPipeline, SetChannelsAppliesToNextOpen) {
 TEST(ControlPipeline, SetChannelsReturnsRejection) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(
         std::vector{testutil::StreamerConfig{
-            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .reads = no_frames(),
             .set_channels_err = x::errors::VALIDATION,
         }}
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    auto control = create_control(factory, sink, {.channels = {1}});
     control.start();
     ASSERT_EVENTUALLY_GE(sink->opens.load(), 1);
     ASSERT_OCCURRED_AS(control.set_channels({2}), x::errors::VALIDATION);
@@ -163,14 +163,14 @@ TEST(ControlPipeline, SetChannelsReturnsRejection) {
 TEST(ControlPipeline, StopsWhenReopenedStreamerRejectsChannels) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(
         std::vector{testutil::StreamerConfig{
-            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .reads = no_frames(),
             .set_channels_err = x::errors::VALIDATION,
         }}
     );
     std::promise<void> release;
     factory->open_gate = release.get_future().share();
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(factory, {.channels = {1}}, sink, x::breaker::Config{});
+    auto control = create_control(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_GE(factory->open_calls.load(), 1);
     ASSERT_NIL(control.set_channels({2}));
@@ -186,11 +186,11 @@ TEST(ControlPipeline, StopsWhenReopenedStreamerRejectsChannels) {
 TEST(ControlPipeline, RetriesReopenedStreamerInterruptedOnSetChannels) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(std::vector{
         testutil::StreamerConfig{
-            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .reads = no_frames(),
             .set_channels_err = synnax::errors::INTERRUPTED,
         },
         testutil::StreamerConfig{
-            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .reads = no_frames(),
         },
     });
     std::promise<void> release;
@@ -222,7 +222,7 @@ TEST(ControlPipeline, RetriesReopenedStreamerInterruptedOnSetChannels) {
 TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
     const auto factory = std::make_shared<testutil::StreamerFactory>(
         std::vector{testutil::StreamerConfig{
-            .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            .reads = no_frames(),
             .read_errors = std::make_shared<std::vector<x::errors::Error>>(
                 std::vector{freighter::UNREACHABLE}
             ),
@@ -254,19 +254,10 @@ TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {
 /// @brief it should report missed commands to the sink and keep running.
 TEST(ControlPipeline, ReportsMissedCommands) {
     const auto streamer_factory = std::make_shared<testutil::StreamerFactory>(
-        std::vector{testutil::StreamerConfig{
-            std::make_shared<std::vector<x::telem::Frame>>(),
-            nullptr,
-            x::errors::NIL
-        }}
+        std::vector{testutil::StreamerConfig{no_frames(), nullptr, x::errors::NIL}}
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        streamer_factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        x::breaker::Config{}
-    );
+    auto control = create_control(streamer_factory, sink, {.channels = {1}});
     control.start();
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_GE(
@@ -285,12 +276,7 @@ TEST(ControlPipeline, testUnknownErrOnOpen) {
         std::make_shared<std::vector<testutil::StreamerConfig>>()
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        streamer_factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        x::breaker::Config{}
-    );
+    auto control = create_control(streamer_factory, sink);
     control.start();
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 0);
@@ -364,19 +350,11 @@ TEST(ControlPipeline, RetriesOpenAfterInterruptedError) {
 }
 /// @brief it should tell the sink once the streamer is open.
 TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
-    const auto factory = testutil::simple_streamer_factory(
-        {1},
-        std::make_shared<std::vector<x::telem::Frame>>()
-    );
+    const auto factory = testutil::simple_streamer_factory({1}, no_frames());
     std::promise<void> release;
     factory->open_gate = release.get_future().share();
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{.channels = {1}},
-        sink,
-        x::breaker::Config{}
-    );
+    auto control = create_control(factory, sink, {.channels = {1}});
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_GE(factory->open_calls.load(), 1);
@@ -392,12 +370,7 @@ TEST(ControlPipeline, OpenedSkippedOnOpenFailure) {
         std::make_shared<std::vector<testutil::StreamerConfig>>()
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        x::breaker::Config{}
-    );
+    auto control = create_control(factory, sink);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 1);
@@ -436,7 +409,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = retrying(factory, sink);
+    auto control = create_control(factory, sink, {}, ONE_FAST_RETRY);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
@@ -453,7 +426,7 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
     );
     const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
-    auto control = retrying(factory, sink, {.channels = {1}});
+    auto control = create_control(factory, sink, {.channels = {1}}, ONE_FAST_RETRY);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
@@ -469,7 +442,7 @@ TEST(ControlPipeline, StopsOnCriticalSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
     const auto sink = failing_sink(errors::CRITICAL_HARDWARE_ERROR);
-    auto control = retrying(factory, sink, {.channels = {1}});
+    auto control = create_control(factory, sink, {.channels = {1}}, ONE_FAST_RETRY);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
@@ -498,7 +471,7 @@ TEST(ControlPipeline, ReopensAfterRetriedSinkErrorWhenCloseFails) {
         testutil::StreamerConfig{two_frames(), nullptr, x::errors::NIL},
     });
     const auto sink = failing_sink(errors::TEMPORARY_HARDWARE_ERROR);
-    auto control = retrying(factory, sink, {.channels = {1}});
+    auto control = create_control(factory, sink, {.channels = {1}}, ONE_FAST_RETRY);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 2);
@@ -515,7 +488,7 @@ TEST(ControlPipeline, WaitsForLicensePastLimit) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = retrying(factory, sink);
+    auto control = create_control(factory, sink, {}, ONE_FAST_RETRY);
     ASSERT_TRUE(control.start());
     x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
@@ -558,7 +531,7 @@ public:
             {},
             std::make_shared<std::vector<testutil::StreamerConfig>>(
                 std::vector{testutil::StreamerConfig{
-                    .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                    .reads = no_frames(),
                     .close_err = close_err,
                 }}
             )
@@ -588,13 +561,13 @@ TEST(ControlPipeline, StopsDuringOpenToSilentCore) {
     CorePipe pipe(test_client_config().port);
     pipe.hold();
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
+    auto control = create_control(
         std::make_shared<ClientStreamerFactory>(
             unauthenticated_framer_client(pipe.port)
         ),
-        synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+        {},
+        FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
@@ -611,12 +584,7 @@ TEST(ControlPipeline, StopsWhenStopComesAsStreamerOpens) {
     );
     factory->mock.open_gate = release.get_future().share();
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
-    );
+    auto control = create_control(factory, sink, {}, FAST_RETRY);
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_TRUE(factory->canceler() != nullptr);
     auto stopped = std::async(std::launch::async, [&control] { control.stop(); });
@@ -633,12 +601,7 @@ TEST(ControlPipeline, CancelsOpenStreamerOnStop) {
         x::errors::CANCELLED
     );
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
-        factory,
-        synnax::framer::StreamerConfig{},
-        sink,
-        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
-    );
+    auto control = create_control(factory, sink, {}, FAST_RETRY);
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_GE(sink->opens.load(), 1);
     control.stop();
@@ -654,7 +617,7 @@ TEST(ControlPipeline, ReportsEachWaitToTheSink) {
         x::errors::UNKNOWN,
     });
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = retrying(factory, sink);
+    auto control = create_control(factory, sink, {}, ONE_FAST_RETRY);
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_FALSE(control.running());
     control.stop();
@@ -707,11 +670,11 @@ public:
 /// @brief it should forward the Core waits and reopens of a streamer to the sink.
 TEST(ControlPipeline, ForwardsWatchedCoreChangesToTheSink) {
     const auto sink = std::make_shared<testutil::Sink>();
-    auto control = Control(
+    auto control = create_control(
         std::make_shared<WatchedStreamerFactory>(),
-        synnax::framer::StreamerConfig{},
         sink,
-        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+        {},
+        FAST_RETRY
     );
     ASSERT_TRUE(control.start());
     ASSERT_EVENTUALLY_EQ(sink->core_reopens.load(), 1);
@@ -756,6 +719,13 @@ struct OutageTest {
             this->sink->clock.now()
         ) {}
 
+    /// @brief starts the pipeline.
+    /// @returns a defer that stops it.
+    [[nodiscard]] x::defer::defer start() {
+        EXPECT_TRUE(this->control.start());
+        return x::defer::defer([this] { this->control.stop(); });
+    }
+
     /// @returns the first value that write i gave channel key, or nothing.
     [[nodiscard]] std::optional<double>
     value(const size_t i, const synnax::channel::Key key) const {
@@ -769,8 +739,7 @@ struct OutageTest {
 /// @brief it should write only the newest command that waited out an outage.
 TEST(ControlPipeline, WritesNewestCommandAfterOutage) {
     OutageTest t(1, x::telem::MINUTE);
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     for (const double v: {2, 3, 4, 5})
@@ -789,8 +758,7 @@ TEST(ControlPipeline, WritesNewestCommandAfterOutage) {
 /// an abort that an Arc sends again each second.
 TEST(ControlPipeline, ReportsNoSkipOfTheSameCommand) {
     OutageTest t(1, x::telem::MINUTE);
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     for (int i = 0; i < 3; i++)
@@ -805,8 +773,7 @@ TEST(ControlPipeline, ReportsNoSkipOfTheSameCommand) {
 /// abort that an operator sent once.
 TEST(ControlPipeline, WritesFailedCommandAgain) {
     OutageTest t(3, x::telem::MINUTE, x::telem::MILLISECOND);
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 7}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 4);
     EXPECT_EQ(t.value(3, 1), 7);
@@ -817,8 +784,7 @@ TEST(ControlPipeline, WritesFailedCommandAgain) {
 /// another channel.
 TEST(ControlPipeline, KeepsNewestCommandOfEachChannel) {
     OutageTest t(1, x::telem::MINUTE);
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     t.backlog->push({{2, 10}});
@@ -832,8 +798,7 @@ TEST(ControlPipeline, KeepsNewestCommandOfEachChannel) {
 /// the streamer after it, as when an Arc and a client both command the channel.
 TEST(ControlPipeline, KeepsNewestCommandWhenAnOlderOneComesLater) {
     OutageTest t(1, x::telem::MINUTE);
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 1}}, 2 * x::telem::SECOND);
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     t.backlog->push({{1, 3}});
@@ -848,8 +813,7 @@ TEST(ControlPipeline, KeepsNewestCommandWhenAnOlderOneComesLater) {
 TEST(ControlPipeline, DropsCommandPastMaxAge) {
     OutageTest t(1, x::telem::MINUTE, x::telem::MILLISECOND);
     t.sink->failure_time = 2 * x::telem::MINUTE;
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->drops.size(), 1);
     EXPECT_EQ(t.sink->drops.at(0), std::vector<synnax::channel::Key>{1});
@@ -908,8 +872,7 @@ TEST(ControlPipeline, SkipsToNewestCommandBehindASlowWrite) {
     t.backlog->push({{1, 1}}, 2 * x::telem::MINUTE);
     t.backlog->push({{2, 2}}, 2 * x::telem::MINUTE);
     t.backlog->push({{1, 3}});
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     EXPECT_EQ(t.value(0, 1), 3);
     EXPECT_EQ(t.value(0, 2), std::nullopt);
@@ -923,8 +886,7 @@ TEST(ControlPipeline, GivesTheArrivalTimeOfAWaitingCommand) {
     OutageTest t(0, x::telem::MINUTE);
     t.backlog->push({{1, 1}}, 30 * x::telem::SECOND);
     const auto at = t.backlog->queue.front().at;
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     EXPECT_EQ(t.sink->arrivals.at(0).of(1), at);
 }
@@ -938,8 +900,7 @@ TEST(ControlPipeline, GivesTheArrivalTimeOfEachHeldCommand) {
     t.backlog->push({{2, 3}});
     const auto first = t.backlog->queue[1].at;
     const auto second = t.backlog->queue[2].at;
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     EXPECT_EQ(t.value(0, 1), 2);
     EXPECT_EQ(t.value(0, 2), 3);
@@ -953,8 +914,7 @@ TEST(ControlPipeline, WritesEachCommandInOrderWithNoOutage) {
     OutageTest t(0, x::telem::MINUTE);
     for (const double v: {1, 0, 1, 0})
         t.backlog->push({{1, v}});
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 4);
     for (size_t i = 0; i < 4; i++)
         EXPECT_EQ(t.value(i, 1), i % 2 == 0 ? 1 : 0);
@@ -963,8 +923,7 @@ TEST(ControlPipeline, WritesEachCommandInOrderWithNoOutage) {
 /// @brief it should write every later frame, however late, with no max command age.
 TEST(ControlPipeline, WritesEveryFrameWithNoMaxAge) {
     OutageTest t(1, x::telem::TimeSpan::ZERO());
-    ASSERT_TRUE(t.control.start());
-    x::defer::defer stop([&] { t.control.stop(); });
+    const auto stop = t.start();
     t.backlog->push({{1, 1}});
     ASSERT_EVENTUALLY_EQ(t.sink->writes->size(), 1);
     for (const double v: {2, 3})
