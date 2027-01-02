@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -135,8 +135,7 @@ func openFile(fs xfs.FS, name string) (f xfs.File, err error) {
 	return f, err
 }
 
-// bareEOF reports whether err is io.EOF itself, which means that the file ended. A
-// joined error carries another failure.
+// Only a bare EOF means the file ended. A joined error carries another failure.
 func bareEOF(err error) bool {
 	return reflect.ValueOf(io.EOF).Equal(reflect.ValueOf(err))
 }

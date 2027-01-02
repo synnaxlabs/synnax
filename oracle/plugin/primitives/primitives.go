@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ type primitive struct {
 	Category category // Semantic category
 }
 
-// all holds the primitives that Oracle supports.
+// All primitives supported by Oracle.
 var all = []primitive{
 	{Name: "uuid", Category: categoryString},
 	{Name: "string", Category: categoryString},

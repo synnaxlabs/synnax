@@ -1,4 +1,4 @@
-// Copyright 2027 Synnax Labs, Inc.
+// Copyright 2026 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,8 +27,7 @@ const (
 // deuteranopia, and tritanopia, in that order.
 var Deficiencies = [...]Deficiency{protanopia, deuteranopia, tritanopia}
 
-// deficiencyMatrices holds the matrices of Machado, Oliveira, and Fernandes (2009),
-// Table 1, severity 1.0, for linear RGB.
+// Machado, Oliveira, and Fernandes (2009), Table 1, severity 1.0, for linear RGB.
 var deficiencyMatrices = [...][3][3]float64{
 	protanopia: {
 		{0.152286, 1.052583, -0.204868},
