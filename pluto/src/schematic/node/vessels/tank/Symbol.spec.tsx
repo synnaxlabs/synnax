@@ -80,24 +80,6 @@ const REGISTRY: aether.ComponentRegistry = {
   ),
 };
 
-/** The tank of the config, as a node of a schematic. */
-const tankNode = (config: Partial<schematic.TankNodeConfig>): ReactElement => (
-  <ReactFlowProvider>
-    <Haul.Provider>
-      <div className="react-flow__node" data-id="t1">
-        <Tank.spec.Node
-          nodeKey="t1"
-          selected={false}
-          name=""
-          onNameChange={vi.fn()}
-          onConfigChange={vi.fn()}
-          config={schematic.tankNodeConfigZ.parse({ variant: "tank", ...config })}
-        />
-      </div>
-    </Haul.Provider>
-  </ReactFlowProvider>
-);
-
 const renderTank = async (
   channel: channel.Key,
   borderRadius?: schematic.TankNodeConfig["borderRadius"],
@@ -415,7 +397,23 @@ describe("Tank.Symbol named colors", () => {
   ): Promise<HTMLElement> => {
     const client = createTestClient();
     const wrapper = await createAsyncSynnaxWrapper({ client });
-    const { container } = render(tankNode(config), { wrapper });
+    const { container } = render(
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div className="react-flow__node" data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({ variant: "tank", ...config })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
+      { wrapper },
+    );
     const tank = container.querySelector<HTMLElement>(".pluto-tank");
     if (tank == null) throw new Error("expected a tank element");
     return tank;
@@ -484,7 +482,26 @@ describe("Tank units", () => {
       additionalRegistry: REGISTRY,
     });
     render(
-      tankNode({ channel, units, scaleVisible: true, bounds: { lower: 0, upper: 5 } }),
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div className="react-flow__node" data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({
+                variant: "tank",
+                channel,
+                units,
+                scaleVisible: true,
+                bounds: { lower: 0, upper: 5 },
+              })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>,
       { wrapper },
     );
     await waitFor(() => expect(gauged.mock.lastCall?.[0].units).toBe(shown));
@@ -514,8 +531,27 @@ describe("Tank target", () => {
       client,
       additionalRegistry: REGISTRY,
     });
-    const tank = (channel: channel.Key, scaleVisible: boolean): ReactElement =>
-      tankNode({ channel, targetChannel: gone.key, scaleVisible });
+    const tank = (channel: channel.Key, scaleVisible: boolean): ReactElement => (
+      <ReactFlowProvider>
+        <Haul.Provider>
+          <div className="react-flow__node" data-id="t1">
+            <Tank.spec.Node
+              nodeKey="t1"
+              selected={false}
+              name=""
+              onNameChange={vi.fn()}
+              onConfigChange={vi.fn()}
+              config={schematic.tankNodeConfigZ.parse({
+                variant: "tank",
+                channel,
+                targetChannel: gone.key,
+                scaleVisible,
+              })}
+            />
+          </div>
+        </Haul.Provider>
+      </ReactFlowProvider>
+    );
     const badge = { name: "Deleted channel" };
     const { findByRole, queryAllByRole, rerender } = render(tank(gone.key, false), {
       wrapper,
