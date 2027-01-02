@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,12 +47,10 @@ void print_usage() {
         << "Commands:\n"
         << "  start                     Start the Driver service\n"
         << "    --standalone/-s         Run in standalone mode (not as a service)\n"
-        << "    --debug                 Enable debug logging\n"
-        << "    --no-color              Disable color output in logs\n"
-        << "    --disable-sig-stop      Prevent SIGINT and SIGTERM from stopping the "
+        << "    --disable-sig-stop      With -s: SIGINT and SIGTERM do not stop the "
            "Driver\n"
-        << "    --disable-stdin-stop    Prevent typing 'STOP' into stdin from stopping "
-           "the Driver\n"
+        << "    --disable-stdin-stop    With -s: typing 'STOP' into stdin does not "
+           "stop the Driver\n"
         << "  status                    Display the Driver's status\n"
         << "  stop                      Stop the Driver\n"
         << "  restart                   Restart the Driver\n"
@@ -61,7 +59,10 @@ void print_usage() {
         << "  uninstall                 Uninstall the Driver\n"
         << "  logs                      View the Driver's logs\n"
         << "  version                   Display the Driver's version\n"
-        << "  clear                     Clear the persisted state\n";
+        << "  clear                     Clear the persisted state\n"
+        << "Options of every command:\n"
+        << "  --debug                   Enable debug logging\n"
+        << "  --no-color                Disable color output in logs\n";
 }
 
 int exec(const int argc, char *argv[]) {
