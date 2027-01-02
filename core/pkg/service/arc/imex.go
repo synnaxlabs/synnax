@@ -25,6 +25,7 @@ import (
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/jsonschema"
@@ -394,6 +395,10 @@ func (s *Service) upgradeText(
 	if _, err = NameStructs(ctx, structs, a, report); err != nil {
 		return err
 	}
+	reader, err := project.SharedOwner(opts.Parent, opts.Tree)
+	if err != nil {
+		return err
+	}
 	b := a.Base()
 	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
 	if err != nil {
@@ -404,7 +409,7 @@ func (s *Service) upgradeText(
 		channelv1.Casts{
 			Renames: renames,
 			Ambient: ambient,
-			Modules: func() symbol.ModuleResolver { return s.importLoader(tx) },
+			Modules: func() symbol.ModuleResolver { return s.importLoader(tx, reader) },
 		},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {
