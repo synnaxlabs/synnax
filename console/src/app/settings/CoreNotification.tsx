@@ -11,17 +11,22 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Status } from "@synnaxlabs/lyra/status";
 import type { ReactElement } from "react";
 
-import { SERVICE_SECTION, useOpen } from "@/app/settings/tab";
+import { LICENSE_SECTION, SERVICE_SECTION, useOpen } from "@/app/settings/tab";
+import { License } from "@/feature/license";
 import { Notifications } from "@/platform/notifications";
 import { Version } from "@/platform/version";
 import { Session } from "@/session";
 
-interface OpenCoreActionProps {
+interface OpenSectionActionProps {
+  section: string;
   label: string;
 }
 
-const OpenCoreAction = ({ label }: OpenCoreActionProps): ReactElement => {
-  const open = useOpen(SERVICE_SECTION);
+const OpenSectionAction = ({
+  section,
+  label,
+}: OpenSectionActionProps): ReactElement => {
+  const open = useOpen(section);
   return (
     <Button.Button variant="outlined" size="small" onClick={open}>
       {label}
@@ -29,9 +34,10 @@ const OpenCoreAction = ({ label }: OpenCoreActionProps): ReactElement => {
   );
 };
 
-/** Leads from the notices of a new Core with the key prefix to the Core page. */
+/** Leads from the notices with the key prefix to the page of a Settings section. */
 const createNotification = (
   keyPrefix: string,
+  section: string,
   label: string,
 ): Notifications.Notification => {
   const CoreNotification: Notifications.Notification = ({ status, silence }) => {
@@ -41,7 +47,9 @@ const createNotification = (
       <Status.Notification
         status={status}
         silence={silence}
-        actions={canOpen ? <OpenCoreAction label={label} /> : undefined}
+        actions={
+          canOpen ? <OpenSectionAction section={section} label={label} /> : undefined
+        }
       />
     );
   };
@@ -50,6 +58,7 @@ const createNotification = (
 };
 
 export const NOTIFICATIONS: Notifications.Notification[] = [
-  createNotification(Version.CORE_UPDATE_KEY_PREFIX, "Update"),
-  createNotification(Version.CORE_REFUSED_KEY_PREFIX, "Open settings"),
+  createNotification(Version.CORE_UPDATE_KEY_PREFIX, SERVICE_SECTION, "Update"),
+  createNotification(Version.CORE_REFUSED_KEY_PREFIX, SERVICE_SECTION, "Open settings"),
+  createNotification(License.EXPIRY_KEY_PREFIX, LICENSE_SECTION, "Open license"),
 ];

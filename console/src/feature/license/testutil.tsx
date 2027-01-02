@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { connection, Synnax } from "@synnaxlabs/client";
+import { type connection, license, type Synnax } from "@synnaxlabs/client";
+import { spyOnSend } from "@synnaxlabs/client/testutil";
 import { screen } from "@testing-library/react";
 
 import { Guard } from "@/feature/license/Guard";
@@ -41,4 +42,21 @@ export const findPortalLink = async (label: string): Promise<string> => {
   const link = (await screen.findByText(label)).closest("a");
   if (link == null) throw new Error(`${label} is not a link`);
   return link.href;
+};
+
+/**
+ * Answers each read of the license with info, in place of the license of the test Core.
+ * Other requests go to the Core.
+ */
+export const stubLicense = (
+  client: Synnax,
+  info: license.Info,
+  field: "transport" = "transport",
+): void => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  spyOnSend(client).mockImplementation(async (...args) => {
+    if (args[0] === license.RETRIEVE_ENDPOINT) return info;
+    return await send(...args);
+  });
 };
