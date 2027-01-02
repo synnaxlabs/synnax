@@ -9,10 +9,12 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/color/v1"
-import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v4"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/synnax/versions/text/v0"
+import "schemas/x/versions/handle/v0"
 import "schemas/x/versions/spatial/v0"
 
 Key = v0.Key
@@ -240,6 +242,7 @@ Line struct extends v10.Line {
             key, the line's y-axis and y-channel, and the x1 channel, so the Core and
             the Console derive the same key for the same line.
         """
+        @go imex   omit
     }
 }
 
@@ -248,10 +251,23 @@ Rule struct extends v10.Rule {
 }
 
 LinePlot struct extends v10.LinePlot {
+    key
+    handle handle.Handle = "" {
+        @doc value """
+            names the line plot in files, links, and scripts. It is unique in its
+            folder.
+        """
+    }
     ranges {
         @go imex omit
+    }
+    name   resource.Name {
+        @doc value           "is a human-readable name for the line plot."
+        @validate min_length 1
     }
     rules  {
         @doc value "holds the rules drawn over the plot."
     }
+
+    @go imex prepare
 }

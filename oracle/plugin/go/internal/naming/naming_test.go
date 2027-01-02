@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -252,6 +252,30 @@ var _ = Describe("ImportAliases", func() {
 		}, current)).To(Equal(map[string]string{
 			"github.com/synnaxlabs/synnax/pkg/service/color": "servicecolor",
 			"github.com/synnaxlabs/x/color":                  "xcolor",
+		}))
+	})
+
+	It("Should compare the package name above a major version", func() {
+		Expect(naming.ImportAliases([]string{
+			"encoding/json/v2",
+			"github.com/synnaxlabs/synnax/core/geo/json",
+			"github.com/synnaxlabs/synnax/core/frame/work/v2",
+			"github.com/synnaxlabs/synnax/core/net/work",
+		}, current)).To(SatisfyAll(
+			HaveKeyWithValue("github.com/synnaxlabs/synnax/core/geo/json", "geojson"),
+			HaveKeyWithValue(
+				"github.com/synnaxlabs/synnax/core/frame/work/v2", "framework",
+			),
+			HaveKeyWithValue("github.com/synnaxlabs/synnax/core/net/work", "network"),
+		))
+	})
+
+	It("Should suffix a version when an external package takes the name", func() {
+		const version = "github.com/synnaxlabs/x/json/versions/v1"
+		Expect(naming.ImportAliases(
+			[]string{"encoding/json/v2", version}, current,
+		)).To(Equal(map[string]string{
+			version: naming.DeriveVersionedAlias(version, "graph"),
 		}))
 	})
 

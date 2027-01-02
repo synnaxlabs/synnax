@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,10 @@
 package segment_test
 
 import (
+	"bytes"
 	"io"
 	"sync"
 	"sync/atomic"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -286,7 +286,7 @@ var _ = Describe("Cache", func() {
 				}
 			}
 			cycle()
-			Expect(testing.AllocsPerRun(10, cycle)).To(BeZero())
+			ExpectNoAllocs(cycle)
 			Expect(err).ToNot(HaveOccurred())
 		})
 
@@ -305,7 +305,7 @@ var _ = Describe("Cache", func() {
 				for i := range int64(200) {
 					off := block((g+i)%5) + i%64
 					if rd.Read(h, com, p, off) != nil ||
-						string(p) != string(stream[off:off+8]) {
+						!bytes.Equal(p, stream[off:off+8]) {
 						failed.Add(1)
 					}
 					if i%3 == 0 {

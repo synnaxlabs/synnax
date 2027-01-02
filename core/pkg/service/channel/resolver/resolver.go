@@ -112,14 +112,15 @@ type symbolResolver struct {
 
 var _ symbol.Resolver = (*symbolResolver)(nil)
 
-// valueType returns the Arc type of the samples of ch, with the unit that a record with
-// units reads ch in when Arc has that unit.
+// valueType returns the Arc type of the samples of ch, with the data type and the unit
+// that a record with units reads ch in when Arc has that unit.
 func valueType(ch channel.Channel, units []channel.UnitUse) types.Type {
-	t := types.FromTelem(ch.DataType)
+	key, text := channel.UnitOf(ch, units)
+	t := types.FromTelem(channel.DataTypeIn(ch, key))
 	if !unit.Measures(ch.DataType) {
 		return t
 	}
-	return arcunits.In(t, channel.UnitOf(ch, units))
+	return arcunits.In(t, text)
 }
 
 func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {

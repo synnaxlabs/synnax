@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1902,6 +1902,9 @@ func (s *State) claimFree(
 		return nil, nil, err
 	}
 	for _, key := range keys {
+		if w.claims[key] != nil || slices.Contains(claimed, key) {
+			continue
+		}
 		start, end := w.claimFrom(w.startAfter(key))
 		if o := s.holder(w, key); o != nil {
 			w.unclaimed[key] = reachError(o, key, start, end)

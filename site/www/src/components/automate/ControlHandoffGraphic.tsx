@@ -227,10 +227,10 @@ export function ControlHandoffGraphic({
 
     const observer = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
+        for (const entry of entries) {
           visibleRef.current = entry.isIntersecting;
           if (entry.isIntersecting && animRef.current === 0) startAnimation();
-        });
+        }
       },
       { threshold: 0.3 },
     );

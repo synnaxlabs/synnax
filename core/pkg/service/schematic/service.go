@@ -64,11 +64,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Enumeration *enumeration.Service
-	// Units returns the units of channels. An import of a file from before a unit on
-	// a symbol converted its number reads it, and so does Service.AdoptUnits.
+	// Units gives the units of channels. An export names the unit of each number with
+	// it, and an import and Service.AdoptUnits keep the numbers as they are.
 	//
 	// [OPTIONAL] - Defaults to no channel having a unit.
-	Units vis.UnitsFunc
+	Units vis.Units
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -212,6 +212,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		symbols:    s.Symbol,
 		builtins:   s.builtins,
 		lines:      s.lines,
@@ -229,6 +230,11 @@ func (s *Service) NumberDuplicateNames(
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
+// FillHandles gives each stored schematic with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
+}
+
 // Idempotency returns the idempotency index of schematics.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }
 
@@ -240,9 +246,9 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// MoveGroups moves the schematics in groups into the project top, in tx, after those
-// groups move under top. It returns a validation error when one of the groups holds a
-// schematic and top is not a project.
+// MoveGroups moves the schematics in groups into the project top, or makes them global
+// when top is nil, in tx, after those groups move under top. It returns a validation
+// error when one of the groups holds a schematic and top is neither.
 func (s *Service) MoveGroups(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -261,5 +267,5 @@ func (s *Service) MoveGroups(
 		return err
 	}
 	keys := lo.Map(moved, func(e Schematic, _ int) Key { return e.Key })
-	return s.NewWriter(tx).setProject(ctx, *p, keys...)
+	return s.NewWriter(tx).setProject(ctx, p, keys...)
 }

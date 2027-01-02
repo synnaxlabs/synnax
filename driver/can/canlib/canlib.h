@@ -27,17 +27,17 @@
 namespace driver::can::canlib {
 /// @brief STATE_PERIOD is how often a port asks its adapter for the state of the
 /// controller. The adapter answers later, so a read can give a state this old.
-const x::telem::TimeSpan STATE_PERIOD = 100 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan STATE_PERIOD = 100 * x::telem::MILLISECOND;
 /// @brief CONFIRM_WAIT is how long each answer of the adapter must give a better state
 /// before a port gives it. On a bad bus, a Kvaser Leaf leaves each bus-off by itself in
 /// about 20 ms, and an answer can be older than the controller's state.
-const x::telem::TimeSpan CONFIRM_WAIT = 100 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan CONFIRM_WAIT = 100 * x::telem::MILLISECOND;
 /// @brief CONFIRM_PERIOD is how often a port asks its adapter for the state while a
 /// better state waits.
-const x::telem::TimeSpan CONFIRM_PERIOD = 10 * x::telem::MILLISECOND;
+inline constexpr x::telem::TimeSpan CONFIRM_PERIOD = 10 * x::telem::MILLISECOND;
 /// @brief STATISTICS_PERIOD is how often a port asks its adapter for the bus load.
 /// Kvaser adapters measure it about once a second.
-const x::telem::TimeSpan STATISTICS_PERIOD = x::telem::SECOND;
+inline constexpr x::telem::TimeSpan STATISTICS_PERIOD = x::telem::SECOND;
 /// @brief QUEUE_SIZE is the number of messages that CANlib holds between two reads of a
 /// port: about 0.2 s of the shortest classic frames at 1 Mbit/s.
 constexpr std::uint32_t QUEUE_SIZE = 4096;
@@ -65,6 +65,8 @@ public:
     ~Backend() override;
 
     Listing list() override;
+
+    x::errors::Error verify(const synnax::can::bus::Bus &bus) override;
 
     std::pair<std::unique_ptr<Port>, x::errors::Error>
     open(const synnax::can::bus::Bus &bus, const std::vector<Filter> &filters) override;

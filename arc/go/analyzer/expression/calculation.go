@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -92,16 +92,6 @@ func CheckUnits[T antlr.ParserRuleContext](
 		return false, true
 	}
 	isLiteral := w.Expr != nil && parser.IsLiteral(w.Expr)
-	if seriesToSeries(w) && !isLiteral {
-		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-			w.AST,
-			"%s is a series in %s and cannot take a series in %s",
-			w.Subject,
-			to.Name,
-			from.Name,
-		))
-		return false, false
-	}
 	if w.Expr != nil {
 		warnConvertedTwice(ctx, w.Expr, from, to)
 		TakeUnit(ctx, w.Expr, to)
@@ -347,39 +337,18 @@ func truncation(
 }
 
 // CheckOperandUnits checks the operand that converts to the unit of the other operand
-// of a calculation. ok is false when it reports an error.
+// of a calculation. It warns when the conversion truncates an integer.
 func CheckOperandUnits[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	left, right types.Type,
-) (ok bool) {
+) {
 	from, to := left.Unwrap().Unit, right.Unwrap().Unit
 	if from != nil && to != nil && from.Scale < to.Scale {
 		left, right, from, to = right, left, to, from
 	}
-	if !types.UnitsConvertible(from, to) {
-		return true
-	}
-	elem := types.Concrete(ctx.Constraints.ApplySubstitutions(left.Unwrap()))
-	elem.Unit = from
-	// SY-5920 needs a series function that converts by a factor that is not whole.
-	if _, _, exact := types.UnitScale(
-		elem,
-		to,
-	); left.Kind == types.KindSeries &&
-		!exact {
-		elem.Unit = nil
-		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
-			ctx.AST,
-			"a series of %s in %s does not convert to %s, use a float series or the "+
-				"same unit",
-			elem, from.Name, to.Name,
-		))
-		return false
-	}
 	if integersTruncate(ctx, left, right) {
 		ctx.Diagnostics.Add(truncation(ctx.AST, from, to))
 	}
-	return true
 }
 
 func seriesToSeries(w Write) bool {

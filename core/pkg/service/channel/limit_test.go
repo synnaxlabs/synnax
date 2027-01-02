@@ -16,16 +16,21 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // fixedLimit refuses a count of channels above limit.
@@ -45,6 +50,93 @@ func newStored() channel.Channel {
 		DataType: telem.Float64T,
 	}
 }
+
+// limitHolder refuses the delete of the status that it holds.
+type limitHolder struct{ Status status.Key }
+
+func (h limitHolder) GorpKey() string { return h.Status }
+
+func (h limitHolder) EncodeOrc(w *orc.Writer) error {
+	w.String(h.Status)
+	return nil
+}
+
+func (h *limitHolder) DecodeOrc(r *orc.Reader) (err error) {
+	h.Status, err = r.String()
+	return err
+}
+
+// holdStatus stores a record in db that refuses the delete of the status with key.
+func holdStatus(ctx context.Context, db *gorp.DB, key status.Key) {
+	GinkgoHelper()
+	holders := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *limitHolder]{
+		DB:   db,
+		Name: "limit_holder",
+		References: []gorp.Reference[string, *limitHolder]{
+			gorp.NewKeyReference(gorp.KeyReferenceConfig[
+				string,
+				*limitHolder,
+				status.Key,
+			]{
+				Name:     "status",
+				Table:    "status",
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Use,
+				Targets: func(h *limitHolder) []status.Key {
+					return []status.Key{h.Status}
+				},
+			}),
+		},
+	}))
+	Expect(holders.NewCreate().Entry(&limitHolder{Status: key}).Exec(ctx, db)).
+		To(Succeed())
+}
+
+var _ = Describe("Keys of a create that rolls back", func() {
+	var x fixture
+	BeforeEach(func(ctx SpecContext) { x = openFixture(ctx) })
+	newFree := func() channel.Channel {
+		ch := virtualIn(channeltestutil.UniqueChannelName(), nil)
+		ch.RawKey = channel.FreeKey
+		return ch
+	}
+	rollBack := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		end func(gorp.Tx) error,
+	) channel.Key {
+		GinkgoHelper()
+		Expect(x.db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := x.svc.NewWriter(tx).Create(ctx, &ch); err != nil {
+				return err
+			}
+			return end(tx)
+		})).To(MatchError(errRollback))
+		return ch.Key()
+	}
+
+	DescribeTable("Should go to the next create",
+		func(ctx SpecContext, build func() channel.Channel) {
+			key := rollBack(ctx, build(), bodyFails)
+			Expect(rollBack(ctx, build(), bodyFails)).To(Equal(key))
+			next := build()
+			Expect(x.create(ctx, &next)).To(Succeed())
+			Expect(next.Key()).To(Equal(key))
+			last := build()
+			Expect(x.create(ctx, &last)).To(Succeed())
+			Expect(last.Key()).To(BeNumerically(">", key))
+		},
+		Entry("of a stored channel", newStored),
+		Entry("of a free channel", newFree),
+	)
+
+	It("Should stay used when the commit fails", func(ctx SpecContext) {
+		key := rollBack(ctx, newFree(), laterHookFails)
+		next := newFree()
+		Expect(x.create(ctx, &next)).To(Succeed())
+		Expect(next.Key()).To(BeNumerically(">", key))
+	})
+})
 
 var _ = Describe("Create at a limit of one channel", func() {
 	var x fixture
@@ -182,6 +274,7 @@ var _ = Describe("Channel limit", func() {
 		limit     atomic.Uint32
 		created   []channel.Channel
 		errLimit  = errors.New("channel limit exceeded")
+		logs      *observer.ObservedLogs
 	)
 	write := func(ctx context.Context, f func(channel.Writer) error) error {
 		return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -207,6 +300,11 @@ var _ = Describe("Channel limit", func() {
 		node = testutil.NewNode(ctx)
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		statusSvc = cfg.Status
+		core, observed := observer.New(zapcore.ErrorLevel)
+		logs = observed
+		cfg.Instrumentation = alamos.New("channel", alamos.WithLogger(MustSucceed(
+			alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+		)))
 		limit.Store(1 << 19)
 		cfg.Limit = func(n types.Uint20) error {
 			if uint32(n) > limit.Load() {
@@ -259,6 +357,39 @@ var _ = Describe("Channel limit", func() {
 			Expect(write(ctx, func(w channel.Writer) error {
 				return w.Create(ctx, &virtual)
 			})).To(Succeed())
+		})
+	})
+
+	Describe("RecheckLimit", func() {
+		It("Should report each change of the limit while Run runs", func(
+			ctx SpecContext,
+		) {
+			StartRun(svc.Run)
+			svc.RecheckLimit()
+			Eventually(limitStatus).WithContext(ctx).Should(HaveLen(1))
+			limit.Store(1 << 19)
+			svc.RecheckLimit()
+			Eventually(limitStatus).WithContext(ctx).Should(BeEmpty())
+		})
+
+		It("Should report a change from before Run", func(ctx SpecContext) {
+			svc.RecheckLimit()
+			svc.RecheckLimit()
+			Expect(limitStatus(ctx)).To(BeEmpty())
+			StartRun(svc.Run)
+			Eventually(limitStatus).WithContext(ctx).Should(HaveLen(1))
+		})
+
+		It("Should log a report that fails", func(ctx SpecContext) {
+			Expect(svc.ReportLimit(ctx)).To(Succeed())
+			holdStatus(ctx, node.DB, limitStatus(ctx)[0].Key)
+			limit.Store(1 << 19)
+			StartRun(svc.Run)
+			svc.RecheckLimit()
+			Eventually(func() []observer.LoggedEntry {
+				return logs.FilterMessage("failed to report the channel limit").All()
+			}).Should(HaveLen(1))
+			Expect(limitStatus(ctx)).To(HaveLen(1))
 		})
 	})
 

@@ -935,7 +935,7 @@ describe("Diagram", () => {
       await waitFor(() => expect(isInView("b")).toBe(true));
       const zooms = onViewportChange.mock.calls.map(([{ zoom }]) => zoom);
       expect(zooms.length).toBeGreaterThan(0);
-      zooms.forEach((zoom) => expect(zoom).toBeCloseTo(1, 6));
+      for (const zoom of zooms) expect(zoom).toBeCloseTo(1, 6);
       // The pan is not a view that the person set, so the fit runs when editing ends.
       rerender({ editable: false });
       await waitFor(() => expect(isInView("a")).toBe(true));

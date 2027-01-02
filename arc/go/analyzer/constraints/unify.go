@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -196,6 +196,15 @@ func ConcreteTypeForHint(t types.Type) string {
 	return t.String()
 }
 
+// FixUnitOf returns the number type of t when t takes the unit of a type variable, with
+// the unit if the variable has one. It returns any other type as it is.
+func (s *System) FixUnitOf(t types.Type) types.Type {
+	if !types.HasUnitOf(t) {
+		return t
+	}
+	return types.Concrete(s.ApplySubstitutions(t))
+}
+
 func (s *System) unifyTypes(t1, t2 types.Type, source Constraint) error {
 	return s.unifyTypesWithVisited(t1, t2, source, make(set.Set[string]))
 }
@@ -205,6 +214,8 @@ func (s *System) unifyTypesWithVisited(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
+	// The number type is fixed, so a use of it never binds the variable of its unit.
+	t1, t2 = s.FixUnitOf(t1), s.FixUnitOf(t2)
 	// Unify a type variable before substitution, so that the variable gets the binding.
 	if t1.Kind == types.KindVariable {
 		if visiting.Contains(t1.Name) {
@@ -305,6 +316,10 @@ func (s *System) unifyTypeVariableWithVisited(
 	source Constraint,
 	visiting set.Set[string],
 ) error {
+	// A literal keeps its own unit, so it never takes the unit of other.
+	if s.literals.Contains(tv.Name) {
+		other = types.WithUnit(other, nil)
+	}
 	if existing, exists := s.Substitutions[tv.Name]; exists {
 		return s.unifySubstituted(tv, existing, other, source, visiting)
 	}

@@ -54,7 +54,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         rename_if_taken: bool = ...,
     ) -> Log: ...
 
@@ -84,8 +84,8 @@ class Client:
     ) -> Log | list[Log]:
         """Create one or more logs.
 
-        :param logs: A single log or a list of them. Each one belongs to a project.
-            When omitted, a log is created from the ``name`` and ``project`` keyword
+        :param logs: A single log or a list of them. One with no project is global. When
+            omitted, a log is created from the ``name`` and ``project`` keyword
             arguments.
         :param name: The name of the log to create when ``logs`` is omitted.
         :param project: The key of the project that holds the log when ``logs`` is
@@ -94,7 +94,7 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created log, or a list of created logs when ``logs`` is a list.
-        :raises ValidationError: If a log does not belong to a project.
+        :raises ValidationError: If the name of a log is taken.
         """
         is_single = not isinstance(logs, list)
         if logs is None:
@@ -108,6 +108,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -123,6 +124,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Log: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -139,6 +157,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -161,9 +180,10 @@ class Client:
         """Retrieves logs. With no arguments, retrieves every log.
 
         Each filter field takes a value, a list of values, or an operator, and a log
-        must match every field. A plain ``key`` returns one log.
+        must match every field. A plain ``key`` or ``handle`` returns one log.
 
         :param key: Keeps logs with this key.
+        :param handle: Keeps logs with this handle.
         :param and_: Keeps logs that match every filter in the list.
         :param or_: Keeps logs that match any filter in the list.
         :param not_: Keeps logs that do not match the filter.
@@ -174,8 +194,8 @@ class Client:
         :param grouped: Keeps only logs in a group when True, and only logs in no group
             when False.
         :param one: Returns one log for any filter.
-        :returns: One log for a plain ``key`` or when ``one`` is set, otherwise a list
-            of logs. The list leaves out keys that do not exist.
+        :returns: One log for a plain ``key`` or ``handle`` or when ``one`` is set,
+            otherwise a list of logs. The list leaves out keys that do not exist.
         :raises NotFoundError: If one log is wanted and none matches.
         :raises MultipleFoundError: If one log is wanted and more than one matches.
         :raises ValidationError: If a filter field is None.

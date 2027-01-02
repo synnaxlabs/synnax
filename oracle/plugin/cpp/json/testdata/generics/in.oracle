@@ -1,0 +1,67 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+@cpp output "client/cpp/generics"
+
+Set struct<T> {
+    value T
+    eq    T?
+    in    T[]?
+    all   T[]
+}
+
+Range struct<T extends numeric = float64> {
+    lower T
+}
+
+Box struct<V, T extends numeric = float64> {
+    value V
+    lower T
+}
+
+Child struct<U extends numeric = float64> extends Range<U> {
+    name string
+}
+
+Holder struct<U extends numeric = float64> {
+    ranges map<string, Range<U>>
+    boxes  map<string, Box<int32, U>>
+    range  Range
+}
+
+Base struct {
+    name string
+}
+
+Gen struct<T> extends Base {
+    value T
+}
+
+Names struct<K extends comparable> {
+    values map<K, uint32>
+    bases  map<K, Base>
+}
+
+Pair struct<A, B> {
+    first  A
+    second B
+}
+
+State struct<R> {
+    resource R
+}
+
+Transfer struct<R> {
+    from  State<R>?
+    steps State<R>[]
+}
+
+Use struct {
+    set Set<string>
+}

@@ -50,14 +50,14 @@ export const by = <V>(
   keepFirst: boolean = true,
 ): V[] => {
   const map = new Map<unknown, V>();
-  values.forEach((v) => {
+  for (const v of values) {
     const k = key(v);
     if (map.has(k)) {
-      if (keepFirst) return;
+      if (keepFirst) continue;
       map.delete(k);
     }
     // different delete and set operations for keepLast so order is preserved
     map.set(k, v);
-  });
+  }
   return Array.from(map.values());
 };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,7 +19,6 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/arc/ir"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -207,8 +206,8 @@ func (a *analysis) merges(
 			}
 		}
 		input, channel := s.Inputs[0], s.Inputs[1]
-		if !types.Equal(output.Type, input.Type) ||
-			!types.Equal(output.Type, channel.Type.Unwrap()) {
+		if !storesAsIs(output.Type, input.Type) ||
+			!storesAsIs(output.Type, channel.Type.Unwrap()) {
 			return false
 		}
 		path := places[s.Key]

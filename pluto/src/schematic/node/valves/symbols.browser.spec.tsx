@@ -24,11 +24,13 @@ import {
   ReactFlowProvider,
 } from "@xyflow/react";
 import type { ReactElement } from "react";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { Node } from "@/schematic/node";
+import { Custom } from "@/schematic/node/common/custom";
 import { createReadings } from "@/schematic/node/common/custom/testutil";
+import { Valves } from "@/schematic/node/valves";
 import { createSynnaxWrapper } from "@/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 
@@ -665,4 +667,37 @@ describe("Piston actuator", () => {
     // head waits for the open piston to hide and finds the shut piston shown.
     await head();
   });
+});
+
+describe("valve outlines", () => {
+  it.each(Object.keys(Valves.DEFINITIONS))(
+    "should follow the lines of the body of %s",
+    async (name) => {
+      const { spec } = Valves.DEFINITIONS[name];
+      const outline = Custom.outlineOf(spec);
+      assert(spec.drawing.type === "svg" && outline != null);
+      expect(outline.selectors).toEqual([".pluto-valve__body"]);
+      const host = document.createElement("div");
+      onTestFinished(() => host.remove());
+      host.innerHTML = spec.drawing.markup;
+      document.body.append(host);
+      const svg = host.querySelector("svg");
+      assert(svg != null);
+      const edge = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      edge.setAttribute("d", outline.path);
+      edge.setAttribute("transform", `translate(${outline.at.x} ${outline.at.y})`);
+      svg.append(edge);
+      for (const el of host.querySelectorAll<SVGElement>("*")) el.style.stroke = "none";
+      const body = [...svg.querySelectorAll(".pluto-valve__body")]
+        .map((el) => el.getBoundingClientRect())
+        .filter(({ width }) => width > 0);
+      const at = edge.getBoundingClientRect();
+      const expectSide = (actual: number, expected: number): void =>
+        expect(Math.abs(actual - expected)).toBeLessThan(0.1);
+      expectSide(at.left, Math.min(...body.map(({ left }) => left)));
+      expectSide(at.top, Math.min(...body.map(({ top }) => top)));
+      expectSide(at.right, Math.max(...body.map(({ right }) => right)));
+      expectSide(at.bottom, Math.max(...body.map(({ bottom }) => bottom)));
+    },
+  );
 });

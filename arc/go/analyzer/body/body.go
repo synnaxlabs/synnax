@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -206,9 +206,10 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 	return sym, true
 }
 
-// CollectDeclarations registers all sequences and their children in the symbol table.
-// This is called during the first pass of AnalyzeProgram to establish scopes before
-// analyzing function bodies that may reference sequences or stages.
+// CollectDeclarations declares in the symbol table each top-level sequence and stage,
+// the stages and sequences in their bodies, and each anonymous body in a flow.
+// AnalyzeProgram calls it before it analyzes a body, so a body can name a sequence or a
+// stage that the program declares after it.
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {

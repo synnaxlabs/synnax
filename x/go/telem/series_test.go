@@ -11,6 +11,7 @@ package telem_test
 
 import (
 	"encoding/binary"
+	"slices"
 	"unsafe"
 	"uuid"
 
@@ -652,6 +653,42 @@ var _ = Describe("Series", func() {
 				},
 			)
 
+			DescribeTable("Should keep whole samples of each density",
+				func(dataType telem.DataType) {
+					density := int(dataType.Density())
+					// The extra first byte leaves the samples unaligned in memory.
+					buf := make([]byte, 1+5*density)
+					for i := range buf {
+						buf[i] = byte(i)
+					}
+					data := buf[1:]
+					original := telem.Series{DataType: dataType, Data: data}
+					Expect(original.Downsample(2).Data).To(Equal(slices.Concat(
+						data[:density],
+						data[2*density:3*density],
+						data[4*density:],
+					)))
+				},
+				Entry("8 bits", telem.Uint8T),
+				Entry("16 bits", telem.Int16T),
+				Entry("32 bits", telem.Float32T),
+				Entry("64 bits", telem.Float64T),
+				Entry("128 bits", telem.UUIDT),
+			)
+
+			It("Should drop a partial sample at the end", func() {
+				original := telem.NewSeriesV[int64](1, 2, 3)
+				original.Data = append(original.Data, 9)
+				Expect(original.Downsample(2)).To(MatchSeriesDataV[int64](1, 3))
+			})
+
+			It("Should panic on an unknown data type", func() {
+				original := telem.Series{DataType: "unknown", Data: make([]byte, 32)}
+				Expect(func() { original.Downsample(2) }).To(PanicWith(
+					`telem: cannot downsample data type "unknown"`,
+				))
+			})
+
 			It("Should return an empty series when no sample lies on the grid", func() {
 				original := telem.NewSeriesV[int64](1)
 				original.Alignment = telem.NewAlignment(0, 1)
@@ -914,48 +951,13 @@ var _ = Describe("Series", func() {
 	})
 
 	Describe("MultiSeries", func() {
-		Describe("NewMultiSeries", func() {
-			It("Should construct a multi-series from a slice of series", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				ms := telem.NewMultiSeriesV(s1, s2)
-				Expect(ms.Len()).To(Equal(int64(6)))
-			})
-			It("Should sort the series by alignment on construction", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s1.Alignment = telem.NewAlignment(0, 0)
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				s2.Alignment = telem.NewAlignment(0, 3)
-				ms := telem.NewMultiSeriesV(s2, s1)
-				Expect(ms.Series[0].Alignment).To(Equal(s1.Alignment))
-				Expect(ms.Series[1].Alignment).To(Equal(s2.Alignment))
-			})
-			It("Should sort series whose alignments are far apart", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s1.Alignment = telem.NewAlignment(0, 0)
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				s2.Alignment = telem.NewAlignment(telem.LeadingDomain+1, 0)
-				ms := telem.NewMultiSeriesV(s2, s1)
-				Expect(ms.Series[0].Alignment).To(Equal(s1.Alignment))
-				Expect(ms.Series[1].Alignment).To(Equal(s2.Alignment))
-			})
-			It("Should hold series of different data types", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s2 := telem.NewSeriesV("a", "b", "c")
-				s2.Alignment = telem.NewAlignment(0, 3)
-				ms := telem.NewMultiSeriesV(s2, s1)
-				Expect(ms.Series[0].DataType).To(Equal(telem.TimestampT))
-				Expect(ms.Series[1].DataType).To(Equal(telem.StringT))
-			})
-		})
-
 		Describe("AlignmentBounds", func() {
 			It("Should return the alignment bounds of the multi-series", func() {
 				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
 				s1.Alignment = telem.NewAlignment(0, 0)
 				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
 				s2.Alignment = telem.NewAlignment(0, 3)
-				ms := telem.NewMultiSeriesV(s1, s2)
+				ms := NewMultiSeriesV(s1, s2)
 				Expect(ms.AlignmentBounds()).To(Equal(telem.AlignmentBounds{
 					Lower: 0,
 					Upper: 6,
@@ -975,7 +977,7 @@ var _ = Describe("Series", func() {
 			It("Should append a series to the multi-series", func() {
 				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
 				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				ms := telem.NewMultiSeriesV(s1)
+				ms := NewMultiSeriesV(s1)
 				ms = ms.Append(s2)
 				Expect(ms.Len()).To(Equal(int64(6)))
 				Expect(ms.Series[0].Alignment).To(Equal(s1.Alignment))
@@ -983,7 +985,7 @@ var _ = Describe("Series", func() {
 			})
 
 			It("Should append a series of another data type", func() {
-				ms := telem.NewMultiSeriesV(telem.NewSeriesSecondsTSV(1, 2, 3))
+				ms := NewMultiSeriesV(telem.NewSeriesSecondsTSV(1, 2, 3))
 				ms = ms.Append(telem.NewSeriesV[int32](1, 2, 3))
 				Expect(ms.Series[1].DataType).To(Equal(telem.Int32T))
 			})
@@ -1001,7 +1003,7 @@ var _ = Describe("Series", func() {
 			It("Should return the accumulated length of all series", func() {
 				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
 				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				ms := telem.NewMultiSeriesV(s1, s2)
+				ms := NewMultiSeriesV(s1, s2)
 				Expect(ms.Len()).To(Equal(int64(6)))
 			})
 

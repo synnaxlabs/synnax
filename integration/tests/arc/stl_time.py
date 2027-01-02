@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -96,6 +96,12 @@ func count_intervals_ns() {
     interval_count_ns = interval_count_ns + 1
 }
 time.interval(period=period_ns) -> count_intervals_ns()
+// A period held in a variable with no unit is in nanoseconds.
+period_bare := 100000000
+func count_intervals_bare() {
+    interval_count_bare = interval_count_bare + 1
+}
+time.interval(period=period_bare) -> count_intervals_bare()
 // A rate as the period, standalone.
 func count_intervals_rate() {
     interval_count_rate = interval_count_rate + 1
@@ -189,6 +195,18 @@ sequence main_var_ns() {
     }
 }
 start_wait_var_ns_cmd => main_var_ns()
+// A duration held in a variable with no unit is in nanoseconds.
+wait_bare := 1000000000
+sequence main_var_bare() {
+    stage stage1 {
+        1 -> toggle_cmd_var_bare
+        time.wait(wait_bare) => stage2
+    }
+    stage stage2 {
+        0 -> toggle_cmd_var_bare
+    }
+}
+start_wait_var_bare_cmd => main_var_bare()
 // A sequence variable, in milliseconds.
 sequence main_seq_var() {
     hold := 1000ms
@@ -483,6 +501,7 @@ INTERVAL_CHANNELS = (
     ("interval_count_mod", "module", 10),
     ("interval_count_ms", "ms variable", 10),
     ("interval_count_ns", "ns variable", 10),
+    ("interval_count_bare", "variable with no unit", 10),
     ("interval_count_rate", "standalone rate", 10),
     ("interval_count_rate_mod", "module rate", 10),
     ("interval_count_hz", "hz variable", 10),
@@ -508,6 +527,12 @@ RATE_CHANNELS = (
 WAIT_CASES = (
     ("start_wait_var_s_cmd", "toggle_cmd_var_s", "s variable", 1.0),
     ("start_wait_var_ns_cmd", "toggle_cmd_var_ns", "ns variable", 1.0),
+    (
+        "start_wait_var_bare_cmd",
+        "toggle_cmd_var_bare",
+        "variable with no unit",
+        1.0,
+    ),
     ("start_wait_seq_var_cmd", "toggle_cmd_seq_var", "sequence variable", 1.0),
     ("start_wait_reassign_cmd", "toggle_cmd_reassign", "reassigned variable", 1.0),
     ("start_wait_cmd", "toggle_cmd", "standalone", 3.0),
@@ -553,6 +578,7 @@ class StlTime(ArcCase):
         "interval_count_mod",
         "interval_count_ms",
         "interval_count_ns",
+        "interval_count_bare",
         "interval_count_rate",
         "interval_count_rate_mod",
         "interval_count_hz",
@@ -566,6 +592,7 @@ class StlTime(ArcCase):
         "toggle_cmd_mod",
         "toggle_cmd_var_s",
         "toggle_cmd_var_ns",
+        "toggle_cmd_var_bare",
         "toggle_cmd_seq_var",
         "toggle_cmd_reassign",
     ]
@@ -606,6 +633,7 @@ class StlTime(ArcCase):
                 ("interval_count_mod", sy.DataType.INT64),
                 ("interval_count_ms", sy.DataType.INT64),
                 ("interval_count_ns", sy.DataType.INT64),
+                ("interval_count_bare", sy.DataType.INT64),
                 ("interval_count_rate", sy.DataType.INT64),
                 ("interval_count_rate_mod", sy.DataType.INT64),
                 ("interval_count_hz", sy.DataType.INT64),

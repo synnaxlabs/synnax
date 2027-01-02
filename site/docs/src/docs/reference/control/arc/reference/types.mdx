@@ -85,7 +85,7 @@ Write the type name and the value in parentheses: `f64(x)`.
 A nonzero float whose magnitude is below `1e-6` or at least `1e21` uses exponent
 notation, such as `"1.5e-7"` and `"1e+21"`.
 
-```arc channels="tank_pt, tank_high" bodies="high"
+```arc channels="tank_pt, tank_high" bodies="high" types="tank_high u8"
 func high() {p f64} u8 {
     return u8(p > 300.0)
 }
@@ -132,7 +132,7 @@ Put the whole path in single quotes when a part of it is not an
 [identifier](/reference/control/arc/reference/syntax#identifiers), such as a name with a
 space or a `-`, or a name that starts with a digit:
 
-```arc channels="stand_vlv_cmd"
+```arc channels="stand_vlv_cmd" types="Stand A.pt-01 f64, stand_vlv_cmd bool"
 'Stand A.pt-01' > 500.0 -> stand_vlv_cmd
 ```
 
@@ -293,23 +293,24 @@ start_cmd == 1 => vent()
 ```
 
 A value converts when it meets another unit of the same dimension. A calculation uses
-the smaller unit. A variable, an input, and a function result use their own unit.
+the smaller unit. A variable, an input, and a function result use their own unit. Each
+element of a series converts as a number does.
 
-| Code, with `d := 1min` | Result                                                                       |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `d + 30s`              | `90`, in `s`                                                                 |
-| `120s -> d`            | `d` is `2`                                                                   |
-| `90s -> d`             | `d` is `1`, with a warning that the integer truncates                        |
-| `t := 90s`, `t -> d`   | `d` is `1`, with a warning that the integer truncates                        |
-| `p := 5psi`, `p -> d`  | Error, `incompatible dimensions: cannot write psi to 'd' (min)`              |
-| `q i64 Pa := 5psi`     | `q` is `34473`, with a warning that the integer truncates                    |
-| `[1s, 500ms]`          | `[1000, 500]`, in `ms`                                                       |
-| `ys = xs`              | Error, `type mismatch: 'ys' is a series in ms and cannot take a series in s` |
+| Code, with `d := 1min`                     | Result                                                          |
+| ------------------------------------------ | --------------------------------------------------------------- |
+| `d + 30s`                                  | `90`, in `s`                                                    |
+| `120s -> d`                                | `d` is `2`                                                      |
+| `90s -> d`                                 | `d` is `1`, with a warning that the integer truncates           |
+| `t := 90s`, `t -> d`                       | `d` is `1`, with a warning that the integer truncates           |
+| `p := 5psi`, `p -> d`                      | Error, `incompatible dimensions: cannot write psi to 'd' (min)` |
+| `q i64 Pa := 5psi`                         | `q` is `34473`, with a warning that the integer truncates       |
+| `[1s, 500ms]`                              | `[1000, 500]`, in `ms`                                          |
+| `xs := [1s, 2s]`, `ys series i64 ms := xs` | `ys` is `[1000, 2000]`                                          |
 
 An integer wraps when the new unit takes it out of the range of its type. With
 `a i8 min := 3`, `s i8 s := a` gives `-76`, not `180`. Cast to a wider type, such as
 `s := i64 s(a)`. An operator on two units, such as `a > s`, uses the values before they
-wrap.
+wrap. An element of a series wraps before the operator uses it.
 
 A rate never converts to a time span, by a write or by a cast. Only the `period` of
 [`time.interval`](/reference/control/arc/standard-library/time#interval) takes a rate.
@@ -343,8 +344,13 @@ such as `50psi is 3.44738 bar`. To use the units, start the automation and click
 **Redeploy**. A dialog lists what changes, and **Cancel** keeps the numbers. When the
 unit changes no number, the automation uses it on its own.
 
+An automation keeps the unit that it was written in when the channel gets another one.
+With `p > 50` on a channel that changes from psi to bar, `50` stays 50 psi, and Arc
+converts each sample. The editor names each such channel. Click **Use bar** there once
+the numbers in the text are in bar.
+
 An automation skips a sample that was recorded in a unit that does not convert to the
-unit of the channel, and shows a warning.
+one that it uses, and shows a warning.
 
 <Divider.Divider x />
 
@@ -353,7 +359,7 @@ unit of the channel, and shows a warning.
 A struct is a named group of channels and values. Use one to give a function, a stage,
 or a sequence all that it needs of one system as one argument.
 
-```arc channels="a_pt, a_vlv, start_a" bodies="fill, open, a_run"
+```arc channels="a_pt, a_vlv, start_a" bodies="fill, open, a_run" types="a_pt f32, a_vlv bool"
 struct tank {
     pt    chan f32,
     vlv   chan bool,

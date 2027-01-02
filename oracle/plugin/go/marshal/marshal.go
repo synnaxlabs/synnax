@@ -16,7 +16,6 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/synnaxlabs/oracle/plugin"
@@ -216,7 +215,7 @@ func checkVersioned(
 		for _, f := range flexByPkg[goPath] {
 			names = append(names, f.GoName)
 		}
-		sort.Strings(names)
+		slices.Sort(names)
 		return errors.Newf(
 			"cannot generate a codec for %s in %s: @go marshal types must be versioned; declare them in the current version file",
 			strings.Join(names, ", "),
@@ -236,7 +235,7 @@ func (p *Plugin) codecFiles(
 	pins versioning.Pins,
 ) ([]plugin.File, error) {
 	sortedPkgs := allPkgs.Slice()
-	sort.Strings(sortedPkgs)
+	slices.Sort(sortedPkgs)
 	var files []plugin.File
 	for _, goPath := range sortedPkgs {
 		packageName := naming.DerivePackageName(goPath)
@@ -275,7 +274,7 @@ func (p *Plugin) testFiles(
 	for goPath := range merged {
 		sortedMergedPkgs = append(sortedMergedPkgs, goPath)
 	}
-	sort.Strings(sortedMergedPkgs)
+	slices.Sort(sortedMergedPkgs)
 	var files []plugin.File
 	for _, goPath := range sortedMergedPkgs {
 		packageName := naming.DerivePackageName(goPath)

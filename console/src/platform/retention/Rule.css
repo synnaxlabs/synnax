@@ -51,3 +51,9 @@
 .console-retention-rule__add {
     align-self: start;
 }
+
+/* The text lines up with the select above it. */
+.console-retention-rule__above {
+    align-self: flex-start;
+    margin-left: -1.5rem;
+}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -270,12 +270,12 @@ func TakeUnit[T antlr.ParserRuleContext](
 ) {
 	node, err := ctx.Scope.Root().GetChildByParserRule(expr)
 	if err != nil || len(node.Type.Outputs) == 0 ||
-		!types.WriteConverts(node.Type.Outputs[0].Type.Unit, unit) {
+		!types.WriteConverts(node.Type.Outputs[0].Type.Unwrap().Unit, unit) {
 		return
 	}
-	node.Type.Outputs[0].Type.Unit = unit
+	node.Type.Outputs[0].Type = types.WithUnit(node.Type.Outputs[0].Type, unit)
 	if node.Kind == symbol.KindConstant {
-		node.Type.Inputs[0].Type.Unit = unit
+		node.Type.Inputs[0].Type = types.WithUnit(node.Type.Inputs[0].Type, unit)
 	}
 }
 

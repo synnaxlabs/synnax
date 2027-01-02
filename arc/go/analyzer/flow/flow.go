@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -663,6 +663,47 @@ func checkFlowTarget(
 	return true
 }
 
+// checkFlowUnits checks the unit of source, the type of the value that flows from
+// prevNode, against the unit of sym. converts is true when the write converts the
+// value. ok is false when it reports an error.
+func checkFlowUnits(
+	ctx context.Context[parser.IIdentifierContext],
+	prevNode parser.IFlowNodeContext,
+	source types.Type,
+	sym *symbol.Symbol,
+	name string,
+) (converts, ok bool) {
+	target := sym.Type.Unwrap()
+	isVariable := sym.IsValueVariable()
+	// A channel and its value go together when one of them has no unit.
+	if !isVariable && (source.Unwrap().Unit == nil || target.Unit == nil) {
+		return false, true
+	}
+	write := expression.Write{
+		AST:     ctx.AST,
+		Expr:    prevNode.Expression(),
+		Value:   prevNode.Identifier(),
+		Source:  source,
+		Target:  target,
+		Subject: "'" + name + "'",
+	}
+	// A fix cannot change a declaration in another module.
+	if sym.Root() == ctx.Scope.Root() {
+		write.Declaration = sym.AST
+	}
+	if converts, ok = expression.CheckUnits(ctx, write); !ok {
+		return false, false
+	}
+	if converts && source.Kind == types.KindSeries {
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+			ctx.AST, "cannot write %s to '%s' (%s)",
+			source, name, sym.Type.UnwrapChan(),
+		).WithNote("give the series in " + target.Unwrap().Unit.Name))
+		return false, false
+	}
+	return converts, true
+}
+
 // checkFlowSink type-checks the value flowing from prevNode against the channel or
 // value variable sym it writes to.
 func checkFlowSink(
@@ -676,32 +717,9 @@ func checkFlowSink(
 	chanValueType := sym.Type.Unwrap()
 	source := ctx.Constraints.ApplySubstitutions(srcType)
 	isVariable := sym.IsValueVariable()
-	converts := false
-	// A channel and its value go together when one of them has no unit.
-	if isVariable || (source.Unwrap().Unit != nil && chanValueType.Unit != nil) {
-		write := expression.Write{
-			AST:     ctx.AST,
-			Expr:    prevNode.Expression(),
-			Value:   prevNode.Identifier(),
-			Source:  source,
-			Target:  chanValueType,
-			Subject: "'" + name + "'",
-		}
-		// A fix cannot change a declaration in another module.
-		if sym.Root() == ctx.Scope.Root() {
-			write.Declaration = sym.AST
-		}
-		var ok bool
-		if converts, ok = expression.CheckUnits(ctx, write); !ok {
-			return
-		}
-		if converts && source.Kind == types.KindSeries {
-			ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
-				ctx.AST, "cannot write %s to '%s' (%s)",
-				source, name, sym.Type.UnwrapChan(),
-			).WithNote("give the series in " + chanValueType.Unwrap().Unit.Name))
-			return
-		}
+	converts, ok := checkFlowUnits(ctx, prevNode, source, sym, name)
+	if !ok {
+		return
 	}
 	if !srcType.IsValid() {
 		return

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -107,7 +107,8 @@ describe("synthesize", () => {
 
   it("should keep the cursor visible while it travels", () => {
     const track = synthesize(timeline(events));
-    for (let f = 80; f <= 160; f++) expect(track[f].opacity).toEqual(1);
+    // The cursor sits idle before this travel, so its first frames fade it back in.
+    for (let f = 90; f <= 160; f++) expect(track[f].opacity).toEqual(1);
   });
 
   it("should fade back in when the cursor moves again", () => {
