@@ -37,11 +37,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
-  "client/py/synnax/replication/rules.py": [
-    "unused variable 'everything'",
-    "unused variable 'everything'",
-    "unused variable 'everything'"
-  ],
   "client/py/synnax/retention/client.py": [
     "unused variable 'has_target'",
     "unused variable 'has_target'",
