@@ -36,6 +36,9 @@ math.abs(-2km) / units_time -> units_call_speed
 math.abs(-2) * units_amps -> units_call_amps
 2.5 / 4mV * units_volts -> units_cancelled
 
+units_temp -> units_temp_f
+(f64 degF(units_temp) + 50degF) / 2 -> units_mean_f
+
 func body(v f64 psi) {
     units_body_bar = v
     units_body_channel_bar = units_in_psi
@@ -91,8 +94,9 @@ FACTORS = {
     "units_volts": ("V", 200.0),
     "units_amps": ("A", 5.0),
     "units_time": ("s", 4.0),
+    "units_temp": ("degC", 25.0),
 }
-"""The unit of each input of a product or a quotient, and the number to write."""
+"""The unit of each input of the math, and the number to write."""
 
 RESULTS = {
     "units_speed": ("m/s", 10_000 / 7200),
@@ -100,9 +104,10 @@ RESULTS = {
     "units_call_speed": ("m/s", 500.0),
     "units_call_amps": ("A", 10.0),
     "units_cancelled": ("%", 125_000.0),
+    "units_temp_f": ("degF", 77.0),
+    "units_mean_f": ("degF", 63.5),
 }
-"""The unit of each output that takes a product or a quotient of units, and its
-number."""
+"""The unit of each output that takes the math, and its number."""
 
 
 class Units(ArcCase):
@@ -122,7 +127,9 @@ class Units(ArcCase):
        channel in m/s. With no unit, it leaves the unit of the other factor as it is.
     6. The derivative of a channel in psi reaches a channel in psi/min as 60 times the
        number that reaches a channel in psi/s.
-    7. A program keeps the unit of a channel that moves to another one: its plain
+    7. A reading in °C reaches a channel in °F in °F, and a mean of two readings in °F
+       does too.
+    8. A program keeps the unit of a channel that moves to another one: its plain
        numbers stay in the old unit in a comparison, in a write, and for a channel of
        whole numbers.
     """

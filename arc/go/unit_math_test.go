@@ -35,9 +35,9 @@ var _ = Describe("Units of a calculation", func() {
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
 		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
 		"bridge": "mV/V", "p_gauge": "psig", "sense": "mV/V/psi", "rate": "g/(kg·s)",
-		"t0": "°C", "tk": "K", "tk0": "K", "tf": "°F",
+		"t0": "°C", "tk": "K", "tf": "°F",
 	}
-	values := map[string]float64{"rho": 1000, "t0": 30, "tk": 300, "tk0": 280}
+	values := map[string]float64{"rho": 1000, "t0": 30, "tk": 300}
 	// write returns what source writes to the channel out, which has the unit unit.
 	write := func(ctx SpecContext, source, unit string) float64 {
 		GinkgoHelper()
@@ -381,6 +381,10 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("in a product", "f64 K(tc) * 2 -> out", "K", 646.3),
 		Entry("in a whole number, with no fraction",
 			"f64(i32 K(tc)) -> out", "", 323.0),
+		// The factor 9/5 alone gives 13.99999999999994, which would be 13.
+		Entry("in a whole number that the answer fits", `
+			func f(t f64 degC) f64 { return f64(i32 degF(t)) }
+			tc -> f(t=-10degC) -> out`, "", 14.0),
 		Entry("in a declaration", `
 			func f(t f64 degC) f64 { x f64 K := t return f64(x) }
 			tc -> f(t=tc) -> out`, "", 323.15),
