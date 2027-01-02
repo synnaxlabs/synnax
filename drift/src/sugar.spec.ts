@@ -11,11 +11,11 @@ import type { Reducer, UnknownAction } from "@reduxjs/toolkit";
 import { describe, expect, it } from "vitest";
 
 import { MAIN_WINDOW, reducer, setWindowTitle, type StoreState } from "@/index";
-import { configureMockStore, MockRuntime } from "@/testutil";
+import { configureMockStore, MockRuntime, mustWindow } from "@/testutil";
 
 const title = (
   store: Awaited<ReturnType<typeof configureMockStore>>,
-): string | undefined => store.getState().drift.windows[MAIN_WINDOW].title;
+): string | undefined => mustWindow(store.getState().drift, MAIN_WINDOW).title;
 
 describe("sugar", () => {
   it("should apply an action that another window emits", async () => {

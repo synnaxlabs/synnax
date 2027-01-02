@@ -1,0 +1,16 @@
+{
+  "retention_version": 0,
+  "name": "Plant",
+  "retention": {
+    "keep": "30d",
+    "keep_longer": [
+      {
+        "label": "Critical",
+        "keep": "forever"
+      },
+      {
+        "keep": "180d"
+      }
+    ]
+  }
+}

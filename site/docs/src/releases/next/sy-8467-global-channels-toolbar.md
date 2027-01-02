@@ -8,4 +8,4 @@ section: minor
   to Global** or **Move to** your project. See
   [channels in the Console](/reference/channels#channels-in-the-console).
 - A channel that you create in the Console now goes in the open project. A channel that
-  a task creates stays global.
+  a task creates is global, unless its name gives a folder of the project.

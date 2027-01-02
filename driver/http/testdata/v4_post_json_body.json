@@ -45,7 +45,8 @@
             "bindings": [
               {
                 "field": "00000000-0000-0000-0000-000000000008",
-                "channel": 1
+                "channel": 1,
+                "name": ""
               }
             ],
             "disabled_bindings": []

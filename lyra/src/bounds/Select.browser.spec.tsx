@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { closedBounds } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { fireEvent, render } from "@testing-library/react";
 import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -130,7 +131,12 @@ describe("Bounds", () => {
     it("should show its whole label beside a field that grows", async () => {
       const c = await renderThemed(
         <div style={{ display: "flex", width: "20rem" }}>
-          <Bounds.Select data={DATA} value={DATA[0]} onChange={vi.fn()} units="V" />
+          <Bounds.Select
+            data={DATA}
+            value={mustAt(DATA, 0)}
+            onChange={vi.fn()}
+            units="V"
+          />
           <input aria-label="Minimum value" style={{ flex: "1 1 100rem" }} />
         </div>,
       );

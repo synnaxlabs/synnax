@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,7 +13,6 @@
 package migrate
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -29,6 +28,7 @@ import (
 	"text/template"
 
 	"github.com/synnaxlabs/oracle/internal/casing"
+	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
@@ -81,11 +81,7 @@ func generateAutoCopy(
 	if aliases := naming.ImportAliases(paths, current); len(aliases) > 0 {
 		data = newCollector(aliases).collect(types)
 	}
-	var buf bytes.Buffer
-	if err := autoCopyTmpl.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(autoCopyTmpl, data)
 }
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"

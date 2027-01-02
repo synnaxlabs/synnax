@@ -10,6 +10,8 @@
 package task
 
 import (
+	"slices"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
@@ -24,6 +26,11 @@ func (s *Service) Resources() *resource.TableProvider[Key, *Task] {
 		Key:    resource.ParseUUIDKey,
 		Name:   func(t *Task) string { return t.Name },
 		Hidden: func(t *Task) bool { return t.Internal },
+		// A task with no file form belongs to another record, whose file holds its
+		// settings.
+		Internal: func(t *Task) bool {
+			return slices.Contains(s.cfg.ImExExcluded, t.Type)
+		},
 	})
 }
 

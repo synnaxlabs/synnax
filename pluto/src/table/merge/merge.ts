@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -63,13 +63,14 @@ export const construct = (marks: Marked[][]): Merges => {
     ({ mark }) => mark,
   );
   const merges = new Map<string, Merged>();
-  for (const [mark, [first, ...covered]] of groups) {
-    const block = boundsOf([first, ...covered]);
-    const isWhole = countOf(block) === covered.length + 1;
+  for (const [mark, group] of groups) {
+    const [, ...covered] = group;
+    const block = boundsOf(group);
+    const isWhole = countOf(block) === group.length;
     if (covered.length === 0 || !isWhole || covered.some((c) => !c.isEmpty)) continue;
-    const cells = [first, ...covered].map(({ key }) => key);
+    const cells = group.map(({ key }) => key);
     const merged: Merged = { ...block, mark, cells };
-    cells.forEach((key) => merges.set(key, merged));
+    for (const key of cells) merges.set(key, merged);
   }
   return merges;
 };

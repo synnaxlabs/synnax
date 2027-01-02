@@ -20,7 +20,7 @@ const response = (status: number): Response =>
 // Each attempt is a HEAD, then a GET when the HEAD fails.
 const stub = (...statuses: number[]): ReturnType<typeof vi.fn> => {
   const fetch = vi.fn();
-  statuses.forEach((status) => fetch.mockResolvedValueOnce(response(status)));
+  for (const status of statuses) fetch.mockResolvedValueOnce(response(status));
   fetch.mockResolvedValue(response(statuses[statuses.length - 1]));
   vi.stubGlobal("fetch", fetch);
   return fetch;

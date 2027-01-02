@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,31 +9,37 @@
 
 import { type channel, DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { deep, id } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { color, deep, id } from "@synnaxlabs/x";
 import { fireEvent, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import { assert, beforeAll, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { Flow } from "@/schematic/flow";
 import { Tank } from "@/schematic/node/vessels/tank";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper, renderForm } from "@/testutil";
+import type { Properties } from "@/vis/properties";
 
 const path = deep.path<schematic.TankNodeConfig>();
 
 const createTank = (channel: channel.Key): schematic.TankNodeConfig =>
   schematic.tankNodeConfigZ.parse({ variant: "tank", channel });
 
-const renderFill = (
+const renderTab = (
   config: schematic.TankNodeConfig,
   wrapper: FC<PropsWithChildren>,
-) => {
-  const result = renderForm(
-    <Tank.spec.Form />,
+  tab: Properties.TabKey = "style",
+) =>
+  renderForm(
+    <Tank.spec.Form tab={tab} onTabChange={vi.fn()} />,
     config,
     schematic.tankNodeConfigZ,
     wrapper,
   );
-  fireEvent.click(result.getByRole("tab", { name: "Fill" }));
-  return result;
+
+const checked = (el: HTMLElement): boolean => {
+  assert(el instanceof HTMLInputElement);
+  return el.checked;
 };
 
 const inputValue = (el: HTMLElement): string => {
@@ -117,21 +123,120 @@ describe("Tank supports form", () => {
   });
 });
 
-describe("Tank fill form", () => {
+describe("Tank display form", () => {
   const wrapper = createSynnaxWrapper({ client: null });
+  const DISPLAY = ["Fill", "Readout", "Scale"];
+  const create = (
+    input: Partial<schematic.TankNodeConfig> = {},
+  ): schematic.TankNodeConfig => ({ ...createTank(7), ...input });
+  const tabsOf = ({ getAllByRole }: ReturnType<typeof renderTab>): string[] =>
+    getAllByRole("tab").map((el) => el.textContent ?? "");
 
-  it("should hide the display fields when the tank reads no channel", () => {
-    const { queryByRole } = renderFill(createTank(0), wrapper);
-    expect(queryByRole("checkbox", { name: "Value" })).toBeNull();
+  it("should offer the display only while the tank reads a channel", () => {
+    const empty = renderTab(createTank(0), wrapper);
+    for (const name of DISPLAY)
+      expect(empty.queryByRole("checkbox", { name })).toBeNull();
+    empty.unmount();
+    const { getByRole } = renderTab(createTank(7), wrapper);
+    expect(DISPLAY.map((name) => checked(getByRole("checkbox", { name })))).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
-  it("should show the display fields when the tank reads a channel", () => {
-    const { getByRole } = renderFill(createTank(7), wrapper);
-    expect(getByRole("checkbox", { name: "Value" })).toBeTruthy();
+  it("should offer a jacket its fill, with no readout and no scale", async () => {
+    const { getByRole, queryByRole, queryByText, value } = renderTab(
+      create({
+        jacketCoverage: 60,
+        levelHidden: true,
+        readoutVisible: true,
+        scaleVisible: true,
+      }),
+      wrapper,
+    );
+    for (const name of ["Readout", "Scale", "Scale numbers"])
+      expect(queryByRole("checkbox", { name })).toBeNull();
+    expect(queryByText("Scale side")).toBeNull();
+    expect(queryByRole("tab", { name: "Redline" })).toBeNull();
+    fireEvent.click(getByRole("checkbox", { name: "Fill" }));
+    await waitFor(() => expect(value(path.levelHidden)).toBe(false));
+  });
+
+  it("should turn the readout and the scale on apart from each other", async () => {
+    const { getByRole, value } = renderTab(create(), wrapper);
+    fireEvent.click(getByRole("checkbox", { name: "Scale" }));
+    await waitFor(() => expect(value(path.scaleVisible)).toBe(true));
+    expect(value(path.readoutVisible)).toBe(false);
+    fireEvent.click(getByRole("checkbox", { name: "Readout" }));
+    await waitFor(() => expect(value(path.readoutVisible)).toBe(true));
+    expect(value(path.scaleVisible)).toBe(true);
+  });
+
+  it("should pick the side and the numbers of a scale that shows", async () => {
+    const off = renderTab(create(), wrapper);
+    expect(off.queryByRole("button", { name: "Left" })).toBeNull();
+    off.unmount();
+    const { getByRole, value } = renderTab(create({ scaleVisible: true }), wrapper);
+    fireEvent.click(getByRole("button", { name: "Left" }));
+    await waitFor(() => expect(value(path.scaleSide)).toBe("left"));
+    fireEvent.click(getByRole("checkbox", { name: "Scale numbers" }));
+    await waitFor(() => expect(value(path.ticksHidden)).toBe(true));
+  });
+
+  it.each<[string, Partial<schematic.TankNodeConfig>, boolean]>([
+    ["neither", {}, false],
+    ["the readout", { readoutVisible: true }, true],
+    ["the scale", { scaleVisible: true }, true],
+  ])("should offer the limits while the tank shows %s: %s", (_, input, limits) => {
+    expect(tabsOf(renderTab(create(input), wrapper)).includes("Redline")).toBe(limits);
+  });
+
+  it.each([
+    [false, false],
+    [true, true],
+  ])("should offer a target with the scale on %s: %s", (scaleVisible, target) => {
+    const { queryByText } = renderTab(create({ scaleVisible }), wrapper, "telemetry");
+    expect(queryByText("Target") != null).toBe(target);
   });
 });
 
-describe("Tank fill channel", () => {
+describe("Tank level color form", () => {
+  const wrapper = createSynnaxWrapper({ client: null });
+  const LIGHT = theme.themeZ.parse(theme.SYNNAX_LIGHT);
+  const levelOver = (wall: color.Color): string =>
+    color.cssString(color.over(wall, LIGHT.colors.gray.l0, Flow.TINT.level));
+
+  // The color that the swatch of the Level field shows.
+  const shownFor = (stroke?: string): string => {
+    const { container } = renderTab(
+      {
+        ...createTank(7),
+        strokeColor:
+          stroke == null
+            ? undefined
+            : { type: "fixed", value: color.construct(stroke) },
+      },
+      wrapper,
+    );
+    const item = Array.from(container.querySelectorAll(".lyra-input__item")).find(
+      (el) => el.querySelector("label")?.textContent?.trim() === "Level",
+    );
+    const swatch = item?.querySelector<HTMLElement>(".lyra-color-swatch");
+    assert(swatch != null, "no color field labeled Level");
+    return swatch.style.getPropertyValue("--pluto-swatch-color");
+  };
+
+  it("should show the tint of the default color for a tank with no color", () => {
+    expect(shownFor()).toBe(levelOver(theme.symbolColor(LIGHT)));
+  });
+
+  it("should show the tint of the color of the wall", () => {
+    expect(shownFor("#336699")).toBe(levelOver(theme.symbolColor(LIGHT, "#336699")));
+  });
+});
+
+describe("Tank channel", () => {
   const client = createTestClient();
   let wrapper: FC<PropsWithChildren>;
   let ch: channel.Channel;
@@ -145,7 +250,11 @@ describe("Tank fill channel", () => {
   });
 
   it("should store 0 when the channel is cleared", async () => {
-    const { findByLabelText, value } = renderFill(createTank(ch.key), wrapper);
+    const { findByLabelText, value } = renderTab(
+      createTank(ch.key),
+      wrapper,
+      "telemetry",
+    );
     fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
     await waitFor(() => expect(value(path.channel)).toBe(0));
   });

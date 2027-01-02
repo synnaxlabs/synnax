@@ -35,6 +35,7 @@ cc_library(
         "//x/cpp/telem",
         "//x/cpp/uuid",
         "@cpp-httplib//:cpp-httplib",
+        "@openssl//:ssl",
     ],
 )
 

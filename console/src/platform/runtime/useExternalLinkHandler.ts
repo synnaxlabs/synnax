@@ -12,7 +12,11 @@ import { useEffect } from "react";
 
 import { Session } from "@/session";
 
+const MIDDLE_BUTTON = 1;
+
 const handle = (e: MouseEvent) => {
+  // A right-click is also an auxclick. It opens no link in a browser.
+  if (e.type === "auxclick" && e.button !== MIDDLE_BUTTON) return;
   if (!(e.target instanceof Element)) return;
   const a = e.target.closest("a");
   if (a == null || a.target !== "_blank" || a.href === "") return;

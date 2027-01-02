@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // MigrateRange lifts a v4 range to v5, which stores its color as a reference. A color
@@ -34,3 +35,11 @@ func MigrateRange(ctx context.Context, old v4.Range) (Range, error) {
 
 // Migration lifts stored ranges from v4 to v5.
 var Migration = migrate.NewEntry("v63_color_ref", MigrateRange)
+
+// NameMigration corrects the name of each stored range that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Range",
+	func(r *Range) string { return r.Name },
+	func(r *Range, name string) { r.Name = name },
+)

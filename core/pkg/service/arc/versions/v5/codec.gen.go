@@ -76,6 +76,7 @@ func (bv Base) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.String(bv.Handle)
 	w.Bool(bv.Reads != nil)
 	if bv.Reads != nil {
 		w.Uint32(uint32(len(bv.Reads)))
@@ -132,6 +133,9 @@ func (bv *Base) DecodeOrc(r *orc.Reader) error {
 			}
 			bv.Folder = &hv
 		}
+	}
+	if bv.Handle, err = r.String(); err != nil {
+		return err
 	}
 	{
 		present, err := r.Bool()

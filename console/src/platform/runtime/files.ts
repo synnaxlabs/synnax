@@ -60,18 +60,6 @@ const tauriFilters = (extension: string | string[]) => {
   return [{ name: extensions.join(", ").toUpperCase(), extensions }];
 };
 
-/**
- * Resolves a settle callback after the user appears to have dismissed a file picker but
- * the `cancel` event never fired (older browsers, sandboxed iframes). Listens for the
- * window regaining focus once, then waits for `change` to fire on its own before
- * falling back to null. Idempotent with the change/cancel listeners — first to settle
- * wins.
- */
-const settleOnFocusReturn = (settle: () => void): void => {
-  const handler = () => setTimeout(settle, 500);
-  window.addEventListener("focus", handler, { once: true });
-};
-
 const pickFilesTauri = async ({
   title,
   extension,
@@ -93,35 +81,36 @@ const pickFilesTauri = async ({
   }));
 };
 
-const pickFilesBrowser = ({
-  extension,
-  multiple,
-}: PickFilesParams): Promise<PickedFile[] | null> =>
+// A browser can collect an input outside the document. Then its events never fire.
+const openInputs = new Set<HTMLInputElement>();
+
+/** Opens the picker of the input. Resolves null when the user picks no file. */
+const pickBrowser = (input: HTMLInputElement): Promise<File[] | null> =>
   new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    if (multiple) input.multiple = true;
-    input.accept = array
-      .toArray(extension)
-      .map((ext) => `.${ext}`)
-      .join(",");
-    let settled = false;
-    const settle = (value: PickedFile[] | null) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
+    const settle = (files: File[]) => {
+      openInputs.delete(input);
+      resolve(files.length === 0 ? null : files);
     };
-    input.addEventListener("change", () => {
-      const files = input.files;
-      if (files == null || files.length === 0) return settle(null);
-      settle(
-        Array.from(files).map((file) => ({ path: file.name, read: async () => file })),
-      );
-    });
-    input.addEventListener("cancel", () => settle(null));
-    settleOnFocusReturn(() => settle(null));
+    input.type = "file";
+    input.addEventListener("change", () => settle(Array.from(input.files ?? [])));
+    input.addEventListener("cancel", () => settle([]));
+    openInputs.add(input);
     input.click();
   });
+
+const pickFilesBrowser = async ({
+  extension,
+  multiple,
+}: PickFilesParams): Promise<PickedFile[] | null> => {
+  const input = document.createElement("input");
+  if (multiple) input.multiple = true;
+  input.accept = array
+    .toArray(extension)
+    .map((ext) => `.${ext}`)
+    .join(",");
+  const files = await pickBrowser(input);
+  return files?.map((file) => ({ path: file.name, read: async () => file })) ?? null;
+};
 
 /**
  * PickFiles narrows the return by the multiple flag: every selected file with multiple,
@@ -166,7 +155,13 @@ export interface PickDirectoryParams {
 const pickDirectoryTauri = async ({
   title,
 }: PickDirectoryParams): Promise<PickedDirectory | null> => {
-  const result = await open({ title, directory: true, multiple: false });
+  const result = await open({
+    title,
+    directory: true,
+    multiple: false,
+    // Without this, the filesystem plugin refuses every path inside a subfolder.
+    recursive: true,
+  });
   if (result == null || Array.isArray(result)) return null;
   const dirPath = result;
   const separator = sep();
@@ -191,36 +186,22 @@ const pickDirectoryTauri = async ({
   return { name, files: await walk(dirPath, "") };
 };
 
-const pickDirectoryBrowser = (): Promise<PickedDirectory | null> =>
-  new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.webkitdirectory = true;
-    let settled = false;
-    const settle = (value: PickedDirectory | null) => {
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    };
-    input.addEventListener("change", () => {
-      const files = input.files;
-      if (files == null || files.length === 0) return settle(null);
-      const arr = Array.from(files);
-      const rootName = arr[0].webkitRelativePath.split("/")[0];
-      settle({
-        name: rootName,
-        files: arr.map((file) => {
-          const rel = file.webkitRelativePath.startsWith(`${rootName}/`)
-            ? file.webkitRelativePath.slice(rootName.length + 1)
-            : file.webkitRelativePath;
-          return { path: rel, read: async () => file };
-        }),
-      });
-    });
-    input.addEventListener("cancel", () => settle(null));
-    settleOnFocusReturn(() => settle(null));
-    input.click();
-  });
+const pickDirectoryBrowser = async (): Promise<PickedDirectory | null> => {
+  const input = document.createElement("input");
+  input.webkitdirectory = true;
+  const files = await pickBrowser(input);
+  if (files == null) return null;
+  const name = files[0].webkitRelativePath.split("/")[0];
+  return {
+    name,
+    files: files.map((file) => {
+      const rel = file.webkitRelativePath.startsWith(`${name}/`)
+        ? file.webkitRelativePath.slice(name.length + 1)
+        : file.webkitRelativePath;
+      return { path: rel, read: async () => file };
+    }),
+  };
+};
 
 /**
  * Opens a native directory picker and returns the directory's name plus every file

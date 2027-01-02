@@ -77,7 +77,7 @@ var _ = Describe("TimeRangeOf", func() {
 		first, last := telem.NewSeriesV[uint8](1), telem.NewSeriesV[uint8](2)
 		first.TimeRange = (1 * telem.SecondTS).Range(2 * telem.SecondTS)
 		last.TimeRange = (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-		Expect(TimeRangeOf(telem.NewMultiSeriesV(first, last))).
+		Expect(TimeRangeOf(NewMultiSeriesV(first, last))).
 			To(Equal((1 * telem.SecondTS).Range(6 * telem.SecondTS)))
 	})
 
@@ -88,7 +88,7 @@ var _ = Describe("TimeRangeOf", func() {
 
 var _ = Describe("DataOf", func() {
 	It("Should return the data of each series in order", func() {
-		Expect(DataOf(telem.NewMultiSeriesV(
+		Expect(DataOf(NewMultiSeriesV(
 			telem.NewSeriesV[uint8](1, 2, 3),
 			telem.NewSeriesV[uint8](4, 5),
 		))).To(Equal([]byte{1, 2, 3, 4, 5}))

@@ -41,10 +41,10 @@ func (*Service) RequiresLinks() bool { return false }
 // Format implements imex.Importer.
 func (*Service) Format(string) imex.Format {
 	return imex.Format{
-		Type:    resource.TypeSchematicSymbol,
-		Version: versions.Latest,
-		Links:   versions.Links,
-		Updates: true,
+		Type:       resource.TypeSchematicSymbol,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
 	}
 }
 

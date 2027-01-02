@@ -139,8 +139,10 @@ const holdGeneration = <Data>(local: LocalCache<Data>, hash: string): (() => voi
 const generationOf = <Data>(local: LocalCache<Data>, hash: string): number =>
   local.generations.get(hash) ?? 0;
 
-const notifyReaders = <Data>(local: LocalCache<Data>, hash: string): void =>
-  local.listeners.get(hash)?.forEach((l) => l());
+const notifyReaders = <Data>(local: LocalCache<Data>, hash: string): void => {
+  const listeners = local.listeners.get(hash);
+  if (listeners != null) for (const l of listeners) l();
+};
 
 export const localFor = <Data>(
   locals: WeakMap<Synnax, LocalCache<Data>>,
@@ -164,9 +166,8 @@ export const localFor = <Data>(
     existing.epoch = epoch;
     // A reconnected cluster may well answer a query the dead one could not.
     // Settled data survives: it is still the best answer until refetched.
-    existing.settled.forEach((entry, hash) => {
+    for (const [hash, entry] of existing.settled)
       if ("error" in entry) existing.settled.delete(hash);
-    });
   }
   return existing;
 };

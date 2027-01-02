@@ -1,0 +1,47 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/named"
+import "schemas/sized"
+
+@go output "core/pkg/service/entries/versions/v3"
+@go marshal
+
+Entry struct {
+	key   uuid { @key }
+	label named.Label?
+	size  sized.Size?
+
+	@go entry
+}
+
+Generic struct<D> {
+	key     uuid { @key }
+	details D
+
+	@go entry "generics"
+}
+
+Base struct {
+	key uuid { @key }
+}
+
+File struct {
+	path string
+}
+
+Source union on kind extends Base {
+	file File
+
+	@go entry "sources"
+}
+
+Value struct {
+	name string
+}

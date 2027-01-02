@@ -362,7 +362,9 @@ func waitUntil(b *testing.B, name string, done func() (bool, error)) {
 
 // benchClock returns a clock that a benchmark moves by hand.
 func benchClock() *timetestutil.Clock {
-	return timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	return timetestutil.NewClock(
+		time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+	)
 }
 
 // dailyDB is a database in memory whose switches a benchmark makes by moving its clock,

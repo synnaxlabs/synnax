@@ -19,6 +19,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
@@ -158,7 +159,14 @@ var _ = Describe("Cipher suite", func() {
 				Insecure:    new(false),
 				KeyExchange: mode,
 			}))
-			src := MustSucceed(file.NewSource(certFS, nodeCertPath, nodeKeyPath))
+			src := MustSucceed(
+				file.NewSource(
+					alamos.Instrumentation{},
+					certFS,
+					nodeCertPath,
+					nodeKeyPath,
+				),
+			)
 			lis := MustSucceed(tls.Listen("tcp", "127.0.0.1:0", prov.TLSConfigFor(src)))
 			done := make(chan struct{})
 			go func() {

@@ -156,23 +156,21 @@ describe("Box", () => {
         },
       ],
     ];
-    CASES.forEach(([title, value]) => {
+    for (const [title, value] of CASES)
       it(`should parse ${title}`, () => {
         expect(() => box.box.parse(value)).not.toThrow();
       });
-    });
   });
   describe("properties", () => {
     const b = box.construct(20, 30, 40, 50);
     describe("loc", () => {
-      const v: location.Outer[] = ["left", "right", "top", "bottom"];
+      const locs: location.Outer[] = ["left", "right", "top", "bottom"];
       const expected: number[] = [20, 60, 30, 80];
-      v.forEach((v, i) => {
+      for (const [i, v] of locs.entries())
         test(`loc-${v}`, () => expect(box.loc(b, v)).toEqual(expected[i]));
-      });
     });
     describe("xyLoc", () => {
-      const v: location.XY[] = [
+      const locs: location.XY[] = [
         location.BOTTOM_CENTER,
         location.CENTER_LEFT,
         location.CENTER_RIGHT,
@@ -192,9 +190,8 @@ describe("Box", () => {
         { x: 20, y: 30 },
         { x: 60, y: 30 },
       ];
-      v.forEach((v, i) => {
+      for (const [i, v] of locs.entries())
         test(`xyLoc-${v.x}-${v.y}`, () => expect(box.xyLoc(b, v)).toEqual(expected[i]));
-      });
     });
   });
   describe("center", () => {
@@ -545,11 +542,10 @@ describe("Box", () => {
         ],
       },
     ];
-    SPECS.forEach(({ box: b, loc, expected }) => {
+    for (const { box: b, loc, expected } of SPECS)
       test(`edgePoints-${loc}`, () => {
         expect(box.edgePoints(b, loc)).toEqual(expected);
       });
-    });
   });
   describe("bound", () => {
     it("should return the smallest box around the given boxes", () => {

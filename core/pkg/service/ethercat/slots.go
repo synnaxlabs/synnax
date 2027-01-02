@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -105,8 +106,8 @@ func (e slotEntry) checkReady() error {
 }
 
 // slot returns the slot of the channel key held in field of e. A deploy calls its
-// channel name, or when name is empty, what defaultName returns for the slave. The slot
-// is unnamed when the slave then has no identifier.
+// channel name, or else what defaultName returns for the slave. The slot has no default
+// name when the slave has no identifier.
 func (r slotSlaves) slot(
 	ctx context.Context,
 	e slotEntry,
@@ -128,9 +129,6 @@ func (r slotSlaves) slot(
 		return config.Slot{}, err
 	}
 	s.Entry += " of " + sl.Name
-	if name != "" {
-		return s, nil
-	}
 	if sl.Identifier == "" {
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "configure slave %q first", sl.Name),
@@ -138,7 +136,7 @@ func (r slotSlaves) slot(
 		)
 		return s, nil
 	}
-	s.Name = defaultName(sl)
+	s.Default = defaultName(sl)
 	return s, nil
 }
 
@@ -164,8 +162,6 @@ func (s *Service) readSlots(
 			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
 		}
 		suffix := ""
-		// The Driver refuses a calibrated channel that is no float.
-		scaled := v.Scale != nil || v.Calibrated
 		if v.Scale != nil {
 			suffix = "_scaled"
 		}
@@ -188,7 +184,12 @@ func (s *Service) readSlots(
 		if err != nil {
 			return nil, err
 		}
-		slot = slot.Input(scaled)
+		slot.Scale = v.Scale
+		if v.Calibrated && unit.Measures(slot.DataType) {
+			// The Driver refuses a calibrated channel that is no float.
+			slot.DataType = telem.Float64T
+		}
+		slot = slot.Input()
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))
@@ -258,6 +259,7 @@ func (s *Service) writeSlots(
 		// The Driver skips a command that it cannot convert, and casts a state to the
 		// type of its channel.
 		cmd.Misfit, state.Misfit = config.MisfitKeep, config.MisfitKeep
+		cmd.Command = true
 		slots = append(slots, cmd, state)
 	}
 	return slots, nil

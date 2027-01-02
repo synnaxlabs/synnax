@@ -33,7 +33,7 @@ func TestMain(m *testing.M) {
 	if answer, ok := os.LookupEnv(fakeCore); ok {
 		cancelAsFakeCore(answer)
 	}
-	os.Exit(m.Run())
+	m.Run()
 }
 
 func cancelAsFakeCore(answer string) {
