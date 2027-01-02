@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -32,6 +33,7 @@ import {
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
+import { Channel } from "@/platform/channel";
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
@@ -426,18 +428,25 @@ export const renderLiveTree = async ({
     store.dispatch(Session.Project.select(root.key));
   else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
+  // The Console renders every tree under the tooltip config of Pluto.Provider, which
+  // keeps one tooltip open at a time.
   const rendered = render(
-    <Haul.Provider>
-      <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
-        {SearchableTree == null ? (
-          <Tree.Tree root={root} listRoot={listRoot} />
-        ) : (
-          <SearchableTree root={root} listRoot={listRoot} />
-        )}
-        <Modals.Stack />
-      </Tree.Provider>
-      {extra}
-    </Haul.Provider>,
+    <Tooltip.Config>
+      <Haul.Provider>
+        <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
+          {/* Each toolbar that lists channels reads their values for its lines. */}
+          <Channel.Readouts visible>
+            {SearchableTree == null ? (
+              <Tree.Tree root={root} listRoot={listRoot} />
+            ) : (
+              <SearchableTree root={root} listRoot={listRoot} />
+            )}
+          </Channel.Readouts>
+          <Modals.Stack />
+        </Tree.Provider>
+        {extra}
+      </Haul.Provider>
+    </Tooltip.Config>,
     { wrapper, onCaughtError },
   );
   return { ...rendered, store };

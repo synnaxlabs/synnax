@@ -158,15 +158,14 @@ const createFakeContext = (): FakeContext => {
       return { stops, addColorStop: (offset, c) => stops.push([offset, c]) };
     }),
   } as unknown as FakeContext;
-  Object.keys(values).forEach((prop) =>
+  for (const prop of Object.keys(values))
     Object.defineProperty(ctx, prop, {
       get: () => values[prop],
       set: (value: unknown) => {
         values[prop] = value;
         writes.push({ prop, value });
       },
-    }),
-  );
+    });
   return ctx;
 };
 
@@ -202,7 +201,7 @@ describe("Canvas", () => {
   });
 
   describe("property caching", () => {
-    CACHED_PROPS.forEach((prop) => {
+    for (const prop of CACHED_PROPS) {
       const [first, second] = SAMPLE_VALUES[prop];
       describe(prop, () => {
         it("should forward the first write to the context", () => {
@@ -253,7 +252,7 @@ describe("Canvas", () => {
           expect(fake[prop as keyof FakeContext]).toEqual(first);
         });
       });
-    });
+    }
 
     it("should read through to the context before anything is cached", () => {
       const [canvas] = create();

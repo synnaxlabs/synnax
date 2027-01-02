@@ -9,7 +9,14 @@
 
 import { arc } from "@synnaxlabs/client";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -126,7 +133,7 @@ const createFakeModel = (initial: string, language: string, uri?: unknown) => {
 
 type FakeModel = ReturnType<typeof createFakeModel>;
 
-const createFakeEditor = (model: FakeModel) => {
+const createFakeEditor = (model: FakeModel, container: HTMLElement) => {
   const content = makeEmitter<{ changes: unknown[] }>();
   const contextMenu = makeEmitter<{
     event: {
@@ -137,6 +144,8 @@ const createFakeEditor = (model: FakeModel) => {
     };
   }>();
   const cursor = makeEmitter<unknown>();
+  const contentSize = makeEmitter<unknown>();
+  let contentHeight = 0;
   model._setNotify((changes) => content.emit({ changes }));
   let position = { lineNumber: 1, column: 1 };
   let selection: Range | null = null;
@@ -154,6 +163,13 @@ const createFakeEditor = (model: FakeModel) => {
     onDidChangeModelContent: content.on,
     onContextMenu: contextMenu.on,
     onDidChangeCursorPosition: cursor.on,
+    onDidContentSizeChange: contentSize.on,
+    getContainerDomNode: () => container,
+    getContentHeight: () => contentHeight,
+    setContentHeight: (next: number) => {
+      contentHeight = next;
+      contentSize.emit({});
+    },
     focus: vi.fn(),
     trigger: vi.fn(),
     dispose: vi.fn(),
@@ -194,7 +210,7 @@ const createFakeMonaco = () => {
       ) => {
         const model =
           options.model ?? createFakeModel(options.value ?? "", options.language ?? "");
-        const ed = createFakeEditor(model);
+        const ed = createFakeEditor(model, container);
         (ed as FakeEditor & { options: unknown }).options = options;
         // Monaco holds keyboard focus in a hidden textarea inside the container.
         lastInputArea = document.createElement("textarea");
@@ -287,6 +303,43 @@ describe("Editor", () => {
 
     it("should honor the scrollBeyondLastLine override", () => {
       renderEditor({ scrollBeyondLastLine: true });
+      expect(monaco.editor.create.mock.calls[0][1]).toMatchObject({
+        scrollBeyondLastLine: true,
+      });
+    });
+
+    it("should show line numbers and fold controls unless it is plain", () => {
+      renderEditor();
+      const options = monaco.editor.create.mock.calls[0][1];
+      expect(options).toMatchObject({ folding: true });
+      expect(options).not.toHaveProperty("lineNumbers");
+    });
+
+    it("should leave out the line numbers, the fold controls, and the ruler when plain", () => {
+      renderEditor({ plain: true, initialValue: "hello" });
+      expect(monaco.editor.create.mock.calls[0][1]).toMatchObject({
+        value: "hello",
+        automaticLayout: true,
+        lineNumbers: "off",
+        glyphMargin: false,
+        folding: false,
+        overviewRulerLanes: 0,
+      });
+    });
+
+    it("should be as tall as its text only when plain", () => {
+      renderEditor({ plain: true });
+      const { editorInstance } = monaco;
+      act(() => editorInstance.setContentHeight(95));
+      expect(editorInstance.getContainerDomNode().style.height).toBe("95px");
+      cleanup();
+      renderEditor();
+      act(() => monaco.editorInstance.setContentHeight(95));
+      expect(monaco.editorInstance.getContainerDomNode().style.height).toBe("");
+    });
+
+    it("should keep the scrollBeyondLastLine override when plain", () => {
+      renderEditor({ plain: true, scrollBeyondLastLine: true });
       expect(monaco.editor.create.mock.calls[0][1]).toMatchObject({
         scrollBeyondLastLine: true,
       });

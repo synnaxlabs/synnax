@@ -20,12 +20,13 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     status as status_,
     tls,
 )
 from synnax.http import auth as auth_
 from synnax.resource import ID
-from x import filter, http, net
+from x import filter, handle as handle_, http, net
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -70,6 +71,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
         groups: Matches the servers in any of the given groups.
@@ -83,6 +85,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
@@ -104,6 +107,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
@@ -123,7 +127,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -156,6 +160,8 @@ class Server(BaseModel):
 
     Attributes:
         key: Uniquely identifies the server.
+        handle: Names the server in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         transport: Is how the Driver connects to the server: over TLS with wss://, or in
@@ -176,8 +182,11 @@ class Server(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     transport: tls.Transport = Field(
         default_factory=lambda: tls.TLSTransport(type="tls")
     )

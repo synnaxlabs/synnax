@@ -38,6 +38,7 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 		h.Bool(true)
 		rb.Raw.HashContent(h)
 	}
+	h.String(rb.Name)
 }
 
 // HashContent writes the content of the value to h, without its keys.
@@ -110,6 +111,7 @@ func (cwb *ChannelWriteBinding) HashContent(h *content.Hash) {
 		h.Bool(true)
 		h.String(string(*cwb.DataType))
 	}
+	h.String(cwb.Name)
 }
 
 // HashContent writes the content of the value to h, without its keys.

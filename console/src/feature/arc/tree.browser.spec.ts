@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -244,22 +244,30 @@ describe("arc/tree", () => {
       expect(screen.queryByText(/Are you sure you want to rename/)).toBeNull();
     });
 
-    it("deletes a folder after confirmation", async () => {
+    it("deletes a folder only after confirmation", async () => {
       const { root } = await createArcInFolder();
-      const sub = await client.arcs.folders.create({
-        parent: root.key,
-        name: uniqueName("sub"),
-      });
+      const createSub = async () =>
+        await client.arcs.folders.create({ parent: root.key, name: uniqueName("sub") });
+      const kept = await createSub();
+      const deleted = await createSub();
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
-      await openTreeRowContextMenu(sub.name);
-      fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText(`Are you sure you want to delete ${sub.name}?`);
+      const openDelete = async (name: string) => {
+        await openTreeRowContextMenu(name);
+        fireEvent.click(await screen.findByText("Delete"));
+        await screen.findByText(`Are you sure you want to delete ${name}?`);
+      };
+      await openDelete(kept.name);
+      fireEvent.click(findButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(/Are you sure/)).toBeNull());
+      await openDelete(deleted.name);
       fireEvent.click(findButton("Delete"));
       await waitFor(async () => {
-        await expect(client.arcs.folders.retrieve([sub.key])).rejects.toSatisfy((e) =>
-          NotFoundError.matches(e),
+        await expect(client.arcs.folders.retrieve([deleted.key])).rejects.toSatisfy(
+          (e) => NotFoundError.matches(e),
         );
       });
+      // A delete that the cancel let through would be done by now.
+      await expect(client.arcs.folders.retrieve([kept.key])).resolves.toHaveLength(1);
     });
   });
 });

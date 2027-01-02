@@ -10,17 +10,23 @@
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
 import { Status } from "@synnaxlabs/lyra/status";
 
-export const useCopy = (): ((text: string, what: string, name?: string) => void) => {
+export interface Copy {
+  /** @param warning - What the user must know about the copied text. */
+  (text: string, what: string, name?: string, warning?: string): void;
+}
+
+export const useCopy = (): Copy => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
-  return (text: string, what: string, name = "") => {
+  return (text, what, name = "", warning = "") => {
     handleError(
       async () => {
         await clipboard.writeText(text);
         addStatus({
-          variant: "success",
+          variant: warning === "" ? "success" : "warning",
           name,
           message: `Copied ${what} to clipboard`,
+          description: warning,
         });
       },
       { message: `Failed to copy ${what} to clipboard`, name },

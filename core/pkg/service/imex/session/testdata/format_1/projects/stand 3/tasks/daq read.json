@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "type": "modbus_read",
+  "name": "DAQ Read",
+  "auto_start": false,
+  "data_saving_disabled": false,
+  "sample_rate": 10,
+  "stream_rate": 5,
+  "channels": [
+    {
+      "type": "coil",
+      "key": "valve",
+      "name": "",
+      "disabled": false,
+      "channel": "valve",
+      "address": 1
+    }
+  ]
+}

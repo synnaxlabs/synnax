@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,13 +16,13 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sort"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/pack"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/set"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
@@ -362,9 +362,9 @@ var _ = Describe("Encode", func() {
 			e   pack.Encoder
 			out = make([]byte, 0, 2*pack.MaxBytes)
 		)
-		Expect(testing.AllocsPerRun(10, func() {
+		ExpectNoAllocs(func() {
 			out, _ = e.Encode(out[:0], raw, 8)
-		})).To(BeZero())
+		})
 	})
 
 	It("should store samples of another density raw", func() {

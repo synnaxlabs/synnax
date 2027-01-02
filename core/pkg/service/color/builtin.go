@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	v0 "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -34,11 +35,12 @@ type shipped struct {
 	light, dark uint32
 }
 
-// series holds the series colors in order. Each value has 3:1 contrast on the canvas of
-// its theme. Under each color vision deficiency, the first eight stay at least 0.05
-// apart in OKLab.
+// series holds the series colors in order. The order names each color ("Series 1"), and
+// files name a color by it, so it never changes. Each value has 3:1 contrast on the
+// canvas of its theme. Under each color vision deficiency, the first eight stay at
+// least 0.05 apart in OKLab.
 var series = [...]shipped{
-	{uuid.MustParse("3f00d0f0-26ed-418f-8bf4-1d264a0a55f1"), 0xDC136CFF, 0xDC136CFF},
+	{v0.Series1, 0xDC136CFF, 0xDC136CFF},
 	{uuid.MustParse("c9972ff4-924f-44a0-80d8-c3997017fa17"), 0x099BE9FF, 0x20A4F3FF},
 	{uuid.MustParse("bb72471c-0d8a-421f-aead-152479a46c27"), 0x45A73AFF, 0x96F98AFF},
 	{uuid.MustParse("719d47f6-2592-46c1-9d19-c4b0bc181897"), 0xD67E00FF, 0xF18F01FF},
@@ -91,7 +93,8 @@ func builtinKeys() []Key {
 }
 
 // Builtins returns the named colors that the Core ships, with their shipped values. A
-// stored built-in can differ from its shipped values, because users can edit it.
+// stored built-in can differ from its shipped values, because users can edit it. The
+// handles are empty: a Core gives each built-in a free one when it stores it.
 func Builtins() []Named {
 	named := make([]Named, len(series))
 	for i, s := range series {
@@ -107,6 +110,13 @@ func Builtins() []Named {
 		}
 	}
 	return named
+}
+
+// builtinsByName returns the key of each built-in named color by its shipped name.
+func builtinsByName() map[string]string {
+	return lo.SliceToMap(Builtins(), func(n Named) (string, string) {
+		return n.Name, n.Key.String()
+	})
 }
 
 // createBuiltins creates each built-in named color that is missing, with its shipped

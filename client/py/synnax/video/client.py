@@ -54,7 +54,7 @@ class Client:
         self,
         *,
         name: str,
-        project: project_.Key,
+        project: project_.Key | None = None,
         channel: channel_.Key | None = None,
         range: ranger.Key | None = None,
         rename_if_taken: bool = ...,
@@ -88,8 +88,8 @@ class Client:
     ) -> Video | list[Video]:
         """Create one or more video views.
 
-        :param videos: A single video view or a list of them. Each one belongs to a
-            project. When omitted, a video view is created from the keyword arguments.
+        :param videos: A single video view or a list of them. One with no project is
+            global. When omitted, a video view is created from the keyword arguments.
         :param name: The name of the video view to create when ``videos`` is omitted.
         :param project: The key of the project that holds the video view when ``videos``
             is omitted.
@@ -101,7 +101,7 @@ class Client:
             free number, such as ``"Overview (1)"``. When False, a taken name raises a
             ValidationError.
         :returns: The created video view, or a list of them when ``videos`` is a list.
-        :raises ValidationError: If a video view does not belong to a project.
+        :raises ValidationError: If the name of a video view is taken.
         """
         is_single = not isinstance(videos, list)
         if videos is None:
@@ -115,6 +115,7 @@ class Client:
         self,
         *,
         key: Key,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -130,6 +131,23 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
+        handle: str,
+        projects: project_.Key | list[project_.Key] = ...,
+        groups: group_.Key | list[group_.Key] = ...,
+        grouped: bool = ...,
+        and_: list[WhereInput] = ...,
+        or_: list[WhereInput] = ...,
+        not_: WhereInput = ...,
+        where: Where | None = ...,
+        one: bool = ...,
+    ) -> Video: ...
+
+    @overload
+    def retrieve(
+        self,
+        *,
+        key: filter.SetInput[Key] = ...,
+        handle: filter.StringInput = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -146,6 +164,7 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
+        handle: list[str] | filter.StringDict | filter.String = ...,
         projects: project_.Key | list[project_.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -168,9 +187,11 @@ class Client:
         """Retrieves video views. With no arguments, retrieves every video view.
 
         Each filter field takes a value, a list of values, or an operator, and a video
-        view must match every field. A plain ``key`` returns one video view.
+        view must match every field. A plain ``key`` or ``handle`` returns one video
+        view.
 
         :param key: Keeps video views with this key.
+        :param handle: Keeps video views with this handle.
         :param and_: Keeps video views that match every filter in the list.
         :param or_: Keeps video views that match any filter in the list.
         :param not_: Keeps video views that do not match the filter.
@@ -181,8 +202,8 @@ class Client:
         :param grouped: Keeps only video views in a group when True, and only video
             views in no group when False.
         :param one: Returns one video view for any filter.
-        :returns: One video view for a plain ``key`` or when ``one`` is set, otherwise a
-            list. The list leaves out keys that do not exist.
+        :returns: One video view for a plain ``key`` or ``handle`` or when ``one`` is
+            set, otherwise a list. The list leaves out keys that do not exist.
         :raises NotFoundError: If one video view is wanted and none matches.
         :raises MultipleFoundError: If one video view is wanted and more than one
             matches.

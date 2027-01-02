@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,10 @@ export * from "@/platform/range/code";
 export * from "@/platform/range/FavoriteButton";
 export * from "@/platform/range/haul";
 export * from "@/platform/range/menu/ContextMenu";
+export {
+  type IntegrationItemsProps,
+  IntegrationItemsProvider,
+} from "@/platform/range/menu/integrationItems";
 export { ParentDialog } from "@/platform/range/menu/Parent";
 export * from "@/platform/range/order";
 export * from "@/platform/range/stage";

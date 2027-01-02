@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import {
   schematic,
   type text,
 } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
@@ -122,6 +123,13 @@ const waitForMeasured = async (...keys: string[]): Promise<void> =>
     keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
+// React Flow adds the element of a line before the line is laid out. Until then, it
+// draws nothing, and an edit of its path leaves it as it is.
+const waitForDrawn = async (...keys: string[]): Promise<void> =>
+  await waitFor(() =>
+    keys.forEach((k) => expect(getElement(k).querySelector("path")).not.toBeNull()),
+  );
+
 await preloadTab();
 
 describe("Schematic tab content", () => {
@@ -193,14 +201,17 @@ describe("Schematic tab content", () => {
         edges = EDGES,
         editable = true,
         os,
+        as,
       }: {
         nodes?: schematic.Node[];
         edges?: schematic.Edge[];
         editable?: boolean;
         os?: runtime.OS;
+        as?: typeof client;
       } = {},
     ) => {
       const rendered = await renderSchematic(Content, {
+        as,
         schematic: { nodes, edges },
         sessionState: { editable, selected },
         additionalRegistry: STUB_REGISTRY,
@@ -211,6 +222,7 @@ describe("Schematic tab content", () => {
       await waitFor(() =>
         nodes.forEach(({ key }) => expect(getElement(key)).toBeVisible()),
       );
+      await waitForDrawn(...edges.map(({ key }) => key));
       return rendered;
     };
 
@@ -570,7 +582,6 @@ describe("Schematic tab content", () => {
 
     it("should act on one line", async () => {
       const { key } = await renderMenu(["ab"]);
-      await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Copy properties"],
@@ -595,7 +606,6 @@ describe("Schematic tab content", () => {
 
     it("should act on several lines", async () => {
       await renderMenu(["ab", "bc"]);
-      await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
@@ -761,6 +771,7 @@ describe("Schematic tab content", () => {
         visible: true,
       });
       await waitForMeasured("b");
+      await waitForDrawn("ab");
       await open(getElement("b"));
       clickItem("Arrange");
       fireEvent.click(
@@ -805,6 +816,56 @@ describe("Schematic tab content", () => {
           b: { x: 200, y: 12 },
         }),
       );
+    });
+
+    it("should take back a straighten of several lines in one undo step", async () => {
+      const line = (
+        key: string,
+        source: string,
+        target: string,
+        bends: xy.XY[] = [],
+      ): schematic.Edge =>
+        schematic.edgeZ.parse({
+          key,
+          source: { node: source, param: "8" },
+          target: { node: target, param: "7" },
+          config: { variant: "pipe", bends },
+        });
+      const { key } = await renderMenu(["ab", "bc"], {
+        nodes: [
+          tank("a", 0),
+          { ...tank("b", 200), position: { x: 200, y: 12 } },
+          { ...tank("c", 400), position: { x: 400, y: 4 } },
+        ],
+        edges: [
+          line("ab", "a", "b", [
+            { x: 150, y: 40 },
+            { x: 150, y: 52 },
+          ]),
+          line("bc", "b", "c"),
+        ],
+      });
+      const read = async () => {
+        const { nodes, edges } = await client.schematics.retrieve(key);
+        return {
+          ys: nodes.map(({ position }) => position.y),
+          bends: edges.map(({ config }) => "bends" in config && config.bends),
+        };
+      };
+      const before = await read();
+      await open(getElement("ab"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(async () => {
+        const { ys, bends } = await read();
+        expect(new Set(ys).size).toBe(1);
+        expect(bends).toEqual([[], []]);
+      });
+      await open(getPane());
+      clickItem("Undo");
+      await waitFor(async () => expect(await read()).toEqual(before));
     });
 
     describe("properties", () => {
@@ -1061,11 +1122,12 @@ describe("Schematic tab content", () => {
       });
 
       it("should paste a nominal rate only onto the lines that show a rate", async () => {
-        const createFlow = async (dataType: DataType) => {
+        const createFlow = async (dataType: DataType, unit = "") => {
           const { key } = await client.channels.create({
             name: uniqueName("flow"),
             dataType,
             virtual: true,
+            unit,
           });
           return schematic.stateBindingZ.parse({
             key: "flow",
@@ -1073,8 +1135,8 @@ describe("Schematic tab content", () => {
           });
         };
         const [copied, rate, state] = await Promise.all([
-          createFlow(DataType.FLOAT32),
-          createFlow(DataType.FLOAT32),
+          createFlow(DataType.FLOAT32, "psi"),
+          createFlow(DataType.FLOAT32, "bar"),
           createFlow(DataType.BOOLEAN),
         ]);
         const line = (
@@ -1091,6 +1153,8 @@ describe("Schematic tab content", () => {
         const { key, store } = await renderMenu(["rate", "state"], {
           nodes: NODES_WITH_RED,
           edges: [line("rate", ["a", "b"], rate), line("state", ["b", "c"], state)],
+          // Each window has its own client, and the windows share what was copied.
+          as: createTestClient(),
         });
         const config = schematic.edgeConfigZ.parse({
           variant: "pipe",
@@ -1109,7 +1173,9 @@ describe("Schematic tab content", () => {
           const configs = await retrieveConfigs(key);
           expect([configs.rate, configs.state]).toEqual([
             expect.objectContaining({
-              states: [{ ...rate, bounds: { lower: 0, upper: 20 } }],
+              states: [
+                { ...rate, bounds: { lower: 0, upper: expect.closeTo(1.379, 3) } },
+              ],
             }),
             expect.objectContaining({ states: [state] }),
           ]);
@@ -2471,7 +2537,7 @@ describe("Schematic tab content", () => {
         visible: true,
       });
       await waitForMeasured("a", "b");
-      await waitFor(() => getElement("line"));
+      await waitForDrawn("line");
       return rendered;
     };
 

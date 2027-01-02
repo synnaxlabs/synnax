@@ -169,7 +169,7 @@ export class TauriRuntime<
   }
 
   release(): void {
-    Object.values(this.unsubscribe).forEach((f) => f?.());
+    for (const f of Object.values(this.unsubscribe)) f?.();
     if (this.monitorChangePoll != null) clearInterval(this.monitorChangePoll);
     this.unsubscribe = {};
   }

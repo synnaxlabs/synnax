@@ -75,7 +75,7 @@ describe("Enumeration.Picker", () => {
             current = next;
             setValue(next);
           }}
-          draft={() => ({ name: "Pump", entries: Enumeration.createEntries() })}
+          draft={() => ({ name: " Pump ", entries: Enumeration.createEntries() })}
         />
       );
     };

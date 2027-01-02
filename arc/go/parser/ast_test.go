@@ -613,7 +613,8 @@ var _ = Describe("AST Utilities", func() {
 		DescribeTable(
 			"Should return the source of the body before a qualified name in a body",
 			func(body, before string) {
-				statements := MustSucceed(parser.ParseBody(body)).AllStatement()
+				statements := MustSucceed(parser.ParseBody(body, freeLines)).
+					AllStatement()
 				expr := statements[len(statements)-1].Expression()
 				primaries := parser.CollectNamedPrimaries(expr, nil)
 				last := primaries[len(primaries)-1]

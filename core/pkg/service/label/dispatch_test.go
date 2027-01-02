@@ -119,6 +119,13 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx)).To(Equal(nominal))
 	})
 
+	It("Should reject a name with a space at an end", func(ctx SpecContext) {
+		Expect(dispatch(ctx, nominal.Key, "dk", []label.Action{
+			set([]string{"name"}, "Anomaly "),
+		})).To(MatchError(ContainSubstring("name: " + nameRule)))
+		Expect(retrieve(ctx)).To(Equal(nominal))
+	})
+
 	It("Should reject a create", func(ctx SpecContext) {
 		overwritten := nominal
 		overwritten.Name = "Overwritten"

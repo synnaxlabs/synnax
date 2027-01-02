@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/vis"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -38,8 +39,8 @@ var _ = Describe("Color references", func() {
 			}})
 			scale := defaults.Fill(schematic.NodeConfig{
 				Variant: schematic.ScaleNodeConfig{
-					ScaleIndicatorConfig: schematic.ScaleIndicatorConfig{
-						LevelColor: colortestutil.Ref(gone),
+					ScaleSymbolConfig: schematic.ScaleSymbolConfig{
+						GaugeConfig: vis.GaugeConfig{BarColor: colortestutil.Ref(gone)},
 					},
 				},
 			})
@@ -90,7 +91,7 @@ var _ = Describe("Color references", func() {
 			Expect(b.StrokeColor).To(Equal(fixed))
 			Expect(b.FillColor).To(Equal(colortestutil.Ref(kept)))
 			sc := as[schematic.ScaleNodeConfig](res.Nodes[1].Config.Variant)
-			Expect(sc.LevelColor).To(Equal(fixed))
+			Expect(sc.BarColor).To(Equal(fixed))
 			v := as[schematic.SymbolNodeConfig](res.Nodes[2].Config.Variant)
 			Expect(v.Color).To(Equal(fixed))
 			p := as[schematic.PipeEdgeConfig](res.Edges[0].Config.Variant)
@@ -113,15 +114,12 @@ var _ = Describe("Text style references", func() {
 				Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
 			})
 			styled := texttestutil.Ref(gone)
-			indicator := schematic.ScaleIndicatorConfig{TextStyle: styled}
 			label := schematic.LabeledConfig{
 				Label: schematic.LabelConfig{TextStyle: styled},
 			}
 			nodes := []schematic.NodeConfigVariant{
 				schematic.TextBoxNodeConfig{TextStyle: styled},
 				schematic.ReadoutNodeConfig{TextStyle: styled},
-				schematic.TankNodeConfig{TextStyle: styled},
-				schematic.ScaleNodeConfig{ScaleIndicatorConfig: indicator},
 				schematic.BoxNodeConfig{LabeledConfig: label},
 			}
 			s := schematic.Schematic{Project: &proj.Key, Name: "styled"}
@@ -156,10 +154,10 @@ var _ = Describe("Text style references", func() {
 				Entry(&res).
 				Exec(ctx, db)).To(Succeed())
 			fixed := texttestutil.Fixed(20, 700)
-			for _, n := range res.Nodes[:4] {
+			for _, n := range res.Nodes[:2] {
 				Expect(n.Config.Variant).To(HaveField("TextStyle", Equal(fixed)))
 			}
-			box := as[schematic.BoxNodeConfig](res.Nodes[4].Config.Variant)
+			box := as[schematic.BoxNodeConfig](res.Nodes[2].Config.Variant)
 			Expect(box.Label.TextStyle).To(Equal(fixed))
 			p := as[schematic.PipeEdgeConfig](res.Edges[0].Config.Variant)
 			Expect(p.Label.TextStyle).To(Equal(fixed))

@@ -46,7 +46,9 @@ func (r *RegisterValue) SetDefaults() {
 type BaseReadChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
@@ -287,7 +289,9 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 type BaseWriteChannel struct {
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
-	// Name is the human-readable channel name.
+	// Name is the path of the channel that a deploy creates, such as
+	// engine.fuel.pressure: its folders, then its name. Empty, or a path that ends in a
+	// dot, gives the channel its default name.
 	Name string `json:"name" msgpack:"name"`
 	// Disabled is true when the channel is excluded from the task.
 	Disabled bool `json:"disabled" msgpack:"disabled"`

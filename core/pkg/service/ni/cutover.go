@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -210,6 +210,7 @@ func (c cutover) moveChassis(
 		Name:         d.Name,
 		Serial:       serialOf(d, p),
 		ResourceName: p.ResourceName,
+		Alias:        d.Location,
 		Model:        d.Model,
 	}
 	if err := next.Validate(); err != nil {
@@ -222,7 +223,7 @@ func (c cutover) moveChassis(
 		Exec(ctx, c.tx); err != nil {
 		return err
 	}
-	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true)
+	w := c.svc.Chassis.NewWriter(c.tx).WithRenameIfTaken(true).WithHandlesLater()
 	var modules []device.Device
 	if len(found) > 0 {
 		if c.moved.Contains(found[0].Key) {
@@ -280,11 +281,11 @@ func (c cutover) hardware(d legacy.Device, raw jsontext.Value) *device.Hardware 
 	}
 	var h device.Hardware
 	err := json.Unmarshal(raw, &h)
-	// A 0.62 Driver stored 0 for a device with no minimum rate.
-	if err == nil && h.AIMinRate != nil && *h.AIMinRate == 0 {
-		h.AIMinRate = nil
-	}
 	if err == nil {
+		// A 0.62 Driver stored 0 for a device with no minimum rate.
+		if h.AIMinRate != nil && *h.AIMinRate == 0 {
+			h.AIMinRate = nil
+		}
 		err = h.Validate()
 	}
 	if err != nil {
@@ -347,7 +348,7 @@ func (c cutover) moveDevice(
 	if err := next.Validate(); err != nil {
 		return c.drop(ctx, d, err)
 	}
-	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true)
+	w := c.svc.Devices.NewWriter(c.tx).WithRenameIfTaken(true).WithHandlesLater()
 	taken, err := c.replaceFound(ctx, w, &next)
 	if err != nil {
 		return err
@@ -370,7 +371,6 @@ func (c cutover) moveDevice(
 	}
 	c.moved.Add(next.Key)
 	c.renames.Add(next.ResourceID(), d.Name, next.Name)
-	d.Name = next.Name
 	return legacy.CarryStatus[device.StatusDetails](
 		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)

@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "driver/curl/curl.h"
+#include "driver/version/version.h"
 
 namespace driver::curl {
 namespace {
@@ -119,5 +120,9 @@ std::string encode_segment(const std::string_view value) {
 std::string header(const std::string &name, const std::string &value) {
     if (value.empty()) return name + ";";
     return name + ": " + value;
+}
+
+std::string user_agent() {
+    return std::string("synnax-driver/") + version::get();
 }
 }

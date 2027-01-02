@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -70,7 +70,7 @@ const Content = () => {
 
   const { update: rename } = Task.useRename();
   const sendCommand = useCommand();
-  const { update: setDataSaving } = DataSaving.useSet();
+  const setDataSaving = DataSaving.useSet();
   const handleEdit = (key: task.Key) => openResource({ id: task.resourceID(key) });
   const { update: renameArc } = Arc.useRename();
   const handleEditArc = (key: arc.Key) => openResource({ id: arc.resourceID(key) });
@@ -119,7 +119,7 @@ const Content = () => {
                     key={key}
                     {...p}
                     onStopStart={handleListItemStopStart}
-                    onSetDataSaving={setDataSaving}
+                    onSetDataSaving={(params) => void setDataSaving(params)}
                     onRename={rename}
                     onEdit={handleEdit}
                     onRenameArc={renameArc}
@@ -218,7 +218,7 @@ const TaskListItem = ({
   if (!isRunning && variant === "success") variant = "info";
   const handleStartStopClick = () => onStopStart(isRunning ? "stop" : "start", itemKey);
   const handleDataSavingClick = () =>
-    onSetDataSaving({ key: itemKey, dataSaving: dataSaving !== true });
+    onSetDataSaving({ keys: [itemKey], dataSaving: dataSaving !== true });
   const handleRename = (name: string) => onRename({ key: itemKey, name });
   const handleDoubleClick = () => onEdit(itemKey);
   const dragProps = Panel.useDrag(
