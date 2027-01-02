@@ -42,9 +42,8 @@ func (*Service) Format(string) imex.Format {
 }
 
 // Decode decodes env into a Style that its Write persists, in the project of a file of
-// a
-// tree (project.SharedOwner), and global for any other file. The key and the project on
-// the wire are discarded: a new text style gets a new key, and opts.Record keeps its
+// a tree (project.SharedOwner), and global for any other file. The key and the project
+// on the wire are discarded: a new text style gets a new key, and opts.Record keeps its
 // own. The Write drops a named color that the Core does not hold. An unknown envelope
 // version is a path-scoped validation error. The Write ignores opts.Group: a text style
 // has no group.

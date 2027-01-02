@@ -572,6 +572,38 @@ var _ = Describe("Copier", func() {
 			},
 		)
 
+		It("Should refuse a link to a text style that no file holds", func(
+			ctx SpecContext,
+		) {
+			p := c.createProject(ctx, "Stand 3")
+			banner := []servicetext.Style{
+				{Name: "Banner", Size: 24, Weight: 700, Project: &p.Key},
+			}
+			c.write(ctx, func(tx gorp.Tx) error {
+				if err := c.Text.NewWriter(tx).CreateMany(ctx, banner); err != nil {
+					return err
+				}
+				return c.Log.NewWriter(tx).Create(ctx, new(defaults.Fill(log.Log{
+					Name:    "Events",
+					Project: &p.Key,
+					TextStyle: servicetext.Ref{
+						Variant: servicetext.NamedRef{Key: banner[0].Key},
+					},
+				})))
+			})
+			files := export(ctx, c, p.Key)
+			const file = "projects/stand 3/text-styles/banner.json"
+			Expect(files).To(HaveKey(file))
+			delete(files, file)
+			Expect(create(
+				ctx, openCore(ctx), files, session.CopyOptions{},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("projects/stand 3/logs/events.json")),
+				MatchError(ContainSubstring(`no text_style is at "Banner"`)),
+			))
+		})
+
 		It("Should make each record on an empty Core, with every link", func(
 			ctx SpecContext,
 		) {
