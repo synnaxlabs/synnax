@@ -91,6 +91,15 @@ func hostFunctionBodies(elem string) []string {
 			r := not s`,
 		`s := [1.0]
 			r := s[v]`,
+		fmt.Sprintf(`a series %s min := [1min]
+			b series %s s := [1s]
+			r := a > b`, elem, elem),
+		fmt.Sprintf(`a series %s min := [1min]
+			b %s s := 1s
+			r := a > b`, elem, elem),
+		fmt.Sprintf(`a series %s min := [1min]
+			b series %s s := [1s]
+			r := a / b`, elem, elem),
 		fmt.Sprintf(`s series %s psi := [5psi]
 			r series %s Pa := s`, elem, elem),
 	}

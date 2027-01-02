@@ -986,6 +986,205 @@ TEST(SeriesModule, ScaleNullHandle) {
     EXPECT_EQ(result[0].i32(), 0);
 }
 
+/// @brief orders left against the series right, and returns the i8 result.
+template<typename T>
+std::vector<int8_t> order(
+    const std::string &suffix,
+    const std::vector<T> &left,
+    const std::vector<T> &right,
+    const double left_factor,
+    const double right_factor
+) {
+    Wat w;
+    w.forward("order_" + suffix, "order", {"i32", "i32", "f64", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto a = static_cast<int32_t>(f.state->store(x::telem::Series(left)));
+    const auto b = static_cast<int32_t>(f.state->store(x::telem::Series(right)));
+    const auto result = f.call(
+        "order",
+        {wasmtime::Val(a),
+         wasmtime::Val(b),
+         wasmtime::Val(left_factor),
+         wasmtime::Val(right_factor)}
+    );
+    return f.state->get(result[0].i32())->values<int8_t>();
+}
+
+/// @brief orders left against the scalar right, and returns the i8 result.
+template<typename T>
+std::vector<int8_t> order_scalar(
+    const std::string &suffix,
+    const std::vector<T> &left,
+    const T right,
+    const double left_factor,
+    const double right_factor
+) {
+    constexpr bool WIDE = sizeof(T) == sizeof(int64_t);
+    Wat w;
+    w.forward(
+        "order_scalar_" + suffix,
+        "order",
+        {"i32", WIDE ? "i64" : "i32", "f64", "f64"},
+        "i32"
+    );
+    Fixture f(w.str());
+    const auto a = static_cast<int32_t>(f.state->store(x::telem::Series(left)));
+    const auto scalar = WIDE ? wasmtime::Val(static_cast<int64_t>(right))
+                             : wasmtime::Val(static_cast<int32_t>(right));
+    const auto result = f.call(
+        "order",
+        {wasmtime::Val(a),
+         scalar,
+         wasmtime::Val(left_factor),
+         wasmtime::Val(right_factor)}
+    );
+    return f.state->get(result[0].i32())->values<int8_t>();
+}
+
+/// @brief it should give one order for a value on each side, in a series and as a
+/// scalar.
+template<typename T>
+void expect_order(
+    const std::string &suffix,
+    const T larger,
+    const double factor,
+    const T smaller,
+    const int8_t expected
+) {
+    const std::vector<int8_t> forward{expected};
+    const std::vector<int8_t> mirrored{static_cast<int8_t>(-expected)};
+    const std::vector<T> a{larger};
+    const std::vector<T> b{smaller};
+    EXPECT_EQ(order<T>(suffix, a, b, factor, 1), forward) << suffix;
+    EXPECT_EQ(order<T>(suffix, b, a, 1, factor), mirrored) << suffix;
+    EXPECT_EQ(order_scalar<T>(suffix, a, smaller, factor, 1), forward) << suffix;
+    EXPECT_EQ(order_scalar<T>(suffix, b, larger, 1, factor), mirrored) << suffix;
+}
+
+/// @brief it should order a value that a whole factor takes past its type.
+TEST(SeriesModule, OrderByWholeFactor) {
+    expect_order<int8_t>("i8", 3, 60, 100, 1);
+    expect_order<int8_t>("i8", -3, 60, -100, -1);
+    expect_order<int8_t>("i8", 2, 60, 120, 0);
+    expect_order<int8_t>("i8", -1, 128, -128, 0);
+    expect_order<int8_t>("i8", 0, 1e9, -1, 1);
+    expect_order<uint8_t>("u8", 5, 60, 44, 1);
+    expect_order<uint8_t>("u8", 0, 1e21, 0, 0);
+    expect_order<int16_t>("i16", 10, 60000, 1000, 1);
+    expect_order<uint16_t>("u16", 3, 60000, 50000, 1);
+    expect_order<int32_t>("i32", 2000000000, 1e21, 1, 1);
+    expect_order<uint32_t>("u32", 3, 6e10, 3906340864, 1);
+    expect_order<int64_t>("i64", INT64_MAX, 1000, -1000, 1);
+    expect_order<int64_t>("i64", INT64_MIN, 1000, 0, -1);
+    expect_order<int64_t>("i64", 9223372036854775, 1000, 9223372036854775001, -1);
+    expect_order<int64_t>("i64", 1, 1e21, INT64_MAX, 1);
+    expect_order<uint64_t>("u64", 18446744073709552, 1000, 384, 1);
+    expect_order<uint64_t>("u64", 1, 1e19, 10000000000000000000U, 0);
+}
+
+/// @brief it should truncate a product toward zero for a factor that is not whole.
+TEST(SeriesModule, OrderByFactorThatIsNotWhole) {
+    expect_order<int8_t>("i8", 100, 6.9, 100, 1);
+    expect_order<int8_t>("i8", -100, 6.9, -100, -1);
+    expect_order<int8_t>("i8", -3, 1.5, -4, 0);
+    expect_order<uint8_t>("u8", 100, 6.9, 178, 1);
+    expect_order<int16_t>("i16", 5, 6894.8, -31062, 1);
+    expect_order<uint16_t>("u16", 10, 6894.8, 3412, 1);
+    expect_order<int32_t>("i32", 3, 1e9 + 0.5, -1294967295, 1);
+    expect_order<uint32_t>("u32", 5, 1e9 + 0.5, 705032706, 1);
+    expect_order<int64_t>("i64", INT64_MAX, 6894.8, INT64_MAX, 1);
+    expect_order<int64_t>("i64", INT64_MIN, 6894.8, INT64_MIN, -1);
+    expect_order<uint64_t>("u64", UINT64_MAX, 6894.8, UINT64_MAX, 1);
+}
+
+/// @brief it should order each sample of a series, and none of an empty one.
+TEST(SeriesModule, OrderEachSample) {
+    const std::vector<int8_t> each{-1, 0, 1};
+    EXPECT_EQ(order<int8_t>("i8", {1, 2, 3}, {61, 120, 127}, 60, 1), each);
+    EXPECT_EQ(order_scalar<int8_t>("i8", {1, 2, 3}, 120, 60, 1), each);
+    EXPECT_TRUE(order<int8_t>("i8", {}, {}, 60, 1).empty());
+    EXPECT_TRUE(order_scalar<int8_t>("i8", {}, 1, 60, 1).empty());
+}
+
+/// @brief it should trap for two series that differ in length.
+TEST(SeriesModule, OrderLengthMismatch) {
+    Wat w;
+    w.forward("order_i8", "order", {"i32", "i32", "f64", "f64"}, "i32");
+    Fixture f(w.str());
+    const auto a = static_cast<int32_t>(
+        f.state->store(x::telem::Series(std::vector<int8_t>{1, 2}))
+    );
+    const auto b = static_cast<int32_t>(
+        f.state->store(x::telem::Series(std::vector<int8_t>{1}))
+    );
+    const std::vector<wasmtime::Val> args{
+        wasmtime::Val(a),
+        wasmtime::Val(b),
+        wasmtime::Val(60.0),
+        wasmtime::Val(1.0)
+    };
+    expect_failure(
+        f.get("order").call(f.store, args),
+        "arc panic: series length mismatch in comparison"
+    );
+}
+
+/// @brief it should return handle 0 for a missing series.
+TEST(SeriesModule, OrderAndWidenNullHandle) {
+    Wat w;
+    w.forward("order_i8", "order", {"i32", "i32", "f64", "f64"}, "i32");
+    w.forward("order_scalar_i8", "order_scalar", {"i32", "i32", "f64", "f64"}, "i32");
+    w.forward("widen_i8", "widen", {"i32"}, "i32");
+    Fixture f(w.str());
+    const wasmtime::Val missing(int32_t{999});
+    const wasmtime::Val factor(1.0);
+    EXPECT_EQ(f.call("order", {missing, missing, factor, factor})[0].i32(), 0);
+    EXPECT_EQ(f.call("order_scalar", {missing, missing, factor, factor})[0].i32(), 0);
+    EXPECT_EQ(f.call("widen", {missing})[0].i32(), 0);
+}
+
+/// @brief it should keep each sample in i64, and wrap an i64 that the type cannot hold.
+template<typename T>
+void expect_widened(
+    const std::string &suffix,
+    const std::vector<T> &samples,
+    const std::vector<int64_t> &widened,
+    const std::vector<int64_t> &wide,
+    const std::vector<T> &narrowed
+) {
+    Wat w;
+    w.forward("widen_" + suffix, "widen", {"i32"}, "i32");
+    w.forward("narrow_" + suffix, "narrow", {"i32"}, "i32");
+    Fixture f(w.str());
+    const auto convert = [&](const std::string &name, const x::telem::Series &s) {
+        const auto h = static_cast<int32_t>(f.state->store(s.deep_copy()));
+        const auto result = f.call(name, {wasmtime::Val(h)});
+        return f.state->get(result[0].i32())->deep_copy();
+    };
+    const x::telem::Series up = convert("widen", x::telem::Series(samples));
+    EXPECT_EQ(up.data_type(), x::telem::INT64_T);
+    EXPECT_EQ(up.values<int64_t>(), widened) << suffix;
+    const x::telem::Series down = convert("narrow", x::telem::Series(wide));
+    EXPECT_EQ(down.data_type(), x::telem::DataType::infer<T>());
+    EXPECT_EQ(down.values<T>(), narrowed) << suffix;
+}
+
+/// @brief it should widen each integer type to i64 and narrow it back with a wrap.
+TEST(SeriesModule, WidenAndNarrow) {
+    expect_widened<int8_t>("i8", {-128, 127}, {-128, 127}, {180, -180}, {-76, 76});
+    expect_widened<int16_t>("i16", {-32768}, {-32768}, {40000}, {-25536});
+    expect_widened<int32_t>(
+        "i32",
+        {INT32_MIN},
+        {INT32_MIN},
+        {6000000000},
+        {1705032704}
+    );
+    expect_widened<uint8_t>("u8", {255}, {255}, {300, -1}, {44, 255});
+    expect_widened<uint16_t>("u16", {65535}, {65535}, {70000}, {4464});
+    expect_widened<uint32_t>("u32", {UINT32_MAX}, {4294967295}, {-1}, {UINT32_MAX});
+}
+
 const std::string_view MISC_WAT = R"wat(
 (module
   (import "series" "create_empty_u8" (func $create_empty_u8 (param i32) (result i32)))

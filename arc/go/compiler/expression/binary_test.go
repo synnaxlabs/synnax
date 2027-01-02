@@ -12,6 +12,7 @@ package expression_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	ccontext "github.com/synnaxlabs/arc/compiler/context"
 	"github.com/synnaxlabs/arc/compiler/expression"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -3168,6 +3170,14 @@ var _ = Describe("CompileOperand", func() {
 		Entry("a quotient by a 64-bit value in i64",
 			"/", narrow(ms), in(s), types.I64(),
 			OpI64ExtendI32S, OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul),
+		Entry("a quotient of a series by a larger unit in i64",
+			"/", types.Series(narrow(ms)), types.Series(narrow(s)), types.I64(),
+			OpCall, uint32(0), OpLocalGet, 0, OpCall, uint32(0),
+			OpF64Const, float64(1000), OpCall, uint32(1)),
+		Entry("a remainder of a series of a larger unit in i64",
+			"%", types.Series(narrow(s)), narrow(ms), types.I64(),
+			OpCall, uint32(0), OpI64Const, int64(1000), OpCall, uint32(1),
+			OpLocalGet, 0, OpI64ExtendI32S),
 		Entry("a comparison in one unit",
 			">", narrow(s), narrow(s), types.I32(), OpLocalGet, 0),
 		Entry("a comparison of a 64-bit type",
@@ -3200,26 +3210,39 @@ var _ = Describe("CompileRemainder", func() {
 	compile := func(
 		bCtx SpecContext,
 		left, operand types.Type,
-	) ([]byte, types.Type, bool) {
+	) ([]byte, expression.Operand, bool) {
 		GinkgoHelper()
 		ctx := NewContext(bCtx)
 		assignment := MustSucceed(parser.ParseStatement("x %= 2")).Assignment()
 		ctx.TypeMap[assignment.Expression()] = operand
-		calc, ok := MustSucceed2(expression.CompileRemainder(
+		right, ok := MustSucceed2(expression.CompileRemainder(
 			ctx.Child(assignment), left, assignment.Expression(),
 		))
-		return FinalizeContext(ctx), calc, ok
+		return FinalizeContext(ctx), right, ok
 	}
 
 	It("should calculate in i64 for a narrow integer in another unit", func(
 		bCtx SpecContext,
 	) {
-		bytes, calc, ok := compile(bCtx,
+		bytes, right, ok := compile(bCtx,
 			types.WithUnit(types.I32(), ms), types.WithUnit(types.I32(), s))
 		Expect(ok).To(BeTrue())
-		Expect(calc).To(Equal(types.I64()))
+		Expect(right.Calculation).To(Equal(types.I64()))
 		Expect(bytes).To(MatchOpcodes(
 			OpI64ExtendI32S, OpI32Const, int32(2), OpI64ExtendI32S,
+		))
+	})
+
+	It("should calculate in i64 for a series of narrow integers in another unit", func(
+		bCtx SpecContext,
+	) {
+		bytes, right, ok := compile(bCtx,
+			types.Series(types.WithUnit(types.I32(), ms)),
+			types.Series(types.WithUnit(types.I32(), s)))
+		Expect(ok).To(BeTrue())
+		Expect(right.Calculation).To(Equal(types.I64()))
+		Expect(bytes).To(MatchOpcodes(
+			OpCall, uint32(0), OpI32Const, int32(2), OpI64ExtendI32S,
 		))
 	})
 
@@ -3235,18 +3258,108 @@ var _ = Describe("CompileRemainder", func() {
 
 	DescribeTable("should compile nothing when the type is wide enough",
 		func(bCtx SpecContext, left, operand types.Type) {
-			bytes, calc, ok := compile(bCtx, left, operand)
+			bytes, right, ok := compile(bCtx, left, operand)
 			Expect(ok).To(BeFalse())
-			Expect(calc).To(Equal(left))
+			Expect(right.Calculation).To(Equal(left))
 			Expect(bytes).To(BeEmpty())
 		},
 		Entry("one unit",
 			types.WithUnit(types.I32(), s), types.WithUnit(types.I32(), s)),
 		Entry("a 64-bit integer",
 			types.WithUnit(types.I64(), ms), types.WithUnit(types.I64(), s)),
-		Entry("a series operand", types.WithUnit(types.I32(), ms),
-			types.Series(types.WithUnit(types.I32(), s))),
 	)
+})
+
+var _ = Describe("Comparison of two units", func() {
+	var (
+		ms  = &types.Unit{Dimensions: types.DimTime, Scale: 1e6, Name: "ms"}
+		s   = &types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"}
+		pa  = &types.Unit{Dimensions: types.DimPressure, Scale: 1, Name: "Pa"}
+		psi = &types.Unit{Dimensions: types.DimPressure, Scale: 6894.76, Name: "psi"}
+	)
+	// firstOrder is the index of the first order function in compileWithAnalyzer.
+	const firstOrder = uint32(4)
+	const upper = int64(9223372036854775)
+
+	DescribeTable("should order two 64-bit integers in their own units",
+		func(
+			bCtx SpecContext,
+			left, right types.Type,
+			warnings []diagnostics.Kind,
+			ops ...any,
+		) {
+			bytecode, t := compileWithAnalyzer(bCtx, "a > b", []symbol.Symbol{
+				scalarSymbol("a", left, 0), scalarSymbol("b", right, 1),
+			}, warnings...)
+			Expect(t).To(Equal(types.Bool()))
+			Expect(bytecode).To(MatchOpcodes(append(
+				append([]any{OpLocalGet, 0, OpLocalGet, 1}, ops...),
+				OpI32Const, int32(0), OpI32GtS,
+			)...))
+		},
+		Entry("the larger unit on the left",
+			types.WithUnit(types.I64(), s), types.WithUnit(types.I64(), ms), nil,
+			OpI64Const, int64(1000), OpI64Const, -upper, OpI64Const, upper,
+			OpCall, firstOrder),
+		Entry("the larger unit on the right",
+			types.WithUnit(types.I64(), ms), types.WithUnit(types.I64(), s), nil,
+			OpI64Const, int64(1000), OpI64Const, -upper, OpI64Const, upper,
+			OpCall, firstOrder+1),
+		Entry("unsigned integers",
+			types.WithUnit(types.U64(), s), types.WithUnit(types.U64(), ms), nil,
+			OpI64Const, int64(1000), OpI64Const, int64(0),
+			OpI64Const, int64(18446744073709551), OpCall, firstOrder+4),
+		Entry("a factor that is not whole",
+			types.WithUnit(types.I64(), psi), types.WithUnit(types.I64(), pa),
+			[]diagnostics.Kind{codes.UnitPrecisionLoss},
+			OpF64Const, float64(6894.76), OpCall, firstOrder+2),
+	)
+
+	DescribeTable("should order a series against another unit",
+		func(bCtx SpecContext, source string, wide bool, ops ...any) {
+			elem := types.I32()
+			if wide {
+				elem = types.I64()
+			}
+			bytecode, t := compileWithAnalyzer(bCtx, source, []symbol.Symbol{
+				seriesSymbol("xs", types.WithUnit(elem, s), 0),
+				seriesSymbol("ys", types.WithUnit(elem, ms), 1),
+				scalarSymbol("b", types.WithUnit(elem, ms), 2),
+			})
+			Expect(t).To(Equal(types.Series(types.Bool())))
+			Expect(bytecode).To(MatchOpcodes(append(
+				ops, OpCall, uint32(0), OpI32Const, int32(0), OpCall, uint32(1),
+			)...))
+		},
+		Entry("two series", "xs > ys", false, OpLocalGet, 0, OpLocalGet, 1,
+			OpF64Const, float64(1000), OpF64Const, float64(1)),
+		Entry("two series of 64 bits", "ys > xs", true, OpLocalGet, 1, OpLocalGet, 0,
+			OpF64Const, float64(1), OpF64Const, float64(1000)),
+		Entry("a series and a number", "xs > b", false, OpLocalGet, 0, OpLocalGet, 2,
+			OpF64Const, float64(1000), OpF64Const, float64(1)),
+		Entry("a number and a series", "b > xs", false, OpLocalGet, 0, OpLocalGet, 2,
+			OpF64Const, float64(1000), OpF64Const, float64(1)),
+	)
+})
+
+var _ = Describe("EmitSeriesCalculation", func() {
+	DescribeTable("should write the operator and convert the result",
+		func(bCtx SpecContext, calc, elem types.Type, ops ...any) {
+			ctx := NewContext(bCtx)
+			Expect(expression.EmitSeriesCalculation(ctx, "/", calc, elem, false)).
+				To(Succeed())
+			Expect(FinalizeContext(ctx)).To(MatchOpcodes(ops...))
+		},
+		Entry("in one type", types.I32(), types.I32(), OpCall, uint32(0)),
+		Entry("in a wider type", types.I64(), types.I32(),
+			OpCall, uint32(0), OpCall, uint32(1)),
+	)
+
+	It("should return the error of an unknown operator", func(bCtx SpecContext) {
+		Expect(expression.EmitSeriesCalculation(
+			NewContext(bCtx), "?", types.I64(), types.I32(), false,
+		)).To(MatchError(ContainSubstring("?")))
+	})
 })
 
 var _ = Describe("EmitScalarArithmetic", func() {

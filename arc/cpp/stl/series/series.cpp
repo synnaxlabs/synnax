@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -231,6 +232,180 @@ void bind_scale(
             }
         )
         .unwrap();
+}
+
+/// @brief orders two integers of type T in two units of one dimension. It never
+/// converts a value to a number that T cannot hold.
+template<typename T>
+class UnitOrder {
+    using Limits = std::numeric_limits<T>;
+    static constexpr T HALF = Limits::max() / 2 + 1;
+    /// @brief 2 to the number of value bits of T, the first number above its range.
+    static constexpr double PAST = static_cast<double>(HALF) * 2.0;
+
+    double factor;
+    bool whole;
+    /// @brief a whole factor in T, and the bounds of the values that it can multiply.
+    T multiplier = 0, lower = 0, upper = 0;
+
+public:
+    /// @param factor converts the larger unit to the smaller one.
+    explicit UnitOrder(const double factor):
+        factor(factor), whole(factor == std::trunc(factor)) {
+        // 2^64 and larger factors fit only 0.
+        if (!this->whole || factor >= 0x1p64) return;
+        const auto divisor = static_cast<uint64_t>(factor);
+        const auto largest = static_cast<uint64_t>(Limits::max());
+        this->multiplier = static_cast<T>(divisor);
+        this->upper = static_cast<T>(largest / divisor);
+        if constexpr (std::is_signed_v<T>)
+            this->lower = static_cast<T>(uint64_t{0} - (largest + 1) / divisor);
+    }
+
+    /// @returns -1, 0, or 1 for a value in the larger unit that is less than, equal to,
+    /// or greater than a value in the smaller unit.
+    [[nodiscard]] int8_t compare(T larger, const T smaller) const {
+        if (this->whole) {
+            if (larger > this->upper) return 1;
+            if (larger < this->lower) return -1;
+            larger = static_cast<T>(
+                static_cast<uint64_t>(larger) * static_cast<uint64_t>(this->multiplier)
+            );
+        } else {
+            const auto scaled = std::trunc(static_cast<double>(larger) * this->factor);
+            if (scaled >= PAST) return 1;
+            if (scaled < static_cast<double>(Limits::min())) return -1;
+            larger = static_cast<T>(scaled);
+        }
+        return static_cast<int8_t>((larger > smaller) - (larger < smaller));
+    }
+};
+
+/// @brief returns an i8 series of size samples that holds the order of each left value
+/// against its right value. A step of 0 repeats the first value of a side. At most one
+/// factor is not 1.
+template<typename T>
+x::telem::Series order_samples(
+    const size_t size,
+    const T *left,
+    const T *right,
+    size_t left_step,
+    size_t right_step,
+    const double left_factor,
+    const double right_factor
+) {
+    const bool swapped = right_factor != 1;
+    if (swapped) {
+        std::swap(left, right);
+        std::swap(left_step, right_step);
+    }
+    const UnitOrder<T> order(swapped ? right_factor : left_factor);
+    const auto sign = static_cast<int8_t>(swapped ? -1 : 1);
+    std::vector<int8_t> out(size);
+    for (size_t i = 0; i < size; i++)
+        out[i] = static_cast<int8_t>(
+            sign * order.compare(left[i * left_step], right[i * right_step])
+        );
+    return x::telem::Series(out);
+}
+
+/// @brief returns the samples of s, which has the data type of T.
+template<typename T>
+const T *samples_of(const x::telem::Series &s) {
+    return reinterpret_cast<const T *>(s.data());
+}
+
+/// @brief registers the order of an integer series against a series or a scalar in
+/// another unit. Each side has the factor that converts it to the smaller unit. A
+/// missing series gives handle 0.
+template<typename T>
+void bind_order(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    using W = WasmType<T>::type;
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "order_" + suffix,
+            [ss](uint32_t a, uint32_t b, double left_factor, double right_factor)
+                -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                const auto *sa = ss->get(a);
+                const auto *sb = ss->get(b);
+                if (sa == nullptr || sb == nullptr) return uint32_t{0};
+                if (sa->size() != sb->size()) return length_mismatch("comparison");
+                return ss->store(
+                    order_samples<T>(
+                        sa->size(),
+                        samples_of<T>(*sa),
+                        samples_of<T>(*sb),
+                        1,
+                        1,
+                        left_factor,
+                        right_factor
+                    )
+                );
+            }
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            "order_scalar_" + suffix,
+            [ss](uint32_t handle, W value, double left_factor, double right_factor)
+                -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                const auto scalar = static_cast<T>(value);
+                return ss->store(
+                    order_samples<T>(
+                        s->size(),
+                        samples_of<T>(*s),
+                        &scalar,
+                        1,
+                        0,
+                        left_factor,
+                        right_factor
+                    )
+                );
+            }
+        )
+        .unwrap();
+}
+
+/// @brief registers a conversion of each sample from one integer type to another, which
+/// wraps. A missing series gives handle 0.
+template<typename From, typename To>
+void bind_convert(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &name
+) {
+    linker
+        .func_wrap(
+            MODULE_NAME,
+            name,
+            [ss](uint32_t handle) -> uint32_t {
+                const auto *s = ss->get(handle);
+                if (s == nullptr) return 0;
+                const auto *samples = samples_of<From>(*s);
+                const std::vector<To> out(samples, samples + s->size());
+                return ss->store(x::telem::Series(out));
+            }
+        )
+        .unwrap();
+}
+
+/// @brief registers the conversions of a series of T to an i64 series and back.
+template<typename T>
+void bind_widen(
+    wasmtime::Linker &linker,
+    const std::shared_ptr<State> &ss,
+    const std::string &suffix
+) {
+    bind_convert<T, int64_t>(linker, ss, "widen_" + suffix);
+    bind_convert<int64_t, T>(linker, ss, "narrow_" + suffix);
 }
 
 /// @brief returns the series that holds op of each sample of the str series s.
@@ -531,6 +706,22 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
     bind_scale<int16_t>(linker, ss, "i16");
     bind_scale<int32_t>(linker, ss, "i32");
     bind_scale<int64_t>(linker, ss, "i64");
+
+    bind_order<uint8_t>(linker, ss, "u8");
+    bind_order<uint16_t>(linker, ss, "u16");
+    bind_order<uint32_t>(linker, ss, "u32");
+    bind_order<uint64_t>(linker, ss, "u64");
+    bind_order<int8_t>(linker, ss, "i8");
+    bind_order<int16_t>(linker, ss, "i16");
+    bind_order<int32_t>(linker, ss, "i32");
+    bind_order<int64_t>(linker, ss, "i64");
+
+    bind_widen<uint8_t>(linker, ss, "u8");
+    bind_widen<uint16_t>(linker, ss, "u16");
+    bind_widen<uint32_t>(linker, ss, "u32");
+    bind_widen<int8_t>(linker, ss, "i8");
+    bind_widen<int16_t>(linker, ss, "i16");
+    bind_widen<int32_t>(linker, ss, "i32");
 
     bind_str_elements(linker, ss, this->str_state);
     bind_str_operators(linker, ss, this->str_state);

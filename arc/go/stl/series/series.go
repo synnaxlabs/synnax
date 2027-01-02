@@ -72,6 +72,10 @@ func NewSymbols() []*symbol.Symbol {
 	}
 	rScalarIn := types.Params{{Name: "scalar", Type: tv()}, {Name: "handle", Type: i32}}
 	seriesBinIn := types.Params{{Name: "a", Type: i32}, {Name: "b", Type: i32}}
+	factorsIn := types.Params{
+		{Name: "left_factor", Type: types.F64()},
+		{Name: "right_factor", Type: types.F64()},
+	}
 	out := types.Params{{Name: "result", Type: i32}}
 	mod := &symbol.Symbol{Name: Name, Kind: symbol.KindModule, Internal: true}
 	mod.AddChild(slices.Concat(
@@ -90,6 +94,8 @@ func NewSymbols() []*symbol.Symbol {
 			{Name: "handle", Type: i32},
 			{Name: "factor", Type: types.F64()},
 		}, out, "scale"),
+		hostFuncs(slices.Concat(seriesBinIn, factorsIn), out, "order"),
+		hostFuncs(slices.Concat(scalarArithIn, factorsIn), out, "order_scalar"),
 		hostFuncs(seriesBinIn, out, "and", "or"),
 		hostFuncs(scalarArithIn, out, "and_scalar", "or_scalar"),
 		handleSymbols(out),
@@ -130,6 +136,8 @@ func handleSymbols(resultOut types.Params) []*symbol.Symbol {
 			types.Params{{Name: "value", Type: tv()}},
 		),
 		symbol.InternalHostFunc("negate", handleIn, resultOut),
+		symbol.InternalHostFunc("widen", handleIn, resultOut),
+		symbol.InternalHostFunc("narrow", handleIn, resultOut),
 		symbol.InternalHostFunc("not", handleIn, resultOut),
 		symbol.InternalHostFunc(
 			"len",
@@ -198,6 +206,20 @@ func NewHost(
 	builder = bindScale[int16](builder, s, "i16")
 	builder = bindScale[int32](builder, s, "i32")
 	builder = bindScale[int64](builder, s, "i64")
+	builder = bindOrder[uint8, uint32](builder, s, "u8")
+	builder = bindOrder[uint16, uint32](builder, s, "u16")
+	builder = bindOrder[uint32, uint32](builder, s, "u32")
+	builder = bindOrder[uint64, uint64](builder, s, "u64")
+	builder = bindOrder[int8, uint32](builder, s, "i8")
+	builder = bindOrder[int16, uint32](builder, s, "i16")
+	builder = bindOrder[int32, uint32](builder, s, "i32")
+	builder = bindOrder[int64, uint64](builder, s, "i64")
+	builder = bindWiden[uint8](builder, s, "u8", telem.Uint8T)
+	builder = bindWiden[uint16](builder, s, "u16", telem.Uint16T)
+	builder = bindWiden[uint32](builder, s, "u32", telem.Uint32T)
+	builder = bindWiden[int8](builder, s, "i8", telem.Int8T)
+	builder = bindWiden[int16](builder, s, "i16", telem.Int16T)
+	builder = bindWiden[int32](builder, s, "i32", telem.Int32T)
 	builder = bindBool(builder, s)
 	builder = bindStr(builder, s, stringState)
 	builder = bindIndexConversions(builder)

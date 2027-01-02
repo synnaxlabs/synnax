@@ -235,6 +235,45 @@ func (r *Resolver) EmitSeriesScale(w *wasm.Writer, wID int, elemType types.Type)
 	r.emitImportCallWithSuffix(w, wID, "series", "scale", ct, suffixForType(elemType))
 }
 
+// EmitSeriesOrder emits a call that orders each element of an integer series against
+// the right operand, a series or a scalar of elemType. It gives an i8 series of -1, 0,
+// or 1. Each side has an f64 factor that converts it to a common unit.
+func (r *Resolver) EmitSeriesOrder(
+	w *wasm.Writer,
+	wID int,
+	elemType types.Type,
+	isScalar bool,
+) {
+	name, right := "order", types.I32()
+	if isScalar {
+		name, right = "order_scalar", elemType
+	}
+	ct := types.Function(types.FunctionProperties{
+		Inputs: types.Params{
+			{
+				Type: types.I32(),
+			},
+			{Type: right},
+			{Type: types.F64()},
+			{Type: types.F64()},
+		},
+		Outputs: types.Params{{Type: types.I32()}},
+	})
+	r.emitImportCallWithSuffix(w, wID, "series", name, ct, suffixForType(elemType))
+}
+
+// EmitSeriesWiden emits a call that converts a series of elemType, an integer of 32
+// bits or less, to an i64 series.
+func (r *Resolver) EmitSeriesWiden(w *wasm.Writer, wID int, elemType types.Type) {
+	r.emitSeriesUnary(w, wID, "widen", elemType)
+}
+
+// EmitSeriesNarrow emits a call that converts an i64 series to a series of elemType,
+// an integer of 32 bits or less. An element that does not fit wraps.
+func (r *Resolver) EmitSeriesNarrow(w *wasm.Writer, wID int, elemType types.Type) {
+	r.emitSeriesUnary(w, wID, "narrow", elemType)
+}
+
 var opToCompareName = map[string]string{
 	">":  "gt",
 	"<":  "lt",
@@ -338,11 +377,22 @@ func (r *Resolver) EmitSeriesIndex(w *wasm.Writer, wID int, elemType types.Type)
 
 // EmitSeriesNegate emits a call to series.negate for the given element type.
 func (r *Resolver) EmitSeriesNegate(w *wasm.Writer, wID int, elemType types.Type) {
+	r.emitSeriesUnary(w, wID, "negate", elemType)
+}
+
+// emitSeriesUnary emits a call to a series host function that takes one series handle
+// and returns a series handle.
+func (r *Resolver) emitSeriesUnary(
+	w *wasm.Writer,
+	wID int,
+	name string,
+	elemType types.Type,
+) {
 	ct := types.Function(types.FunctionProperties{
 		Inputs:  types.Params{{Type: types.I32()}},
 		Outputs: types.Params{{Type: types.I32()}},
 	})
-	r.emitImportCallWithSuffix(w, wID, "series", "negate", ct, suffixForType(elemType))
+	r.emitImportCallWithSuffix(w, wID, "series", name, ct, suffixForType(elemType))
 }
 
 // EmitSeriesLogical emits a call to a series logical operation. A scalar
@@ -420,6 +470,69 @@ func (r *Resolver) EmitAbs(w *wasm.Writer, wID int, t types.Type) {
 	r.EmitLocalCall(w, wID, AbsName(t), types.Function(types.FunctionProperties{
 		Inputs:  types.Params{{Type: t}},
 		Outputs: types.Params{{Type: t}},
+	}))
+}
+
+// Order identifies a module function that orders two 64-bit integers in two units of
+// one dimension.
+type Order struct {
+	// Type is the type of the two integers.
+	Type types.Type
+	// Whole is true when a whole factor converts the larger unit to the smaller one.
+	Whole bool
+	// LargerRight is true when the right integer is the one in the larger unit.
+	LargerRight bool
+}
+
+// Orders returns each order function that a module can hold.
+func Orders() []Order {
+	orders := make([]Order, 0, 8)
+	for _, t := range []types.Type{types.I64(), types.U64()} {
+		for _, whole := range []bool{true, false} {
+			for _, right := range []bool{false, true} {
+				orders = append(
+					orders,
+					Order{Type: t, Whole: whole, LargerRight: right},
+				)
+			}
+		}
+	}
+	return orders
+}
+
+// Name returns the name of the module function.
+func (o Order) Name() string {
+	factor, side := "scaled", "left"
+	if o.Whole {
+		factor = "whole"
+	}
+	if o.LargerRight {
+		side = "right"
+	}
+	return "$order_" + o.Type.String() + "_" + factor + "_" + side
+}
+
+// Inputs returns the inputs of the module function: the two integers, and then the
+// factor. A whole factor has the smallest and the largest integer that it can multiply
+// after it.
+func (o Order) Inputs() types.Params {
+	if o.Whole {
+		return types.Params{
+			{Type: o.Type},
+			{Type: o.Type},
+			{Type: o.Type},
+			{Type: o.Type},
+			{Type: o.Type},
+		}
+	}
+	return types.Params{{Type: o.Type}, {Type: o.Type}, {Type: types.F64()}}
+}
+
+// EmitOrder emits a call to the module function o, which gives an i32 of -1, 0, or 1.
+func (r *Resolver) EmitOrder(w *wasm.Writer, wID int, o Order) {
+	r.EmitLocalCall(w, wID, o.Name(), types.Function(types.FunctionProperties{
+		Inputs:  o.Inputs(),
+		Outputs: types.Params{{Type: types.I32()}},
 	}))
 }
 

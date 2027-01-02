@@ -10,6 +10,8 @@
 package types_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/types"
@@ -183,6 +185,31 @@ var _ = Describe("UnitScale", func() {
 		Entry("a 64-bit integer by the same factor",
 			in(types.I64(), 6e10), to(1), 6e10, false, true),
 	)
+})
+
+var _ = Describe("ScaleBounds", func() {
+	DescribeTable("Should give the bounds of the values that a factor keeps in i8",
+		func(factor float64, lower, upper int) {
+			gotLower, gotUpper := types.ScaleBounds[int8](factor)
+			Expect(gotLower).To(Equal(int8(lower)))
+			Expect(gotUpper).To(Equal(int8(upper)))
+		},
+		Entry("one", 1.0, -128, 127),
+		Entry("minutes to seconds", 60.0, -2, 2),
+		Entry("the magnitude of the minimum", 128.0, -1, 0),
+		Entry("a factor above i8", 1e9, 0, 0),
+		Entry("the first factor above u64", 0x1p64, 0, 0),
+		Entry("a factor above u64", 1e21, 0, 0),
+	)
+
+	It("Should give the bounds for 64 bits and for an unsigned type", func() {
+		lower, upper := types.ScaleBounds[int64](1000)
+		Expect(lower).To(Equal(int64(math.MinInt64 / 1000)))
+		Expect(upper).To(Equal(int64(math.MaxInt64 / 1000)))
+		first, last := types.ScaleBounds[uint64](1000)
+		Expect(first).To(BeZero())
+		Expect(last).To(Equal(uint64(math.MaxUint64 / 1000)))
+	})
 })
 
 var _ = Describe("UnitFactor", func() {

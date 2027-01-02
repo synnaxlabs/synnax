@@ -11,9 +11,11 @@ package types
 
 import (
 	"math"
+	"unsafe"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/telem"
+	xtypes "github.com/synnaxlabs/x/types"
 )
 
 // wholeFactorTolerance is the relative error under which a factor is a whole number.
@@ -139,6 +141,22 @@ func UnitScale(t Type, to *Unit) (factor float64, divide, exact bool) {
 		return down, true, true
 	}
 	return factor, false, false
+}
+
+// ScaleBounds returns the smallest and the largest value of T that stay in the range of
+// T when factor multiplies them. The factor is a whole number of 1 or more.
+func ScaleBounds[T xtypes.Integer](factor float64) (lower, upper T) {
+	quotient := func(limit uint64) uint64 {
+		if factor >= 0x1p64 {
+			return 0
+		}
+		return limit / uint64(factor)
+	}
+	if largest := ^T(0); largest > 0 {
+		return 0, T(quotient(uint64(largest)))
+	}
+	magnitude := uint64(1) << (8*unsafe.Sizeof(lower) - 1)
+	return -T(quotient(magnitude)), T(quotient(magnitude - 1))
 }
 
 // CommonUnit returns the smaller of a and b, or the one that is not nil.

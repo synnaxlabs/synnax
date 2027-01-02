@@ -407,6 +407,60 @@ var _ = Describe("Emit", func() {
 		)
 	})
 
+	Describe("EmitOrder", func() {
+		DescribeTable("should call the module function for the order",
+			func(o resolve.Order, name string, inputs ...types.Type) {
+				Expect(o.Name()).To(Equal(name))
+				Expect(o.Inputs()).To(HaveLen(len(inputs)))
+				for i, input := range o.Inputs() {
+					Expect(input.Type).To(Equal(inputs[i]))
+				}
+				Expect(resolve.Orders()).To(ContainElement(o))
+				resolver.EmitOrder(writer, writerID, o)
+				Expect(resolver.References(name)).To(BeTrue())
+				resolver.RegisterLocal(name, 0)
+				Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+				Expect(wasmModule.ImportCount()).To(BeZero())
+			},
+			Entry("a whole factor on the left",
+				resolve.Order{Type: types.I64(), Whole: true}, "$order_i64_whole_left",
+				types.I64(), types.I64(), types.I64(), types.I64(), types.I64()),
+			Entry("another factor on the right",
+				resolve.Order{Type: types.U64(), LargerRight: true},
+				"$order_u64_scaled_right", types.U64(), types.U64(), types.F64()),
+		)
+
+		It("should give each order function its own name", func() {
+			names := make(map[string]resolve.Order)
+			for _, o := range resolve.Orders() {
+				names[o.Name()] = o
+			}
+			Expect(names).To(HaveLen(8))
+		})
+	})
+
+	Describe("EmitSeriesOrder, EmitSeriesWiden, and EmitSeriesNarrow", func() {
+		DescribeTable("should import the host function for the element type",
+			func(ctx SpecContext, emit func(), name string) {
+				emit()
+				resolver.Finalize(wasmModule)
+				Expect(ImportNames(ctx, wasmModule)).To(ConsistOf(name))
+			},
+			Entry("order", func() {
+				resolver.EmitSeriesOrder(writer, writerID, types.I8(), false)
+			}, "order_i8"),
+			Entry("order_scalar", func() {
+				resolver.EmitSeriesOrder(writer, writerID, types.U64(), true)
+			}, "order_scalar_u64"),
+			Entry("widen", func() {
+				resolver.EmitSeriesWiden(writer, writerID, types.U16())
+			}, "widen_u16"),
+			Entry("narrow", func() {
+				resolver.EmitSeriesNarrow(writer, writerID, types.I32())
+			}, "narrow_i32"),
+		)
+	})
+
 	Describe("EmitSeriesIndexFrom", func() {
 		DescribeTable("should import the host function for the index type",
 			func(ctx SpecContext, t types.Type, name string) {

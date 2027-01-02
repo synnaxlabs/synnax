@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"fmt"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -215,6 +216,186 @@ var _ = Describe("Units of a series", func() {
 		Entry("f32 to a smaller unit", "f32", "1.5", "s", "ms", 1500.0),
 		Entry("f32 to a larger unit", "f32", "1500.0", "ms", "s", 1.5000001192092896),
 		Entry("f64 psi", "f64", "1.0", "psi", "kPa", 6.894757293168362),
+	)
+
+	comparisons := []string{">", "<", ">=", "<=", "==", "!="}
+
+	// An operator on two units gives the same result for two numbers, for two series,
+	// and for a series and a number.
+	forms := [][2]string{{"a", "b"}, {"xs", "ys"}, {"xs", "b"}, {"a", "ys"}}
+
+	operands := func(kind, left, right string) string {
+		var declarations strings.Builder
+		for _, operand := range [][3]string{{"a", "xs", left}, {"b", "ys", right}} {
+			value, unit, _ := strings.Cut(operand[2], " ")
+			fmt.Fprintf(
+				&declarations,
+				"%[1]s %[3]s %[4]s := %[5]s\n%[2]s series %[3]s %[4]s := [%[5]s]\n",
+				operand[0], operand[1], kind, unit, value,
+			)
+		}
+		return declarations.String()
+	}
+
+	DescribeTable("Should compare the values of two units before they wrap",
+		func(ctx SpecContext, kind, left, right string, order int) {
+			var (
+				body     strings.Builder
+				expected []string
+			)
+			body.WriteString(operands(kind, left, right) + "r := 0\n")
+			for i, op := range comparisons {
+				holds := []bool{
+					order > 0, order < 0, order >= 0, order <= 0, order == 0, order != 0,
+				}[i]
+				for j, form := range forms {
+					bit := i*len(forms) + j
+					value := form[0] + " " + op + " " + form[1]
+					if j == 0 {
+						fmt.Fprintf(&body, "if %s { r = r + %d }\n", value, 1<<bit)
+					} else {
+						fmt.Fprintf(
+							&body,
+							"s%d := %s\nif s%d[0] { r = r + %d }\n",
+							bit, value, bit, 1<<bit,
+						)
+					}
+					if holds {
+						expected = append(expected, value)
+					}
+				}
+			}
+			got := run(ctx, `
+			func check() {v i64} i64 {
+				`+body.String()+`
+				return r
+			}
+			x -> check() -> out`, telem.Int64T).Unmarshal[int64]()
+			Expect(got).To(HaveLen(1))
+			var actual []string
+			for i, op := range comparisons {
+				for j, form := range forms {
+					if got[0]&(1<<(i*len(forms)+j)) != 0 {
+						actual = append(actual, form[0]+" "+op+" "+form[1])
+					}
+				}
+			}
+			Expect(actual).To(Equal(expected))
+		},
+		Entry(nil, "i8", "3 min", "100 s", 1),
+		Entry(nil, "i8", "100 s", "3 min", -1),
+		Entry(nil, "i8", "-3 min", "-100 s", -1),
+		Entry(nil, "i8", "1 min", "60 s", 0),
+		Entry(nil, "i8", "3 min", "0 ns", 1),
+		Entry(nil, "i8", "0 min", "-1 ns", 1),
+		Entry(nil, "i8", "100 psi", "100 kPa", 1),
+		Entry(nil, "i8", "-100 psi", "100 kPa", -1),
+		Entry(nil, "u8", "5 min", "44 s", 1),
+		Entry(nil, "u8", "0 min", "0 s", 0),
+		Entry(nil, "i16", "10 min", "1000 ms", 1),
+		Entry(nil, "i16", "-32768 min", "32767 ms", -1),
+		Entry(nil, "u16", "3 min", "50000 ms", 1),
+		Entry(nil, "u16", "10 psi", "3411 Pa", 1),
+		Entry(nil, "i32", "100000 min", "1705032704 ms", 1),
+		Entry(nil, "i32", "2000000000 GPa", "1 pPa", 1),
+		Entry(nil, "i32", "-2147483648 h", "2147483647 ns", -1),
+		Entry(nil, "u32", "4000000000 d", "1 ns", 1),
+		Entry(nil, "u32", "3 min", "3906340864 ns", 1),
+		Entry(nil, "i64", "9223372036854775807 s", "-1000 ms", 1),
+		Entry(nil, "i64", "-1000 ms", "9223372036854775807 s", -1),
+		Entry(nil, "i64", "-9223372036854775808 s", "0 ms", -1),
+		Entry(nil, "i64", "10000000000 s", "9223372036854775807 ns", 1),
+		Entry(nil, "i64", "-10000000000 s", "-9223372036854775808 ns", -1),
+		Entry(nil, "i64", "9223372036854775 s", "9223372036854775001 ms", -1),
+		Entry(nil, "i64", "9223372036854775 s", "9223372036854775000 ms", 0),
+		Entry(nil, "i64", "-3 min", "-180 s", 0),
+		Entry(nil, "i64", "1 GPa", "9223372036854775807 pPa", 1),
+		Entry(nil, "i64", "-1 GPa", "-9223372036854775808 pPa", -1),
+		Entry(nil, "i64", "0 GPa", "0 pPa", 0),
+		Entry(nil, "i64", "9223372036854775807 psi", "9223372036854775807 Pa", 1),
+		Entry(nil, "i64", "-9223372036854775808 psi", "-9223372036854775808 Pa", -1),
+		Entry(nil, "i64", "5 psi", "34473 Pa", 0),
+		Entry(nil, "i64", "34474 Pa", "5 psi", 1),
+		Entry(nil, "u64", "18446744073709551615 s", "18446744073709551615 ms", 1),
+		Entry(nil, "u64", "18446744073709552 s", "384 ms", 1),
+		Entry(nil, "u64", "18446744073709551 s", "18446744073709551615 ms", -1),
+		Entry(nil, "u64", "1 GPa", "18446744073709551615 pPa", 1),
+		Entry(nil, "u64", "18446744073709551615 psi", "18446744073709551615 Pa", 1),
+	)
+
+	DescribeTable("Should calculate with the values of two units before they wrap",
+		func(ctx SpecContext, kind, left, op, right string, expected int) {
+			for _, form := range forms {
+				value := form[0] + " " + op + " " + form[1]
+				if form != forms[0] {
+					value = "(" + value + ")[0]"
+				}
+				got := run(ctx, `
+				func check() {v i64} i64 {
+					`+operands(kind, left, right)+`
+					return i64(`+value+`)
+				}
+				x -> check() -> out`, telem.Int64T).Unmarshal[int64]()
+				Expect(got).To(Equal([]int64{int64(expected)}), "%s", value)
+			}
+		},
+		Entry(nil, "i8", "3 min", "+", "1 s", -75),
+		Entry(nil, "i8", "3 min", "-", "1 s", -77),
+		Entry(nil, "i8", "3 min", "*", "1 s", -76),
+		Entry(nil, "i8", "3 min", "/", "2 s", 90),
+		Entry(nil, "i8", "-3 min", "/", "2 s", -90),
+		Entry(nil, "i8", "100 s", "/", "3 min", 0),
+		Entry(nil, "i8", "3 min", "/", "1 s", -76),
+		Entry(nil, "i8", "3 min", "%", "100 s", 80),
+		Entry(nil, "i8", "-3 min", "%", "100 s", -80),
+		Entry(nil, "i8", "100 s", "%", "3 min", 100),
+		Entry(nil, "i8", "100 psi", "+", "1 kPa", -78),
+		Entry(nil, "i8", "100 psi", "/", "100 kPa", 6),
+		Entry(nil, "i8", "100 psi", "%", "100 kPa", 89),
+		Entry(nil, "u8", "5 min", "/", "100 s", 3),
+		Entry(nil, "u8", "5 min", "%", "200 s", 100),
+		Entry(nil, "u8", "5 min", "-", "1 s", 43),
+		Entry(nil, "i16", "10 min", "/", "10000 ms", 60),
+		Entry(nil, "i16", "10 min", "%", "7000 ms", 5000),
+		Entry(nil, "u16", "3 min", "/", "50000 ms", 3),
+		Entry(nil, "u16", "3 min", "%", "50000 ms", 30000),
+		Entry(nil, "i32", "100000 min", "/", "6000 ms", 1000000),
+		Entry(nil, "i32", "100001 min", "%", "7000 ms", 3000),
+		Entry(nil, "i32", "7 ns", "%", "2000000000 d", 7),
+		Entry(nil, "i32", "-2147483648 h", "+", "1 ns", 1),
+		Entry(nil, "u32", "3 min", "/", "4000000000 ns", 45),
+		Entry(nil, "u32", "3 min", "%", "3906340864 ns", 308320256),
+		Entry(nil, "i64", "5 s", "/", "300 ms", 16),
+		Entry(nil, "i64", "5 s", "%", "300 ms", 200),
+	)
+
+	DescribeTable("Should calculate a compound operator before a value wraps",
+		func(ctx SpecContext, kind, op string, expected int) {
+			for _, form := range forms {
+				target := form[0]
+				result := target
+				if target == "xs" {
+					result = "xs[0]"
+				}
+				if target == "a" && form[1] == "ys" {
+					continue
+				}
+				got := run(ctx, `
+				func check() {v i64} i64 {
+					`+operands(kind, "100 s", "3 min")+
+					target+" "+op+" "+form[1]+`
+					return i64(`+result+`)
+				}
+				x -> check() -> out`, telem.Int64T).Unmarshal[int64]()
+				Expect(got).To(Equal([]int64{int64(expected)}), "%s", target+op+form[1])
+			}
+		},
+		Entry(nil, "i8", "+=", 24),
+		Entry(nil, "i8", "-=", -80),
+		Entry(nil, "i8", "%=", 100),
+		Entry(nil, "i8", "/=", 0),
+		Entry(nil, "i32", "%=", 100),
+		Entry(nil, "i64", "%=", 100),
 	)
 
 	DescribeTable("Should convert an integer element of 32 bits or less",
