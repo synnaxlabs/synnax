@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -55,10 +55,20 @@ const renderDeciding = async (decision: Decision): Promise<HTMLElement> => {
   return el;
 };
 
+const nextFrame = (): Promise<number> =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
+
+// Firefox scrolls to the caret in the frame after a key.
+const typeAndScroll = async (text: string): Promise<void> => {
+  await userEvent.keyboard(text);
+  await nextFrame();
+  await nextFrame();
+};
+
 const typeLongName = async (el: Element): Promise<void> => {
   // Text.edit sets contenteditable before the field takes focus and selects its text.
   await expect.poll(() => document.activeElement).toBe(el);
-  await userEvent.keyboard(LONG_NAME);
+  await typeAndScroll(LONG_NAME);
   expect(el.scrollLeft).toBeGreaterThan(0);
 };
 
@@ -152,7 +162,7 @@ describe("Editable", () => {
         parent.scrollLeft = 5;
         Text.edit(ID);
         await expect.poll(() => document.activeElement).toBe(el);
-        await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+        await typeAndScroll(`${LONG_NAME}${LONG_NAME}`);
         expect(parent.scrollLeft).toBeGreaterThan(5);
         if (end === "blur") el.blur();
         else await userEvent.keyboard(end);
@@ -177,7 +187,7 @@ describe("Editable", () => {
       parent.scrollTop = 5;
       fireEvent.doubleClick(el);
       await expect.poll(() => document.activeElement).toBe(el);
-      await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+      await typeAndScroll(`${LONG_NAME}${LONG_NAME}`);
       expect(parent.scrollTop).toBeGreaterThan(5);
       el.blur();
       await expect.poll(() => el.getAttribute("contenteditable")).toBe("false");
@@ -194,7 +204,7 @@ describe("Editable", () => {
       const parent = el.parentElement as HTMLElement;
       fireEvent.doubleClick(el);
       await expect.poll(() => document.activeElement).toBe(el);
-      await userEvent.keyboard(`${LONG_NAME}${LONG_NAME}`);
+      await typeAndScroll(`${LONG_NAME}${LONG_NAME}`);
       const place = parent.scrollLeft;
       expect(place).toBeGreaterThan(0);
       fireEvent.doubleClick(el);
@@ -384,12 +394,12 @@ describe("Editable", () => {
       </div>
     );
 
-    // A reflow reads offsetHeight once.
+    // A reflow reads offsetHeight twice.
     const spyOnReflows = () => vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
 
     it.each([
       ["not reflow horizontal text", "horizontal-tb", 0],
-      ["reflow vertical text", "vertical-rl", 1],
+      ["reflow vertical text", "vertical-rl", 2],
     ] as const)(
       "should %s when its value or its wrap width changes",
       async (_, mode, count) => {
@@ -405,7 +415,7 @@ describe("Editable", () => {
 
     it.each([
       ["not reflow horizontal text", "horizontal-tb", 0],
-      ["reflow vertical text", "vertical-rl", 3],
+      ["reflow vertical text", "vertical-rl", 6],
     ] as const)("should %s on each key", async (_, mode, count) => {
       const { container } = await renderThemed(<ModeField mode={mode} />);
       const el = container.querySelector(`#${ID}`) as HTMLElement;

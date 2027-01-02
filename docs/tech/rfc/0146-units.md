@@ -92,9 +92,11 @@ Channel struct {
   it: after a move, new data would sit under the wrong entry.
 - **Size**: A channel that never had a unit stores one empty map.
 - **Clients**: `APIChannel` gets `unit` as text, and `units` and `unit_key`, the entry
-  of new samples, for the channel page. Only `set_unit` and `label_unit` (§3.4) write
-  the two fields, never a patch action, and a writer that names a new unit adds its
-  entry with a `label_unit` action (§3.3).
+  of new samples, for the channel page. A client writes the two fields only with
+  `set_unit` and `label_unit` (§3.4), never with a patch action. The Core alone picks
+  the entry: after a `set_unit` it sends both fields to each client as `set` actions.
+  Until then, the client that sent the change shows the new text beside the old entry. A
+  writer that names a new unit adds its entry with a `label_unit` action (§3.3).
 - **Numbers only**: A unit on a channel that holds no numbers, such as text, does
   nothing. The Core accepts it, a change of the data type leaves both fields alone, and
   `APIChannel` gives the text as stored. Every reader ignores the unit of a series with

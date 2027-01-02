@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/channel/Folder.css";
-
 import type { channel } from "@synnaxlabs/client";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement } from "react";
 
+import { Aside } from "@/channel/Aside";
 import { useResult } from "@/channel/queries";
-import { CSS } from "@/css";
 
 /**
  * @returns the names of the folders on the channel's path, joined as the path joins
@@ -39,20 +36,12 @@ export const useFolder = (ch: channel.Channel): string | undefined => {
   return folderOf(data ?? ch);
 };
 
-const CLASS = CSS.BE("channel", "folder");
-
 interface NameProps {
   folder?: string;
 }
 
-const Name = ({ folder }: NameProps): ReactElement | null => {
-  if (folder == null) return null;
-  return (
-    <Text.Text level="small" color={9} overflow="fade" className={CLASS}>
-      {folder}
-    </Text.Text>
-  );
-};
+const Name = ({ folder }: NameProps): ReactElement | null =>
+  folder == null ? null : <Aside>{folder}</Aside>;
 
 const ReadFolder = ({ channel: ch }: FolderProps): ReactElement => (
   <Name folder={useFolder(ch)} />

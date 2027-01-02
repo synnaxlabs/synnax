@@ -178,6 +178,52 @@ var _ = Describe("CompileModule", func() {
 			"export struct tank { pt chan f64, }\nexport ox := tank{pt = p}", false),
 	)
 
+	// compileImporter compiles source, a module that reads the channel p in unit and
+	// imports from modules.
+	compileImporter := func(
+		ctx SpecContext, source string, modules map[string]string, unit string,
+	) arc.Program {
+		GinkgoHelper()
+		return MustSucceed(arc.CompileModule(
+			ctx,
+			arc.Text{Raw: source},
+			moduleRoot(modules, channelSymbols(map[string]channelDef{
+				"p": {dt: units.In(types.F64(), unit), id: 100},
+			})),
+		))
+	}
+
+	DescribeTable("Should compile the code that it reads from a module",
+		func(ctx SpecContext, source string, functions ...string) {
+			program := compileImporter(ctx, source, map[string]string{
+				"base":   "export func one() i64 { return 1 }",
+				"middle": "import base\nexport func two() i64 { return base.one() * 2 }",
+			}, "psi")
+			for _, name := range functions {
+				MustBeOK(program.Functions.Find(name))
+			}
+		},
+		Entry("that it imports",
+			"import base\nexport func f() i64 { return base.one() }", "base.one"),
+		Entry("that an imported module imports",
+			"import middle\nexport func f() i64 { return middle.two() }",
+			"middle.two", "base.one"),
+	)
+
+	DescribeTable("Should compile to other code after a change of unit in a module",
+		func(ctx SpecContext, imported string, same bool) {
+			const source = "import gauge\nexport func f() bool { return gauge.high() }"
+			modules := map[string]string{"gauge": imported}
+			psi := compileImporter(ctx, source, modules, "psi")
+			bar := compileImporter(ctx, source, modules, "bar")
+			Expect(slices.Equal(psi.WASM, bar.WASM)).To(Equal(same))
+		},
+		Entry("that converts a number",
+			"export func high() bool { return p > 50psi }", false),
+		Entry("but not in one that converts none",
+			"export func high() bool { return p > 50 }", true),
+	)
+
 	It("Should return the errors of a module", func(ctx SpecContext) {
 		Expect(arc.CompileModule(
 			ctx,

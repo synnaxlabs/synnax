@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -202,6 +202,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:      statusSvc,
 		Group:       groupSvc,
 	}))
+	StartRun(channelGraph.Run)
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
 		Framer:       node.Framer,

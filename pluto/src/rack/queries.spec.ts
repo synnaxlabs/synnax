@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { rack, status, TimeStamp } from "@synnaxlabs/client";
-import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  holdChanges,
+  spyOnSend,
+  waitForCacheCurrent,
+} from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -108,10 +113,16 @@ describe("queries", () => {
         const [owned] = await client.statuses.retrieve({
           owners: [rack.resourceID(testRack.key)],
         });
-        await client.statuses.delete(owned.key);
         const local = createTestClient();
-        await local.racks.retrieve(testRack.key);
+        const changes = holdChanges(local);
         const localWrapper = await createAsyncSynnaxWrapper({ client: local });
+        changes.engage();
+        await client.statuses.delete(owned.key);
+        // A go-live, a drop, or a miss of the change stream fetches the rack again. A
+        // held change keeps the stream still, so none comes during the count.
+        await expect.poll(changes.held).toBeGreaterThan(0);
+        await waitForCacheCurrent(local);
+        await local.racks.retrieve(testRack.key);
         const send = spyOnSend(local);
         const render = async () =>
           await renderHookSuspended(() => Rack.use({ key: testRack.key }), {

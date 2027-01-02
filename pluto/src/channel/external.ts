@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ export * from "@/channel/drop";
 export * from "@/channel/Folder";
 export * from "@/channel/HaulPreview";
 export * from "@/channel/Icons";
+export * from "@/channel/MatchedPoint";
 export * from "@/channel/menu";
 export * from "@/channel/queries";
 export * from "@/channel/resolveIcon";

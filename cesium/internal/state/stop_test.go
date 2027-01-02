@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,12 +20,12 @@ import (
 )
 
 var _ = Describe("The stop of Run", func() {
-	It("Should close Done once Run returns", func() {
+	It("Should close Done once Run returns", func(ctx SpecContext) {
 		s := MustSucceed(state.Open(config(&appended{}), head(1, 1)))
-		ctx, cancel := context.WithCancel(context.Background())
+		runCtx, cancel := context.WithCancel(ctx)
 		DeferCleanup(cancel)
 		ran := make(chan error, 1)
-		go func() { ran <- s.Run(ctx) }()
+		go func() { ran <- s.Run(runCtx) }()
 		Consistently(s.Done()).ShouldNot(BeClosed())
 		cancel()
 		Eventually(ran).Should(Receive(BeNil()))
@@ -33,15 +33,15 @@ var _ = Describe("The stop of Run", func() {
 	})
 
 	It("Should run the requests that come after the context of Run ends until After "+
-		"closes, then refuse new ones", func() {
+		"closes, then refuse new ones", func(ctx SpecContext) {
 		after := make(chan struct{})
 		cfg := config(&appended{})
 		cfg.After = after
 		s := MustSucceed(state.Open(cfg, head(1, 1)))
-		ctx, cancel := context.WithCancel(context.Background())
+		runCtx, cancel := context.WithCancel(ctx)
 		cancel()
 		ran := make(chan error, 1)
-		go func() { ran <- s.Run(ctx) }()
+		go func() { ran <- s.Run(runCtx) }()
 		Expect(s.Settle()).To(Succeed())
 		Consistently(s.Done()).ShouldNot(BeClosed())
 		Expect(s.Settle()).To(Succeed())
@@ -50,12 +50,14 @@ var _ = Describe("The stop of Run", func() {
 		Expect(s.Settle()).To(MatchError(ContainSubstring("state is closed")))
 	})
 
-	It("Should return its error at once when a step fails the state", func() {
+	It("Should return its error at once when a step fails the state", func(
+		ctx SpecContext,
+	) {
 		s := MustSucceed(state.Open(config(&appended{}), sample()))
-		ctx, cancel := context.WithCancel(context.Background())
+		runCtx, cancel := context.WithCancel(ctx)
 		DeferCleanup(cancel)
 		ran := make(chan error, 1)
-		go func() { ran <- s.Run(ctx) }()
+		go func() { ran <- s.Run(runCtx) }()
 		Expect(s.Durable(5, []log.Record{&log.Drop{Key: 6}})).To(Succeed())
 		Eventually(ran).Should(Receive(MatchError(
 			ContainSubstring("entry 5 follows entry 9"),

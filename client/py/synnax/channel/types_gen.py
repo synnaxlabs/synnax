@@ -77,11 +77,14 @@ class Point(BaseModel):
             cannot retrieve it.
         address: Names the place on the device, such as a port, a register, or a topic.
             Empty when the task names only the device.
+        names: Are the other names of the address, such as the terminal of a digital
+            line.
         disabled: Is whether the task skips the point.
     """
 
     device: resource.ID | None = None
     address: str = ""
+    names: list[str] = Field(default_factory=list)
     disabled: bool = False
 
 
@@ -236,8 +239,7 @@ class AffectedProgram(BaseModel):
     compile, after a change of a channel.
 
     Attributes:
-        record: Is the Arc, the channel that the calculation writes, or the task that
-            sends out commands.
+        record: Is the Arc, the channel that the calculation writes, or the task.
         name: Is the name of the record.
         changes: Is each change in the program of the record, in the order of its text.
     """
@@ -273,6 +275,9 @@ class RetrieveRequest(BaseModel):
         limit: Is the most channels to return.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
+        by_point: Makes the search term also match a channel by the name of a device and
+            the address where a task uses it there, such as "daq left ain2". It is for
+            lists that a person reads.
         project: Is the project to read each path of the where in, and each name of a
             strict where: from the top of the project and of the Global tier. An absent
             project reads them in every project. A project that does not exist fails as
@@ -294,6 +299,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_uses: bool = False
     include_path: bool = False
+    by_point: bool = False
     project: project_.Key | None = None
     strict: bool = False
 

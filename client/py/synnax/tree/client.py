@@ -29,7 +29,7 @@ from synnax.impact import (
     UnitPlan,
     UnitPlanParams,
 )
-from synnax.impact.client import _wire_picks
+from synnax.impact.client import _one_per_path, _wire_picks
 from synnax.tree import checkout as git
 from synnax.tree.errors import GitError, UnknownProjectError
 from x.fs import FilePath
@@ -140,7 +140,8 @@ class Client:
         :returns: The files that the export did not write, and the links that the files
             leave out.
         :raises NotFoundError: If a project does not exist.
-        :raises AccessDenied: If the caller cannot retrieve one of the records.
+        :raises AccessDenied: If the caller cannot retrieve one of the records, or a
+            record that a file links to.
         :raises ValidationError: If prune would delete the files of a folder that is not
             the root of a tree, or if the Core sends a file that is not in the tree.
             Then it writes nothing.
@@ -241,7 +242,7 @@ class Client:
                 project=found.project,
                 commit=unit.commit,
                 base_commit=base_commit,
-                picks=_one_per_path(picks or []),
+                picks=_one_per_path(picks),
                 holder_picks=_wire_picks(holder_picks),
             ),
             files=files,
@@ -379,15 +380,6 @@ class Client:
             _token=res.token,
             _upload=upload,
         )
-
-
-def _one_per_path(picks: list[UnitPick]) -> list[UnitPick]:
-    paths = set[str]()
-    for pick in picks:
-        if pick.path in paths:
-            raise ValidationError(f"two picks for the path {pick.path}")
-        paths.add(pick.path)
-    return picks
 
 
 def _is_sent(path: str, unit: str) -> bool:

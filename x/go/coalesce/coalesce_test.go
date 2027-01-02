@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,16 +44,17 @@ func (r *recorder) handled() map[int]string {
 }
 
 var _ = Describe("Worker", func() {
-	It("Should fail without a Handle function", func(ctx SpecContext) {
-		Expect(coalesce.Open[int, string](ctx)).Error().
+	It("Should fail without a Handle function", func() {
+		Expect(coalesce.New[int, string]()).Error().
 			To(MatchError(ContainSubstring("handle")))
 	})
 
-	It("Should handle every key added from many goroutines", func(ctx SpecContext) {
+	It("Should handle every key added from many goroutines", func() {
 		rec := &recorder{}
-		w := DeferClose(MustOpen(coalesce.Open(ctx, coalesce.Config[int, string]{
+		w := MustSucceed(coalesce.New(coalesce.Config[int, string]{
 			Handle: rec.handle,
-		})))
+		}))
+		StartRun(w.Run)
 		var wg sync.WaitGroup
 		for g := range 8 {
 			wg.Go(func() {
@@ -70,13 +71,13 @@ var _ = Describe("Worker", func() {
 		Eventually(rec.handled).Should(Equal(want))
 	})
 
-	It("Should hand only the latest value of a key to Handle", func(ctx SpecContext) {
+	It("Should hand only the latest value of a key to Handle", func() {
 		var (
 			started = make(chan struct{})
 			release = make(chan struct{})
 			calls   = make(chan map[int]string, 2)
 		)
-		w := DeferClose(MustOpen(coalesce.Open(ctx, coalesce.Config[int, string]{
+		w := MustSucceed(coalesce.New(coalesce.Config[int, string]{
 			Handle: func(_ context.Context, latest map[int]string) {
 				if _, ok := latest[0]; ok {
 					close(started)
@@ -84,7 +85,8 @@ var _ = Describe("Worker", func() {
 				}
 				calls <- latest
 			},
-		})))
+		}))
+		StartRun(w.Run)
 		w.Add(0, "hold")
 		Eventually(started).Should(BeClosed())
 		w.Add(1, "set")
@@ -97,13 +99,13 @@ var _ = Describe("Worker", func() {
 
 	It(
 		"Should merge a value with the one that waits for its key",
-		func(ctx SpecContext) {
+		func() {
 			var (
 				started = make(chan struct{})
 				release = make(chan struct{})
 				calls   = make(chan map[int]string, 2)
 			)
-			w := DeferClose(MustOpen(coalesce.Open(ctx, coalesce.Config[int, string]{
+			w := MustSucceed(coalesce.New(coalesce.Config[int, string]{
 				Handle: func(_ context.Context, latest map[int]string) {
 					if _, ok := latest[0]; ok {
 						close(started)
@@ -114,7 +116,8 @@ var _ = Describe("Worker", func() {
 				Merge: func(waiting, added string) string {
 					return waiting + "+" + added
 				},
-			})))
+			}))
+			StartRun(w.Run)
 			w.Add(0, "hold")
 			Eventually(started).Should(BeClosed())
 			w.Add(1, "a")
@@ -126,50 +129,41 @@ var _ = Describe("Worker", func() {
 		},
 	)
 
-	It("Should end the context of a running Handle on Close", func(ctx SpecContext) {
+	It("Should handle a value added before Run", func() {
+		rec := &recorder{}
+		w := MustSucceed(coalesce.New(coalesce.Config[int, string]{
+			Handle: rec.handle,
+		}))
+		w.Add(1, "v")
+		StartRun(w.Run)
+		Eventually(rec.handled).Should(Equal(map[int]string{1: "v"}))
+	})
+
+	It("Should end the context of a running Handle when Run stops", func() {
 		started := make(chan struct{})
-		w := MustOpen(coalesce.Open(ctx, coalesce.Config[int, string]{
+		w := MustSucceed(coalesce.New(coalesce.Config[int, string]{
 			Handle: func(ctx context.Context, _ map[int]string) {
 				close(started)
 				<-ctx.Done()
 			},
 		}))
+		stop := StartRun(w.Run)
 		w.Add(1, "v")
 		Eventually(started).Should(BeClosed())
-		Expect(w.Close()).To(Succeed())
+		stop()
 	})
 
-	It("Should end the context of a running Handle when ctx ends", func(
-		ctx SpecContext,
-	) {
-		var (
-			started = make(chan struct{})
-			ended   = make(chan struct{})
-		)
-		parent, cancel := context.WithCancel(ctx)
-		w := DeferClose(MustOpen(coalesce.Open(parent, coalesce.Config[int, string]{
-			Handle: func(ctx context.Context, _ map[int]string) {
-				close(started)
-				<-ctx.Done()
-				close(ended)
-			},
-		})))
-		w.Add(1, "v")
-		Eventually(started).Should(BeClosed())
-		cancel()
-		Eventually(ended).Should(BeClosed())
-	})
-
-	It("Should not wait in Add while Handle runs", func(ctx SpecContext) {
+	It("Should not wait in Add while Handle runs", func() {
 		release := make(chan struct{})
-		w := DeferClose(MustOpen(coalesce.Open(ctx, coalesce.Config[int, string]{
+		w := MustSucceed(coalesce.New(coalesce.Config[int, string]{
 			Handle: func(ctx context.Context, _ map[int]string) {
 				select {
 				case <-release:
 				case <-ctx.Done():
 				}
 			},
-		})))
+		}))
+		StartRun(w.Run)
 		DeferCleanup(func() { close(release) })
 		done := make(chan struct{})
 		go func() {

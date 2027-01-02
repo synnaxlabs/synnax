@@ -237,6 +237,7 @@ fctx
 feedthrough
 feff
 femtokelvins
+fernandes
 ffdhe
 ffdxq
 fflate
@@ -284,6 +285,7 @@ gitdir
 githubcli
 gitlinks
 gitremoteversions
+gittestutil
 gleak
 globex
 glog
@@ -447,6 +449,7 @@ luks
 lumpur
 lvclass
 lvdt
+machado
 macroend
 maintidx
 makeflags
@@ -568,6 +571,7 @@ okdot
 oldlayout
 oldnew
 olet
+oliveira
 omittable
 omitzero
 omron
@@ -940,6 +944,7 @@ vulns
 vxcan
 wago
 warningf
+warnw
 wazero
 wcsnicmp
 wdac

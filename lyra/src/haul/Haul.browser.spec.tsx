@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -102,6 +102,48 @@ describe("Haul", () => {
       </Dialog.Frame>
     ));
     expect(started.open).toBe(true);
+  });
+
+  it("should drop what a user drags with the mouse", async () => {
+    const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+    const onResolve = vi.fn<Haul.OnResolve>();
+    const MouseSource = (): ReactElement => {
+      const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
+      return (
+        <div
+          draggable
+          onDragStart={(event) =>
+            startDrag({ event, items: ITEMS, preview: <span>Cat</span> })
+          }
+          onDragEnd={onDragEnd}
+        >
+          Source
+        </div>
+      );
+    };
+    const MouseTarget = (): ReactElement => {
+      Haul.useOnResolve(onResolve);
+      const props = Haul.useDropTarget({
+        type: "test-target",
+        canDrop: Haul.canDropOfType("cat"),
+        onDrop,
+      });
+      return (
+        <div style={{ height: 100 }} {...props}>
+          Target
+        </div>
+      );
+    };
+    await renderThemed(
+      <Haul.Provider>
+        <MouseSource />
+        <MouseTarget />
+      </Haul.Provider>,
+    );
+    await userEvent.dragAndDrop(page.getByText("Source"), page.getByText("Target"));
+    await expect.poll(() => onResolve.mock.calls).toEqual([[true]]);
+    expect(onDrop).toHaveBeenCalledOnce();
+    expect(mustAt(onDrop.mock.calls, 0)[0].items).toEqual(ITEMS);
   });
 
   describe("preview", () => {

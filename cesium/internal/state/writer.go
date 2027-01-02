@@ -1035,7 +1035,7 @@ func (w *Writer) Commit(
 	withheld []uint32,
 	commits ...*log.Commit,
 ) ([]Backfill, error) {
-	if err := w.s.retry(context.Background(), func() (<-chan struct{}, error) {
+	if err := w.s.retry(func() (<-chan struct{}, error) {
 		w.commit = commitRequest{
 			w:         w,
 			withheld:  withheld,

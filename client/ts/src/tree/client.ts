@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -103,7 +103,8 @@ export class Client {
    * Returns the records of the Core as the files of a tree, with one JSON file per
    * record, and the links that the files leave out. With no options, the files hold
    * every record. Throws a `NotFoundError` when a project does not exist, and an
-   * `AccessDeniedError` when the caller cannot retrieve one of the records.
+   * `AccessDeniedError` when the caller cannot retrieve one of the records, or a record
+   * that a file links to.
    */
   async export({
     projects = [],
@@ -212,21 +213,16 @@ export class Client {
 
 const toParams = (
   { path, project, newProject = false, commit, base }: Unit,
-  { picks = [], holderPicks }: PlanOptions,
+  { picks, holderPicks }: PlanOptions,
 ): z.input<typeof impact.unitPlanParamsZ> => {
   if (path !== "" && project == null && !newProject)
     throw new ValidationError(`${path} needs a project, or newProject`);
-  const paths = new Set<string>();
-  for (const { path } of picks) {
-    if (paths.has(path)) throw new ValidationError(`two picks for the path ${path}`);
-    paths.add(path);
-  }
   return {
     path,
     project,
     commit,
     baseCommit: base?.commit,
-    picks,
+    picks: impact.onePerPath(picks),
     holderPicks: impact.wirePicks(holderPicks),
   };
 };

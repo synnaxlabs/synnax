@@ -67,7 +67,7 @@ func (s *Service) Commit(
 	if err != nil {
 		return "", err
 	}
-	p, err := s.projectOf(ctx, tx, c)
+	p, err := s.projectOf(ctx, tx, c.Project)
 	if err != nil {
 		return "", err
 	}
@@ -77,12 +77,10 @@ func (s *Service) Commit(
 	if followed, err = s.cfg.Remote.CatchUp(ctx, tx, followed, author); err != nil {
 		return "", err
 	}
-	r, err := s.readRepository(ctx, tx, followed)
+	r, err := s.readOwn(ctx, tx, followed)
 	if err != nil {
 		return "", err
 	}
-	// The commit goes on the branch of the Core, which CatchUp can leave as it was.
-	r.head = r.own
 	unit, err := s.compareUnit(ctx, tx, r, p, allowed)
 	if err != nil {
 		return "", err
@@ -91,41 +89,85 @@ func (s *Service) Commit(
 	if err != nil {
 		return "", err
 	}
+	return s.commitLines(ctx, tx, staged{
+		repository: r,
+		unit:       unit,
+		lines:      lines,
+		branch:     followed.Remote.Branch,
+		author:     author,
+		message:    c.Message,
+	}, allowed)
+}
+
+// readOwn reads the branch f as tx holds it, with the branch of the Core as its head:
+// the one that a commit goes on, and that CatchUp can leave as it was.
+func (s *Service) readOwn(
+	ctx context.Context,
+	tx gorp.Tx,
+	f remote.Followed,
+) (*repository, error) {
+	r, err := s.readRepository(ctx, tx, f)
+	if err != nil {
+		return nil, err
+	}
+	r.head = r.own
+	return r, nil
+}
+
+// staged is a commit of lines, which are lines of unit, on branch. The head of
+// repository is the head of branch.
+type staged struct {
+	repository *repository
+	unit       comparison
+	lines      []line
+	branch     string
+	author     git.Author
+	message    string
+}
+
+// commitLines makes the commit c in tx and returns its hash, or the head of the branch
+// when c changes nothing. It returns the errors that Commit documents for a file.
+func (s *Service) commitLines(
+	ctx context.Context,
+	tx gorp.Tx,
+	c staged,
+	allowed func(resource.ID) bool,
+) (git.Hash, error) {
 	// An error that names a file comes after the check that the person can see it.
-	for _, l := range lines {
-		if err = s.refuse(ctx, tx, allowed, l); err != nil {
+	for _, l := range c.lines {
+		if err := s.refuse(ctx, tx, allowed, l); err != nil {
 			return "", err
 		}
-		if l.hidden {
+		if l.hiddenLink() {
 			return "", errors.Wrapf(
 				access.ErrDenied,
-				"%s links to a record that %s cannot retrieve", l.Path, author.Name,
+				"%s links to a record that %s cannot retrieve", l.Path, c.author.Name,
 			)
 		}
 	}
-	if err = checkConflicts(lines); err != nil {
+	if err := checkConflicts(c.lines); err != nil {
 		return "", err
 	}
-	change, err := unit.changeOf(r, lines)
+	change, err := c.unit.changeOf(c.repository, c.lines)
 	if err != nil {
 		return "", err
 	}
-	change.Author, change.Message = author, c.Message
-	return s.cfg.Git.NewWriter(tx).Commit(ctx, followed.Remote.Branch, change)
+	change.Author, change.Message = c.author, c.message
+	return s.cfg.Git.NewWriter(tx).Commit(ctx, c.branch, change)
 }
 
-// projectOf returns the project of c, or nil for the Global tier.
+// projectOf returns the project with key, or nil for the Global tier when key is nil.
 func (s *Service) projectOf(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	c Commit,
+	key *project.Key,
 ) (*project.Project, error) {
-	if c.Project == nil {
+	if key == nil {
 		return nil, nil
 	}
 	var p project.Project
 	if err := s.cfg.Project.NewRetrieve().
-		Where(project.MatchKeys(*c.Project)).
+		Where(project.MatchKeys(*key)).
 		Entry(&p).
 		Exec(ctx, snap); err != nil {
 		return nil, err

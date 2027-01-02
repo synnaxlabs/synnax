@@ -3057,6 +3057,23 @@ func AnalyzeModule(
 	return analyze(ctx, t, root, true, cfgs)
 }
 
+// AnalyzeLinkedModule is AnalyzeModule, with the functions of each module that root
+// loaded in the result, so that it compiles.
+func AnalyzeLinkedModule(
+	ctx context.Context,
+	t Text,
+	root *symbol.Symbol,
+	cfgs ...parser.Config,
+) (ir.IR, *diagnostics.Diagnostics) {
+	i, diag := AnalyzeModule(ctx, t, root, cfgs...)
+	if l := loaderOf(root); l != nil {
+		for _, u := range l.loaded() {
+			i.Functions = append(i.Functions, u.ir.Functions...)
+		}
+	}
+	return i, diag
+}
+
 func analyze(
 	ctx context.Context,
 	t Text,

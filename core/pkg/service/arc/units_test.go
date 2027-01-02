@@ -270,8 +270,8 @@ var _ = Describe("Units", func() {
 				Name:     name,
 				Virtual:  true,
 				DataType: t,
-				Unit:     1,
-				Units:    map[channel.UnitKey]string{0: "psi", 1: "bar"},
+				Unit:     40_000,
+				Units:    map[channel.UnitKey]string{0: "psi", 40_000: "bar"},
 			}}
 			createChannels(ctx, chs)
 			return chs[0]
@@ -305,7 +305,7 @@ var _ = Describe("Units", func() {
 				To(ConsistOf(psi(ch), channel.UnitUse{Channel: out.Key()}))
 			Expect(MustSucceed(svc.CompileProgram(ctx, follows)).ProgramUnits).
 				To(ConsistOf(
-					channel.UnitUse{Channel: ch.Key(), Unit: 1},
+					channel.UnitUse{Channel: ch.Key(), Unit: 40_000},
 					channel.UnitUse{Channel: out.Key()},
 				))
 		})
@@ -2096,7 +2096,40 @@ var _ = Describe("Units", func() {
 					Record: arc.ResourceID(module),
 					Name:   "lc_exporter",
 					Changes: []channel.ProgramChange{{
-						Message: "the module converts other numbers, or exports one " +
+						Message: "the module, or a module that it imports, " +
+							"converts other numbers, or exports one " +
+							"in another unit",
+					}},
+				},
+			))
+		})
+
+		It("Should name what changes in a module that imports a module", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_chained")
+			label(ctx, &ch, "psi")
+			inner := create(ctx, arc.TypeModule, "lc_inner",
+				"export func high() bool { return lc_chained > 50psi }")
+			used(ctx, inner, ch.Key())
+			outer := create(ctx, arc.TypeModule, "lc_outer",
+				"import lc_inner\n\n"+
+					"export func alarm() bool { return lc_inner.high() }")
+			used(ctx, outer, ch.Key())
+			Expect(affected(ctx, labeled(ch, "bar"))).To(ConsistOf(
+				channel.AffectedProgram{
+					Record: arc.ResourceID(inner),
+					Name:   "lc_inner",
+					Changes: []channel.ProgramChange{
+						{Line: 1, Message: "50psi is 3.44738 bar"},
+					},
+				},
+				channel.AffectedProgram{
+					Record: arc.ResourceID(outer),
+					Name:   "lc_outer",
+					Changes: []channel.ProgramChange{{
+						Message: "the module, or a module that it imports, " +
+							"converts other numbers, or exports one " +
 							"in another unit",
 					}},
 				},
@@ -2109,8 +2142,11 @@ var _ = Describe("Units", func() {
 				ctx, arc.TypeAutomation, "lc_ignoring", "lc_ignored > 50psi -> au_out",
 			)
 			used(ctx, key, ch.Key())
+			By("Giving the channel its first unit")
+			Expect(affected(ctx, labeled(ch, "bar"))).To(BeEmpty())
 			label(ctx, &ch, "bar")
 			adopt(ctx, first(ch), nil)
+			By("Correcting the unit")
 			Expect(affected(ctx, labeled(ch, "kPa"))).To(BeEmpty())
 		})
 	})

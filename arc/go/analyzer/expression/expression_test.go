@@ -1163,6 +1163,43 @@ var _ = Describe("Expressions", func() {
 		)
 	})
 
+	DescribeTable("Should give a caller the access of a function to its chan parameter",
+		func(specCtx SpecContext, body string, read, write map[uint32]string) {
+			ast := MustSucceed(parser.Parse(`
+			func g(c chan f32) {
+				` + body + `
+			}
+			func f() {
+				g(ch)
+			}`))
+			ctx := context.NewRoot(specCtx, ast, NewRoot(nil, symbol.Symbol{
+				Name: "ch",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   10,
+			}))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+			Expect(fn.Channels.Read).To(Equal(read))
+			Expect(fn.Channels.Write).To(Equal(write))
+		},
+		Entry("a write", "c = 1.0", map[uint32]string{}, map[uint32]string{10: "ch"}),
+		Entry("a read", "x := c", map[uint32]string{10: "ch"}, map[uint32]string{}),
+	)
+
+	It("Should report a name that does not exist for a chan parameter", func(
+		specCtx SpecContext,
+	) {
+		expectFailure(specCtx, `
+			func g(c chan f32) {
+				c = 1.0
+			}
+			func f() {
+				g(missing)
+			}`, nil, "undefined symbol: missing")
+	})
+
 	DescribeTable("Should give a caller the channel that it passes to a chan parameter",
 		func(specCtx SpecContext, arg string) {
 			ast := MustSucceed(parser.Parse(`
@@ -1181,6 +1218,7 @@ var _ = Describe("Expressions", func() {
 			analyzer.AnalyzeProgram(ctx)
 			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			fn := MustSucceed(ctx.Scope.Resolve(ctx, "f"))
+			Expect(fn.Channels.Read).To(BeEmpty())
 			Expect(fn.Channels.Write).To(Equal(map[uint32]string{10: "ch"}))
 		},
 		Entry("a name", "ch"),

@@ -1232,13 +1232,14 @@ field of its typed device in a new schema version:
    (`gorp/unique.go`). The design that gives devices a project owner adds a NEW scoped
    unique check in Gorp for that, for every record type it owns, never as a check in a
    service. Rejected: names unique across the Core, which refuse a fleet of identical
-   stands on one Core that each want `mod1`. A device path (`dev1.ai_0`) is computed,
-   never stored, resolves inside its project's path space, and is accepted by search,
-   pickers, and client lookups, through a resolver that each integration injects at the
-   API layer. A search across the Core shows the project beside each result. A string
-   that matches a channel path and a device path of two channels fails an exact lookup
-   and names both, so a new device named like a channel folder can break a lookup that
-   worked.
+   stands on one Core that each want `mod1`. A search and a picker in the Console also
+   find a channel by its points: the name of a device and the address where a task uses
+   the channel there, such as `daq left ain2`. Points are computed from the task
+   configs, never stored, and each integration gives the other names of an address, such
+   as `EIO0` for `DIO8`. The term must match a word of the device and a word of the
+   address, so a device name alone finds no channel by its points. A subject who may not
+   read the device or the task finds nothing by them. An exact lookup, a client search,
+   and Arc take channel paths only (Resolved decisions, item 15).
 5. **Devices with no typed home** (RFC 0081 decision 9): The upgrade moves each device
    that the Console or a public Python class of 0.62.1 could store, unless its address
    is not valid, even when a typed table has no field for a part of it. A missing NI
@@ -1456,7 +1457,7 @@ Each rule closes a way to pair data with the wrong stamps and give no error.
 | Widening of mixed types                                       | client series libraries                                                                              | -                                                  | the Core                                                    |
 | Name proposers                                                | each integration, injected into the task service                                                     | channel and group services                         | load-time registration                                      |
 | Port to channel link                                          | the config entry of the task (§4.9)                                                                  | the channel key type                               | the typed device                                            |
-| Device path resolver                                          | each integration, injected at the API layer                                                          | its device package, channel paths                  | the channel service                                         |
+| Points of a channel, and their other names                    | the task service and each integration, injected into the channel service                             | its device package, task configs                   | exact lookups, Arc                                          |
 | Device name uniqueness                                        | a Gorp unique space over the typed device tables (RFC 0119 §4.1), then a scoped unique check in Gorp | Gorp                                               | a check across tables in a service                          |
 | The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last composition migration                                | Gorp, Cesium's `Keys`                              | show in an API or search                                    |
 
@@ -1788,9 +1789,11 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     made again. The new entry gets a new channel, unless the user selects the old one.
     Rejected: port links on the device, which keep the channel of a port across a task
     delete and create, but need two hops from a channel to its task.
-15. **An exact lookup accepts device paths**: A string that matches a channel path and a
-    device path of two channels fails and names both. Rejected: device paths that
-    resolve only in search and pickers, which never break a lookup.
+15. **Only search and pickers find a channel by its points**: A script and an Arc
+    program name a channel by its path, which stays the same when the channel moves to
+    another port. Rejected: device paths in an exact lookup. A program that names a port
+    reads another channel, or none, after the sensor moves, and a new device named like
+    a channel folder breaks a lookup that worked.
 16. **`int64` and `timestamp` stay equal**: Arc writes times as either (SY-4150).
 17. **Clock keys take their own range until the v3 record**: One counter from Phase 24
     was rejected: a key above 2^20 does not fit a v2 channel record.

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,8 +21,9 @@ import (
 )
 
 const (
-	tablePrefix     = "gorp."
-	migrationPrefix = "gorp.migration."
+	tablePrefix = "gorp."
+	// MigrationPrefix starts the key of every record of applied migrations.
+	MigrationPrefix = "gorp.migration."
 	// IdempotencyPrefix starts the key of every idempotency record of every table.
 	IdempotencyPrefix = "gorp.idempotency."
 )
@@ -35,7 +36,7 @@ func Prefix[E any]() []byte { return NamedPrefix(types.Name[E]()) }
 func NamedPrefix(typeName string) []byte { return []byte(tablePrefix + typeName) }
 
 // Migrations returns the key that records the migrations applied to namespace.
-func Migrations(namespace string) []byte { return []byte(migrationPrefix + namespace) }
+func Migrations(namespace string) []byte { return []byte(MigrationPrefix + namespace) }
 
 // Idempotency returns the key of the idempotency record of scope and k in the table
 // whose entry type is named typeName. A zero byte ends the type name and a length
