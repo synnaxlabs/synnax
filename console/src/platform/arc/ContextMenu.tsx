@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,6 +44,9 @@ export interface ContextMenuProps {
 }
 
 const toResource = Tree.toResource("arc");
+
+const retrieve: Tree.Retrieve = async (client, key) =>
+  await client.arcs.retrieve({ key });
 
 const NO_ITEMS: readonly MenuItemKey[] = [];
 
@@ -143,11 +146,17 @@ export const ContextMenu = ({
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />
       {single != null && (
-        <Link.CopyContextMenuItem
-          onClick={() =>
-            handleLink({ name: single.name, resourceID: arc.resourceID(single.key) })
-          }
-        />
+        <>
+          <Link.CopyContextMenuItem
+            onClick={() =>
+              handleLink({ name: single.name, resourceID: arc.resourceID(single.key) })
+            }
+          />
+          <Tree.CopyJSONContextMenuItem
+            resource={toResource(single)}
+            retrieve={retrieve}
+          />
+        </>
       )}
       {extraMenuItems}
       <Menu.Divider />

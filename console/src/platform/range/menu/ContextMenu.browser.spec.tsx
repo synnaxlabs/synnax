@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -125,6 +125,27 @@ describe("Range.ContextMenu", () => {
     );
     expect(await screen.findByText("Surface items")).toBeDefined();
     expect(screen.queryByRole("menuitem", { name: "Copy" })).toBeNull();
+  });
+
+  describe("Copy", () => {
+    it("should copy the range as JSON", async () => {
+      const writeText = stubClipboardWriteText();
+      const rng = await createTestRange(client);
+      await renderMenu([rng]);
+      fireEvent.click(within(await openSubmenu("Copy")).getByText("JSON"));
+      await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+      expect(JSON.parse(writeText.mock.calls[0][0])).toMatchObject({
+        key: rng.key,
+        name: rng.name,
+      });
+    });
+
+    it("should leave out JSON for several ranges", async () => {
+      await renderMenu([await createTestRange(client), await createTestRange(client)]);
+      const copy = await openSubmenu("Copy");
+      expect(within(copy).getByText("Names")).toBeTruthy();
+      expect(within(copy).queryByText("JSON")).toBeNull();
+    });
   });
 
   describe("replaced items", () => {
