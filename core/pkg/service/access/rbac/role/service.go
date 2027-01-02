@@ -93,16 +93,14 @@ func OpenService(
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(
-			ctx,
-			signals.TableConfig[Key, *Role]{
-				Changes:  s.table.Changes,
-				Resource: ResourceID,
-			},
-		); !ok(err, nil) {
-			return nil, err
-		}
+	if err = cfg.Signals.PublishEntries(
+		ctx,
+		"sy_role_action_set",
+		s.table.Changes,
+		s.state,
+		ResourceID,
+	); !ok(err, nil) {
+		return nil, err
 	}
 	return s, nil
 }
@@ -133,9 +131,6 @@ func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
 	return s.indexes.handled(s.table).
 		Fill(ctx, tx, func(r *Role) bool { return r.Internal })
 }
-
-// Actions returns the action batches that Writer attaches to its transactions.
-func (s *Service) Actions() *actions.State[Key, Action] { return s.state }
 
 // Idempotency returns the idempotency index of roles.
 func (s *Service) Idempotency() gorp.IdempotencyIndex[Key] { return s.table.Idempotency() }

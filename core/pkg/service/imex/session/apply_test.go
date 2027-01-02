@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -828,6 +828,136 @@ var _ = Describe("Applier", func() {
 			Expect(plots(ctx)).To(HaveKey("Pressure"))
 		})
 
+		Describe("Restore", func() {
+			restore := session.UnitOptions{Restore: true}
+
+			It("Should take back an edit that only the Core made", func(
+				ctx SpecContext,
+			) {
+				p := c.createProject(ctx, "Stand 3")
+				plot := createPlot(ctx, "Pressure", p, nil)
+				unit := applied(ctx, p)
+				showTitle(ctx, plot)
+				l := line(
+					MustSucceed(apply(ctx, unit, restore)), "lineplots/pressure.json",
+				)
+				Expect(l.Side).To(Equal(impact.UnitSideCore))
+				Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceApply)))
+				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+			})
+
+			It("Should make a record again that the Core deleted", func(
+				ctx SpecContext,
+			) {
+				p := c.createProject(ctx, "Stand 3")
+				plot := createPlot(ctx, "Pressure", p, nil)
+				unit := applied(ctx, p)
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.LinePlot.NewWriter(tx).Delete(ctx, plot.Key)
+				})
+				l := line(
+					MustSucceed(apply(ctx, unit, restore)), "lineplots/pressure.json",
+				)
+				Expect(l.Side).To(Equal(impact.UnitSideCore))
+				Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceApply)))
+				Expect(plots(ctx)).To(HaveKeyWithValue(
+					"Pressure", HaveField("Key", Not(Equal(plot.Key))),
+				))
+				Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
+			})
+
+			It("Should make a record again that the base has in another form", func(
+				ctx SpecContext,
+			) {
+				p := c.createProject(ctx, "Stand 3")
+				plot := createPlot(ctx, "Pressure", p, nil)
+				unit := applied(ctx, p)
+				edit(
+					unit.BaseFiles,
+					standFolder+"/lineplots/pressure.json", "Pressure", "pressure",
+				)
+				c.write(ctx, func(tx gorp.Tx) error {
+					return c.LinePlot.NewWriter(tx).Delete(ctx, plot.Key)
+				})
+				l := line(
+					MustSucceed(apply(ctx, unit, restore)), "lineplots/pressure.json",
+				)
+				Expect(l.Side).To(Equal(impact.UnitSideBoth))
+				Expect(l.Choice).To(HaveValue(Equal(impact.UnitChoiceApply)))
+				Expect(plots(ctx)).To(HaveKey("Pressure"))
+			})
+
+			It("Should keep an edit that a person picks", func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				plot := createPlot(ctx, "Pressure", p, nil)
+				unit := applied(ctx, p)
+				showTitle(ctx, plot)
+				MustSucceed(apply(ctx, unit, session.UnitOptions{
+					Restore: true,
+					Picks: []impact.UnitPick{{
+						Path:   "lineplots/pressure.json",
+						Choice: new(impact.UnitChoiceKeep),
+					}},
+				}))
+				Expect(plots(ctx)["Pressure"].Title.Visible).To(BeTrue())
+			})
+
+			It("Should keep a record that no file ever had", func(ctx SpecContext) {
+				p := c.createProject(ctx, "Stand 3")
+				unit := applied(ctx, p)
+				createPlot(ctx, "Drawn since", p, nil)
+				Expect(apply(ctx, unit, restore)).To(HaveField("Lines", BeEmpty()))
+				Expect(plots(ctx)).To(HaveKey("Drawn since"))
+			})
+
+			It("Should leave the commit of the unit, and return the project", func(
+				ctx SpecContext,
+			) {
+				p := c.createProject(ctx, "Stand 3")
+				createPlot(ctx, "Pressure", p, nil)
+				unit := applied(ctx, p)
+				edit(
+					unit.Files,
+					standFolder+"/lineplots/pressure.json", "Pressure", "Flow",
+				)
+				Expect(apply(ctx, unit, restore)).To(HaveField("Owner", &p.Key))
+				Expect(plots(ctx)).To(HaveKey("Flow"))
+				var last commit.Commit
+				Expect(c.Commit.NewRetrieve().
+					Where(commit.MatchUnit(&p.Key)).
+					Entry(&last).
+					Exec(ctx, c.db)).To(Succeed())
+				Expect(last.Hash).To(Equal(firstCommit))
+			})
+
+			It("Should return the project that it makes, with no commit", func(
+				ctx SpecContext,
+			) {
+				p := c.createProject(ctx, "Stand 3")
+				createPlot(ctx, "Pressure", p, nil)
+				files := filesOf(ctx, &p)
+				edit(files, standFolder+"/project.json", "Stand 3", "Stand 4")
+				res := MustSucceed(apply(ctx, session.Unit{
+					Path: standFolder, Files: files, Commit: firstCommit,
+				}, restore))
+				var made project.Project
+				Expect(c.Project.NewRetrieve().
+					Where(project.MatchNames("Stand 4")).
+					Entry(&made).
+					Exec(ctx, c.db)).To(Succeed())
+				Expect(res.Owner).To(HaveValue(Equal(made.Key)))
+				Expect(c.Commit.NewRetrieve().
+					Where(commit.MatchUnit(res.Owner)).
+					Entry(new(commit.Commit)).
+					Exec(ctx, c.db)).To(MatchError(query.ErrNotFound))
+			})
+
+			It("Should return no project for the Global tier", func(ctx SpecContext) {
+				Expect(apply(ctx, appliedGlobal(ctx), restore)).
+					To(HaveField("Owner", BeNil()))
+			})
+		})
+
 		It("Should pair a moved file with its record when a person picks it", func(
 			ctx SpecContext,
 		) {
@@ -1564,7 +1694,11 @@ var _ = Describe("Applier", func() {
 			c.createChannel(ctx, "zero", telem.Float32T, feed, &p.Key,
 				&calculation.Calculation{Expression: "return feed.pt_1 - feed.pt_1"})
 			unit := applied(ctx, p)
-			edit(unit.Files, file, "feed.pt_1 * 2", "feed.zero * 2")
+			units := `","operations":[],"units":[{"channel":"`
+			edit(
+				unit.Files, file,
+				"feed.pt_1 * 2"+units+"feed.pt_1", "feed.zero * 2"+units+"feed.zero",
+			)
 			edit(unit.Files, file, "feed.pt_1 - feed.pt_1", "feed.pt_1 * 0")
 			MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(filesOf(ctx, &p)).To(Equal(unit.Files))
@@ -1575,7 +1709,7 @@ var _ = Describe("Applier", func() {
 		) {
 			unit := applied(ctx, p)
 			unit.Files[file] = regexp.MustCompile(
-				`(?s),\s*"calculation":\s*\{.*?\}`,
+				`(?s),\s*"calculation":\s*\{.*?\]\s*\}`,
 			).ReplaceAllString(unit.Files[file], "")
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{entry + "pt_1_double"}))
@@ -1604,10 +1738,11 @@ var _ = Describe("Applier", func() {
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					file+": channels.1.calculation.expression",
+					file+`: channels.1.calculation: no channel is at "feed.pt_1"`,
 				)),
 			))
 			edit(unit.Files, file, "feed.pt_1 ", "feed.pt_01 ")
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -1636,6 +1771,15 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, file, `"pt_2"`, `"pt_20"`)
 			edit(unit.Files, file, "feed.pt_1 *", "feed.pt_01 *")
 			edit(unit.Files, file, "feed.pt_1 + feed.pt_2", "feed.pt_01 + feed.pt_20")
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
+
+			By("Refusing the file that still names the old path in its units")
+			Expect(plan(ctx, unit, session.UnitOptions{})).Error().To(MatchError(
+				file + ": channels.3.calculation.units.1.channel: " +
+					`no channel is at "feed.pt_2": validation error`,
+			))
+			edit(unit.Files, file, `"feed.pt_2"`, `"feed.pt_20"`)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 			Expect(linePaths(res)).To(Equal([]string{
 				entry + "pt_01", entry + "pt_1_double", entry + "pt_20", entry + "sum",
@@ -1734,6 +1878,7 @@ var _ = Describe("Applier", func() {
 				edit(unit.Files, file, `"`+from+`"`, `"`+to+`"`)
 				edit(unit.Files, file, `"sum"`, `"total"`)
 				edit(unit.Files, file, "3 * "+reads, "3 * "+nowReads)
+				edit(unit.Files, file, `"feed.`+from+`"`, `"feed.`+to+`"`)
 				res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
 				Expect(linePaths(res)).To(ConsistOf(entry+to, entry+"total"))
 				Expect(res.Lines).
@@ -1759,11 +1904,14 @@ var _ = Describe("Applier", func() {
 			triple := c.createChannel(ctx, "triple", telem.Float32T, results, &p.Key,
 				&calculation.Calculation{Expression: "return feed.pt_1 * 3"})
 			unit := applied(ctx, p)
-			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
-				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.ReplaceAll(
+				unit.Files[file],
+				"feed.pt_1",
+				"supply.pt_1",
 			)
 			delete(unit.Files, file)
 			at := standFolder + "/channels/results/channels.json"
+			edit(unit.Files, at, "feed.pt_1", "supply.pt_1")
 			edit(unit.Files, at, "feed.pt_1", "supply.pt_1")
 			edit(unit.Files, at, `"triple"`, `"pt_1_triple"`)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
@@ -1781,6 +1929,7 @@ var _ = Describe("Applier", func() {
 			edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
 			edit(unit.Files, file, `"pt_1_double"`, `"pt_01_triple"`)
 			edit(unit.Files, file, "feed.pt_1 * 2", "feed.pt_01 * 3")
+			edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 			res := MustSucceed(plan(ctx, unit, session.UnitOptions{}))
 			Expect(line(res, entry+"pt_01").Change).
 				To(Equal(impact.UnitChangeRename))
@@ -1879,8 +2028,10 @@ var _ = Describe("Applier", func() {
 
 		It("Should move the channels of a renamed folder", func(ctx SpecContext) {
 			unit := applied(ctx, p)
-			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.Replace(
-				unit.Files[file], "feed.pt_1", "supply.pt_1", 1,
+			unit.Files[standFolder+"/channels/supply/channels.json"] = strings.ReplaceAll(
+				unit.Files[file],
+				"feed.pt_1",
+				"supply.pt_1",
 			)
 			delete(unit.Files, file)
 			res := MustSucceed(apply(ctx, unit, session.UnitOptions{}))
@@ -1975,6 +2126,7 @@ var _ = Describe("Applier", func() {
 				unit := applied(ctx, p)
 				edit(unit.Files, file, `"pt_1"`, `"pt_01"`)
 				edit(unit.Files, file, "feed.pt_1 ", "feed.pt_01 ")
+				edit(unit.Files, file, `"feed.pt_1"`, `"feed.pt_01"`)
 				Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
@@ -2121,7 +2273,7 @@ var _ = Describe("Applier", func() {
 			Expect(apply(ctx, unit, session.UnitOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					`arc/interlock.json: no channel is at "feed.spare"`,
+					`arc/interlock.json: units.0.channel: no channel is at "feed.spare"`,
 				)),
 			))
 		})
@@ -2142,7 +2294,7 @@ var _ = Describe("Applier", func() {
 			Entry("in a file with the same calculation", "feed.pt_1 * 2",
 				`.expression: reads the channel of "channels/feed/channels.json#pt_1"`),
 			Entry("in a file with a new expression", "feed.pt_1 * 3",
-				`: no channel is at "feed.pt_1"`),
+				`.units.0.channel: no channel is at "feed.pt_1"`),
 		)
 
 		It("Should refuse the token of a plan that counts other holders", func(

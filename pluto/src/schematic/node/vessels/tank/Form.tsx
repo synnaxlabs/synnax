@@ -27,12 +27,11 @@ import { Form } from "@/schematic/node/common/form";
 import { Gauge } from "@/schematic/node/common/gauge";
 import type { FormProps } from "@/schematic/node/spec";
 import { Accessories } from "@/schematic/node/vessels/accessories";
-import { Coil } from "@/schematic/node/vessels/coil";
 import { autoLevelColor } from "@/schematic/node/vessels/tank/level";
-import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
+import { leastSize, turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
 import { fit, offered } from "@/schematic/node/vessels/tank/supports";
 import { Properties } from "@/vis/properties";
-import { Value } from "@/vis/value";
+import { Readout } from "@/vis/readout";
 
 const path = deep.path<schematic.TankNodeConfig>();
 
@@ -326,16 +325,14 @@ export const TankForm = ({
 }: FormProps): ReactElement => {
   const hasCoil = Accessories.useHasCoil(nodeKey);
   const shape = Base.useFieldValue(path.shape, { optional: true }) ?? undefined;
-  const sizeProps = (lower: number) =>
-    hasCoil
-      ? {
-          ...Form.DIMENSIONS_INPUT_PROPS,
-          bounds: {
-            ...bounds.construct(Form.DIMENSIONS_INPUT_PROPS.bounds ?? bounds.INFINITE),
-            lower,
-          },
-        }
-      : Form.DIMENSIONS_INPUT_PROPS;
+  const least = leastSize(shape, hasCoil);
+  const sizeProps = (lower: number) => ({
+    ...Form.DIMENSIONS_INPUT_PROPS,
+    bounds: {
+      ...bounds.construct(Form.DIMENSIONS_INPUT_PROPS.bounds ?? bounds.INFINITE),
+      lower,
+    },
+  });
   const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
   const reads = primitive.isNonZero(Base.useFieldValue(path.channel));
   const readoutVisible = Base.useFieldValue(path.readoutVisible);
@@ -373,12 +370,12 @@ export const TankForm = ({
               <Base.NumericField
                 path={path.dimensions.width}
                 label="Width"
-                inputProps={sizeProps(Coil.minTankWidth(shape))}
+                inputProps={sizeProps(least.width)}
               />
               <Base.NumericField
                 path={path.dimensions.height}
                 label="Height"
-                inputProps={sizeProps(Coil.MIN_TANK_HEIGHT)}
+                inputProps={sizeProps(least.height)}
               />
             </Base.Section>
           )}
@@ -395,7 +392,7 @@ export const TankForm = ({
         <Gauge.TelemForm targetVisible={indicates && scaleVisible} />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} />
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

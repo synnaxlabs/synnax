@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,6 +19,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -344,16 +345,14 @@ var _ = Describe("DeleteTimeRange", Ordered, func() {
 
 var _ = Describe("No channel resolver", func() {
 	It("Should refuse a delete of a channel that is not free", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		ch := MustSucceed(n.CreateChannels(ctx, newChannelSet()[:1]))[0]
-		n.Framer.SetChannelResolver(nil)
-		Expect(n.Framer.DeleteTimeRange(
+		svc := MustSucceed(framer.OpenService(framer.ServiceConfig{
+			TS: testutil.NewNode(ctx).Storage.TS,
+		}))
+		Expect(svc.DeleteTimeRange(
 			ctx,
-			channel.Keys{ch.Key()},
+			channel.Keys{channel.NewKey(1, 1)},
 			telem.TimeRangeMax,
-		)).To(MatchError(
-			"cannot delete a time range: no channel resolver configured",
-		))
+		)).To(MatchError("no channel resolver configured"))
 	})
 })
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,7 @@ import type { resource, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, type RenderOptions, screen } from "@testing-library/react";
@@ -71,7 +71,7 @@ export const renderPanes = async ({
     additionalRegistry: {
       ...canvas.REGISTRY,
       ...latestSample.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
     },
     telemetry: true,
   });

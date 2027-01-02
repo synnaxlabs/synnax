@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -193,6 +193,23 @@ type Transport struct {
 	ImpactUnitPlan freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
 	// ImpactUnitApply applies the files of its body with the caller's picks.
 	ImpactUnitApply freighter.UnaryServer[apiimpact.UnitFiles, impact.UnitPlan]
+	// ImpactPullPlan returns what a pull of a unit from Git would do.
+	ImpactPullPlan freighter.UnaryServer[apiimpact.PullPlanRequest, apiimpact.PullPlan]
+	// ImpactPullApply pulls a unit from Git with the caller's picks.
+	ImpactPullApply freighter.UnaryServer[
+		apiimpact.PullApplyRequest,
+		apiimpact.PullPlan,
+	]
+	// ImpactRestorePlan returns what a restore of a unit from a commit would do.
+	ImpactRestorePlan freighter.UnaryServer[
+		apiimpact.RestorePlanRequest,
+		apiimpact.RestorePlan,
+	]
+	// ImpactRestoreApply restores a unit from a commit with the caller's picks.
+	ImpactRestoreApply freighter.UnaryServer[
+		apiimpact.RestoreApplyRequest,
+		apiimpact.RestorePlan,
+	]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
 	ChannelCountLimited freighter.UnaryServer[
@@ -486,8 +503,10 @@ type Transport struct {
 	GitRemoteDelete   freighter.UnaryServer[remote.DeleteRequest, struct{}]
 
 	// GIT UNIT
-	GitUnitRetrieve freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
-	GitPush         freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
+	GitUnitRetrieve   freighter.UnaryServer[unit.RetrieveRequest, unit.RetrieveResponse]
+	GitChangeRetrieve freighter.UnaryServer[unit.ChangesRequest, unit.ChangesResponse]
+	GitCommit         freighter.UnaryServer[unit.CommitRequest, unit.CommitResponse]
+	GitPush           freighter.UnaryServer[unit.PushRequest, unit.PushResponse]
 
 	// SIFT ENVIRONMENT
 	SiftEnvironmentCreate freighter.UnaryServer[
@@ -870,6 +889,10 @@ func (l *Layer) BindTo(t Transport) {
 		t.ImpactUnitFind,
 		t.ImpactUnitPlan,
 		t.ImpactUnitApply,
+		t.ImpactPullPlan,
+		t.ImpactPullApply,
+		t.ImpactRestorePlan,
+		t.ImpactRestoreApply,
 		t.ChannelCountLimited,
 		t.ChannelCountWithin,
 		t.ChannelDispatch,
@@ -1109,6 +1132,8 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitRemoteDispatch,
 		t.GitRemoteDelete,
 		t.GitUnitRetrieve,
+		t.GitChangeRetrieve,
+		t.GitCommit,
 		t.GitPush,
 
 		// SIFT ENVIRONMENT
@@ -1335,6 +1360,18 @@ func (l *Layer) BindTo(t Transport) {
 		l.Impact.UnitPlanHandler(l.binder),
 	)
 	t.ImpactUnitApply.BindHandler(l.Impact.UnitApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactPullPlan,
+		l.Impact.PullPlanHandler(l.binder),
+	)
+	t.ImpactPullApply.BindHandler(l.Impact.PullApplyHandler(l.binder))
+	bind.RetrieveHandler(
+		l.binder,
+		t.ImpactRestorePlan,
+		l.Impact.RestorePlanHandler(l.binder),
+	)
+	t.ImpactRestoreApply.BindHandler(l.Impact.RestoreApplyHandler(l.binder))
 	bind.Retrieve(l.binder, t.ChannelCountLimited, l.Channel.CountLimited)
 	bind.Retrieve(l.binder, t.ChannelCountWithin, l.Channel.CountWithin)
 	t.ChannelDispatch.BindHandler(bind.WritePrepared(
@@ -1685,6 +1722,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.GitUnitRetrieve,
 		l.GitUnit.RetrieveHandler(l.binder),
 	)
+	bind.RetrieveHandler(
+		l.binder,
+		t.GitChangeRetrieve,
+		l.GitUnit.ChangesHandler(l.binder),
+	)
+	t.GitCommit.BindHandler(l.GitUnit.CommitHandler(l.binder))
 	t.GitPush.BindHandler(l.GitUnit.PushHandler(l.binder))
 
 	// SIFT ENVIRONMENT
@@ -1994,6 +2037,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Resource: cfg.Service.Resource,
 		ImEx:     cfg.Service.ImEx,
 		Applier:  cfg.Service.Applier,
+		GitUnit:  cfg.Service.GitUnit,
 	}); err != nil {
 		return nil, err
 	}
@@ -2246,8 +2290,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.GitUnit, err = unit.NewService(unit.ServiceConfig{
+		DB:     cfg.Distribution.DB,
 		Unit:   cfg.Service.GitUnit,
 		Remote: cfg.Service.GitRemote,
+		Commit: cfg.Service.Commit,
 	}); err != nil {
 		return nil, err
 	}

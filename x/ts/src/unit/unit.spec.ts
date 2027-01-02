@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -104,6 +104,18 @@ describe("unit", () => {
         expect(unit.Conversion.between(from, to)?.value(value)).toBe(expected);
       },
     );
+
+    it.each([
+      [4.2, "bar", "kPa", 420],
+      [4.3, "bar", "kPa", 430],
+      [33.8, "°F", "°C", 1],
+      [1.9999999, "bar", "kPa", 200],
+      [118.149979, "K", "°F", -247.000046],
+    ])("should give a float32 of %d %s in %s as %d", (value, from, to, expected) => {
+      const conversion = unit.Conversion.between(from, to);
+      const shown = conversion?.value(Math.fround(value), DataType.FLOAT32);
+      expect(Math.fround(shown ?? NaN)).toBe(Math.fround(expected));
+    });
 
     it.each([
       {

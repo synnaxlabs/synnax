@@ -197,6 +197,10 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	WeakPasswordHashes *bool
+	// ArcSyncDebounce is the TaskSyncDebounce of arc.ServiceConfig.
+	//
+	// [OPTIONAL] - Defaults to that of arc.ServiceConfig.
+	ArcSyncDebounce telem.TimeSpan
 	// SessionIdleTimeout ends a session that no request has used for this long.
 	//
 	// [OPTIONAL] - Defaults to 7 days.
@@ -270,6 +274,7 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		c.WeakPasswordHashes,
 		other.WeakPasswordHashes,
 	)
+	c.ArcSyncDebounce = override.Numeric(c.ArcSyncDebounce, other.ArcSyncDebounce)
 	c.SessionIdleTimeout = override.Numeric(
 		c.SessionIdleTimeout,
 		other.SessionIdleTimeout,
@@ -522,7 +527,7 @@ type Layer struct {
 	siftFactory *sift.Factory
 	// History publishes the history changes of the channels stored on the Core.
 	History *history.Publisher
-	// closer is for properly shutting down the service layer.
+	// closer closes everything but siftFactory, which closes first.
 	closer xio.MultiCloser
 	// guard orders Run against Close.
 	guard lifetime.Guard
@@ -577,12 +582,12 @@ func (l *Layer) Run(ctx context.Context) error {
 
 // Close shuts down the service layer, returning any error encountered. Call it after
 // Run and the runs of the Driver return: while one of them runs, Close returns an
-// error.
-func (l *Layer) Close(context.Context) error {
+// error. The services save under ctx what they have not saved yet.
+func (l *Layer) Close(ctx context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}
-	return l.closer.Close()
+	return errors.Join(l.siftFactory.Close(ctx), l.closer.Close())
 }
 
 func revokePasswordSessions(
@@ -842,26 +847,41 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			})
 		},
 		CheckUnit: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			prev, c channel.Channel,
-			moved bool,
-			deploys resource.ID,
+			ctx context.Context, tx gorp.Tx, c channel.Change, deploy bool,
 		) error {
-			return unitCheck{
-				channels: l.Channel, holders: l.TaskHolders, status: l.Status,
-				stated: l.TaskProvision.StatedUnit,
-			}.check(ctx, tx, prev, c, moved, deploys)
+			return l.TaskProvision.CheckUnit(ctx, tx, c, deploy)
 		},
 		Outputs: func(ctx context.Context, snap gorp.Snapshot) (channel.Keys, error) {
 			return l.Calculation.Written(ctx, snap)
 		},
-		DeviceChannels: func(
+		DevicePoints: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			devices []resource.ID,
-		) (channel.Keys, error) {
-			return taskConfigs.DeviceChannels(ctx, cfg.Distribution.DB, snap, devices)
+			allowed func(resource.ID) bool,
+		) ([]channel.Point, error) {
+			return taskConfigs.DevicePoints(
+				ctx,
+				cfg.Distribution.DB,
+				snap,
+				devices,
+				func(holder gorp.Target) bool {
+					return allowed == nil || allowed(l.TaskHolders.RecordOf(holder))
+				},
+			)
+		},
+		SearchDevices: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			term string,
+			allowed func(resource.ID) bool,
+		) ([]resource.Resource, error) {
+			// The default limit bounds the reads for a word that many devices share.
+			q := resource.SearchQuery{Term: term, Types: resource.DeviceTypes()}
+			if allowed != nil {
+				q.Except = func(id resource.ID) bool { return !allowed(id) }
+			}
+			return l.Resource.Search(ctx, snap, q)
 		},
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -1153,26 +1173,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, roles) {
 		return nil, err
 	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[role.Key, role.Action]{
-			Name:     "sy_role_action_set",
-			Actions:  roles.Role.Actions(),
-			Resource: role.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[policy.Key, policy.Action]{
-			Name:     "sy_policy_action_set",
-			Actions:  roles.Policy.Actions(),
-			Resource: policy.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
-	}
 	passwordCipher, err := secret.OpenCipher(
 		ctx,
 		cfg.Distribution.DB,
@@ -1207,16 +1207,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		}); !ok(err, nil) {
 			return nil, err
 		}
-	}
-	if err = l.Signals.PublishActions(
-		ctx,
-		signals.ActionConfig[user.Key, user.Action]{
-			Name:     "sy_user_action_set",
-			Actions:  l.User.Actions(),
-			Resource: user.ResourceID,
-		},
-	); !ok(err, nil) {
-		return nil, err
 	}
 	if l.Avatar, err = avatar.OpenService(ctx, avatar.ServiceConfig{
 		Instrumentation: cfg.Child("avatar"),
@@ -1605,36 +1595,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.GitRemote) {
 		return nil, err
 	}
-	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
-		DB:      cfg.Distribution.DB,
-		Ranger:  l.Ranger,
-		Project: l.Project,
-		Commit:  l.Commit,
-		Git:     l.Git,
-		Remote:  l.GitRemote,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
-		Instrumentation: cfg.Child("git.unit"),
-		DB:              cfg.Distribution.DB,
-		Git:             l.Git,
-		Remote:          l.GitRemote,
-		Commit:          l.Commit,
-		Project:         l.Project,
-		User:            l.User,
-	}); !ok(err, l.GitUnit) {
-		return nil, err
-	}
-	if closer, err := l.Signals.PublishJSON(
-		ctx,
-		signals.JSONPublisherConfig[string]{
-			Observable: l.GitUnit.Observe(),
-			SetName:    unit.SetChannelName,
-		},
-	); !ok(err, closer) {
-		return nil, err
-	}
 	if l.Device, err = device.OpenService(ctx, device.ServiceConfig{
 		Instrumentation: cfg.Child("device"),
 		DB:              cfg.Distribution.DB,
@@ -1931,6 +1891,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel: l.Channel,
 		Scale:   l.Scale,
 		Configs: taskConfigs,
+		Status:  l.Status,
+		// A Sift stream starts a new flow for a new unit.
+		AnyUnit: []string{sift.StreamTaskType},
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -1966,6 +1929,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 					indexImport: imports, arcs: l.Arc,
 				}.retired(ctx, tx, a, opts)
 			},
+			TaskSyncDebounce: cfg.ArcSyncDebounce,
 		},
 	); !ok(err, l.Arc) {
 		return nil, err
@@ -2036,6 +2000,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Denied: map[resource.Type]resource.Denial{
 			resource.TypeCalculation: l.Calculation.Denial,
+		},
+		ByPoint: map[resource.Type]resource.SearchFunc{
+			resource.TypeChannel: l.Channel.SearchByPoint,
 		},
 	}); !ok(err, nil) {
 		return nil, err
@@ -2114,6 +2081,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			),
 			structArcMigration,
 			dashedArcMigration,
+			newCastMigration(l.Arc),
 			moduleClashMigration,
 			arcTextMigration,
 			newRenameReport(l.Resource, l.Status),
@@ -2318,7 +2286,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.mqttFactory) {
 		return nil, err
 	}
-	if l.siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
+	var siftFactory *sift.Factory
+	defer func() {
+		if err = errors.Combine(err, ctx.Err()); err != nil && siftFactory != nil {
+			err = errors.Combine(err, siftFactory.Close(ctx))
+		}
+	}()
+	if siftFactory, err = sift.OpenFactory(ctx, sift.FactoryConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
@@ -2330,9 +2304,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Framer:          l.Framer,
 		Label:           l.Label,
 		Task:            l.Task,
-	}); !ok(err, l.siftFactory) {
+	}); !ok(err, nil) {
 		return nil, err
 	}
+	l.siftFactory = siftFactory
 	if l.RetentionRuntime, err = retentionruntime.NewService(
 		retentionruntime.ServiceConfig{
 			Instrumentation: cfg.Child("retention_runtime"),
@@ -2397,7 +2372,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:   l.Channel,
 		Group:     l.Group,
 		Retention: l.Retention,
-		RecordOf:  l.TaskHolders.RecordOf,
+		RecordOf:  recordOf(l.TaskHolders),
 		DB:        cfg.Distribution.DB,
 		TextHolders: map[resource.Type]tree.TextHolder{
 			resource.TypeArc:         arcText(l.Arc),
@@ -2407,7 +2382,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
-		RecordOf: l.TaskHolders.RecordOf,
+		RecordOf: recordOf(l.TaskHolders),
 		Names:    l.Resource.Names,
 		Drops:    set.New(resource.TypeTask),
 		Deleters: lo.Assign(map[resource.Type]impact.Deleter{
@@ -2438,6 +2413,42 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Commit:           l.Commit,
 		Rack:             l.Rack,
 		Status:           l.Status,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.GitUnit, err = unit.OpenService(unit.ServiceConfig{
+		Instrumentation: cfg.Child("git.unit"),
+		DB:              cfg.Distribution.DB,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Commit:          l.Commit,
+		Project:         l.Project,
+		Resource:        l.Resource,
+		Applier:         l.Applier,
+		User:            l.User,
+	}); !ok(err, l.GitUnit) {
+		return nil, err
+	}
+	if closer, err := l.Signals.PublishJSON(
+		ctx,
+		signals.JSONPublisherConfig[string]{
+			Observable: l.GitUnit.Observe(),
+			SetName:    unit.SetChannelName,
+		},
+	); !ok(err, closer) {
+		return nil, err
+	}
+	if l.RangeConfiguration, err = configuration.NewService(configuration.ServiceConfig{
+		Instrumentation: cfg.Child("ranger.configuration"),
+		DB:              cfg.Distribution.DB,
+		Ranger:          l.Ranger,
+		Project:         l.Project,
+		Commit:          l.Commit,
+		Git:             l.Git,
+		Remote:          l.GitRemote,
+		Unit:            l.GitUnit,
+		Task:            l.Task,
+		Status:          l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -2546,6 +2557,17 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			_, ok := holders.TaskOf(gorp.Target{Table: table})
 			return ok
 		},
+	}
+}
+
+// recordOf returns the function that gives the record that a holder stands for. The
+// coverage of a retention rule, which no client knows, stands for its rule.
+func recordOf(holders *taskconfig.Holders) func(gorp.Target) resource.ID {
+	return func(holder gorp.Target) resource.ID {
+		if holder.Table == retention.CoverageTable {
+			return resource.ID{Type: resource.TypeRetentionRule, Key: holder.Key}
+		}
+		return holders.RecordOf(holder)
 	}
 }
 
@@ -2766,6 +2788,24 @@ func certificateDeleter(svc *certificate.Service, db *gorp.DB) impact.Deleter {
 // links of the store say.
 func plainDeleters(l *Layer, db *gorp.DB) map[resource.Type]impact.Deleter {
 	return lo.MapValues(map[resource.Type]deleteRecords{
+		resource.TypeCANBus:          deleteThrough(l.CAN.Buses.NewWriter),
+		resource.TypeEtherCATMaster:  deleteThrough(l.EtherCAT.Masters.NewWriter),
+		resource.TypeEtherCATSlave:   deleteThrough(l.EtherCAT.Slaves.NewWriter),
+		resource.TypeHTTPServer:      deleteThrough(l.HTTP.Servers.NewWriter),
+		resource.TypeKafkaCluster:    deleteThrough(l.Kafka.Clusters.NewWriter),
+		resource.TypeLabjackDevice:   deleteThrough(l.LabJack.Devices.NewWriter),
+		resource.TypeLogixController: deleteThrough(l.Logix.Controllers.NewWriter),
+		resource.TypeModbusServer:    deleteThrough(l.Modbus.Servers.NewWriter),
+		resource.TypeMqttBroker:      deleteThrough(l.MQTT.Brokers.NewWriter),
+		resource.TypeNIChassis:       deleteThrough(l.NI.Chassis.NewWriter),
+		resource.TypeNIDevice:        deleteThrough(l.NI.Devices.NewWriter),
+		resource.TypeOPCUAServer:     deleteThrough(l.OPCUA.Servers.NewWriter),
+		resource.TypeRTSPCamera:      deleteThrough(l.RTSP.Cameras.NewWriter),
+		resource.TypeSerialPort:      deleteThrough(l.Serial.Ports.NewWriter),
+		resource.TypeSiftEnvironment: deleteThrough(l.Sift.Environments.NewWriter),
+		resource.TypeTCPServer:       deleteThrough(l.TCP.Servers.NewWriter),
+		resource.TypeUDPSocket:       deleteThrough(l.UDP.Sockets.NewWriter),
+		resource.TypeWebsocketServer: deleteThrough(l.WebSocket.Servers.NewWriter),
 		resource.TypeColor:           deleteThrough(l.Color.NewWriter),
 		resource.TypeEnumeration:     deleteThrough(l.Enumeration.NewWriter),
 		resource.TypeICD:             deleteThrough(l.ICD.NewWriter),

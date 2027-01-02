@@ -18,8 +18,22 @@ of machine load. Live data arrives in real time, so a script that waits on it ex
 **Capture draws on the GPU.** Playwright's default headless browser draws in software,
 where reading back one 3200x1800 frame took 150 ms of a 167 ms tick. The full browser in
 headless mode takes about 50 ms with the same call on a Mac, and the frames look the
-same. A device scale factor set at launch takes 34 ms, but draws borders thinner. On a
-machine with no GPU, the full browser draws in software at the old speed.
+same. With the browser's frame rate limit off, the call does not wait for the next
+refresh of the screen and takes about 27 ms. A worker that draws slowly then misses the
+call, so each frame first waits for two animation frames in every worker that draws. One
+is not enough when the browser draws in software. On a machine with no GPU, the full
+browser draws in software at about the old speed.
+
+**The capture session sets the page's scale itself.** A CDP session that did not set the
+device scale takes its screenshots at the scale of the screen. A clip can scale them up,
+but it also resets the page's pixel ratio to that of the screen, which is 1 in headless
+mode, and the Console then draws its plots at half resolution.
+
+**A capture keeps every edge 1 px wide.** At a pixel ratio of 2, the theme sets the
+width of its borders and shadow edges to 0.5 px. The scale that the session sets draws
+such a shadow at 0.5 px but such a border at 1 px, so the rig sets the width back to 1
+px. A scale set at launch draws both at 0.5 px, which would change the look of every
+video.
 
 **The cursor is synthesized in post.** Nothing cursor-shaped renders during capture. The
 rig logs input events to the timeline; the director draws the path from them. The

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,11 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { license } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
 
-import { useDiskSpaceVisible } from "@/app/settings/items";
+import { useDiskSpaceVisible, useLicenseVisible } from "@/app/settings/items";
 import {
   DISK_SPACE_SECTION,
   KEYBOARD_SECTION,
@@ -27,8 +25,6 @@ const OpenCommand = Command.create({
   icon: <Icon.Settings />,
   useOnSelect: useOpen,
 });
-
-const useLicenseVisible = (): boolean => Access.useRetrieveGranted(license.RESOURCE_ID);
 
 const useOpenLicense = (): (() => void) => useOpen(LICENSE_SECTION);
 

@@ -1140,6 +1140,27 @@ var _ = Describe("Compiler", func() {
 			Expect(outValue).To(Equal(uint64(13)))
 		})
 
+		It("Should route a compound assignment to a named series output", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func scaled() {x i64} (out series i64) {
+				out = [1, 2]
+				out *= x
+			}
+			`))
+			seriesState := series.NewProgramState()
+			MustSucceed(
+				series.NewHost(ctx, r, seriesState, stlstrings.NewProgramState()),
+			)
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			MustSucceed(mod.ExportedFunction("scaled").Call(ctx, 3))
+			mem := mod.Memory()
+			Expect(MustBeOK(mem.ReadUint64Le(0x1000))).To(Equal(uint64(1)))
+			out := MustBeOK(seriesState.Get(MustBeOK(mem.ReadUint32Le(0x1008))))
+			Expect(out.Unmarshal[int64]()).To(Equal([]int64{3, 6}))
+		})
+
 		It("Should read a named output that the function assigned", func(
 			ctx SpecContext,
 		) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,13 +44,16 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => (
   <Task.Views.TreeGroupItem {...props} label={props.itemKey} />
 );
 
+/** The arguments of the read that the "Read fields" button starts. */
+const reading: { fields: icd.FieldKey[]; time?: icd.FieldKey } = { fields: [] };
+
 const Sources: FC = () => {
   const entries = PForm.useFieldValue(path.config.entries);
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState(() => ICD.Tree.initialExpanded(entries));
   const made = useRef(new Set<string>());
   const treeRef = useRef<HTMLDivElement>(null);
-  const { tree, handleSelect, contextMenu, renderItem, setNewMessage } =
+  const { tree, handleSelect, contextMenu, renderItem, setNewMessage, readFields } =
     ICD.Tree.use<mqtt.ReadEntry>({
       sources: path.config.entries,
       sourceOf: (e) => (e.type === "plain" ? e : null),
@@ -87,6 +90,12 @@ const Sources: FC = () => {
           Create {format} message
         </button>
       ))}
+      <button
+        type="button"
+        onClick={() => readFields(entries[0].key, 0, reading.fields, reading.time)}
+      >
+        Read fields
+      </button>
     </>
   );
 };
@@ -551,10 +560,11 @@ describe("ICD.Tree.use", () => {
     const findField = async (name: string): Promise<HTMLElement[]> =>
       await screen.findAllByRole("treeitem", { name: new RegExp(`^${name}`) });
 
+    const namesIn = ({ messages }: icd.ICD): string[] =>
+      messages.flatMap(({ payload }) => payload.fields.map(({ name }) => name));
+
     const fieldNames = async (key: icd.Key): Promise<string[]> =>
-      (await client.icds.retrieve({ key })).messages.flatMap(({ payload }) =>
-        payload.fields.map(({ name }) => name),
-      );
+      namesIn(await client.icds.retrieve({ key }));
 
     /** Edits the ICD through a client that the form does not use. */
     const dispatchElsewhere = async (
@@ -564,6 +574,50 @@ describe("ICD.Tree.use", () => {
       const other = createTestClient();
       await other.icds.retrieve({ key });
       expect(await other.icds.dispatch(key, action)).toBe(true);
+    };
+
+    /** The private parts of an ICD client that tell how far a change came. */
+    interface Internals {
+      cfg: { cache: { epoch: number; live: boolean; current: boolean } };
+      store: {
+        seqOf: (key: icd.Key) => number;
+        get: (key: icd.Key) => icd.ICD | undefined;
+      };
+      dispatcher: { hasPending: (key: icd.Key) => boolean };
+    }
+
+    const stateOf = ({ connection, icds }: Synnax, key: icd.Key) => {
+      const { cfg, store, dispatcher } = icds as unknown as Internals;
+      const { epoch, live, current } = cfg.cache;
+      const cached = store.get(key);
+      return {
+        connection: connection.status.variant,
+        stream: { epoch, live, current },
+        seq: store.seqOf(key),
+        pending: dispatcher.hasPending(key),
+        fields: cached == null ? null : namesIn(cached),
+      };
+    };
+
+    /**
+     * Waits until the tree shows no pressure field. A failure tells how far the change
+     * of the other client came: to the Core, to the cache of the form, or to the tree.
+     */
+    const waitForNoPressure = async (key: icd.Key): Promise<void> => {
+      const before = stateOf(client, key);
+      try {
+        await waitFor(() =>
+          expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
+        );
+      } catch (cause) {
+        const after = stateOf(client, key);
+        const reader = createTestClient();
+        const core = await reader.icds
+          .retrieve({ key })
+          .then(() => stateOf(reader, key), String);
+        const state = JSON.stringify({ before, after, core });
+        throw new Error(`the tree still shows pressure: ${state}`, { cause });
+      }
     };
 
     const clickDelete = async (): Promise<void> => {
@@ -660,9 +714,7 @@ describe("ICD.Tree.use", () => {
           key: status.payload.fields[1].key,
         }),
       );
-      await waitFor(() =>
-        expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
-      );
+      await waitForNoPressure(ic.key);
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
       await waitFor(async () => expect(await fieldNames(ic.key)).toEqual(["flow"]));
     });
@@ -677,9 +729,7 @@ describe("ICD.Tree.use", () => {
         [...message, "payload", "fields", status.payload.fields[1].key, "name"],
       ])
         await dispatchElsewhere(ic.key, icd.set({ path, value: " " }));
-      await waitFor(() =>
-        expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
-      );
+      await waitForNoPressure(ic.key);
       const items = screen.getAllByRole("treeitem");
       const [temperature] = await findField("temperature");
       await openMenu(items[items.indexOf(temperature) + 1]);
@@ -782,6 +832,71 @@ describe("ICD.Tree.use", () => {
           { name: "Message", payload: { format: "binary", fields: [] } },
         ]),
       );
+    });
+  });
+
+  describe("readFields", () => {
+    const client = createTestClient();
+
+    it("should drop the binding to no channel of the old time field", async () => {
+      const [clock, stamp] = ["clock", "stamp"].map((name) =>
+        icd.jsonFieldZ.parse({
+          name,
+          pointer: `/${name}`,
+          type: "timestamp",
+          timeFormat: "unix_ms",
+        }),
+      );
+      const flow = icd.jsonFieldZ.parse({
+        name: "flow",
+        pointer: "/flow",
+        type: "float",
+      });
+      const message: icd.Message = {
+        key: uuid.create(),
+        name: "Status",
+        payload: { format: "json", fields: [clock, stamp, flow] },
+        replies: [],
+      };
+      const ic = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [message],
+      });
+      // A read that binds only its time field binds it to no channel.
+      const config = mqtt.readConfigZ.parse({
+        entries: [
+          {
+            type: "plain",
+            key: "s0",
+            topic: "plant/oven",
+            icd: ic.key,
+            messages: [
+              {
+                message: message.key,
+                time: clock.key,
+                bindings: [{ field: clock.key }],
+              },
+            ],
+          },
+        ],
+      });
+      const { key } = await client.tasks.create({
+        name: uniqueName("tsk"),
+        type: "mqtt_read",
+        config,
+      });
+      await renderTaskFormTab(Renderer, { client, taskKey: key });
+      reading.fields = [flow.key];
+      reading.time = stamp.key;
+      fireEvent.click(await screen.findByRole("button", { name: "Read fields" }));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({ key, schemas });
+        const [read] = config.entries.flatMap((e) =>
+          e.type === "plain" ? e.messages : [],
+        );
+        expect(read.time).toEqual(stamp.key);
+        expect(read.bindings.map(({ field }) => field)).toEqual([flow.key]);
+      });
     });
   });
 });

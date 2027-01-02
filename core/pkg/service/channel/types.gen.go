@@ -73,8 +73,7 @@ type ProgramChange struct {
 // AffectedProgram is a record that takes other numbers, loses samples or commands, or
 // does not compile, after a change of a channel.
 type AffectedProgram struct {
-	// Record is the Arc, the channel that the calculation writes, or the task that
-	// sends out commands.
+	// Record is the Arc, the channel that the calculation writes, or the task.
 	Record resource.ID `json:"record" msgpack:"record"`
 	// Name is the name of the record.
 	Name string `json:"name" msgpack:"name"`

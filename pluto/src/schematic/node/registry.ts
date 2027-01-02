@@ -271,9 +271,13 @@ export const changeConfig = <V extends Variant>(
   input: Input<V>,
   spec?: Bindable,
 ): ConfigOf<V> => {
+  const from = record.omit(config as record.Unknown, "spec");
+  // A readout names samples in the unit of its channel, and a select in its own.
+  if (input.variant === "select" && config.variant === "readout" && config.enumeration)
+    delete from.units;
   const fields: Config = deep.overrideValidItems(
     createConfig(input),
-    record.omit(config as record.Unknown, "spec"),
+    from,
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
   if (fields.variant === SYMBOL_VARIANT) dropUnusedSettings(fields);

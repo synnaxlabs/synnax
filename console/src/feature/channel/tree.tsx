@@ -137,7 +137,7 @@ const Newest = ({ channel: key }: NewestProps): ReactElement | null => {
   const { data: ch } = PChannel.useResult({ key });
   if (ch == null) return null;
   // As gray as the address, so the names are what stands out in a long list.
-  return <Channel.Value channel={ch} color={9} className={CSS.BE(B, "value")} />;
+  return <Channel.Readout channel={ch} color={9} className={CSS.BE(B, "readout")} />;
 };
 
 interface EndProps extends Pick<Tree.Resource, "points"> {
@@ -159,13 +159,35 @@ const End = ({ channel: key, points = [] }: EndProps): ReactElement | null => {
       />
       {isVirtual && <Icon.Virtual color={9} />}
       {!isVirtual && !hidden.includes("value") && (
-        <Channel.Value
+        <Channel.Readout
           channel={ch}
           color={9}
           className={CSS.BE("channel-toolbar", "value")}
         />
       )}
     </>
+  );
+};
+
+interface MatchedPointProps extends Tree.MatchGroupProps {
+  channel: channel.Key;
+}
+
+/** Shows the device and port that a search found a channel by, or else its folder. */
+const MatchedPoint = ({ channel: key, itemKey }: MatchedPointProps): ReactElement => {
+  const term = Tree.useHighlight();
+  const { data: ch } = PChannel.useResult(term == null ? null : { key });
+  const folder = <Tree.MatchGroup itemKey={itemKey} />;
+  if (ch == null) return folder;
+  return (
+    <PChannel.MatchedPoint
+      channel={ch}
+      term={term}
+      color={8}
+      className={CSS.BE(B, "point")}
+    >
+      {folder}
+    </PChannel.MatchedPoint>
   );
 };
 
@@ -200,7 +222,11 @@ const Content = ({ resource, icon: _, className, ...rest }: Tree.ContentProps) =
         onChange
         highlight={highlight}
       />
-      <Tree.MatchGroup itemKey={resource.key} />
+      {inToolbar ? (
+        <MatchedPoint channel={params.key} itemKey={resource.key} />
+      ) : (
+        <Tree.MatchGroup itemKey={resource.key} />
+      )}
       {place != null && Channel.isLongAddress(address) && <Place place={place} />}
       <Fault calculation={calculation} location="right" />
       {place != null && <Newest channel={params.key} />}

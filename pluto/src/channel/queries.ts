@@ -187,12 +187,13 @@ const unitOf = (ch: channel.Channel): string =>
 export const useResultUnit = createResultSelector(unitOf);
 
 /**
- * @returns the unit of the numbers in the channel, empty when it has none or the client
- * does not hold the channel.
+ * @returns the unit of the numbers in the channel, empty when it has none or the key is
+ * zero, and undefined when the client does not hold the channel.
  */
-export const cachedUnit = (client: Client, key: channel.Key): string => {
+export const cachedUnit = (client: Client, key: channel.Key): string | undefined => {
+  if (primitive.isZero(key)) return "";
   const ch = client.channels.watch(key).getCached();
-  return query.isLive(ch) ? unitOf(ch) : "";
+  return query.isLive(ch) ? unitOf(ch) : undefined;
 };
 
 /**

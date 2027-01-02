@@ -878,7 +878,11 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.certificates = new certificate.Client({ unary, cache });
-    this.git = new git.Client({ unary, cache });
+    this.git = new git.Client({
+      unary,
+      unaryNoRetry: this.transport.unaryNoRetry,
+      cache,
+    });
     this.icds = new icd.Client({ unary, cache });
     this.schematics = new schematic.Client({
       unary,

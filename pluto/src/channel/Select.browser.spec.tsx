@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import {
   createTestClient,
   holdRequests,
   newCalculatedChannel,
+  newPortChannel,
   newVirtualChannel,
   spyOnSend,
 } from "@synnaxlabs/client/testutil";
@@ -25,6 +26,7 @@ import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fillInPage } from "@synnaxlabs/lyra/testutil";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, id } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
@@ -35,7 +37,7 @@ import { Channel } from "@/channel";
 import { createSynnaxWrapper } from "@/testutil";
 
 const TRIGGER_CLASS = "pluto-channel__trigger";
-const FOLDER_CLASS = "pluto-channel__folder";
+const FOLDER_CLASS = "pluto-channel__aside";
 
 const queryTrigger = (within: Element): HTMLElement | null =>
   within.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
@@ -466,6 +468,42 @@ describe("Channel select", () => {
       );
       await clickInPage(c.getByRole("button"));
       await expectFolder(folder.name);
+    });
+  });
+
+  describe("search by point", () => {
+    it("should find a channel by its device and its port, and show both", async () => {
+      const client = createTestClient();
+      const name = uniqueName("daq");
+      const { channel: ch } = await newPortChannel(client, name, "AIN2");
+      const c = await render(<Channel.SelectSingle value={0} onChange={vi.fn()} />, {
+        wrapper: createSynnaxWrapper({ client }),
+      });
+      await clickInPage(c.getByRole("button"));
+      await fillInPage(page.getByPlaceholder(/search/i), `ain2 ${name}`);
+      const option = page.getByRole("option");
+      await expect.element(option).toHaveTextContent(`${ch.name}${name} AIN2`);
+      const point = option.element().querySelector(`.${FOLDER_CLASS}`);
+      const colors = [point, ...(point?.children ?? [])].map(
+        (el) => el && computed(el, "color"),
+      );
+      expect(new Set(colors).size).toBe(1);
+    });
+
+    it("should cut the device before the port in a narrow place", async () => {
+      const client = createTestClient();
+      const name = uniqueName("a_very_long_name_of_a_device");
+      const { channel: ch } = await newPortChannel(client, name, "AIN2");
+      const c = await render(
+        <div style={{ display: "flex", width: 120 }} data-testid="place">
+          <Channel.MatchedPoint channel={ch} term={`${name} ain2`} />
+        </div>,
+        { wrapper: createSynnaxWrapper({ client }) },
+      );
+      const port = c.getByText("AIN2", { exact: true });
+      await expect.element(port).toBeVisible();
+      const edge = c.getByTestId("place").element().getBoundingClientRect().right;
+      expect(port.element().getBoundingClientRect().right).toBeLessThanOrEqual(edge);
     });
   });
 

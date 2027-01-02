@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,7 +105,7 @@ type fakeFuncTimer struct {
 }
 
 // newFakeFuncTimer calls fn once ch receives. Stop releases the goroutine when the
-// timer is cancelled before Advance crosses its deadline; otherwise a never-fired timer
+// timer is canceled before Advance crosses its deadline; otherwise a never-fired timer
 // would leak its goroutine.
 func newFakeFuncTimer(clock *Clock, ch <-chan time.Time, fn func()) xtime.Timer {
 	t := &fakeFuncTimer{clock: clock, ch: ch, stop: make(chan struct{})}

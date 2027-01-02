@@ -478,6 +478,20 @@ describe("Input.Numeric", () => {
       expect(await commitInTable(2, remove(2))).toEqual([[1], [2]]);
     });
 
+    it("should keep text typed while an invalid expression evaluates", async () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={5} onChange={onChange} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      input.focus();
+      fireEvent.change(input, { target: { value: "2 *" } });
+      fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+      fireEvent.change(input, { target: { value: "7" } });
+      await settleMath();
+      expect(input.value).toBe("7");
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(7);
+    });
+
     it("should commit to the onChange of the render where the edit ended", async () => {
       const first = vi.fn();
       const second = vi.fn();

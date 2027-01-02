@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	scaletestutil "github.com/synnaxlabs/synnax/pkg/service/scale/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -64,10 +65,10 @@ var _ = Describe("AffectedPrograms", func() {
 		pressure, limit = chs[0], chs[1]
 		reader = CreateUser(ctx, db, svc)
 	})
-	// textArc creates an automation of source, which reads ch, and waits until the Core
-	// has stored the channels that it uses.
+	// textArc creates an automation of source, which reads chs, and waits until the
+	// Core has stored the channels that it uses.
 	textArc := func(
-		ctx SpecContext, name, source string, ch channel.Channel,
+		ctx SpecContext, name, source string, chs ...channel.Channel,
 	) arc.Arc {
 		GinkgoHelper()
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
@@ -85,7 +86,7 @@ var _ = Describe("AffectedPrograms", func() {
 				Where(arc.MatchKeys(a.Base().Key)).
 				Entry(&stored).
 				Exec(ctx, db)).To(Succeed())
-			g.Expect(stored.Base().Reads).To(ConsistOf(ch.Key()))
+			g.Expect(stored.Base().Reads).To(ConsistOf(channel.KeysFromChannels(chs)))
 		}).Should(Succeed())
 		return a
 	}
@@ -329,7 +330,7 @@ var _ = Describe("AffectedPrograms", func() {
 				func(ctx SpecContext) {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						_, err := channelSvc.NewWriter(tx).
-							ForDeploy(task.ResourceID(uuid.New())).
+							ForDeploy().
 							Apply(ctx, whole.Key(), channel.NewSetUnitAction(
 								channel.SetUnitPayload{Unit: "psi"},
 							))
@@ -355,6 +356,44 @@ var _ = Describe("AffectedPrograms", func() {
 					Expect(moves(other, false)).To(BeEmpty())
 				},
 			)
+
+			It("Should return another task that sets the unit only for an edit", func(
+				ctx SpecContext,
+			) {
+				pressure := MustSucceed(scaletestutil.Create(ctx, db, svc.Scale, "V"))
+				Expect(scaletestutil.Set(
+					ctx, db, svc.Scale, pressure, "psi", "scaled_unit",
+				)).To(Succeed())
+				other := task.Task{
+					Name: newName(),
+					Type: read.Type,
+					Config: msgpack.EncodedJSON{
+						"device": read.Config["device"],
+						"channels": []any{map[string]any{
+							"key": "a", "type": "analog", "port": "AIN1",
+							"channel": whole.Key(), "scale": pressure,
+						}},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.TaskProvision.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+					task.ResourceID(read.Key), other.ResourceID())
+				edit := apiarc.AffectedProgramsRequest{
+					Channel: whole.Key(),
+					Actions: []channel.Action{
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "V"}),
+					},
+				}
+				isListed := ContainElement(HaveField("Record", other.ResourceID()))
+				Expect(MustSucceed(
+					apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), edit),
+				).Programs).To(isListed)
+				Expect(MustSucceed(
+					apiSvc.AffectedPrograms(AuthedCtx(ctx, reader), request()),
+				).Programs).ToNot(isListed)
+			})
 
 			It("Should return the Arcs that skip samples in the new unit", func(
 				ctx SpecContext,
@@ -382,6 +421,56 @@ var _ = Describe("AffectedPrograms", func() {
 						},
 					},
 				}}))
+			})
+
+			It("Should name once what two channels change in a program", func(
+				ctx SpecContext,
+			) {
+				other := channel.Channel{
+					Name:     newName(),
+					Virtual:  true,
+					DataType: telem.Float64T,
+					Units:    map[channel.UnitKey]string{0: "psi"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				sum, name := pressure.Name+" + "+other.Name, newName()
+				a := textArc(
+					ctx, name, sum+" > 50psi -> "+limit.Name, pressure, other,
+				)
+				out := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: newName(), Expression: "return " + sum,
+				}))
+				input := func(key, port string, ch channel.Channel) map[string]any {
+					return map[string]any{
+						"key": key, "type": "analog", "port": port, "channel": ch.Key(),
+					}
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := taskSvc.NewWriter(tx).Apply(ctx, read.Key,
+						task.NewSetAction(task.SetPayload{
+							Path: []string{"config", "channels"},
+							Value: []any{
+								input("a", "AIN0", pressure), input("b", "AIN1", other),
+							},
+						}),
+					)
+					return err
+				})).To(Succeed())
+				grantOn(ctx, reader.ResourceID(), access.ActionRetrieve,
+					task.ResourceID(read.Key), pressure.ResourceID(),
+					other.ResourceID(), a.ResourceID(), out.ResourceID(),
+					resource.ID{Type: resource.TypeCalculation})
+				skips := []channel.ProgramChange{
+					{Message: "skips each new sample, since V does not convert to psi"},
+				}
+				Expect(MustSucceed(apiSvc.AffectedPrograms(
+					AuthedCtx(ctx, reader), request(),
+				)).Programs).To(Equal([]channel.AffectedProgram{
+					{Record: a.ResourceID(), Name: name, Changes: skips},
+					{Record: out.ResourceID(), Name: out.Name, Changes: skips},
+				}))
 			})
 
 			It("Should refuse a subject that cannot retrieve the task", func(

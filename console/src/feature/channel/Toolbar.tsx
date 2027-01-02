@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,6 +41,7 @@ const useChannelMatches: Tree.UseMatches = (query) => {
       ? null
       : {
           searchTerm: query.term,
+          byPoint: true,
           limit: query.limit,
           where: { or: [{ projects: [open] }, { global: true }] },
         },
@@ -102,11 +103,11 @@ const Content = (): ReactElement => {
       </Toolbar.Header>
       <Toolbar.Body>
         {/* A toolbar that closes unmounts its content. */}
-        <PlatformChannel.Values visible={!hidden.includes("value")}>
+        <PlatformChannel.Readouts visible={!hidden.includes("value")}>
           <DeviceFaults>
             <Body search={search} />
           </DeviceFaults>
-        </PlatformChannel.Values>
+        </PlatformChannel.Readouts>
       </Toolbar.Body>
     </Toolbar.Content>
   );

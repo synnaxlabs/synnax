@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -24,6 +25,44 @@ import (
 )
 
 var _ = Describe("Imports", func() {
+	Describe("IsFound", func() {
+		It("Should hold for each type whose devices a scan finds", func() {
+			Expect(lo.Filter(resource.DeviceTypes(), func(
+				t resource.Type, _ int,
+			) bool {
+				return hardware.IsFound(t)
+			})).To(ConsistOf(
+				resource.TypeEtherCATMaster,
+				resource.TypeEtherCATSlave,
+				resource.TypeLabjackDevice,
+				resource.TypeNIChassis,
+				resource.TypeNIDevice,
+			))
+		})
+
+		It("Should not hold for a record that is no device", func() {
+			Expect(hardware.IsFound(resource.TypeTask)).To(BeFalse())
+		})
+	})
+
+	Describe("IntegrationOf", func() {
+		It("Should return an integration for each type of device", func() {
+			Expect(resource.DeviceTypes()).To(HaveEach(Satisfy(
+				func(t resource.Type) bool {
+					i, ok := hardware.IntegrationOf(t)
+					return ok && i.IsValid()
+				},
+			)))
+			Expect(MustBeOK(hardware.IntegrationOf(resource.TypeOPCUAServer))).
+				To(Equal(rack.IntegrationOpc))
+		})
+
+		It("Should return false for a record that is no device", func() {
+			_, ok := hardware.IntegrationOf(resource.TypeTask)
+			Expect(ok).To(BeFalse())
+		})
+	})
+
 	Describe("NewNotFoundError", func() {
 		DescribeTable("Should name the device and the place that must hold it",
 			func(opts imex.ImportOptions, place string) {

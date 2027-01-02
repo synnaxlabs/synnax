@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,8 +28,9 @@ type FileUnit struct {
 func FileUnitsSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{
 		Description: "units are the units that the numbers of the program are in, at " +
-			"most one for each channel. A channel with none here keeps the unit that " +
-			"the record reads it in, and a new record reads it in its first unit.",
+			"most one for each channel. A channel that is not here keeps the unit that " +
+			"the record reads it in, and a new record reads it in the unit that the " +
+			"channel has now.",
 		Types: jsonschema.Types{jsonschema.TypeArray},
 		Items: &jsonschema.Schema{
 			Types: jsonschema.Types{jsonschema.TypeObject},

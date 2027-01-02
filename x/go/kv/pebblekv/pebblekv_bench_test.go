@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package pebblekv_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -31,7 +30,7 @@ func BenchmarkCommit(b *testing.B) {
 			b.Error(err)
 		}
 	})
-	ctx := context.Background()
+	ctx := b.Context()
 	key, value := []byte("key"), []byte("value")
 	b.ReportAllocs()
 	for b.Loop() {

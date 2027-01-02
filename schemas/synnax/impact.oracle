@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -158,69 +158,76 @@ UnitChoice enum {
 }
 
 UnitLine struct {
-    path        string        {
+    path        string          {
         @doc value """
             is the path of the record from the folder of the unit. That of a record in a
             file with a list ends with "#" and the name of the record. That of a folder
             of records is the path of the folder.
         """
     }
-    type        resource.Type {
+    type        resource.Type   {
         @doc value "is the type of the record, or of the folder."
     }
-    change      UnitChange    {
+    change      UnitChange      {
         @doc value "is what the files ask for."
     }
-    side        UnitSide      {
+    side        UnitSide        {
         @doc value "is where the record changed."
     }
-    record      resource.ID?  {
+    record      resource.ID?    {
         @doc value "is the record that changes. Absent for a new one."
     }
-    from        string?       {
+    from        string?         {
         @doc value "is the path that the record has now, for a rename."
     }
-    before      string?       {
+    before      string?         {
         @doc value "is the file of the record now. Absent for a new one."
     }
-    before_text string?       {
+    before_text string?         {
         @doc value """
             is the text beside the file of the record now, such as the source of an Arc.
         """
     }
-    after       string?       {
+    after       string?         {
         @doc value "is the file of the record after the apply. Absent for a delete."
     }
-    after_text  string?       {
+    after_text  string?         {
         @doc value "is the text beside the file of the record after the apply."
     }
-    fits        string[]      {
+    fits        string[]        {
         @doc value """
             are the paths of the records with no file that the file is most likely a
             rename of, when the plan cannot tell. A pick can name one of them.
         """
     }
-    racks       rack.Key[]    {
+    racks       rack.Key[]      {
         @doc value """
             are the racks that a person can pick for a new record that needs one, when
             more than one fits.
         """
     }
-    choice      UnitChoice?   {
+    unmatched   UnmatchedLink[] {
+        @doc value """
+            are the secrets and the certificates that the file of a device names and
+            that the Core does not have. An apply does not set such a link: a new device
+            has none, and a stored device keeps the one that it has, if any.
+        """
+    }
+    choice      UnitChoice?     {
         @doc value """
             is what the apply does: the pick, or else the default. Absent when a person
             must pick, and then the apply fails: one of racks, the delete of a channel
             with recorded data, or a line with shortened above zero.
         """
     }
-    shortened   uint32        {
+    shortened   uint32          {
         @doc value """
             is how many channels with recorded data the Core keeps for less time because
             of the line, such as a shorter retention rule. Above zero, a person must
             pick.
         """
     }
-    running     bool          {
+    running     bool            {
         @doc value """
             reports whether the record is a task that runs now, or an Arc whose task
             does. The apply does not deploy a changed task, so it goes on with its old
@@ -229,6 +236,22 @@ UnitLine struct {
     }
 
     @doc value "is one difference between the files of a unit and the Core."
+}
+
+UnmatchedLink struct {
+    field string        {
+        @doc value """
+            is the path of the link in the record, with its segments joined by a dot.
+        """
+    }
+    type  resource.Type {
+        @doc value "is the type of the record that the link names."
+    }
+    name  string        {
+        @doc value "is the name of that record in the file."
+    }
+
+    @doc value "is a link of a file to a record that the Core does not have."
 }
 
 UnitPick struct {
