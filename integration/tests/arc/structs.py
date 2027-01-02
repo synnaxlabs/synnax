@@ -49,12 +49,12 @@ b_run := fill(tank{
 })
 
 // ──── a chan parameter that a function passes on ────
-func write(out chan f32, value f32) {
+func send(out chan f32, value f32) {
     out = value
 }
 
 func pass_on(level chan f32, echo chan f32, limit f32) {
-    write(echo, level + limit)
+    send(echo, level + limit)
 }
 
 sequence relay(level chan f32, echo chan f32, limit f32) {
