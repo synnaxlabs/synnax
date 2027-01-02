@@ -628,7 +628,7 @@ var _ = Describe("Service", func() {
 			It("Should end the sessions and streams of the user", func(
 				ctx SpecContext,
 			) {
-				session, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+				session, token := MustSucceed2(authSvc.LogIn(ctx, proof, auth.Origin{}))
 				ended, release := MustSucceed2(authSvc.Hold(ctx, session.Key))
 				defer release()
 				setDisabled(ctx, true)
@@ -650,12 +650,12 @@ var _ = Describe("Service", func() {
 				}}
 				setDisabled(ctx, true)
 				for _, p := range []auth.Proof{proof, keyProof} {
-					Expect(authSvc.LogIn(ctx, p)).Error().
+					Expect(authSvc.LogIn(ctx, p, auth.Origin{})).Error().
 						To(HaveWireType("sy.auth.user_disabled"))
 				}
 				setDisabled(ctx, false)
 				for _, p := range []auth.Proof{proof, keyProof} {
-					MustSucceed2(authSvc.LogIn(ctx, p))
+					MustSucceed2(authSvc.LogIn(ctx, p, auth.Origin{}))
 				}
 			})
 			It("Should not tell a caller with a wrong password", func(
@@ -664,12 +664,12 @@ var _ = Describe("Service", func() {
 				setDisabled(ctx, true)
 				Expect(authSvc.LogIn(ctx, auth.Proof{Variant: auth.PasswordProof{
 					Username: u.Name, Password: "wrong-long-password",
-				}})).Error().To(MatchError(auth.ErrInvalidCredentials))
+				}}, auth.Origin{})).Error().To(MatchError(auth.ErrInvalidCredentials))
 			})
 			It("Should keep the sessions of a user that stays enabled", func(
 				ctx SpecContext,
 			) {
-				_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+				_, token := MustSucceed2(authSvc.LogIn(ctx, proof, auth.Origin{}))
 				MustSucceed(dispatch(
 					rootCtx(ctx),
 					request(u.Key, set("name", "Still enabled")),
@@ -688,7 +688,7 @@ var _ = Describe("Service", func() {
 			It("Should need delete on the user to end its sessions", func(
 				ctx SpecContext,
 			) {
-				_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+				_, token := MustSucceed2(authSvc.LogIn(ctx, proof, auth.Origin{}))
 				fctx, subject := nonRootCtx(ctx)
 				grantRoleChange(ctx, subject, roleOf(ctx, u.Key))
 				Expect(dispatch(fctx, request(u.Key, set("disabled", true)))).
@@ -699,7 +699,7 @@ var _ = Describe("Service", func() {
 			It("Should need only update to change a user that is disabled", func(
 				ctx SpecContext,
 			) {
-				MustSucceed2(authSvc.LogIn(ctx, proof))
+				MustSucceed2(authSvc.LogIn(ctx, proof, auth.Origin{}))
 				setDisabled(ctx, true)
 				fctx, subject := nonRootCtx(ctx)
 				grantRoleChange(ctx, subject, roleOf(ctx, u.Key))

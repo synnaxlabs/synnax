@@ -119,6 +119,9 @@ type User struct {
 type CreateRequest struct {
 	// Proof is what the subject presents. Its method selects the authenticator.
 	Proof auth.Proof `json:"proof"`
+	// Client names the client for the session's owner, such as "Console on macOS". When
+	// it is empty, the session keeps the user agent of the request.
+	Client string `json:"client"`
 	// Cookie asks for the token in a cookie that page scripts cannot read, in place of
 	// the response body. A browser client sets it. Only the HTTP transport honors it.
 	Cookie bool `json:"cookie"`
@@ -147,7 +150,11 @@ func (s *Service) Create(
 		tk      string
 	)
 	logIn := func() (err error) {
-		session, tk, err = s.auth.LogIn(ctx, req.Proof)
+		session, tk, err = s.auth.LogIn(
+			ctx,
+			req.Proof,
+			apiauth.OriginOf(ctx, req.Client),
+		)
 		return err
 	}
 	var err error
@@ -197,6 +204,11 @@ func (s *Service) Renew(
 	_ struct{},
 ) (RenewResponse, error) {
 	session := apiauth.GetSession(ctx)
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.auth.LoadOrigins(ctx, snap, &session)
+	}); err != nil {
+		return RenewResponse{}, err
+	}
 	u, err := s.userOf(ctx, session.Subject)
 	if err != nil {
 		return RenewResponse{}, err
@@ -266,6 +278,9 @@ func (s *Service) Retrieve(
 		Where(auth.MatchSubjects(subjects...)).
 		Entries(&sessions).
 		Exec(ctx, snap); err != nil {
+		return RetrieveResponse{}, err
+	}
+	if err := s.auth.LoadOrigins(ctx, snap, lo.ToSlicePtr(sessions)...); err != nil {
 		return RetrieveResponse{}, err
 	}
 	return RetrieveResponse{Sessions: sessions}, nil

@@ -54,9 +54,14 @@ func CredentialTables() []string {
 	}
 }
 
-// MirrorTables returns the tables of the records that an ended session leaves behind,
-// for bind.ServiceConfig.Mirrors.
-func MirrorTables() []string { return []string{types.Name[auth.EndedSession]()} }
+// MirrorTables returns the tables of the records that a session keeps beside it, for
+// bind.ServiceConfig.Mirrors.
+func MirrorTables() []string {
+	return []string{
+		types.Name[auth.EndedSession](),
+		types.Name[auth.StoredOrigin](),
+	}
+}
 
 // ClusterInfo is general information about the cluster and node that the request was
 // sent to.

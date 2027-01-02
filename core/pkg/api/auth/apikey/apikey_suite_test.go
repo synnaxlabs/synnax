@@ -110,7 +110,7 @@ func newService(svc *auth.Service) *apiapikey.Service {
 
 func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof, auth.Origin{}))
 	return token
 }
 

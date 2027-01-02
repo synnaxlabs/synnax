@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
@@ -135,6 +136,8 @@ type RedeemInviteRequest struct {
 	Token string `json:"token" msgpack:"token"`
 	// Credentials prove the provider account.
 	Credentials auth.OIDCCredentials `json:"credentials" msgpack:"credentials"`
+	// Client names the client, as in session.CreateRequest.
+	Client string `json:"client" msgpack:"client"`
 	// Cookie asks for the session token in a cookie, as session.CreateRequest does.
 	Cookie bool `json:"cookie" msgpack:"cookie"`
 }
@@ -168,8 +171,12 @@ func (s *Service) RedeemInvite(
 		if err != nil {
 			return err
 		}
-		ses, token, err = s.auth.NewWriter(tx).
-			Open(ctx, user.ResourceID(i.User), link.Key)
+		ses, token, err = s.auth.NewWriter(tx).Open(
+			ctx,
+			user.ResourceID(i.User),
+			link.Key,
+			apiauth.OriginOf(ctx, req.Client),
+		)
 		return err
 	}); err != nil {
 		return session.CreateResponse{}, err
@@ -185,6 +192,8 @@ type RedeemInviteWithPasswordRequest struct {
 	Token string `json:"token" msgpack:"token"`
 	// Credentials are the username and password the invited user logs in with.
 	Credentials auth.Credentials `json:"credentials" msgpack:"credentials"`
+	// Client names the client, as in session.CreateRequest.
+	Client string `json:"client" msgpack:"client"`
 	// Cookie asks for the session token in a cookie, as session.CreateRequest does.
 	Cookie bool `json:"cookie" msgpack:"cookie"`
 }
@@ -245,7 +254,12 @@ func (s *Service) RedeemInviteWithPassword(
 			Exec(ctx, tx); err != nil {
 			return err
 		}
-		ses, token, err = s.auth.NewWriter(tx).Open(ctx, subject, p.Key)
+		ses, token, err = s.auth.NewWriter(tx).Open(
+			ctx,
+			subject,
+			p.Key,
+			apiauth.OriginOf(ctx, req.Client),
+		)
 		return err
 	}); err != nil {
 		return session.CreateResponse{}, err

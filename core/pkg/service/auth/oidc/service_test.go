@@ -662,7 +662,9 @@ var _ = Describe("Service", func() {
 			provider.Grant(code, testutil.Grant{
 				Subject: uuid.New().String(), Verifier: "v", RedirectURI: redirect,
 			})
-			Expect(authSvc.LogIn(ctx, proof(credentials("idp", code, "v")))).Error().
+			Expect(
+				authSvc.LogIn(ctx, proof(credentials("idp", code, "v")), auth.Origin{}),
+			).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(authSvc.NewRetrieve().Where(auth.MatchSubjects(proved.Subject)).
 				Exists(ctx, db)).To(BeFalse())
@@ -680,7 +682,7 @@ var _ = Describe("Service", func() {
 				Subject: sub, Verifier: "v", RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
-				authSvc.LogIn(ctx, proof(credentials("idp", code, "v"))),
+				authSvc.LogIn(ctx, proof(credentials("idp", code, "v")), auth.Origin{}),
 			)
 			Expect(token).ToNot(BeEmpty())
 			var link oidc.Link
@@ -856,7 +858,7 @@ var _ = Describe("Service", func() {
 				Subject: sub, Verifier: "v", RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
-				authSvc.LogIn(ctx, proof(credentials("idp", code, "v"))),
+				authSvc.LogIn(ctx, proof(credentials("idp", code, "v")), auth.Origin{}),
 			)
 			// the session outlives the unlink, as a login in flight does
 			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
@@ -898,7 +900,7 @@ var _ = Describe("Service", func() {
 				RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
-				on.LogIn(ctx, proof(credentials("idp", code, "v"))),
+				on.LogIn(ctx, proof(credentials("idp", code, "v")), auth.Origin{}),
 			)
 			Expect(on.Close()).To(Succeed())
 			stop()

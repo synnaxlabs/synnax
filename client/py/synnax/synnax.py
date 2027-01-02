@@ -255,6 +255,7 @@ class Synnax(framer.Client):
         clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
         ca_cert: str | None = None,
         api_key: str = "",
+        client_name: str = "",
     ):
         """Creates a new client. Each option comes from the argument, then from its
         SYNNAX_CLIENT_* environment variable, then from the default. When neither gives
@@ -298,6 +299,8 @@ class Synnax(framer.Client):
             password.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate, such as the ca.crt that the Core generates.
+        :param client_name: The name of this client in the user's list of sessions. By
+            default, it is "Python client" and the version.
         """
         if api_key and (username or password):
             raise ValidationError(
@@ -334,6 +337,7 @@ class Synnax(framer.Client):
                 if opts.api_key
                 else auth.PasswordProof(username=opts.username, password=opts.password)
             ),
+            name=client_name,
         )
         try:
             auth_client.authenticate()
@@ -376,6 +380,7 @@ class Synnax(framer.Client):
             "keep_alive_timeout": keep_alive_timeout,
             "max_retries": max_retries,
             "clock_skew_threshold": clock_skew_threshold,
+            "client_name": client_name,
         }
         self._registry = registry
         self._transport = transport

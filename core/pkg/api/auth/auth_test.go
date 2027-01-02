@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -91,9 +92,14 @@ var _ = Describe("HeldTables", func() {
 	) {
 		tx := DeferClose(db.OpenTx())
 		k := createCredentials(ctx, tx)
-		MustSucceed2(authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key))
+		MustSucceed2(
+			authSvc.NewWriter(tx).Open(ctx, root.ResourceID(), k.Key, auth.Origin{}),
+		)
 		Expect(avatarSvc.NewWriter(tx).Remove(ctx, root.ResourceID())).To(Succeed())
-		Expect(changedTables(tx)).To(ConsistOf(apiauth.HeldTables()))
+		Expect(changedTables(tx)).To(ConsistOf(append(
+			apiauth.HeldTables(),
+			types.Name[auth.StoredOrigin](),
+		)))
 	})
 })
 
@@ -103,7 +109,7 @@ var _ = Describe("MirrorTables", func() {
 	) {
 		session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: creds},
-		}))
+		}, auth.Origin{}))
 		tx := DeferClose(db.OpenTx())
 		Expect(authSvc.NewWriter(tx).
 			Revoke(ctx, auth.EndReasonRevoked, session.Key)).To(Succeed())
@@ -214,7 +220,11 @@ var _ = Describe("Middleware", func() {
 	BeforeEach(func(ctx SpecContext) {
 		mw = apiauth.Middleware(authSvc)
 		_, token = MustSucceed2(
-			authSvc.LogIn(ctx, passwordProof(creds.Username, creds.Password)),
+			authSvc.LogIn(
+				ctx,
+				passwordProof(creds.Username, creds.Password),
+				auth.Origin{},
+			),
 		)
 	})
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
@@ -399,4 +409,53 @@ var _ = Describe("Deliver", func() {
 			apiauth.SessionCookie{Token: token, Lifetime: time.Hour},
 		))
 	})
+})
+
+var _ = Describe("OriginOf", func() {
+	origin := func(
+		ctx context.Context,
+		remote address.Address,
+		params freighter.Params,
+		client string,
+	) auth.Origin {
+		return apiauth.OriginOf(
+			freighter.Context{Context: ctx, Remote: remote, Params: params},
+			client,
+		)
+	}
+	It("Should prefer the name that the client gives", func(ctx SpecContext) {
+		params := freighter.Params{"User-Agent": "Mozilla/5.0"}
+		Expect(origin(ctx, "192.0.2.7:51000", params, "Console on macOS")).To(Equal(
+			auth.Origin{Client: "Console on macOS", Address: "192.0.2.7"},
+		))
+	})
+	DescribeTable("Should fall back to the user agent",
+		func(ctx SpecContext, header string) {
+			params := freighter.Params{header: "agent/1"}
+			Expect(origin(ctx, "192.0.2.7:51000", params, "").Client).
+				To(Equal("agent/1"))
+		},
+		Entry("of an HTTP request", "User-Agent"),
+		Entry("of a gRPC request", "user-agent"),
+	)
+	It("Should ignore the address headers that a caller can set", func(
+		ctx SpecContext,
+	) {
+		params := freighter.Params{
+			"X-Forwarded-For": "198.51.100.1",
+			"X-Real-Ip":       "198.51.100.1",
+			"Forwarded":       "for=198.51.100.1",
+		}
+		Expect(origin(ctx, "192.0.2.7:51000", params, "")).
+			To(Equal(auth.Origin{Address: "192.0.2.7"}))
+	})
+	DescribeTable("Should read the address of the connection",
+		func(ctx SpecContext, remote, expected string) {
+			Expect(origin(ctx, address.Address(remote), nil, "").Address).
+				To(Equal(expected))
+		},
+		Entry("IPv6", "[2001:db8::1]:51000", "2001:db8::1"),
+		Entry("IPv4 in IPv6", "[::ffff:192.0.2.7]:51000", "192.0.2.7"),
+		Entry("no IP address", "pipe", ""),
+	)
 })

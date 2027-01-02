@@ -67,7 +67,7 @@ var _ = Describe("Secrets key reset", func() {
 	logIn := func(ctx context.Context, l *service.Layer, c auth.Credentials) error {
 		_, _, err := l.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.PasswordProof{Credentials: c},
-		})
+		}, auth.Origin{})
 		return err
 	}
 	reveal := func(ctx context.Context, l *service.Layer, k secret.Key) error {

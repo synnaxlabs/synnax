@@ -606,7 +606,7 @@ var _ = Describe("Delete", func() {
 			Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: key},
 			},
-		}))
+		}, auth.Origin{}))
 		return r, token
 	}
 	It("Should end the sessions of the deleted rack", func(ctx SpecContext) {

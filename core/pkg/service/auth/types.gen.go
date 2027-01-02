@@ -22,6 +22,13 @@ import (
 // SessionKey is a unique identifier for a session.
 type SessionKey = versions.SessionKey
 
+// Origin is when and from where a session opened. Nothing grants access by it.
+type Origin = versions.Origin
+
+// StoredOrigin stores the origin of a session beside it, so the check of each request
+// does not read the origin.
+type StoredOrigin = versions.StoredOrigin
+
 // Session is a logged-in subject. It ends when it is revoked or when no request has
 // used it for the idle timeout.
 type Session = versions.Session

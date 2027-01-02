@@ -338,7 +338,14 @@ func (s *Service) Set(
 	w := s.auth.NewWriter(tx)
 	own := apiauth.GetSession(ctx)
 	replaced := own.Credential == current.Key
+	var client string
 	if replaced {
+		if err := s.auth.LoadOrigins(ctx, tx, &own); err != nil {
+			return SetResponse{}, err
+		}
+		if own.Origin != nil {
+			client = own.Origin.Client
+		}
 		// The caller gets a new session, so its other requests in flight log in again.
 		if err := w.Delete(ctx, own.Key); err != nil {
 			return SetResponse{}, err
@@ -354,7 +361,12 @@ func (s *Service) Set(
 	if !replaced {
 		return SetResponse{}, nil
 	}
-	session, token, err := w.Open(ctx, subject, current.Key)
+	session, token, err := w.Open(
+		ctx,
+		subject,
+		current.Key,
+		apiauth.OriginOf(ctx, client),
+	)
 	if err != nil {
 		return SetResponse{}, err
 	}

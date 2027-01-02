@@ -55,6 +55,29 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v3.EndedSession]()).To(Equal("EndedSession"))
 		})
 	})
+	Describe("Origin", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.Origin) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.Origin
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.Origin{
+				Created: telem.TimeStamp(2),
+				Client:  "test_2",
+				Address: "test_3",
+			}),
+			Entry("zero values", v3.Origin{
+				Created: telem.TimeStamp(0),
+				Client:  "",
+				Address: "",
+			}),
+		)
+	})
 	Describe("Session", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v3.Session) {
@@ -88,6 +111,41 @@ var _ = Describe("Codec", func() {
 			Expect(types.Name[*v3.Session]()).To(Equal("Session"))
 		})
 	})
+	Describe("StoredOrigin", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.StoredOrigin) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.StoredOrigin
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.StoredOrigin{
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+				Origin: v3.Origin{
+					Created: telem.TimeStamp(7),
+					Client:  "test_7",
+					Address: "test_8",
+				},
+			}),
+			Entry("zero values", v3.StoredOrigin{
+				Key:     uuid.Nil(),
+				Subject: resource.ID{Type: resource.Type(""), Key: ""},
+				Origin: v3.Origin{
+					Created: telem.TimeStamp(0),
+					Client:  "",
+					Address: "",
+				},
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.StoredOrigin]()).To(Equal("StoredOrigin"))
+			Expect(types.Name[*v3.StoredOrigin]()).To(Equal("StoredOrigin"))
+		})
+	})
 })
 
 func BenchmarkEncodeDecodeEndedSession(b *testing.B) {
@@ -112,6 +170,27 @@ func BenchmarkEncodeDecodeEndedSession(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeOrigin(b *testing.B) {
+	seed := v3.Origin{
+		Created: telem.TimeStamp(2),
+		Client:  "test_2",
+		Address: "test_3",
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.Origin
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeSession(b *testing.B) {
 	seed := v3.Session{
 		Key:               uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -129,6 +208,31 @@ func BenchmarkEncodeDecodeSession(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v3.Session
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeStoredOrigin(b *testing.B) {
+	seed := v3.StoredOrigin{
+		Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+		Origin: v3.Origin{
+			Created: telem.TimeStamp(7),
+			Client:  "test_7",
+			Address: "test_8",
+		},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.StoredOrigin
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -185,6 +289,53 @@ func FuzzDecodeEndedSession(f *testing.F) {
 	})
 }
 
+func FuzzDecodeOrigin(f *testing.F) {
+	{
+		seed := v3.Origin{
+			Created: telem.TimeStamp(2),
+			Client:  "test_2",
+			Address: "test_3",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.Origin{
+			Created: telem.TimeStamp(0),
+			Client:  "",
+			Address: "",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.Origin
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.Origin
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeSession(f *testing.F) {
 	{
 		seed := v3.Session{
@@ -228,6 +379,61 @@ func FuzzDecodeSession(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v3.Session
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeStoredOrigin(f *testing.F) {
+	{
+		seed := v3.StoredOrigin{
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Subject: resource.ID{Type: resource.Type("arc"), Key: "test_4"},
+			Origin: v3.Origin{
+				Created: telem.TimeStamp(7),
+				Client:  "test_7",
+				Address: "test_8",
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.StoredOrigin{
+			Key:     uuid.Nil(),
+			Subject: resource.ID{Type: resource.Type(""), Key: ""},
+			Origin: v3.Origin{
+				Created: telem.TimeStamp(0),
+				Client:  "",
+				Address: "",
+			},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.StoredOrigin
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.StoredOrigin
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

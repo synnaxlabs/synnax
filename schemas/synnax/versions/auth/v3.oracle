@@ -12,11 +12,60 @@ import "schemas/x/versions/telem/v0"
 
 SessionKey = v2.SessionKey
 
+Origin struct {
+    created telem.TimeStamp {
+        @doc value "is when the session opened."
+    }
+    client  string          {
+        @doc value """
+            is the name the client gave at login, or else its user agent. The Core does
+            not check it, so it can be false.
+        """
+    }
+    address string          {
+        @doc value """
+            is the IP address the login came from, as the Core saw the connection.
+            Behind a proxy, it is the address of the proxy.
+        """
+    }
+
+    @doc value  "is when and from where a session opened. Nothing grants access by it."
+    @go marshal
+}
+
+StoredOrigin struct {
+    key     SessionKey  {
+        @doc value "is the key of the session."
+        @key
+    }
+    subject resource.ID {
+        @doc value "is the user or rack that logged in."
+    }
+    origin  Origin      {
+        @doc value "is when and from where the session opened."
+    }
+
+    @doc value  """
+        stores the origin of a session beside it, so the check of each request does not
+        read the origin.
+    """
+    @go entry
+    @go marshal
+    @go migrate
+}
+
 Session struct extends v2.Session {
     credential
     credential_version telem.TimeStamp {
         @doc value "is when the credential's secret was set, as the login saw it."
         @go wire   omit
+    }
+    origin             Origin?         {
+        @doc value  """
+            is when and from where the session opened. It is absent for a session that
+            an earlier release opened.
+        """
+        @go marshal omit
     }
 }
 

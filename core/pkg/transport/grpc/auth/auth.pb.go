@@ -300,6 +300,7 @@ func (x *Session) GetLastActive() int64 {
 type SessionCreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Proof         *Proof                 `protobuf:"bytes,1,opt,name=proof,proto3" json:"proof,omitempty"`
+	Client        string                 `protobuf:"bytes,2,opt,name=client,proto3" json:"client,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -339,6 +340,13 @@ func (x *SessionCreateRequest) GetProof() *Proof {
 		return x.Proof
 	}
 	return nil
+}
+
+func (x *SessionCreateRequest) GetClient() string {
+	if x != nil {
+		return x.Client
+	}
+	return ""
 }
 
 type SessionCreateResponse struct {
@@ -918,9 +926,10 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"credential\x18\x03 \x01(\tR\n" +
 	"credential\x12\x1f\n" +
 	"\vlast_active\x18\x04 \x01(\x03R\n" +
-	"lastActive\">\n" +
+	"lastActive\"V\n" +
 	"\x14SessionCreateRequest\x12&\n" +
-	"\x05proof\x18\x01 \x01(\v2\x10.grpc.auth.ProofR\x05proof\"\x94\x01\n" +
+	"\x05proof\x18\x01 \x01(\v2\x10.grpc.auth.ProofR\x05proof\x12\x16\n" +
+	"\x06client\x18\x02 \x01(\tR\x06client\"\x94\x01\n" +
 	"\x15SessionCreateResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12,\n" +
 	"\asession\x18\x02 \x01(\v2\x12.grpc.auth.SessionR\asession\x12(\n" +

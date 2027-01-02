@@ -52,7 +52,11 @@ import type { resource } from "@/resource";
 import { Transport } from "@/transport";
 import { user } from "@/user";
 
-const createReqZ = z.object({ proof: proofZ, cookie: z.boolean().optional() });
+const createReqZ = z.object({
+  proof: proofZ,
+  client: z.string().optional(),
+  cookie: z.boolean().optional(),
+});
 const createResZ = z.object({
   token: zod.sensitive(z.string()),
   session: sessionZ,
@@ -61,6 +65,7 @@ const createResZ = z.object({
 const redeemInviteReqZ = z.object({
   token: zod.sensitive(z.string()),
   credentials: oidcCredentialsZ,
+  client: z.string().optional(),
   cookie: z.boolean().optional(),
 });
 const redeemInviteWithPasswordReqZ = redeemInviteReqZ.extend({
@@ -189,16 +194,19 @@ export interface CreateSessionResult {
  * Opens a session with a proof, without a logged-in client. For a caller that saves the
  * token itself and hands it to clients to resume.
  * @param client - A client from {@link createTokenlessClient}.
+ * @param name - The name of the client in the user's list of sessions. Without one, the
+ * list shows the user agent.
  * @throws {AuthError} when the Core rejects the proof.
  * @throws {Unreachable} if the Core cannot be reached.
  */
 export const createSession = async (
   client: UnaryClient,
   proof: Proof,
+  name?: string,
 ): Promise<CreateSessionResult> => {
   const { token, session } = await client.send(
     SESSION_CREATE_ENDPOINT,
-    { proof },
+    { proof, client: name },
     createReqZ,
     createResZ,
   );
@@ -210,6 +218,8 @@ export interface RedeemInviteParams {
   token: string;
   /** The proof of the provider account to link to the invited user. */
   credentials: OIDCCredentials;
+  /** The name of the client in the user's list of sessions. */
+  name?: string;
   /** Whether the Core keeps the session's token in a cookie the client never sees. */
   cookie?: boolean;
 }
@@ -226,11 +236,11 @@ export interface RedeemInviteParams {
  */
 export const redeemInvite = async (
   client: UnaryClient,
-  { token, credentials, cookie }: RedeemInviteParams,
+  { token, credentials, name, cookie }: RedeemInviteParams,
 ): Promise<CreateSessionResult> => {
   const res = await client.send(
     oidc.invite.REDEEM_ENDPOINT,
-    { token, credentials, cookie },
+    { token, credentials, client: name, cookie },
     redeemInviteReqZ,
     createResZ,
   );
@@ -262,11 +272,11 @@ export interface RedeemInviteWithPasswordParams extends Omit<
  */
 export const redeemInviteWithPassword = async (
   client: UnaryClient,
-  { token, credentials, cookie }: RedeemInviteWithPasswordParams,
+  { token, credentials, name, cookie }: RedeemInviteWithPasswordParams,
 ): Promise<CreateSessionResult> => {
   const res = await client.send(
     oidc.invite.REDEEM_WITH_PASSWORD_ENDPOINT,
-    { token, credentials, cookie },
+    { token, credentials, client: name, cookie },
     redeemInviteWithPasswordReqZ,
     createResZ,
   );
@@ -312,6 +322,8 @@ export interface Authority {
   cookie?: boolean;
   /** Whether the session outlives the client, so closing the client leaves it open. */
   persistent?: boolean;
+  /** The name of the client in the user's list of sessions. */
+  clientName?: string;
 }
 
 /** Login outcome hooks. */
@@ -346,6 +358,7 @@ export class Client {
   private resumeToken?: string;
   private readonly cookie: boolean;
   private readonly persistent: boolean;
+  private readonly clientName?: string;
   private readonly observer: Observer;
   private authState: AuthState = { authenticated: false };
   // why the Core revoked the session, until new credentials are set
@@ -374,6 +387,7 @@ export class Client {
     this.resumeToken = authority.token;
     this.cookie = authority.cookie ?? false;
     this.persistent = authority.persistent ?? false;
+    this.clientName = authority.clientName;
     this.observer = observer;
     this.apiKeys = new apiKey.Client(client);
     this.sessions = new session.Client(client);
@@ -638,7 +652,7 @@ export class Client {
       if (proof != null) {
         const res = await this.client.send(
           SESSION_CREATE_ENDPOINT,
-          { proof, cookie: this.cookie || undefined },
+          { proof, client: this.clientName, cookie: this.cookie || undefined },
           createReqZ,
           createResZ,
         );
