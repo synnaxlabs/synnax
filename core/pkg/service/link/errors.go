@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
@@ -54,12 +55,28 @@ func (unsentError) Unwrap() error { return ErrDown }
 
 // releaseError is an ErrDown for a call that a Core of another minor release does not
 // get. Clients see it as a type of its own.
-type releaseError struct{ unsentError }
+type releaseError struct {
+	unsentError
+	// name is the other Core. It runs theirs, and this Core runs ours. All are empty in
+	// an error that came from another Core.
+	name, theirs, ours string
+}
 
 func newReleaseError(name, theirs, ours string) error {
-	return releaseError{unsentError(name + " runs " + theirs + " and this Core runs " +
-		ours + ". Between two minor releases, a link passes only an update. Update " +
-		"the Core that has the older release.")}
+	e := releaseError{name: name, theirs: theirs, ours: ours}
+	e.unsentError = unsentError(e.describe(""))
+	return e
+}
+
+// describe returns the text of e on a Core with the name here, or with none when here
+// is empty. Its caller is on this Core, but people on other Cores read a status.
+func (e releaseError) describe(here string) string {
+	if here == "" {
+		here = "this Core"
+	}
+	return e.name + " runs " + e.theirs + " and " + here + " runs " + e.ours +
+		". Between two minor releases, a link passes only an update. Update the Core " +
+		"that has the older release."
 }
 
 // limitedError is the releaseError of a link that is up and passes only an update.
@@ -106,11 +123,13 @@ func isUnanswered(cause error) bool {
 }
 
 // describe returns how bad cause is for l, why l is not connected, and what to do now.
-// A cause that lasts until a person repairs the link is an error. The text of one cause
-// is the same at each try.
-func describe(cause error, l Link) (status.Variant, string) {
+// here is the name of this Core, or empty when it has none. A cause that lasts until a
+// person repairs the link is an error. The text of one cause is the same at each try.
+func describe(cause error, l Link, here string) (status.Variant, string) {
 	var (
+		release, isRelease    = errors.AsType[releaseError](cause)
 		name                  = l.Name
+		self                  = lo.CoalesceOrEmpty(here, "This Core")
 		failed, isNet         = errors.AsType[*net.OpError](cause)
 		invalid, isInvalid    = errors.AsType[x509.CertificateInvalidError](cause)
 		_, isUntrusted        = errors.AsType[x509.UnknownAuthorityError](cause)
@@ -118,6 +137,8 @@ func describe(cause error, l Link) (status.Variant, string) {
 		_, isPlaintext        = errors.AsType[tls.RecordHeaderError](cause)
 	)
 	switch {
+	case isRelease && release.name != "":
+		return status.VariantWarning, release.describe(here)
 	case errors.Is(cause, conn.ErrShutDown):
 		next := "This link opens again on its own when " + name + " is on."
 		if isAnswered(l) {
@@ -134,8 +155,8 @@ func describe(cause error, l Link) (status.Variant, string) {
 	case errors.Is(cause, errNameless):
 		return status.VariantError, "This Core has no name. Name it first."
 	case isUntrusted:
-		return status.VariantError, "This Core does not trust the certificate of " +
-			name + ". Add the CA certificate of " + name + " to this link."
+		return status.VariantError, self + " does not trust the certificate of " + name +
+			". Add the CA certificate of " + name + " to this link."
 	case isForAnotherServer:
 		return status.VariantError, "The certificate of " + name + " is for another " +
 			"address. Give this link an address in the certificate, or " + name +
@@ -150,9 +171,9 @@ func describe(cause error, l Link) (status.Variant, string) {
 		return status.VariantError, name + " uses TLS. Set this link to TLS."
 	case errors.Is(cause, context.DeadlineExceeded), isNet && failed.Op == "dial":
 		if route, ok := l.Route.Variant.(DialRoute); ok && !wasOpen(cause) {
-			return status.VariantWarning, "This Core cannot reach " + name + " at " +
-				xnet.HostPort(route.Address, defaultPort) + ". Check the address, " +
-				"and that " + name + " is on."
+			return status.VariantWarning, self + " cannot reach " + name + " at " +
+				xnet.HostPort(route.Address, defaultPort) +
+				". Check the address, and that " + name + " is on."
 		}
 		return status.VariantWarning, name + " did not answer in time. " +
 			reopening(l, "This link opens again on its own.")
@@ -228,7 +249,7 @@ func decodeError(_ *errors.Codec, p errors.Payload) (error, bool) {
 	case downType:
 		return unsentError(p.Data), true
 	case releaseType:
-		return releaseError{unsentError(p.Data)}, true
+		return releaseError{unsentError: unsentError(p.Data)}, true
 	}
 	return nil, false
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -218,6 +218,7 @@ import {
   PiDownloadSimple,
   PiFileArrowDown,
   PiFileCsv,
+  PiGraphBold,
   PiMagnifyingGlassBold,
   PiSelectionPlusBold,
   PiSlidersHorizontalBold,
@@ -621,6 +622,7 @@ export const Policy = wrapSVGIcon(MdPolicy, "policy");
 export const Rename = wrapSVGIcon(BiRename, "rename");
 export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
+export const Topology = wrapSVGIcon(PiGraphBold, "topology");
 export const UsedBy = wrapSVGIcon(PiTreeStructureBold, "used-by");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
@@ -871,6 +873,7 @@ const icons = {
   Caret,
   Settings,
   Reference,
+  Topology,
   UsedBy,
   Bolt,
   Download,

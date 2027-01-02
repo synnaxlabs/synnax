@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -52,6 +52,22 @@ describe("queries", () => {
     links.push(created.key);
     return created;
   };
+
+  describe("useResultList", () => {
+    it("should follow the links that match, each with its status", async () => {
+      const name = id.create();
+      const query = { where: { name: { eq: name } } };
+      const { result } = renderHook(() => Link.useResultList(query), { wrapper });
+      await waitFor(() => expect(result.current.data).toEqual([]));
+      const { key } = await act(async () => await createLink(name));
+      await waitFor(() =>
+        expect(result.current.data?.[0]?.status?.details.link).toBe(key),
+      );
+      await act(async () => await client.links.delete(key));
+      await waitFor(() => expect(result.current.data).toEqual([]));
+      links.splice(0);
+    });
+  });
 
   describe("useList", () => {
     it("should list links by name, each with its status", async () => {
