@@ -91,7 +91,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			shorter = shortens(*r, next)
+			shorter = Shortens(*r, next)
 			if err := check(ctx, w.tx, next); err != nil {
 				return nil, err
 			}

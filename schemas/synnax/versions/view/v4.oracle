@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,17 @@ Base struct extends v3.Base {
 Type = v3.Type
 
 ChannelGrouping = v3.ChannelGrouping
+
+ChannelSort enum {
+    name    = "name" {
+        @doc value "puts the channels in order of name."
+    }
+    largest = "largest" {
+        @doc value "puts the channel with the most saved data first."
+    }
+
+    @doc value "is the order of the channels in a channel view."
+}
 
 RangeSort = v3.RangeSort
 
@@ -54,6 +65,11 @@ View union on type Type extends v3.View {
     status {
         sort StatusSort = severity {
             @doc value "is the order of the statuses."
+        }
+    }
+    channel {
+        sort ChannelSort = name {
+            @doc value "is the order of the channels, and of the groups that hold them."
         }
     }
 }

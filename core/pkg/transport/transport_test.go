@@ -54,6 +54,7 @@ var _ = Describe("Transport", func() {
 			}))
 
 			Expect(tl.GRPC).ToNot(BeEmpty())
+			Expect(tl.HTTP).To(HaveKey("/api/v1/auth/oidc/backchannel-logout"))
 
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, httptest.NewRequest(

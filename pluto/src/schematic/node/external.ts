@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -48,6 +48,7 @@ export {
 export * from "@/schematic/node/Thumbnail";
 export * from "@/schematic/node/useCommandChannels";
 export * from "@/schematic/node/valves";
+export { Accessories } from "@/schematic/node/vessels/accessories";
 export { Coil } from "@/schematic/node/vessels/coil";
 export { Junction, JUNCTION_SIZE } from "@/schematic/node/vessels/Junction";
 export { Tank } from "@/schematic/node/vessels/tank";

@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -6,7 +6,6 @@
 #  As of the Change Date specified in that file, in accordance with the Business Source
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
-
 
 from __future__ import annotations
 
@@ -441,11 +440,16 @@ class Range(Payload, _Clients):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     @overload
     def write(
-        self, channels: framer.CrudeFrame[K], *, arrival_timed: bool = False
+        self,
+        channels: framer.CrudeFrame[K],
+        *,
+        arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     @overload
@@ -454,6 +458,7 @@ class Range(Payload, _Clients):
         channels: Mapping[channel.Key | str, CrudeSeries],
         *,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None: ...
 
     def write(
@@ -463,6 +468,7 @@ class Range(Payload, _Clients):
         *,
         time: CrudeSeries | None = None,
         arrival_timed: bool = False,
+        unit: framer.UnitParams | None = None,
     ) -> None:
         """Writes telemetry to the channels, starting at the start of the range. The
         parameters are those of Client.write.
@@ -478,12 +484,19 @@ class Range(Payload, _Clients):
                 raise ValidationError(
                     'time is only for a write of one channel. Put "time" in the data.'
                 )
-            self._frame_client.write(start, channels, arrival_timed=arrival_timed)
+            self._frame_client.write(
+                start, channels, arrival_timed=arrival_timed, unit=unit
+            )
             return
         if series is None:
             raise ValidationError(f"No series provided for channels {channels}")
         self._frame_client.write(
-            start, channels, series, time=time, arrival_timed=arrival_timed
+            start,
+            channels,
+            series,
+            time=time,
+            arrival_timed=arrival_timed,
+            unit=unit,
         )
 
     def create_child_range(
@@ -537,13 +550,14 @@ class Range(Payload, _Clients):
 
     def attach_configuration(self) -> list[AttachWarning]:
         """Attaches the configuration of the Core to the range: the commit that each
-        unit last applied. A unit is one project, or the Global tier. It replaces the
-        configuration that the range had. Read it later from ``configuration`` on a
-        range that you retrieve again.
+        unit last applied, and whether the records of the unit differed from it. A unit
+        is one project, or the Global tier. It replaces the configuration that the range
+        had. Read it later from ``configuration`` on a range that you retrieve again.
 
-        :returns: A warning for each unit that has applied no commit, and for each one
-            whose commit the Core could not fetch from the Git host. It leaves out the
-            units that you cannot retrieve.
+        :returns: A warning for each unit that has applied no commit, whose commit the
+            Core could not fetch from the Git host, whose records differ from its
+            commit, that the Core did not compare, or whose tasks run an older config.
+            It leaves out the units and tasks that you cannot retrieve.
         :raises ValidationError: If no unit has applied a commit.
         """
         return self._client.attach_configuration(self.key)
@@ -975,13 +989,15 @@ class Client:
 
     def attach_configuration(self, key: Key) -> list[AttachWarning]:
         """Attaches the configuration of the Core to a range: the commit that each unit
-        last applied. A unit is one project, or the Global tier. It replaces the
-        configuration that the range had.
+        last applied, and whether the records of the unit differed from it. A unit is
+        one project, or the Global tier. It replaces the configuration that the range
+        had.
 
         :param key: The key of the range.
-        :returns: A warning for each unit that has applied no commit, and for each one
-            whose commit the Core could not fetch from the Git host. It leaves out the
-            units that you cannot retrieve.
+        :returns: A warning for each unit that has applied no commit, whose commit the
+            Core could not fetch from the Git host, whose records differ from its
+            commit, that the Core did not compare, or whose tasks run an older config.
+            It leaves out the units and tasks that you cannot retrieve.
         :raises NotFoundError: If no range has the given key.
         :raises ValidationError: If no unit has applied a commit.
         """

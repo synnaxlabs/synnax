@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -162,6 +162,9 @@ func unitTexts(t Table) []vis.UnitText {
 				channels = []channel.Key{cfg.Channel}
 			case SetpointCellConfig:
 				kind, text = SetpointCellConfigType, cfg.Units
+				channels = []channel.Key{cfg.CommandChannel, cfg.StateChannel}
+			case SelectCellConfig:
+				kind, text = SelectCellConfigType, cfg.Units
 				channels = []channel.Key{cfg.CommandChannel, cfg.StateChannel}
 			}
 			if channels == nil {

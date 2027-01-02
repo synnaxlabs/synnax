@@ -33,13 +33,11 @@ service FrameStreamerService {
 // UnitSelection names the unit that a reader gets each channel in. A channel that it
 // does not name comes in the unit that the channel has when the reader opens.
 message UnitSelection {
-  // stored gives each sample in the unit that it was recorded in.
-  bool stored = 1;
   // texts holds the unit of a channel as text, by the key of the channel.
-  map<uint32, string> texts = 2;
+  map<uint32, string> texts = 1;
   // keys holds the unit of a channel as its key in the units of the channel, by the key
   // of the channel.
-  map<uint32, uint32> keys = 3;
+  map<uint32, uint32> keys = 2;
 }
 
 message IteratorRequest {
@@ -60,9 +58,6 @@ message IteratorResponse {
   bool ack = 4;
   errors.PBPayload error = 5;
   bytes buffer = 6;
-  // units is, in the reply to the open request only, a selection that gives another
-  // reader the same numbers.
-  UnitSelection units = 7;
 }
 
 message WriterConfig {
@@ -171,6 +166,4 @@ message StreamerResponse {
   bytes buffer = 2;
   bool ack = 3;
   bool missed = 4;
-  // units is, in an ack only, a selection that gives another reader the same numbers.
-  UnitSelection units = 5;
 }

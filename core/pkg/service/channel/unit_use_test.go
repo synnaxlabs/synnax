@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -277,6 +277,15 @@ var _ = Describe("Units of a program", func() {
 				To(Equal([]channel.UnitUse{{Channel: a, Unit: ignored}}))
 		})
 
+		It("Should keep the other entries and not change uses", func() {
+			uses := []channel.UnitUse{{Channel: b, Unit: 1}}
+			Expect(channel.IgnoreUnits(uses, []channel.Key{a}, first)).
+				To(Equal([]channel.UnitUse{
+					{Channel: b, Unit: 1}, {Channel: a, Unit: ignored},
+				}))
+			Expect(uses).To(HaveLen(1))
+		})
+
 		It("Should keep the unit that the program names", func() {
 			uses := []channel.UnitUse{{Channel: a, Unit: 3}}
 			Expect(channel.IgnoreUnits(uses, []channel.Key{a}, first)).To(Equal(uses))
@@ -292,21 +301,6 @@ var _ = Describe("Units of a program", func() {
 			Expect(channel.FollowUnits(uses)).
 				To(Equal([]channel.UnitUse{{Channel: b, Unit: 1}}))
 			Expect(uses).To(HaveLen(2))
-		})
-	})
-
-	Describe("PinUnit", func() {
-		It("Should add an entry for the channel", func() {
-			uses := []channel.UnitUse{{Channel: a, Unit: 1}}
-			Expect(channel.PinUnit(uses, b, 2)).To(Equal([]channel.UnitUse{
-				{Channel: a, Unit: 1}, {Channel: b, Unit: 2},
-			}))
-			Expect(uses).To(HaveLen(1))
-		})
-
-		It("Should keep the entry that the channel has", func() {
-			uses := []channel.UnitUse{{Channel: a, Unit: ignored}}
-			Expect(channel.PinUnit(uses, a, 2)).To(Equal(uses))
 		})
 	})
 

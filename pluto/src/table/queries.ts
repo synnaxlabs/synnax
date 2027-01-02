@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -191,20 +191,6 @@ export interface CellParams extends KeyParams {
   cellKey: string;
 }
 
-export interface RowCellParams extends CellParams {
-  /** The key of the row that holds the cell. */
-  row: string;
-}
-
-const rowOf = (rows: table.Row[], cellKey: string): table.Row | undefined =>
-  rows.find((r) => r.cells.some((c) => c.key === cellKey));
-
-const cellIn = (
-  rows: table.Row[],
-  { row, cellKey }: Pick<RowCellParams, "row" | "cellKey">,
-): table.Cell | undefined =>
-  rows.find((r) => r.key === row)?.cells.find((c) => c.key === cellKey);
-
 export interface RowParams extends KeyParams {
   /** The key of the row. */
   row: string;
@@ -219,32 +205,6 @@ export const useRowCells = Scope.bindHook(
     ({ rows }, { row }) => rows.find(({ key }) => key === row)?.cells,
   ),
 );
-
-const useRowOf = Scope.bindHook(
-  createSelector<string | undefined, CellParams>(
-    ({ rows }, { cellKey }) => rowOf(rows, cellKey)?.key,
-  ),
-);
-
-const useDocumentCellForm = Flux.createDocumentForm<
-  table.Key,
-  table.Table,
-  typeof Cell.configZ,
-  RowCellParams
->({
-  name: "table cell",
-  schema: Cell.configZ,
-  domain: (client) => client.tables,
-  useEnsure,
-  toValues: ({ rows }, query) => cellIn(rows, query)?.config,
-  pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
-});
-
-const useCellFormBase = (query: CellParams) =>
-  useDocumentCellForm({ query: { ...query, row: useRowOf(query) ?? "" } });
-
-/** A form over one cell's config in the cached table. */
-export const useCellForm = Scope.bindHook(useCellFormBase);
 
 const NO_CONFIGS = new Map<string, Cell.Config>();
 

@@ -14,6 +14,7 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -131,8 +132,8 @@ interface SaveParams {
   /** Whether the plan that the person saw swaps channels. */
   swap: boolean;
   deploy: boolean;
-  /** Asks before a deploy of the tasks that keeps a program from starting again. */
-  confirmDeploy: (client: Synnax, tasks: task.Key[]) => Promise<boolean>;
+  /** Asks before a deploy that changes what others use. A no resolves to null. */
+  confirmDeploy: ReturnType<typeof PlatformTask.useConfirmDeploy>;
 }
 
 interface SaveResult {
@@ -170,14 +171,15 @@ const { useUpdate: useSave } = Flux.createUpdate<SaveParams, SaveResult>({
   update: async ({ client, data: { changes, swap, deploy, confirmDeploy } }) => {
     let saved = await client.tasks.changeSource(changes, { swap });
     if (!deploy) return { changes: saved, deployed: false };
+    let options: task.ProvisionOptions | null = {};
     // The check reads the stored configs, so it comes after the save.
     if (saved.deploy.length > 0) {
-      if (!(await confirmDeploy(client, saved.deploy)))
-        return { changes: saved, deployed: false };
+      options = await confirmDeploy(client, saved.deploy);
+      if (options == null) return { changes: saved, deployed: false };
       saved = await leaveOutStopped(client, saved);
     }
     try {
-      await client.tasks.redeploy(saved);
+      await client.tasks.redeploy(saved, options);
       return { changes: saved, deployed: true };
     } catch (deployError) {
       return { changes: saved, deployed: false, deployError };
@@ -220,6 +222,8 @@ export interface ChangeSourceParams {
   lines: SourceLine[];
   /** The device that the select starts with. */
   device?: string;
+  /** The terminal of the device that a single line starts with, such as "FIO4". */
+  terminal?: string;
 }
 
 interface ChangeSourceValue {
@@ -281,12 +285,14 @@ export const createChangeSourceProvider = (
   const ChangeSource = ({
     lines,
     device: initial,
+    terminal: initialTerminal,
     close,
   }: Modals.ContentProps<ChangeSourceParams, void>): ReactElement => {
     const { type } = lines[0].device;
     const { List, label, addresses: listed } = configOf(type);
     const word = wordFor(lines);
     const [device, setDevice] = useState(initial);
+    const [terminal, setTerminal] = useState(initialTerminal);
     const [picks, setPicks] = useState<Record<string, string>>({});
     const [taskPicks, setTaskPicks] = useState<Record<string, task.Key>>({});
     const report = useReport(word);
@@ -330,8 +336,13 @@ export const createChangeSourceProvider = (
             leaving.map((line) => ({ ...line, kind: kindOf(line) })),
             target.addresses,
           );
+    const atTerminal = (line: SourceLine): string | undefined =>
+      targets?.[homeOf(line)]?.addresses?.find(
+        (at) => at.terminal === terminal && at.kind === kindOf(line),
+      )?.address;
     const addressOf = (line: SourceLine): string | undefined =>
       picks[line.key] ??
+      (terminal == null ? undefined : atTerminal(line)) ??
       (homeOf(line) === line.device.key ? line.address : placed.get(line.key));
 
     const changed = lines.filter(
@@ -422,6 +433,7 @@ export const createChangeSourceProvider = (
             onChange={(next: string | null) => {
               if (next == null) return;
               setDevice(next);
+              setTerminal(undefined);
               setPicks({});
               setTaskPicks({});
             }}
@@ -526,27 +538,60 @@ export const createChangeSourceProvider = (
   return ChangeSourceProvider;
 };
 
-export interface ChangeSourceMenuItemProps {
+interface ChangeSourceProps {
   keys: channel.Key[];
 }
 
+interface Changeable {
+  /** Names what changes, such as "Change source". */
+  label: string;
+  open: () => void;
+}
+
 /**
- * Opens the dialog that changes the source of the channels, or the output of commands.
- * Hidden when no task uses them on a device.
+ * Returns the change of the source of the channels, or of the output of commands. Null
+ * when no task uses them on a device, or when the user cannot edit the tasks that do.
  */
-export const ChangeSourceMenuItem = ({
-  keys,
-}: ChangeSourceMenuItemProps): ReactElement | null => {
+const useChangeable = (keys: channel.Key[]): Changeable | null => {
   const lines = useChangeableLines(keys);
   const open = useChangeSource();
   const canUpdate = Access.useUpdateGranted(
     unique.unique(lines.map((line) => line.task)).map((key) => task.resourceID(key)),
   );
   if (lines.length === 0 || !canUpdate) return null;
+  return { label: `Change ${wordFor(lines)}`, open: () => open({ lines }) };
+};
+
+/** Opens the dialog that changes the source of the channels, or hides without one. */
+export const ChangeSourceMenuItem = ({
+  keys,
+}: ChangeSourceProps): ReactElement | null => {
+  const changeable = useChangeable(keys);
+  if (changeable == null) return null;
   return (
-    <Menu.Item itemKey="changeSource" onClick={() => open({ lines })}>
+    <Menu.Item itemKey="changeSource" onClick={changeable.open}>
       <Icon.Hardware />
-      Change {wordFor(lines)}
+      {changeable.label}
     </Menu.Item>
+  );
+};
+
+/** Opens the dialog of {@link ChangeSourceMenuItem} from the title bar of a section. */
+export const ChangeSourceButton = ({
+  keys,
+}: ChangeSourceProps): ReactElement | null => {
+  const changeable = useChangeable(keys);
+  if (changeable == null) return null;
+  return (
+    <Button.Button
+      variant="text"
+      size="small"
+      textColor={9}
+      tooltip={changeable.label}
+      tooltipLocation="left"
+      onClick={changeable.open}
+    >
+      <Icon.Edit />
+    </Button.Button>
   );
 };

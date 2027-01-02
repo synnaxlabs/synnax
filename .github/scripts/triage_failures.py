@@ -131,7 +131,7 @@ _HOLDER = re.compile(r" \(PID \d+, [^)]*\)")
 # The error of a HITL run that found server-2 busy. The load and the held slots follow
 # it.
 BUSY = "the 1-minute load of server-2 is "
-GATES = ("OK", "Fail fast", "Wake the shepherd")
+GATES = ("OK", "Wake the shepherd")
 FAILED = ("failure", "timed_out")
 RUN_FAILED = (*FAILED, "startup_failure")
 FIRST_WINDOW = timedelta(minutes=30)
@@ -494,11 +494,12 @@ def _cut(run: Run) -> bool:
 
 def failed_jobs(run: Run, jobs: list[Job], since: datetime | None = None) -> list[Job]:
     """Returns the jobs of run that failed. A job that reached its timeout ends
-    cancelled with a runner. In the merge queue, Fail fast cancels every job of a run
-    when one fails or is cancelled, so a run with no failed job returns the cancelled
-    job that ended first. In any run that ended cancelled, the caller checks the
-    cancelled jobs for a timeout. When since is given, a job of an earlier attempt that
-    ended before since is left out, since the sweep of that window read it."""
+    cancelled with a runner. In the merge queue, the runner fleet controller cancels
+    every job of a run when one fails or is cancelled, so a run with no failed job
+    returns the cancelled job that ended first. In any run that ended cancelled, the
+    caller checks the cancelled jobs for a timeout. When since is given, a job of an
+    earlier attempt that ended before since is left out, since the sweep of that window
+    read it."""
     jobs = [
         j
         for j in jobs

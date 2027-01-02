@@ -66,6 +66,7 @@ export {
   PathError,
   PlanChangedError,
   ProviderLinkedError,
+  PullFirstError,
   QueryError,
   RepeatedUsernameError,
   ReversalTooLargeError,
@@ -123,6 +124,7 @@ export { task } from "@/task";
 export { tcp } from "@/tcp";
 export { text } from "@/text";
 export { tls } from "@/tls";
+export { tree } from "@/tree";
 export { udp } from "@/udp";
 export { user } from "@/user";
 export { video } from "@/video";
