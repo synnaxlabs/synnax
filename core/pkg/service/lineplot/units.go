@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,29 +22,22 @@ import (
 	"github.com/synnaxlabs/x/unit"
 )
 
-// AdoptUnits gives each axis that stores the unit of its first channel with one the new
-// text of that unit, where labels corrects it. Its bounds and its rules keep their
-// numbers. The first unit of a channel changes no axis: an axis stores a unit only once
-// a channel gave it one, so its numbers are in that unit. A line plot that keep accepts
-// does not change, and nil keep accepts none. AdoptUnits checks nothing else in a line
-// plot, so one that an older rule allowed still changes.
+// AdoptUnits gives each axis that names the unit of one of its channels the new text of
+// that unit, where labels corrects it. An axis that names none gets the first unit of
+// its channel when it has a limit from a person or a rule, so they mean the same once
+// the channel leaves the axis. Its bounds and its rules keep their numbers. A line plot
+// that keep accepts does not change, and nil keep accepts none. AdoptUnits checks
+// nothing else in a line plot, so one that an older rule allowed still changes.
 func (s *Service) AdoptUnits(
 	ctx context.Context,
 	tx gorp.Tx,
 	labels map[channel.Key]channel.UnitLabel,
 	keep func(holder gorp.Target) bool,
 ) error {
-	fixed := maps.Clone(labels)
-	maps.DeleteFunc(fixed, func(_ channel.Key, l channel.UnitLabel) bool {
-		return l.Old == ""
-	})
-	if len(fixed) == 0 {
-		return nil
-	}
-	return s.editUnits(ctx, tx, slices.Collect(maps.Keys(fixed)), keep, func(
+	return s.editUnits(ctx, tx, slices.Collect(maps.Keys(labels)), keep, func(
 		p LinePlot,
 	) ([]Action, error) {
-		return s.adoptedUnits(ctx, tx, p, fixed)
+		return s.adoptedUnits(ctx, tx, p, labels)
 	})
 }
 
@@ -111,20 +104,36 @@ func (s *Service) adoptedUnits(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	p LinePlot,
-	fixed map[channel.Key]channel.UnitLabel,
+	labels map[channel.Key]channel.UnitLabel,
 ) ([]Action, error) {
 	var acts []Action
 	for _, a := range axisUnits(p) {
-		if a.units == "" {
+		if a.units == "" && !hasNumber(p, a) {
 			continue
 		}
-		label, ok, err := s.axisLabel(ctx, snap, a.channels, fixed)
+		key, adopts, err := s.unitChannel(ctx, snap, a, func(
+			key channel.Key, c channel.Channel,
+		) bool {
+			label, ok := labels[key]
+			// A label can name only older samples, which gives an axis no unit. The one
+			// of a deleted channel is the unit of the channel that takes its place.
+			deleted := c.Key() == 0
+			if !ok || !deleted && c.UnitText() != label.New {
+				return false
+			}
+			// An axis names a unit only once a channel gave it one, so the first unit
+			// of another channel leaves it.
+			if label.Old == "" {
+				return a.units == ""
+			}
+			return vis.Follows(a.units, label)
+		})
 		if err != nil {
 			return nil, err
 		}
-		if ok && vis.Follows(a.units, label) {
+		if adopts {
 			acts = append(acts, NewSetAxisUnitsAction(
-				SetAxisUnitsPayload{Key: a.key, Units: label.New},
+				SetAxisUnitsPayload{Key: a.key, Units: labels[key].New},
 			))
 		}
 	}
@@ -145,7 +154,7 @@ func (s *Service) keptUnits(
 		if a.units != "" || !hasNumber(p, a) || !slices.Contains(a.channels, key) {
 			continue
 		}
-		_, moved, err := s.unitChannel(ctx, snap, a.channels, func(
+		_, moved, err := s.unitChannel(ctx, snap, a, func(
 			k channel.Key, _ channel.Channel,
 		) bool {
 			return k == key
@@ -162,8 +171,8 @@ func (s *Service) keptUnits(
 	return acts, nil
 }
 
-// prepareExport names the unit of each axis of p with a number, so the file means the
-// same after its channel moves to another unit.
+// prepareExport names the unit that each axis of p with a number shows, so the file
+// means the same after its channel moves to another unit.
 func (s *Service) prepareExport(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -174,23 +183,18 @@ func (s *Service) prepareExport(
 		if a.units != "" || !hasNumber(*p, a) {
 			continue
 		}
-		units, err := s.cfg.Channel.UnitTexts(ctx, snap, a.channels...)
-		if err != nil {
-			return err
-		}
-		found, ok, err := s.unitChannel(ctx, snap, a.channels, func(
-			key channel.Key, _ channel.Channel,
+		var units string
+		if _, _, err := s.unitChannel(ctx, snap, a, func(
+			_ channel.Key, c channel.Channel,
 		) bool {
-			return units[key] != ""
-		})
-		if err != nil {
+			units = c.UnitText()
+			return units != ""
+		}); err != nil {
 			return err
 		}
-		if ok {
-			acts = append(acts, NewSetAxisUnitsAction(
-				SetAxisUnitsPayload{Key: a.key, Units: units[found]},
-			))
-		}
+		acts = append(acts, NewSetAxisUnitsAction(
+			SetAxisUnitsPayload{Key: a.key, Units: units},
+		))
 	}
 	var err error
 	*p, err = Reduce(*p, acts...)
@@ -260,55 +264,34 @@ func valueChannels(p LinePlot) []channel.Key {
 	return []channel.Key{*p.Channels.X1}
 }
 
-// axisLabel returns the label of the unit that an axis with the channels of keys takes
-// from them. It returns false when fixed does not hold the channel that gives the unit.
-func (s *Service) axisLabel(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-	fixed map[channel.Key]channel.UnitLabel,
-) (channel.UnitLabel, bool, error) {
-	if !slices.ContainsFunc(keys, func(key channel.Key) bool {
-		_, ok := fixed[key]
-		return ok
-	}) {
-		return channel.UnitLabel{}, false, nil
-	}
-	found, ok, err := s.unitChannel(ctx, snap, keys, func(
-		key channel.Key, c channel.Channel,
-	) bool {
-		label, ok := fixed[key]
-		return ok && c.UnitText() == label.New
-	})
-	return fixed[found], ok, err
-}
-
-// unitChannel returns the key of the channel that gives an axis with the channels of
-// keys its unit, which is the first one that has a unit or that changed accepts, and
-// whether changed accepts it. It returns 0 for none. changed gets a zero Channel for a
-// key that snap does not hold, as in a heal, which moves the numbers of a deleted
-// channel. Pluto picks the unit of an axis by the same rule.
+// unitChannel returns the key of the channel that gives the axis a its unit, and
+// whether changed accepts it. It is the first one that changed accepts, or whose unit
+// shows in the one that a names, and 0 for none. changed gets a zero Channel for a key
+// that snap does not hold, as in a heal, which moves the numbers of a deleted channel.
+// Pluto picks the unit of an axis that names none by the same rule.
 func (s *Service) unitChannel(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	keys []channel.Key,
+	a axisUnit,
 	changed func(channel.Key, channel.Channel) bool,
 ) (channel.Key, bool, error) {
 	var found []channel.Channel
 	if err := s.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
+		Where(channel.MatchKeys(a.channels...)).
 		SkipMissingKeys().
 		Entries(&found).
 		Exec(ctx, snap); err != nil {
 		return 0, false, err
 	}
 	byKey := lo.KeyBy(found, channel.Channel.Key)
-	for _, key := range keys {
+	for _, key := range a.channels {
 		c, ok := byKey[key]
 		if ok && !unit.Measures(c.DataType) {
 			continue
 		}
-		if accepted := changed(key, c); accepted || c.UnitText() != "" {
+		has := c.UnitText()
+		shows := has != "" && (a.units == "" || unit.Converts(has, a.units))
+		if accepted := changed(key, c); accepted || shows {
 			return key, accepted, nil
 		}
 	}

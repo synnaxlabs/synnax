@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -388,22 +388,36 @@ var _ = Describe("Redirected secrets", func() {
 		Entry("the branch of a Git remote", "git", []string{"branch"}, "develop"),
 		Entry("the folder of a Git remote", "git", []string{"folder"}, "synnax"),
 		Entry("the name of a Sift environment", "sift", []string{"name"}, "Flight"),
+		Entry("the handle of a Sift environment",
+			"sift", []string{"handle"}, "moved_sift"),
 		Entry("the name of a Kafka cluster", "kafka", []string{"name"}, "Plant"),
+		Entry("the handle of a Kafka cluster",
+			"kafka", []string{"handle"}, "moved_kafka"),
 		Entry("the name of an MQTT broker", "mqtt", []string{"name"}, "Broker"),
+		Entry("the handle of an MQTT broker",
+			"mqtt", []string{"handle"}, "moved_mqtt"),
 		Entry("the keep alive of an MQTT broker",
 			"mqtt", []string{"keep_alive"}, 60*telem.Second),
 		Entry("the client ID of an MQTT broker",
 			"mqtt", []string{"client_id"}, "synnax"),
 		Entry("the name of an RTSP camera", "rtsp", []string{"name"}, "Pad"),
+		Entry("the handle of an RTSP camera",
+			"rtsp", []string{"handle"}, "moved_rtsp"),
 		Entry("the name of an HTTP server", "http", []string{"name"}, "Weather"),
+		Entry("the handle of an HTTP server",
+			"http", []string{"handle"}, "moved_http"),
 		Entry("the timeout of an HTTP server",
 			"http", []string{"timeout"}, 2*telem.Second),
 		Entry("the health check of an HTTP server",
 			"http", []string{"health_check", "path"}, "/health"),
 		Entry("the name of a WebSocket server", "websocket", []string{"name"}, "Feed"),
+		Entry("the handle of a WebSocket server",
+			"websocket", []string{"handle"}, "moved_websocket"),
 		Entry("the message size of a WebSocket server",
 			"websocket", []string{"max_message_size"}, 1024),
 		Entry("the name of an OPC UA server", "opcua", []string{"name"}, "PLC"),
+		Entry("the handle of an OPC UA server",
+			"opcua", []string{"handle"}, "moved_opcua"),
 		Entry("the client timeout of an OPC UA server",
 			"opcua", []string{"connection", "client_timeout"}, 6*telem.Second),
 	)

@@ -768,7 +768,10 @@ a Core at Phase 23; clients and the Core ship in one train.
     form loads survives the save. Turning security on starts at `first_use`, and turning
     it off removes the trust (§4.3). The trade is real: a save that changes the endpoint
     keeps the pin of the old server until the user resets the trust.
-19. **The resource maps, the task selects**: The resource holds the channel of each
-    hardware value, and a deploy reuses that channel. The task config holds the channels
-    that the task reads or writes. The trade is real: a deploy writes two records. On a
-    bus resource the map is only a cache (decision 15).
+19. **The task holds the wiring**: Each entry of a task names its port, its channel, and
+    its scale, and it is the only link between a port and a channel. The file of the
+    task holds the channel by its path, and the file of a device holds no channels (RFC
+    0135 §4.3). The trade is real: a person opens the tasks to see what uses a port.
+    This replaces the first form of this decision, where the resource held the channel
+    of each hardware value and a deploy reused it. RFC 0120 §4.9 takes the port maps off
+    the devices.

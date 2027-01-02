@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,11 +11,11 @@ package place_test
 
 import (
 	"encoding/binary"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/place"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 // crc32c is a bitwise CRC32C with an initial value and a final XOR of 0xFFFFFFFF, kept
@@ -94,7 +94,7 @@ var _ = Describe("Place", func() {
 
 	It("Should start a checksum with no allocation", func() {
 		p := place.Segment(1, 2, 3, 1, 5, 6)
-		Expect(testing.AllocsPerRun(10, func() { p.Start() })).To(BeZero())
+		ExpectNoAllocs(func() { p.Start() })
 	})
 
 	It("Should continue a checksum over covered bytes in parts", func() {

@@ -23,7 +23,7 @@ import {
   take,
 } from "@/schematic/copy/items";
 import { Group } from "@/schematic/group";
-import { useEdit, useRead, useSingleDispatch } from "@/schematic/queries";
+import { useEdit, useInsert, useRead } from "@/schematic/queries";
 import { Synnax } from "@/synnax";
 import type { Diagram } from "@/vis/diagram";
 
@@ -87,12 +87,13 @@ export const useClipboard = ({
   selected,
   onSelect,
   sizeOf,
+  boxOf,
   container,
 }: UseClipboardParams): UseClipboardReturn => {
   const client = Synnax.use();
   const read = useRead();
   const edit = useEdit();
-  const dispatch = useSingleDispatch();
+  const insert = useInsert();
   const handleError = Status.useErrorHandler();
   const fit = Clipboard.useFit();
   const { remember, isCutting, ...triggers } = clipboard.useTriggers({
@@ -152,10 +153,10 @@ export const useClipboard = ({
       const { actions, keys } = place({
         items,
         offset: xy.sub(cursor, anchor),
-        parentOf: containerOf(read()?.nodes ?? [], sizeOf),
+        parentOf: containerOf(read()?.nodes ?? [], { sizeOf, boxOf }),
       });
       if (actions.length === 0) return;
-      dispatch(actions);
+      insert(actions);
       onSelect(keys);
     }, "Failed to paste");
   };

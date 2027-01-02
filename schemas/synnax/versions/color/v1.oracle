@@ -30,6 +30,8 @@ Named struct extends v0.Named {
     project project.Key?  {
         @doc value "is the project that holds the color. Absent when global."
     }
+
+    @go imex
 }
 
 Ref = v0.Ref

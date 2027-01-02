@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -46,7 +46,7 @@ func analyzeExpectSuccess(
 	resolver []symbol.Symbol,
 ) context.Context[parser.IProgramContext] {
 	ctx := analyzeProgram(bCtx, src, resolver)
-	ExpectWithOffset(1, *ctx.Diagnostics).To(BeEmpty(), ctx.Diagnostics.String())
+	ExpectWithOffset(1, ctx.Diagnostics).To(HaveNoDiagnostics())
 	return ctx
 }
 
@@ -1776,6 +1776,12 @@ struct tank {
 			"func g(t tank) f32 {\n    return t.pt + t.limit\n}\n"+
 				"func f(t tank) f32 {\n    return g(t)\n}",
 			[]string{"pt", "limit"},
+		),
+		Entry(
+			"the fields of the function that a format string passes the struct to",
+			"func g(t tank) f32 {\n    return t.limit\n}\n"+
+				"func f(t tank) str {\n    return f\"{g(t)}\"\n}",
+			[]string{"limit"},
 		),
 		Entry(
 			"the fields of a function two calls away",

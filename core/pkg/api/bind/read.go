@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -72,9 +72,9 @@ func (s Snapshot) Allowed(id resource.ID) bool {
 // with a Seq at or below it is in what the snapshot reads, and no later one is.
 func (s Snapshot) Seq() uint64 { return gorp.SeqOf(s.Snapshot) }
 
-// Visible returns the records of ids that the subject of the request can retrieve. A
+// visible returns the records of ids that the subject of the request can retrieve. A
 // config record of a task appears as its task.
-func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
+func (s Snapshot) visible(ids []resource.ID) []resource.ID {
 	return lo.FilterMap(ids, func(id resource.ID, _ int) (resource.ID, bool) {
 		if task, ok := s.service.cfg.Holders.TaskOf(
 			gorp.Target{Table: string(id.Type), Key: id.Key},
@@ -86,9 +86,10 @@ func (s Snapshot) Visible(ids []resource.ID) []resource.ID {
 }
 
 // FillUses gives each of entries, through set, the records that use it and that the
-// subject of the request can retrieve, as Visible returns them. usesOf returns the
-// records that use the entry with a key. An entry with no readable uses gets empty
-// uses, not nil, so a response tells it apart from one whose uses were not asked for.
+// subject of the request can retrieve. A config record of a task appears as its task.
+// usesOf returns the records that use the entry with a key. An entry with no readable
+// uses gets empty uses, not nil, so a response tells it apart from one whose uses were
+// not asked for.
 func FillUses[K gorp.Key, E gorp.Entry[K]](
 	ctx context.Context,
 	snap Snapshot,
@@ -101,7 +102,7 @@ func FillUses[K gorp.Key, E gorp.Entry[K]](
 		if err != nil {
 			return err
 		}
-		set(&entries[i], snap.Visible(uses))
+		set(&entries[i], snap.visible(uses))
 	}
 	return nil
 }

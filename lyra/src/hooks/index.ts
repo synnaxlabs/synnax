@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/hooks/clock";
+export * from "@/hooks/createResizeObserver";
 export * from "@/hooks/ref";
 export * from "@/hooks/useAsyncEffect";
 export * from "@/hooks/useDebouncedCallback";

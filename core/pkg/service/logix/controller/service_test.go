@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -51,6 +52,7 @@ var _ = Describe("Service", func() {
 			Rack:   rackSvc,
 		}))
 
+		MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
 		tx = DeferClose(db.OpenTx())
 		Expect(enableLogix(ctx, tx, rackSvc)).To(Succeed())
 	})
@@ -381,12 +383,16 @@ var _ = Describe("Service", func() {
 			Entry("path", []string{"path"}, "1,3"),
 		)
 
-		It("Should not change with a rename", func(ctx SpecContext) {
-			c := create(ctx)
-			before := hash(ctx, &c.Key)
-			apply(ctx, c.Key, []string{"name"}, "Renamed")
-			Expect(hash(ctx, &c.Key)).To(Equal(before))
-		})
+		DescribeTable("Should not change with an edit to",
+			func(ctx SpecContext, field string) {
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
+				apply(ctx, c.Key, []string{field}, "renamed")
+				Expect(hash(ctx, &c.Key)).To(Equal(before))
+			},
+			Entry("the name", "name"),
+			Entry("the handle", "handle"),
+		)
 
 		It(
 			"Should not change when the controller moves to a group",
@@ -403,6 +409,20 @@ var _ = Describe("Service", func() {
 					Entry(&g).
 					Exec(ctx, tx)).To(Succeed())
 				apply(ctx, c.Key, []string{"group"}, g.Key)
+				Expect(hash(ctx, &c.Key)).To(Equal(before))
+			},
+		)
+
+		It(
+			"Should not change when the controller moves to a project",
+			func(ctx SpecContext) {
+				c := create(ctx)
+				before := hash(ctx, &c.Key)
+				p := project.Project{Key: uuid.New(), Name: "Plant"}
+				Expect(gorp.NewCreate[project.Key, *project.Project]().
+					Entry(&p).
+					Exec(ctx, tx)).To(Succeed())
+				apply(ctx, c.Key, []string{"project"}, p.Key)
 				Expect(hash(ctx, &c.Key)).To(Equal(before))
 			},
 		)

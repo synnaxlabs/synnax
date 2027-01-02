@@ -456,6 +456,10 @@ func (t *Table[K, E]) targetSet(
 	table string,
 ) error {
 	_, e, err := t.entry(ctx, tx, k)
+	if errors.Is(err, query.ErrNotFound) {
+		// The function of HoldTargetHooks deleted the entry after the set.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
