@@ -37,6 +37,17 @@ type ProgramState struct {
 	// one timestamp, so the stamp cannot tell a consumer that a value is new;
 	// this counter does.
 	rev uint64
+	// unitOverflow is set when the value of an input stopped at the bounds of its type
+	// in the unit of the input.
+	unitOverflow bool
+}
+
+// TakeUnitOverflow reports whether the value of an input stopped at the bounds of its
+// type in the unit of the input since the last call.
+func (s *ProgramState) TakeUnitOverflow() bool {
+	overflowed := s.unitOverflow
+	s.unitOverflow = false
+	return overflowed
 }
 
 // New creates a state manager for the given program IR, with the storage of every node
@@ -72,9 +83,10 @@ func New(inter ir.IR) (*ProgramState, error) {
 func (s *ProgramState) Node(key string) *State {
 	n := s.ir.Nodes.Get(key)
 	nd := &State{
-		params:  n.Inputs,
-		inputs:  make([]input, 0, len(n.Inputs)),
-		progRev: &s.rev,
+		params:       n.Inputs,
+		inputs:       make([]input, 0, len(n.Inputs)),
+		progRev:      &s.rev,
+		unitOverflow: &s.unitOverflow,
 	}
 	for _, p := range n.Inputs {
 		in := s.bindInput(key, p)
@@ -282,6 +294,8 @@ type State struct {
 	outputs []*value
 	// progRev points at the owning ProgramState's write counter.
 	progRev *uint64
+	// unitOverflow points at the flag of the owning ProgramState.
+	unitOverflow *bool
 }
 
 // Emit publishes the value the node just wrote to the output at paramIndex:
@@ -438,7 +452,11 @@ func (s *State) NumericInput[T telem.NumericSample](name string) T {
 			return periodInput(v, factor)
 		}
 		up, down := types.InputScale(p.Type)
-		return scaleInput(v, up, down)
+		scaled, fits := scaleInput(v, up, down)
+		if !fits {
+			*s.unitOverflow = true
+		}
+		return scaled
 	}
 	if p.Value != nil {
 		return telem.CastNumeric[T](types.DecodeValue(p.Value, p.Type))
@@ -446,24 +464,31 @@ func (s *State) NumericInput[T telem.NumericSample](name string) T {
 	return 0
 }
 
-// scaleInput multiplies v by up, or divides it by down. A whole factor that T holds
-// keeps an integer exact, and a product that does not fit T wraps. For another factor,
-// an integer stops at the bounds of T.
-func scaleInput[T telem.NumericSample](v T, up, down float64) T {
-	if whole := T(up); float64(whole) == up {
-		return v * whole
-	}
-	if whole := T(down); float64(whole) == down {
-		return v / whole
-	}
-	product := float64(v) * up
+// scaleInput multiplies v by up, or divides it by down. A whole factor keeps an integer
+// exact. An integer that does not fit T stops at the bounds of T, and fits is false.
+func scaleInput[T telem.NumericSample](v T, up, down float64) (scaled T, fits bool) {
+	float := false
 	switch any(v).(type) {
 	case float32, float64:
-		return T(product)
+		float = true
+	}
+	multiplier, divisor := T(up), T(down)
+	exact := float64(multiplier) == up
+	if exact {
+		product := v * multiplier
+		if float || product/multiplier == v {
+			return product, true
+		}
+	} else if float64(divisor) == down {
+		return v / divisor, true
+	}
+	product := float64(v) * up
+	if float {
+		return T(product), true
 	}
 	dt := telem.InferDataType[T]()
-	data, _ := telem.AppendSaturated(nil, dt, product)
-	return telem.Series{DataType: dt, Data: data}.ValueAt[T](0)
+	data, fits := telem.AppendSaturated(nil, dt, product)
+	return telem.Series{DataType: dt, Data: data}.ValueAt[T](0), fits && !exact
 }
 
 // periodInput returns the period of the rate v, which an integer rounds, or 0 for 0.

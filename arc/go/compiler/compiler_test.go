@@ -4064,6 +4064,8 @@ var _ = Describe("Compiler", func() {
 	})
 
 	Describe("Unit Casts", func() {
+		BeforeEach(func(ctx SpecContext) { bindDefaultModules(ctx, r) })
+
 		DescribeTable(
 			"Should convert the unit before it narrows the type",
 			func(ctx SpecContext, from, to, value string, expected int64) {
@@ -4085,11 +4087,11 @@ var _ = Describe("Compiler", func() {
 			Entry("an unsigned integer to a signed integer",
 				"u32 ms", "i32 s", "3000000000ms", int64(3000000)),
 			Entry("a signed integer to a wider unsigned integer",
-				"i16 ms", "u32 s", "-2000ms", int64(4294967294)),
+				"i16 ms", "u32 s", "-2000ms", int64(0)),
 			Entry("an 8-bit signed integer to a 16-bit unsigned integer",
 				"i8 ms", "u16 s", "-100ms", int64(0)),
 			Entry("a 32-bit signed integer to a 64-bit unsigned integer",
-				"i32 ms", "u64 s", "-2000ms", int64(-2)),
+				"i32 ms", "u64 s", "-2000ms", int64(0)),
 			Entry("a 16-bit signed integer to a 16-bit unsigned integer",
 				"i16 torr", "u16 Pa", "250torr", int64(33330)),
 			Entry("a 32-bit signed integer to a 32-bit unsigned integer",

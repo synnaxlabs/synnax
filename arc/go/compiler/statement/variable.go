@@ -229,24 +229,21 @@ func emitSetElement(
 	ctx.Writer.WriteOpcode(wasm.OpDrop)
 }
 
-// compileCompoundValue compiles the value that op joins to the target on the stack. It
-// returns the type of the value, and the type that op calculates in.
+// compileCompoundValue compiles the value that op joins to the target on the stack.
 func compileCompoundValue(
 	ctx context.Context[parser.IAssignmentContext],
 	op string,
 	target types.Type,
-) (exprType, calc types.Type, err error) {
+) (expression.Operand, error) {
 	var (
-		expr = ctx.AST.Expression()
-		elem = target.Unwrap()
+		expr     = ctx.AST.Expression()
+		elem     = target.Unwrap()
+		exprType types.Type
 	)
 	if op == "%" {
 		right, ok, err := expression.CompileRemainder(ctx, target, expr)
-		if err != nil {
-			return types.Type{}, types.Type{}, err
-		}
-		if ok {
-			return right.Type, right.Calculation, nil
+		if err != nil || ok {
+			return right, err
 		}
 	}
 	if op == "*" || op == "/" {
@@ -254,29 +251,34 @@ func compileCompoundValue(
 			ctx, op, target, expr, expression.Compile,
 		)
 		if err != nil {
-			return types.Type{}, types.Type{}, err
+			return expression.Operand{}, err
 		}
-		if right.Calculation.Kind != elem.Kind {
-			return right.Type, right.Calculation, nil
+		if right.Conversion != nil || right.Calculation.Kind != elem.Kind {
+			return right, nil
 		}
 		exprType, elem.Unit = right.Type, right.Type.Unwrap().Unit
 	} else {
+		right, ok, err := expression.CompileSum(ctx, op, target, expr)
+		if err != nil || ok {
+			return right, err
+		}
 		exprType, err = expression.CompileWrite(ctx.Child(expr).WithHint(elem), target)
 		if err != nil {
-			return types.Type{}, types.Type{}, err
+			return expression.Operand{}, err
 		}
 	}
+	operand := expression.Operand{Type: exprType, Unit: elem.Unit, Calculation: elem}
 	if types.Equal(elem, exprType) {
-		return exprType, elem, nil
+		return operand, nil
 	}
 	to := elem
 	if exprType.Kind == types.KindSeries {
 		to = types.Series(elem)
 	}
-	if err = expression.EmitCast(ctx, exprType, to); err != nil {
-		return types.Type{}, types.Type{}, err
+	if err := expression.EmitCast(ctx, exprType, to); err != nil {
+		return expression.Operand{}, err
 	}
-	return exprType, elem, nil
+	return operand, nil
 }
 
 // compileIndexedCompoundAssignment handles indexed compound assignment statements
@@ -309,7 +311,7 @@ func compileIndexedCompoundAssignment(
 	ctx.Resolver.EmitSeriesIndex(ctx.Writer, ctx.WriterID, elemType)
 	// Stack: [handle, index, current_value]
 
-	_, calc, err := compileCompoundValue(ctx, op, elemType)
+	operand, err := compileCompoundValue(ctx, op, elemType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
@@ -319,7 +321,7 @@ func compileIndexedCompoundAssignment(
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
 		if err = expression.EmitScalarArithmetic(
-			ctx, op, calc, elemType,
+			ctx, op, operand, elemType,
 		); err != nil {
 			return err
 		}
@@ -348,13 +350,12 @@ func compileSeriesCompoundAssignment(
 
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	exprType, calc, err := compileCompoundValue(ctx, op, varType)
+	operand, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return errors.Wrap(err, "failed to compile value expression")
 	}
-	isScalar := exprType.Kind != types.KindSeries
 	if err = expression.EmitSeriesCalculation(
-		ctx, op, calc, elemType, isScalar,
+		ctx, op, operand, elemType,
 	); err != nil {
 		return err
 	}
@@ -381,7 +382,7 @@ func compileCompoundAssignment(
 	op := compoundOpToString(compoundOp)
 	ctx.Writer.WriteLocalGet(scope.ID)
 
-	_, calc, err := compileCompoundValue(ctx, op, varType)
+	operand, err := compileCompoundValue(ctx, op, varType)
 	if err != nil {
 		return err
 	}
@@ -389,7 +390,12 @@ func compileCompoundAssignment(
 	if varType.Kind == types.KindString && op == "+" {
 		ctx.Resolver.EmitStringConcat(ctx.Writer, ctx.WriterID)
 	} else {
-		if err = expression.EmitScalarArithmetic(ctx, op, calc, varType); err != nil {
+		if err = expression.EmitScalarArithmetic(
+			ctx,
+			op,
+			operand,
+			varType,
+		); err != nil {
 			return err
 		}
 	}

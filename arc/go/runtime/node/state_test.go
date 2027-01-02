@@ -2798,44 +2798,30 @@ var _ = Describe("ProgramState", func() {
 					To(Equal(int64(9_007_199_255_000_000_000)))
 			})
 
-			DescribeTable("Should wrap a value that does not fit in the smaller unit",
-				func(days, want int64) {
-					s := build(
-						types.I64(),
-						unit("day", 86400e9),
-						unit("ns", 1),
-						int64(0),
-					)
-					*s.Node("v").Output(0) = telem.NewSeriesV(days)
+			DescribeTable("Should stop at the bounds of the type",
+				func(elem types.Type, from *types.Unit, v, want int64, overflows bool) {
+					s := build(elem, from, unit("ns", 1), int64(0))
+					*s.Node("v").Output(0) = telem.NewSeriesV(v)
 					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
+					Expect(s.TakeUnitOverflow()).To(Equal(overflows))
+					Expect(s.TakeUnitOverflow()).To(BeFalse())
 				},
-				Entry("a positive value",
-					int64(200_000), int64(-1_166_744_073_709_551_616)),
-				Entry("a negative value",
-					int64(-200_000), int64(1_166_744_073_709_551_616)),
-			)
-
-			DescribeTable("Should stop at the bounds for a factor that is not whole",
-				func(inches, want int64) {
-					in := &types.Unit{
-						Dimensions: types.DimLength,
-						Scale:      0.0254,
-						Name:       "in",
-					}
-					mm := &types.Unit{
-						Dimensions: types.DimLength,
-						Scale:      1e-3,
-						Name:       "mm",
-					}
-					s := build(types.I64(), in, mm, int64(0))
-					*s.Node("v").Output(0) = telem.NewSeriesV(inches)
-					Expect(s.Node("c").NumericInput[int64]("span")).To(Equal(want))
-				},
-				Entry("a value that fits", int64(10), int64(254)),
-				Entry("a value above the maximum",
-					int64(1_000_000_000_000_000_000), int64(math.MaxInt64)),
-				Entry("a value below the minimum",
-					int64(-1_000_000_000_000_000_000), int64(math.MinInt64)),
+				Entry("the largest value that fits", types.I64(), unit("s", 1e9),
+					int64(9_223_372_036), int64(9_223_372_036_000_000_000), false),
+				Entry("a value above the maximum", types.I64(), unit("s", 1e9),
+					int64(9_223_372_037), int64(math.MaxInt64), true),
+				Entry("a value below the minimum", types.I64(), unit("s", 1e9),
+					int64(-9_223_372_037), int64(math.MinInt64), true),
+				Entry("a value just below the minimum", types.I64(), unit("us", 1e3),
+					int64(-9_223_372_036_854_776), int64(math.MinInt64), true),
+				Entry("a value above the maximum by a factor that is not whole",
+					types.I64(), unit("tick", 2.5),
+					int64(4_000_000_000_000_000_000), int64(math.MaxInt64), true),
+				Entry("a value below the minimum by a factor that is not whole",
+					types.I64(), unit("tick", 2.5),
+					int64(-4_000_000_000_000_000_000), int64(math.MinInt64), true),
+				Entry("a value that fits by a factor that is not whole",
+					types.I64(), unit("tick", 2.5), int64(10), int64(25), false),
 			)
 
 			It("Should stop at the bounds for a factor above them", func() {
@@ -2843,6 +2829,19 @@ var _ = Describe("ProgramState", func() {
 				*s.Node("v").Output(0) = telem.NewSeriesV[int32](1)
 				Expect(s.Node("c").NumericInput[int32]("span")).
 					To(Equal(int32(math.MaxInt32)))
+				Expect(s.TakeUnitOverflow()).To(BeTrue())
+			})
+
+			It("Should convert a float by a factor that is not whole", func() {
+				s := build(
+					types.F64(),
+					&types.Unit{Dimensions: types.DimLength, Scale: 0.0254, Name: "in"},
+					&types.Unit{Dimensions: types.DimLength, Scale: 1e-3, Name: "mm"},
+					float64(0),
+				)
+				*s.Node("v").Output(0) = telem.NewSeriesV(2.5)
+				Expect(s.Node("c").NumericInput[float64]("span")).
+					To(BeNumerically("~", 63.5, 1e-9))
 			})
 
 			It("Should convert to a larger unit", func() {

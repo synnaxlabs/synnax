@@ -940,6 +940,29 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(stepGroup(ctx, g, calc, 9)).To(BeEmpty())
 		})
 
+		It("Should warn once of a unit conversion that stops at its bounds", func(
+			ctx SpecContext,
+		) {
+			c, calc := openLiveOf(
+				ctx,
+				"m := i8 min(%[1]s)\ns i8 s := m\nreturn f32(s) + %[2]s",
+			)
+			g := groupOf(c)
+			Expect(stepGroup(ctx, g, calc, 1, 1)).To(BeEmpty())
+			Expect(stepGroup(ctx, g, calc, 3, 3)).To(ConsistOf(calculator.Status{
+				Name:    calc.Name,
+				Variant: status.VariantWarning,
+				Message: "A value does not fit in its unit",
+				Description: fmt.Sprintf(
+					"A unit conversion in %s gave a value past the limit of its type, so "+
+						"it used the limit. Use a wider type, such as i64, or a larger "+
+						"unit.",
+					calc.Name,
+				),
+			}))
+			Expect(stepGroup(ctx, g, calc, 4, 4)).To(BeEmpty())
+		})
+
 		Context("A newest sample that gave up", func() {
 			// data returns samples of base i from alignment at, with no time. Each
 			// value is its stamp in seconds.

@@ -266,8 +266,13 @@ void State::clear_transients() {
     this->strings->clear();
 }
 
+bool State::take_unit_overflow() {
+    return this->series->take_unit_overflow();
+}
+
 void State::reset() {
     this->clear_transients();
+    (*this->series).reset();
     (*this->vars).reset();
     this->authority_changes.clear();
 }
@@ -283,6 +288,10 @@ std::vector<AuthorityChange> State::flush_authority_changes() {
     std::vector<AuthorityChange> result;
     result.swap(authority_changes);
     return result;
+}
+
+void Node::set_unit_overflow() const {
+    this->state.series->set_unit_overflow();
 }
 
 void Node::init_input(size_t param_index, const Series &data, const Series &time) {

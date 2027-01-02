@@ -445,6 +445,7 @@ private:
                                 x::telem::cast<int64_t>(*sv),
                                 p.type
                             )
+                                .first
                         )
                     );
             }

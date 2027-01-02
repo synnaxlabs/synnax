@@ -307,10 +307,12 @@ element of a series converts as a number does.
 | `[1s, 500ms]`                              | `[1000, 500]`, in `ms`                                          |
 | `xs := [1s, 2s]`, `ys series i64 ms := xs` | `ys` is `[1000, 2000]`                                          |
 
-An integer wraps when the new unit takes it out of the range of its type. With
-`a i8 min := 3`, `s i8 s := a` gives `-76`, not `180`. Cast to a wider type, such as
-`s := i64 s(a)`. An operator on two units, such as `a > s`, uses the values before they
-wrap. Only `/` and `%` of 64-bit integers use the wrapped value.
+An integer stops at the limit of its type when the new unit takes it out of the range of
+the type. With `a i8 min := 3`, `s i8 s := a` gives `127`, not `180`, and the automation
+shows a warning. Cast to a wider type, such as `s := i64 s(a)`. An operator on two
+units, such as `a > s` or `a - s`, uses the exact values, and a sum, a difference, or a
+product that does not fit stops at the limit too. Only `/` and `%` of 64-bit integers
+use the limit of an operand.
 
 A rate converts to a time span as its period, and an integer rounds. As an argument,
 only `period` of `time.interval` takes a rate. A time span does not convert to a rate,

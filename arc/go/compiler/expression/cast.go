@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func compileTypeCast(
@@ -62,10 +63,15 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	from, to types.Type,
 ) error {
 	if from.Kind == types.KindSeries && to.Kind == types.KindSeries {
-		if unit := to.Elem.Unit; types.UnitsConvertible(from.Elem.Unit, unit) {
-			return emitUnitScale(ctx, from, unit)
+		unit := to.Elem.Unit
+		if !types.UnitsConvertible(from.Elem.Unit, unit) {
+			return nil
 		}
-		return nil
+		if from.Elem.IsInteger() && from.Elem.Unit.Scale > unit.Scale {
+			emitSeriesConvert(ctx, *from.Elem, unit)
+			return nil
+		}
+		return emitUnitScale(ctx, from, unit)
 	}
 	if types.UnitsReciprocal(from.Unit, to.Unit) {
 		return emitPeriod(ctx, from, to)
@@ -73,18 +79,13 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if !types.UnitsConvertible(from.Unit, to.Unit) {
 		return emitKindCast(ctx, from, to)
 	}
-	if isNarrowInteger(from) && isNarrowInteger(to) {
-		emitIntegerScale(ctx, from, to.Unit)
-		emitNumericCast(ctx, types.I64(), to)
+	if from.IsInteger() && to.IsInteger() {
+		emitIntegerConversion(ctx, from, to)
 		return nil
 	}
-	// The wider of the two types holds the value while it converts. On a tie, the
-	// source type keeps the sign that the value was read with. A signed source scales
-	// in a signed type.
+	// The wider of the two types holds the value while it converts.
 	wide := to
-	if from.IsSignedInteger() && to.IsUnsignedInteger() && width(from) <= width(to) {
-		wide = types.I64()
-	} else if width(from) >= width(to) {
+	if width(from) >= width(to) {
 		wide = from
 	}
 	wide.Unit = from.Unit
@@ -94,8 +95,122 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	if err := emitUnitScale(ctx, wide, to.Unit); err != nil {
 		return err
 	}
-	ctx.Writer.WriteNarrow(wide)
+	if to.IsInteger() {
+		emitNumericCast(ctx, wide, types.F64())
+		ctx.Writer.WriteOpcode(wasm.OpF64Trunc)
+		emitFloatBound(ctx, to)
+		return nil
+	}
 	return emitKindCast(ctx, wide, to)
+}
+
+// emitIntegerConversion converts the integer of type from on the stack to the type and
+// unit of to. A value that does not fit stops at the bounds of to.
+func emitIntegerConversion[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	from, to types.Type,
+) {
+	wide := types.I64()
+	if from.IsUnsignedInteger() {
+		wide = types.U64()
+	}
+	up, down := types.UnitFactor(
+		from.Unit,
+		to.Unit,
+	), types.UnitFactor(
+		to.Unit,
+		from.Unit,
+	)
+	switch {
+	case up == math.Trunc(up):
+		emitNumericCast(ctx, from, wide)
+		emitBound(ctx, from, wide, to, up)
+		emitNumericCast(ctx, wide, to)
+	case down == math.Trunc(down):
+		emitNumericCast(ctx, from, wide)
+		writeFactor(ctx.Writer, wide, down, true)
+		ctx.Writer.WriteBinaryOp(lo.Ternary(
+			wide.IsSignedInteger(), wasm.OpI64DivS, wasm.OpI64DivU,
+		))
+		emitBound(ctx, from, wide, to, 1)
+		emitNumericCast(ctx, wide, to)
+	default:
+		emitFloatScale(ctx, from, to.Unit)
+		ctx.Writer.WriteOpcode(wasm.OpF64Trunc)
+		emitFloatBound(ctx, to)
+	}
+}
+
+// emitFloatBound converts the whole f64 on the stack to the integer type to. A value
+// that does not fit stops at the bounds of to.
+func emitFloatBound[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	to types.Type,
+) {
+	least, end := rangeOf(to)
+	first, _ := new(big.Float).SetInt(least).Float64()
+	past, _ := new(big.Float).SetInt(end).Float64()
+	ctx.Writer.WriteF64Const(first)
+	ctx.Writer.WriteF64Const(past)
+	ctx.Resolver.EmitBound(ctx.Writer, ctx.WriterID, types.F64())
+	emitNumericCast(ctx, types.F64(), to)
+}
+
+// emitBound multiplies the 64-bit integer of type wide on the stack, a value in the
+// range of from, by a whole factor. The product stops at the bounds of to.
+func emitBound[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	from, wide, to types.Type,
+	factor float64,
+) {
+	var (
+		whole, _    = big.NewFloat(factor).Int(nil)
+		least, past = rangeOf(to)
+		most        = past.Sub(past, big.NewInt(1))
+		first, end  = rangeOf(from)
+		last        = end.Sub(end, big.NewInt(1))
+		lower       = new(big.Int).Quo(least, whole)
+		upper       = new(big.Int).Quo(most, whole)
+	)
+	if lower.Cmp(first) <= 0 && upper.Cmp(last) >= 0 {
+		if factor != 1 {
+			ctx.Writer.WriteI64Const(lowBitsOf(whole))
+			ctx.Writer.WriteBinaryOp(wasm.OpI64Mul)
+		}
+		return
+	}
+	// The value has the range of from, so a limit past it has no effect.
+	if lower.Cmp(first) < 0 {
+		lower = first
+	}
+	if upper.Cmp(last) > 0 {
+		upper = last
+	}
+	for _, v := range []*big.Int{whole, lower, upper, least, most} {
+		ctx.Writer.WriteI64Const(lowBitsOf(v))
+	}
+	ctx.Resolver.EmitBound(ctx.Writer, ctx.WriterID, types.Type{Kind: wide.Kind})
+}
+
+// rangeOf returns the range of the integer type t as [first, past).
+func rangeOf(t types.Type) (first, past *big.Int) {
+	bits := uint(8 * t.Density())
+	if t.IsUnsignedInteger() {
+		return new(big.Int), new(big.Int).Lsh(big.NewInt(1), bits)
+	}
+	past = new(big.Int).Lsh(big.NewInt(1), bits-1)
+	return new(big.Int).Neg(past), past
+}
+
+// emitSeriesConvert converts the series of the integer type elem on the stack to the
+// smaller unit to. An element that does not fit stops at the bounds of its type.
+func emitSeriesConvert[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	elem types.Type,
+	to *types.Unit,
+) {
+	ctx.Writer.WriteF64Const(types.UnitFactor(elem.Unit, to))
+	ctx.Resolver.EmitSeriesConvert(ctx.Writer, ctx.WriterID, elem)
 }
 
 // isNarrowInteger reports whether t is an integer of 32 bits or less.
@@ -138,7 +253,13 @@ func emitFloatScale[ASTNode antlr.ParserRuleContext](
 // lowBits returns the low 64 bits of the whole number v.
 func lowBits(v float64) int64 {
 	whole, _ := big.NewFloat(v).Int(nil)
-	return int64(whole.And(whole, new(big.Int).SetUint64(math.MaxUint64)).Uint64())
+	return lowBitsOf(whole)
+}
+
+// lowBitsOf returns the low 64 bits of v in two's complement.
+func lowBitsOf(v *big.Int) int64 {
+	low := new(big.Int).And(v, new(big.Int).SetUint64(math.MaxUint64))
+	return xmath.Reinterpret[int64](low.Uint64())
 }
 
 // emitPeriod converts the rate on the stack to its period, which an integer rounds.
@@ -156,6 +277,8 @@ func emitPeriod[ASTNode antlr.ParserRuleContext](
 	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
 	if to.IsInteger() {
 		ctx.Writer.WriteOpcode(wasm.OpF64Nearest)
+		emitFloatBound(ctx, to)
+		return nil
 	}
 	return emitKindCast(ctx, f64, to)
 }
@@ -174,8 +297,9 @@ func width(t types.Type) int {
 	}
 }
 
-// emitUnitScale converts the value or series of type t on the stack to the unit to.
-// An integer truncates toward zero.
+// emitUnitScale converts the value or series of type t on the stack to the unit to, as
+// an operand. An integer truncates toward zero. One that does not fit wraps,
+// but a 64-bit one stops at its bounds for a factor that is not whole.
 func emitUnitScale[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	t types.Type,

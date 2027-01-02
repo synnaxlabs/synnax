@@ -983,6 +983,66 @@ var _ = Describe("Series", func() {
 		})
 	})
 
+	Describe("convert", func() {
+		DescribeTable("Should stop each element at the bounds of its type",
+			func(
+				ctx SpecContext,
+				suffix string,
+				samples telem.Series,
+				factor float64,
+				expected telem.Series,
+				overflows bool,
+			) {
+				h := ss.Store(samples)
+				rh := callU32(
+					ctx, "convert_"+suffix, testutil.U32(h), testutil.F64(factor),
+				)
+				Expect(rh).ToNot(Equal(h))
+				got := MustBeOK(ss.Get(rh))
+				Expect(got.DataType).To(Equal(expected.DataType))
+				Expect(got.Data).To(Equal(expected.Data))
+				Expect(ss.TakeUnitOverflow()).To(Equal(overflows))
+			},
+			Entry("i8", "i8", telem.NewSeriesV[int8](2, 3, -3), 60.0,
+				telem.NewSeriesV[int8](120, 127, -128), true),
+			Entry("i16", "i16", telem.NewSeriesV[int16](5, -5), 6894.8,
+				telem.NewSeriesV[int16](math.MaxInt16, math.MinInt16), true),
+			Entry("i32", "i32", telem.NewSeriesV[int32](3, -3), 1e9,
+				telem.NewSeriesV[int32](math.MaxInt32, math.MinInt32), true),
+			Entry("i64", "i64", telem.NewSeriesV[int64](math.MaxInt64, -2), 1000.0,
+				telem.NewSeriesV[int64](math.MaxInt64, -2000), true),
+			Entry("i64 by a factor past its range", "i64",
+				telem.NewSeriesV[int64](1, 0, -1), 1e21,
+				telem.NewSeriesV[int64](math.MaxInt64, 0, math.MinInt64), true),
+			Entry("u8", "u8", telem.NewSeriesV[uint8](4, 5), 60.0,
+				telem.NewSeriesV[uint8](240, 255), true),
+			Entry("u16", "u16", telem.NewSeriesV[uint16](10), 6894.8,
+				telem.NewSeriesV[uint16](math.MaxUint16), true),
+			Entry("u32", "u32", telem.NewSeriesV[uint32](5), 1e9,
+				telem.NewSeriesV[uint32](math.MaxUint32), true),
+			Entry("u64", "u64", telem.NewSeriesV[uint64](math.MaxUint64), 1.5,
+				telem.NewSeriesV[uint64](math.MaxUint64), true),
+			Entry("elements that fit", "i64", telem.NewSeriesV[int64](3, -3), 1.5,
+				telem.NewSeriesV[int64](4, -4), false),
+			Entry("an empty series", "i64", telem.NewSeriesV[int64](), 60.0,
+				telem.NewSeriesV[int64](), false),
+		)
+
+		It("Should give the overflow one time", func(ctx SpecContext) {
+			Expect(ss.TakeUnitOverflow()).To(BeFalse())
+			call(ctx, "unit_overflow")
+			Expect(ss.TakeUnitOverflow()).To(BeTrue())
+			ss.Clear()
+			call(ctx, "unit_overflow")
+			Expect(ss.TakeUnitOverflow()).To(BeFalse())
+		})
+
+		It("Should return handle 0 for a missing series", func(ctx SpecContext) {
+			Expect(callU32(ctx, "convert_i64", testutil.U32(999), testutil.F64(1.5))).
+				To(BeZero())
+		})
+	})
+
 	Describe("negate", func() {
 		It("Should negate signed i32 types", func(ctx SpecContext) {
 			for _, suffix := range []string{"i8", "i16", "i32"} {

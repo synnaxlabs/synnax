@@ -55,12 +55,16 @@ type Member struct {
 	missing []int
 	// waited counts the steps since the last output that found an input missing.
 	waited int
-	// status is the last status that was reported, without the skipped samples.
+	// status is the last status that was reported, without the skipped samples and the
+	// overflow.
 	status Status
 	// skips holds each channel with samples that the calculator did not use, once.
 	skips []stlchannels.Skip
 	// savedSkips counts the skips that the last saved status names.
 	savedSkips int
+	// overflowed is true after a unit conversion of the calculator stopped at the
+	// bounds of its type, and savedOverflow when the last saved status tells it.
+	overflowed, savedOverflow bool
 }
 
 // Group holds the calculators that run on the same frames, each after the ones it
@@ -92,7 +96,8 @@ func (g Group) WriteTo() channel.Keys {
 // missingSteps steps because of them. After either, it reports a success status on each
 // clean step with output until report saves the success. From the first samples that a
 // calculator does not use because their times did not arrive, each status of it names
-// their channel, and a warning takes the place of a success.
+// their channel, and a warning takes the place of a success. The same applies from the
+// first unit conversion that stops at the bounds of its type.
 func (g Group) Next(
 	ctx context.Context,
 	input framer.Frame,
@@ -109,6 +114,7 @@ func (g Group) Next(
 		from := len(shared.RawKeys())
 		next, changedLocal, err := m.Next(ctx, shared, shared)
 		m.skips = append(m.skips, m.state.channel.TakeSkips()...)
+		m.overflowed = m.state.series.TakeUnitOverflow() || m.overflowed
 		if err != nil {
 			m.Failed, m.missing, m.waited = true, nil, 0
 			m.save(ctx, report, Status{
@@ -123,14 +129,14 @@ func (g Group) Next(
 		output.Append(m.Calculator, shared, from)
 		if !changedLocal {
 			m.reportMissing(ctx, report)
-			m.reportSkips(ctx, report)
+			m.reportNotes(ctx, report)
 			continue
 		}
 		changed, m.waited = true, 0
 		if m.Failed && m.save(ctx, report, m.running()) {
 			m.Failed, m.missing = false, nil
 		}
-		m.reportSkips(ctx, report)
+		m.reportNotes(ctx, report)
 	}
 	return output.Frame(), changed
 }
@@ -185,9 +191,10 @@ func (m *Member) running() Status {
 	}
 }
 
-// reportSkips saves the status of m again when it does not name every skip yet.
-func (m *Member) reportSkips(ctx context.Context, report Report) {
-	if m.savedSkips == len(m.skips) {
+// reportNotes saves the status of m again when it does not tell every skip and the
+// overflow yet.
+func (m *Member) reportNotes(ctx context.Context, report Report) {
+	if m.savedSkips == len(m.skips) && m.savedOverflow == m.overflowed {
 		return
 	}
 	st := m.status
@@ -197,33 +204,52 @@ func (m *Member) reportSkips(ctx context.Context, report Report) {
 	m.save(ctx, report, st)
 }
 
-// save reports st with the skips of m, and returns true when report saved it.
+// withNotes returns st with the skips and the overflow of m. A success that has one of
+// them is a warning.
+func (m *Member) withNotes(st Status) Status {
+	if len(m.skips) == 0 && !m.overflowed {
+		return st
+	}
+	sentences := make([]string, len(m.skips), len(m.skips)+2)
+	for i, skip := range m.skips {
+		sentences[i] = fmt.Sprintf(
+			"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
+				"times did not arrive. The stored data is complete. Check the "+
+				"writer that gives the times of %[2]s.",
+			m.Channel().Name,
+			skip.Name,
+			skip.Key,
+		)
+	}
+	if m.overflowed {
+		sentences = append(sentences, fmt.Sprintf(
+			"A unit conversion in %s gave a value past the limit of its type, so it "+
+				"used the limit. Use a wider type, such as i64, or a larger unit.",
+			m.Channel().Name,
+		))
+	}
+	if st.Variant == status.VariantSuccess {
+		st.Variant = status.VariantWarning
+		st.Message = "A value does not fit in its unit"
+		if len(m.skips) > 0 {
+			st.Message = "Skipped samples of a channel"
+		}
+	} else {
+		sentences = slices.Insert(sentences, 0, st.Description)
+	}
+	st.Description = strings.Join(sentences, " ")
+	return st
+}
+
+// save reports st with the skips and the overflow of m, and returns true when report
+// saved it.
 func (m *Member) save(ctx context.Context, report Report, st Status) bool {
 	m.status = st
-	if len(m.skips) > 0 {
-		sentences := make([]string, len(m.skips), len(m.skips)+1)
-		for i, skip := range m.skips {
-			sentences[i] = fmt.Sprintf(
-				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
-					"times did not arrive. The stored data is complete. Check the "+
-					"writer that gives the times of %[2]s.",
-				m.Channel().Name,
-				skip.Name,
-				skip.Key,
-			)
-		}
-		if st.Variant == status.VariantSuccess {
-			st.Variant = status.VariantWarning
-			st.Message = "Skipped samples of a channel"
-		} else {
-			sentences = slices.Insert(sentences, 0, st.Description)
-		}
-		st.Description = strings.Join(sentences, " ")
-	}
+	st = m.withNotes(st)
 	if !report(ctx, m.Channel().Key(), m.Module().Calculation.Expression, st) {
 		return false
 	}
-	m.savedSkips = len(m.skips)
+	m.savedSkips, m.savedOverflow = len(m.skips), m.overflowed
 	return true
 }
 

@@ -36,6 +36,9 @@ const std::string_view LOGICAL_WAT = R"wat(
   (import "series" "not" (func $not (param i32) (result i32)))
   (import "series" "element_mul_i64" (func $mul (param i32 i64) (result i32)))
   (import "series" "scale_i64" (func $scale (param i32 f64) (result i32)))
+  (import "series" "convert_i64" (func $convert (param i32 f64) (result i32)))
+  (import "series" "unit_element_add_i64"
+    (func $unit_add (param i32 i64 f64 f64) (result i32)))
   (import "series" "order_i64" (func $order (param i32 i32 f64 f64) (result i32)))
   (import "series" "compare_gt_scalar_i8" (func $gt (param i32 i32) (result i32)))
   (func (export "and") (param i32 i32) (result i32)
@@ -52,6 +55,11 @@ const std::string_view LOGICAL_WAT = R"wat(
     (call $mul (local.get 0) (local.get 1)))
   (func (export "scale") (param i32 f64) (result i32)
     (call $scale (local.get 0) (local.get 1)))
+  (func (export "convert") (param i32 f64) (result i32)
+    (call $convert (local.get 0) (local.get 1)))
+  (func (export "unit_add") (param i32 f64) (result i32)
+    (call $unit_add
+      (local.get 0) (i64.const 1) (local.get 1) (f64.const 1)))
   (func (export "compare_units") (param i32 i32 f64) (result i32)
     (call $gt
       (call $order (local.get 0) (local.get 1) (local.get 2) (f64.const 1))
@@ -185,6 +193,21 @@ void BM_ConvertNotWhole(benchmark::State &state) {
     run_conversion(state, "scale", wasmtime::Val(6894.757293168));
 }
 BENCHMARK(BM_ConvertNotWhole)->Arg(1)->Arg(1024)->Arg(1000000);
+
+void BM_ConvertBoundedWhole(benchmark::State &state) {
+    run_conversion(state, "convert", wasmtime::Val(1000.0));
+}
+BENCHMARK(BM_ConvertBoundedWhole)->Arg(1)->Arg(1024)->Arg(1000000);
+
+void BM_ConvertBoundedNotWhole(benchmark::State &state) {
+    run_conversion(state, "convert", wasmtime::Val(6894.757293168));
+}
+BENCHMARK(BM_ConvertBoundedNotWhole)->Arg(1)->Arg(1024)->Arg(1000000);
+
+void BM_CalculateTwoUnits(benchmark::State &state) {
+    run_conversion(state, "unit_add", wasmtime::Val(1000.0));
+}
+BENCHMARK(BM_CalculateTwoUnits)->Arg(1)->Arg(1024)->Arg(1000000);
 
 /// @brief measures a comparison of two i64 series in two units, by a factor.
 void run_compare_units(benchmark::State &bstate, const double factor) {

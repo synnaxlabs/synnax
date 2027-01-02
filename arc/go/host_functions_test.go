@@ -102,12 +102,28 @@ func hostFunctionBodies(elem string) []string {
 			r := a / b`, elem, elem),
 		fmt.Sprintf(`s series %s psi := [5psi]
 			r series %s Pa := s`, elem, elem),
+		fmt.Sprintf(`a series %s psi := [5psi]
+			b series %s Pa := [1Pa]
+			r := a + b`, elem, elem),
+		fmt.Sprintf(`s series %s Pa := [5Pa]
+			r series %s psi := s`, elem, elem),
+		fmt.Sprintf(`s %s psi := 5psi
+			r %s Pa := s`, elem, elem),
 	}
 	ops := []string{
 		"+", "-", "*", "/", "%", "^", "==", "!=", "<", "<=", ">", ">=", "and", "or",
 	}
-	bodies := make([]string, 0, len(forms)+4*len(ops))
+	bodies := make([]string, 0, len(forms)+4*len(ops)+9)
 	bodies = append(bodies, forms...)
+	for _, op := range []string{"+", "-", "*"} {
+		for _, operands := range []string{"xs %[2]s ys", "xs %[2]s b", "a %[2]s ys"} {
+			bodies = append(bodies, fmt.Sprintf(`a %[1]s min := 1min
+			b %[1]s s := 1s
+			xs series %[1]s min := [1min]
+			ys series %[1]s s := [1s]
+			r := `+operands, elem, op))
+		}
+	}
 	for _, op := range ops {
 		bodies = append(
 			bodies,

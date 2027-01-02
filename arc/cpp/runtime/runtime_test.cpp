@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -1215,6 +1216,74 @@ TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
         "new type."
     );
     EXPECT_NE(recorder.reports[1].second.find("channel pump (2)"), std::string::npos);
+}
+
+/// @brief it should warn one time of a unit conversion that stops at its bounds in each
+/// cycle.
+TEST(RuntimeUnitOverflowTest, ReportsOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto series = std::make_shared<stl::series::State>();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            prog,
+            std::make_shared<stl::strings::State>(),
+            series,
+            std::make_shared<stl::stateful::Variables>()
+        )
+    );
+    const auto channels = channel_state_of(
+        {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+         {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}}
+    );
+    series->set_unit_overflow();
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        channels,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1, 2},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    ASSERT_TRUE(rt.start());
+    // The report of the second channel's type shows that a later cycle ran.
+    for (const auto key: {1U, 2U})
+        ASSERT_NIL(rt.write(x::telem::Frame(key, x::telem::Series(2.5F))));
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 3);
+    ASSERT_TRUE(rt.stop());
+    EXPECT_EQ(
+        std::ranges::count_if(
+            reports,
+            [](const auto &r) { return r.first == UNIT_OVERFLOW; }
+        ),
+        1
+    );
+    // The next run warns again.
+    series->set_unit_overflow();
+    ASSERT_TRUE(rt.start());
+    ASSERT_NIL(rt.write(x::telem::Frame(1U, x::telem::Series(2.5F))));
+    const auto overflows = [&] {
+        const std::lock_guard lock(mu);
+        return std::ranges::count_if(reports, [](const auto &r) {
+            return r.first == UNIT_OVERFLOW;
+        });
+    };
+    ASSERT_EVENTUALLY_EQ(overflows(), 2);
+    ASSERT_TRUE(rt.stop());
 }
 
 /// @brief it should run cycles until one writes nothing, and return every write.

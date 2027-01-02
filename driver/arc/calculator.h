@@ -145,6 +145,8 @@ private:
         std::vector<::arc::stl::channels::Skip> skips;
         /// @brief the inputs whose samples do not convert to their unit.
         std::vector<::arc::stl::channels::Mix> mixes;
+        /// @brief true after a unit conversion stopped at the bounds of its type.
+        bool overflowed = false;
     };
     /// @brief the number of computes with a missing input and no output between them
     /// after which the warning shows. Before it, the inputs can still be starting. The
@@ -615,8 +617,8 @@ private:
         }
     }
 
-    /// @brief returns the warning of the skips and mixes of each module and of the
-    /// missing inputs that it shows.
+    /// @brief returns the warning of the skips, mixes, and unit overflow of each module
+    /// and of the missing inputs that it shows.
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
         const auto add = [&description](const std::string &sentence) {
@@ -640,11 +642,16 @@ private:
         for (const auto &m: this->modules)
             for (const auto &mix: m.mixes)
                 add(::arc::runtime::mixed_samples(m.name, mix));
+        const auto skipped = !description.empty();
+        for (const auto &m: this->modules)
+            if (m.overflowed) add(::arc::runtime::unit_overflow(m.name));
         if (description.empty()) return {};
-        return {
-            missing ? "Input has no value" : ::arc::runtime::SKIPPED_SAMPLES,
-            description
-        };
+        const auto *message = ::arc::runtime::UNIT_OVERFLOW;
+        if (missing)
+            message = "Input has no value";
+        else if (skipped)
+            message = ::arc::runtime::SKIPPED_SAMPLES;
+        return {message, description};
     }
 
     /// @brief sets how the newest series of the primary input of m in frame is timed:
@@ -988,6 +995,10 @@ public:
             }
             for (auto &mix: m.runtime->take_mixes()) {
                 m.mixes.push_back(std::move(mix));
+                changed = true;
+            }
+            if (m.runtime->take_unit_overflow()) {
+                m.overflowed = true;
                 changed = true;
             }
             if (m.joined.empty()) continue;

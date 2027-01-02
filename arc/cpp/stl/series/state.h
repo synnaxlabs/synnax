@@ -45,8 +45,21 @@ unpack(const x::telem::DataType &data_type, const std::string_view bytes) {
 class State {
     std::unordered_map<uint32_t, x::telem::Series> handles;
     uint32_t counter = 1;
+    /// @brief set when a unit conversion stopped at the bounds of its type.
+    bool overflowed = false;
+    /// @brief set after take_unit_overflow returned true.
+    bool reported = false;
 
 public:
+    /// @brief records that a unit conversion stopped at the bounds of its type.
+    void set_unit_overflow() { this->overflowed = true; }
+
+    /// @brief returns true one time after a unit conversion stopped at the bounds of
+    /// its type, however many conversions do.
+    [[nodiscard]] bool take_unit_overflow() {
+        return this->overflowed && !std::exchange(this->reported, true);
+    }
+
     /// Stores a series and returns its handle.
     uint32_t store(x::telem::Series s) {
         const uint32_t handle = this->counter++;
@@ -81,6 +94,13 @@ public:
     void clear() {
         this->handles.clear();
         this->counter = 1;
+    }
+
+    /// Clears all state, so that the next run reports a unit overflow again.
+    void reset() {
+        this->clear();
+        this->overflowed = false;
+        this->reported = false;
     }
 };
 

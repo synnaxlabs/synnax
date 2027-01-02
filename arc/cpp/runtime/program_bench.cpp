@@ -298,6 +298,21 @@ void BM_SampleAdd(benchmark::State &state) {
 }
 BENCHMARK(BM_SampleAdd)->Arg(1)->Arg(1000)->Arg(10000);
 
+void BM_SampleMultiply(benchmark::State &state) {
+    run_sample_bench(state, {"a"}, "\ny i64 := i64(a) * 1000\nreturn f64(y)\n");
+}
+BENCHMARK(BM_SampleMultiply)->Arg(1)->Arg(1000)->Arg(10000);
+
+/// @brief the same calculation as BM_SampleMultiply, with a check of the bounds.
+void BM_SampleConvertUnit(benchmark::State &state) {
+    run_sample_bench(
+        state,
+        {"a"},
+        "\ny i64 s := i64 s(a)\nz i64 ms := y\nreturn f64(z)\n"
+    );
+}
+BENCHMARK(BM_SampleConvertUnit)->Arg(1)->Arg(1000)->Arg(10000);
+
 void BM_SampleAvg(benchmark::State &state) {
     run_sample_bench(state, {"a"}, "return a", {"avg"});
 }

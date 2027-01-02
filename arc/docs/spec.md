@@ -228,11 +228,13 @@ it, as a write to a variable does. When the channel or the value has no unit, a 
 takes the number as it is. A `chan` parameter with no unit takes a channel in any unit,
 and its values have none in the function.
 
-An integer that converts to a unit in which it does not fit its type wraps, as integer
-math does: `s i8 s := a` with `a i8 min` of 3 holds -76, not 180. An operator on two
-units uses the values before they wrap, and its arithmetic result wraps: `a > s`
-compares 180 with `s`. A 64-bit integer wraps before `/` or `%` uses it, but not before
-a comparison.
+An integer that converts to a unit in which it does not fit its type stops at the bounds
+of the type: `s i8 s := a` with `a i8 min` of 3 holds 127, not 180. The program warns
+one time of this. An operator on two units uses the exact values: `a > s` compares 180
+with `s`, and `a - s` is 80 for an `s` of 100. A sum, a difference, or a product of two
+units that does not fit stops at the bounds and warns too. In one unit it wraps, as
+integer math does. A 64-bit integer stops at its bounds before `/` or `%` uses it, but
+not before a comparison.
 
 A series converts as a number does, element by element, in a write and in a calculation.
 The result is a new series:
@@ -245,11 +247,10 @@ late := delays > 1500ms // [false, true]
 ```
 
 An integer that converts by a factor that is not whole, or to a larger unit, truncates
-toward zero with warning `W2002`. An element that does not fit its type wraps, with each
-factor, in a write. A 64-bit element that converts by a factor that is not whole stops
-at the bounds of the type instead. An operator on two units gives the same result for a
-series as for a number: `[3min] > [100s]` is `[true]` for `i8` elements. A series of
-time spans does not take a rate or a series of rates (`E2008`).
+toward zero with warning `W2002`. In a write, an element that does not fit its type
+stops at the bounds of the type, as a number does. An operator on two units gives the
+same result for a series as for a number: `[3min] > [100s]` is `[true]` for `i8`
+elements. A series of time spans does not take a rate or a series of rates (`E2008`).
 
 ## Variables
 

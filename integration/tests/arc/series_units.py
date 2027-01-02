@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import synnax as sy
 from framework.utils import create_virtual_channels
 from tests.arc.arc import ArcCase
+from x import random_name
 
 
 @dataclass
@@ -175,7 +176,28 @@ OPERATOR_CASES = [
     calculated("mod_i8", "i8", "3 min", "%", "100 s", 80),
     calculated("mod_u16", "u16", "3 min", "%", "50000 ms", 30_000),
     calculated("div_i32", "i32", "100000 min", "/", "6000 ms", 1_000_000),
-    calculated("add_i8", "i8", "3 min", "+", "1 s", -75),
+    calculated("add_i8", "i8", "3 min", "+", "1 s", 127),
+    calculated("add_i8_fits", "i8", "-100 s", "+", "3 min", 80),
+    calculated("sub_u8", "u8", "1 s", "-", "1 min", 0),
+    calculated("mul_i32", "i32", "3000000 s", "*", "2 ms", 2_147_483_647),
+    calculated(
+        "add_i64_fits",
+        "i64",
+        "-1000 ms",
+        "+",
+        "9223372036854776 s",
+        9_223_372_036_854_775_000,
+    ),
+    calculated(
+        "sub_i64", "i64", "0 ms", "-", "9223372036854776 s", -9_223_372_036_854_775_808
+    ),
+    calculated("add_i64_psi", "i64", "9223372036854775807 psi", "+", "1 Pa", 2**63 - 1),
+    Case(
+        "add_compound",
+        "ps series i8 s := [100]\nqs series i8 min := [3]\nps += qs",
+        "ps[0]",
+        127,
+    ),
     Case(
         "mod_compound",
         "ps series i8 s := [100]\nqs series i8 min := [3]\nps %= qs",
@@ -199,25 +221,29 @@ def element(
 
 
 # The conversion of each number type: by a whole factor, by a whole divisor, and by a
-# factor that is not whole. An element that does not fit wraps, but a 64-bit element
-# stops at the bounds of its type for a factor that is not whole.
+# factor that is not whole. An element that does not fit stops at the bounds of
+# its type.
 TYPE_CASES = [
-    element("i8_wraps", "i8", "3", "min s", -76),
-    element("i8_scaled", "i8", "100", "psi kPa", -79),
-    element("i8_scaled_neg", "i8", "-100", "psi kPa", 79),
+    Case("number_i8_stops", "b i8 min := 3\ns i8 s := b", "s", 127),
+    Case("number_i8_stops_neg", "b i8 min := -3\ns i8 s := b", "s", -128),
+    Case("number_u32_stops", "b u32 min := 3\ns u32 ns := b", "s", 4_294_967_295),
+    Case("number_i8_psi", "b i8 psi := 100\ns i8 kPa := b", "s", 127),
+    element("i8_stops", "i8", "3", "min s", 127),
+    element("i8_scaled", "i8", "100", "psi kPa", 127),
+    element("i8_scaled_neg", "i8", "-100", "psi kPa", -128),
     element("i8_divisor", "i8", "-128", "ms s", 0),
-    element("i16_wraps", "i16", "3", "min ns", 2048),
-    element("i16_scaled", "i16", "5", "psi Pa", -31_063),
-    element("i32_wraps", "i32", "3000000", "s ms", -1_294_967_296),
+    element("i16_stops", "i16", "3", "min ns", 32_767),
+    element("i16_scaled", "i16", "5", "psi Pa", 32_767),
+    element("i32_stops", "i32", "3000000", "s ms", 2_147_483_647),
     element("i32_scaled", "i32", "-5", "psi Pa", -34_473),
     element("i32_divisor", "i32", "2147483647", "ns s", 2),
-    element("i64_wraps", "i64", "9223372036854775807", "s ms", -1000),
+    element("i64_stops", "i64", "-9223372036854775807", "s ms", -(2**63)),
     element("i64_scaled", "i64", "-5", "psi Pa", -34_473),
-    element("u8_wraps", "u8", "5", "min s", 44),
-    element("u8_scaled", "u8", "100", "psi kPa", 177),
+    element("u8_stops", "u8", "5", "min s", 255),
+    element("u8_scaled", "u8", "100", "psi kPa", 255),
     element("u16_factor", "u16", "2", "s ms", 2000),
-    element("u16_scaled", "u16", "10", "psi Pa", 3411),
-    element("u32_wraps", "u32", "3", "min ns", 3_906_340_864),
+    element("u16_scaled", "u16", "10", "psi Pa", 65_535),
+    element("u32_stops", "u32", "3", "min ns", 4_294_967_295),
     element("u32_scaled", "u32", "5", "psi Pa", 34_473),
     element("u32_divisor", "u32", "4000000000", "um km", 4),
     element("u64_scaled", "u64", "5", "psi Pa", 34_473),
@@ -244,10 +270,36 @@ TYPE_CASES = [
 
 CASES = WRITE_CASES + CALCULATION_CASES + OPERATOR_CASES + TYPE_CASES
 
+# The message of the warning for a value that stopped at the bounds of its type.
+OVERFLOW_MESSAGE = "A value does not fit in its unit"
+
+# An interval whose period, in seconds, comes from a channel.
+PERIOD_CHANNEL = "series_unit_period"
+TICK_CHANNEL = "series_unit_tick"
+TIMER_SOURCE = f"""
+import time
+func seconds() i64 s {{
+    return i64 s({PERIOD_CHANNEL})
+}}
+sequence main() {{
+    every i64 s := 1s
+    stage run {{
+        {PERIOD_CHANNEL} -> seconds() -> every
+        time.interval(period=every) -> {TICK_CHANNEL}
+    }}
+}}
+1 => main()
+"""
+
+CALC_INPUT = "series_unit_calc_input"
+CALC_EXPRESSION = f"m := i8 min({CALC_INPUT})\ns i8 s := m\nreturn i64(s)"
+
 
 class SeriesUnits(ArcCase):
     """Check that a series converts between two units, element by element, in each kind
-    of write and calculation, and for each number type.
+    of write and calculation, and for each number type. A value that does not fit stops
+    at the bounds of its type with a warning, also in a number, in the period of an
+    interval, and in a calculated channel.
     """
 
     arc_source = """
@@ -262,14 +314,64 @@ func made() series i64 ms {
     arc_name_prefix = "ArcSeriesUnits"
     start_cmd_channel = "start_series_units_cmd"
     subscribe_channels = [case.channel for case in CASES]
+    collect_task_status = True
 
     def setup(self) -> None:
         create_virtual_channels(
-            self.client, [(case.channel, case.data_type) for case in CASES]
+            self.client,
+            [(case.channel, case.data_type) for case in CASES]
+            + [
+                (PERIOD_CHANNEL, sy.DataType.INT64),
+                (TICK_CHANNEL, sy.DataType.UINT8),
+                (CALC_INPUT, sy.DataType.INT64),
+            ],
+        )
+        # The run on each rack needs a calculation with its own warning.
+        self.calc_output = f"series_unit_calc_{random_name()}"
+        self.client.calculations.create(
+            name=self.calc_output, expression=CALC_EXPRESSION
         )
         super().setup()
+        self.subscribe([TICK_CHANNEL, self.calc_output])
 
     def verify_sequence_execution(self) -> None:
         for case in CASES:
             self.log(f"[{case.name}] Expecting {case.expected}")
             self.wait_for_eq(case.channel, case.expected)
+        self._expect_overflow_warning(self.arc_name)
+        self._verify_period()
+        self._verify_calculated_channel()
+
+    def _expect_overflow_warning(self, arc: str) -> None:
+        key = self.task_key(arc)
+        if not self.wait_for_task_status(key, OVERFLOW_MESSAGE):
+            self.fail(f"[{arc}] no warning for a value past the bounds of its type")
+        if not self.task_is_running(key):
+            self.fail(f"[{arc}] the task stopped")
+
+    def _verify_period(self) -> None:
+        self.log("[period] Expecting ticks, then a warning for a period past i64 ns")
+        arc = self.load_arc(TIMER_SOURCE, name_prefix="ArcUnitPeriod")
+        self.wait_for_eq(TICK_CHANNEL, 1)
+        self.writer.write(PERIOD_CHANNEL, 2**63 - 1)
+        self._expect_overflow_warning(arc)
+
+    def _verify_calculated_channel(self) -> None:
+        self.log("[calculated] Expecting 120, then 127 and a warning")
+        self.writer.write(CALC_INPUT, 2)
+        self.wait_for_eq(self.calc_output, 120)
+        self.writer.write(CALC_INPUT, 3)
+        self.wait_for_eq(self.calc_output, 127)
+
+        def warned() -> bool | None:
+            statuses = self.client.statuses.retrieve(search_term=self.calc_output)
+            return (
+                any(
+                    s.message == OVERFLOW_MESSAGE and self.calc_output in s.description
+                    for s in statuses
+                )
+                or None
+            )
+
+        if sy.poll(warned, timeout=5, interval=0.05) is None:
+            self.fail("[calculated] no warning for a value past the bounds of i8")

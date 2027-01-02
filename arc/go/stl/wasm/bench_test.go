@@ -270,13 +270,37 @@ func BenchmarkWASMNodeBatch(b *testing.B) {
 	}
 }
 
+// benchCount is the length of a joined history step.
+const benchCount = 32768
+
 // benchmarkString measures one cycle of a node that runs body over a string input of
-// 32,768 samples, the length of a joined history step.
+// benchCount samples.
 func benchmarkString(b *testing.B, key string, output types.Type, body string) {
 	b.Helper()
-	const count = 32768
+	values := make([]string, benchCount)
+	for i := range values {
+		values[i] = "0123456789abcdef"
+	}
+	benchmarkBody(
+		b,
+		key,
+		stringInputGraph(key, output, body, "s"),
+		"src_s",
+		telem.NewSeriesV(values...),
+	)
+}
+
+// benchmarkBody measures one cycle of the node key in g over the samples of input, the
+// output of the node source.
+func benchmarkBody(
+	b *testing.B,
+	key string,
+	g arc.Graph,
+	source string,
+	input telem.Series,
+) {
+	b.Helper()
 	ctx := context.Background()
-	g := stringInputGraph(key, output, body, "s")
 	mod, err := arc.CompileGraph(ctx, g, NewRoot(nil))
 	if err != nil {
 		b.Fatalf("Failed to compile graph: %v", err)
@@ -298,13 +322,9 @@ func benchmarkString(b *testing.B, key string, output types.Type, body string) {
 	if err != nil {
 		b.Fatalf("Failed to create WASM node: %v", err)
 	}
-	values := make([]string, count)
-	for i := range values {
-		values[i] = "0123456789abcdef"
-	}
-	src := s.Node("src_s")
-	*src.Output(0) = telem.NewSeriesV(values...)
-	*src.OutputTime(0) = stamps(count)
+	src := s.Node(source)
+	*src.Output(0) = input
+	*src.OutputTime(0) = stamps(input.Len())
 	nctx := node.Context{
 		Context:       ctx,
 		ReserveStamps: testutil.ReserveStamps(0),
@@ -320,9 +340,49 @@ func benchmarkString(b *testing.B, key string, output types.Type, body string) {
 	}
 	b.StopTimer()
 	b.ReportMetric(
-		float64(b.Elapsed().Nanoseconds())/float64(b.N*count),
+		float64(b.Elapsed().Nanoseconds())/(float64(b.N)*float64(input.Len())),
 		"ns/sample",
 	)
+}
+
+// BenchmarkWASMNodeUnitConversion measures a node that converts each sample to a
+// smaller unit, and one that multiplies it by the same factor, which has no bounds.
+func BenchmarkWASMNodeUnitConversion(b *testing.B) {
+	values := make([]int64, benchCount)
+	for i := range values {
+		values[i] = int64(i)
+	}
+	for _, c := range []struct{ name, body string }{
+		{name: "multiply", body: "{\ny i64 := x * 1000\nreturn y\n}"},
+		{
+			name: "convert",
+			body: "{\ny i64 s := i64 s(x)\nz i64 ms := y\nreturn i64(z)\n}",
+		},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			output := types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}}
+			benchmarkBody(b, "convert", arc.Graph{
+				Functions: []ir.Function{
+					{Key: "src_x", Outputs: output, Body: ir.Body{Raw: `{ return 0 }`}},
+					{
+						Key:     "convert",
+						Inputs:  types.Params{{Name: "x", Type: types.I64()}},
+						Outputs: output,
+						Body:    ir.Body{Raw: c.body},
+					},
+				},
+				Nodes: []graph.Node{{Key: "src_x"}, {Key: "convert"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"src_x":   {"type": "src_x"},
+					"convert": {"type": "convert"},
+				},
+				Edges: graph.Edges{{
+					Source: ir.Handle{Node: "src_x", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "convert", Param: "x"},
+				}},
+			}, "src_x", telem.NewSeriesV(values...))
+		})
+	}
 }
 
 // BenchmarkWASMNodeStringInput measures a node that takes strings.
