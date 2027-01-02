@@ -560,10 +560,11 @@ describe("ICD.Tree.use", () => {
     const findField = async (name: string): Promise<HTMLElement[]> =>
       await screen.findAllByRole("treeitem", { name: new RegExp(`^${name}`) });
 
+    const namesIn = ({ messages }: icd.ICD): string[] =>
+      messages.flatMap(({ payload }) => payload.fields.map(({ name }) => name));
+
     const fieldNames = async (key: icd.Key): Promise<string[]> =>
-      (await client.icds.retrieve({ key })).messages.flatMap(({ payload }) =>
-        payload.fields.map(({ name }) => name),
-      );
+      namesIn(await client.icds.retrieve({ key }));
 
     /** Edits the ICD through a client that the form does not use. */
     const dispatchElsewhere = async (
@@ -573,6 +574,35 @@ describe("ICD.Tree.use", () => {
       const other = createTestClient();
       await other.icds.retrieve({ key });
       expect(await other.icds.dispatch(key, action)).toBe(true);
+    };
+
+    /**
+     * Waits until the tree shows no pressure field. A failure tells how far the change
+     * of the other client came: to the Core, to the cache of the form, or to the tree.
+     */
+    const waitForNoPressure = async (key: icd.Key): Promise<void> => {
+      const stateOf = ({ connection, icds }: Synnax) => {
+        const { epoch, live, current } = icds["cfg"].cache;
+        const cached = icds["store"].get(key);
+        return {
+          connection: connection.status.variant,
+          stream: { epoch, live, current },
+          seq: icds["store"].seqOf(key),
+          pending: icds["dispatcher"].hasPending(key),
+          fields: cached == null ? null : namesIn(cached),
+        };
+      };
+      try {
+        await waitFor(() =>
+          expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
+        );
+      } catch (cause) {
+        const form = stateOf(client);
+        const reader = createTestClient();
+        await reader.icds.retrieve({ key });
+        const state = JSON.stringify({ form, core: stateOf(reader) });
+        throw new Error(`the tree still shows pressure: ${state}`, { cause });
+      }
     };
 
     const clickDelete = async (): Promise<void> => {
@@ -669,9 +699,7 @@ describe("ICD.Tree.use", () => {
           key: status.payload.fields[1].key,
         }),
       );
-      await waitFor(() =>
-        expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
-      );
+      await waitForNoPressure(ic.key);
       fireEvent.click(screen.getByRole("button", { name: "Delete" }));
       await waitFor(async () => expect(await fieldNames(ic.key)).toEqual(["flow"]));
     });
@@ -686,9 +714,7 @@ describe("ICD.Tree.use", () => {
         [...message, "payload", "fields", status.payload.fields[1].key, "name"],
       ])
         await dispatchElsewhere(ic.key, icd.set({ path, value: " " }));
-      await waitFor(() =>
-        expect(screen.queryByRole("treeitem", { name: /^pressure/ })).toBeNull(),
-      );
+      await waitForNoPressure(ic.key);
       const items = screen.getAllByRole("treeitem");
       const [temperature] = await findField("temperature");
       await openMenu(items[items.indexOf(temperature) + 1]);
