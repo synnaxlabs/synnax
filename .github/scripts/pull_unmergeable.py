@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -56,6 +56,7 @@ from typing import Any, NamedTuple
 # python3 -I leaves the folder of the script out of the path.
 sys.path.insert(0, str(Path(__file__).parent))
 
+import gh
 import stable_checks
 from stable_checks import Check
 
@@ -475,21 +476,13 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
     return _remove(read, write, repo, entry, line, body)
 
 
-def _gh(*args: str, retry: bool, token: str | None = None) -> str:
-    cmd = [str(Path(__file__).parent / "gh_api.sh")] if retry else ["gh", "api"]
-    env = {**os.environ, "GH_TOKEN": token} if token else None
-    return subprocess.run(
-        [*cmd, *args], check=True, stdout=subprocess.PIPE, text=True, env=env
-    ).stdout
-
-
 def main() -> None:
     rerun_token = os.environ["RERUN_TOKEN"]
     try:
         line = sweep(
-            lambda *a: _gh(*a, retry=True),
-            lambda *a: _gh(*a, retry=False),
-            lambda *a: _gh(*a, retry=False, token=rerun_token),
+            lambda *a: gh.api(*a, retry=True),
+            lambda *a: gh.api(*a, retry=False),
+            lambda *a: gh.api(*a, retry=False, token=rerun_token),
             os.environ["GITHUB_REPOSITORY"],
             datetime.now(UTC),
         )

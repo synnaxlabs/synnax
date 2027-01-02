@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -15,8 +15,8 @@ from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH, stub_env, write_stubs
 
+import gh as gh_module
 import pull_unmergeable
 from pull_unmergeable import (
     QUERY,
@@ -900,7 +900,7 @@ class TestMain:
             calls.append((retry, token))
             return api.read(*args) if retry else api.write(*args)
 
-        monkeypatch.setattr(pull_unmergeable, "_gh", gh)
+        monkeypatch.setattr(gh_module, "api", gh)
         return calls
 
     def test_should_log_a_removal_but_not_print_it_for_slack(
@@ -947,40 +947,6 @@ class TestMain:
         self.serve(monkeypatch, FakeAPI([], {}))
         pull_unmergeable.main()
         assert capsys.readouterr() == ("", "")
-
-
-def test_gh_should_call_gh_api_without_retries(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    gh = FakeGH(tmp_path)
-    gh.serve("api graphql", {"ok": True})
-    monkeypatch.setenv("PATH", stub_env(gh.bin_dir)["PATH"])
-    assert json.loads(pull_unmergeable._gh("graphql", retry=False)) == {"ok": True}
-    assert gh.calls() == [["api", "graphql"]]
-
-
-@pytest.mark.parametrize(
-    ("token", "seen"), [("rerun-token", "rerun-token"), (None, "job-token")]
-)
-def test_gh_should_send_the_given_token_as_gh_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str | None, seen: str
-) -> None:
-    gh = FakeGH(tmp_path)
-    gh.serve("api */rerun-failed-jobs", {})
-    # A shim in front of the fake gh records the GH_TOKEN of each call.
-    tokens = tmp_path / "tokens"
-    shim = (
-        f'#!/usr/bin/env bash\nprintf "%s\\n" "$GH_TOKEN" >> "{tokens}"\n'
-        f'exec "{gh.bin_dir}/gh" "$@"\n'
-    )
-    shim_dir = write_stubs(tmp_path / "shim", {"gh": shim})
-    monkeypatch.setenv("PATH", stub_env(shim_dir)["PATH"])
-    monkeypatch.setenv("GH_TOKEN", "job-token")
-    pull_unmergeable._gh(
-        "repos/o/r/actions/runs/7/rerun-failed-jobs", retry=False, token=token
-    )
-    assert tokens.read_text().splitlines() == [seen]
-    assert gh.calls() == [["api", "repos/o/r/actions/runs/7/rerun-failed-jobs"]]
 
 
 def test_queue_query_should_read_no_checks_of_each_entry() -> None:
