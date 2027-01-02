@@ -65,19 +65,15 @@
 }
 
 .console-cluster-picture__name {
-    display: -webkit-box;
     max-width: 100%;
-    overflow: hidden;
     font-size: max(
         var(--pluto-h5-size) * var(--console-cluster-text),
         var(--console-cluster-least)
     );
     font-weight: 500;
+    line-height: normal;
     color: var(--pluto-gray-l11);
-    overflow-wrap: anywhere;
     text-wrap: balance;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
 }
 
 .console-cluster-picture__note {

@@ -128,19 +128,10 @@ interface Condition extends Pick<Member, "state" | "message" | "description"> {}
 
 const UNKNOWN: Condition = { state: "unknown", message: MESSAGES.unknown };
 
-/**
- * Says what a link is for a reader who sees many Cores.
- * @param owner - The name of the Core that reports the link. It calls itself "this
- * Core", which the picture cannot do.
- */
-const conditionOf = ({ status }: link.Link, owner: string): Condition => {
+const conditionOf = ({ status }: link.Link): Condition => {
   if (status == null) return { state: "connecting", message: MESSAGES.connecting };
   const { details, message, description } = status;
-  return {
-    state: details.state,
-    message,
-    description: description?.replaceAll(/\bthis Core\b/gi, () => owner),
-  };
+  return { state: details.state, message, description };
 };
 
 const addressOf = ({ route }: link.Link): string | undefined => {
@@ -149,8 +140,8 @@ const addressOf = ({ route }: link.Link): string | undefined => {
   return port == null ? host : `${host}:${port}`;
 };
 
-const memberOf = (l: link.Link, owner: string, reading?: Reading): Member => {
-  const condition = conditionOf(l, owner);
+const memberOf = (l: link.Link, reading?: Reading): Member => {
+  const condition = conditionOf(l);
   const isSilent = condition.state === "connected" && reading?.error != null;
   return {
     key: l.key,
@@ -223,14 +214,14 @@ export const createCluster = ({
   const links = uniqueByCluster(all);
   const members: Member[] = [
     { ...here, key: HERE, state: "connected", message: MESSAGES.connected },
-    ...links.map((l) => memberOf(l, here.name, readings[l.key])),
+    ...links.map((l) => memberOf(l, readings[l.key])),
   ];
   const pairs = new Map<string, Pair>();
   links.forEach((l) =>
     pairs.set(l.key, {
       key: l.key,
       ends: [HERE, l.key],
-      ...conditionOf(l, here.name),
+      ...conditionOf(l),
     }),
   );
   // A Core knows another one only by its cluster, and by no key that this Core has.
@@ -240,15 +231,14 @@ export const createCluster = ({
     if (cluster != null) byCluster.set(cluster, key);
   });
   const states = new Map(members.map(({ key, state }) => [key, state]));
-  links.forEach(({ key: from, name }) =>
+  links.forEach(({ key: from }) =>
     readings[from]?.report?.links.forEach((l) => {
       const cluster = l.status?.details.cluster;
       const to = cluster == null ? undefined : byCluster.get(cluster);
       if (to == null || to === from) return;
       const key = pairKey(from, to);
       // A Core that is away keeps its links, so that the picture stays as it is.
-      const condition =
-        states.get(from) === "connected" ? conditionOf(l, name) : UNKNOWN;
+      const condition = states.get(from) === "connected" ? conditionOf(l) : UNKNOWN;
       const other = pairs.get(key);
       if (other == null || WORST.indexOf(condition.state) < WORST.indexOf(other.state))
         pairs.set(key, {

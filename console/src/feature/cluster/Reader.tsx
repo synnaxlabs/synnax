@@ -44,7 +44,6 @@ export const Reader = ({
     if (client == null)
       onChange(linkKey, error == null ? null : { report: null, error });
   }, [client, error]);
-  useEffect(() => () => onChange(linkKey, null), []);
   if (client == null) return null;
   return (
     <Synnax.ClientProvider client={client}>

@@ -16,6 +16,7 @@
     background: var(--pluto-gray-l0);
     border: var(--pluto-border);
     border-radius: 2rem;
+    outline: none;
 }
 
 .console-cluster-topology--narrow {

@@ -186,12 +186,7 @@ export const Frame = ({ page, name, groups, back }: FrameProps): ReactElement =>
               section.fills && CSS.BEM("page", "content", "fills"),
             )}
           >
-            <Flex.Box
-              x
-              align="center"
-              justify="between"
-              className={CSS.BE("page", "title")}
-            >
+            <Flex.Box x align="center" justify="between">
               <Text.Text level="h3" gap="medium">
                 {section.icon}
                 {section.name}

@@ -22,8 +22,8 @@ import {
   type Member,
   type Pair,
 } from "@/feature/cluster/members";
-import { noteOf } from "@/feature/cluster/note";
 import type { Target } from "@/feature/cluster/Picture";
+import { CoreLink } from "@/platform/core-link";
 import { CSS } from "@/platform/css";
 import { Version } from "@/platform/version";
 
@@ -97,15 +97,17 @@ const CorePanel = ({
   onChoose,
   onLit,
 }: CorePanelProps): ReactElement => {
-  const { key, name, state, message, description, version, address, failed } = member;
+  const { key, name, state, message, description, since, version, address, failed } =
+    member;
   const isUp = state === "connected";
-  const { text } = noteOf(member, now);
   const names = new Map(members.map(({ key, name }) => [key, name]));
   const links = pairs.filter(({ ends }) => ends.includes(key));
   return (
     <Frame
       title={name}
-      state={member.since == null ? message : `${message} ${text.toLowerCase()}`}
+      state={
+        since == null ? message : `${message} since ${CoreLink.formatSince(since, now)}`
+      }
       isBroken={isBroken(state)}
       description={isUp ? undefined : description}
       onClose={() => onChoose(null)}

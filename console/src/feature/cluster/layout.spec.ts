@@ -46,6 +46,11 @@ describe("cluster layout", () => {
     expect(long).toBeLessThan(short * 2.5);
   });
 
+  it("should give the same picture for the same Cores", () => {
+    const edges = star(1, 10, 100, 20);
+    expect(arrange(5, edges, SHAPE)).toEqual(arrange(5, edges, SHAPE));
+  });
+
   it("should make links of unknown delay even", () => {
     const edges = even(3);
     const { points } = arrange(4, edges, SHAPE);

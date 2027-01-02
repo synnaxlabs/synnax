@@ -140,7 +140,6 @@ describe("Cluster.Topology", () => {
     fireEvent.click(await findCore(name));
     const panel = within(await findPanel(name));
     panel.getByText("central.example.com");
-    panel.getByText(/^Engine cannot reach /);
     fireEvent.click(panel.getByRole("button", { name: /^Engine/ }));
     await findPanel(`Engine to ${name}`);
     expect(screen.queryByRole("complementary", { name })).toBeNull();
@@ -154,6 +153,19 @@ describe("Cluster.Topology", () => {
     fireEvent.keyDown(line, { key: "Enter" });
     await findPanel(`Engine to ${name}`);
     fireEvent.keyDown(line, { key: "Escape" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("should close with Escape a link that the panel opened", async () => {
+    const { name } = await createIdle();
+    await renderTopology();
+    fireEvent.click(await findCore(name));
+    const line = within(await findPanel(name)).getByRole("button", { name: /^Engine/ });
+    line.focus();
+    fireEvent.click(line);
+    await findPanel(`Engine to ${name}`);
+    assert(document.activeElement != null);
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 

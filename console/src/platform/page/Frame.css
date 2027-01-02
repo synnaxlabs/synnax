@@ -134,11 +134,6 @@
     min-height: 100%;
 }
 
-/* An action on the title line does not move what is under it. */
-.console-page__title {
-    height: var(--pluto-height-medium);
-}
-
 @container settings-page (width < 100rem) {
     .console-page__content {
         gap: 5rem;

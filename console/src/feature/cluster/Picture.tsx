@@ -10,8 +10,14 @@
 import "@/feature/cluster/Picture.css";
 
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
+import { Text } from "@synnaxlabs/lyra/text";
 import type { dimensions, TimeStamp, xy } from "@synnaxlabs/x";
-import type { CSSProperties, KeyboardEvent, ReactElement } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactElement,
+  useId,
+} from "react";
 
 import {
   arrange,
@@ -19,6 +25,7 @@ import {
   CORE_SIZE,
   type Edge,
   fit,
+  type Picture as Arrangement,
 } from "@/feature/cluster/layout";
 import {
   type Cluster,
@@ -86,7 +93,7 @@ interface LinkProps {
 }
 
 const Link = ({
-  pair: { key, state, message },
+  pair: { state, message },
   a,
   b,
   label,
@@ -98,7 +105,7 @@ const Link = ({
   const length = Math.hypot(x, y);
   const turn = (Math.atan2(y, x) * 180) / Math.PI;
   const broken = isBroken(state);
-  const fade = `${CSS.B(B)}-${key.replace("/", "-")}`;
+  const fade = useId();
   const line = `M${LINK_START} 0L${Math.max(LINK_START, length - LINK_START)} 0`;
   return (
     <g
@@ -199,7 +206,9 @@ const Core = ({
         onClick();
       }}
     >
-      <span className={CSS.BE(B, "name")}>{name}</span>
+      <Text.Text el="span" lineClamp={2} className={CSS.BE(B, "name")}>
+        {name}
+      </Text.Text>
       {lines.slice(0, room).map(({ key, text, variant }) => (
         <span
           key={key}
@@ -230,6 +239,15 @@ const insideOf = ({ width, height }: dimensions.Dimensions): dimensions.Dimensio
 
 const shapeOf = ({ width, height }: dimensions.Dimensions): number =>
   Math.exp(Math.round(Math.log(width / height) / SHAPE_STEP) * SHAPE_STEP);
+
+/**
+ * Arranges the Cores again only when they, their links, or the shape change. It is its
+ * own hook so that the compiler does not also tie this slow step to each new reading.
+ */
+const useArrangement = (count: number, edges: Edge[], shape: number): Arrangement => {
+  const params = useMemoDeepEqual({ count, edges, shape });
+  return arrange(params.count, params.edges, params.shape);
+};
 
 export interface PictureProps {
   cluster: Cluster;
@@ -262,12 +280,7 @@ export const Picture = ({
       b: keys.indexOf(b),
     }))
     .sort((l, m) => l.a - m.a || l.b - m.b);
-  const params = useMemoDeepEqual({
-    count: keys.length,
-    edges,
-    shape: shapeOf(insideOf(reserved)),
-  });
-  const picture = arrange(params.count, params.edges, params.shape);
+  const picture = useArrangement(keys.length, edges, shapeOf(insideOf(reserved)));
   const { points, scale } = fit(
     picture,
     insideOf({
