@@ -172,6 +172,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if typed && !setsDataType(acts) {
 		computed = append(computed, dataTypeAction(next.DataType))
 	}
+	if slices.ContainsFunc(acts, func(a Action) bool { return a.SetUnit != nil }) {
+		// A client takes the text of the unit from the units, so they go first.
+		computed = append(computed,
+			NewSetAction(SetPayload{Path: []string{"units"}, Value: next.Units}),
+			NewSetAction(SetPayload{Path: []string{"unit_key"}, Value: next.Unit}),
+		)
+	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, computed)...)
 	if typed {
 		if err = w.dataTypeChanged(ctx, key, next.DataType); err != nil {
