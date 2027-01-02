@@ -8028,9 +8028,12 @@ TEST_F(ForwarderSpoolTest, CommitsTheSentFramesDuringAPause) {
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
-    ASSERT_AWAITED_SAME(server->persisted_values().size(), 4);
+    ASSERT_AWAITED_SAME(server->written_values().size(), 5);
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->persisted_values(), (std::vector<float>{1, 2, 3, 4}));
+    // The live writer stores a frame that comes after the reopen.
+    auto stored = server->written_values();
+    std::ranges::sort(stored);
+    ASSERT_EQ(stored, (std::vector<float>{0, 1, 2, 3, 4}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 

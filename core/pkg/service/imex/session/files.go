@@ -94,6 +94,9 @@ type TreeFile struct {
 	// Records are the records that the file holds, in its order. The file of a folder
 	// holds the retention rule of the folder, or none.
 	Records []resource.ID
+	// Folders are the folders above the file that hold its records, from the top down.
+	// Only Applier.Export sets them.
+	Folders []resource.ID
 	// Unnamed are the links that the file leaves out.
 	Unnamed []Unnamed
 }

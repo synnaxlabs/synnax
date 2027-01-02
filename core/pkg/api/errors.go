@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
+	"github.com/synnaxlabs/synnax/pkg/service/git/unit"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
@@ -34,6 +35,7 @@ func NewErrorCodec() *errors.Codec {
 		recovery.ErrorProvider(),
 		query.ErrorProvider(),
 		oidc.ErrorProvider(),
+		unit.ErrorProvider(),
 		linkErrorProvider(),
 		cesium.ErrorProvider(),
 		storage.ErrorProvider(),
