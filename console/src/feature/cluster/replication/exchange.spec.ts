@@ -9,7 +9,7 @@
 
 import type { replication } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { OpenCore } from "@/feature/cluster/replication/Cores";
@@ -35,7 +35,6 @@ const createCore = (name: string): OpenCore => ({
   name,
   client,
   reading: null,
-  error: null,
 });
 
 const OFFICE = createCore("Office");
@@ -94,9 +93,12 @@ describe("sharedQuestions", () => {
   it("should ask for each Core but the first that has the paths", () => {
     const shared = [createShared(1, [0, 2])];
     const questions = sharedQuestions([PUMPS, TANKS, BOILERS], shared);
-    expect(questions.map(({ text }) => text)).toEqual([
-      "Pump room and Boiler house have 1 path in common in Test on Office. " +
-        "Choose another project there for Test 2 on Boiler house.",
+    expect(questions.map(({ text, reason }) => [text, reason])).toEqual([
+      [
+        "Pump room and Boiler house have 1 path in common in Test on Office. " +
+          "Choose another project there for Test 2 on Boiler house.",
+        "Only one Core can send to `Valves.open`.",
+      ],
     ]);
   });
 });

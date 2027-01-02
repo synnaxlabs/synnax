@@ -168,14 +168,14 @@ describe("Cluster.Replication.Policies", () => {
       samples: ALL,
     });
     await renderPolicies();
-    fireEvent.doubleClick(await findLineFrom(name));
+    fireEvent.click(await findLineFrom(name));
     const dialog = within(await screen.findByRole("dialog"));
     // The Core is away, so the dialog says what it keeps.
     await dialog.findByText("Shut down. It sends everything.");
     fireEvent.click(dialog.getByRole("button", { name: "From" }));
     fireEvent.click(await screen.findByRole("option", { name: "Every Core" }));
     const save = findButton("Save");
-    await waitFor(() => expect(save.disabled).toBe(false));
+    await waitFor(() => expect(save.getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(save);
     await waitFor(async () => {
       const { every, cores } = await retrievePolicy(made);
@@ -183,16 +183,30 @@ describe("Cluster.Replication.Policies", () => {
     });
   });
 
+  it("should not change a policy with the second click of a double click", async () => {
+    const { name, cluster } = await createShutDown();
+    await createPolicy({ every: false, cores: [allOf(cluster)], samples: ALL });
+    await renderPolicies();
+    fireEvent.click(await findLineFrom(name), { detail: 1 });
+    const fewer = await screen.findByRole("button", { name: "Fewer samples" });
+    fireEvent.mouseDown(fewer, { detail: 2 });
+    fireEvent.click(fewer, { detail: 2 });
+    expect(screen.queryByText("Sample rate")).toBeNull();
+    fireEvent.mouseDown(fewer, { detail: 1 });
+    fireEvent.click(fewer, { detail: 1 });
+    await screen.findByText("Sample rate");
+  });
+
   it("should refuse to save what another policy already copies", async () => {
     const [taken, other] = [await createShutDown(), await createShutDown()];
     for (const { cluster } of [taken, other])
       await createPolicy({ every: false, cores: [allOf(cluster)], samples: ALL });
     await renderPolicies();
-    fireEvent.doubleClick(await findLineFrom(other.name));
+    fireEvent.click(await findLineFrom(other.name));
     const dialog = within(await screen.findByRole("dialog"));
     fireEvent.click(dialog.getByRole("button", { name: "From" }));
     fireEvent.click(await screen.findByRole("option", { name: "Every Core" }));
     await dialog.findByText("Another policy already copies everything");
-    expect(findButton("Save").disabled).toBe(true);
+    expect(findButton("Save").getAttribute("aria-disabled")).toBe("true");
   });
 });

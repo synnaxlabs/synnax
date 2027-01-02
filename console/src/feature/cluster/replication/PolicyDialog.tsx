@@ -21,7 +21,7 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { compare, errors, Size, strings, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useState } from "react";
+import { type MouseEvent, type ReactElement, useEffect, useRef, useState } from "react";
 
 import {
   type Choice,
@@ -30,13 +30,13 @@ import {
   tick,
   widen,
 } from "@/feature/cluster/replication/choice";
+import { clashesOf } from "@/feature/cluster/replication/clash";
 import {
   CoresProvider,
   type OpenCore,
   useCores,
 } from "@/feature/cluster/replication/Cores";
 import { DetailFields } from "@/feature/cluster/replication/Detail";
-import { clashesOf } from "@/feature/cluster/replication/clash";
 import {
   awayText,
   choicesOf,
@@ -65,8 +65,8 @@ import {
   type Contents,
   type Pair,
   pickedFor,
-  pickText,
   type Picks,
+  pickText,
   type Question,
   type Request,
   retrieveContents,
@@ -470,6 +470,26 @@ export interface PolicyParams {
   from?: string[];
 }
 
+/**
+ * Keeps the dialog from the second click of a double click on a line of the list. The
+ * first one opens it, so the second one would change what is under the pointer.
+ */
+const useClickGuard = (): Pick<
+  Modal.FrameProps,
+  "onMouseDownCapture" | "onClickCapture"
+> => {
+  const isClickedRef = useRef(false);
+  const handlePress = (ev: MouseEvent): void => {
+    if (ev.detail > 1 && !isClickedRef.current) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    isClickedRef.current = true;
+  };
+  return { onMouseDownCapture: handlePress, onClickCapture: handlePress };
+};
+
 interface EditorProps extends PolicyParams {
   here: string;
   close: () => void;
@@ -483,6 +503,7 @@ const Editor = ({
   close,
 }: EditorProps): ReactElement => {
   const cores = useCores();
+  const clickGuard = useClickGuard();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
   const target = given ?? here;
@@ -722,7 +743,7 @@ const Editor = ({
     }, "Failed to save the policy");
 
   return (
-    <Modal.Frame className={CSS.B(B)}>
+    <Modal.Frame className={CSS.B(B)} {...clickGuard}>
       <Modal.Header icon={<Icon.Sync />}>
         {policy == null ? "Replication policy.Create" : "Replication policy.Edit"}
       </Modal.Header>

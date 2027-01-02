@@ -45,8 +45,7 @@ const createPolicy = (
   key: uuid.create(),
   every,
   cores,
-  projects: [],
-  samples: { type: "every" },
+  samples: { type: "all" },
   saved: TimeStamp.now(),
 });
 

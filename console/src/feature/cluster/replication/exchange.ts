@@ -230,7 +230,10 @@ export const sharedQuestions = (
             `${pluralize("path", count, true)} in common in ${targetName(to)} on ` +
             `${request.to.name}. Choose another project there for ` +
             `${nameOf(preview)} on ${request.from.name}.`,
-          reason: `Only one Core can send to a path. The first one is \`${first}\`.`,
+          reason:
+            count === 1
+              ? `Only one Core can send to \`${first}\`.`
+              : `Only one Core can send to a path. The first one is \`${first}\`.`,
         })),
     );
   });
