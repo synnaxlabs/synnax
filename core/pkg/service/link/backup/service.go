@@ -28,7 +28,6 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
-	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -94,10 +93,6 @@ type Service struct {
 	// downloading holds the cluster key of each Core that a keeper downloads from. Two
 	// links can lead to one Core.
 	downloading set.Set[uuid.UUID]
-	// made holds the time of the last backup that this Service made of each Core, by
-	// its
-	// cluster key.
-	made map[uuid.UUID]telem.TimeStamp
 }
 
 // OpenService opens a Service.
@@ -109,10 +104,11 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	s := &Service{
 		cfg:         cfg,
 		downloading: make(set.Set[uuid.UUID]),
-		made:        make(map[uuid.UUID]telem.TimeStamp),
 	}
-	s.files, err = cfg.Storage.Folder(dirname)
-	return s, err
+	if s.files, err = cfg.Storage.Folder(dirname); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // Run keeps the backups of each linked Core whose link says so, until ctx ends. At most

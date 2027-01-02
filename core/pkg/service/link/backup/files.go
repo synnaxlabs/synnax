@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 	"uuid"
@@ -91,7 +92,9 @@ func (s *Service) Delete(keys ...Key) error {
 		if err != nil {
 			return err
 		}
-		if err = xfs.Remove(s.files, file); err != nil {
+		if err = errors.Skip(
+			xfs.Remove(s.files, file), os.ErrNotExist,
+		); err != nil {
 			return err
 		}
 		if err = s.files.SyncDir(path.Dir(file)); err != nil {
@@ -131,10 +134,29 @@ func (s *Service) listOf(core uuid.UUID) ([]Backup, error) {
 	return backups, nil
 }
 
+// byAge returns the backups of the Core with the given cluster key, the oldest first. A
+// backup from the future was made before the clock of this Core was set back, so it
+// counts as older than the others.
+func (s *Service) byAge(core uuid.UUID) ([]Backup, error) {
+	backups, err := s.listOf(core)
+	if err != nil {
+		return nil, err
+	}
+	now := telem.NewTimeStamp(s.cfg.Clock.Now())
+	future := slices.IndexFunc(
+		backups,
+		func(b Backup) bool { return b.Time.After(now) },
+	)
+	if future <= 0 {
+		return backups, nil
+	}
+	return slices.Concat(backups[future:], backups[:future]), nil
+}
+
 // newest returns the newest backup of the Core with the given cluster key, or nil for
 // none.
 func (s *Service) newest(core uuid.UUID) (*Backup, error) {
-	backups, err := s.listOf(core)
+	backups, err := s.byAge(core)
 	if err != nil || len(backups) == 0 {
 		return nil, err
 	}
@@ -173,6 +195,9 @@ func (s *Service) removePartials() error {
 		return err
 	}
 	for _, folder := range folders {
+		if !folder.IsDir() {
+			continue
+		}
 		partial := path.Join(folder.Name(), partialName)
 		if exists, err := s.files.Exists(partial); err != nil {
 			return err
@@ -224,32 +249,13 @@ func (s *Service) store(
 	if err != nil {
 		return Backup{}, markHere(err)
 	}
-	if err = s.finish(partial, file, key); err != nil {
+	if err = xfs.Replace(s.files, partial, file); err != nil {
 		return Backup{}, markHere(err)
 	}
 	if err = errors.Join(s.files.SyncDir(dir), s.files.SyncDir("")); err != nil {
 		return Backup{}, markHere(err)
 	}
 	return b, nil
-}
-
-// finish gives the whole archive in partial the name file, as the last backup made.
-func (s *Service) finish(partial, file string, key Key) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := xfs.Replace(s.files, partial, file); err != nil {
-		return err
-	}
-	s.made[key.Core] = key.Time
-	return nil
-}
-
-// lastMade returns when this Service made the last backup of the Core with the given
-// cluster key, or zero for none.
-func (s *Service) lastMade(core uuid.UUID) telem.TimeStamp {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.made[core]
 }
 
 // writePartial writes the archive that r reads to the file name and makes it durable.
@@ -275,33 +281,16 @@ func (s *Service) writePartial(
 	return version, w.size, markHere(f.Sync())
 }
 
-// prune removes the oldest backups of the Core with the given cluster key over keep,
-// but never the last one that this Service made. A clock that was set back can make
-// that one
-// older than the others.
+// prune removes the oldest backups of the Core with the given cluster key over keep.
 func (s *Service) prune(core uuid.UUID, keep uint32) error {
-	s.mu.Lock()
-	backups, err := s.listOf(core)
-	latest := s.made[core]
-	s.mu.Unlock()
-	if err != nil || len(backups) == 0 {
+	backups, err := s.byAge(core)
+	if err != nil {
 		return err
 	}
-	if latest == 0 {
-		latest = backups[len(backups)-1].Time
-	}
-	over := len(backups) - int(keep)
-	for _, old := range backups {
-		if over <= 0 {
-			break
-		}
-		if old.Time == latest {
-			continue
-		}
+	for _, old := range backups[:max(len(backups)-int(keep), 0)] {
 		if err = s.Delete(old.Key); err != nil {
 			return err
 		}
-		over--
 		s.cfg.L.Info(
 			"removed an old backup of a linked Core",
 			zap.String("link", old.Name),

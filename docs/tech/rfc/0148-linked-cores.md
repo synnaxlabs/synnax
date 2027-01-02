@@ -266,8 +266,8 @@ under the same key. There is no setting: a forgotten label must not lose a test.
 - **Keep them elsewhere**: A link says whether this Core keeps backups of the other one,
   how often it makes one (24 h), and how many it keeps (7). The files stay when the link
   goes. They lie in a folder for each Core, named by the key of its cluster, so a link
-  that leads to another Core later does not mix them. When two links lead to one Core,
-  the number of the link with the lower key holds.
+  that leads to another Core later does not mix them. When several links lead to one
+  Core, the largest number holds, so a new link never cuts what another one keeps.
 
 ### 3.7 Rebuilding a lost Core
 

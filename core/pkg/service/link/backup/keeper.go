@@ -47,6 +47,9 @@ const (
 	archiveType = "application/x-tar"
 )
 
+// errBusy is returned when the keeper of another link downloads from the same Core.
+var errBusy = errors.New("another link makes this backup now")
+
 // failure is an error whose two texts a status shows.
 type failure struct{ message, description string }
 
@@ -72,8 +75,6 @@ type keeper struct {
 	// downSince is when a look first found the link down. It is zero after a look that
 	// did not.
 	downSince time.Time
-	// since is when run began.
-	since telem.TimeStamp
 	// shown is what the stored status says.
 	shown shown
 }
@@ -111,7 +112,6 @@ func (s *Service) newWaits(first, longest time.Duration) (breaker.Breaker, error
 // is due. It keeps no record of its own, so a deleted file or a new start of this Core
 // changes only what the next look finds.
 func (k *keeper) run(ctx context.Context) error {
-	k.since = telem.NewTimeStamp(k.svc.cfg.Clock.Now())
 	for {
 		err := k.look(ctx)
 		down := errors.Is(err, link.ErrDown)
@@ -159,13 +159,18 @@ func (k *keeper) look(ctx context.Context) error {
 	}
 	var (
 		pruneErr error
-		first    = l
+		most     = l
 	)
 	if newest != nil {
-		first, pruneErr = k.prune(ctx, l, *newest)
+		most, pruneErr = k.prune(ctx, l, *newest)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, errBusy) {
+		// The status stays until a later look finds how that download ended.
+		k.downSince = time.Time{}
+		return err
 	}
 	now, down := k.svc.cfg.Clock.Now(), errors.Is(err, link.ErrDown)
 	if !down {
@@ -176,7 +181,7 @@ func (k *keeper) look(ctx context.Context) error {
 	if down && now.Sub(k.downSince) < linkGrace {
 		return err
 	}
-	k.show(ctx, l, first, newest, errors.Combine(err, pruneErr))
+	k.show(ctx, l, most, newest, errors.Combine(err, pruneErr))
 	// An old backup that stays must not make the next one late.
 	return err
 }
@@ -197,19 +202,15 @@ func (s *Service) coreOf(ctx context.Context, key link.Key) (uuid.UUID, error) {
 	return *st.Details.Cluster, nil
 }
 
-// due reports whether the next backup is due, with newest as the newest one. The clock
-// of this Core can be set back. A backup from the future then counts from the last one
-// that this Core made since its start, or from since.
+// due reports whether the next backup is due, with newest as the newest one. When
+// newest is from the future, the clock of this Core was set back, and this Core made no
+// backup since. The next one is then due at once.
 func (k *keeper) due(newest *Backup, interval telem.TimeSpan) bool {
 	if newest == nil {
 		return true
 	}
 	now := telem.NewTimeStamp(k.svc.cfg.Clock.Now())
-	last := newest.Time
-	if last.After(now) {
-		last = max(k.since, k.svc.lastMade(newest.Core))
-	}
-	return !now.Before(last.Add(interval))
+	return newest.Time.After(now) || !now.Before(newest.Time.Add(interval))
 }
 
 // backUp downloads a backup of the Core of l and keeps it. It returns the newest backup
@@ -231,8 +232,7 @@ func (k *keeper) backUp(
 	}
 	release, ok := k.svc.claim(core)
 	if !ok {
-		// The keeper of another link makes this backup now.
-		return newest, nil
+		return newest, errBusy
 	}
 	defer release()
 	if newest, err = k.svc.newest(core); err != nil {
@@ -286,66 +286,70 @@ func (s *Service) claim(core uuid.UUID) (release func(), ok bool) {
 }
 
 // prune removes the oldest backups of the Core of newest over the number to keep. Of
-// several links to that Core, only the one with the lowest key does so. prune returns
-// that link.
+// several links to that Core, the largest number holds, and only the link with the
+// lowest key deletes. prune returns the link with that number, and l when none asks for
+// more than l. A link that never told its Core can lead to this one too: its number
+// counts, and nothing is deleted while its key is lower.
 func (k *keeper) prune(
 	ctx context.Context,
 	l link.Link,
 	newest Backup,
-) (first link.Link, err error) {
+) (most link.Link, err error) {
 	links, err := k.svc.links(ctx)
 	if err != nil {
 		return l, markHere(err)
 	}
-	first = l
+	most, deletes := l, true
 	for _, other := range links {
-		if other.Key.Compare(first.Key) >= 0 {
+		if other.Key == l.Key {
 			continue
 		}
 		core, err := k.svc.coreOf(ctx, other.Key)
 		if err != nil {
 			return l, markHere(err)
 		}
-		if core == newest.Core {
-			first = other
+		if core != newest.Core && core != uuid.Nil() {
+			continue
+		}
+		if other.Key.Compare(l.Key) < 0 {
+			deletes = false
+		}
+		if other.Backups.Keep > most.Backups.Keep {
+			most = other
 		}
 	}
-	if first.Key != l.Key {
-		return first, nil
+	if !deletes {
+		return most, nil
 	}
-	if err = k.svc.prune(newest.Core, l.Backups.Keep); err != nil {
-		return l, failure{
+	if err = k.svc.prune(newest.Core, most.Backups.Keep); err != nil {
+		return most, failure{
 			message: "Failed to delete an old backup of " + l.Name,
 			description: "This Core has a new backup, but it cannot delete an older " +
 				"one: " + err.Error() + ". It tries again within a minute.",
 		}
 	}
-	return l, nil
+	return most, nil
 }
 
 // show stores the status of the backups of l when it says something new: newest is the
-// newest backup that this Core holds, first is the link whose number to keep holds, and
+// newest backup that this Core holds, most is the link whose number to keep holds, and
 // err is what failed, if anything.
 func (k *keeper) show(
 	ctx context.Context,
-	l, first link.Link,
+	l, most link.Link,
 	newest *Backup,
 	err error,
 ) {
-	if err == nil && newest == nil {
-		// The keeper of another link makes the first backup now.
-		return
-	}
 	now := shown{name: l.Name}
 	details := StatusDetails{Link: l.Key}
 	if newest != nil {
 		now.last, details.Last = newest.Time, &newest.Time
 	}
 	now.variant, now.message, now.description = describe(l.Name, err)
-	if err == nil && first.Key != l.Key {
+	if err == nil && most.Key != l.Key {
 		now.description = fmt.Sprintf(
-			"The link %s leads to the same Core and keeps its backups, the newest %d.",
-			first.Name, first.Backups.Keep,
+			"This Core keeps the newest %d backups, as many as the link %s asks for.",
+			most.Backups.Keep, most.Name,
 		)
 	}
 	if now == k.shown {

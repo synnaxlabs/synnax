@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -250,22 +251,62 @@ var _ = Describe("Run", func() {
 		Expect(times()).To(HaveExactElements(start.Add(time.Minute)))
 	})
 
-	It("Should wait one interval at most after a clock was set back",
-		func(ctx SpecContext) {
-			future := start.Add(30 * interval)
-			b.writeFile(
-				a.cluster,
-				fmt.Sprintf("%010d_0.63.0_Core A.tar", future.Unix()),
-				newArchive(),
-			)
-			backups.Keep = 1
+	Describe("A clock that was set back", func() {
+		// future writes n backups from after start.
+		future := func(n int) []time.Time {
+			GinkgoHelper()
+			made := make([]time.Time, n)
+			for i := range made {
+				made[i] = start.Add(time.Duration(30+i) * interval)
+				b.writeFile(
+					a.cluster,
+					fmt.Sprintf("%010d_0.63.0_Core A.tar", made[i].Unix()),
+					newArchive(),
+				)
+			}
+			return made
+		}
+
+		It("Should make the next backup at once and show it", func(ctx SpecContext) {
+			made := future(3)
 			begin(ctx, true)
 			settle()
-			Expect(times()).To(HaveExactElements(future))
-			pass(interval)
-			Expect(times()).To(HaveExactElements(start.Add(interval)))
-		},
-	)
+			Expect(times()).To(HaveExactElements(start, made[1], made[2]))
+			backedUp := haveStatus(
+				status.VariantSuccess, "Backed up Core A", "", &list()[0].Time,
+			)
+			Expect(statusOf(ctx)).To(backedUp)
+			pass(time.Minute)
+			Expect(statusOf(ctx)).To(backedUp)
+		})
+
+		It("Should delete the backups from the future first", func(ctx SpecContext) {
+			future(3)
+			begin(ctx, true)
+			settle()
+			pass(2 * interval)
+			Expect(times()).To(HaveExactElements(
+				start, start.Add(interval), start.Add(2*interval),
+			))
+		})
+
+		It("Should go on after a new start before the interval ends",
+			func(ctx SpecContext) {
+				made := future(1)
+				stop := begin(ctx, true)
+				settle()
+				pass(interval / 2)
+				stop()
+				begin(ctx, true)
+				settle()
+				Expect(times()).To(HaveExactElements(start, made[0]))
+				pass(interval / 2)
+				Expect(times()).To(HaveExactElements(
+					start, start.Add(interval), made[0],
+				))
+			},
+		)
+	})
 
 	It("Should delete what an earlier download left", func(ctx SpecContext) {
 		b.writeFile(a.cluster, "download.partial", []byte("half"))
@@ -405,6 +446,20 @@ var _ = Describe("Run", func() {
 	})
 
 	Describe("Which Core a backup is of", func() {
+		// linkTwice stores one more link to Core A, and returns both by their keys.
+		linkTwice := func(ctx context.Context) (first, second link.Key) {
+			GinkgoHelper()
+			awaitLink(ctx, true)
+			second = b.link(ctx, "Core A again", a.route())
+			Eventually(b.linkStatus).WithArguments(ctx, second).
+				WithTimeout(10 * time.Second).
+				Should(HaveField("Details.State", link.StateConnected))
+			if second.Compare(key) < 0 {
+				return second, key
+			}
+			return key, second
+		}
+
 		It("Should start anew when the link leads to another Core",
 			func(ctx SpecContext) {
 				backups.Keep = 1
@@ -423,15 +478,7 @@ var _ = Describe("Run", func() {
 
 		It("Should delete the oldest backup, also when a newer one is of another link",
 			func(ctx SpecContext) {
-				second := b.link(ctx, "Core A again", a.route())
-				Eventually(b.linkStatus).WithArguments(ctx, second).
-					WithTimeout(10 * time.Second).
-					Should(HaveField("Details.State", link.StateConnected))
-				awaitLink(ctx, true)
-				first := key
-				if second.Compare(first) < 0 {
-					first, second = second, first
-				}
+				first, second := linkTwice(ctx)
 				keep(ctx, first, &link.Backups{Interval: 4 * telem.Hour, Keep: 2})
 				run()
 				settle()
@@ -449,23 +496,84 @@ var _ = Describe("Run", func() {
 			},
 		)
 
-		It("Should let only one of two links to one Core delete old backups",
-			func(ctx SpecContext) {
-				second := b.link(ctx, "Core A again", a.route())
-				Eventually(b.linkStatus).WithArguments(ctx, second).
-					WithTimeout(10 * time.Second).
-					Should(HaveField("Details.State", link.StateConnected))
-				first := key
-				if second.Compare(first) < 0 {
-					first, second = second, first
+		DescribeTable("Should delete none that a link that names no Core can ask for",
+			func(ctx SpecContext, isLower bool, ofLost uint32) {
+				lost, other := linkTwice(ctx)
+				if !isLower {
+					lost, other = other, lost
 				}
-				var l link.Link
-				Expect(b.Link.NewRetrieve().
-					Where(link.MatchKeys(first)).
-					Entry(&l).
-					Exec(ctx, b.db)).To(Succeed())
-				keep(ctx, first, &link.Backups{Interval: telem.Hour, Keep: 2})
-				keep(ctx, second, &link.Backups{Interval: telem.Hour, Keep: 1})
+				Expect(b.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return b.Link.NewWriter(tx).Apply(ctx, lost, link.NewSetAction(
+						link.SetPayload{Path: []string{"route"}, Value: link.Route{
+							Variant: link.DialRoute{
+								Address:   MustSucceed(xnet.Parse("127.0.0.1:1")),
+								Transport: a.route().Transport,
+							},
+						}},
+					))
+				})).To(Succeed())
+				Eventually(b.linkStatus).WithArguments(ctx, lost).
+					Should(HaveField("Details.Cluster", BeNil()))
+				old := start.Add(-interval)
+				b.writeFile(
+					a.cluster,
+					fmt.Sprintf("%010d_0.63.0_Core A.tar", old.Unix()),
+					newArchive(),
+				)
+				keep(ctx, lost, &link.Backups{Interval: telem.Hour, Keep: ofLost})
+				keep(ctx, other, &link.Backups{Interval: telem.Hour, Keep: 1})
+				run()
+				Eventually(clock.Pending).Should(Equal(2))
+				Expect(times()).To(HaveExactElements(old, start))
+			},
+			Entry("with a lower key, whatever it asks for", true, uint32(1)),
+			Entry("with a higher key and a larger number", false, uint32(2)),
+		)
+
+		It(
+			"Should show nothing new while another link downloads",
+			func(ctx SpecContext) {
+				first, second := linkTwice(ctx)
+				reached, held := make(chan struct{}, 2), make(chan struct{})
+				goOn := sync.OnceFunc(func() { close(held) })
+				DeferCleanup(goOn)
+				a.set(func(w http.ResponseWriter, _ *http.Request) {
+					defer GinkgoRecover()
+					reached <- struct{}{}
+					<-held
+					MustSucceed(w.Write(newArchive()))
+				})
+				old := start.Add(-interval)
+				b.writeFile(
+					a.cluster,
+					fmt.Sprintf("%010d_0.63.0_Core A.tar", old.Unix()),
+					newArchive(),
+				)
+				keep(ctx, first, backups)
+				run()
+				Eventually(reached).Should(Receive())
+				keep(ctx, second, backups)
+				settle()
+				Expect(
+					findStatus(ctx, second),
+				).Error().
+					To(MatchError(query.ErrNotFound))
+				Expect(a.asked.Load()).To(BeEquivalentTo(1))
+				goOn()
+				Eventually(times).Should(HaveExactElements(old, start))
+				Eventually(clock.Pending).Should(Equal(2))
+				clock.Advance(time.Minute)
+				Eventually(findStatus).WithArguments(ctx, second).
+					Should(HaveField("Variant", status.VariantSuccess))
+			},
+		)
+
+		DescribeTable("Should keep the largest number of two links to one Core",
+			func(ctx SpecContext, ofFirst, ofSecond uint32) {
+				first, second := linkTwice(ctx)
+				hour := telem.Hour
+				keep(ctx, first, &link.Backups{Interval: hour, Keep: ofFirst})
+				keep(ctx, second, &link.Backups{Interval: hour, Keep: ofSecond})
 				run()
 				for range 3 {
 					Eventually(clock.Pending).Should(Equal(2))
@@ -474,21 +582,34 @@ var _ = Describe("Run", func() {
 						Eventually(clock.Pending).Should(Equal(2))
 					}
 				}
-				// The link that deletes may see the newest backup only at its next
-				// look.
-				clock.Advance(time.Minute)
-				Eventually(clock.Pending).Should(Equal(2))
+				// A link that found the other one in a download looks again after two
+				// minutes.
+				for range 2 {
+					clock.Advance(time.Minute)
+					Eventually(clock.Pending).Should(Equal(2))
+				}
 				Expect(a.asked.Load()).To(BeEquivalentTo(4))
 				Expect(times()).To(HaveExactElements(
 					start.Add(2*interval), start.Add(3*interval),
 				))
-				Expect(findStatus(ctx, first)).To(HaveField("Description", ""))
-				Expect(findStatus(ctx, second)).To(SatisfyAll(
+				most, fewer := first, second
+				if ofSecond > ofFirst {
+					most, fewer = second, first
+				}
+				var l link.Link
+				Expect(b.Link.NewRetrieve().
+					Where(link.MatchKeys(most)).
+					Entry(&l).
+					Exec(ctx, b.db)).To(Succeed())
+				Expect(findStatus(ctx, most)).To(HaveField("Description", ""))
+				Expect(findStatus(ctx, fewer)).To(SatisfyAll(
 					HaveField("Variant", status.VariantSuccess),
-					HaveField("Description", "The link "+l.Name+" leads to the same "+
-						"Core and keeps its backups, the newest 2."),
+					HaveField("Description", "This Core keeps the newest 2 backups, "+
+						"as many as the link "+l.Name+" asks for."),
 				))
 			},
+			Entry("when the one with the lower key has it", uint32(2), uint32(1)),
+			Entry("when the one with the higher key has it", uint32(1), uint32(2)),
 		)
 	})
 

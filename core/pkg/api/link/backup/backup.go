@@ -111,8 +111,7 @@ func (s *Service) enforce(ctx context.Context, action access.Action) error {
 // RetrieveResponse is the response of Service.Retrieve.
 type RetrieveResponse struct {
 	// Backups are the backups that the Core keeps, one linked Core after the other and
-	// the
-	// oldest first.
+	// the oldest first.
 	Backups []backup.Backup `json:"backups"`
 }
 
