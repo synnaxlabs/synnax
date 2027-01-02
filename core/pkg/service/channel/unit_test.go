@@ -898,9 +898,11 @@ var _ = Describe("Unit", func() {
 		type uses = []channel.UnitUse
 		heal := map[channel.UnitKey]channel.UnitKey{0: 9, 7: ignored}
 
-		DescribeTable("Uses", func(move channel.UnitChange, before, after uses) {
+		DescribeTable("UsesAfter", func(move channel.UnitChange, before, after uses) {
 			given := slices.Clone(before)
-			Expect(move.Uses(before, a)).To(Equal(after))
+			changes := map[channel.Key]channel.UnitChange{a: move}
+			Expect(channel.UsesAfter(changes, before, []channel.Key{a})).
+				To(Equal(after))
 			Expect(before).To(Equal(given))
 		},
 			Entry("should name the unit that the move leaves",

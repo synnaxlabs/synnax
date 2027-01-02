@@ -69,12 +69,12 @@ type UnitChange struct {
 // First returns whether c gives a channel its first unit.
 func (c UnitChange) First() bool { return !c.Moved && c.Old == "" && c.New != "" }
 
-// Uses returns uses as a program that has them needs them after c, a change of the unit
+// uses returns uses as a program that has them needs them after c, a change of the unit
 // of the channel with key. A program that names no unit for the channel ignores its
 // first one, and keeps the one that a move leaves. After a heal, one that names a unit
 // names the same one of the other channel, or ignores units when nobody knows the unit
 // of that channel.
-func (c UnitChange) Uses(uses []UnitUse, key Key) []UnitUse {
+func (c UnitChange) uses(uses []UnitUse, key Key) []UnitUse {
 	if c.First() {
 		return pinUnit(uses, key, ignoredUnit)
 	}

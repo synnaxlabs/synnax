@@ -110,7 +110,7 @@ func UsesAfter(
 	used []Key,
 ) []UnitUse {
 	for _, key := range lo.Uniq(used) {
-		uses = changes[key].Uses(uses, key)
+		uses = changes[key].uses(uses, key)
 	}
 	return uses
 }

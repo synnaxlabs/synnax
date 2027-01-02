@@ -103,7 +103,7 @@ func (c Change) WriteChanges(uses []UnitUse) []ProgramChange {
 func (c Change) uses(uses []UnitUse) []UnitUse {
 	label, _ := labelChange(c.Prev, c.Next)
 	move, _ := unitMoveOf(c.Prev, c.Next)
-	return move.Uses(label.Uses(uses, c.Next.Key()), c.Next.Key())
+	return move.uses(label.uses(uses, c.Next.Key()), c.Next.Key())
 }
 
 // Changes are the changes of several channels, at most one for each.
