@@ -34,7 +34,7 @@ import (
 // slots that they touch, and sends those of what is here now. It works on one thing at
 // a time, and only while no live frame waits for the line.
 type groupSender struct {
-	*remaker
+	*slotSender
 	keys  channel.Keys
 	heads map[channel.Key]*head
 	// reducer makes the values of new slots. It goes on from one search to the next, so
@@ -73,11 +73,11 @@ func newGroupSender(
 	copies map[channel.Key]Copy,
 ) *groupSender {
 	s := &groupSender{
-		remaker: newRemaker(e, frames, with, copies),
-		keys:    slices.Sorted(maps.Keys(copies)),
-		heads:   make(map[channel.Key]*head, len(copies)),
-		reducer: reduce.New(with.aggregation, with.slot),
-		waiting: make(set.Set[channel.Key]),
+		slotSender: newSlotSender(e, frames, with, copies),
+		keys:       slices.Sorted(maps.Keys(copies)),
+		heads:      make(map[channel.Key]*head, len(copies)),
+		reducer:    reduce.New(with.aggregation, with.slot),
+		waiting:    make(set.Set[channel.Key]),
 	}
 	s.before = s.closeBefore
 	return s

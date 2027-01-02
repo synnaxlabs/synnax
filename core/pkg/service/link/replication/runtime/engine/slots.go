@@ -40,9 +40,10 @@ func (s setting) String() string {
 	return fmt.Sprintf("%s of each %s", s.aggregation, telem.TimeSpan(s.slot))
 }
 
-// remaker sends the values of the slots that late samples touch to the copies with one
-// setting. It always makes a value from every sample that this Core stores of the slot.
-type remaker struct {
+// slotSender sends the values of the slots that late samples touch to the copies with
+// one setting. It always makes a value from every sample that this Core stores of the
+// slot.
+type slotSender struct {
 	*Engine
 	setting
 	owed
@@ -59,13 +60,13 @@ type remaker struct {
 	deleting <-chan struct{}
 }
 
-func newRemaker(
+func newSlotSender(
 	e *Engine,
 	frames *queue,
 	with setting,
 	copies map[channel.Key]Copy,
-) *remaker {
-	return &remaker{
+) *slotSender {
+	return &slotSender{
 		Engine:  e,
 		setting: with,
 		owed:    e.owed(),
@@ -148,26 +149,26 @@ func (p *part) add(
 // the limit of each channel. split gives its argument all channels, or some at a time,
 // and can leave out a channel. sendPart returns false when there is nothing to send, or
 // when the other Core did not take the part.
-func (m *remaker) sendPart(
+func (s *slotSender) sendPart(
 	ctx context.Context,
 	limits map[channel.Key]telem.TimeStamp,
 	split func(channel.Keys, func(channel.Keys) error) error,
 ) (bool, error) {
-	free, newest := m.newest(limits, m.window.Span)
+	free, newest := s.newest(limits, s.window.Span)
 	if newest.End == 0 {
 		return false, nil
 	}
 	start := time.Now()
-	if err := m.ask(ctx, lo.Filter(m.spans, func(sp *span, i int) bool {
-		since := min(newest.End, m.all[sp.Channel].Since)
+	if err := s.ask(ctx, lo.Filter(s.spans, func(sp *span, i int) bool {
+		since := min(newest.End, s.all[sp.Channel].Since)
 		return !sp.asked && len(within(free[i], newest.Start.Range(since))) > 0
 	})); err != nil {
 		return false, err
 	}
-	parts := m.partsOf(free, newest, limits)
+	parts := s.partsOf(free, newest, limits)
 	sent, whole := make(map[channel.Key][]telem.TimeRange, len(parts)), true
 	err := split(lo.Keys(parts), func(keys channel.Keys) error {
-		stored, err := m.remake(ctx, lo.PickByKeys(parts, keys))
+		stored, err := s.remake(ctx, lo.PickByKeys(parts, keys))
 		if err != nil {
 			return err
 		}
@@ -179,40 +180,40 @@ func (m *remaker) sendPart(
 		whole = whole && stored
 		return nil
 	})
-	for _, sp := range m.spans {
+	for _, sp := range s.spans {
 		sp.ranges = without(sp.ranges, sent[sp.Channel])
 	}
-	m.confirm()
+	s.confirm()
 	if errors.Is(err, errTooLarge) {
-		m.window.halve()
+		s.window.halve()
 		return true, nil
 	}
 	if err != nil {
 		return false, errors.Skip(err, errDeleting)
 	}
 	if !whole {
-		m.window.Reset()
+		s.window.Reset()
 		return false, nil
 	}
-	m.window.Took(time.Since(start))
+	s.window.Took(time.Since(start))
 	return true, nil
 }
 
 // partsOf returns what the late samples in newest change on each copy. free holds the
 // times of each span that can go.
-func (m *remaker) partsOf(
+func (s *slotSender) partsOf(
 	free [][]telem.TimeRange,
 	newest telem.TimeRange,
 	limits map[channel.Key]telem.TimeStamp,
 ) map[channel.Key]*part {
 	parts := make(map[channel.Key]*part)
-	for i, sp := range m.spans {
+	for i, sp := range s.spans {
 		for _, tr := range within(free[i], newest) {
 			if parts[sp.Channel] == nil {
 				parts[sp.Channel] = &part{}
 			}
 			parts[sp.Channel].add(
-				m.Engine, m.all[sp.Channel], tr, limits[sp.Channel], sp.held,
+				s.Engine, s.all[sp.Channel], tr, limits[sp.Channel], sp.held,
 			)
 		}
 	}
@@ -225,13 +226,13 @@ func (m *remaker) partsOf(
 
 // ask asks the other Core for which times it holds samples in the slots that spans
 // touch.
-func (m *remaker) ask(ctx context.Context, spans []*span) error {
+func (s *slotSender) ask(ctx context.Context, spans []*span) error {
 	asks, askCtx := errgroup.WithContext(ctx)
 	asks.SetLimit(MaxAsks)
 	for _, sp := range spans {
 		asks.Go(func() (err error) {
-			sp.held, err = m.cfg.Remote.TimesWithData(
-				askCtx, m.copies[sp.Channel].Key, m.slot.Around(sp.TimeRange),
+			sp.held, err = s.cfg.Remote.TimesWithData(
+				askCtx, s.copies[sp.Channel].Key, s.slot.Around(sp.TimeRange),
 			)
 			return err
 		})
@@ -246,15 +247,15 @@ func (m *remaker) ask(ctx context.Context, spans []*span) error {
 }
 
 // wait returns once no live frame waits.
-func (m *remaker) wait(ctx context.Context) func() error {
-	return func() error { return m.frames.wait(ctx, m.deleting) }
+func (s *slotSender) wait(ctx context.Context) func() error {
+	return func() error { return s.frames.wait(ctx, s.deleting) }
 }
 
 // remake sends what parts say. It returns false when the other Core did not store all.
-func (m *remaker) remake(
+func (s *slotSender) remake(
 	ctx context.Context, parts map[channel.Key]*part,
 ) (whole bool, err error) {
-	slots, err := m.batches(ctx, lo.MapValues(parts, func(
+	slots, err := s.batches(ctx, lo.MapValues(parts, func(
 		p *part, _ channel.Key,
 	) []telem.TimeRange {
 		return join(slices.Concat(p.again, p.empty))
@@ -262,7 +263,7 @@ func (m *remaker) remake(
 	if err != nil {
 		return false, err
 	}
-	asIs, err := m.batches(ctx, lo.MapValues(parts, func(
+	asIs, err := s.batches(ctx, lo.MapValues(parts, func(
 		p *part, _ channel.Key,
 	) []telem.TimeRange {
 		return p.asIs
@@ -270,61 +271,61 @@ func (m *remaker) remake(
 	if err != nil {
 		return false, err
 	}
-	left := mostOf(m.window)
-	if err = m.fill(
-		ctx, slots, reduce.New(m.aggregation, m.slot), &left, m.wait(ctx),
+	left := mostOf(s.window)
+	if err = s.fill(
+		ctx, slots, reduce.New(s.aggregation, s.slot), &left, s.wait(ctx),
 	); err != nil {
 		return false, err
 	}
-	if err = m.fill(ctx, asIs, nil, &left, m.wait(ctx)); err != nil {
+	if err = s.fill(ctx, asIs, nil, &left, s.wait(ctx)); err != nil {
 		return false, err
 	}
 	for _, b := range slices.Concat(slots, asIs) {
-		if err = m.free(b.keys, b.held.End); err != nil {
+		if err = s.free(b.keys, b.held.End); err != nil {
 			return false, err
 		}
 	}
-	if err = m.lose(ctx, lo.MapValues(parts, func(
+	if err = s.lose(ctx, lo.MapValues(parts, func(
 		p *part, _ channel.Key,
 	) []telem.TimeRange {
 		return p.again
 	})); err != nil {
 		return false, err
 	}
-	if whole, err = m.write(ctx, slots); err != nil || !whole {
+	if whole, err = s.write(ctx, slots); err != nil || !whole {
 		return whole, err
 	}
-	return m.write(ctx, asIs)
+	return s.write(ctx, asIs)
 }
 
 // free frees the time before end of the copies of keys.
-func (m *remaker) free(keys channel.Keys, end telem.TimeStamp) error {
-	if m.before == nil {
+func (s *slotSender) free(keys channel.Keys, end telem.TimeStamp) error {
+	if s.before == nil {
 		return nil
 	}
-	return m.before(keys, end)
+	return s.before(keys, end)
 }
 
 // lose deletes what the copies hold in slots, but only at the times of samples that
 // this Core still has. The copies keep what this Core cannot send again. The caller
 // must hold the values of slots in memory already.
-func (m *remaker) lose(
+func (s *slotSender) lose(
 	ctx context.Context, slots map[channel.Key][]telem.TimeRange,
 ) error {
 	// Channels with the same times share a delete.
 	deletes := make(map[telem.TimeRange]channel.Keys)
 	for key, ranges := range slots {
 		for _, tr := range ranges {
-			held, err := m.cfg.Channel.TimesWithData(ctx, key, tr)
+			held, err := s.cfg.Channel.TimesWithData(ctx, key, tr)
 			if err != nil {
 				return err
 			}
 			for _, r := range within(held, tr) {
-				deletes[r] = append(deletes[r], m.copies[key].Key)
+				deletes[r] = append(deletes[r], s.copies[key].Key)
 			}
 		}
 	}
-	return m.deleteAll(ctx, deletes)
+	return s.deleteAll(ctx, deletes)
 }
 
 // deleteAll deletes the samples of the channels there with the keys of each time.
@@ -344,8 +345,8 @@ func (e *Engine) deleteAll(
 // write writes batches, in the time of which the copies hold nothing but what this Core
 // has no more. What comes at such a time stays out. It returns false when the other
 // Core did not store all.
-func (m *remaker) write(ctx context.Context, batches []batch) (bool, error) {
-	whole, err := m.tryWrite(ctx, batches)
+func (s *slotSender) write(ctx context.Context, batches []batch) (bool, error) {
+	whole, err := s.tryWrite(ctx, batches)
 	if !errors.Is(err, cesium.ErrWriteConflict) {
 		return whole, err
 	}
@@ -359,7 +360,7 @@ func (m *remaker) write(ctx context.Context, batches []batch) (bool, error) {
 			spans[key].TimeRange = spans[key].TimeRange.Union(b.held)
 		}
 	}
-	if err = m.ask(ctx, lo.Values(spans)); err != nil {
+	if err = s.ask(ctx, lo.Values(spans)); err != nil {
 		return false, err
 	}
 	if batches, err = outside(batches, lo.MapValues(spans, func(
@@ -369,10 +370,10 @@ func (m *remaker) write(ctx context.Context, batches []batch) (bool, error) {
 	})); err != nil {
 		return false, err
 	}
-	return m.tryWrite(ctx, batches)
+	return s.tryWrite(ctx, batches)
 }
 
-func (m *remaker) tryWrite(ctx context.Context, batches []batch) (bool, error) {
+func (s *slotSender) tryWrite(ctx context.Context, batches []batch) (bool, error) {
 	if len(batches) == 0 {
 		return true, nil
 	}
@@ -383,14 +384,14 @@ func (m *remaker) tryWrite(ctx context.Context, batches []batch) (bool, error) {
 	for _, b := range batches {
 		all, keys = all.Union(b.held), append(keys, b.keys...)
 	}
-	return m.writeLate(ctx, m.copies, lo.Uniq(keys), all,
-		func([]late.Fill) { m.works() },
+	return s.writeLate(ctx, s.copies, lo.Uniq(keys), all,
+		func([]late.Fill) { s.works() },
 		func(w *lateWriter) error {
 			for _, b := range batches {
 				// The copies can hold values between those of two batches.
 				w.Break()
 				if err := each(b.frames, func(fr framer.Frame) error {
-					if err := m.wait(ctx)(); err != nil {
+					if err := s.wait(ctx)(); err != nil {
 						return err
 					}
 					return w.Write(ctx, fr)
@@ -428,7 +429,7 @@ func splitHeld(
 // thinSender sends the late spans of the copies with the first sample of each slot,
 // whose new ones the live sender sends.
 type thinSender struct {
-	*remaker
+	*slotSender
 	plain *plain
 	// waiting holds the channels with a time that a writer there holds. The sender
 	// leaves them out until it sent the spans of the others.
