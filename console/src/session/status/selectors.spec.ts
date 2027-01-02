@@ -17,7 +17,7 @@ const storeWith = (...actions: Status.Action[]) => {
   const store = createMinimalStore({
     reducer: { [Status.SLICE_NAME]: Status.reducer },
   });
-  actions.forEach((action) => store.dispatch(action));
+  for (const action of actions) store.dispatch(action);
   return store;
 };
 

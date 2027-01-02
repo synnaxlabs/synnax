@@ -61,7 +61,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(layer.Open(ctx, node))
+	svc = layer.Start(ctx, node)
 	grant = apitestutil.NewGrant(db, svc)
 	apiSvc = MustSucceed(apiretention.NewService(apiretention.ServiceConfig{
 		Retention: svc.Retention,

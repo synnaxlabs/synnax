@@ -34,14 +34,13 @@ Policy struct {
         @index sibling
         @search
     }
-    name     string          {
-        @doc value         "is a human-readable name for the policy."
+    name     resource.Name   {
+        @doc value     "is a human-readable name for the policy."
         @filter
-        @index exempt      internal
+        @index exempt  internal
         @index sibling
         @index sorted
         @search
-        @validate required
     }
     objects  resource.ID[]   {
         @doc value "is the list of resources this policy applies to."
@@ -83,6 +82,7 @@ Policy struct {
         its role.
     """
     @go entry
+    @go imex         schema
     @go marshal
     @go migrate
     @resource type   "policy"

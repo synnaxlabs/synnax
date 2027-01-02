@@ -84,6 +84,11 @@ void Connection::set_opener(Opener open) {
     this->cfg.open = std::move(open);
 }
 
+bool Connection::is_open() {
+    std::lock_guard lock(this->mu);
+    return this->current != nullptr;
+}
+
 void Connection::open() {
     Opener open;
     {
@@ -172,5 +177,20 @@ std::pair<std::shared_ptr<Connection>, x::errors::Error> Connections::acquire(
     if (auto err = guard.transport().second.skip(UNREACHABLE_ERROR))
         return {nullptr, err};
     return {std::move(conn), x::errors::NIL};
+}
+
+std::optional<x::json::json> Connections::open_settings(const std::string &key) {
+    std::shared_ptr<Connection> conn;
+    x::json::json settings;
+    {
+        std::lock_guard lock(this->mu);
+        const auto it = this->entries.find(key);
+        if (it == this->entries.end()) return std::nullopt;
+        conn = it->second.conn.lock();
+        settings = it->second.settings;
+    }
+    // This can wait for a transport to close, so it must not hold up other devices.
+    if (conn == nullptr || !conn->is_open()) return std::nullopt;
+    return settings;
 }
 }

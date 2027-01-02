@@ -23,6 +23,7 @@ import (
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	handle "github.com/synnaxlabs/x/handle/versions/v0"
@@ -34,7 +35,7 @@ import (
 
 var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern1 = regexp.MustCompile("[^[:space:]]")
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
 
 var validatePattern2 = regexp.MustCompile("^[^?#[:space:]]*$")
 
@@ -64,7 +65,7 @@ type Server struct {
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Transport is how the Driver connects to the server: over TLS with wss://, or in
 	// plain text with ws://.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
@@ -131,7 +132,7 @@ func (s Server) Validate() error {
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
-		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
 	}
 	v.Ternary("path", !validatePattern2.MatchString(string(s.Path)), "Path must not hold a query, a fragment, or whitespace")
 	v.GreaterThanEq("max_message_size", s.MaxMessageSize, 1)

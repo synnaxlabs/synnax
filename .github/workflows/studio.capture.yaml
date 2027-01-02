@@ -1,4 +1,4 @@
-# Copyright 2026 Synnax Labs, Inc.
+# Copyright 2027 Synnax Labs, Inc.
 #
 # Use of this software is governed by the Business Source License included in the file
 # licenses/BSL.txt.
@@ -44,6 +44,7 @@ jobs:
     with:
       ubuntu: true
       driver: true
+      console: true
       core: true
       use_simple_artifact_names: true
       lto_disabled: true
@@ -72,14 +73,9 @@ jobs:
             /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
-      - name: Bring up the virtual CAN interface
-        run: |
-          if ! sudo modprobe vcan; then
-            .github/scripts/apt_install.sh "linux-modules-extra-$(uname -r)"
-            sudo modprobe vcan
-          fi
-          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
-          sudo ip link set vcan0 up
+      - name: Set up Studio
+        uses: ./.github/actions/setup-studio
+        timeout-minutes: 30
 
       - name: Download the Core
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -92,47 +88,6 @@ jobs:
           core=$(find "$RUNNER_TEMP/core" -type f -name 'synnax-v*' | head -n 1)
           chmod +x "$core"
           echo "SYNNAX_CORE_BIN=$core" >> "$GITHUB_ENV"
-
-      - name: Set up pnpm and Node.js
-        uses: ./.github/actions/setup-pnpm
-        timeout-minutes: 10
-
-      - name: Build the packages of the Console and Studio
-        run: >-
-          pnpm turbo build --filter "@synnaxlabs/console^..." --filter
-          "@synnaxlabs/studio^..."
-
-      - name: Install Chromium
-        timeout-minutes: 20
-        run: |
-          playwright=(pnpm --filter @synnaxlabs/studio exec playwright)
-          .github/scripts/apt_install.sh --playwright \
-            "${playwright[@]}" install-deps chromium
-          "${playwright[@]}" install chromium
-
-      - name: Start the Console
-        run: |
-          nohup pnpm dev:console-vite > "$RUNNER_TEMP/console.log" 2>&1 &
-          for _ in $(seq 1 180); do
-            if curl -sf http://localhost:5173 > /dev/null; then exit 0; fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/console.log"
-          exit 1
-
-      # Vite compiles the Console on the first page load, which takes longer than a
-      # capture waits for the page.
-      - name: Warm up the Console
-        working-directory: studio
-        run: |
-          node --input-type=module -e '
-            import { chromium } from "playwright";
-            const browser = await chromium.launch();
-            const page = await browser.newPage();
-            await page.goto("http://localhost:5173", { timeout: 600000 });
-            await page.waitForLoadState("networkidle", { timeout: 600000 });
-            await browser.close();
-          '
 
       - name: Capture
         working-directory: studio
@@ -177,7 +132,6 @@ jobs:
           path: |
             studio/out/**/*.log
             studio/out/**/*.json
-            studio/out/**/waitfor-timeout.png
-            ${{ runner.temp }}/console.log
+            studio/out/**/failure.*
           retention-days: 14
           if-no-files-found: ignore

@@ -68,6 +68,15 @@ select = [
     "PERF",
     "RUF",
     "S110",
+    "S306",
+    "S323",
+    "S501",
+    "S502",
+    "S503",
+    "S504",
+    "S505",
+    "S506",
+    "S507",
     "PT",
 ]
 # Oracle generates public aliases that callers call and validate, which a `type` alias

@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel as channel_, project as project_, status as status_
+from synnax import channel as channel_, project as project_, resource, status as status_
 from synnax.arc import graph as graph_, program as program_, text as text_
 from synnax.resource import ID
 from x import filter
@@ -40,8 +40,10 @@ ChangeKind = Literal["changed", "added", "removed"]
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
+ORDER_FIELD_HANDLE: Literal["handle"] = "handle"
 
-OrderField = Literal["name"]
+
+OrderField = Literal["name", "handle"]
 
 MODE_TEXT: Literal["text"] = "text"
 
@@ -134,6 +136,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         folders: Matches the Arcs in any of the given folders.
         projects: Matches the Arcs in any of the given projects.
@@ -145,6 +148,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     folders: list[UUID] | None = None
     projects: list[project_.Key] | None = None
@@ -164,6 +168,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "folders": UUID | list[UUID],
         "projects": project_.Key | list[project_.Key],
@@ -178,10 +183,12 @@ class Cursor(BaseModel):
     Attributes:
         key: Is the key of the arc at the position.
         name: Is the name of the arc at the position, when the order sorts by it.
+        handle: Is the handle of the arc at the position, when the order sorts by it.
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
+    handle: str | None = None
 
 
 class Base(BaseModel):
@@ -192,6 +199,9 @@ class Base(BaseModel):
         name: Is a human-readable name for the module.
         source: Is the Arc's source code, written as text or drawn as a graph.
         folder: Is the key of the folder that holds the Arc.
+        handle: Names the Arc in files, links, and scripts. The handle of a module is
+            the last segment of its import path. It is unique in its folder. In a
+            create, an empty handle asks the Core to make one from the name.
         reads: Are the channels that the Arc reads, as the last compile of its source
             that succeeded found them. A graph holds only the channels its functions
             read, since each node config holds its own.
@@ -205,9 +215,12 @@ class Base(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     source: Source = Field(default_factory=lambda: TextSource(mode="text"))
     folder: UUID | None = None
+    handle: str = Field(
+        max_length=128, pattern="^([A-Za-z_][A-Za-z0-9_]*)?$", default=""
+    )
     reads: list[Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=list
     )

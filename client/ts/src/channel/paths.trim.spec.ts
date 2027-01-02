@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { createPathFixtures } from "@/channel/testutil";
@@ -29,7 +30,7 @@ describe("channel paths after a trim", () => {
     });
     onTestFinished(live.onChange(() => {}));
     const { records } = await live.retrieve();
-    expect(records[0].path).toEqual(`${outer.name}.${inner.name}.${ch.name}`);
+    expect(mustAt(records, 0).path).toEqual(`${outer.name}.${inner.name}.${ch.name}`);
     await client.groups.retrieve({ key: other.key });
     // A trim spares each record read since the last one, so the second trim is the one
     // that drops.

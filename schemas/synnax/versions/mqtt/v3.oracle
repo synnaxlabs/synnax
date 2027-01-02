@@ -109,7 +109,11 @@ WriteCommand union on type {
     }
     create {
         name string {
-            @doc value         "is the name of the command channel to create."
+            @doc value         """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
             @validate required
         }
 
@@ -219,7 +223,11 @@ EdgeCommand union on type {
     }
     create {
         name string {
-            @doc value         "is the name of the command channel to create."
+            @doc value         """
+                is the path of the command channel that a deploy creates, such as
+                engine.fuel.valve_cmd: its folders, then its name. A path that ends in a
+                dot gives the channel its default name.
+            """
             @validate required
         }
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -671,6 +672,51 @@ var _ = Describe("Tree files", func() {
 			},
 		)
 
+		It("Should find the enumeration and the channels that a button names", func(
+			ctx SpecContext,
+		) {
+			modes := []enumeration.Enumeration{{Name: "Modes", Project: &proj.Key}}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Enumeration.NewWriter(tx).CreateMany(ctx, modes)
+			})
+			sch := schematic.Schematic{
+				Name:    "Pressures",
+				Project: &proj.Key,
+				Nodes: []schematic.Node{{
+					Key: "start",
+					Config: defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.ButtonNodeConfig{
+							CommandChannel: ch.Key(),
+							StateChannel:   ch.Key(),
+							Enumeration:    &modes[0].Key,
+						},
+					}),
+				}},
+			}
+			write(ctx, func(tx gorp.Tx) error {
+				return l.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})
+			f := fileIn(nil, strings.ReplaceAll(
+				treeText(ctx, sch.ResourceID(), nil), modes[0].Key.String(), "Modes",
+			))
+			Expect(f.Text).To(SatisfyAll(
+				ContainSubstring(`"enumeration":"Modes"`),
+				ContainSubstring(`"command_channel":"`+ch.Name+`"`),
+				ContainSubstring(`"state_channel":"`+ch.Name+`"`),
+			))
+			Expect(MustSucceed(apply(ctx, f, "")).Records).
+				To(Equal([]resource.ID{sch.ResourceID()}))
+			var got schematic.Schematic
+			Expect(l.Schematic.NewRetrieve().Where(schematic.MatchKeys(sch.Key)).
+				Entry(&got).Exec(ctx, db)).To(Succeed())
+			Expect(got.Nodes).To(HaveLen(1))
+			Expect(got.Nodes[0].Config.Variant).To(SatisfyAll(
+				HaveField("CommandChannel", ch.Key()),
+				HaveField("StateChannel", ch.Key()),
+				HaveField("Enumeration", HaveValue(Equal(modes[0].Key))),
+			))
+		})
+
 		It("Should keep a link of the record that no path can name", func(
 			ctx SpecContext,
 		) {
@@ -789,9 +835,9 @@ var _ = Describe("Tree files", func() {
 				MatchError(ContainSubstring(msg)),
 			))
 		},
-		Entry("at an older version",
-			func(b map[string]any) { b["version"] = 5 },
-			"version", "the file is at version 5"),
+		Entry("at a newer version",
+			func(b map[string]any) { b["version"] = 99 },
+			"version", "and the file has version 99"),
 		Entry("with no name",
 			func(b map[string]any) { delete(b, "name") },
 			"name", "required"),
@@ -829,24 +875,6 @@ var _ = Describe("Tree files", func() {
 		)))
 	})
 
-	It("Should refuse to update an Arc", func(ctx SpecContext) {
-		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
-			Name: UniqueChannelName(),
-			Source: arc.Source{Variant: arc.TextSource{
-				Text: text.Text{Raw: "x := 1"},
-			}},
-		}}}
-		write(ctx, func(tx gorp.Tx) error {
-			return l.Arc.NewWriter(tx).Create(ctx, &a)
-		})
-		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
-		f.Options.Parent = resource.ID{}
-		Expect(plan(ctx, f)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("no file can update a record of type arc")),
-		))
-	})
-
 	It("Should not match an Arc in a folder with a file in no folder", func(
 		ctx SpecContext,
 	) {
@@ -874,7 +902,11 @@ var _ = Describe("Tree files", func() {
 				arc.SetFolderPayload{Folder: valves.Key},
 			))
 		})
-		f := fileIn(nil, treeText(ctx, arc.ResourceID(a.Base().Key), nil))
+		f := fileIn(nil, strings.Replace(
+			treeText(ctx, arc.ResourceID(a.Base().Key), nil),
+			`{"raw":"x := 1"}`, "{}", 1,
+		))
+		f.Beside = new("x := 1")
 		f.Options.Parent = resource.ID{}
 		Expect(MustSucceed(plan(ctx, f)).Records).To(BeEmpty())
 	})

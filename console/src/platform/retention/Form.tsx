@@ -61,6 +61,8 @@ export interface FormProps {
   onLight: (fate?: Fate) => void;
   onChange: (draft: Draft) => void;
   onFollow: () => void;
+  /** Shows the rule above. Absent when that would lose a change. */
+  onGoAbove?: () => void;
 }
 
 /** Sets how long to keep data, and the exceptions that keep some of it longer. */
@@ -76,6 +78,7 @@ export const Form = ({
   onLight,
   onChange,
   onFollow,
+  onGoAbove,
 }: FormProps): ReactElement => {
   const { own, above } = scope;
   const deletes = draft.keep != null && (!follows || above != null);
@@ -109,6 +112,18 @@ export const Form = ({
           preview={preview}
           onChange={(keep) => onChange({ ...draft, keep })}
         />
+        {above != null && onGoAbove != null && (
+          <Button.Button
+            variant="text"
+            size="small"
+            textColor={9}
+            className={CSS.BE(B, "above")}
+            onClick={onGoAbove}
+          >
+            Open the rule of {above.name}
+            <Icon.Arrow.Right />
+          </Button.Button>
+        )}
         {!deletes && (
           <Text.Text level="small" color={9}>
             {hint}

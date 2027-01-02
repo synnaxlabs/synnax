@@ -46,7 +46,12 @@ func benchCerts(b *testing.B) (xfs.FS, *x509.CertPool, cert.Source) {
 	for _, ca := range cas {
 		roots.AddCert(ca)
 	}
-	src, err := file.NewSource(certFS, nodeCertPath, nodeKeyPath)
+	src, err := file.NewSource(
+		alamos.Instrumentation{},
+		certFS,
+		nodeCertPath,
+		nodeKeyPath,
+	)
 	if err != nil {
 		b.Fatal(err)
 	}

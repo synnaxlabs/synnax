@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -58,6 +58,22 @@ class InvalidToken(AuthError):
     """Raised when an invalid token is provided."""
 
     TYPE = AuthError.TYPE + ".invalid_token"
+
+
+class SessionRevoked(InvalidToken):
+    """Raised when a person ended the session. A client with a username and password
+    does not log in again by itself.
+    """
+
+    TYPE = InvalidToken.TYPE + ".session_revoked"
+
+
+class PasswordChanged(InvalidToken):
+    """Raised when the session ended because the password that opened it changed. A
+    client with a username and password does not log in again by itself.
+    """
+
+    TYPE = InvalidToken.TYPE + ".password_changed"
 
 
 class ExpiredToken(AuthError):
@@ -222,9 +238,16 @@ class GlobalLinkError(CrossedLinkError):
     TYPE = CrossedLinkError.TYPE + ".global"
 
 
-def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
+def _too_large(
+    subject: Literal["change", "file", "unit"], e: freighter.RequestTooLarge
+) -> str:
     if e.size is None or e.limit is None:
         return f"the Core or a proxy on the way refused the {subject} as too large"
+    if subject == "unit":
+        return (
+            f"the files of the unit have {e.size:,} bytes when compressed, and one "
+            f"request takes at most {e.limit:,}"
+        )
     if subject == "change":
         return "the change is larger than the Core takes in one request"
     return f"the file has {e.size:,} bytes, and an import takes at most {e.limit:,}"
@@ -237,13 +260,29 @@ class PathError(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.path"
     path: list[str]
     error: Exception
+    prefix: str
+    """The text before the path, such as the name of a file, or an empty string."""
+    others: list[Exception]
+    """The other errors that the Core sent with this one. Each has a line in the
+    message."""
 
-    def __init__(self, path: str | list[str], error: Exception):
+    def __init__(
+        self,
+        path: str | list[str],
+        error: Exception,
+        prefix: str = "",
+        others: list[Exception] | None = None,
+    ):
         if isinstance(path, str):
             path = path.split(".")
         self.path = path
         self.error = error
-        super().__init__(f"{'.'.join(path)}: {error}")
+        self.prefix = prefix
+        self.others = others or []
+        message = f"{'.'.join(path)}: {error}"
+        if prefix:
+            message = f"{prefix}: {message}"
+        super().__init__("\n".join([message, *map(str, self.others)]))
 
 
 def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
@@ -256,6 +295,10 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
     if encoded.type.startswith(AuthError.TYPE):
         if encoded.type.startswith(_InvalidCredentials.TYPE):
             return _InvalidCredentials(encoded.data)
+        if encoded.type.startswith(SessionRevoked.TYPE):
+            return SessionRevoked(encoded.data)
+        if encoded.type.startswith(PasswordChanged.TYPE):
+            return PasswordChanged(encoded.data)
         if encoded.type.startswith(InvalidToken.TYPE):
             return InvalidToken(encoded.data)
         if encoded.type.startswith(ExpiredToken.TYPE):
@@ -282,9 +325,15 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 decoded_err = registry.decode(ExceptionPayload(**data["error"]))
                 if decoded_err is None:
                     return UnexpectedError(encoded.data)
+                others = [
+                    registry.decode(ExceptionPayload(**o))
+                    for o in data.get("others", [])
+                ]
                 return PathError(
                     data["path"],
                     decoded_err,
+                    prefix=data.get("prefix", ""),
+                    others=[o for o in others if o is not None],
                 )
             except Exception as e:
                 return UnexpectedError(f"Failed to decode PathError: {e}")

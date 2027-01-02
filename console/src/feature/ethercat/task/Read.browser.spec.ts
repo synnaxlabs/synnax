@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -413,12 +413,40 @@ describe("Read", () => {
       });
       expect(saved.config.startupParameters).toEqual([
         {
+          key: expect.any(String),
           device: slave.key,
           parameters: [
             { ...MEASUREMENT, value: 6 },
             { ...RANGE, value: 0 },
             { ...EXCITATION, value: 0 },
           ],
+        },
+      ]);
+    });
+  });
+
+  it("should keep the key of the settings of a slave when one of them changes", async () => {
+    const slave = await createStrainSlave();
+    const { draft } = await renderRead({
+      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
+      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
+      startupParameters: [
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 0 }] },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Measurement/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Bridge/ }));
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: EtherCAT.Task.READ_SCHEMAS,
+      });
+      expect(saved.config.startupParameters).toEqual([
+        {
+          key: "held",
+          device: slave.key,
+          parameters: expect.arrayContaining([{ ...MEASUREMENT, value: 6 }]),
         },
       ]);
     });
@@ -642,7 +670,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...EXCITATION, value: 24 }] },
+        { key: "held", device: slave.key, parameters: [{ ...EXCITATION, value: 24 }] },
       ],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));
@@ -693,6 +721,7 @@ describe("Read", () => {
     );
     expect(deployed.config.startupParameters).toEqual([
       {
+        key: expect.any(String),
         device: slave.key,
         parameters: [
           { ...POLARITY, value: 1 },
@@ -857,9 +886,14 @@ describe("Read", () => {
       identifier: createIdentifier(),
       pdos: { inputs: THREE_INPUTS, outputs: [] },
     });
-    await renderRead({
+    const { draft } = await renderRead({
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0])],
+      channels: [
+        {
+          ...EtherCAT.Task.createEntryReadChannel(slave.key, THREE_INPUTS[0]),
+          name: "engine.fuel",
+        },
+      ],
     });
     fireEvent.contextMenu(await screen.findByRole("option", { name: /0x6000:01/ }));
     fireEvent.click(await screen.findByText(`Add every input of ${slave.name}`));
@@ -868,6 +902,17 @@ describe("Read", () => {
     );
     expect(screen.getByRole("option", { name: /0x6000:03/ })).toBeTruthy();
     expect(screen.getAllByRole("option", { name: /0x6000:01/ })).toHaveLength(1);
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: EtherCAT.Task.READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+        "engine.",
+      ]);
+    });
     fireEvent.contextMenu(screen.getByRole("option", { name: /0x6000:01/ }));
     await screen.findByText("Duplicate");
     expect(screen.queryByText(/Add every input/)).toBeNull();
@@ -1117,6 +1162,7 @@ describe("Read", () => {
       ],
       startupParameters: [
         {
+          key: "held",
           device: slave.key,
           parameters: [
             { ...EXCITATION, value: 5 },
@@ -1133,6 +1179,7 @@ describe("Read", () => {
     );
     expect(created.config.startupParameters).toEqual([
       {
+        key: "held",
         device: slave.key,
         parameters: [
           { ...MEASUREMENT, value: 6 },
@@ -1169,6 +1216,7 @@ describe("Read", () => {
     );
     expect(created.config.startupParameters).toEqual([
       {
+        key: expect.any(String),
         device: slave.key,
         parameters: [
           { ...MEASUREMENT, value: 6 },
@@ -1185,7 +1233,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 0 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 0 }] },
       ],
     });
     const created = await deployAndAwaitTask(
@@ -1213,7 +1261,7 @@ describe("Read", () => {
         },
       ],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
       ],
     });
     const created = await deployAndAwaitTask(
@@ -1231,7 +1279,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
       ],
     });
     const option = await screen.findByRole("option", { name: /0x6030:01/ });
@@ -1246,7 +1294,7 @@ describe("Read", () => {
       ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STRAIN_ENTRY)],
       startupParameters: [
-        { device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
+        { key: "held", device: slave.key, parameters: [{ ...MEASUREMENT, value: 6 }] },
       ],
     });
     fireEvent.click(await screen.findByRole("option", { name: /0x6030:01/ }));

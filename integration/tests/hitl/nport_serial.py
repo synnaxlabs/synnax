@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -19,6 +19,7 @@ from framework import resources
 from framework.hardware_case import HardwareCase
 from framework.utils import create_channel
 from synnax import serial
+from tests.driver.bus_task import create_read_entry, create_write_target
 
 PORT = "COM1"
 _SETPOINTS = [12.5, 37.25, -4.125, 1000.0625, 0.0]
@@ -71,34 +72,12 @@ class NPortSerialLoopback(HardwareCase):
         write = serial.WriteTask(
             name="HITL NPort Write",
             device=device.key,
-            targets=[
-                sy.bus.WriteTarget(
-                    icd=ic.key,
-                    message=sy.icd.WriteMessage(
-                        message=message.key,
-                        bindings=[
-                            sy.icd.ChannelWriteBinding(field=field.key, channel=cmd)
-                        ],
-                    ),
-                )
-            ],
+            targets=[create_write_target(ic.key, message.key, field.key, cmd)],
         )
         read = serial.ReadTask(
             name="HITL NPort Read",
             device=device.key,
-            entries=[
-                sy.bus.ReadEntry(
-                    icd=ic.key,
-                    messages=[
-                        sy.icd.ReadMessage(
-                            message=message.key,
-                            bindings=[
-                                sy.icd.ReadBinding(field=field.key, channel=readback)
-                            ],
-                        )
-                    ],
-                )
-            ],
+            entries=[create_read_entry(ic.key, message.key, {field.key: readback})],
         )
         for tsk in (write, read):
             self.client.tasks.configure(tsk)
