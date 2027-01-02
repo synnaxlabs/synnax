@@ -214,20 +214,6 @@ const setup = async (
   };
 };
 
-// A select of Slow (1) and Fast (2), whose state and command both start at Slow.
-const setupSelect = async () => {
-  const [stateChannel, commandChannel] = await createChannels(2);
-  const { key } = await createEnumeration(client, [
-    createEntry("Slow", 1),
-    createEntry("Fast", 2),
-  ]);
-  const s = await setup(
-    { variant: "select", stateChannel, commandChannel, enumeration: key },
-    { client, values: { [stateChannel]: 1, [commandChannel]: 1 } },
-  );
-  return { s, stateChannel, commandChannel };
-};
-
 describe("Cell.Switch", () => {
   const SWITCH = { variant: "switch", stateChannel: STATE } as const;
 
@@ -817,7 +803,15 @@ describe("Cell.Setpoint", () => {
 
 describe("Cell.Select", () => {
   it("should send the picked option, and show the state beside it", async () => {
-    const { s, stateChannel } = await setupSelect();
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client, values: { [stateChannel]: 1, [commandChannel]: 1 } },
+    );
     const state = () => s.find(".pluto-table__control-state").textContent;
     const field = () => s.find(".pluto-table__field");
     await expect.poll(state).toBe("Slow");
@@ -833,7 +827,15 @@ describe("Cell.Select", () => {
   });
 
   it("should check the state while it is what was asked", async () => {
-    const { s, stateChannel, commandChannel } = await setupSelect();
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client, values: { [stateChannel]: 1, [commandChannel]: 1 } },
+    );
     const checked = () => s.container.querySelector(".pluto-table__check") != null;
     await expect.poll(checked).toBe(true);
     await s.receive(commandChannel, 2);
@@ -1206,7 +1208,15 @@ describe("the wait of a control cell for its device", () => {
   });
 
   it("should wait for the option that a person set", async () => {
-    const { s, stateChannel } = await setupSelect();
+    const [stateChannel, commandChannel] = await createChannels(2);
+    const { key } = await createEnumeration(client, [
+      createEntry("Slow", 1),
+      createEntry("Fast", 2),
+    ]);
+    const s = await setup(
+      { variant: "select", stateChannel, commandChannel, enumeration: key },
+      { client, values: { [stateChannel]: 1, [commandChannel]: 1 } },
+    );
     const field = () => s.find(".pluto-table__field");
     await expect.poll(() => field().textContent).toBe("Slow");
     await click(field().querySelector(".lyra-dialog__trigger"));
