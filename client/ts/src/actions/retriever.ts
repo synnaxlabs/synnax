@@ -74,9 +74,11 @@ export abstract class Retriever<
   /**
    * Calls handler with the record that a large edit from another client makes, before
    * the cache holds it. A view can then do its slow reads of the record ahead of the
-   * change. Small edits do not call it, and neither does an edit that arrives while
-   * this client has an unconfirmed edit of the record. Returns a destructor that
-   * unsubscribes.
+   * change. Until the handler resolves, the cache applies no streamed change to any
+   * record, so the handler must finish soon. If it fails, the cache reports the error,
+   * and the edit still applies. Small edits do not call it, and neither does an edit
+   * that arrives while this client has an unconfirmed edit of the record. Returns a
+   * destructor that unsubscribes.
    * @internal
    */
   onPrepare(handler: PrepareHandler<V>, key: K): destructor.Destructor {
