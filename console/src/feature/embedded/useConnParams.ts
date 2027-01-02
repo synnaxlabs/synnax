@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { useStatus } from "@/feature/embedded/Provider";
 import type { Connection } from "@/feature/embedded/supervisor";
+import { Core } from "@/platform/core";
 
 /** The name of the embedded Core record. */
 export const NAME = "Synnax";
@@ -29,5 +30,11 @@ export const useConnParams = (): SynnaxParams | undefined => {
   // child sees a stale connection. An effect would commit one render late.
   if (status.state === "running" && !deep.equal(connection, status.connection))
     setConnection(status.connection);
-  return connection == null ? undefined : { ...connection, name: NAME, insecure: true };
+  if (connection == null) return undefined;
+  return {
+    ...connection,
+    name: NAME,
+    insecure: true,
+    clientName: Core.clientName(),
+  };
 };

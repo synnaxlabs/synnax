@@ -191,6 +191,7 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
     (!passwordAccepted || passwords.data?.length === 0);
   const invalidate = Credential.OIDC.useInvalidate();
   const refresh = Credential.OIDC.useRefresh();
+  const refreshSessions = Credential.Session.useRefresh();
   // This read has no live updates, so a change made here fetches it again.
   const handleChange = (message: string) => {
     refresh(query);
@@ -200,7 +201,11 @@ export const Section = ({ subject, onMessage }: SectionProps): ReactElement => {
     afterSuccess: () => handleChange("Successfully linked account"),
   });
   const unlink = Credential.OIDC.useUnlink({
-    afterSuccess: () => handleChange("Successfully unlinked account"),
+    afterSuccess: () => {
+      // the sessions opened through the link end with it
+      refreshSessions(query);
+      handleChange("Successfully unlinked account");
+    },
   });
   // a second link would replace the first one's loopback listener
   const [linking, setLinking] = useState(false);

@@ -401,7 +401,15 @@ When you set your own password, the client goes on in a new session.
 
 List your sessions, or those of other users, and end the ones that you do not want:
 
-<Client.Tabs unavailable={{ console: "The Console does not list sessions." }}>
+<Client.Tabs>
+
+  <Fragment slot="console">
+
+Open **Profile** in Settings to see your sessions. Click <Icon.Logout /> (**Log out
+session**) to end one, or **Log out other sessions** to end all but the current one. For
+another user, open their **Sign-in** dialog on the **Users** page.
+
+  </Fragment>
 
   <Fragment slot="python">
 

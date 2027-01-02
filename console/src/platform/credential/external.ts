@@ -10,4 +10,5 @@
 export { APIKey } from "@/platform/credential/apikey";
 export { OIDC } from "@/platform/credential/oidc";
 export { Password } from "@/platform/credential/password";
+export { Session } from "@/platform/credential/session";
 export * from "@/platform/credential/useModal";

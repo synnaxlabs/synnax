@@ -12,6 +12,7 @@ import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
 import * as z from "zod";
 
+import { clientName } from "@/platform/core/clientName";
 import { writeToken } from "@/platform/core/token";
 import { Runtime } from "@/platform/runtime";
 import { Session } from "@/session";
@@ -152,6 +153,7 @@ export const redeemInvite = async (
     const { token } = await auth.redeemInvite(client, {
       token: invite,
       credentials,
+      name: clientName(),
       cookie,
     });
     return token;
@@ -192,6 +194,7 @@ export const redeemInviteWithPassword = async (
     ({ token } = await auth.redeemInviteWithPassword(client, {
       token: invite,
       credentials,
+      name: clientName(),
       cookie,
     }));
   } catch (e) {
@@ -232,7 +235,13 @@ export const logInDesktop = async (
   const client = auth.createTokenlessClient(Session.Core.reachParamsOf(core));
   const token =
     invite == null
-      ? (await auth.createSession(client, { method: "oidc", ...credentials })).token
+      ? (
+          await auth.createSession(
+            client,
+            { method: "oidc", ...credentials },
+            clientName(),
+          )
+        ).token
       : await redeemInvite(core, invite, credentials);
   signal?.throwIfAborted();
   // recordLogin clears the username, so the session is saved under the account the

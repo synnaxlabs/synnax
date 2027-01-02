@@ -52,6 +52,21 @@ const SignIn = ({ userKey }: { userKey: user.Key }): ReactElement | null => {
   );
 };
 
+const Sessions = ({ userKey }: { userKey: user.Key }): ReactElement => {
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <Page.Card>
+      <Settings.Body>
+        <Credential.Session.Section
+          subject={user.resourceID(userKey)}
+          onMessage={setMessage}
+        />
+        {message != null && <Status.Summary variant="success" message={message} />}
+      </Settings.Body>
+    </Page.Card>
+  );
+};
+
 interface NameProps {
   current: user.User;
 }
@@ -95,8 +110,8 @@ const Logout = (): ReactElement => {
 };
 
 /**
- * The logged-in user's picture, name, username, password, provider accounts, and Log
- * out.
+ * The logged-in user's picture, name, username, password, provider accounts, sessions,
+ * and Log out.
  */
 export const ProfileSettings = (): ReactElement | null => {
   const { data: current } = User.useResult({});
@@ -115,6 +130,7 @@ export const ProfileSettings = (): ReactElement | null => {
         {!Session.Runtime.CORE_EMBEDDED && <Logout />}
       </Page.Card>
       <SignIn userKey={current.key} />
+      {!Session.Runtime.CORE_EMBEDDED && <Sessions userKey={current.key} />}
     </>
   );
 };
