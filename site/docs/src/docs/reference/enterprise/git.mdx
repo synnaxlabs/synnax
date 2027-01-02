@@ -354,7 +354,7 @@ A removed file stays in the repository until you name its path. A record that yo
 or move can show as an added file and a removed one, so name both paths.
 
 When `conflict` is true, the repository also has a newer change of the file. A commit of
-that file fails and stores nothing. Apply the newer files to the project first, then
+that file fails and stores nothing. [Pull the project](#pull-a-project) first, then
 commit.
 
 The commit stays in the Core until you push it.
@@ -395,6 +395,208 @@ console.log(push.type);
 For `conflict` and `refused`, `branch` is the name of the new branch, such as
 `synnax/3b4fcf4924`. `pull_request_url` is the page that opens a pull request for it,
 when the Core knows that page. The `message` of `refused` gives the reason of the host.
+
+<Divider.Divider x />
+
+## Pull a project
+
+A pull makes the records of one project match its files on the branch. Plan it first:
+the plan fetches the branch, lists each difference, and writes nothing. Then pull the
+plan. A commit that somebody pushes after the plan is not part of the pull.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+stand_3 = client.projects.retrieve(name="Stand 3")
+plan = client.git.plan_pull(project=stand_3.key)
+for line in plan.lines:
+    print(line.change, line.path, line.choice or "needs a pick")
+
+client.git.pull(plan)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const stand3 = await client.projects.retrieve({ name: "Stand 3" });
+const unit = { project: stand3.key };
+const plan = await client.git.planPull(unit);
+for (const { change, path, choice } of plan.lines)
+  console.log(change, path, choice ?? "needs a pick");
+
+await client.git.pull({ ...unit, commit: plan.commit }, { token: plan.token });
+```
+
+  </Fragment>
+</Client.Tabs>
+
+A record that changed only in Synnax keeps its change. A record that changed on both
+sides has the `side` `both`, and the pull takes the file. To keep the record instead,
+plan again with a pick:
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+from synnax import impact
+
+plan = client.git.plan_pull(
+    project=stand_3.key,
+    commit=plan.commit,
+    picks=[impact.UnitPick(path="logs/pressures.json", choice="keep")],
+)
+client.git.pull(plan)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const picked = { ...unit, commit: plan.commit };
+const picks = [{ path: "logs/pressures.json", choice: "keep" } as const];
+const { token } = await client.git.planPull(picked, { picks });
+await client.git.pull(picked, { token, picks });
+```
+
+  </Fragment>
+</Client.Tabs>
+
+A line with no `choice` needs a pick before you can pull: the delete of a channel with
+recorded data, or a new task that more than one rack fits.
+
+To pull the Global tier, name no project. To pull a folder that has no project in Synnax
+yet, give its `path`, such as `projects/stand 4`, and set `new_project` (`newProject` in
+TypeScript).
+
+A pull never deploys. A running task goes on with its old configuration until you deploy
+it again. The pull stops a running task only when it deletes the task.
+
+Only the **Owner** and **Engineer** roles can pull. You also need access to each record
+that the pull changes. With a custom role that covers only some projects, you can pull a
+project from the folder that it last applied from or pushed to. Its first pull, or a
+pull from another folder, needs a role that can read every project.
+
+<Divider.Divider x />
+
+## Restore an old version
+
+A restore takes the records of one project back to how a commit has them, such as the
+commit that a [range](#record-the-configuration-of-a-test) recorded. Plan it first, then
+restore the plan:
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+plan = client.git.plan_restore(
+    commit="8c1f0a47d2f9c3b6e5a1d4c7f0b3e6a9d2c5f8b1",
+    project=stand_3.key,
+)
+for line in plan.lines:
+    print(line.change, line.path, line.choice or "needs a pick")
+print(plan.lost_edits, "edits that no commit holds are lost")
+
+client.git.restore(plan)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const morning = {
+  project: stand3.key,
+  commit: "8c1f0a47d2f9c3b6e5a1d4c7f0b3e6a9d2c5f8b1",
+};
+const old = await client.git.planRestore(morning);
+for (const { change, path, choice } of old.lines)
+  console.log(change, path, choice ?? "needs a pick");
+console.log(old.lostEdits, "edits that no commit holds are lost");
+
+await client.git.restore(morning, { token: old.token });
+```
+
+  </Fragment>
+</Client.Tabs>
+
+A restore takes the file for each line, also when only Synnax changed the record. A line
+with the `side` `core` or `both` shows such a change. To keep the record, plan again
+with a pick, as [for a pull](#pull-a-project). The delete of a channel with recorded
+data always needs a pick. A record that you made in Synnax since the last pull or push
+of the project stays.
+
+The plan counts the edits in Synnax that no commit holds and that the restore takes
+back. To be able to get them back later, [commit them](#commit-your-changes) first.
+
+When the restore changes a file on the branch, it makes a commit such as "Restored Stand
+3 from 8c1f0a47d2". The commit stays in the Core until you
+[push](#push-to-the-repository) it. When the branch has another change of such a file,
+the restore fails and changes nothing. Pull the project first, then restore.
+
+To restore the Global tier, name no project. To bring back a deleted project, give its
+`folder` at that commit, from the root of the repository, and set `new_project`
+(`newProject` in TypeScript). A record that comes back gets a new key, so a script that
+holds the old key fails. Look the record up by its name again.
+
+A restore never deploys. A running task goes on with its old configuration until you
+deploy it again. The restore stops a running task only when it deletes the task.
+
+Only the **Owner** and **Engineer** roles can restore. You also need access to each
+record that the restore changes. A custom role that covers only some projects has the
+same limit as [for a pull](#pull-a-project).
+
+<Divider.Divider x />
+
+## Record the configuration of a test
+
+Attach the configuration to a [range](/reference/ranges) when a test starts. The range
+then holds the last commit of each project and of the Global tier. For each one it also
+holds `modified`, which says whether the records in Synnax differed from that commit. A
+change to a device does not count, because Git holds no devices. `modified` has no value
+when the Core did not compare them. An attach can take a few seconds, and it compares
+the records once, so it does not see a change that someone makes in that time or later.
+A second attach replaces the first.
+
+<Client.Tabs exclude={["console"]}>
+  <Fragment slot="python">
+
+```python
+hotfire = client.ranges.retrieve(name="Hotfire 12")
+for warning in hotfire.attach_configuration():
+    print(warning.type, warning.project or "Global")
+
+hotfire = client.ranges.retrieve(key=hotfire.key)
+for unit in hotfire.configuration.commits:
+    print(unit.project or "Global", unit.hash, unit.modified)
+```
+
+  </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const hotfire = await client.ranges.retrieve("Hotfire 12");
+for (const { type, project } of await hotfire.attachConfiguration())
+  console.log(type, project ?? "Global");
+
+const { configuration } = await client.ranges.retrieve(hotfire.key);
+for (const { project, hash, modified } of configuration?.commits ?? [])
+  console.log(project ?? "Global", hash, modified);
+```
+
+  </Fragment>
+</Client.Tabs>
+
+An attach returns a warning for each part of the configuration that the commits do not
+show:
+
+| Warning                | Meaning                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no_commit`            | The project never applied or pushed a commit, so the range has none for it.                                                                                         |
+| `commit_missing`       | The Core does not hold the commit and could not fetch it. The `reason` says why.                                                                                    |
+| `modified`             | The records differ from the commit. [Commit and push](#commit-your-changes) them, then attach again.                                                                |
+| `not_compared`         | The Core did not compare the records with the commit. The `reason` says why.                                                                                        |
+| `changed_since_deploy` | The `tasks` run an older configuration than the one in Synnax. Deploy them to run the new one. A change to a record that a task uses, such as a device, counts too. |
 
 <Divider.Divider x />
 

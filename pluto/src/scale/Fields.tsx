@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,9 +43,6 @@ const pointsOf = ({ raw, scaled }: curve.MapCurve): Point[] => [
   { raw: raw.upper, scaled: scaled.upper },
 ];
 
-const same = (a: Point[], b: Point[]): boolean =>
-  a.every((p, i) => p.raw === b[i].raw && p.scaled === b[i].scaled);
-
 const sorted = (points: Point[]): Point[] => points.toSorted((a, b) => a.raw - b.raw);
 
 const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
@@ -58,7 +55,7 @@ const TwoPoints = ({ stacked = false }: CurveProps): ReactElement => {
   // The scale stores its points in order of raw reading. The lines keep the order that
   // the user typed them in, so a line never moves under the cursor.
   const [typed, setTyped] = useState(stored);
-  const points = same(sorted(typed), stored) ? typed : stored;
+  const points = deep.equal(sorted(typed), stored) ? typed : stored;
   const change = (index: number, next: Partial<Point>): void => {
     const changed = points.map((p, i) => (i === index ? { ...p, ...next } : p));
     setTyped(changed);
@@ -426,7 +423,7 @@ const DateField = ({ path, label, warning }: DateFieldProps): ReactElement => {
 const Dates = (): ReactElement => {
   const calibrated = Form.useFieldValue(formPath.calibrated, { optional: true });
   const due = Form.useFieldValue(formPath.due, { optional: true });
-  const now = useNow((now) => Telem.Text.nextMidnight(now));
+  const now = useNow(Telem.Text.nextMidnight);
   const future = calibrated?.after(Telem.Text.toUTCDay(now)) === true;
   const early = calibrated != null && due?.before(calibrated) === true;
   return (

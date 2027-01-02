@@ -168,11 +168,12 @@ var _ = Describe("Follow", func() {
 	})
 
 	Describe("MirrorTables", func() {
-		It("Should name each table that Forget changes", func(ctx SpecContext) {
-			Expect(follow(ctx, "main", "", store(ctx, "a"))).To(Succeed())
+		// tablesOf returns each table that f changes.
+		tablesOf := func(ctx context.Context, f func(git.Writer) error) []string {
+			GinkgoHelper()
 			var tables []string
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := svc.NewWriter(tx).Forget(ctx); err != nil {
+				if err := f(svc.NewWriter(tx)); err != nil {
 					return err
 				}
 				for _, c := range gorp.ChangesOf(tx) {
@@ -180,10 +181,21 @@ var _ = Describe("Follow", func() {
 				}
 				return nil
 			})).To(Succeed())
-			Expect(tables).To(And(
-				HaveLen(2),
-				HaveEach(BeElementOf(git.MirrorTables())),
-			))
+			return lo.Uniq(tables)
+		}
+
+		It("Should name each table that a write changes", func(ctx SpecContext) {
+			Expect(follow(ctx, "main", "", store(ctx, "a"))).To(Succeed())
+			committed := tablesOf(ctx, func(w git.Writer) error {
+				c := change("own")
+				c.Author, c.Message = ana, "Change the stand"
+				_, err := w.Commit(ctx, "main", c)
+				return err
+			})
+			forgotten := tablesOf(ctx, func(w git.Writer) error {
+				return w.Forget(ctx)
+			})
+			Expect(git.MirrorTables()).To(ConsistOf(lo.Union(committed, forgotten)))
 		})
 	})
 

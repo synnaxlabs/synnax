@@ -213,21 +213,16 @@ export class Client {
 
 const toParams = (
   { path, project, newProject = false, commit, base }: Unit,
-  { picks = [], holderPicks }: PlanOptions,
+  { picks, holderPicks }: PlanOptions,
 ): z.input<typeof impact.unitPlanParamsZ> => {
   if (path !== "" && project == null && !newProject)
     throw new ValidationError(`${path} needs a project, or newProject`);
-  const paths = new Set<string>();
-  for (const { path } of picks) {
-    if (paths.has(path)) throw new ValidationError(`two picks for the path ${path}`);
-    paths.add(path);
-  }
   return {
     path,
     project,
     commit,
     baseCommit: base?.commit,
-    picks,
+    picks: impact.onePerPath(picks),
     holderPicks: impact.wirePicks(holderPicks),
   };
 };

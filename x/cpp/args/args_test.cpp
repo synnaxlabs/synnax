@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -20,67 +21,57 @@
 
 namespace x::args {
 class ArgsTest : public ::testing::Test {
+    /// @brief the arguments that the pointers of argv point into.
+    std::vector<std::string> args;
+    std::vector<char *> argv;
+
 protected:
-    static std::pair<int, char **> make_args(const std::vector<std::string> &args) {
-        auto *argv = new char *[args.size()];
-        for (size_t i = 0; i < args.size(); i++) {
-            argv[i] = new char[args[i].size() + 1];
-            strcpy(argv[i], args[i].c_str());
-        }
-        return {static_cast<int>(args.size()), argv};
-    }
-
-    static void cleanup(const int argc, char **argv) {
-        for (int i = 0; i < argc; i++)
-            delete[] argv[i];
-        delete[] argv;
-    }
-
     Parser parser{0, nullptr};
+
+    /// @brief sets parser to a parser of args, given as the argc and argv of a program.
+    void parse(std::vector<std::string> args) {
+        this->args = std::move(args);
+        this->argv.clear();
+        for (auto &arg: this->args)
+            this->argv.push_back(arg.data());
+        this->parser = Parser(static_cast<int>(this->argv.size()), this->argv.data());
+    }
 };
 
 /// @brief it should correctly parse a required string argument.
 TEST_F(ArgsTest, TestRequiredStringHappyPath) {
-    auto [argc, argv] = make_args({"program", "--name", "test"});
-    parser = Parser(argc, argv);
+    parse({"program", "--name", "test"});
     const auto name = parser.field<std::string>("--name");
     ASSERT_NIL(parser.error());
     ASSERT_EQ(name, "test");
-    cleanup(argc, argv);
 }
 
 /// @brief it should return an error when a required string argument is missing.
 TEST_F(ArgsTest, TestRequiredStringMissing) {
-    auto [argc, argv] = make_args({"program"});
-    parser = Parser(argc, argv);
+    parse({"program"});
     parser.field<std::string>("--name");
     ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
     ASSERT_EQ(
         parser.error().message(),
         "[sy.validation] --name: required argument not found"
     );
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse a required integer argument.
 TEST_F(ArgsTest, TestRequiredIntegerHappyPath) {
-    auto [argc, argv] = make_args({"program", "--count", "42"});
-    parser = Parser(argc, argv);
+    parse({"program", "--count", "42"});
     const auto count = parser.field<int>("--count");
     ASSERT_NIL(parser.error());
     ASSERT_EQ(count, 42);
-    cleanup(argc, argv);
 }
 
 /// @brief it should return an error when an integer argument has an invalid format.
 TEST_F(ArgsTest, TestRequiredIntegerInvalidFormat) {
-    auto [argc, argv] = make_args({"program", "--count", "not_a_number"});
-    parser = Parser(argc, argv);
+    parse({"program", "--count", "not_a_number"});
     const auto count = parser.field<int>("--count");
     ASSERT_EQ(count, 0);
     ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
     ASSERT_EQ(parser.error().message(), "[sy.validation] --count: Invalid value");
-    cleanup(argc, argv);
 }
 
 /// @brief it should return an error when an integer argument does not fit the type.
@@ -161,12 +152,10 @@ TEST_F(ArgsTest, TestFloatListTrailingText) {
 
 /// @brief it should return the default value when an optional argument is missing.
 TEST_F(ArgsTest, TestOptionalWithDefault) {
-    auto [argc, argv] = make_args({"program"});
-    parser = Parser(argc, argv);
+    parse({"program"});
     const auto count = parser.field<int>("--count", 100);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(count, 100);
-    cleanup(argc, argv);
 }
 
 /// @brief it should tell a missing argument from one set to the default.
@@ -183,29 +172,22 @@ TEST_F(ArgsTest, TestOptionalType) {
 
 /// @brief it should use the provided value over the default for optional arguments.
 TEST_F(ArgsTest, TestOptionalWithValue) {
-    auto [argc, argv] = make_args({"program", "--count", "42"});
-    parser = Parser(argc, argv);
+    parse({"program", "--count", "42"});
     const auto count = parser.field<int>("--count", 100);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(count, 42);
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse boolean flags.
 TEST_F(ArgsTest, TestFlag) {
-    auto [argc, argv] = make_args({"program", "--verbose"});
-    parser = Parser(argc, argv);
+    parse({"program", "--verbose"});
     ASSERT_TRUE(parser.flag("--verbose"));
     ASSERT_FALSE(parser.flag("--quiet"));
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse multiple arguments of different types.
 TEST_F(ArgsTest, TestMultipleArguments) {
-    auto [argc, argv] = make_args(
-        {"program", "--name", "test", "--count", "42", "--verbose"}
-    );
-    parser = Parser(argc, argv);
+    parse({"program", "--name", "test", "--count", "42", "--verbose"});
     const auto name = parser.field<std::string>("--name");
     const auto count = parser.field<int>("--count");
     const auto verbose = parser.flag("--verbose");
@@ -213,13 +195,11 @@ TEST_F(ArgsTest, TestMultipleArguments) {
     ASSERT_EQ(name, "test");
     ASSERT_EQ(count, 42);
     ASSERT_TRUE(verbose);
-    cleanup(argc, argv);
 }
 
 /// @brief it should return a validation error when a required argument is missing.
 TEST_F(ArgsTest, TestError) {
-    auto [argc, argv] = make_args({"program"});
-    parser = Parser(argc, argv);
+    parse({"program"});
     ASSERT_NIL(parser.error());
     parser.field<std::string>("--name");
     ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
@@ -227,7 +207,6 @@ TEST_F(ArgsTest, TestError) {
         parser.error().message(),
         "[sy.validation] --name: required argument not found"
     );
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse file path arguments with dashes.
@@ -245,51 +224,40 @@ TEST_F(ArgsTest, Regression) {
 
 /// @brief it should correctly parse string arguments using equals format.
 TEST_F(ArgsTest, TestEqualsFormatString) {
-    auto [argc, argv] = make_args({"program", "--name=test"});
-    parser = Parser(argc, argv);
+    parse({"program", "--name=test"});
     const auto name = parser.field<std::string>("--name");
     ASSERT_NIL(parser.error());
     ASSERT_EQ(name, "test");
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse integer arguments using equals format.
 TEST_F(ArgsTest, TestEqualsFormatInteger) {
-    auto [argc, argv] = make_args({"program", "--count=42"});
-    parser = Parser(argc, argv);
+    parse({"program", "--count=42"});
     const auto count = parser.field<int>("--count");
     ASSERT_NIL(parser.error());
     ASSERT_EQ(count, 42);
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse optional arguments using equals format.
 TEST_F(ArgsTest, TestEqualsFormatOptional) {
-    auto [argc, argv] = make_args({"program", "--value=123"});
-    parser = Parser(argc, argv);
+    parse({"program", "--value=123"});
     const auto value = parser.field<int>("--value", 100);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(value, 123);
-    cleanup(argc, argv);
 }
 
 /// @brief it should return an error for invalid integer values in equals format.
 TEST_F(ArgsTest, TestEqualsFormatInvalid) {
-    auto [argc, argv] = make_args({"program", "--count=not_a_number"});
-    parser = Parser(argc, argv);
+    parse({"program", "--count=not_a_number"});
     const auto count = parser.field<int>("--count");
     ASSERT_EQ(count, 0);
     ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
     ASSERT_EQ(parser.error().message(), "[sy.validation] --count: Invalid value");
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse a mix of space and equals format arguments.
 TEST_F(ArgsTest, TestMixedFormatArguments) {
-    auto [argc, argv] = make_args(
-        {"program", "--name=test", "--count", "42", "--verbose", "--debug=true"}
-    );
-    parser = Parser(argc, argv);
+    parse({"program", "--name=test", "--count", "42", "--verbose", "--debug=true"});
     const auto name = parser.field<std::string>("--name");
     const auto count = parser.field<int>("--count");
     const auto verbose = parser.flag("--verbose");
@@ -300,15 +268,11 @@ TEST_F(ArgsTest, TestMixedFormatArguments) {
     ASSERT_EQ(count, 42);
     ASSERT_TRUE(verbose);
     ASSERT_TRUE(debug);
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly handle different prefix styles for arguments.
 TEST_F(ArgsTest, TestPrefixHandling) {
-    auto [argc, argv] = make_args(
-        {"program", "--long-flag", "-v", "--unprefixed=value", "-f", "file.txt"}
-    );
-    parser = Parser(argc, argv);
+    parse({"program", "--long-flag", "-v", "--unprefixed=value", "-f", "file.txt"});
 
     ASSERT_TRUE(parser.flag("--long-flag"));
     ASSERT_TRUE(parser.flag("long-flag"));
@@ -318,13 +282,11 @@ TEST_F(ArgsTest, TestPrefixHandling) {
     ASSERT_EQ(parser.field<std::string>("unprefixed"), "value");
 
     ASSERT_NIL(parser.error());
-    cleanup(argc, argv);
 }
 
 /// @brief it should correctly parse single letter flags with various prefixes.
 TEST_F(ArgsTest, TestSingleLetterFlags) {
-    auto [argc, argv] = make_args({"program", "-v", "--f", "-x=true", "-y=3"});
-    parser = Parser(argc, argv);
+    parse({"program", "-v", "--f", "-x=true", "-y=3"});
 
     ASSERT_TRUE(parser.flag("v"));
     ASSERT_TRUE(parser.flag("-v"));
@@ -336,7 +298,6 @@ TEST_F(ArgsTest, TestSingleLetterFlags) {
     ASSERT_EQ(parser.field<int>("y"), 3);
 
     ASSERT_NIL(parser.error());
-    cleanup(argc, argv);
 }
 
 /// @brief it should not read a name of more than one letter after one dash.
@@ -437,7 +398,7 @@ TEST_F(ArgsTest, TestNullPointerHandling) {
 
 /// @brief it should handle unusual argument names and edge cases.
 TEST_F(ArgsTest, TestWeirdArgumentNames) {
-    auto [argc, argv] = make_args(
+    parse(
         {"program",
          "---triple-dash",
          "----quad-dash=value",
@@ -460,7 +421,6 @@ TEST_F(ArgsTest, TestWeirdArgumentNames) {
          "- -",
          "--"}
     );
-    parser = Parser(argc, argv);
 
     ASSERT_FALSE(parser.flag("triple-dash"));
     ASSERT_TRUE(parser.flag("---triple-dash"));
@@ -483,12 +443,11 @@ TEST_F(ArgsTest, TestWeirdArgumentNames) {
     ASSERT_TRUE(parser.flag("--"));
 
     EXPECT_FALSE(parser.ok());
-    cleanup(argc, argv);
 }
 
 /// @brief it should use the last value when duplicate arguments are provided.
 TEST_F(ArgsTest, TestDuplicateArguments) {
-    auto [argc, argv] = make_args(
+    parse(
         {"program",
          "--name",
          "first",
@@ -501,7 +460,6 @@ TEST_F(ArgsTest, TestDuplicateArguments) {
          "--verbose=false",
          "--verbose"}
     );
-    parser = Parser(argc, argv);
 
     const auto name = parser.field<std::string>("name");
     const auto count = parser.field<int>("count");
@@ -511,21 +469,18 @@ TEST_F(ArgsTest, TestDuplicateArguments) {
     ASSERT_EQ(name, "second");
     ASSERT_EQ(count, 20);
     ASSERT_TRUE(verbose);
-    cleanup(argc, argv);
 }
 
 /// @brief it should normalize dashes and underscores in argument names.
 TEST_F(ArgsTest, TestRegressionDash) {
-    auto [argc, argv] = make_args({
+    parse({
         "program",
         "--correct-skew=true",
     });
-    parser = Parser(argc, argv);
 
     const auto correct_skew = parser.field<bool>("correct_skew");
     ASSERT_NIL(parser.error());
     ASSERT_TRUE(correct_skew);
-    cleanup(argc, argv);
 }
 
 /// @brief it should read a bool in any case, and yes or no.
@@ -552,13 +507,12 @@ TEST_F(ArgsTest, TestRejectInvalidBool) {
 
 /// @brief it should correctly parse comma-separated vector arguments.
 TEST_F(ArgsTest, TestVectorArguments) {
-    auto [argc, argv] = make_args(
+    parse(
         {"program",
          "--strings=dog,cat,ferret",
          "--numbers=1,2,3,4,5",
          "--doubles=1.5,2.7,3.14"}
     );
-    parser = Parser(argc, argv);
 
     auto strings = parser.field<std::vector<std::string>>("strings");
     ASSERT_NIL(parser.error());
@@ -581,18 +535,14 @@ TEST_F(ArgsTest, TestVectorArguments) {
     auto optional_nums = parser.field<std::vector<int>>("missing", default_vec);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(optional_nums, default_vec);
-
-    cleanup(argc, argv);
 }
 
 /// @brief it should return true from ok() when no errors are present.
 TEST_F(ArgsTest, TestOk) {
-    auto [argc, argv] = make_args({"program", "--name", "test"});
-    parser = Parser(argc, argv);
+    parse({"program", "--name", "test"});
     ASSERT_TRUE(parser.ok());
     parser.field<std::string>("--missing");
     ASSERT_FALSE(parser.ok());
-    cleanup(argc, argv);
 }
 
 /// @brief it should accumulate errors via field_err with a message.
@@ -617,13 +567,11 @@ TEST_F(ArgsTest, TestFieldErrWithError) {
 
 /// @brief it should accumulate multiple errors from different sources.
 TEST_F(ArgsTest, TestMultipleErrors) {
-    auto [argc, argv] = make_args({"program", "--count", "not_a_number"});
-    parser = Parser(argc, argv);
+    parse({"program", "--count", "not_a_number"});
     parser.field<std::string>("--name");
     parser.field<int>("--count");
     parser.field_err("host", "must not be empty");
     ASSERT_FALSE(parser.ok());
     ASSERT_EQ(parser.errors.size(), 3);
-    cleanup(argc, argv);
 }
 }

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,14 +86,7 @@ var _ = Describe("A delete of BeginIntents", func() {
 	It("Should log nothing and return ErrStale when parts came since the begin",
 		func() {
 			d := MustSucceed(s.BeginIntents([]uint32{6}, []uint32{5}))
-			Expect(s.Parted(
-				5,
-				nil,
-				[]state.PartRange{{Key: 6, Oldest: 7, Newest: 7}},
-				[]state.Part{{ID: 7}},
-				nil,
-				func(uint64) {},
-			)).To(Succeed())
+			expectParted(s, 5, 6)
 			Expect(returned(d)).To(SatisfyAll(
 				MatchError(state.ErrStale),
 				MatchError(ContainSubstring("part records missing")),

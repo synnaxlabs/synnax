@@ -114,11 +114,42 @@ type repository struct {
 	own, theirs, base tree
 	// head is what the followed branch holds once a push took the commits of the Core.
 	head tree
-	// commits are the commits that the units last applied or pushed. The zero key is
-	// the one of the Global tier.
+	lastCommits
+}
+
+// lastCommits are the commits that the units last applied or pushed.
+type lastCommits struct {
+	// commits holds each commit by its project. The zero key is the one of the Global
+	// tier.
 	commits map[project.Key]commit.Commit
 	// claimed are the folders of the projects of commits.
 	claimed set.Set[string]
+}
+
+// readLastCommits reads the commits of the units as snap holds them.
+func (s *Service) readLastCommits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) (lastCommits, error) {
+	var stored []commit.Commit
+	if err := s.cfg.Commit.NewRetrieve().
+		Entries(&stored).
+		Exec(ctx, snap); err != nil {
+		return lastCommits{}, err
+	}
+	l := lastCommits{
+		commits: make(map[project.Key]commit.Commit, len(stored)),
+		claimed: make(set.Set[string], len(stored)),
+	}
+	for _, c := range stored {
+		if c.Project == nil {
+			l.commits[project.Key{}] = c
+			continue
+		}
+		l.commits[*c.Project] = c
+		l.claimed.Add(c.Path)
+	}
+	return l, nil
 }
 
 // readRepository reads the branch f as snap holds it.
@@ -127,12 +158,7 @@ func (s *Service) readRepository(
 	snap gorp.Snapshot,
 	f remote.Followed,
 ) (*repository, error) {
-	r := &repository{
-		git:     s.cfg.Git.NewReader(snap),
-		folder:  f.Remote.Folder,
-		commits: make(map[project.Key]commit.Commit),
-		claimed: make(set.Set[string]),
-	}
+	r := &repository{git: s.cfg.Git.NewReader(snap), folder: f.Remote.Folder}
 	var (
 		base  = f.Theirs
 		trees = make(map[git.Hash]tree)
@@ -158,17 +184,8 @@ func (s *Service) readRepository(
 			return nil, errors.Wrap(err, imex.FormatFilename)
 		}
 	}
-	var commits []commit.Commit
-	if err = s.cfg.Commit.NewRetrieve().Entries(&commits).Exec(ctx, snap); err != nil {
+	if r.lastCommits, err = s.readLastCommits(ctx, snap); err != nil {
 		return nil, err
-	}
-	for _, c := range commits {
-		if c.Project == nil {
-			r.commits[project.Key{}] = c
-			continue
-		}
-		r.commits[*c.Project] = c
-		r.claimed.Add(c.Path)
 	}
 	// The caller reads the commits of the units by their hashes, also after snap ends.
 	r.git = s.cfg.Git.NewReader(s.cfg.DB)
@@ -210,11 +227,21 @@ func (r *repository) read(
 	if hash == "" {
 		return nil, nil
 	}
-	root := path.Join(r.folder, folder)
-	files, err := r.git.Files(ctx, hash, root)
-	if errors.Is(err, query.ErrNotFound) {
-		return nil, nil
-	}
+	t, err := readTree(ctx, r.git, hash, r.folder, folder)
+	return t, errors.Skip(err, query.ErrNotFound)
+}
+
+// readTree returns the files that the commit hash has in folder of the configuration in
+// root, by their paths from folder. It returns an error wrapping query.ErrNotFound when
+// the Core does not hold the commit.
+func readTree(
+	ctx context.Context,
+	r git.Reader,
+	hash git.Hash,
+	root, folder string,
+) (tree, error) {
+	root = path.Join(root, folder)
+	files, err := r.Files(ctx, hash, root)
 	if err != nil {
 		return nil, err
 	}
@@ -291,14 +318,14 @@ func (v versions) isConflict(paths []string) bool {
 // folderOf returns the folder that p has in t: the one of its last commit, or else one
 // whose project file names p and that no other project has. It is empty when t has
 // none.
-func (r *repository) folderOf(p project.Project, t tree) string {
-	if c, ok := r.commits[p.Key]; ok {
+func (l lastCommits) folderOf(p project.Project, t tree) string {
+	if c, ok := l.commits[p.Key]; ok {
 		if _, ok = t[path.Join(c.Path, projectFile)]; ok {
 			return c.Path
 		}
 	}
 	for _, folder := range t.projects(p.Name) {
-		if !r.claimed.Contains(folder) {
+		if !l.claimed.Contains(folder) {
 			return folder
 		}
 	}

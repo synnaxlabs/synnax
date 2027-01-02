@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -450,7 +450,12 @@ var _ = Describe("Streamer", Ordered, func() {
 				res := receive(w, key, outlet)
 				Expect(res.Applied).To(Equal(1))
 				Expect(res.Frame.Get(key).Series).ToNot(BeEmpty())
-				Expect(receive(w, key, outlet).Applied).To(Equal(1))
+				Expect(res.KeyUpdate.Named).To(Equal(1))
+				Expect(res.KeyUpdate.Keys).To(Equal(channel.Keys{key}))
+				res = receive(w, key, outlet)
+				Expect(res.Applied).To(Equal(1))
+				Expect(res.KeyUpdate.Named).To(Equal(1))
+				Expect(res.KeyUpdate.Keys).To(Equal(channel.Keys{key}))
 			},
 			Entry("no throttle", streamer.Config{}),
 			Entry("a throttle", streamer.Config{ThrottleRate: telem.Rate(5)}),
@@ -1493,6 +1498,19 @@ var _ = Describe("Streamer", Ordered, func() {
 			write(s, frame.NewUnary(s.video, video(delta(3))))
 			write(s, frame.NewUnary(s.video, video(key(4))))
 			Expect(samples(s)).To(Equal([][]byte{key(4)}))
+			closeStream(s)
+		})
+
+		It("Should start at a keyframe when a channel leaves and returns with no "+
+			"response between", func(ctx SpecContext) {
+			s := open(ctx, streamer.Config{MissedRequested: true})
+			write(s, frame.NewUnary(s.video, video(key(1))))
+			Expect(samples(s)).To(Equal([][]byte{key(1)}))
+			s.inlet.Inlet() <- streamer.Config{Keys: channel.Keys{s.number}}
+			update(s, s.video, s.number)
+			write(s, frame.NewUnary(s.video, video(delta(2))))
+			write(s, frame.NewUnary(s.video, video(key(3))))
+			Expect(samples(s)).To(Equal([][]byte{key(3)}))
 			closeStream(s)
 		})
 
