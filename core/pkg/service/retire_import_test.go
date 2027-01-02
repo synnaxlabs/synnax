@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -780,8 +780,17 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 				Expect(entryOf(path).Path).To(BeNil())
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, l.Resource, tx, f,
-					impact.ApplyOptions{Token: plan.Token})
+				_, err := session.ApplyImport(
+					ctx,
+					l.ImEx,
+					l.Channel,
+					l.Resource,
+					l.Status,
+					alamos.Instrumentation{},
+					tx,
+					f,
+					impact.ApplyOptions{Token: plan.Token},
+				)
 				return err
 			})).To(Succeed())
 			made := lo.Without(lo.Values(pathsOf(ctx)), lo.Values(before)...)

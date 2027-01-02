@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -111,6 +112,8 @@ func (c core) applyChannels(
 				c.ImEx,
 				c.Channel,
 				c.Resource,
+				c.Status,
+				alamos.Instrumentation{},
 				tx,
 				session.File{Text: e.text, Tree: true, Options: e.opts},
 				impact.ApplyOptions{},
