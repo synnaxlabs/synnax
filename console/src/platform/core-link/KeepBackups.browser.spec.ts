@@ -149,7 +149,7 @@ describe("CoreLink.useKeepBackupsModal", () => {
       fireEvent.click(findLastButton("Cancel"));
       throw new Error("the dialog does not know the user yet");
     });
-    screen.getByText(/The 2 backups that it has stay\./);
+    screen.getByText(/It keeps the 2 backups that it has\./);
     const [, sure] = screen.getAllByRole("button", { name: /Stop backups/ });
     fireEvent.click(sure);
     await waitFor(async () => expect(await backupsOf(live)).toBeUndefined());

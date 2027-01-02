@@ -142,7 +142,9 @@ const KeepBackups = ({
   };
   const handleStop = async (): Promise<void> => {
     const kept =
-      stored === 0 ? "" : ` The ${pluralize("backup", stored, true)} that it has stay.`;
+      stored === 0
+        ? ""
+        : ` It keeps the ${pluralize("backup", stored, true)} that it has.`;
     const user =
       right?.isGranted === true
         ? ` The user ${right.user.name} on ${name} can still make backups, until an Owner of ${name} changes its role.`
