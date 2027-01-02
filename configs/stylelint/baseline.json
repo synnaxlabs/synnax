@@ -248,7 +248,6 @@
     "site/docs/src/components/problem/Item.astro",
     "site/docs/src/components/releases/List.astro",
     "site/docs/src/components/releases/Release.astro",
-    "site/docs/src/components/reliability/Stat.astro",
     "site/docs/src/components/reliability/Subsystems.astro",
     "site/docs/src/components/reliability/Wall.astro",
     "site/docs/src/components/search/Search.astro",

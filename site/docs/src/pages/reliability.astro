@@ -298,9 +298,7 @@ const skipped = Object.entries(
                                 </span>
                                 {p.name}
                             </Text.Text>
-                            <Text.Text level="h3" variant="code">
-                                {fmt(p.tests.length)}
-                            </Text.Text>
+                            <Text.Text level="h3">{fmt(p.tests.length)}</Text.Text>
                         </Flex.Box>
                         <Text.Text level="p" color={9}>
                             {protects}
@@ -338,17 +336,13 @@ const skipped = Object.entries(
                                 >
                                     {LABELS[t.state]}
                                 </Text.Text>
-                                <Text.Text level="small" variant="code" href={t.source}>
+                                <Text.Text level="small" href={t.source}>
                                     {t.name}
                                 </Text.Text>
                                 <Text.Text level="small" color={9}>
                                     {t.message ?? "Passed on retry"}
                                 </Text.Text>
-                                <Text.Text
-                                    level="small"
-                                    variant="code"
-                                    href={t.suite.url}
-                                >
+                                <Text.Text level="small" href={t.suite.url}>
                                     {t.suite.job} · {t.suite.os}
                                 </Text.Text>
                             </div>
@@ -386,18 +380,10 @@ const skipped = Object.entries(
                                 >
                                     {tests!.map((t) => (
                                         <Flex.Box x justify="between" gap="large">
-                                            <Text.Text
-                                                level="small"
-                                                variant="code"
-                                                href={t.source}
-                                            >
+                                            <Text.Text level="small" href={t.source}>
                                                 {t.name}
                                             </Text.Text>
-                                            <Text.Text
-                                                level="small"
-                                                variant="code"
-                                                href={t.suite.url}
-                                            >
+                                            <Text.Text level="small" href={t.suite.url}>
                                                 {t.suite.job} · {t.suite.os}
                                             </Text.Text>
                                         </Flex.Box>
