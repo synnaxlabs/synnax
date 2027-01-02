@@ -242,7 +242,6 @@ func InferPower(ctx context.Context[parser.IPowerExpressionContext]) types.Type 
 			return baseType
 		}
 
-		ctx.TypeMap[postfix] = baseType
 		// Recursively infer exponent type (right-associative)
 		exponent := ctx.AST.UnaryExpression()
 		_ = InferFromUnaryExpression(ctx.Child(exponent))

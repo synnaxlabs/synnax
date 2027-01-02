@@ -25,6 +25,7 @@ import (
 	channelversions "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/jsonschema"
@@ -166,8 +167,9 @@ type RetiredIndexes struct {
 // than versions.PathVersion says nothing about a task, so opts.Record keeps its own.
 // From any other file, it makes a new global Arc in the root folder, with no task.
 //
-// An Arc reads a channel that the file names no unit for in its first unit. The Arc
-// opts.Record keeps the unit that it has.
+// An Arc reads a channel that the file names no unit for in the unit that the channel
+// has now. The Arc of a file older than versions.PathVersion ignores that unit, since
+// its numbers are from before it. The Arc opts.Record keeps the unit that it has.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	a, fields, err := s.decodeFile(ctx, env)
 	if err != nil {
@@ -181,12 +183,11 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		old := env.Version < versions.PathVersion
-		if opts.Tree && !old {
+		if opts.Tree && !fields.old {
 			return s.writeTree(ctx, tx, a, fields, opts)
 		}
 		var reads, writes []channel.Key
-		if old {
+		if fields.old {
 			var err error
 			if reads, writes, err = s.convertOld(ctx, tx, &a, opts); err != nil {
 				return resource.ID{}, err
@@ -196,7 +197,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
-		key, err := s.writeAlone(ctx, tx, a, fields.units, opts)
+		key, err := s.writeAlone(ctx, tx, a, fields, opts)
 		if err != nil {
 			return resource.ID{}, err
 		}
@@ -209,17 +210,17 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	}, nil
 }
 
-// writeAlone writes a, the Arc of a file that is not a file of a tree at a version of
-// trees, and returns its key. units are the units of the file.
+// writeAlone writes a, the Arc of a file with fields that is not a file of a tree at a
+// version of trees, and returns its key.
 func (s *Service) writeAlone(
 	ctx context.Context,
 	tx gorp.Tx,
 	a Arc,
-	units []channelversions.FileUnit,
+	fields treeFields,
 	opts imex.ImportOptions,
 ) (Key, error) {
 	if opts.Tree {
-		id, err := s.writeOldTree(ctx, tx, a, opts)
+		id, err := s.writeOldTree(ctx, tx, a, fields, opts)
 		if err != nil {
 			return Key{}, err
 		}
@@ -227,7 +228,7 @@ func (s *Service) writeAlone(
 	}
 	b := a.Base()
 	var err error
-	if b.Units, err = s.unitsOfFile(ctx, tx, a, units, nil); err != nil {
+	if b.Units, err = s.unitsOfFile(ctx, tx, a, fields, nil); err != nil {
 		return Key{}, err
 	}
 	a.SetBase(b)
@@ -272,7 +273,7 @@ func (s *Service) decodeFile(
 		return Arc{}, treeFields{}, err
 	}
 	if env.Version < versions.PathVersion {
-		return a, treeFields{}, nil
+		return a, treeFields{old: true}, nil
 	}
 	if fields, err = env.Decode[treeFields](); err != nil {
 		return Arc{}, treeFields{}, err
@@ -394,6 +395,10 @@ func (s *Service) upgradeText(
 	if _, err = NameStructs(ctx, structs, a, report); err != nil {
 		return err
 	}
+	reader, err := project.SharedOwner(opts.Parent, opts.Tree)
+	if err != nil {
+		return err
+	}
 	b := a.Base()
 	dashes, err := channelv1.NewDashes(ctx, renames, ambient, Texts(a.Type(), b.Source))
 	if err != nil {
@@ -404,7 +409,7 @@ func (s *Service) upgradeText(
 		channelv1.Casts{
 			Renames: renames,
 			Ambient: ambient,
-			Modules: func() symbol.ModuleResolver { return s.importLoader(tx) },
+			Modules: func() symbol.ModuleResolver { return s.importLoader(tx, reader) },
 		},
 	} {
 		if _, err = RewriteSource(ctx, w, a.Type(), &b.Source, report); err != nil {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,7 @@ export const SelectForm = (props: FormProps): ReactElement => (
     stateSection={
       <Command.StateSection>
         <Form.EnumerationField path={path.enumeration} symbolName={NAME} />
+        <Command.UnitsField optional />
       </Command.StateSection>
     }
   />

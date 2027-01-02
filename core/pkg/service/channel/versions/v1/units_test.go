@@ -12,10 +12,14 @@ package v1_test
 import (
 	"context"
 	"math"
+	stdstrings "strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
+	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
@@ -38,6 +42,9 @@ import (
 var _ = Describe("Units in Casts", func() {
 	const module = "export limit := 3.0psi\n" +
 		"export func gap(v f64 V, i f64 A) f64 m { return f64 m(v * i) }"
+	sensor := symboltest.StaticResolver{{
+		Name: "sensor", Kind: symbol.KindChannel, ID: 1, Type: types.Chan(types.F32()),
+	}}
 
 	rewriteAs := func(ctx SpecContext, src v1.Source) string {
 		GinkgoHelper()
@@ -73,10 +80,7 @@ var _ = Describe("Units in Casts", func() {
 			},
 			Ambient: stl.NewSymbols,
 		})
-		root := symbol.NewRoot(symboltest.StaticResolver{{
-			Name: "sensor", Kind: symbol.KindChannel, ID: 1,
-			Type: types.Chan(types.F32()),
-		}}, stl.NewSymbols(), symbol.WithModules(loader))
+		root := symbol.NewRoot(sensor, stl.NewSymbols(), symbol.WithModules(loader))
 		program := MustSucceed(arc.CompileText(ctx, arc.Text{Raw: raw}, root))
 		r := wazero.NewRuntime(ctx)
 		defer func() { Expect(r.Close(ctx)).To(Succeed()) }()
@@ -161,6 +165,9 @@ var _ = Describe("Units in Casts", func() {
 			"return r * 2s / 3pct", "return f64(f64(r * 2s) / 3pct)", 14.0/3),
 		Entry("a sum of a percent and a rate times a time span",
 			"return f64(r * 2s + 5pct)", "return f64(f64(r * 2s) + 5pct)", 19.0),
+		Entry("a chain of literals in a cast",
+			"return f64(2ft * 3m / 1s)",
+			"return f64(f64(f64 m(2ft) * 3m) / 1s)", 1.8288),
 		Entry("a product in a cast to another unit",
 			"return f64(f64 m(v * i))", "return f64(f64 m(f64(v * i)))", 14.0),
 		Entry("a quotient of literals in a cast to a unit",
@@ -168,6 +175,14 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a quotient of literals beside another one in a cast",
 			"return f64(10kPa / 7min ^ 2)", "return f64(10kPa / f64(7min ^ 2))",
 			10.0/49),
+		Entry("a quotient of integers in a comparison in a cast",
+			"return f64(3s / 2m > 1)", "return f64(i64(3s / 2m) > 1)", 0.0),
+		Entry("a ratio of whole numbers before a larger unit",
+			"y := 90s / 2s * 6min\n    return f64(y)",
+			"y := i64 min(90s) / 2s * 6min\n    return f64(y)", 180.0),
+		Entry("a ratio of whole numbers in a remainder",
+			"y := 90s / 2s % 4min\n    return f64(y)",
+			"y := i64 min(90s) / 2s % 4min\n    return f64(y)", 2.0),
 		Entry("a product after a remainder",
 			"n := 7psi % 4psi * 2s\n    return f64(n)",
 			"n := i64(7psi % 4psi * 2s)\n    return f64(n)", 6.0),
@@ -279,6 +294,24 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a product of literals beside a number",
 			"q f64 m := x - 2in * 1.5ft\n    return f64(q)",
 			"q f64 m := x - f64(2in * 1.5ft)\n    return f64(q)", -29.0),
+		Entry("a product of literals in a returned sum",
+			"return 2ft * 3m + x", "return f64(f64 m(2ft) * 3m) + x", 8.8288),
+		Entry("a returned product of literals",
+			"return 2ft * 3m", "return f64(2ft * 3m)", 19.68503937),
+		Entry("a product of literals in a comparison",
+			"if 2m * 10km > x {\n        return 1.0\n    }\n    return 2.0",
+			"if f64(2m * 10km) > x {\n        return 1.0\n    }\n    return 2.0", 1.0),
+		Entry("numbers beside a literal in a larger unit",
+			"q f64 s := 5min + 30 - 10\n    return f64(q)",
+			"q f64 s := f64 s(5min) + 30 - 10\n    return f64(q)", 320.0),
+		Entry("a remainder of a product",
+			"n i32 psi := 900\n    k i32 bar := 4\n    y := n * n * k % 4 - n\n"+
+				"    return f64(y)",
+			"n i32 psi := 900\n    k i32 bar := 4\n    y := i32(n * n) * k % 4 - n\n"+
+				"    return f64(y)", -900.0),
+		Entry("a product of literals in the base of a power in a cast",
+			"return f64((2ft * 3m) ^ 2)",
+			"return f64((f64(f64 m(2ft) * 3m)) ^ 2)", 3.34450944),
 		Entry("the base of a power in a series with a declared unit",
 			"t series f64 mm := [d, 4ft ^ 2]\n    return f64(t[1])",
 			"t series f64 mm := [d, f64(f64 mm(4ft) ^ 2)]\n    return f64(t[1])",
@@ -293,9 +326,9 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a compound product that converts",
 			"p_bar *= p\n    return f64(p_bar)",
 			"p_bar = f64(p_bar * p)\n    return f64(p_bar)", 304.5791296578851),
-		Entry("a compound ratio",
-			"p /= 1bar\n    return f64(p)", "p = p / 1bar\n    return f64(p)",
-			0.4826332),
+		Entry("a compound quotient of a plain variable",
+			"y := x\n    y /= 2s\n    return y",
+			"y := x\n    y = f64(y / 2s)\n    return y", 3.5),
 		Entry("a compound product with a sum",
 			"p *= 2s + 1s\n    return f64(p)",
 			"p = f64(p * (2s + 1s))\n    return f64(p)", 21.0),
@@ -317,10 +350,16 @@ var _ = Describe("Units in Casts", func() {
 		Entry("a product of a series",
 			"t series f64 := s * 2s\n    return t[0]",
 			"t series f64 := s / 1psi * (2s / 1s)\n    return t[0]", 14.0),
+		Entry("a cast of a product of a series",
+			"t := series f64(s * 2s)\n    return f64(t[0])",
+			"t := (s / 1psi * (2s / 1s))\n    return f64(t[0])", 14.0),
 		Entry("a product of a series that converts",
 			"t series f64 := s * 2bar\n    return t[0]",
 			"t series f64 := s / 1psi * (2bar / 1psi)\n    return t[0]",
 			203.05275310525676),
+		Entry("a power in a sum with a series",
+			"t := s + 2kPa * 1.5s ^ 2\n    return f64(t[0])",
+			"t := s + 2kPa * f64(1.5s ^ 2)\n    return f64(t[0])", 52.76330105),
 		Entry("a quotient by a series",
 			"t series f64 := 21 / s\n    return t[0]",
 			"t series f64 := 21 / (s / 1psi)\n    return t[0]", 3.0),
@@ -341,9 +380,25 @@ var _ = Describe("Units in Casts", func() {
 		Entry("no unit", "y := x * 2 / 3 ^ 2 // a * b\n    y *= 2\n    return y"),
 		Entry("a ratio", "return 3h / 2h"),
 		Entry("a ratio that converts", "return p / 2bar * 100"),
+		Entry("a compound ratio", "p /= 1psi\n    p /= 1bar\n    return f64(p)"),
+		// A v0.62 Core refused each of the next three, and could still store it.
+		Entry("a compound product of a plain variable",
+			"y := x\n    y *= 2s\n    return y"),
+		Entry("a compound product and quotient of a module member",
+			"m.limit *= 2s\n    m.limit /= 2s\n    return x"),
+		Entry("a compound product and quotient of a channel path",
+			"'sensor' *= 2s\n    'sensor' /= 2s\n    return x"),
 		// A v0.62 Core gave 60, a wrong number that the upgrade does not keep.
 		Entry("a ratio of literals that a variable with a unit takes",
 			"ratio := 3h / 2h\n    late i64 min := ratio\n    return f64(late)"),
+		Entry("a ratio of fractions before a larger unit",
+			"y := 1.5s / 2s * 6min\n    return f64(y)"),
+		Entry("a ratio of whole numbers before a number",
+			"y := 5min / 2s * 3\n    return f64(y)"),
+		Entry("a sum that converts", "q f64 psi := p_bar + p\n    return f64(q)"),
+		// A v0.62 Core read the ratio in kPa. A series has no cast that gives it back.
+		Entry("a sum of a series and a ratio",
+			"t := s + 2kPa / 1kPa - 2.0kPa\n    return f64(t[0])"),
 		Entry("a factor", "q f64 psi := p * 2 / 3\n    return f64(q)"),
 		Entry("a cast with no unit", "return f64((p * 2s))"),
 		Entry("a series ratio", "t series f64 := s / 1psi * 2\n    return t[0]"),
@@ -375,6 +430,11 @@ var _ = Describe("Units in Casts", func() {
 		func(ctx SpecContext, raw, expected, t string, number float64) {
 			res := rewriteAs(ctx, v1.Source{Text: raw, Form: v1.FormCalculation})
 			Expect(res).To(Equal(expected))
+			Expect(rewriteAs(ctx, v1.Source{Text: res, Form: v1.FormCalculation})).
+				To(Equal(res))
+			block := MustSucceed(parser.ParseBlock("{" + res + "}"))
+			aCtx := acontext.NewRoot(ctx, block, symbol.NewRoot(sensor, nil))
+			Expect(statement.AnalyzeFunctionBody(aCtx).String()).To(Equal(t))
 			Expect(call(
 				ctx,
 				"func f(x f64) f64 { return f64(calc(f32(x))) }\n"+
@@ -394,6 +454,31 @@ var _ = Describe("Units in Casts", func() {
 		Entry("the type of a literal",
 			"if sensor > 9 { return 2.5 } else { return (3 / 2s) }",
 			"if sensor > 9 { return 2.5 } else { return (f64(3 / 2s)) }", "f64", 1.5),
+		Entry("the unit of a return after the literal",
+			"if sensor > 1 { return 2.5 / 2s }\nreturn 10 * f64 psi(sensor)",
+			"if sensor > 1 { return f64 psi(f64(2.5 / 2s)) }\n"+
+				"return 10 * f64 psi(sensor)", "f64 psi", 1.25),
+		Entry("the unit of a return after many literals",
+			stdstrings.Repeat("if sensor > 1 { return 2.5 / 2s }\n", 20)+
+				"return f64 psi(sensor)",
+			stdstrings.Repeat("if sensor > 1 { return f64 psi(f64(2.5 / 2s)) }\n", 20)+
+				"return f64 psi(sensor)", "f64 psi", 1.25),
+		Entry("the unit of a return before a whole number",
+			"if sensor > 9 { return f64 psi(sensor) }\nreturn 7 / 2s",
+			"if sensor > 9 { return f64 psi(sensor) }\nreturn f64 psi(f64(7 / 2s))",
+			"f64 psi", 3.5),
+		Entry("the unit of a return of a whole number",
+			"if sensor > 9 { return i32 psi(sensor) }\nreturn 5.0 / 2s",
+			"if sensor > 9 { return i32 psi(sensor) }\nreturn i32 psi(i32(5.0 / 2s))",
+			"i32 psi", 2.0),
+		Entry("the unit of a return in the other branch",
+			"if sensor > 9 { return f64 V(sensor) } else { return 1 - 5 / 2s }",
+			"if sensor > 9 { return f64 V(sensor) } else { "+
+				"return f64 V(1 - f64(5 / 2s)) }", "f64 V", -1.5),
+		Entry("the unit of a return in another unit than the literal",
+			"if sensor > 9 { return f64 m(sensor) }\nreturn 2km * (3 / 2s)",
+			"if sensor > 9 { return f64 m(sensor) }\nreturn f64 m(2km * (f64(3 / 2s)))",
+			"f64 m", 3000.0),
 	)
 
 	It("Should cast a literal that a graph function returns", func(ctx SpecContext) {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1185,6 +1185,10 @@ func (p *pacer) lookBack(
 	back, found := telem.TimeStampMin, false
 	for _, ch := range u.primaries {
 		parts, err := calculation.SamplesBefore(ctx, p.cfg.framer, ch, at, n)
+		if err == nil {
+			// The calculator of u fails on a sample that does not convert.
+			parts, err = calculator.ConvertParts(ctx, u.Module, u.units, ch, parts)
+		}
 		if err != nil {
 			return 0, err
 		}

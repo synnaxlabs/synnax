@@ -13,6 +13,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
@@ -35,15 +37,18 @@ var _ = Describe("Unit upgrade", func() {
 		stored := storeV062(
 			ctx,
 			n,
-			[]string{"sensor", "scaled"},
+			[]string{"sensor", "scaled", "either"},
 			func(cs []channelv1.Channel) {
 				cs[1].Expression = "return sensor * (10 / 4s)"
+				cs[2].Expression = "if sensor > 9 { return f32 psi(sensor) }\n" +
+					"return 10 / 4s"
 			},
 		)
 		m := storeModule(ctx, n, module)
 		plain := "func f() i64 { return 3 * 2 / 4 }"
 		arcs := storeArcs(ctx, n, []string{raw, plain}, []string{"{ x := 10 / 2s }"})
 		upgrade := func() {
+			GinkgoHelper()
 			l := MustSucceed(layer.Open(ctx, n))
 			defer func() { Expect(l.Close(ctx)).To(Succeed()) }()
 			Expect(sourceOf(ctx, n, m)).To(Equal(
@@ -56,6 +61,18 @@ var _ = Describe("Unit upgrade", func() {
 			Expect(expressionOf(ctx, n, stored[1].Key())).
 				To(Equal("return sensor * (f32(10 / 4s))"))
 			MustSucceed(l.Arc.CompileProgram(ctx, arcs[0]))
+			either := calculationOf(ctx, n, l.Calculation, stored[2].Key())
+			Expect(either.Expression).To(Equal(
+				"if sensor > 9 { return f32 psi(sensor) }\nreturn f32 psi(f32(10 / 4s))",
+			))
+			var ch channel.Channel
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(stored[2].Key())).
+				Entry(&ch).
+				Exec(ctx, n.DB)).To(Succeed())
+			MustSucceed(compiler.Compile(ctx, n.DB, compiler.Config{
+				ChannelService: l.Channel, Channel: ch, Calculation: either,
+			}))
 		}
 		upgrade()
 		upgrade()

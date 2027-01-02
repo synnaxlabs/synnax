@@ -32,6 +32,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -56,7 +57,6 @@ import (
 	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	websocketserver "github.com/synnaxlabs/synnax/pkg/service/websocket/server"
 	"github.com/synnaxlabs/x/defaults"
-	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/set"
@@ -931,13 +931,12 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		DescribeTable("Should add no file to a copy of the project",
 			func(ctx SpecContext, d typedDevice) {
 				create(ctx, d, &stand3)
-				files := MustSucceed(layer.Bundle.Export(
+				files := Contents(MustSucceed(layer.Bundle.Export(
 					ctx,
 					db,
 					stand3,
-					xjson.Codec,
 					func(resource.ID) bool { return true },
-				))
+				)))
 				Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
 					imex.FormatFilename, MatchRegexp(`^projects/[^/]+/project\.json$`),
 				))

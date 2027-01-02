@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -363,9 +363,10 @@ describe("remote", () => {
         const core = createCore();
         const { key } = core.data[0];
         core.setUnit(key, "bar");
+        const delta = 4.2 - Number(newest(core, key).at(-1, true));
+        core.rewrite(key, new TimeRange(START, core.now()), delta);
         const source = createSample(core, key, "kPa");
-        const recorded = Number(newest(core, key).at(-1, true));
-        await expect.poll(() => source.value().data, POLL).toBeCloseTo(recorded * 100);
+        await expect.poll(() => source.value().data, POLL).toBe(420);
       });
 
       it("should read a string as text", async () => {
@@ -791,9 +792,10 @@ describe("remote", () => {
     };
 
     it("should convert the newest sample from its own unit", async () => {
-      const { source, recordedValue } = await setup("bar", { units: "kPa" });
-      const { data, unit, converted, mismatched } = source.value();
-      expect(data).toBeCloseTo(recordedValue() * 100, 6);
+      const { core, key, source, recordedValue } = await setup("bar", { units: "kPa" });
+      core.rewrite(key, new TimeRange(START, core.now()), 4.2 - recordedValue());
+      await expect.poll(() => source.value().data, POLL).toBe(420);
+      const { unit, converted, mismatched } = source.value();
       expect({ unit, converted, mismatched }).toEqual({
         unit: "kPa",
         converted: true,

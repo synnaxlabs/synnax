@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -13,7 +13,7 @@ from typing import TypeAlias
 
 import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
-from synnax.exceptions import NotFoundError, ValidationError
+from synnax.exceptions import ValidationError
 from synnax.framer.frame import Frame
 from synnax.telem import DataType, Series
 
@@ -211,17 +211,17 @@ class ReadUnits:
         reader does not know. A writer can add a unit to a channel at any time. Can
         run in a thread.
         """
-        for key, missing in self._missing(frame).items():
-            units: dict[channel.UnitKey, str] | None = None
-            try:
-                units = self._retriever.look_up(key)[0].units
-            except NotFoundError:
-                # The samples of a channel that was deleted since can still arrive.
-                pass
+        missing = self._missing(frame)
+        if len(missing) == 0:
+            return
+        # The samples of a channel that was deleted since can still arrive.
+        found = self._retriever.look_up_found(list(missing))
+        for key, texts in missing.items():
             if ch := self._channels.get(key):
+                units = found[key].units if key in found else None
                 # A label that changed since the open does not change the unit of the
                 # reader.
-                ch.texts = {**missing, **(units or {}), **ch.texts}
+                ch.texts = {**texts, **(units or {}), **ch.texts}
 
     def _missing(self, frame: Frame) -> dict[channel.Key, dict[channel.UnitKey, str]]:
         """Returns each unit of the samples in frame that the reader does not know, with

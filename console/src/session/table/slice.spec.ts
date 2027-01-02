@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -282,6 +282,16 @@ describe("Table Slice", () => {
     it("should default the slice version to 0", () => {
       expect(Table.sliceStateZ.parse({}).version).toBe(0);
       expect(Table.ZERO_SLICE_STATE.version).toBe(0);
+    });
+
+    it("should load a stored properties tab that it does not have as none", () => {
+      const stored = {
+        version: 0,
+        windows: inWindow({ [KEY]: { editable: false, propertiesTab: "fill" } }),
+      };
+      const [loaded] = Object.values(Table.sliceStateZ.parse(stored).windows);
+      expect(loaded[KEY].propertiesTab).toBeUndefined();
+      expect(loaded[KEY].editable).toBe(false);
     });
 
     // A release stored `hideIndicators` and `centered` for each table it opened. Both

@@ -489,7 +489,9 @@ var _ = Describe("Casts", func() {
 				"    return series i64 ms(xs)\n}",
 			"importer": "import lib\nexport func rate() i64 hz { return lib.rate() }",
 			"cycle":    "import cycle\nexport func rate() i64 hz { return 10hz }",
-			"numbers":  "export func make() series i64 { return [1, 2, 3] }",
+			"broken": "export func rate() i64 hz { return 10hz }\n" +
+				"export func bits(xs series i64) series f64 { return series f64(xs) }",
+			"numbers": "export func make() series i64 { return [1, 2, 3] }",
 		}
 		rewriteStored := func(ctx SpecContext, src string) v1.Result {
 			GinkgoHelper()
@@ -532,14 +534,35 @@ var _ = Describe("Casts", func() {
 				"importer", "importer.rate()"),
 		)
 
-		DescribeTable("Should keep a cast of a member of unknown type",
-			func(ctx SpecContext, text string) {
-				Expect(rewriteStored(ctx, text)).
-					To(Equal(v1.Result{Text: text, Parsed: true}))
+		DescribeTable("Should warn about a cast to a time span when an import fails",
+			func(ctx SpecContext, module, operand string) {
+				src := "import " + module + "\nfunc f() {\n    r := " + module +
+					".rate()\n    x := i64 ms(" + operand + ")\n}"
+				Expect(rewriteStored(ctx, src)).To(Equal(v1.Result{
+					Text: src, Parsed: true,
+					Casts: []v1.Cast{{
+						Text: "i64 ms(" + operand + ")", To: "ms", Unread: true,
+						Line: 4, Column: 9,
+					}},
+				}))
 			},
-			Entry("no module", "import other\nfunc f() { x := i64 ms(other.rate()) }"),
-			Entry("a cycle of imports",
-				"import cycle\nfunc f() { x := i64 ms(cycle.rate()) }"),
+			Entry("no module", "other", "other.rate()"),
+			Entry("a cycle of imports", "cycle", "cycle.rate()"),
+			Entry("a module with a cast that the rewrite keeps",
+				"broken", "broken.rate()"),
+			Entry("a variable that holds a member", "other", "r"),
+			Entry("an operator on a member", "other", "other.rate() * 2"),
+		)
+
+		DescribeTable("Should keep another cast when an import fails",
+			func(ctx SpecContext, cast string) {
+				src := "import other\nfunc f() { x := " + cast + " }"
+				Expect(rewriteStored(ctx, src)).
+					To(Equal(v1.Result{Text: src, Parsed: true}))
+			},
+			Entry("to no unit", "i64(other.rate())"),
+			Entry("to a rate", "i64 hz(other.rate())"),
+			Entry("of a known type", "i64 ms(i64(other.rate()))"),
 		)
 
 		It("Should write no loop for a series, which can be longer than each literal",
@@ -671,6 +694,13 @@ var _ = Describe("Casts", func() {
 				"Arc no longer does this, and the update has no text with the same "+
 				"value. The Arc does not compile with the cast. Write the value that "+
 				"you need there."),
+		Entry("of a value of unknown type",
+			v1.Cast{Text: "i64 s(m.x())", To: "s", Unread: true},
+			"Could not check a cast to a time span",
+			"reads a value of unknown type, since an import of the Arc failed. If the "+
+				"value is a rate, the result changes: 10hz became 10s, and now becomes "+
+				"100ms. To keep the number of a rate x, write a cast such as "+
+				"i64 s(i64(x))."),
 		Entry("between a series and a number",
 			v1.Cast{Text: "f64(xs)", Number: true},
 			"Kept a cast that Arc no longer has",

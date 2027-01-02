@@ -795,6 +795,16 @@ var _ = Describe("ImEx", func() {
 				))
 			})
 
+			It("Should write a record with no name when the name is left out", func() {
+				type payload struct {
+					Keep string `json:"keep"`
+				}
+				env := imex.Envelope{Version: 1, Type: "retention_rule"}
+				Expect(env.Encode(payload{Keep: "30d"}, "name")).To(Succeed())
+				Expect(string(MustSucceed(json.Marshal(env)))).
+					To(Equal(`{"version":1,"type":"retention_rule","keep":"30d"}`))
+			})
+
 			It(
 				"Should leave the envelope untouched when the data's name field is empty",
 				func() {

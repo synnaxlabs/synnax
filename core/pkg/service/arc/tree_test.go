@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -194,7 +194,7 @@ var _ = Describe("Files of a tree", func() {
 				ignored = channel.UnitKey(telem.UnknownUnit)
 				raw     = "tree_a -> tree_b\n"
 			)
-			// a went from psi to bar, and b has psi.
+			// a went from psi to bar, and b, a channel of the project, has psi.
 			var a, b channel.Key
 			BeforeEach(func(ctx SpecContext) {
 				chs := []channel.Channel{
@@ -203,7 +203,11 @@ var _ = Describe("Files of a tree", func() {
 						Unit:  1,
 						Units: map[channel.UnitKey]string{0: "psi", 1: "bar"},
 					},
-					{Name: "tree_b", Units: map[channel.UnitKey]string{0: "psi"}},
+					{
+						Name:    "tree_b",
+						Project: &proj.Key,
+						Units:   map[channel.UnitKey]string{0: "psi"},
+					},
 				}
 				for i := range chs {
 					chs[i].Virtual, chs[i].DataType = true, telem.Float64T
@@ -243,14 +247,36 @@ var _ = Describe("Files of a tree", func() {
 				Entry("when the Arc is older than the unit", "", ignored),
 			)
 
-			It("Should read a channel in its first unit when the file names none",
+			It("Should read a channel in the unit of now when the file names none",
 				func(ctx SpecContext) {
 					id := MustSucceed(write(
 						ctx, file("arc-automation", raw, ""), inProject(),
 					))
-					Expect(retrieve(ctx, id).Units).
-						To(Equal([]channel.UnitUse{{Channel: a, Unit: 0}}))
+					Expect(retrieve(ctx, id).Units).To(BeEmpty())
 				})
+
+			It("Should ignore the unit of each new channel of an older file", func(
+				ctx SpecContext,
+			) {
+				old := strings.Replace(
+					file("arc-automation", raw, ""), `"version":5`, `"version":4`, 1,
+				)
+				Expect(retrieve(ctx, MustSucceed(write(ctx, old, inProject()))).Units).
+					To(ConsistOf(
+						channel.UnitUse{Channel: a, Unit: ignored},
+						channel.UnitUse{Channel: b, Unit: ignored},
+					))
+				By("Changing an Arc that reads one of them in the unit of now")
+				purge := func(content string) string {
+					return strings.Replace(content, "interlock", "purge", 1)
+				}
+				id := MustSucceed(write(ctx, purge(
+					file("arc-automation", "tree_a -> tree_a\n", ""),
+				), inProject()))
+				Expect(write(ctx, purge(old), update(id))).To(Equal(id))
+				Expect(retrieve(ctx, id).Units).
+					To(ConsistOf(channel.UnitUse{Channel: b, Unit: ignored}))
+			})
 
 			It("Should keep the units of the Arc when the file has no list", func(
 				ctx SpecContext,
@@ -362,6 +388,25 @@ var _ = Describe("Files of a tree", func() {
 			Expect(b.Project).To(HaveValue(Equal(proj.Key)))
 			Expect(textOf(b).Materialize().Raw).
 				To(Equal(reading("feed." + ch.Name)))
+		})
+
+		It("Should read the modules of its project in the casts of an old file", func(
+			ctx SpecContext,
+		) {
+			old := func(typ, name, raw string) string {
+				return strings.NewReplacer(
+					`"version":5`, `"version":4`, "interlock", name,
+				).Replace(file(typ, raw, ""))
+			}
+			MustSucceed(write(ctx, old(
+				"arc-module", "lib", "export func rate() i64 hz { return 10hz }",
+			), inProject()))
+			const importer = "import lib\nfunc f() i64 { return i64(i64 ms(%s)) }"
+			b := retrieve(ctx, MustSucceed(write(ctx, old(
+				"arc-automation", "reader", fmt.Sprintf(importer, "lib.rate()"),
+			), inProject())))
+			Expect(textOf(b).Materialize().Raw).
+				To(Equal(fmt.Sprintf(importer, "i64(lib.rate())")))
 		})
 
 		It("Should refuse another mode", func(ctx SpecContext) {

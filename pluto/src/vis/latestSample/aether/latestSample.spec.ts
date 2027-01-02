@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -123,13 +123,21 @@ describe("latestSample/aether/LatestSample", () => {
     it("should report the two values of one time together", () => {
       const { h, source, paired } = setupPair(START);
       expect(h.state.sample).toEqual({ time: START, value: 1, paired: 10 });
+      source.setShown({ unit: "psi" });
+      paired.setShown({ unit: "V" });
       const setState = vi.spyOn(h.component, "setState");
       const next = START.add(TimeSpan.SECOND);
       // One frame changes both sources before the first of them notifies.
       [source.end, paired.end] = [next, next];
       paired.setValue(20);
       source.setValue(source.value().data);
-      expect(h.state.sample).toEqual({ time: next, value: 1, paired: 20 });
+      expect(h.state.sample).toEqual({
+        time: next,
+        value: 1,
+        unit: "psi",
+        paired: 20,
+        pairedUnit: "V",
+      });
       expect(setState).toHaveBeenCalledOnce();
     });
 

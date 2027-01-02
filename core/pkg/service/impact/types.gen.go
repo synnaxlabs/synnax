@@ -235,9 +235,13 @@ type UnitLine struct {
 	// more than one fits.
 	Racks []rack.Key `json:"racks" msgpack:"racks"`
 	// Choice is what the apply does: the pick, or else the default. Absent when a
-	// person must pick, and then the apply fails: one of racks, or the delete of a
-	// channel with recorded data.
+	// person must pick, and then the apply fails: one of racks, the delete of a channel
+	// with recorded data, or a line with shortened above zero.
 	Choice *UnitChoice `json:"choice,omitzero" msgpack:"choice,omitempty"`
+	// Shortened is how many channels with recorded data the Core keeps for less time
+	// because of the line, such as a shorter retention rule. Above zero, a person must
+	// pick.
+	Shortened uint32 `json:"shortened" msgpack:"shortened"`
 	// Running reports whether the record is a task that runs now, or an Arc whose task
 	// does. The apply does not deploy a changed task, so it goes on with its old
 	// config. The apply stops a task before it deletes it.
