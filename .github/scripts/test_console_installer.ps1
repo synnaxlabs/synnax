@@ -27,6 +27,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 $name = "Synnax Console"
 $program = "synnax-console.exe"
@@ -49,10 +50,33 @@ function Assert([bool]$condition, [string]$message) {
     if (-not $condition) { throw $message }
 }
 
+# Returns the text in the windows of a process, such as the question of a dialog.
+function Get-WindowText([int]$id) {
+    $owner = New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::ProcessIdProperty, $id)
+    $all = [Windows.Automation.Condition]::TrueCondition
+    $texts = foreach ($window in
+        [Windows.Automation.AutomationElement]::RootElement.FindAll("Children", $owner)) {
+        $window.Current.Name
+        $window.FindAll("Descendants", $all) | ForEach-Object { $_.Current.Name }
+    }
+    ($texts | Where-Object { $_ } | Select-Object -Unique) -join " | "
+}
+
 function Invoke-Program([string]$path, [string]$arguments, [int[]]$codes = 0) {
-    Write-Host "> $(Split-Path $path -Leaf) $arguments"
-    $code = (Start-Process $path $arguments -Wait -PassThru).ExitCode
-    Assert ($code -in $codes) "$(Split-Path $path -Leaf) exited with $code"
+    $leaf = Split-Path $path -Leaf
+    Write-Host "> $leaf $arguments"
+    $process = Start-Process $path $arguments -PassThru
+    # Without this read, a process that ended has no exit code.
+    $process.Handle | Out-Null
+    # An install takes seconds, but one that shows a dialog waits for a person forever.
+    if (-not $process.WaitForExit(120000)) {
+        $text = Get-WindowText $process.Id
+        $process.Kill()
+        $process.WaitForExit()
+        throw "$leaf did not end in 2 minutes. Its windows show: $text"
+    }
+    Assert ($process.ExitCode -in $codes) "$leaf exited with $($process.ExitCode)"
 }
 
 function Install-Setup([string]$folder, [string]$arguments) {
