@@ -268,13 +268,16 @@ func (r *repository) versionsOf(
 ) (versions, error) {
 	if p == nil {
 		stored, err := r.read(ctx, r.commits[project.Key{}].Hash, "")
+		if err != nil {
+			return versions{}, err
+		}
 		return versions{
 			base:   r.base.unit(""),
 			own:    r.own.unit(""),
 			theirs: r.theirs.unit(""),
 			head:   r.head.unit(""),
 			stored: stored.unit(""),
-		}, err
+		}, nil
 	}
 	in := func(t tree) tree {
 		if folder := r.folderOf(*p, t); folder != "" {
@@ -284,13 +287,16 @@ func (r *repository) versionsOf(
 	}
 	last := r.commits[p.Key]
 	stored, err := r.read(ctx, last.Hash, last.Path)
+	if err != nil {
+		return versions{}, err
+	}
 	return versions{
 		base:   in(r.base),
 		own:    in(r.own),
 		theirs: in(r.theirs),
 		head:   in(r.head),
 		stored: stored,
-	}, err
+	}, nil
 }
 
 // awaitsPush reports whether a commit of the Core that the remote does not have changed
@@ -365,5 +371,8 @@ func (r *repository) newFolder(want string) (string, error) {
 		}
 	}
 	name, err := imex.NewClaims(taken...).Folder(path.Base(want))
-	return path.Join(projectsFolder, name), err
+	if err != nil {
+		return "", err
+	}
+	return path.Join(projectsFolder, name), nil
 }
