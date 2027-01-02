@@ -24,6 +24,9 @@ export const DEFAULT_STATE = {
   overshoot: { x: 0, y: 0 },
   selectionStart: -1,
   selectionEnd: -1,
+  selectionStartChar: -1,
+  selectionEndChar: -1,
+  selectionEmpty: false,
   searchedTo: "",
 };
 
