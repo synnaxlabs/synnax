@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -189,14 +189,15 @@ mod tests {
     use rcgen::{BasicConstraints, CertificateParams, CustomExtension, IsCa, KeyPair};
     use rcgen::{ExtendedKeyUsagePurpose, PKCS_ECDSA_P384_SHA384, PKCS_ML_DSA_87};
     use rustls::crypto::{CryptoProvider, aws_lc_rs};
-    use rustls::{CertificateError, Error, ServerConfig};
+    use rustls::{CertificateError, ClientConfig, Error, ServerConfig};
     use tokio::net::{TcpListener, TcpStream};
     use tokio_rustls::{TlsAcceptor, TlsConnector};
 
     use crate::certificate::testutil::{Authority, Identity};
+    use crate::crypto::{cnsa2_provider, default_provider};
     use crate::tls_proxy;
     #[cfg(target_os = "macos")]
-    use crate::{crypto::cnsa2_provider, trust::Verifier, trust::macos::readable};
+    use crate::{trust::Verifier, trust::macos::readable};
 
     const HOST: &str = "127.0.0.1";
 
@@ -205,24 +206,7 @@ mod tests {
 
     /// Connects to a Core with the identity, with the CNSA 2.0 TLS of the proxy and the
     /// CA in the file that `SYNNAX_CLIENT_CA_CERT` names.
-    async fn connect(ca: Option<&Authority>, Identity { chain, key }: Identity) -> io::Result<()> {
-        let provider = CryptoProvider {
-            kx_groups: vec![aws_lc_rs::kx_group::MLKEM1024],
-            ..aws_lc_rs::default_provider()
-        };
-        let config = ServerConfig::builder_with_provider(Arc::new(provider))
-            .with_protocol_versions(&[&rustls::version::TLS13])
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(chain, key)
-            .unwrap();
-        let acceptor = TlsAcceptor::from(Arc::new(config));
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (tcp, _) = listener.accept().await.unwrap();
-            let _ = acceptor.accept(tcp).await;
-        });
+    async fn connect(ca: Option<&Authority>, identity: Identity) -> io::Result<()> {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ca.crt");
         if let Some(ca) = ca {
@@ -230,6 +214,31 @@ mod tests {
             std::fs::write(&path, pem).unwrap();
         }
         let config = tls_proxy::config(ca.map(|_| path.as_os_str())).unwrap();
+        connect_with(config, identity).await
+    }
+
+    /// Connects to a Core with the identity, which takes ML-KEM-1024 only.
+    async fn connect_with(
+        config: ClientConfig,
+        Identity { chain, key }: Identity,
+    ) -> io::Result<()> {
+        let provider = CryptoProvider {
+            kx_groups: vec![aws_lc_rs::kx_group::MLKEM1024],
+            ..aws_lc_rs::default_provider()
+        };
+        let server = ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(server));
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let _ = acceptor.accept(tcp).await;
+        });
         let tcp = TcpStream::connect(addr).await.unwrap();
         TlsConnector::from(Arc::new(config))
             .connect(HOST.try_into().unwrap(), tcp)
@@ -328,6 +337,40 @@ mod tests {
         let ca = Authority::with(&PKCS_ECDSA_P384_SHA384);
         let identity = ca.sign_for(&[HOST], FIRST_YEAR, 2120);
         connect(Some(&ca), identity).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn trusts_the_same_extra_ca_in_the_default_mode() {
+        let ca = Authority::with(&PKCS_ML_DSA_87);
+        let other = Authority::with(&PKCS_ML_DSA_87);
+        let config = || {
+            let mut provider = default_provider();
+            provider.kx_groups = cnsa2_provider().kx_groups;
+            tls_proxy::config_trusting(vec![ca.certificate.clone()], provider).unwrap()
+        };
+        connect_with(config(), ca.sign()).await.unwrap();
+        connect_with(config(), other.sign()).await.unwrap_err();
+    }
+
+    #[tokio::test]
+    async fn trusts_a_replaced_ca_that_the_extra_ca_signed() {
+        for (old, new) in [
+            (&PKCS_ECDSA_P384_SHA384, &PKCS_ML_DSA_87),
+            (&PKCS_ML_DSA_87, &PKCS_ECDSA_P384_SHA384),
+            (&PKCS_ML_DSA_87, &PKCS_ML_DSA_87),
+        ] {
+            let (old, new) = (Authority::with(old), Authority::with(new));
+            let identity = || {
+                let mut identity = new.sign_for(&[HOST], FIRST_YEAR, 2120);
+                identity.chain.insert(1, old.certificate.clone());
+                identity
+            };
+            refusal(Some(&old), identity()).await;
+            let mut crossed = identity();
+            crossed.chain.insert(1, old.cross_sign(&new));
+            connect(Some(&old), crossed).await.unwrap();
+            connect(Some(&new), identity()).await.unwrap();
+        }
     }
 
     #[tokio::test]
