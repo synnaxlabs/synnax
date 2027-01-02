@@ -11,6 +11,7 @@
           {
             "channel": 1048586,
             "field": "value",
+            "name": "",
             "type": "channel"
           },
           {

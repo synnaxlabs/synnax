@@ -11,6 +11,7 @@ import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/group/v2"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v5"
+import "schemas/synnax/versions/resource/v0"
 import "schemas/x/versions/handle/v0"
 
 Key = uuid {
@@ -27,8 +28,9 @@ Video struct {
             names the video in files, links, and scripts. It is unique in its folder.
         """
     }
-    name    string        {
-        @doc value "is a human-readable name for the video view."
+    name    resource.Name {
+        @doc value           "is a human-readable name for the video view."
+        @validate min_length 1
     }
     channel channel.Key?  {
         @doc value "is the channel whose video the view shows, if any."

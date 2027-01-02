@@ -90,6 +90,12 @@ stat_dur_in -> math.avg(duration=500ms) -> stat_avg_dur_out
 stat_dur_in -> math.min(duration=500ms) -> stat_min_dur_out
 stat_dur_in -> math.max(duration=500ms) -> stat_max_dur_out
 
+// ─────────────────────── math.avg/min/max (window past the last time) ─
+
+stat_long_in -> math.avg(duration=100000d) -> stat_avg_long_out
+stat_long_in -> math.min(duration=100000d) -> stat_min_long_out
+stat_long_in -> math.max(duration=100000d) -> stat_max_long_out
+
 // ─────────────────────── math.avg/min/max (negative values) ─────────
 
 stat_neg_in -> math.avg() -> stat_neg_avg_out
@@ -443,6 +449,7 @@ STAT_VIRTUAL_INPUTS = [
     "stat_in",
     "stat_count_in",
     "stat_dur_in",
+    "stat_long_in",
     "stat_neg_in",
     "stat_edge_in",
     "stat_deriv_in",
@@ -458,6 +465,9 @@ STAT_STORED_OUTPUTS = [
     "stat_avg_dur_out",
     "stat_min_dur_out",
     "stat_max_dur_out",
+    "stat_avg_long_out",
+    "stat_min_long_out",
+    "stat_max_long_out",
     "stat_neg_avg_out",
     "stat_neg_min_out",
     "stat_neg_max_out",
@@ -578,6 +588,7 @@ class StlMath(ArcCase):
         self._verify_stat_count_window()
         self._verify_stat_count_window_negative()
         self._verify_stat_duration_window()
+        self._verify_stat_long_window()
         self._verify_stat_negative_values()
         self._verify_stat_all_identical()
         self._verify_stat_large_magnitudes()
@@ -729,6 +740,14 @@ class StlMath(ArcCase):
 
         self.log("[dur_min] Expecting 100.0 (batch 1 expired)")
         self.wait_for_eq("stat_min_dur_out", 100.0)
+
+    def _verify_stat_long_window(self) -> None:
+        self.log("Duration window that ends past the last timestamp")
+        self._write_many("stat_long_in", [10.0, 20.0])
+
+        self.wait_for_eq("stat_avg_long_out", 15.0)
+        self.wait_for_eq("stat_min_long_out", 10.0)
+        self.wait_for_eq("stat_max_long_out", 20.0)
 
     def _verify_stat_negative_values(self) -> None:
         self.log("Negative values: [-50, -10, -200, 100, -300, 75]")

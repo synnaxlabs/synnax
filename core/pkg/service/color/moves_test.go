@@ -125,6 +125,6 @@ var _ = Describe("Moves", func() {
 		}
 	}
 
-	svctestutil.DescribeTieredMoves("color", "colors", moves)
+	svctestutil.DescribeAppliedMoves("color", "colors", moves)
 	svctestutil.ItKeepsConcurrentMoves("color", moves)
 })

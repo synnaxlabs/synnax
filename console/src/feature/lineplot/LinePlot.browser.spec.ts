@@ -7,9 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color as namedColor, DataType, lineplot } from "@synnaxlabs/client";
+import {
+  type channel,
+  color as namedColor,
+  DataType,
+  lineplot,
+  type ranger,
+} from "@synnaxlabs/client";
 import { lineplot as pLineplot } from "@synnaxlabs/pluto/ether";
-import { bounds, box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import {
+  bounds,
+  box,
+  color,
+  dynamicWindow,
+  staticWindow,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -25,6 +40,7 @@ import {
   pickNamedColor,
   renderLinePlot,
   STUB_REGISTRY,
+  withChannelMenu,
   type WorkerAnswers,
 } from "@/feature/lineplot/testutil";
 import { findDownloadDialog } from "@/platform/framer/testutil";
@@ -245,6 +261,136 @@ describe("LinePlot context menu", () => {
     await openRangeMenu();
     expect(await screen.findByText("Set T0...")).toBeDefined();
     expect(screen.queryByText("Reset T0")).toBeNull();
+  });
+});
+
+describe("LinePlot legend menu", () => {
+  const renderPlot = async (
+    mode: "absolute" | "relative",
+    ...ranges: ranger.Ref[]
+  ): Promise<channel.Channel> => {
+    const data = await createDataChannel();
+    await renderLinePlot(withChannelMenu(ContentInPointer), {
+      linePlot: {
+        channels: { y1: [data.key] },
+        ranges,
+        axes: { x1: { key: "x1", kind: { type: "time", mode } } },
+      },
+      additionalRegistry: STUB_REGISTRY,
+      preloadedState: (key) => createPreloadedState(key),
+    });
+    return data;
+  };
+
+  const TIME_WINDOW: ranger.Ref = {
+    variant: "window",
+    window: staticWindow(TIME_RANGE),
+  };
+
+  const openEntryMenu = async (name: string): Promise<HTMLElement> => {
+    fireEvent.contextMenu(await screen.findByText(name));
+    return await screen.findByRole("menu");
+  };
+
+  it("should open the channel menu on a channel in absolute time", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    const menu = await openEntryMenu(data.name);
+    expect(within(menu).getByText(`Menu of channel ${data.key}`)).toBeDefined();
+    expect(within(menu).queryByText("Isolate in this range")).toBeNull();
+  });
+
+  it("should put the items of the plot first on a channel in relative time", async () => {
+    const data = await renderPlot("relative", TIME_WINDOW);
+    const menu = await openEntryMenu(data.name);
+    const items = within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent.trim());
+    expect(items.slice(0, 4)).toEqual([
+      "Isolate in this range",
+      "Isolate in all ranges",
+      "Hide in all ranges",
+      `Menu of channel ${data.key}`,
+    ]);
+  });
+
+  it("should download a channel on the time of the plot", async () => {
+    const windowOf = (start: number, end: number): ranger.Ref => ({
+      variant: "window",
+      window: staticWindow(
+        new TimeRange(
+          new TimeStamp(new Date(2020, 7, 23, start)),
+          new TimeStamp(new Date(2020, 7, 23, end)),
+        ),
+      ),
+    });
+    const data = await renderPlot("absolute", windowOf(9, 10), windowOf(11, 12));
+    const menu = await openEntryMenu(data.name);
+    fireEvent.click(await within(menu).findByText("Download data"));
+    const dialog = await findDownloadDialog();
+    expect(await within(dialog).findByText("2 times")).toBeDefined();
+    expect(dialog.textContent).toMatch(
+      /Aug 23, 2020 09:00:00.*Aug 23, 2020 .*12:00:00/,
+    );
+    expect(await within(dialog).findByText("1 selected")).toBeDefined();
+  });
+
+  it("should open the range menu on a saved range", async () => {
+    const range = await client.ranges.create({
+      name: uniqueName("lp_legend_menu"),
+      timeRange: TIME_RANGE,
+    });
+    await renderPlot("relative", { variant: "key", key: range.key });
+    const menu = await openEntryMenu(range.name);
+    const texts = ["Isolate", "Zoom to range", "Set T0...", "Open", "Rename", "Labels"];
+    for (const text of texts) expect(await within(menu).findByText(text)).toBeDefined();
+    expect(within(menu).queryByText("Undo")).toBeNull();
+  });
+
+  it("should keep the items of the plot alone on a time window", async () => {
+    await renderPlot("relative", TIME_WINDOW);
+    const name = await waitFor(() =>
+      getBySelector<HTMLElement>(document, ".pluto-legend-name__text"),
+    );
+    fireEvent.contextMenu(name);
+    const menu = await screen.findByRole("menu");
+    expect(await within(menu).findByText("Isolate")).toBeDefined();
+    expect(within(menu).queryByText("Labels")).toBeNull();
+    expect(within(menu).queryByText("Undo")).toBeNull();
+  });
+
+  it("should open the menu of the plot on a live window in relative time", async () => {
+    await renderPlot("relative", TIME_WINDOW, {
+      variant: "window",
+      window: dynamicWindow(TimeSpan.minutes(5)),
+    });
+    const liveName = await waitFor(() => {
+      const names = document.querySelectorAll(".pluto-legend-name__text");
+      expect(names).toHaveLength(2);
+      return names[1];
+    });
+    fireEvent.contextMenu(liveName);
+    const menu = await screen.findByRole("menu");
+    expect(await within(menu).findByText("Undo")).toBeDefined();
+    expect(within(menu).queryByText("Isolate")).toBeNull();
+  });
+
+  it("should open the menu of the plot on a deleted channel in absolute time", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    await screen.findByText(data.name);
+    const legend = getBySelector<HTMLElement>(document, ".pluto-legend");
+    await client.channels.delete(data.key);
+    fireEvent.contextMenu(await within(legend).findByText("Deleted channel"));
+    expect(await screen.findByText("Undo")).toBeDefined();
+    expect(screen.queryByText(`Menu of channel ${data.key}`)).toBeNull();
+  });
+
+  it("should open the menu of the plot off the legend", async () => {
+    const data = await renderPlot("absolute", TIME_WINDOW);
+    await screen.findByText(data.name);
+    openPlotMenu();
+    const menu = await screen.findByRole("menu");
+    expect(await within(menu).findByText("Undo")).toBeDefined();
+    expect(within(menu).queryByText(`Menu of channel ${data.key}`)).toBeNull();
   });
 });
 

@@ -64,7 +64,7 @@ export const TreeItemContent = ({
           status={status.keepVariants(deviceStatus?.variant, "disabled")}
           highlight={highlight}
         />
-        <Tree.MatchGroup id={resource.id} />
+        <Tree.MatchGroup itemKey={resource.key} />
         {nodes[rest.index].expanded && ports}
         {location !== "" && (
           <Location.Location

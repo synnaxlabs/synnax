@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 
 import { channel } from "@/channel";
 import type Synnax from "@/client";
@@ -94,7 +95,7 @@ export const builtinsFetches = (
 ): Promise<unknown>[] =>
   send.mock.calls.flatMap(([target, req], i) =>
     isBuiltinsFetch(target, req)
-      ? [send.mock.results[i].value as Promise<unknown>]
+      ? [mustAt(send.mock.results, i).value as Promise<unknown>]
       : [],
   );
 

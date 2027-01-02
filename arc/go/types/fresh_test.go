@@ -202,4 +202,19 @@ var _ = Describe("Freshen", func() {
 		Expect(fresh.ChanDirection).To(Equal(types.ChanDirectionRead))
 		Expect(fresh.Elem.Name).To(Equal("node_T"))
 	})
+
+	It("Should share a fresh variable with a type in its unit", func() {
+		constraint := types.NumericConstraint()
+		tv := types.Variable("T", &constraint)
+		fresh := types.Freshen(types.Function(types.FunctionProperties{
+			Inputs: types.Params{{Name: "input", Type: tv}},
+			Outputs: types.Params{
+				{Name: "output", Type: types.WithUnitOf(types.F64(), tv)},
+			},
+		}), "node")
+		in, out := fresh.Inputs[0].Type, fresh.Outputs[0].Type
+		Expect(in.Name).To(Equal("node_T"))
+		Expect(types.HasUnitOf(in)).To(BeFalse())
+		Expect(out).To(Equal(types.WithUnitOf(types.F64(), in)))
+	})
 })

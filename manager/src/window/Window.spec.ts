@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -207,6 +207,18 @@ describe("Window", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
+    it.each<[string, Core.Change["type"]]>([
+      ["Stop", "stop"],
+      ["Restart", "restart"],
+    ])("should %s at once while nothing records", (name, type) => {
+      const { change } = renderWindow(
+        pretendSnapshot("running", { state: { activities: [] } }),
+      );
+      fireEvent.click(button(new RegExp(`^${name}`)));
+      expect(change).toHaveBeenCalledExactlyOnceWith({ type });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
     it("should name the tasks that stay stopped, and list them first", () => {
       renderWindow(pretendSnapshot());
       fireEvent.click(button(/^Stop/));
@@ -391,10 +403,10 @@ describe("Window", () => {
       const { change } = renderWindow(left);
       expect(screen.getByText("Use 15 to 256 characters")).toBeTruthy();
       const field = screen.getByLabelText("New password");
-      ["a".repeat(14), "a".repeat(257)].forEach((value) => {
+      for (const value of ["a".repeat(14), "a".repeat(257)]) {
         fireEvent.change(field, { target: { value } });
         fireEvent.click(button(/^Finish setup/));
-      });
+      }
       expect(change).not.toHaveBeenCalled();
     });
 

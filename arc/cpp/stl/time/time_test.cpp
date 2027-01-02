@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -441,12 +441,10 @@ TEST(IntervalTest, OnlyFiresOnTimerTick) {
     ASSERT_TRUE(changed_called);
 }
 
-/// @brief Test that a non-positive live period parks the interval: no fire,
-/// no deadline, and the warning reports only once.
-TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
-    TestSetup setup("interval", "period", 0);
-    Interval node(setup.make_node());
-
+/// @brief expects node, whose live span is not positive, to park: it fires nothing,
+/// sets no deadline, and reports one warning with message.
+template<typename Node>
+void expect_parks_once(Node &node, const std::string &message) {
     std::vector<x::errors::Error> reported;
     int deadline_calls = 0;
     bool changed_called = false;
@@ -465,7 +463,16 @@ TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0s.");
+    EXPECT_EQ(reported[0].data(), message);
+}
+
+/// @brief Test that a non-positive live period parks the interval: no fire,
+/// no deadline, and the warning reports only once.
+TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
+    TestSetup setup("interval", "period", 0);
+    Interval node(setup.make_node());
+
+    expect_parks_once(node, "The interval period must be positive, not 0s.");
 }
 
 /// @brief Test that reset re-arms the non-positive period warning.
@@ -810,25 +817,7 @@ TEST(WaitTest, ParksAndReportsOnceOnNonPositiveDuration) {
     TestSetup setup("wait", "duration", 0);
     Wait node(setup.make_node());
 
-    std::vector<x::errors::Error> reported;
-    int deadline_calls = 0;
-    bool changed_called = false;
-    auto ctx = make_context(x::telem::TimeSpan(0));
-    ctx.mark_changed = [&](size_t) { changed_called = true; };
-    ctx.set_deadline = [&](x::telem::TimeSpan, x::telem::TimeSpan) {
-        deadline_calls++;
-    };
-    ctx.report_error = [&](const x::errors::Error &e) { reported.push_back(e); };
-
-    ASSERT_NIL(node.next(ctx));
-    ctx.cycle.elapsed = x::telem::SECOND;
-    ASSERT_NIL(node.next(ctx));
-
-    EXPECT_FALSE(changed_called);
-    EXPECT_EQ(deadline_calls, 0);
-    ASSERT_EQ(reported.size(), 1);
-    EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0s.");
+    expect_parks_once(node, "The wait duration must be positive, not 0s.");
 }
 
 /// @brief An interval should fire on its deadline and not one nanosecond before it.

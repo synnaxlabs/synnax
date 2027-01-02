@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,11 @@
 
 import { box, type dimensions, type xy } from "@synnaxlabs/x";
 import { useReactFlowStoreApi } from "@xyflow/react";
+import { use } from "react";
 
+import type { Group } from "@/schematic/group";
+import { Keepout } from "@/schematic/keepout";
+import { Node } from "@/schematic/node";
 import { Diagram } from "@/vis/diagram";
 
 /** GAP is the space between nodes and a copy of them. */
@@ -23,6 +27,9 @@ export interface Measured {
   sizeOf: (node: string) => dimensions.Dimensions | null;
   /** centerOf returns the center of a node, or null before it has a size. */
   centerOf: (node: string) => xy.XY | null;
+  /** boxOf returns the box that a node draws in, with its names and its frame, or null
+   * before it has a size. */
+  boxOf: Group.BoxOf;
   /** besideOf returns the shift that puts a copy of the nodes to their right, on the
    * grid. */
   besideOf: (nodes: readonly string[]) => xy.XY;
@@ -31,6 +38,7 @@ export interface Measured {
 /** useMeasured reads what the diagram measures of each node when it is called. */
 export const useMeasured = (): Measured => {
   const { nodesStore } = useReactFlowStoreApi();
+  const keepout = use(Keepout.Context);
   const nodeOf = (key: string) => nodesStore.getState().nodeLookup.get(key);
   const sizeOf = (key: string): dimensions.Dimensions | null => {
     const { width, height } = nodeOf(key)?.measured ?? {};
@@ -48,6 +56,12 @@ export const useMeasured = (): Measured => {
       if (node == null || size == null) return null;
       const { x, y } = node.internals.positionAbsolute;
       return { x: x + size.width / 2, y: y + size.height / 2 };
+    },
+    boxOf: (key) => {
+      const node = nodeOf(key);
+      if (node == null || sizeOf(key) == null) return null;
+      const body = Diagram.internalNodeBox(node);
+      return Node.GroupBox.drawnBox({ box: body, reach: keepout?.extents().get(key) });
     },
     besideOf: (keys) => {
       const boxes = keys.flatMap((key) => {

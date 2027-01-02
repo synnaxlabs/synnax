@@ -27,8 +27,11 @@ removes the entry when:
 
 - its pull request conflicts, or the queue could build no merge group for it, or
 - the Review gate or the CodeQL gate of its merge group failed, or
-- the CI run of its merge group failed, and Merge - Rerun no longer reruns it: the run
-  is past its first attempt, or it completed more than WAIT ago, or
+- the CI run of its merge group failed a check in stable_checks.py, which no rerun
+  fixes, and the nearest group ahead that ran the check passed it, or no group ahead
+  ran it. Else an entry ahead can be the cause, so the script waits for it, or
+- the CI run failed in another way, and Merge - Rerun no longer reruns it: the run is
+  past its first attempt, or it completed more than WAIT ago, or
 - the CI run passed more than WAIT ago, so another required check failed.
 
 When each failed job of the CI run is in INFRA, the script reruns the failed jobs in
@@ -50,19 +53,24 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+# python3 -I leaves the folder of the script out of the path.
+sys.path.insert(0, str(Path(__file__).parent))
+
+import stable_checks
+from stable_checks import Check
+
 WAIT = timedelta(minutes=10)
-# A CI run attempt of a merge group ends within this time, with a margin over the 360
-# minute timeout of its Fail fast job, which lasts as long as the attempt.
+# A CI run attempt of a merge group ends well within this time.
 STACK_WAIT = timedelta(hours=7)
 FAILED = ("failure", "timed_out")
+# The annotation on a job that reached its timeout.
+TIMED_OUT = "exceeded the maximum execution time"
 GATE_FAILED = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE")
-NOT_CHECKS = ("OK", "Fail fast", "Wake the shepherd")
+NOT_CHECKS = ("OK", "Wake the shepherd")
 # Jobs that run no check, so their failure is a fault of the CI system. A job name is
 # "<job>" or "<workflow job> / <job>".
 INFRA = ("Wait for turn",)
 MAX_ATTEMPTS = 3
-# A job that Fail fast cancels ends after Fail fast saw the failure.
-CANCEL_MARGIN = timedelta(seconds=10)
 QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: "main") {
@@ -223,15 +231,40 @@ def _flag_stack(read: Api, write: Api, repo: str, entry: Entry) -> Line | None:
     return Line(line, act=True)
 
 
+def _at_fault(
+    check: Check,
+    ahead: list[Entry],
+    run_of: Callable[[str], Run | None],
+    jobs_of: Callable[[int], list[Job]],
+) -> bool:
+    """Returns True when no entry in ahead can be the cause of the failed check. A merge
+    group holds the changes of each group ahead of it, so the nearest one that ran the
+    check decides."""
+    for entry in sorted(ahead, key=lambda e: e["position"], reverse=True):
+        commit = entry["headCommit"]
+        run = run_of(commit["oid"]) if commit else None
+        if run is None:
+            return False
+        jobs = jobs_of(run["id"])
+        # GitHub can mark this entry UNMERGEABLE a little later.
+        if stable_checks.failed(jobs):
+            return False
+        passed = stable_checks.passed(check, run, jobs)
+        if passed is not None:
+            return passed
+    return True
+
+
 def choose(
     entries: list[Entry],
     run_of: Callable[[str], Run | None],
     gates_of: Callable[[str], list[str]],
+    jobs_of: Callable[[int], list[Job]],
     now: datetime,
 ) -> tuple[Entry, Run | None] | None:
     """Returns the entry to remove and the CI run of its merge group, or None. run_of
     returns the newest CI run of a commit, or None when it has none. gates_of returns
-    the required gates that failed on a commit."""
+    the required gates that failed on a commit. jobs_of returns the jobs of a run."""
     for entry in sorted(entries, key=lambda e: e["position"]):
         if entry["state"] != "UNMERGEABLE":
             continue
@@ -246,6 +279,13 @@ def choose(
         run = run_of(commit["oid"])
         if run is None or run["status"] != "completed":
             return None
+        if run["conclusion"] != "success" and (
+            checks := stable_checks.failed(jobs_of(run["id"]))
+        ):
+            ahead = [e for e in entries if e["position"] < entry["position"]]
+            if any(_at_fault(c, ahead, run_of, jobs_of) for c in checks):
+                return entry, run
+            return None
         recent = datetime.fromisoformat(run["updated_at"]) > now - WAIT
         if recent and (run["conclusion"] == "success" or run["run_attempt"] == 1):
             return None
@@ -253,26 +293,20 @@ def choose(
     return None
 
 
-def failed_jobs(jobs: list[Job]) -> list[str]:
-    """Returns the jobs that failed the run: each failed or timed out job, and each
-    cancelled job with a runner that ended before Fail fast cancelled the run, such as
-    a job at its timeout."""
-    ends = [j["completed_at"] for j in jobs if j["name"] == "Fail fast"]
-    stop = ends[0] if ends else None
-    out = []
-    for j in jobs:
-        if j["name"] in NOT_CHECKS:
-            continue
-        if j["conclusion"] in FAILED or (
-            j["conclusion"] == "cancelled"
-            and j["runner_id"]
-            and stop is not None
-            and j["completed_at"]
-            and datetime.fromisoformat(j["completed_at"])
-            < datetime.fromisoformat(stop) - CANCEL_MARGIN
-        ):
-            out.append(j["name"])
-    return out
+def failed_jobs(jobs: list[Job], notes_of: Callable[[int], str]) -> list[str]:
+    """Returns the jobs that failed the run: each failed or timed out job. A job at its
+    timeout can end as cancelled, and the runner fleet controller then cancels the other
+    jobs, so a run with no failed job returns the cancelled job that ended first, when
+    GitHub notes that it timed out. notes_of returns the annotations of a job."""
+    jobs = [j for j in jobs if j["name"] not in NOT_CHECKS]
+    failed = [j["name"] for j in jobs if j["conclusion"] in FAILED]
+    cancelled = [
+        j for j in jobs if j["conclusion"] == "cancelled" and j["completed_at"]
+    ]
+    if failed or not cancelled:
+        return failed
+    first = min(cancelled, key=lambda j: datetime.fromisoformat(j["completed_at"]))
+    return [first["name"]] if TIMED_OUT in notes_of(first["id"]) else []
 
 
 def infra_only(failed: list[str]) -> bool:
@@ -285,15 +319,22 @@ def _named(failed: list[str]) -> str:
     return f"`{failed[0]}` failed{more}"
 
 
-def reason(run: Run | None, gates: list[str], failed: list[str]) -> str:
+def reason(
+    run: Run | None, gates: list[str], failed: list[str], checks: list[Check]
+) -> str:
     """Returns the reason to post for the removal of an entry, as a short clause. gates
-    holds the required gates that failed on its merge group commit."""
+    holds the required gates that failed on its merge group commit, and checks the
+    failed checks that no rerun fixes."""
     if run is None and gates:
         return f"{' and '.join(f'`{g}`' for g in gates)} failed"
     if run is None:
         return "conflicts with main or an entry ahead"
     if run["conclusion"] == "success":
         return "CI passed, but another required check failed"
+    if checks:
+        steps = " and ".join(dict.fromkeys(f"`{c.step}`" for c in checks))
+        jobs = list(dict.fromkeys([*(c.job for c in checks), *failed]))
+        return f"{_named(jobs)} at {steps}, which a rerun cannot fix"
     if failed:
         return _named(failed)
     return f"CI ended `{run['conclusion']}`"
@@ -355,6 +396,7 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
     )
     entries = json.loads(out)["data"]["repository"]["mergeQueue"]["entries"]["nodes"]
 
+    @cache
     def run_of(sha: str) -> Run | None:
         runs = read(
             f"repos/{repo}/actions/workflows/ci.yaml/runs?head_sha={sha}"
@@ -372,6 +414,20 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
         )
         return failed_gates(json.loads(out)["data"]["repository"]["object"])
 
+    @cache
+    def jobs_of(run_id: int) -> list[Job]:
+        out = read(
+            f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100",
+            *("--paginate", "--jq", stable_checks.JOBS),
+        )
+        return [json.loads(j) for j in out.split("\n") if j]
+
+    def notes_of(job_id: int) -> str:
+        return read(
+            f"repos/{repo}/check-runs/{job_id}/annotations?per_page=100",
+            *("--paginate", "--jq", ".[].message"),
+        )
+
     stack = stalled_stack(entries, run_of, now)
     if stack is not None:
         entry, orphan = stack
@@ -384,20 +440,16 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
                     file=sys.stderr,
                 )
         return _flag_stack(read, write, repo, entry)
-    chosen = choose(entries, run_of, gates_of, now)
+    chosen = choose(entries, run_of, gates_of, jobs_of, now)
     if chosen is None:
         return None
     entry, run = chosen
     pull = entry["pullRequest"]
     failed: list[str] = []
+    checks: list[Check] = []
     if run is not None and run["conclusion"] != "success":
-        jobs = read(
-            f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100",
-            "--paginate",
-            "--jq",
-            ".jobs[] | {name, conclusion, runner_id, completed_at} | tojson",
-        )
-        failed = failed_jobs([json.loads(j) for j in jobs.split("\n") if j])
+        failed = failed_jobs(jobs_of(run["id"]), notes_of)
+        checks = stable_checks.failed(jobs_of(run["id"]))
         if infra_only(failed) and run["run_attempt"] < MAX_ATTEMPTS:
             rerun(
                 f"repos/{repo}/actions/runs/{run['id']}/rerun-failed-jobs", "-X", "POST"
@@ -409,7 +461,7 @@ def sweep(read: Api, write: Api, rerun: Api, repo: str, now: datetime) -> Line |
             )
     commit = entry["headCommit"]
     gates = gates_of(commit["oid"]) if commit and run is None else []
-    why = reason(run, gates, failed)
+    why = reason(run, gates, failed, checks)
     url = run["html_url"] if run else f"https://github.com/{repo}/pull/{pull['number']}"
     line = f"Removed #{pull['number']}: {why}. {url}"
     names = ", ".join(f"`{j}`" for j in failed)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -130,6 +130,8 @@ export interface WorldOptions extends ConnectionOptions {
 export interface World {
   /** Name of the imported project, for selection at login. */
   project: string;
+  /** Names of the channels the stand created. */
+  channels: string[];
   /** Every line the stand has written to its sequence log, oldest first. */
   logged: readonly string[];
   /** read returns a sensor's latest written value. Throws on an unknown sensor. */
@@ -379,6 +381,7 @@ const hardware = async (
     name: "Stand DAQ",
     type: "ni_analog_read",
     rack: rack.key,
+    project: proj,
     config: ni.analogReadConfigZ.parse({ sampleRate: 1000, streamRate: 25, channels }),
   });
   await client.panels.create({
@@ -531,11 +534,14 @@ export const testStand = async ({
       const logs: string[] = [];
       while (time.add(SAMPLE).beforeEq(target)) {
         time = time.add(SAMPLE);
+        let logTime = time;
         for (const [v, value] of pending) {
           if (stand.state[v] === value) continue;
           stand.state[v] = value;
           if (UNLOGGED.has(v)) continue;
-          logStamps.push(time);
+          // Valves can change in one sample, and the Core refuses a repeated time.
+          logStamps.push(logTime);
+          logTime = logTime.add(TimeSpan.MILLISECOND);
           logs.push(`${VALVES[v]} ${flowing(stand, v) ? "open" : "closed"}`);
         }
         pending.clear();
@@ -565,6 +571,7 @@ export const testStand = async ({
 
   return {
     project: imported.name,
+    channels: [...keys.keys()],
     logged,
     now,
     read: (sensor) => {

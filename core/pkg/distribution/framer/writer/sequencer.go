@@ -29,21 +29,29 @@ type sequencer struct {
 func (s *sequencer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(s.Out)
-	ctx.Go(func(ctx context.Context) error {
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case req, ok := <-s.In.Outlet():
-				if !ok {
-					return nil
-				}
-				s.seqNum++
-				req.SeqNum = s.seqNum
-				if err := signal.SendUnderContext(ctx, s.Out.Inlet(), req); err != nil {
-					return err
-				}
+	ctx.Go(s.stamp, o.Signal...)
+}
+
+// Run implements confluence.Runner.
+func (s *sequencer) Run(ctx context.Context) error {
+	defer s.Out.Close()
+	return s.stamp(ctx)
+}
+
+func (s *sequencer) stamp(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case req, ok := <-s.In.Outlet():
+			if !ok {
+				return nil
+			}
+			s.seqNum++
+			req.SeqNum = s.seqNum
+			if err := signal.SendUnderContext(ctx, s.Out.Inlet(), req); err != nil {
+				return err
 			}
 		}
-	}, o.Signal...)
+	}
 }

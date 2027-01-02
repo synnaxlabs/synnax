@@ -38,6 +38,10 @@ const handlers: Handlers = {
     state.expression = expression;
     return { inverse: [setExpression({ expression: prev })], targets: ["expression"] };
   },
+  followUnit: (state, { channel }) => {
+    state.units = state.units.filter((u) => u.channel !== channel);
+    return { inverse: [], targets: ["units"] };
+  },
   ...actions.createFieldHandlers(documentZ),
 };
 

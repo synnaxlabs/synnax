@@ -50,7 +50,7 @@ export const useCheck = ({ key, form }: UseCheckParams): void => {
         const problems = await client.icds.check({ ...v, key });
         // The form changed while the check ran, so its problems are out of date.
         if (!deep.equal(value(), v)) return;
-        marked.forEach(clearStatus);
+        for (const target of marked) clearStatus(target);
         marked = markProblems(problems, v, setStatus);
       }, "Failed to check");
     run();

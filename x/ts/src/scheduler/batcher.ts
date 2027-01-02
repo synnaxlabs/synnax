@@ -64,7 +64,7 @@ export class Batcher<Req, Res = void> {
     try {
       await this.exec(batch);
     } catch (exc) {
-      batch.forEach(({ reject }) => reject(exc));
+      for (const { reject } of batch) reject(exc);
     } finally {
       this.running.delete(batch);
     }
@@ -80,8 +80,8 @@ export class Batcher<Req, Res = void> {
     this.timer = null;
     const batch = this.pending;
     this.pending = null;
-    batch?.forEach(({ reject }) => reject(reason));
-    this.running.forEach((b) => b.forEach(({ reject }) => reject(reason)));
+    for (const { reject } of batch ?? []) reject(reason);
+    for (const b of this.running) for (const { reject } of b) reject(reason);
     this.running.clear();
   }
 }

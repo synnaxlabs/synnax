@@ -112,8 +112,9 @@ type CreateResponse struct {
 }
 
 // Create creates an API key for the caller, or for another user or rack. It returns a
-// validation error when the API key method is off, the name is empty, the subject is
-// not a user or rack that exists, or the expiry is not one the Core allows.
+// validation error when the API key method is off, the name is empty or has whitespace
+// at an end, the subject is not a user or rack that exists, or the expiry is not one
+// the Core allows.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,

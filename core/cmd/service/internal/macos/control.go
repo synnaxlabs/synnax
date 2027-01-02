@@ -12,6 +12,7 @@
 package macos
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -217,7 +218,7 @@ func change(f func() error) func() ([]byte, error) {
 // The answer to a line that starts with "core" holds the ID of the process that updates
 // the Core. For each request of an administrator from "update" on, another process
 // reads the rest and answers.
-func (h Host) Answer(conn net.Conn, actions Actions) error {
+func (h Host) Answer(ctx context.Context, conn net.Conn, actions Actions) error {
 	if err := conn.SetDeadline(time.Now().Add(requestTimeout)); err != nil {
 		return err
 	}
@@ -235,7 +236,7 @@ func (h Host) Answer(conn net.Conn, actions Actions) error {
 		if _, err = io.ReadFull(conn, authorization); err != nil {
 			return err
 		}
-		err = h.authorize(authorization)
+		err = h.authorize(ctx, authorization)
 	}
 	if err == nil {
 		if data, err = req.do(); err == nil && req.handsOver {
