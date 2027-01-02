@@ -164,8 +164,12 @@ var _ = Describe("Builtins", func() {
 			module("export func f(len f64) f64 {\n    return len\n}"),
 			program("import lib\nlen_2 := 1.0\ny := lib.f(len=len_2)"),
 		)
-		Expect(res[0].Text).To(Equal("export func f(len_3 f64) f64 {\n    return len_3\n}"))
-		Expect(res[1].Text).To(Equal("import lib\nlen_2 := 1.0\ny := lib.f(len_3=len_2)"))
+		Expect(
+			res[0].Text,
+		).To(Equal("export func f(len_3 f64) f64 {\n    return len_3\n}"))
+		Expect(
+			res[1].Text,
+		).To(Equal("import lib\nlen_2 := 1.0\ny := lib.f(len_3=len_2)"))
 	})
 
 	It("Should rename an input of a graph function in its body", func(
