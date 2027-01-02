@@ -406,7 +406,6 @@ var _ = Describe("Free space of the disk", func() {
 			l := open(ctx)
 			fullIn := func() *telem.TimeSpan {
 				GinkgoHelper()
-				read(0)
 				return MustBeOK(l.DiskSpace()).FullIn
 			}
 			// 499 GB last 19.96 hours at 25 GB an hour, and the fall must take a fifth.
