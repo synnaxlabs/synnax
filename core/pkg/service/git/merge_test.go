@@ -180,6 +180,17 @@ var _ = Describe("Merge", func() {
 		Expect(tryHead(ctx, "main")).To(Equal(base))
 	})
 
+	It("Should return the side that holds the other", func(ctx SpecContext) {
+		b := storeMerge(ctx, content{"a.json": "1"})
+		next := storeMerge(ctx, content{"a.json": "2"}, b)
+		for _, m := range []git.Merge{
+			{Base: b, Into: b, From: next},
+			{Base: b, Into: next, From: b},
+		} {
+			Expect(tryMerge(ctx, m)).To(Equal(result{hash: next}))
+		}
+	})
+
 	It("Should refuse a merge with no author or message", func(ctx SpecContext) {
 		a := storeMerge(ctx, content{"a.json": "1"})
 		Expect(tryMerge(ctx, git.Merge{

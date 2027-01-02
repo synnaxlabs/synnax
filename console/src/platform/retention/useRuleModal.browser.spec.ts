@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,14 +159,14 @@ const pushEnter = async (search: string): Promise<void> => {
 const isDisabled = (button: HTMLElement): boolean =>
   button.getAttribute("aria-disabled") === "true";
 
-/** Waits until the button takes a click, then clicks it, which closes the dialog. */
+/**
+ * Clicks the button as soon as it takes a click, which closes the dialog. The check and
+ * the click are one step, because each new preview disables the button for a moment.
+ */
 const press = async (name: string): Promise<void> => {
-  const button = await waitFor(() => {
-    const found = findButton(name);
-    expect(isDisabled(found)).toBe(false);
-    return found;
-  });
-  await act(async () => {
+  await waitFor(() => {
+    const button = findButton(name);
+    expect(isDisabled(button)).toBe(false);
     fireEvent.click(button);
   });
   await waitFor(() => expect(screen.queryByText(/^Applies to/)).toBeNull());

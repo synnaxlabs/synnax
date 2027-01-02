@@ -189,6 +189,12 @@ func (r *unitRecord) same(other *unitRecord) bool {
 		slices.Equal(r.folders, other.folders) && r.content.same(other.content)
 }
 
+// equal reports whether r and other are the same and have the same retention rule.
+func (r *unitRecord) equal(other *unitRecord) bool {
+	return r.same(other) &&
+		(r.rule == nil && other.rule == nil || r.rule.same(other.rule))
+}
+
 // same reports whether c and other hold the same. A channel that only one of them names
 // a unit for does not differ: an apply keeps the unit that it has.
 func (c fileContent) same(other fileContent) bool {
@@ -270,10 +276,15 @@ type unitFolder struct {
 	holds set.Set[string]
 }
 
-// foldersOf returns each folder that holds a record of recs, by its scope and names.
+// foldersOf returns each folder that holds a record of recs, by its scope and names. It
+// leaves out the folders of devices: each one is below a rack, which is not in the
+// unit, and can hold the devices of other projects too.
 func foldersOf(recs []*unitRecord) map[string]*unitFolder {
 	folders := make(map[string]*unitFolder)
 	for _, r := range recs {
+		if resource.IsDevice(r.typ) {
+			continue
+		}
 		dir := path.Dir(r.filePath)
 		for n := len(r.folders); n > 0; n, dir = n-1, path.Dir(dir) {
 			scope := folderScope(r.typ)
