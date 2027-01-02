@@ -425,23 +425,18 @@ func (w Writer) settleUnits(
 	output channel.Channel,
 	c Calculation,
 ) ([]channel.UnitUse, error) {
-	ignoring, following := c, c
-	following.Units = channel.FollowUnits(c.Units)
-	if len(following.Units) == len(c.Units) {
+	following := channel.FollowUnits(c.Units)
+	if len(following) == len(c.Units) {
 		return c.Units, nil
 	}
-	clocks, err := w.svc.Clocks(ctx, w.tx, c.Reads)
+	cfg, err := w.svc.compilerConfig(ctx, w.tx, output, c)
 	if err != nil {
 		return nil, err
 	}
 	var mods [2]compiler.Module
-	for i, calc := range [2]Calculation{ignoring, following} {
-		mods[i], err = compiler.CompileIn(ctx, w.tx, compiler.Config{
-			ChannelService: w.channels,
-			Channel:        output,
-			Calculation:    calc,
-			Clocks:         clocks,
-		})
+	for i, units := range [2][]channel.UnitUse{c.Units, following} {
+		cfg.Calculation.Units = units
+		mods[i], err = compiler.CompileIn(ctx, w.tx, cfg)
 		switch {
 		case refusesCalculation(err):
 			return c.Units, nil
@@ -453,7 +448,7 @@ func (w Writer) settleUnits(
 		!maps.Equal(mods[0].Dependencies.Units, mods[1].Dependencies.Units) {
 		return c.Units, nil
 	}
-	return following.Units, nil
+	return following, nil
 }
 
 // rewrite compiles c, which a heal of a channel path or EditText rewrote in the

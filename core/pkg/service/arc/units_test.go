@@ -83,6 +83,24 @@ var _ = Describe("Units", func() {
 		Eventually(func() []channel.Key { return retrieveArc(ctx, key).Base().Reads }).
 			Should(ConsistOf(reads))
 	}
+	// breakArc adds a line that does not compile to the end of the Arc with key.
+	breakArc := func(ctx context.Context, key arc.Key) {
+		GinkgoHelper()
+		doc := textOf(retrieveArc(ctx, key).Base()).Doc
+		client := crdt.New(2)
+		client.Load(doc.Inserts, doc.Deletes)
+		end := len([]rune(textOf(retrieveArc(ctx, key).Base()).Materialize().Raw))
+		ops := client.Insert(end, "au_missing -> au_out")
+		edits := make([]arc.Action, 0, len(ops))
+		for _, op := range ops {
+			edits = append(edits, arc.NewInsertCharAction(arc.InsertCharPayload{
+				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
+			}))
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, key, edits...)
+		})).To(Succeed())
+	}
 	adopt := func(
 		ctx context.Context,
 		labels map[channel.Key]channel.UnitLabel,
@@ -1744,6 +1762,22 @@ var _ = Describe("Units", func() {
 				BeEmpty()),
 		)
 
+		It("Should name the numbers of an Arc with an error on another line", func(
+			ctx SpecContext,
+		) {
+			ch := late(ctx, "lc_broken")
+			label(ctx, &ch, "psi")
+			key := create(
+				ctx, arc.TypeAutomation, "lc_breaking", "lc_broken > 50psi -> au_out\n",
+			)
+			used(ctx, key, ch.Key())
+			breakArc(ctx, key)
+			Expect(affected(ctx, labeled(ch, "bar"))).
+				To(ConsistOf(HaveField("Changes", ConsistOf(
+					channel.ProgramChange{Line: 1, Message: "50psi is 3.44738 bar"},
+				))))
+		})
+
 		DescribeTable(
 			"Should name a program that kept a unit whose label changes",
 			func(ctx SpecContext, name string, corrected func(channel.Channel) channel.UnitKey) {
@@ -2011,20 +2045,7 @@ var _ = Describe("Units", func() {
 				"func odd() bool { return mc_broken % i16(2) == i16(1) }\n"+
 				"time.interval(1s) -> odd() -> au_out\n")
 			used(ctx, key, ch.Key())
-			doc := textOf(retrieveArc(ctx, key).Base()).Doc
-			client := crdt.New(2)
-			client.Load(doc.Inserts, doc.Deletes)
-			end := len([]rune(textOf(retrieveArc(ctx, key).Base()).Materialize().Raw))
-			ops := client.Insert(end, "mc_missing -> au_out")
-			edits := make([]arc.Action, 0, len(ops))
-			for _, op := range ops {
-				edits = append(edits, arc.NewInsertCharAction(arc.InsertCharPayload{
-					ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-				}))
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Apply(ctx, key, edits...)
-			})).To(Succeed())
+			breakArc(ctx, key)
 			Expect(affected(ctx, to(ch, "bar"))).To(changes(
 				HaveField("Refused", BeFalse()),
 			))

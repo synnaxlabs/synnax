@@ -167,6 +167,9 @@ type unitView struct {
 	changes channel.Changes
 	// reported is true when the analysis reports each conversion between units.
 	reported bool
+	// refusals is true when only the reasons count why an Arc that compiles now would
+	// not compile.
+	refusals bool
 }
 
 // compileUnits compiles a as if base were its base, with the units of view, and a
@@ -416,58 +419,18 @@ func (s *Service) channelChanges(
 	}
 	// A program that keeps its units compiles to the same code, unless a channel now
 	// gives it another data type.
-	var changed []channel.ProgramChange
-	if corrected {
-		var program channel.AffectedProgram
-		program, err = s.changesOf(ctx, base.Key, view)
-		changed = program.Changes
-	} else if retyped {
-		changed, err = s.refusals(ctx, base.Key, view)
+	view.refusals = !corrected
+	if corrected || retyped {
+		program, err := s.changesOf(ctx, base.Key, view)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, program.Changes...)
 	}
-	if err != nil {
-		return nil, err
-	}
-	found = append(found, changed...)
 	if rounded && len(found) == 0 && a.Type() == TypeAutomation {
 		found = []channel.ProgramChange{{Message: decimalsChange}}
 	}
 	return found, nil
-}
-
-// refusals returns each reason why the Arc with key does not compile with view, and
-// none when it does not compile without it.
-func (s *Service) refusals(
-	ctx context.Context,
-	key Key,
-	view unitView,
-) ([]channel.ProgramChange, error) {
-	return resolver.CompileConsistent(ctx, s.cfg.DB, func(
-		snap gorp.Snapshot,
-		lookups *resolver.Lookups,
-	) ([]channel.ProgramChange, error) {
-		a, hash, err := s.retrieveHashed(ctx, snap, key)
-		if err != nil {
-			return nil, err
-		}
-		base := a.Base()
-		s.recordArc(lookups, key, hash, base)
-		_, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, unitView{})
-		if err != nil || !compiled {
-			return nil, err
-		}
-		if _, compiled, err = s.compileUnits(
-			ctx, snap, lookups, a, base, view,
-		); err != nil || compiled {
-			return nil, err
-		}
-		changes, err := s.compareUnits(ctx, snap, lookups, a, base, view)
-		if err != nil {
-			return nil, err
-		}
-		return lo.Filter(changes, func(c channel.ProgramChange, _ int) bool {
-			return c.Refused
-		}), nil
-	})
 }
 
 // users returns the Arcs that read or write a channel of keys.
@@ -557,17 +520,48 @@ func (s *Service) compareUnits(
 	next Base,
 	view unitView,
 ) ([]channel.ProgramChange, error) {
-	before, err := s.analyzeUnits(ctx, snap, lookups, a, a.Base(), unitView{})
+	before, worked, err := s.compileUnits(
+		ctx, snap, lookups, a, a.Base(), unitView{},
+	)
 	if err != nil {
 		return nil, err
 	}
-	after, err := s.analyzeUnits(ctx, snap, lookups, a, next, view)
+	after, works, err := s.compileUnits(ctx, snap, lookups, a, next, view)
+	if err != nil || view.refusals && (works || !worked) {
+		return nil, err
+	}
+	if worked && works {
+		same, err := sameProgram(before, after)
+		if a.Type() == TypeModule {
+			same = same && symbol.SameExports(before.Symbols, after.Symbols)
+		}
+		if err != nil || same {
+			return nil, err
+		}
+	}
+	was, err := s.analyzeUnits(ctx, snap, lookups, a, a.Base(), unitView{})
 	if err != nil {
 		return nil, err
 	}
-	changes := unitChanges(before, after)
-	if len(changes) == 0 {
-		return s.programChanges(ctx, snap, lookups, a, next, view)
+	now, err := s.analyzeUnits(ctx, snap, lookups, a, next, view)
+	if err != nil {
+		return nil, err
+	}
+	changes := unitChanges(was, now)
+	// The analysis does not report a change in a module that a imports.
+	if len(changes) == 0 && worked {
+		message := programChange
+		if !works {
+			message = programRefusal
+		} else if a.Type() == TypeModule {
+			message = moduleChange
+		}
+		return []channel.ProgramChange{{Message: message, Refused: !works}}, nil
+	}
+	if view.refusals {
+		changes = lo.Filter(changes, func(c channel.ProgramChange, _ int) bool {
+			return c.Refused
+		})
 	}
 	if _, isGraph := next.Source.Variant.(GraphSource); isGraph {
 		for i := range changes {
@@ -575,42 +569,4 @@ func (s *Service) compareUnits(
 		}
 	}
 	return lo.Uniq(changes), nil
-}
-
-// programChanges returns one change when a does something else with base and view, such
-// as a change in a module that it imports. The analysis of a does not report those.
-func (s *Service) programChanges(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	lookups *resolver.Lookups,
-	a Arc,
-	base Base,
-	view unitView,
-) ([]channel.ProgramChange, error) {
-	before, compiled, err := s.compileUnits(
-		ctx, snap, lookups, a, a.Base(), unitView{},
-	)
-	if err != nil || !compiled {
-		return nil, err
-	}
-	after, compiled, err := s.compileUnits(ctx, snap, lookups, a, base, view)
-	if err != nil {
-		return nil, err
-	}
-	if !compiled {
-		return []channel.ProgramChange{{Message: programRefusal, Refused: true}}, nil
-	}
-	same, err := sameProgram(before, after)
-	if err != nil {
-		return nil, err
-	}
-	message := programChange
-	if a.Type() == TypeModule {
-		message = moduleChange
-		same = same && symbol.SameExports(before.Symbols, after.Symbols)
-	}
-	if same {
-		return nil, nil
-	}
-	return []channel.ProgramChange{{Message: message}}, nil
 }

@@ -128,18 +128,6 @@ func checkOutput(output channel.Channel, units []channel.UnitUse) error {
 	return errors.Combine(checkUnit(output, units), checkWhole(output, units))
 }
 
-// outputRefusal returns the error of checkOutput as a change, or none for no error.
-func outputRefusal(
-	output channel.Channel,
-	units []channel.UnitUse,
-) []channel.ProgramChange {
-	err := checkOutput(output, units)
-	if err == nil {
-		return nil
-	}
-	return []channel.ProgramChange{{Message: err.Error(), Blocking: true}}
-}
-
 // checkUnit returns an error wrapping validate.ErrValidation when the results of a
 // calculation that uses units do not convert to the unit of output, its channel. A
 // calculation gives no other results until someone changes it.
@@ -324,10 +312,10 @@ func (s *Service) channelChanges(
 		// KeepUnits refuses only a move.
 		if !ch.Moves() {
 			found = append(found, ch.WriteChanges(c.Units)...)
-		} else if refused := outputRefusal(
-			ch.Next, changes.Uses(c.Units),
-		); len(refused) > 0 {
-			return append(found, refused...), nil
+		} else if err := checkOutput(ch.Next, changes.Uses(c.Units)); err != nil {
+			return append(found, channel.ProgramChange{
+				Message: err.Error(), Blocking: true,
+			}), nil
 		}
 	}
 	if !corrected && !retypes(c, changes) {
