@@ -530,11 +530,14 @@ func analyzeVariableDeclaration(
 	}
 }
 
+// analyzeVariableDeclarationType returns the type of the variable name. bindsChannel is
+// true when the variable can hold a channel, not only the value that a read gives.
 func analyzeVariableDeclarationType[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	name string,
 	expr parser.IExpressionContext,
 	typeCtx parser.ITypeContext,
+	bindsChannel bool,
 ) types.Type {
 	if typeCtx == nil {
 		if expr != nil {
@@ -558,22 +561,24 @@ func analyzeVariableDeclarationType[ASTNode antlr.ParserRuleContext](
 		return varType
 	}
 	// A declaration with no unit takes the unit of its value.
-	if value := varType.Unwrap(); value.IsNumeric() && value.Unit == nil {
-		varType = types.WithUnit(varType, exprType.Unwrap().Unit)
+	if value := varType.UnwrapChan().Unwrap(); value.IsNumeric() && value.Unit == nil {
+		varType = types.WithUnit(varType, exprType.UnwrapChan().Unwrap().Unit)
 	}
-	if !checkDeclaredValue(ctx, name, expr, varType, exprType) {
+	if !checkDeclaredValue(ctx, name, expr, varType, exprType, bindsChannel) {
 		return types.Type{}
 	}
 	return varType
 }
 
 // checkDeclaredValue reports whether a value of exprType can initialize the variable
-// name of varType, and adds a diagnostic when it cannot.
+// name of varType, and adds a diagnostic when it cannot. bindsChannel is true when the
+// variable can hold a channel.
 func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	name string,
 	expr parser.IExpressionContext,
 	varType, exprType types.Type,
+	bindsChannel bool,
 ) bool {
 	mismatch := func() diagnostics.Diagnostic {
 		return codes.TypeMismatch.Atf(
@@ -584,9 +589,15 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 			varType,
 		)
 	}
+	target := varType
+	if bindsChannel {
+		target = types.ChanArgument(varType, exprType)
+	}
 	if varType.Kind == types.KindChan {
 		// The name takes the channel and not a value, so nothing converts.
-		if !types.UnitsAssignable(varType.Unwrap().Unit, exprType.Unwrap().Unit) {
+		if !types.UnitsAssignable(
+			target.Unwrap().Unwrap().Unit, exprType.Unwrap().Unwrap().Unit,
+		) {
 			ctx.Diagnostics.Add(mismatch())
 			return false
 		}
@@ -595,7 +606,7 @@ func checkDeclaredValue[ASTNode antlr.ParserRuleContext](
 	}
 	units.CheckAssignmentScaleSafety(ctx, exprType, varType, nil)
 	return checkValueType(
-		ctx, varType, exprType, expr, "assignment type compatibility", mismatch,
+		ctx, target, exprType, expr, "assignment type compatibility", mismatch,
 	)
 }
 
@@ -610,6 +621,10 @@ func checkValueType[T antlr.ParserRuleContext](
 	reason string,
 	mismatch func() diagnostics.Diagnostic,
 ) bool {
+	// A value takes what a read of the channel gives.
+	if target.Kind != types.KindChan {
+		value = value.UnwrapChan()
+	}
 	if !sameShape(target, value) {
 		ctx.Diagnostics.Add(mismatch())
 		return false
@@ -775,6 +790,7 @@ func declareLocal[T antlr.ParserRuleContext](
 		name,
 		expr,
 		typeCtx,
+		true,
 	)
 	if !varType.IsValid() {
 		if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
@@ -921,6 +937,7 @@ func analyzeStatefulVariable(ctx context.Context[parser.IStatefulVariableContext
 		name,
 		expr,
 		ctx.AST.Type_(),
+		false,
 	)
 	if !varType.IsValid() {
 		if expr != nil {
@@ -1093,8 +1110,9 @@ func analyzeForSingleIdent(
 	expression.Analyze(ctx.Child(expr))
 	exprType := atypes.InferFromExpression(ctx.Child(expr))
 
-	if exprType.Kind == types.KindSeries && exprType.Elem != nil {
-		elemType := *exprType.Elem
+	if series := exprType.UnwrapChan(); series.Kind == types.KindSeries &&
+		series.Elem != nil {
+		elemType := *series.Elem
 		_, err := ctx.Scope.Add(ctx, symbol.Symbol{
 			Name: name,
 			Kind: symbol.KindLoopVariable,
@@ -1132,7 +1150,8 @@ func analyzeForTwoIdent(
 	expression.Analyze(ctx.Child(expr))
 	exprType := atypes.InferFromExpression(ctx.Child(expr))
 
-	if exprType.Kind != types.KindSeries || exprType.Elem == nil {
+	series := exprType.UnwrapChan()
+	if series.Kind != types.KindSeries || series.Elem == nil {
 		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
 			ctx.AST,
 			"two-variable for loop requires a series, got %s",
@@ -1141,7 +1160,7 @@ func analyzeForTwoIdent(
 		return
 	}
 
-	elemType := *exprType.Elem
+	elemType := *series.Elem
 
 	_, err := ctx.Scope.Add(ctx, symbol.Symbol{
 		Name: indexName,
@@ -1479,6 +1498,20 @@ func analyzeExprReadReassignment(
 	sym.Reassigned = true
 }
 
+// recordChannelWrite adds channel to the channels that the function around ctx writes.
+func recordChannelWrite(
+	ctx context.Context[parser.IAssignmentContext],
+	channel *symbol.Symbol,
+) {
+	fn, err := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
+	if errors.Skip(err, query.ErrNotFound) != nil {
+		panic(err)
+	}
+	if fn != nil {
+		fn.Channels.Write[channelWriteID(channel)] = channel.Name
+	}
+}
+
 // channelWriteID returns the ID of the channel that a write to sym reaches. A variable
 // that holds an input channel has the ID of that input.
 func channelWriteID(sym *symbol.Symbol) uint32 {
@@ -1496,15 +1529,7 @@ func analyzeChannelAssignment(
 		!atypes.CheckWritable(ctx, channelSym) {
 		return
 	}
-	// Validate we're in a function context (channel writes only allowed in imperative
-	// context)
-	fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
-	if errors.Skip(fnErr, query.ErrNotFound) != nil {
-		panic(fnErr)
-	}
-	if fn != nil {
-		fn.Channels.Write[channelWriteID(channelSym)] = channelSym.Name
-	}
+	recordChannelWrite(ctx, channelSym)
 
 	// Analyze and type-check the expression
 	expr := ctx.AST.Expression()
@@ -1539,13 +1564,23 @@ func analyzeChannelAssignment(
 	}
 	units.CheckAssignmentScaleSafety(ctx, exprType, chanValueType, nil)
 
+	// The compiler converts each element of a series to the unit of the channel.
+	name := parser.AssignmentName(ctx.AST).String()
+	if chanValueType.Kind == types.KindSeries && sameShape(chanValueType, exprType) {
+		if _, ok := checkUnits(
+			ctx, name, nil, expr, exprType, chanValueType,
+		); !ok {
+			return
+		}
+	}
+
 	checkValueType(
 		ctx, expected, exprType, expr, "channel write type compatibility",
 		func() diagnostics.Diagnostic {
 			return codes.TypeMismatch.Atf(
 				ctx.AST, "type mismatch: cannot write %s to channel '%s' (type %s)",
 				exprType,
-				parser.AssignmentName(ctx.AST).String(),
+				name,
 				chanValueType,
 			)
 		},

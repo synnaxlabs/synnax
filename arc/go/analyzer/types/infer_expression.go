@@ -42,7 +42,7 @@ func inferLogicalOr(
 	ands := ctx.AST.AllLogicalAndExpression()
 	if len(ands) > 1 {
 		for _, a := range ands {
-			if InferLogicalAnd(ctx.Child(a)).Kind == types.KindSeries {
+			if InferLogicalAnd(ctx.Child(a)).UnwrapChan().Kind == types.KindSeries {
 				return types.Series(types.Bool())
 			}
 		}
@@ -60,7 +60,7 @@ func InferLogicalAnd(
 	eqs := ctx.AST.AllEqualityExpression()
 	if len(eqs) > 1 {
 		for _, e := range eqs {
-			if InferEquality(ctx.Child(e)).Kind == types.KindSeries {
+			if InferEquality(ctx.Child(e)).UnwrapChan().Kind == types.KindSeries {
 				return types.Series(types.Bool())
 			}
 		}
@@ -76,7 +76,7 @@ func InferEquality(ctx context.Context[parser.IEqualityExpressionContext]) types
 	relExpressions := ctx.AST.AllRelationalExpression()
 	if len(relExpressions) > 1 {
 		for _, r := range relExpressions {
-			if InferRelational(ctx.Child(r)).Kind == types.KindSeries {
+			if InferRelational(ctx.Child(r)).UnwrapChan().Kind == types.KindSeries {
 				return types.Series(types.Bool())
 			}
 		}
@@ -98,7 +98,7 @@ func InferRelational(
 	if len(additives) > 1 {
 		t = types.Bool()
 		for _, a := range additives {
-			if InferAdditive(ctx.Child(a)).Kind == types.KindSeries {
+			if InferAdditive(ctx.Child(a)).UnwrapChan().Kind == types.KindSeries {
 				t = types.Series(types.Bool())
 				break
 			}
@@ -132,21 +132,21 @@ func inferBinaryType(elemType, nextElem types.Type) (types.Type, bool) {
 }
 
 func InferAdditive(ctx context.Context[parser.IAdditiveExpressionContext]) types.Type {
-	multiplicatives := ctx.AST.AllMultiplicativeExpression()
-	if len(multiplicatives) == 0 {
+	operands := ctx.AST.AllMultiplicativeExpression()
+	if len(operands) == 0 {
 		return types.Type{}
 	}
-	if len(multiplicatives) == 1 {
-		resultType := InferMultiplicative(ctx.Child(multiplicatives[0]))
+	if len(operands) == 1 {
+		resultType := InferMultiplicative(ctx.Child(operands[0]))
 		ctx.TypeMap[ctx.AST] = resultType
 		return resultType
 	}
-	firstType := InferMultiplicative(ctx.Child(multiplicatives[0]))
+	firstType := InferMultiplicative(ctx.Child(operands[0])).UnwrapChan()
 	isSeries := firstType.Kind == types.KindSeries
 	elemType := firstType.Unwrap()
 	unit := elemType.Unit
-	for i := 1; i < len(multiplicatives); i++ {
-		nextType := InferMultiplicative(ctx.Child(multiplicatives[i]))
+	for i := 1; i < len(operands); i++ {
+		nextType := InferMultiplicative(ctx.Child(operands[i])).UnwrapChan()
 		unit = types.CommonUnit(unit, nextType.Unwrap().Unit)
 		if nextType.Kind == types.KindSeries {
 			isSeries = true
@@ -174,13 +174,13 @@ func InferMultiplicative(
 		ctx.TypeMap[ctx.AST] = resultType
 		return resultType
 	}
-	firstType := InferFromUnaryExpression(ctx.Child(unaries[0]))
+	firstType := InferFromUnaryExpression(ctx.Child(unaries[0])).UnwrapChan()
 	isSeries := firstType.Kind == types.KindSeries
 	elemType := firstType.Unwrap()
 	unit := elemType.Unit
 	operators := multiplicativeOperators(ctx.AST)
 	for i := 1; i < len(unaries); i++ {
-		nextType := InferFromUnaryExpression(ctx.Child(unaries[i]))
+		nextType := InferFromUnaryExpression(ctx.Child(unaries[i])).UnwrapChan()
 		switch nextUnit := nextType.Unwrap().Unit; operators[i-1] {
 		case parser.ArcLexerPERCENT:
 			unit = types.CommonUnit(unit, nextUnit)

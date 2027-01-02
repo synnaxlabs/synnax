@@ -394,6 +394,7 @@ func (t *impl) newHosts(
 		ctx,
 		wasmRT,
 		drt.state.channel,
+		drt.state.series,
 		drt.state.strings,
 	); err != nil {
 		return hosts{}, err
@@ -1119,6 +1120,16 @@ func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
 }
 
 func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
+	if skip.Unread {
+		t.warn(ctx, "Skipped samples of a channel", fmt.Sprintf(
+			"A function did not run often enough to read each sample of %s (%d), so the "+
+				"automation dropped the oldest ones. The stored data is complete. Run "+
+				"the function more often.",
+			skip.Name,
+			skip.Key,
+		))
+		return
+	}
 	t.warn(ctx, "Skipped samples of a channel", fmt.Sprintf(
 		"The automation may have left out some samples of %[1]s (%[2]d), because their "+
 			"times did not arrive. The stored data is complete. Check the writer that "+
@@ -1345,7 +1356,8 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-t.C:
-			runReason = node.ReasonTimerTick
+			// A timer cycle has no input. The last frame must not go in again.
+			res, runReason = framer.StreamerResponse{}, node.ReasonTimerTick
 		case res, ok = <-r.In.Outlet():
 			if !ok {
 				return nil

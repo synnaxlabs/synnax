@@ -14,10 +14,13 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -149,11 +152,14 @@ struct Mix {
 };
 
 /// @brief a channel with samples that the program did not use, because their times did
-/// not arrive.
+/// not arrive or because a function read them too late.
 struct Skip {
     types::ChannelKey key = 0;
     /// @brief the name of the channel, or empty when the program does not know it.
     std::string name;
+    /// @brief whether a function read a chan series too late, so that the program
+    /// dropped its oldest samples.
+    bool unread = false;
 };
 
 /// @brief the most series of one channel that wait for their times, without the newest.
@@ -161,6 +167,12 @@ constexpr std::size_t MAX_WAITS = 1024;
 /// @brief the most bytes of the series of a program that wait, without the newest one
 /// of each channel.
 constexpr std::size_t MAX_WAIT_BYTES = 16UL * 1024 * 1024;
+
+/// @brief the most series of one channel that wait for a slow function.
+constexpr std::size_t MAX_UNREAD = 1024;
+/// @brief the most bytes of the series of a program that wait for slow functions. The
+/// newest series of a channel stays past it.
+constexpr std::size_t MAX_UNREAD_BYTES = 16UL * 1024 * 1024;
 
 class State {
     /// @brief a series that the program read, and its time.
@@ -215,9 +227,41 @@ class State {
         bool arrival = false;
     };
 
+    /// @brief the position of a function node in a channel.
+    struct Reader {
+        /// @brief the ingest number after the last series that the node took.
+        std::uint64_t next = 0;
+        /// @brief the last run that read the channel.
+        std::uint64_t run = 0;
+        /// @brief what that run got, or none after its cycle.
+        std::optional<x::telem::Series> given;
+    };
+
+    /// @brief the newest series of a channel, from the first one that a reader has not
+    /// taken.
+    struct Unread {
+        std::vector<Series> series;
+        /// @brief the ingest number after the last one of series.
+        std::uint64_t end = 0;
+        /// @brief the bytes of series.
+        size_t bytes = 0;
+        /// @brief the position of each function node that read the channel.
+        std::map<std::string, Reader, std::less<>> readers;
+        /// @brief is true once skip_unread recorded a skip of the channel.
+        bool overflowed = false;
+
+        /// @brief returns the ingest number of the first one of series.
+        [[nodiscard]] std::uint64_t first() const {
+            return this->end - this->series.size();
+        }
+    };
+
     /// @brief holds the series of a channel that the program read and has not cleared.
     struct Buffer {
         std::vector<Buffered> series;
+        /// @brief the series that functions which read the channel as a chan series
+        /// have not taken, or null when none does.
+        std::unique_ptr<Unread> unread;
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
@@ -368,6 +412,33 @@ class State {
     /// @brief drops each time that no series can use.
     void clear_times();
 
+    /// @brief the key of the function node that runs.
+    std::string_view node;
+    /// @brief counts the runs of function nodes, and is the number of the current one.
+    std::uint64_t runs = 0;
+    /// @brief the channels that a run got samples of since the last clear_reads.
+    std::vector<Unread *> given;
+    /// @brief the sum of the bytes of each unread.
+    size_t unread_bytes = 0;
+    /// @brief the key of each channel with an unread.
+    std::vector<types::ChannelKey> unread_channels;
+
+    /// @brief adds the newest series of buf, the buffer of key, to those that wait for
+    /// its readers. Past a limit it skips the oldest ones. The bytes of a program count
+    /// for the channel that holds the most, so a slow reader of one channel costs no
+    /// other channel its samples.
+    void keep_unread(types::ChannelKey key, Buffer &buf);
+    /// @brief returns the channel whose waiting series hold the most bytes, of those
+    /// with more than one, or null when there is none.
+    [[nodiscard]] std::pair<types::ChannelKey, Unread *> most_unread() const;
+    /// @brief drops the first n series of unread, which wait for the channel with key,
+    /// and records a skip the first time.
+    void skip_unread(types::ChannelKey key, Unread &unread, size_t n);
+    /// @brief drops the series that every reader of unread took.
+    void drop_taken(Unread &unread);
+    /// @brief drops the first n series of unread.
+    void drop_unread(Unread &unread, size_t n);
+
     /// @brief the skips since the last take_skips.
     std::vector<Skip> skips;
     /// @brief the truncations since the last take_truncations.
@@ -481,6 +552,26 @@ public:
     /// @brief returns the newest buffered series of key, or null for none. It holds
     /// until the next ingest or clear_reads.
     [[nodiscard]] const x::telem::Series *newest(types::ChannelKey key) const;
+
+    /// @brief sets the function node whose runs follow. Call it before start_run.
+    /// @param key the key of the node, which must outlive the runs.
+    void set_node(const std::string_view key) { this->node = key; }
+
+    /// @brief starts a run of the function node that set_node named. Each read_new of
+    /// one run gives the same samples.
+    void start_run() { this->runs++; }
+
+    /// @brief forgets what the function node of key read, and keeps no more samples for
+    /// it. Its next run that reads a channel counts as its first one.
+    void clear_node(std::string_view key);
+
+    /// @brief returns the samples of the channel of key that came since the last run of
+    /// the current function node that read the channel, in order and as samples of dt.
+    /// The first run gets those that came since the last clear_reads. The series is
+    /// empty when there are none.
+    /// @returns the error of a sample that does not convert to dt.
+    [[nodiscard]] std::pair<x::telem::Series, x::errors::Error>
+    read_new(types::ChannelKey key, const x::telem::DataType &dt);
 
     /// @brief buffers data with the timestamps in time, as a sink does, with data
     /// converted to the data type of the channel.

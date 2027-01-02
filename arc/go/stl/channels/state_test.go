@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/strings"
 	stltest "github.com/synnaxlabs/arc/stl/testutil"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -69,7 +70,7 @@ func newWriteNode(
 	if !diagnostics.Ok() {
 		return nil, diagnostics
 	}
-	host, err := channels.NewHost(ctx, nil, s, nil)
+	host, err := channels.NewHost(ctx, nil, s, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +112,7 @@ func openHost(s *channels.ProgramState) (*stltest.Runtime, *strings.ProgramState
 	rt := stltest.NewRuntime(ctx)
 	DeferCleanup(func(ctx context.Context) { Expect(rt.Close(ctx)).To(Succeed()) })
 	ss := strings.NewProgramState()
-	MustSucceed(channels.NewHost(ctx, rt.Underlying(), s, ss))
+	MustSucceed(channels.NewHost(ctx, rt.Underlying(), s, series.NewProgramState(), ss))
 	rt.Passthrough(ctx, channels.Name)
 	return rt, ss
 }
@@ -184,7 +185,7 @@ func newSource(s *channels.ProgramState, key uint32, t types.Type) testSource {
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics).To(HaveNoDiagnostics())
 	state := MustSucceed(rnode.New(analyzed)).Node("source")
-	source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil)).Create(
+	source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil, nil)).Create(
 		rnode.Config{
 			Node: ir.Node{
 				Type:    "on",

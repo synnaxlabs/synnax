@@ -89,8 +89,32 @@ void cycle(benchmark::State &state) {
     }
     state.SetItemsProcessed(state.iterations() * state.range(0));
 }
+
+/// @brief measures one cycle that brings a series of range(0) samples of a channel,
+/// while a function that reads it as a chan series runs every range(1) cycles.
+void read_new(benchmark::State &state) {
+    State channels({{.key = 1, .data_type = x::telem::FLOAT32_T}}, {});
+    channels.set_node("reader");
+    const auto now = x::telem::Timestamp::now();
+    const x::telem::Series data(
+        std::vector<float>(static_cast<std::size_t>(state.range(0)))
+    );
+    x::telem::Frame out;
+    std::int64_t cycles = 0;
+    for (auto _: state) {
+        channels.ingest(x::telem::Frame(1, data.shallow_copy()));
+        if (++cycles % state.range(1) == 0) {
+            channels.start_run();
+            benchmark::DoNotOptimize(channels.read_new(1, x::telem::FLOAT32_T));
+        }
+        channels.flush_into(out, now);
+    }
+}
 }
 
+BENCHMARK(read_new)
+    ->ArgsProduct({{1, 1000}, {1, 100}})
+    ->ArgNames({"samples", "slower"});
 BENCHMARK(cycle)
     ->ArgsProduct({{1, 40, 400}, {0, 1, 1000}})
     ->ArgNames({"channels", "waiting"});

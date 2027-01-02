@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package types
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -69,7 +70,7 @@ func Check(
 	}
 
 	if t1.Kind == types.KindSeries || t1.Kind == types.KindChan {
-		err := Check(cs, t1.Unwrap(), t2.Unwrap(), source, reason+" (element types)")
+		err := Check(cs, t1.Unwrap(), t2.Unwrap(), source, elementReason(reason))
 		// A cast of the whole value does not convert its elements.
 		if mismatch, ok := errors.AsType[*typeMismatchError](err); ok {
 			mismatch.Cast = ""
@@ -84,6 +85,13 @@ func Check(
 		return cs.AddEquality(left, right, source, reason)
 	}
 	return nil
+}
+
+// elementReason returns reason for a check of the elements of a type. It names the
+// elements once, also for the elements of a chan series.
+func elementReason(reason string) string {
+	const elements = " (element types)"
+	return strings.TrimSuffix(reason, elements) + elements
 }
 
 // CheckConverted checks actual against expected when the lowering converts between

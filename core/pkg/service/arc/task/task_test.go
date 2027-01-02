@@ -18,6 +18,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -4671,6 +4672,47 @@ var _ = Describe("Task", func() {
 			).To(Equal(uint8(42)))
 		})
 
+		It("Should give a chan series of an interval function each sample once", func(
+			ctx SpecContext,
+		) {
+			input := createVirtualCh(ctx, "series_input", telem.Int64T)
+			output := createVirtualCh(ctx, "series_output", telem.Int64T)
+			t := newTask(ctx, newTextFactory(ctx, arc.Text{Raw: fmt.Sprintf(`
+				func total(from chan series i64, to chan i64) {
+					sum i64 $= 0
+					for v := from { sum = sum + v }
+					to = sum
+				}
+				interval(period=20ms) -> total(%s, %s)`, input.Name, output.Name)}))
+			responses, stop := openTestStreamer(ctx, channel.Keys{output.Key()}, 100)
+			defer stop()
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop(ctx)).To(Succeed()) }()
+			next := func() int64 {
+				GinkgoHelper()
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				return res.Frame.Get(output.Key()).Series[0].ValueAt[int64](-1)
+			}
+			Expect(next()).To(BeZero())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{input.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			DeferClose(w)
+			for _, ser := range []telem.Series{
+				telem.NewSeriesV[int64](1, 10), telem.NewSeriesV[int64](100),
+			} {
+				Expect(w.Write(frame.NewUnary(input.Key(), ser))).To(BeTrue())
+			}
+			Eventually(next).Should(BeEquivalentTo(111))
+			// Each tick runs the function again with no new sample.
+			for range 5 {
+				Expect(next()).To(BeEquivalentTo(111))
+			}
+		})
+
 		DescribeTable("Should fire intervals at every performance level",
 			func(ctx SpecContext, performance arctask.Performance) {
 				outputCh := createVirtualCh(ctx, "performance", telem.Uint8T)
@@ -6717,6 +6759,59 @@ var _ = Describe("Task", func() {
 							`ahead_input_\w+\.$`,
 					))
 					Expect(stat.Details.Running).To(BeTrue())
+				},
+			)
+
+			It(
+				"Should warn when a function reads a chan series too late",
+				func(ctx SpecContext) {
+					input := createVirtualCh(ctx, "slow_input", telem.StringT)
+					trigger := createVirtualCh(ctx, "slow_trigger", telem.Uint8T)
+					output := createVirtualCh(ctx, "slow_output", telem.StringT)
+					svcTask := startText(ctx, arc.Text{Raw: fmt.Sprintf(`
+						func count(from chan series str, to chan str) {
+							to = str(len(from))
+						}
+						%s -> count(%s, %s)`, trigger.Name, input.Name, output.Name,
+					)}, "test-slow")
+					outputs := openReader(ctx, *output, 1)
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{input.Key(), trigger.Key()},
+						Start:          telem.Now(),
+						ControlSubject: testSubject,
+					}))
+					DeferClose(w)
+					run := func() {
+						GinkgoHelper()
+						Expect(w.Write(frame.NewUnary(
+							trigger.Key(), telem.NewSeriesV[uint8](1),
+						))).To(BeTrue())
+					}
+					run()
+					Expect(outputs(1)).To(Equal([]string{"0"}))
+					// 16 MiB can wait: two of the three large samples.
+					large := strings.Repeat(" ", 6<<20)
+					for i := range 3 {
+						Expect(w.Write(frame.NewUnary(
+							input.Key(), telem.NewSeriesV(strconv.Itoa(i)+large),
+						))).To(BeTrue())
+					}
+					var stat task.Status
+					Eventually(func() status.Variant {
+						stat = current(ctx, svcTask)
+						return stat.Variant
+					}).Should(Equal(status.VariantWarning))
+					Expect(stat.Message).To(Equal("Skipped samples of a channel"))
+					Expect(stat.Description).To(Equal(fmt.Sprintf(
+						"A function did not run often enough to read each sample of %s "+
+							"(%d), so the automation dropped the oldest ones. The stored "+
+							"data is complete. Run the function more often.",
+						input.Name,
+						input.Key(),
+					)))
+					Expect(stat.Details.Running).To(BeTrue())
+					run()
+					Expect(outputs(1)).To(Equal([]string{"2"}))
 				},
 			)
 		})

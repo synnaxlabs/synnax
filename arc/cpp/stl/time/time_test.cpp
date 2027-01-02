@@ -2389,7 +2389,7 @@ private:
     }
 
     wasmtime::Instance setup_instance() {
-        channels::Module(this->channel_state, this->str_state)
+        channels::Module(this->channel_state, nullptr, this->str_state)
             .bind_to(this->linker, this->store);
         this->mod.bind_to(this->linker, this->store);
         auto wasm_mod = wasmtime::Module::compile(this->engine, OF_WAT).unwrap();

@@ -76,6 +76,8 @@ type node struct {
 	// selfChanged is set through MarkSelfChanged to request a replay on the next cycle.
 	// It is cleared when the replay runs or when the owning member is deactivated.
 	selfChanged bool
+	// deactivator is Node when it is an rnode.Deactivator, else nil.
+	deactivator rnode.Deactivator
 }
 
 // member mirrors an ir.Member: exactly one of node or scope is set.
@@ -429,8 +431,8 @@ func (s *Scheduler) activateSequentialStep(ss *scope, idx int) {
 	}
 }
 
-// deactivateMember deactivates the member's nested scope, or clears selfChanged on its
-// node.
+// deactivateMember deactivates the member's nested scope, or its node, whose
+// selfChanged it clears.
 func (s *Scheduler) deactivateMember(m *member) {
 	if m.scope != nil {
 		s.deactivateScope(m.scope)
@@ -438,6 +440,9 @@ func (s *Scheduler) deactivateMember(m *member) {
 	}
 	if n := m.node; n != nil {
 		n.selfChanged = false
+		if n.deactivator != nil {
+			n.deactivator.Deactivate()
+		}
 	}
 }
 

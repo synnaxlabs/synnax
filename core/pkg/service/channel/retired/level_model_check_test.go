@@ -225,7 +225,7 @@ func (p *levelProgram) open(
 	var (
 		text      = stlstrings.NewProgramState()
 		samples   = series.NewProgramState()
-		channelsH = MustSucceed(channels.NewHost(ctx, rt, p.state, text))
+		channelsH = MustSucceed(channels.NewHost(ctx, rt, p.state, samples, text))
 		statefulH = MustSucceed(stateful.NewHost(ctx, rt, samples, text))
 		stringsH  = MustSucceed(stlstrings.NewHost(ctx, rt, text, nil))
 		errorsH   = MustSucceed(stlerrors.NewHost(ctx, rt, nil))

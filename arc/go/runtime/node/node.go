@@ -44,3 +44,11 @@ type Node interface {
 	// into the output cache without any string lookup.
 	IsOutputTruthy(outputIdx int) bool
 }
+
+// Deactivator is a Node that releases what it holds when its stage stops.
+type Deactivator interface {
+	Node
+	// Deactivate is called when a stage containing this node stops. The next Reset
+	// starts the node again.
+	Deactivate()
+}

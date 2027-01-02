@@ -47,25 +47,38 @@ func (r *Resolver) EmitFixedImportCall(
 	return nil
 }
 
-// EmitChannelRead emits a call to channels.read for the given channel type.
-// The host function is polymorphic over the element type; the emitted
-// import name carries a per-type suffix (channels.read_f64, ...).
+// EmitChannelRead emits a call to channels.read for the given channel type. The host
+// function is polymorphic over the element type; the emitted import name carries a
+// per-type suffix (channels.read_f64, ...). A read of a chan series T calls
+// channels.read_series, whose suffix derives from T.
 func (r *Resolver) EmitChannelRead(w *wasm.Writer, wID int, chanType types.Type) {
 	elemType := chanType.UnwrapChan()
 	ct := types.Function(types.FunctionProperties{
 		Inputs:  types.Params{{Type: types.I32()}},
 		Outputs: types.Params{{Type: elemType}},
 	})
-	r.emitImportCallWithSuffix(w, wID, "channels", "read", ct, suffixForType(elemType))
+	name, suffix := channelFunction("read", elemType)
+	r.emitImportCallWithSuffix(w, wID, "channels", name, ct, suffix)
 }
 
-// EmitChannelWrite emits a call to channels.write for the given element
-// type. The host function is polymorphic; suffix derives from elemType.
+// EmitChannelWrite emits a call to channels.write for the given element type. The host
+// function is polymorphic; suffix derives from elemType. A write of a series calls
+// channels.write_series, whose suffix derives from the type of its samples.
 func (r *Resolver) EmitChannelWrite(w *wasm.Writer, wID int, elemType types.Type) {
 	ct := types.Function(types.FunctionProperties{
 		Inputs: types.Params{{Type: types.I32()}, {Type: elemType}},
 	})
-	r.emitImportCallWithSuffix(w, wID, "channels", "write", ct, suffixForType(elemType))
+	name, suffix := channelFunction("write", elemType)
+	r.emitImportCallWithSuffix(w, wID, "channels", name, ct, suffix)
+}
+
+// channelFunction returns the name and the suffix of the host function that does op,
+// read or write, on a channel whose reads give a t.
+func channelFunction(op string, t types.Type) (name, suffix string) {
+	if t.Kind == types.KindSeries {
+		return op + "_series", suffixForType(t.Unwrap())
+	}
+	return op, suffixForType(t)
 }
 
 // EmitStateLoad emits a call to stateful.load for the given type. The host

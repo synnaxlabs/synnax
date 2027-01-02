@@ -15,6 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/compiler"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -214,4 +216,34 @@ var _ = Describe("Batch wrapper", func() {
 		}
 		`, "total"),
 	)
+
+	It("Should mark a function that reads a chan series to run once", func(
+		ctx SpecContext,
+	) {
+		output := MustSucceed(compileWithHostImports(ctx, `
+		func count(from chan series f64) f64 {
+			return f64(len(from))
+		}
+		func add() {x f64} f64 {
+			return x + count(sensor)
+		}
+		func double() {x f64} f64 {
+			return x * 2.0
+		}
+		`, []symbol.Symbol{{
+			Name: "sensor",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   1,
+		}}))
+		compiled := MustSucceed(r.CompileModule(ctx, output.WASM))
+		DeferCleanup(compiled.Close)
+		Expect(compiled.ExportedFunctions()).To(And(
+			HaveKey("double"+compiler.BatchSuffix),
+			Not(HaveKey("double"+compiler.OnceSuffix)),
+			Not(HaveKey("add"+compiler.BatchSuffix)),
+			HaveKey("add"+compiler.OnceSuffix),
+			HaveKey("count"+compiler.OnceSuffix),
+		))
+	})
 })

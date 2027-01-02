@@ -118,6 +118,11 @@ inline std::string
 skipped_samples(const std::string &reader, const stl::channels::Skip &skip) {
     const auto key = std::to_string(skip.key);
     const auto name = skip.name.empty() ? "channel " + key : skip.name;
+    if (skip.unread)
+        return "A function did not run often enough to read each sample of " + name +
+               (skip.name.empty() ? "" : " (" + key + ")") +
+               ", so the automation dropped the oldest ones. The stored data is "
+               "complete. Run the function more often.";
     return reader + " may have left out some samples of " + name +
            (skip.name.empty() ? "" : " (" + key + ")") +
            ", because their times did not arrive. The stored data is complete. Check "
@@ -527,7 +532,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         cfg.report
     );
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
-        std::make_shared<stl::channels::Module>(channel_st, str_st),
+        std::make_shared<stl::channels::Module>(channel_st, series_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),
         std::make_shared<stl::series::Module>(series_st, str_st),
         std::make_shared<stl::strings::Module>(str_st),

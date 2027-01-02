@@ -52,6 +52,10 @@ inline std::string trap_reason(std::string_view message) {
 /// element-wise function.
 constexpr auto BATCH_SUFFIX = "$batch";
 
+/// @brief suffix of the second export of a function that reads a chan series. The
+/// runtime runs such a function once for each batch of its trigger.
+constexpr auto ONCE_SUFFIX = "$once";
+
 /// @brief returns the raw bits of a guest value, zero-extended to 64 bits.
 inline uint64_t wasm_bits(const wasmtime::Val &val) {
     uint64_t bits = 0;

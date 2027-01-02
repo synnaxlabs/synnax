@@ -81,7 +81,10 @@ type nodeImpl struct {
 	// batch is nil when the node's signature does not admit vectorization.
 	batch        *batchCall
 	inputsJoined bool
-	faultGuard   fault.Guard
+	// once is true when the function runs once for each batch of its inputs, and gets
+	// the last sample of each. See compiler.OnceSuffix.
+	once       bool
+	faultGuard fault.Guard
 }
 
 // trapCause returns the error that wazero wrapped in its stack trace, or err if none.
@@ -98,6 +101,7 @@ func (n *nodeImpl) call(ctx context.Context) ([]result, error) {
 		n.outputValues[i].Changed = false
 	}
 	copy(n.stack, n.params)
+	n.channels.StartRun()
 	if err := n.fn.CallWithStack(ctx, n.stack); err != nil {
 		n.faultGuard.Check(err)
 		return nil, trapCause(err)
@@ -158,19 +162,25 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	}
 	n.readHandleInputs()
 
-	maxLength, longestInputIdx := n.longestInput()
+	maxLength, stampInputIdx := n.longestInput()
 	if maxLength <= 0 {
 		return
+	}
+	if n.once {
+		maxLength, stampInputIdx = 1, n.latestInput()
 	}
 	for j := range n.offsets {
 		n.offsets[j] = 0
 	}
 	n.resizeOutputs(maxLength)
-	n.copyInputBounds(longestInputIdx)
+	n.copyInputBounds(stampInputIdx)
 	// Dispatcher drivers alternate; no input's time is honest, so stamp the clock.
-	stamps := sampleStamps{clock: longestInputIdx < 0 || n.selIdx >= 0}
-	if longestInputIdx >= 0 {
-		stamps.input = n.InputTime(longestInputIdx)
+	stamps := sampleStamps{clock: stampInputIdx < 0 || n.selIdx >= 0}
+	if stampInputIdx >= 0 {
+		stamps.input = n.InputTime(stampInputIdx)
+		if n.once {
+			stamps.offset = stamps.input.Len() - 1
+		}
 	}
 	if stamps.clock {
 		stamps.clockStart = ctx.ReserveStamps(int(maxLength))
@@ -179,6 +189,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 		n.nodeKeySetter.SetNodeKey(n.ir.Key)
 	}
 	n.channels.SetReserveStamps(ctx.ReserveStamps)
+	n.channels.SetNode(n.ir.Key)
 	batched := n.batch != nil && maxLength > 1 && n.runBatch(ctx, maxLength, stamps)
 	trapped := !batched && n.runSamples(ctx, maxLength, stamps)
 	n.emitOutputs(ctx)
@@ -293,6 +304,24 @@ func (n *nodeImpl) longestInput() (int64, int) {
 	return maxLength, longestInputIdx
 }
 
+// latestInput returns the index of the streamed input whose last sample has the latest
+// timestamp, or -1 when no input is streamed. A fresh input wins a tie.
+func (n *nodeImpl) latestInput() int {
+	latest := telem.TimeStampMin
+	idx := -1
+	for i := range n.ir.Inputs {
+		if !n.streamed(i) {
+			continue
+		}
+		stamp := n.InputTime(i).ValueAt[telem.TimeStamp](-1)
+		if idx == -1 || stamp > latest ||
+			(stamp == latest && !n.InputStale(i) && n.InputStale(idx)) {
+			latest, idx = stamp, i
+		}
+	}
+	return idx
+}
+
 // resizeOutputs pre-sizes numeric outputs so setValueAt can do fixed-stride writes per
 // sample. A handle output has a variable length, so its samples go to an empty buffer.
 func (n *nodeImpl) resizeOutputs(maxLength int64) {
@@ -351,7 +380,9 @@ func (n *nodeImpl) setOutputBounds(
 // sampleStamps picks the timestamp of each output sample: the longest input's, or a
 // run reserved from the clock.
 type sampleStamps struct {
-	input      telem.Series
+	input telem.Series
+	// offset is the index in input of the stamp of the first output sample.
+	offset     int64
 	clockStart telem.TimeStamp
 	clock      bool
 }
@@ -360,7 +391,7 @@ func (s sampleStamps) at(i int64) uint64 {
 	if s.clock {
 		return uint64(s.clockStart) + uint64(i)
 	}
-	return valueAt(s.input, int(i))
+	return valueAt(s.input, int(s.offset+i))
 }
 
 // runSamples calls the guest once per sample, reporting whether a trap ended the cycle.
@@ -433,6 +464,9 @@ func (n *nodeImpl) loadSampleParams(i int64, loaded *handleBytes) {
 			continue
 		}
 		idx := int(i % n.inputLen(j))
+		if n.once {
+			idx = int(n.inputLen(j)) - 1
+		}
 		if n.handleInputs[j] {
 			sample := n.samples[j][idx]
 			loaded.add(n.elements[j] != "", len(sample))
@@ -526,6 +560,9 @@ func (n *nodeImpl) Reset(ctx node.Context) {
 		n.nodeKeySetter.ClearNode(n.ir.Key)
 	}
 }
+
+// Deactivate implements node.Deactivator.
+func (n *nodeImpl) Deactivate() { n.channels.ClearNode(n.ir.Key) }
 
 func setValueAt(s telem.Series, i int, v uint64) {
 	density := s.DataType.Density()

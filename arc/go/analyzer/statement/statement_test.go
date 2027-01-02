@@ -3582,6 +3582,8 @@ var _ = Describe("Unit checks", func() {
 			"incompatible dimensions: cannot write s to 'd' (psi)"),
 		Entry("a result", "x i64 s) i64 psi", "return x",
 			"incompatible dimensions: cannot write s to the result of 'f' (psi)"),
+		Entry("a write of a series", "to chan series i64 psi, x i64 s)", "to = [x]",
+			"incompatible dimensions: cannot write s to 'to' (psi)"),
 		Entry("an assignment", "x i64 s)", "d i64 psi := 1psi\nd = x",
 			"incompatible dimensions: cannot write s to 'd' (psi)"),
 		Entry("a compound assignment", "x i64 s)", "d i64 psi := 1psi\nd += x",

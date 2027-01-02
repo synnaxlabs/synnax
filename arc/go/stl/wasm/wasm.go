@@ -14,6 +14,7 @@ package wasm
 import (
 	"math"
 
+	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
@@ -118,7 +119,10 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		series:        w.Series,
 		channels:      w.Channels,
 		inputsJoined:  w.InputsJoined,
-		faultGuard:    w.FaultGuard,
+		once: w.Module.ExportedFunction(
+			cfg.Node.Type+compiler.OnceSuffix,
+		) != nil,
+		faultGuard: w.FaultGuard,
 	}
 	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
 		return nil, err

@@ -38,6 +38,7 @@ namespace arc::runtime::scheduler::testutil {
 struct MockNode final : public node::Node {
     int next_called = 0;
     int reset_called = 0;
+    int deactivate_called = 0;
     std::vector<x::telem::TimeSpan> elapsed_values;
     /// @brief the cycle stamp each reset ran with, in call order.
     std::vector<x::telem::Timestamp> reset_now;
@@ -74,6 +75,8 @@ struct MockNode final : public node::Node {
         if (on_next) on_next(ctx);
         return x::errors::NIL;
     }
+
+    void deactivate() override { deactivate_called++; }
 
     void reset(node::Context &ctx) override {
         reset_called++;

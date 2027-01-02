@@ -163,6 +163,58 @@ The data types must match. Passing an `f64` channel to a `chan i32` parameter na
 `sensor` of a function `count` fails with `E2001`:
 `type mismatch: expected i32, got f64 in argument 'sensor' of 'count' (element types)`.
 
+### Channel series
+
+A `chan T` parameter reads only the latest value. To read every sample of a channel, use
+a `chan series T` parameter. It takes the same channel, and a read gives a `series T`:
+
+```arc channels="tank_pt, tank_avg" bodies="average"
+import time
+
+func average(sensor chan series f64, out chan f64) {
+    if len(sensor) == 0 {
+        return
+    }
+    total := 0.0
+    for v := sensor {
+        total = total + v
+    }
+    out = total / f64(len(sensor))
+}
+
+time.interval(100ms) -> average(sensor=tank_pt, out=tank_avg)
+```
+
+A read gives each sample since the last run of the function that read the channel, in
+order. The series is empty when no sample came, as for a timer that runs before the next
+sample. The first run gets only the samples that came in with it.
+
+| Case                                | What a read gives                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| Two reads in one run                | The same samples.                                                              |
+| Two functions that read one channel | Every sample to each function.                                                 |
+| A stage that stops and starts again | A new start. Arc leaves out the samples that came while the stage was stopped. |
+
+A function that reads a `chan series T`, or calls one that does, runs once for each
+batch of values that comes to its
+[triggers](/reference/control/arc/reference/functions#triggers), not once for each
+value. Each trigger holds its last value. An output gets one value, with the timestamp
+of the last sample of the batch. With several triggers, that is the latest of their last
+samples. A call that starts a flow and gives each trigger a value, such as
+`both(a, b) -> out`, is an expression: its value has the time of the run.
+
+A write of a series to a `chan series T` writes each of its samples, 1 ns apart. A write
+of an empty series writes nothing.
+
+Arc keeps the samples of up to 1,024 writes to each channel, and up to 16 MiB for the
+automation. When a function runs too seldom, Arc drops the oldest samples and the
+automation shows the warning `Skipped samples of a channel`. The stored data is
+complete. To read every sample, run the function more often.
+
+A stage, a sequence, a variable, or a field of a [struct](#structs) can also hold a
+`chan series T`, but only a function can read or write it. A flow that uses it fails
+with `E2001`: `type mismatch: a flow cannot use 'sensor' of type chan series f64`.
+
 <Divider.Divider x />
 
 ## Series
@@ -326,8 +378,8 @@ and a series of time spans does not take a rate.
 
 Arc uses the [unit of a channel](/reference/channels/reference). With `p_psi` in psi and
 `p_bar` in bar, `p_bar > 50psi` compares `p_bar` with 3.447 bar. A write converts to the
-unit of the channel. A write of a whole series does not convert yet, and does not
-compile when the units differ.
+unit of the channel. In a function, a write to a `chan series` converts each element. In
+a flow, a write of a whole series does not compile when the units differ.
 
 | Code                                   | Result                                                  |
 | -------------------------------------- | ------------------------------------------------------- |

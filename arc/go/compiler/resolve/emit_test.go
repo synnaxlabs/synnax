@@ -236,6 +236,14 @@ var _ = Describe("Emit", func() {
 		Entry("EmitChannelWrite", func() {
 			resolver.EmitChannelWrite(writer, writerID, types.I64())
 		}, "write_i64"),
+		Entry("EmitChannelRead of a chan series", func() {
+			resolver.EmitChannelRead(
+				writer, writerID, types.Chan(types.Series(types.I64())),
+			)
+		}, "read_series_i64"),
+		Entry("EmitChannelWrite of a series", func() {
+			resolver.EmitChannelWrite(writer, writerID, types.Series(types.I64()))
+		}, "write_series_i64"),
 		Entry("EmitStateLoad", func() {
 			resolver.EmitStateLoad(writer, writerID, types.I64())
 		}, "load_i64"),

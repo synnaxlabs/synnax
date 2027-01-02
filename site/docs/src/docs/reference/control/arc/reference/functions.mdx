@@ -54,7 +54,9 @@ is an error.
 
 A body reads a `chan` parameter, or any channel by name, to get its latest value. It
 assigns to the channel to write it. See
-[writes](/reference/control/arc/execution-model#writes).
+[writes](/reference/control/arc/execution-model#writes). To read every sample since the
+last run, use a [`chan series`](/reference/control/arc/reference/types#channel-series)
+parameter.
 
 ```arc channels="tank_pt, press_vlv_cmd" bodies="bang_bang"
 func bang_bang(sensor chan f64, cmd chan u8, low f64, high f64) {
@@ -75,6 +77,10 @@ tank_pt -> bang_bang(sensor=tank_pt, cmd=press_vlv_cmd, low=280.0, high=300.0)
 In a flow, the value from upstream fills the first trigger. The parentheses fill the
 other triggers, such as `pt -> add(y=2.0)`. A function with no triggers runs on each
 value from upstream, and does not use the value.
+
+A function runs once for each value of its trigger. A function that reads a
+[`chan series`](/reference/control/arc/reference/types#channel-series) runs once for
+each batch of values, and its triggers hold the last value of the batch.
 
 | Error                                                                                                             | Cause                                                |
 | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |

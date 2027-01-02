@@ -52,7 +52,8 @@ func (s signatures) add(module, name string, def api.FunctionDefinition) {
 }
 
 // hostFunctionBodies returns the bodies of functions that use a value v of an element
-// type in each form that calls a host function. Some of them do not compile.
+// type, and a chan series c of it, in each form that calls a host function. Some of
+// them do not compile.
 func hostFunctionBodies(elem string) []string {
 	forms := []string{
 		`r := time.now()`,
@@ -75,6 +76,8 @@ func hostFunctionBodies(elem string) []string {
 		fmt.Sprintf(`s series %s $= [v]
 			s[0] = v`, elem),
 		fmt.Sprintf(`s series %s := []`, elem),
+		`c = c`,
+		`c = [v]`,
 		`s := [v]
 			s[0] = v`,
 		`s := [v]
@@ -175,10 +178,10 @@ var _ = Describe("Host functions", func() {
 			for _, body := range hostFunctionBodies(elem.String()) {
 				imported(ctx, rt, called, fmt.Sprintf(`
 					import time
-					func f() {v %s} {
-						%s
+					func f(c chan series %[1]s) {v %[1]s} {
+						%[2]s
 					}
-					x -> f()`, elem, body), elem)
+					x -> f(out)`, elem, body), elem)
 			}
 		}
 		exports := exported(ctx)

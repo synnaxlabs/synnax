@@ -4452,3 +4452,26 @@ func names() {v f64} series str { return ["a"] }
 				"f64"),
 	)
 })
+
+var _ = Describe("Chan series", func() {
+	DescribeTable("Should reject a flow that uses one",
+		func(ctx SpecContext, flow string) {
+			ast := MustSucceed(parser.Parse(`
+sequence main(from chan series f64) {
+    stage run {
+        ` + flow + `
+    }
+}`))
+			aCtx := context.NewRoot(ctx, ast, symbol.NewRoot(nil, stl.NewSymbols()))
+			analyzer.AnalyzeProgram(aCtx)
+			Expect(aCtx.Diagnostics.Errors()).To(ContainElement(And(
+				HaveField("Code", codes.TypeMismatch.Code),
+				HaveField("Message", ContainSubstring(
+					"a flow cannot use 'from' of type chan series f64",
+				)),
+			)), aCtx.Diagnostics.String())
+		},
+		Entry("as a node", "from -> avg()"),
+		Entry("in an expression", "from * 2.0 -> avg()"),
+	)
+})

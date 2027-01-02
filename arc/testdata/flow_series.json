@@ -29,6 +29,16 @@
     "    if v > 1.0 {",
     "        big = [v, v]",
     "    }",
+    "}",
+    "func tally(from chan series f64) {s series f64} str {",
+    "    return f\"{show(s)} of {len(from)}\"",
+    "}",
+    "func add_all(from chan series f64) {s series f64} series f64 {",
+    "    total := 0.0",
+    "    for v := from {",
+    "        total = total + v",
+    "    }",
+    "    return s + total",
     "}"
   ],
   "programs": [
@@ -458,6 +468,27 @@
       ],
       "inputs": [[1], [0]],
       "expected": [[], ["done"]]
+    },
+    {
+      "name": "a reader of a chan series, which gets the last series of each batch",
+      "source": ["%x% -> pair() -> tally(%x%) -> %out%"],
+      "inputs": [[1], [2, 3, 4], [5, 6]],
+      "expected": [["<1;1.5;> of 1"], ["<4;4.5;> of 3"], ["<6;6.5;> of 2"]]
+    },
+    {
+      "name": "a reader of a chan series, for a batch that ends with an empty series",
+      "source": ["%x% -> repeat() -> tally(%x%) -> %out%"],
+      "inputs": [
+        [1, 0],
+        [0, 2]
+      ],
+      "expected": [["<> of 2"], ["<2;2;> of 2"]]
+    },
+    {
+      "name": "a reader of a chan series that gives a series",
+      "source": ["%x% -> pair() -> add_all(%x%) -> show() -> %out%"],
+      "inputs": [[1, 2, 3], [4]],
+      "expected": [["<9;9.5;>"], ["<8;8.5;>"]]
     }
   ]
 }

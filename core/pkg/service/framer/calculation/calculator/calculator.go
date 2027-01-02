@@ -542,7 +542,7 @@ func ConvertParts(
 // newHostFactory returns a factory of the nodes that the host modules of the calculator
 // provide.
 func newHostFactory(ctx context.Context, cs calcState) (node.CompoundFactory, error) {
-	channelMod, err := stlchannels.NewHost(ctx, nil, cs.channel, cs.strings)
+	channelMod, err := stlchannels.NewHost(ctx, nil, cs.channel, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -173,7 +173,7 @@ func validateType[T, N antlr.ParserRuleContext](
 	if len(items) <= 1 {
 		return
 	}
-	first := infer(ctx.Child(items[0]))
+	first := infer(ctx.Child(items[0])).UnwrapChan()
 	firstType := first.Unwrap()
 
 	// An invalid operand has no known type to check.
@@ -194,7 +194,7 @@ func validateType[T, N antlr.ParserRuleContext](
 	}
 
 	for i := 1; i < len(items); i++ {
-		next := infer(ctx.Child(items[i]).WithTypeHint(firstType))
+		next := infer(ctx.Child(items[i]).WithTypeHint(firstType)).UnwrapChan()
 		nextType := next.Unwrap()
 
 		if nextType.Kind == basetypes.KindInvalid {
@@ -506,7 +506,7 @@ func analyzeUnary(ctx context.Context[parser.IUnaryExpressionContext]) {
 	if innerUnary := ctx.AST.UnaryExpression(); innerUnary != nil {
 		childCtx := ctx.Child(innerUnary)
 		analyzeUnary(childCtx)
-		checkUnaryOperand(ctx, types.InferFromUnaryExpression(childCtx))
+		checkUnaryOperand(ctx, types.InferFromUnaryExpression(childCtx).UnwrapChan())
 		return
 	}
 	if power := ctx.AST.PowerExpression(); power != nil {

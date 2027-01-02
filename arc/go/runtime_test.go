@@ -213,7 +213,9 @@ func newGroupsHarness(
 		channelState,
 		discardReport,
 	))
-	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
+	channelMod := MustSucceed(
+		channels.NewHost(ctx, wasmRT, channelState, seriesState, stringsState),
+	)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState, stringsState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))

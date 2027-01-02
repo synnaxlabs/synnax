@@ -197,7 +197,7 @@ func checkArgType[T antlr.ParserRuleContext](
 		).WithNote(codes.ChannelNameNote))
 		return
 	}
-	paramType, check := param.Type, atypes.Check
+	paramType, check := types.ChanArgument(param.Type, argType), atypes.Check
 	// A constraint lets a literal take a series, as in `s + 1`, so it cannot reject a
 	// scalar for a series parameter.
 	if argType.IsValid() && paramType.Kind != types.KindVariable &&
@@ -209,16 +209,19 @@ func checkArgType[T antlr.ParserRuleContext](
 		).WithNote("signature: " + signature))
 		return
 	}
-	// Lowering warns for a flow variable, which can be a constant. A channel parameter
-	// takes the channel and not a value, so nothing converts.
-	if paramType.Kind != types.KindChan &&
-		paramType.Unwrap().Kind != types.KindVariable {
+	subject := fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName)
+	if paramType.Kind == types.KindChan {
+		if !checkChannelDimensions(ctx, arg, subject, paramType, argType, signature) {
+			return
+		}
+	} else if paramType.Unwrap().Kind != types.KindVariable {
+		// Lowering warns for a flow variable, which can be a constant.
 		converts, ok := CheckUnits(ctx, Write{
 			AST:           arg.AST,
 			Expr:          arg.Expr,
 			Source:        argType,
 			Target:        paramType,
-			Subject:       fmt.Sprintf("parameter '%s' of '%s'", param.Name, fnName),
+			Subject:       subject,
 			Declaration:   parameterType(ctx, fnName, param.Name),
 			Lowered:       readsFlowVariable(ctx, arg.Expr),
 			SameDimension: param.Name != reciprocalInput,
@@ -238,6 +241,26 @@ func checkArgType[T antlr.ParserRuleContext](
 		}
 		ctx.Diagnostics.Add(d.WithNote("signature: " + signature))
 	}
+}
+
+// checkChannelDimensions reports whether the units of the channels param and value have
+// the same dimensions, and adds an error when they do not. A channel parameter takes
+// the channel and not a value, so nothing converts.
+func checkChannelDimensions[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
+	arg symbol.Argument,
+	subject string,
+	param, value types.Type,
+	signature string,
+) bool {
+	from, to := value.Unwrap().Unwrap().Unit, param.Unwrap().Unwrap().Unit
+	if !types.UnitsIncompatible(from, to) {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.DimensionMismatch.Atf(
+		arg.AST, "cannot write %s to %s (%s)", from.Name, subject, to.Name,
+	).WithNote("signature: " + signature))
+	return false
 }
 
 // readsFlowVariable reports whether expr names a variable outside a function body.

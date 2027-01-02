@@ -167,7 +167,9 @@ func CompileOperand[N, O antlr.ParserRuleContext](
 ) (Operand, error) {
 	hint := left.Unwrap()
 	unit := hint.Unit
-	if next := ctx.TypeMap[operand].Unwrap().Unit; !types.UnitsIncompatible(
+	if next := ctx.TypeMap[operand].UnwrapChan().
+		Unwrap().
+		Unit; !types.UnitsIncompatible(
 		unit,
 		next,
 	) {
@@ -481,8 +483,8 @@ func scalarBeforeSeries[N, O antlr.ParserRuleContext](
 	operands []O,
 ) bool {
 	left, ok := ctx.TypeMap[operands[0]]
-	return ok && left.Kind != types.KindSeries &&
-		ctx.TypeMap[operands[1]].Kind == types.KindSeries
+	return ok && left.UnwrapChan().Kind != types.KindSeries &&
+		ctx.TypeMap[operands[1]].UnwrapChan().Kind == types.KindSeries
 }
 
 // compileScalarSeriesComparison compiles a comparison whose first operand is a scalar

@@ -236,6 +236,16 @@ var _ = Describe("ProgramState", func() {
 				To(PanicWith(series.ErrLimit))
 		})
 
+		It("Should count the bytes of Charge until Clear", func() {
+			half := telem.MakeSeries(telem.Uint8T, series.MaxBytes/2)
+			s.Charge(half)
+			s.Charge(half)
+			Expect(func() { s.Charge(telem.NewSeriesV[uint8](1)) }).
+				To(PanicWith(series.ErrLimit))
+			s.Clear()
+			s.Charge(half)
+		})
+
 		It("Should accept series again after Clear", func() {
 			half := telem.MakeSeries(telem.Uint8T, series.MaxBytes/2-series.HandleBytes)
 			s.Store(half)

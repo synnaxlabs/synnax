@@ -27,17 +27,23 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	xmath "github.com/synnaxlabs/x/math"
+	"github.com/synnaxlabs/x/set"
 )
 
 // ScaleSyntheticPrefix marks a synthesized function that converts its input to the
 // unit of its output.
 const ScaleSyntheticPrefix = "scale$"
 
+// OnceSuffix names the second export of a function that reads a chan series, by itself
+// or through a call. A runtime runs such a function once for each batch of its trigger.
+const OnceSuffix = "$once"
+
 type compiledFunction struct {
 	scopeName string
 	typeIdx   uint32
 	locals    []wasm.ValueType
 	writer    *wasm.Writer
+	once      bool
 }
 
 // Compile translates an Arc program from intermediate representation (IR) to
@@ -81,7 +87,11 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 		compiled = append(compiled, cf)
 	}
 
+	once := markOnce(resolver, compiled)
 	for _, t := range batchTargets {
+		if once.Contains(t.key) {
+			continue
+		}
 		compiled = append(compiled, compileBatchWrapper(compCtx, t))
 	}
 	helpers := compileIndexFunctions(compCtx, len(compiled))
@@ -98,6 +108,23 @@ func Compile(ctx context.Context, program ir.IR) (Output, error) {
 	}, nil
 }
 
+// markOnce sets once on each of functions that reads a chan series, by itself or
+// through a call, and returns the names of those functions.
+func markOnce(
+	resolver *resolve.Resolver,
+	functions []compiledFunction,
+) set.Set[string] {
+	bodies := make(map[string]*wasm.Writer, len(functions))
+	for _, f := range functions {
+		bodies[f.scopeName] = f.writer
+	}
+	once := resolver.Callers("channels", "read_series", bodies)
+	for i := range functions {
+		functions[i].once = once.Contains(functions[i].scopeName)
+	}
+	return once
+}
+
 // generateModule adds the compiled functions and the helpers to m, exports each
 // compiled function, and returns the WASM bytes.
 func generateModule(
@@ -107,6 +134,9 @@ func generateModule(
 	for _, cf := range compiled {
 		funcIdx := m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())
 		m.AddExport(cf.scopeName, wasm.ExportKindFunc, funcIdx)
+		if cf.once {
+			m.AddExport(cf.scopeName+OnceSuffix, wasm.ExportKindFunc, funcIdx)
+		}
 	}
 	for _, cf := range helpers {
 		m.AddFunction(cf.typeIdx, cf.locals, cf.writer.Bytes())

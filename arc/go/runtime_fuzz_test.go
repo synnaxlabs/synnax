@@ -171,7 +171,7 @@ func (h *fuzzHarness) instantiateModules(
 		ctx, h.wasmRT, h.strings, h.channelState, discardReport,
 	))
 	channelMod := MustSucceed(
-		channels.NewHost(ctx, h.wasmRT, h.channelState, h.strings),
+		channels.NewHost(ctx, h.wasmRT, h.channelState, h.series, h.strings),
 	)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, h.wasmRT, h.series, h.strings))
 	MustSucceed(series.NewHost(ctx, h.wasmRT, h.series, h.strings))

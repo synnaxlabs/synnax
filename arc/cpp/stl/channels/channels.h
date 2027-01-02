@@ -513,11 +513,18 @@ inline std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error> create_
 
 class Module : public stl::Module {
     std::shared_ptr<State> channel;
+    std::shared_ptr<series::State> series_state;
     std::shared_ptr<strings::State> str_state;
 
 public:
-    Module(std::shared_ptr<State> channel, std::shared_ptr<strings::State> str_state):
-        channel(std::move(channel)), str_state(std::move(str_state)) {}
+    Module(
+        std::shared_ptr<State> channel,
+        std::shared_ptr<series::State> series_state,
+        std::shared_ptr<strings::State> str_state
+    ):
+        channel(std::move(channel)),
+        series_state(std::move(series_state)),
+        str_state(std::move(str_state)) {}
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return node_type == "on" || node_type == "write";
@@ -565,6 +572,44 @@ public:
     }
 
 private:
+    /// @brief binds the functions that read and write a chan series of dt.
+    void bind_series_ops(
+        wasmtime::Linker &linker,
+        const std::string &suffix,
+        const x::telem::DataType &dt
+    ) {
+        auto ch = this->channel;
+        auto ss = this->series_state;
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "read_series_" + suffix,
+                [ch, ss, dt](uint32_t channel_id)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                    auto [samples, err] = ch->read_new(channel_id, dt);
+                    if (err) return read_trap(*ch, channel_id, err);
+                    return ss->store(std::move(samples));
+                }
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "write_series_" + suffix,
+                [ch, ss](uint32_t channel_id, uint32_t handle) {
+                    const auto *samples = ss->get(handle);
+                    if (samples == nullptr || samples->empty()) return;
+                    ch->write_value(
+                        static_cast<types::ChannelKey>(channel_id),
+                        x::mem::make_local_shared<x::telem::Series>(
+                            samples->shallow_copy()
+                        )
+                    );
+                }
+            )
+            .unwrap();
+    }
+
     template<typename T>
     void bind_ops(
         wasmtime::Linker &linker,
@@ -572,6 +617,7 @@ private:
         const x::telem::DataType &dt
     ) {
         using W = WasmType<T>::type;
+        this->bind_series_ops(linker, suffix, dt);
         auto ch = this->channel;
         linker
             .func_wrap(
@@ -602,6 +648,7 @@ private:
     }
 
     void bind_bool_ops(wasmtime::Linker &linker) {
+        this->bind_series_ops(linker, "bool", x::telem::BOOLEAN_T);
         auto ch = this->channel;
         linker
             .func_wrap(
@@ -633,6 +680,7 @@ private:
     }
 
     void bind_str_ops(wasmtime::Linker &linker) {
+        this->bind_series_ops(linker, "str", x::telem::STRING_T);
         auto ch = this->channel;
         auto ss = this->str_state;
         linker

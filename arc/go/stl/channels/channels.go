@@ -20,6 +20,7 @@ import (
 
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/series"
 	"github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -90,20 +91,20 @@ func NewSymbols() []*symbol.Symbol {
 // registers WASM host bindings (read/write per type) and acts as the node
 // factory for `on` (source) and `write` (sink) flow nodes.
 type Host struct {
-	state   *ProgramState
-	strings *strings.ProgramState
+	state *ProgramState
 }
 
-// NewHost registers the channels module's WASM host bindings with rt. ps
-// is the channels ProgramState; stringState is the strings ProgramState
-// (used by the read_str / write_str bindings).
+// NewHost registers the channels module's WASM host bindings with rt. ps is the
+// channels ProgramState. seriesState and stringState hold the series and str values
+// that the guest reads and writes by handle, and rt needs both.
 func NewHost(
 	ctx context.Context,
 	rt wazero.Runtime,
 	ps *ProgramState,
+	seriesState *series.ProgramState,
 	stringState *strings.ProgramState,
 ) (*Host, error) {
-	h := &Host{state: ps, strings: stringState}
+	h := &Host{state: ps}
 	if rt == nil {
 		return h, nil
 	}
@@ -120,6 +121,9 @@ func NewHost(
 	builder = bindNumber[float32, float32](builder, ps, "f32")
 	builder = bindNumber[float64, float64](builder, ps, "f64")
 	builder = bindStr(builder, ps, stringState)
+	for suffix, dt := range seriesTypes {
+		builder = bindSeries(builder, ps, seriesState, suffix, dt)
+	}
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err
 	}
@@ -690,4 +694,52 @@ func bindStr(
 			ps.writeValue(chID, telem.NewSeriesV(str))
 		}).Export("write_str")
 	return builder
+}
+
+// seriesTypes maps the suffix of each host function of a chan series T to the data type
+// of T.
+var seriesTypes = map[string]telem.DataType{
+	"u8":   telem.Uint8T,
+	"u16":  telem.Uint16T,
+	"u32":  telem.Uint32T,
+	"u64":  telem.Uint64T,
+	"i8":   telem.Int8T,
+	"i16":  telem.Int16T,
+	"i32":  telem.Int32T,
+	"i64":  telem.Int64T,
+	"f32":  telem.Float32T,
+	"f64":  telem.Float64T,
+	"bool": telem.BooleanT,
+	"str":  telem.StringT,
+}
+
+// bindSeries registers the read and the write of a chan series T, where dt is the data
+// type of T. A read panics with the conversion error when a sample has no value of T,
+// and with series.ErrLimit when the program made too many series. A write panics with
+// series.ErrLimit when the samples would pass the same limit, so that a loop of writes
+// cannot use all the memory.
+func bindSeries(
+	builder wazero.HostModuleBuilder,
+	ps *ProgramState,
+	ss *series.ProgramState,
+	suffix string,
+	dt telem.DataType,
+) wazero.HostModuleBuilder {
+	builder = builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, chID uint32) uint32 {
+			samples, err := ps.readNew(chID, dt)
+			if err != nil {
+				panic(ps.readError(chID, err))
+			}
+			return ss.StoreView(samples)
+		}).Export("read_series_" + suffix)
+	return builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, chID, handle uint32) {
+			samples, ok := ss.Get(handle)
+			if !ok || samples.Len() == 0 {
+				return
+			}
+			ss.Charge(samples)
+			ps.writeValue(chID, samples)
+		}).Export("write_series_" + suffix)
 }

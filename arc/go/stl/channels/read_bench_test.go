@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	rnode "github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/series"
 	stltest "github.com/synnaxlabs/arc/stl/testutil"
 	symboltest "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -83,7 +84,7 @@ func newReadSources(
 	}
 	progState, keys := newReadNodes(b, readers)
 	s := newState(readDigests(readers))
-	host, err := channels.NewHost(context.Background(), nil, s, nil)
+	host, err := channels.NewHost(context.Background(), nil, s, nil, nil)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -255,5 +256,54 @@ func BenchmarkReadLateTimes(b *testing.B) {
 				s.ClearReads()
 			}
 		})
+	}
+}
+
+// BenchmarkReadSeries measures a read of a channel as a chan series. The channel gets
+// one series of samples per cycle, and the function that reads it runs once every
+// slower cycles.
+func BenchmarkReadSeries(b *testing.B) {
+	for _, samples := range []int{1, 1000} {
+		for _, slower := range []int{1, 100} {
+			b.Run(
+				fmt.Sprintf("samples=%d/slower=%d", samples, slower),
+				func(b *testing.B) {
+					s := newState(readDigests(1))
+					ss := series.NewProgramState()
+					ctx := context.Background()
+					rt := stltest.NewRuntime(ctx)
+					if _, err := channels.NewHost(
+						ctx,
+						rt.Underlying(),
+						s,
+						ss,
+						nil,
+					); err != nil {
+						b.Fatal(err)
+					}
+					rt.Passthrough(ctx, "channels")
+					key := stltest.U32(1)
+					s.SetNode("reader")
+					fr := newReadFrame(1, samples, 0)
+					held := 0
+					b.ReportAllocs()
+					for i := 1; b.Loop(); i++ {
+						s.Ingest(fr)
+						if i%slower == 0 {
+							s.StartRun()
+							read := rt.Call(ctx, "channels", "read_series_f32", key)
+							ser, _ := ss.Get(stltest.AsU32(read[0]))
+							held = max(held, len(ser.Data))
+							ss.Clear()
+						}
+						s.ClearReads()
+					}
+					b.ReportMetric(float64(held), "held-B")
+					if err := rt.Close(ctx); err != nil {
+						b.Fatal(err)
+					}
+				},
+			)
+		}
 	}
 }

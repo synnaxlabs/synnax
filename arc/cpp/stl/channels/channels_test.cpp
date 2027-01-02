@@ -101,7 +101,7 @@ public:
         this->ir.nodes.push_back(ir_node);
         this->channels = std::make_shared<State>(state_of(channels));
         this->s = testutil::open_state(this->ir);
-        channels::Module module(this->channels, nullptr);
+        channels::Module module(this->channels, nullptr, nullptr);
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -167,7 +167,7 @@ TEST(ChannelModuleTest, CreateSinkNode) {
 
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("sink"));
     auto node = ASSERT_NIL_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
@@ -191,7 +191,7 @@ TEST(ChannelModuleTest, ReturnsErrorForNullChannelParam) {
 
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("source"));
     ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node))),
@@ -215,7 +215,7 @@ TEST(ChannelModuleTest, UnknownNodeType) {
 
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     auto state_node = ASSERT_NIL_P(s->node("unknown"));
     const auto node = ASSERT_OCCURRED_AS_P(
         module.create(runtime::node::Config(ir, ir_node, std::move(state_node))),
@@ -225,7 +225,7 @@ TEST(ChannelModuleTest, UnknownNodeType) {
 }
 
 TEST(ChannelModuleTest, HandlesOnAndWrite) {
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     EXPECT_TRUE(module.handles("on"));
     EXPECT_TRUE(module.handles("write"));
     EXPECT_FALSE(module.handles("unknown"));
@@ -258,7 +258,7 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
         state_of({{10, ::x::telem::FLOAT32_T}, {20, ::x::telem::FLOAT32_T}})
     );
     const auto s = testutil::open_state(ir);
-    channels::Module module(channels, nullptr);
+    channels::Module module(channels, nullptr, nullptr);
     ::x::telem::Frame frame(4);
     frame.emplace(10, clocked(::x::telem::Series(1.0f), 11));
     frame.emplace_time(
@@ -660,7 +660,7 @@ public:
 
         this->channels = std::make_shared<State>(state_of({{100, channel_type}}));
         this->s = testutil::open_state(this->ir);
-        channels::Module module(this->channels, nullptr);
+        channels::Module module(this->channels, nullptr, nullptr);
         this->sink = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,
@@ -733,7 +733,7 @@ public:
         series.kind = types::Kind::Series;
         series.elem = types::Type{.kind = types::Kind::F64};
         this->w.ir.nodes[1].inputs[0].type = std::move(series);
-        channels::Module module(this->w.channels, nullptr);
+        channels::Module module(this->w.channels, nullptr, nullptr);
         this->sink = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->w.ir,
@@ -1013,7 +1013,7 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     );
     const auto s = testutil::open_state(ir);
 
-    channels::Module module(channels, nullptr);
+    channels::Module module(channels, nullptr, nullptr);
 
     auto read_state = ASSERT_NIL_P(s->node("read"));
     auto source = ASSERT_NIL_P(
@@ -2960,13 +2960,13 @@ TEST(ChannelWriteConstructionTest, ErrorsWhenInputMissing) {
             {testutil::param(ir::default_output_param, types::Kind::U8)}
         )
     );
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::NOT_FOUND);
 }
 
 TEST(ChannelModuleTest, ErrorsWhenSinkHasNeitherChannelKeyNorBindingEdge) {
     const auto f = testutil::fixture_of(testutil::make_node("sink", "write", {}, {}));
-    channels::Module module(nullptr, nullptr);
+    channels::Module module(nullptr, nullptr, nullptr);
     ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::VALIDATION);
 }
 
@@ -2984,7 +2984,7 @@ public:
     std::unique_ptr<runtime::node::Node> source;
 
     SourceRebind(): prog(build_ir()), state(testutil::open_state(prog)) {
-        channels::Module module(this->channels, nullptr);
+        channels::Module module(this->channels, nullptr, nullptr);
         auto state_node = ASSERT_NIL_P(this->state->node("source"));
         this->source = ASSERT_NIL_P(module.create(
             runtime::node::Config(
@@ -3116,6 +3116,7 @@ const std::string_view BOOL_CHANNEL_WAT = R"wat(
 
 struct WasmFixture {
     std::shared_ptr<State> state;
+    std::shared_ptr<series::State> series_state;
     std::shared_ptr<strings::State> str_state;
     Module mod;
     wasmtime::Engine engine;
@@ -3125,8 +3126,9 @@ struct WasmFixture {
 
     WasmFixture(const std::string &wat, const std::vector<Digest> &digests):
         state(std::make_shared<State>(state_of(digests))),
+        series_state(std::make_shared<series::State>()),
         str_state(std::make_shared<strings::State>()),
-        mod(state, str_state),
+        mod(state, series_state, str_state),
         store(engine),
         linker(engine),
         instance(setup(wat)) {}
@@ -4937,6 +4939,88 @@ TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
     bool changed = false;
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
     EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
+}
+
+const std::string_view CHAN_SERIES_WAT = R"wat(
+(module
+  (import "channels" "read_series_f64" (func $read (param i32) (result i32)))
+  (import "channels" "write_series_f64" (func $write (param i32 i32)))
+
+  (func (export "copy") (param i32 i32)
+    (call $write (local.get 1) (call $read (local.get 0))))
+  (func (export "write") (param i32 i32)
+    (call $write (local.get 0) (local.get 1)))
+)
+)wat";
+
+/// @brief runs CHAN_SERIES_WAT over channels 1 and 2 of 64-bit floats.
+struct ChanSeriesFixture : WasmFixture {
+    ChanSeriesFixture():
+        WasmFixture(
+            std::string(CHAN_SERIES_WAT),
+            {{1, ::x::telem::FLOAT64_T, false, "in"}, {2, ::x::telem::FLOAT64_T}}
+        ) {
+        this->state->set_node("node");
+    }
+
+    wasmtime::TrapResult<std::vector<wasmtime::Val>>
+    run(const std::string &name, const std::int32_t a, const std::int32_t b) {
+        this->state->start_run();
+        return this->get(name).call(this->store, {wasmtime::Val(a), wasmtime::Val(b)});
+    }
+
+    /// @brief returns what the program wrote to channel 2 in this cycle.
+    [[nodiscard]] std::vector<double> written() const {
+        ::x::telem::Frame out;
+        this->state->flush_into(out, FLUSH_NOW);
+        for (size_t i = 0; i < out.size(); i++)
+            if (out.channels->at(i) == 2) return out.series->at(i).values<double>();
+        return {};
+    }
+};
+
+/// @brief it should write the samples that a read gave.
+TEST(ChanSeriesModuleTest, CopiesTheNewSamples) {
+    ChanSeriesFixture f;
+    f.state->ingest(::x::telem::Frame(1, ::x::telem::Series(std::vector{1.0, 2.0})));
+    f.state->ingest(::x::telem::Frame(1, ::x::telem::Series(3.0)));
+    ASSERT_TRUE(f.run("copy", 1, 2));
+    EXPECT_EQ(f.written(), (std::vector{1.0, 2.0, 3.0}));
+    ASSERT_TRUE(f.run("copy", 1, 2));
+    EXPECT_TRUE(f.written().empty());
+}
+
+/// @brief it should name the channel of a read that does not convert.
+TEST(ChanSeriesModuleTest, TrapsAReadThatDoesNotConvert) {
+    ChanSeriesFixture f;
+    f.state->ingest(::x::telem::Frame(1, ::x::telem::Series(std::string("a"))));
+    const auto result = f.run("copy", 1, 2);
+    ASSERT_FALSE(result);
+    EXPECT_NE(result.err().message().find("channel in (1)"), std::string::npos);
+}
+
+/// @brief it should keep the samples of a write when the program changes the series
+/// after it.
+TEST(ChanSeriesModuleTest, CopiesTheSeriesOfAWrite) {
+    ChanSeriesFixture f;
+    const auto handle = f.series_state->store(
+        ::x::telem::Series(std::vector{1.0, 2.0})
+    );
+    ASSERT_TRUE(f.run("write", 2, static_cast<std::int32_t>(handle)));
+    f.series_state->get(handle)->set(0, 9.0);
+    ASSERT_TRUE(f.run("write", 2, static_cast<std::int32_t>(handle)));
+    EXPECT_EQ(f.written(), (std::vector{1.0, 2.0, 9.0, 2.0}));
+}
+
+/// @brief it should write nothing for an empty series and for an unknown handle.
+TEST(ChanSeriesModuleTest, WritesNothingForNoSamples) {
+    ChanSeriesFixture f;
+    const auto empty = f.series_state->store(
+        ::x::telem::Series(::x::telem::FLOAT64_T, 0)
+    );
+    ASSERT_TRUE(f.run("write", 2, static_cast<std::int32_t>(empty)));
+    ASSERT_TRUE(f.run("write", 2, 12345));
+    EXPECT_TRUE(f.written().empty());
 }
 
 }

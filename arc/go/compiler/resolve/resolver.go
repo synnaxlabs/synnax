@@ -15,9 +15,12 @@
 package resolve
 
 import (
+	"slices"
+
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/set"
 )
 
 // pendingRef is a recorded function reference awaiting linking. module is
@@ -81,6 +84,41 @@ func (r *Resolver) References(name string) bool {
 		}
 	}
 	return false
+}
+
+// Callers returns the names of the functions whose code reaches a call of the host
+// function name of module, by itself or through other functions. bodies gives the
+// writer of each local function.
+func (r *Resolver) Callers(
+	module, name string,
+	bodies map[string]*wasm.Writer,
+) set.Set[string] {
+	// A handle is the index of its reference in pending.
+	calls := make(map[*wasm.Writer][]pendingRef, len(r.writers))
+	for _, wp := range r.writers {
+		for _, entry := range wp.entries {
+			calls[wp.writer] = append(calls[wp.writer], r.pending[entry.handle])
+		}
+	}
+	callers := make(set.Set[string])
+	for grew := true; grew; {
+		grew = false
+		for fn, w := range bodies {
+			if callers.Contains(fn) {
+				continue
+			}
+			if slices.ContainsFunc(calls[w], func(ref pendingRef) bool {
+				if ref.module == "" {
+					return callers.Contains(ref.name)
+				}
+				return ref.module == module && ref.name == name
+			}) {
+				callers.Add(fn)
+				grew = true
+			}
+		}
+	}
+	return callers
 }
 
 // TrackWriter registers a writer for patch tracking and returns its ID.

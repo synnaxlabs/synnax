@@ -54,7 +54,8 @@ func CheckUnits[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	w Write,
 ) (converts, ok bool) {
-	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
+	w.Source = w.Source.UnwrapChan()
+	from, to := w.Source.Unwrap().Unit, w.Target.UnwrapChan().Unwrap().Unit
 	if types.UnitsIncompatible(from, to) &&
 		(w.SameDimension || w.Target.Kind == types.KindSeries ||
 			!types.UnitsReciprocal(from, to)) {
@@ -282,12 +283,12 @@ func truncates[T antlr.ParserRuleContext](
 	w Write,
 	isLiteral bool,
 ) bool {
-	from, to := w.Source.Unwrap().Unit, w.Target.Unwrap().Unit
+	from, to := w.Source.Unwrap().Unit, w.Target.UnwrapChan().Unwrap().Unit
 	// The period of a rate rounds, so only a known value that rounds to 0 loses it.
 	if types.UnitsReciprocal(from, to) {
 		return w.RoundsToZero || isLiteral && literalTruncates(ctx, w)
 	}
-	if !integersTruncate(ctx, w.Source, w.Target) {
+	if !integersTruncate(ctx, w.Source, w.Target.UnwrapChan()) {
 		return false
 	}
 	return !isLiteral || seriesToSeries(w) || literalTruncates(ctx, w)

@@ -88,6 +88,9 @@ type buffer struct {
 	// ingested counts every series ingested for the channel, and added those since the
 	// last ClearReads of a channel that the program names.
 	ingested, added uint64
+	// unread holds the series that functions which read the channel as a chan series
+	// have not taken. It is nil when none does.
+	unread *unread
 	// arrived is the stamp of the cycle that ingested the series before number
 	// arrivedTo, when no read asked for its arrival stamps in that cycle.
 	arrived   telem.TimeStamp
@@ -126,12 +129,15 @@ type Truncation struct {
 }
 
 // Skip is a channel with samples that the program did not use, because their times did
-// not arrive.
+// not arrive or because a function read them too late.
 type Skip struct {
 	// Name is the name of the channel at the compile.
 	Name string
 	// Key is the key of the channel.
 	Key uint32
+	// Unread is true when a function read a chan series too late, so that the program
+	// dropped its oldest samples.
+	Unread bool
 }
 
 const (
@@ -185,6 +191,8 @@ type ProgramState struct {
 	mostAdded uint64
 	// joins is true from JoinSeries to the next ClearReads.
 	joins bool
+	// runs tells readNew which function node runs.
+	runs runs
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -221,6 +229,9 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			b.arrival = append(b.arrival, telem.Series{})
 		}
 		b.ingested++
+		if b.unread != nil {
+			ps.keepUnread(key, b, ser)
+		}
 		d, named := ps.digests[key]
 		if named {
 			b.added++
@@ -519,6 +530,7 @@ func (ps *ProgramState) ClearReads() {
 	ps.timed, ps.waiting, ps.late = ps.timed[:0], ps.waiting[:0], ps.late[:0]
 	ps.mostAdded = 0
 	ps.joins = false
+	ps.runs.release()
 	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
 	// the bounds of that series are found once per clock.

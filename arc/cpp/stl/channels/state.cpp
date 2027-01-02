@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -234,6 +234,7 @@ void State::ingest(const x::telem::Frame &frame) {
         if (buffered.data->clock == key && key != 0) this->add_time(key, buffered.data);
         buffer.series.push_back(std::move(buffered));
         buffer.ingested++;
+        if (buffer.unread != nullptr) this->keep_unread(key, buffer);
         if (digested) this->most = std::max(this->most, ++buffer.added + buffer.ready);
     }
     this->find_ready();
@@ -261,6 +262,142 @@ void State::find_ready() {
             count(*buffer, buffer->waits);
     for (auto *buffer: this->late)
         count(*buffer, 1);
+}
+
+void State::keep_unread(const types::ChannelKey key, Buffer &buf) {
+    auto &unread = *buf.unread;
+    unread.series.push_back(buf.series.back().data);
+    unread.end = buf.ingested;
+    const auto size = unread.series.back()->byte_size();
+    unread.bytes += size;
+    this->unread_bytes += size;
+    if (unread.series.size() > MAX_UNREAD)
+        this->skip_unread(key, unread, unread.series.size() - MAX_UNREAD);
+    while (this->unread_bytes > MAX_UNREAD_BYTES) {
+        const auto [most_key, most] = this->most_unread();
+        if (most == nullptr) return;
+        size_t n = 0;
+        for (auto bytes = this->unread_bytes;
+             n + 1 < most->series.size() && bytes > MAX_UNREAD_BYTES;
+             n++)
+            bytes -= most->series[n]->byte_size();
+        this->skip_unread(most_key, *most, n);
+    }
+}
+
+std::pair<types::ChannelKey, State::Unread *> State::most_unread() const {
+    types::ChannelKey key = 0;
+    Unread *most = nullptr;
+    for (const auto k: this->unread_channels) {
+        auto *unread = this->reads.at(k).unread.get();
+        if (unread->series.size() < 2) continue;
+        if (most == nullptr || unread->bytes > most->bytes) {
+            key = k;
+            most = unread;
+        }
+    }
+    return {key, most};
+}
+
+void State::skip_unread(const types::ChannelKey key, Unread &unread, const size_t n) {
+    this->drop_unread(unread, n);
+    if (unread.overflowed) return;
+    unread.overflowed = true;
+    const auto digest = this->digests.find(key);
+    this->skips.push_back({
+        .key = key,
+        .name = digest == this->digests.end() ? "" : digest->second.name,
+        .unread = true,
+    });
+}
+
+void State::drop_taken(Unread &unread) {
+    auto next = unread.end;
+    for (const auto &reader: unread.readers | std::views::values)
+        next = std::min(next, reader.next);
+    if (next > unread.first()) this->drop_unread(unread, next - unread.first());
+}
+
+void State::drop_unread(Unread &unread, const size_t n) {
+    for (const auto &ser: std::span(unread.series).first(n)) {
+        unread.bytes -= ser->byte_size();
+        this->unread_bytes -= ser->byte_size();
+    }
+    unread.series.erase(
+        unread.series.begin(),
+        unread.series.begin() + static_cast<std::ptrdiff_t>(n)
+    );
+}
+
+void State::clear_node(const std::string_view key) {
+    std::erase_if(this->unread_channels, [&](const types::ChannelKey channel) {
+        auto &buf = this->reads.at(channel);
+        auto &unread = *buf.unread;
+        const auto it = unread.readers.find(key);
+        if (it == unread.readers.end()) return false;
+        unread.readers.erase(it);
+        this->drop_taken(unread);
+        if (!unread.readers.empty()) return false;
+        std::erase(this->given, buf.unread.get());
+        buf.unread.reset();
+        return true;
+    });
+}
+
+/// @brief returns the samples of series as one series of dt. It shares the buffer of a
+/// lone series of dt.
+static std::pair<x::telem::Series, x::errors::Error>
+joined(const std::span<const Series> series, const x::telem::DataType &dt) {
+    if (series.size() == 1) return x::telem::convert(*series.front(), dt);
+    std::vector<x::telem::Series> converted;
+    converted.reserve(series.size());
+    size_t cap = 0;
+    for (const auto &ser: series) {
+        auto [samples, err] = x::telem::convert(*ser, dt);
+        if (err) return {x::telem::Series(dt, 0), err};
+        cap += dt.is_variable() ? samples.byte_size() : samples.size();
+        converted.push_back(std::move(samples));
+    }
+    x::telem::Series out(dt, cap);
+    for (const auto &samples: converted)
+        out.write(samples);
+    return {std::move(out), x::errors::NIL};
+}
+
+std::pair<x::telem::Series, x::errors::Error>
+State::read_new(const types::ChannelKey key, const x::telem::DataType &dt) {
+    auto &buf = this->reads[key];
+    if (buf.unread == nullptr) {
+        buf.unread = std::make_unique<Unread>();
+        buf.unread->end = buf.ingested;
+        this->unread_channels.push_back(key);
+    }
+    auto &unread = *buf.unread;
+    auto it = unread.readers.find(this->node);
+    std::vector<Series> first;
+    std::span<const Series> series;
+    if (it == unread.readers.end()) {
+        it = unread.readers.emplace(std::string(this->node), Reader{}).first;
+        const auto n = std::min<size_t>(buf.added, buf.series.size());
+        for (const auto &b: std::span(buf.series).last(n))
+            first.push_back(b.data);
+        series = first;
+    } else if (it->second.run == this->runs) {
+        if (!it->second.given.has_value())
+            return {x::telem::Series(dt, 0), x::errors::NIL};
+        return x::telem::convert(*it->second.given, dt);
+    } else {
+        const auto from = std::max(it->second.next, unread.first()) - unread.first();
+        series = std::span<const Series>(unread.series).subspan(from);
+    }
+    auto &reader = it->second;
+    auto [samples, err] = joined(series, dt);
+    reader.run = this->runs;
+    reader.next = buf.ingested;
+    reader.given = samples.shallow_copy();
+    this->given.push_back(&unread);
+    this->drop_taken(unread);
+    return {std::move(samples), err};
 }
 
 std::vector<Skip> State::take_skips() {
@@ -770,6 +907,10 @@ void State::clear_reads(const x::telem::Timestamp now) {
     this->joins = false;
     this->waiting.clear();
     this->late.clear();
+    for (auto *unread: this->given)
+        for (auto &reader: unread->readers | std::views::values)
+            reader.given.reset();
+    this->given.clear();
     for (auto &clock: this->clocks | std::views::values)
         clock.used = false;
     // Whether a clock can hold an awaited span that no series waits for.
@@ -957,6 +1098,7 @@ State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
 void State::reset() {
     for (auto &buffer: this->reads | std::views::values) {
         buffer.series.clear();
+        buffer.unread.reset();
         buffer.added = 0;
         buffer.waits = 0;
         buffer.ready = 0;
@@ -969,6 +1111,9 @@ void State::reset() {
     this->waiting.clear();
     this->late.clear();
     this->wait_bytes = 0;
+    this->given.clear();
+    this->unread_bytes = 0;
+    this->unread_channels.clear();
     this->brought = false;
     this->skips.clear();
     this->most = 0;

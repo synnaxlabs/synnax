@@ -1277,6 +1277,15 @@ var _ = Describe("Series operand inference", func() {
 	)
 })
 
+var _ = Describe("InferAdditive", func() {
+	It("Should give no type for a sum without operands", func(bCtx SpecContext) {
+		ctx := acontext.NewRoot[parser.IAdditiveExpressionContext](
+			bCtx, parser.NewEmptyAdditiveExpressionContext(), NewRoot(nil),
+		)
+		Expect(atypes.InferAdditive(ctx)).To(BeZero())
+	})
+})
+
 // firstPostfix returns the first postfix expression in a depth-first walk of tree.
 func firstPostfix(tree antlr.Tree) parser.IPostfixExpressionContext {
 	if postfix, ok := tree.(parser.IPostfixExpressionContext); ok {

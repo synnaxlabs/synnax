@@ -49,7 +49,7 @@ protected:
         n.inputs.push_back(channel);
         this->ir.nodes.push_back(n);
         this->s = ASSERT_NIL_P(runtime::state::State::open(this->ir));
-        Module module(this->channels, nullptr);
+        Module module(this->channels, nullptr, nullptr);
         this->node = ASSERT_NIL_P(module.create(
             runtime::node::Config(
                 this->ir,

@@ -165,7 +165,7 @@ func bindDefaultModules(
 		channelState,
 		discardReport,
 	)).SetNow(cycleNow)
-	MustSucceed(stlchannels.NewHost(ctx, r, channelState, stringsState))
+	MustSucceed(stlchannels.NewHost(ctx, r, channelState, seriesState, stringsState))
 	return stringsMod, stringsState, channelState
 }
 

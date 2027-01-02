@@ -542,14 +542,16 @@ private:
         if (m.scope != NO_INDEX) this->activate_scope(this->scopes[m.scope]);
     }
 
-    /// @brief deactivates the member's nested scope, or clears self-changed on its
-    /// node.
+    /// @brief deactivates the member's nested scope, or its node, whose self-changed it
+    /// clears.
     void deactivate_member(MemberState &m) {
         if (m.scope != NO_INDEX) {
             this->deactivate_scope(this->scopes[m.scope]);
             return;
         }
-        if (m.node != NO_INDEX) this->nodes[m.node].self_changed = false;
+        if (m.node == NO_INDEX) return;
+        this->nodes[m.node].self_changed = false;
+        this->nodes[m.node].node->deactivate();
     }
 
     /// @brief drops the pending marks of state's own transitions, so a losing

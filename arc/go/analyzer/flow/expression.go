@@ -86,6 +86,14 @@ func analyzeComputedExpression(ctx acontext.Context[parser.IExpressionContext]) 
 		Type: atypes.InferFromExpression(body).UnwrapChan(),
 	}}
 	expression.Analyze(body)
+	for _, pe := range parser.CollectNamedPrimaries(ctx.AST, ctx.FmtStrings) {
+		n := parser.PrimaryName(pe)
+		// The analysis of the body reports a name that does not resolve.
+		if sym, err := ctx.Scope.ResolveName(ctx, n); err == nil &&
+			rejectChanSeries(ctx, pe, sym, n.String()) {
+			return
+		}
+	}
 }
 
 // AnalyzeComputedArgs registers a synthetic function for each instance argument
