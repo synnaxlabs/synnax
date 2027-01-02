@@ -21,7 +21,9 @@ import {
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
+import { framer } from "@/framer";
 import { block } from "@/framer/cache/block";
+import { grid } from "@/framer/cache/grid";
 import { join as cacheJoin } from "@/framer/cache/join";
 import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
@@ -227,6 +229,71 @@ describe("Joiner", () => {
     const b = h.store.raw(data, block.rawTile(core.now()));
     const written = core.read(b.range, [data]).get(data).length;
     await expect.poll(() => countOf(h.store.raw(data, b.tile)), POLL).toBe(written);
+  });
+
+  describe("a sample in an unread block that a window holds", () => {
+    const EDGE = grid.tileRange({
+      level: block.RAW_LEVEL,
+      tile: block.rawTile(START.add(TimeSpan.minutes(10))),
+    }).start;
+
+    // Joins a channel whose writer lags behind a block edge that the commit point
+    // passed, then streams samples of the block before the edge. Check gets the count
+    // of reads of that block.
+    const streamLate = async (
+      readBefore: () => framer.Frame,
+      check: (joined: () => boolean, reads: () => number) => Promise<void>,
+    ): Promise<void> => {
+      const core = createCore({
+        now: EDGE.add(TimeSpan.milliseconds(1500)),
+        lag: TimeSpan.seconds(3),
+      });
+      const [index, data] = [core.index.key, core.data[0].key];
+      let reads = 0;
+      await using h = createJoiner(core, {
+        readRemote: async (tr, keys, reduction) => {
+          if (!tr.start.before(EDGE)) return await core.readTimed(tr, keys, reduction);
+          reads++;
+          return readBefore();
+        },
+      });
+      h.join(data, index);
+      await expect.poll(() => h.joins.joined(data), POLL).toBe(true);
+      const held = h.store.raw(data, block.rawTile(EDGE) - 1);
+      h.store.repin(new Set(), new Set([held]));
+      for (let i = 0; i < 20; i++) {
+        core.advance(TimeSpan.milliseconds(50));
+        await sleep.sleep(TimeSpan.milliseconds(5));
+      }
+      await check(
+        () => h.joins.joined(data),
+        () => reads,
+      );
+    };
+
+    it("should read the block once when the read misses the sample", async () => {
+      await streamLate(
+        () => new framer.Frame(),
+        async (joined, reads) => {
+          await expect.poll(joined, POLL).toBe(true);
+          expect(reads()).toBe(1);
+        },
+      );
+    });
+
+    it("should back off while the read of the block fails", async () => {
+      const start = performance.now();
+      await streamLate(
+        () => {
+          throw new Error("read failed");
+        },
+        async (_, reads) => {
+          await expect.poll(reads, POLL).toBeGreaterThan(2);
+          const elapsed = performance.now() - start;
+          expect(reads()).toBeLessThanOrEqual(Math.ceil(elapsed / 50) + 4);
+        },
+      );
+    });
   });
 
   it("should join a channel with no known clock at its first streamed frame", async () => {

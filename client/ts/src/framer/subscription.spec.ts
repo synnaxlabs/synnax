@@ -607,6 +607,134 @@ describe("Feed.subscribe", () => {
       await settled(core, sub, index, span, lag);
       await settledData(core, sub, data, span, lag);
     });
+
+    // The first streamed sample is in the block before the one the catch-up read
+    // fetched, and no read has filled that block yet.
+    it.each([
+      ["before the first draw", false],
+      ["while the read of its block runs", true],
+    ])(
+      "should hold the samples before one that a lagging writer streams %s",
+      async (_, drawn) => {
+        const edge = grid.tileRange({
+          level: cacheBlock.RAW_LEVEL,
+          tile: cacheBlock.rawTile(START.add(TimeSpan.minutes(10))),
+        }).start;
+        const lag = TimeSpan.seconds(3);
+        const core = createCore({ now: edge.add(TimeSpan.milliseconds(1500)), lag });
+        const { key } = core.data[0];
+        let caughtUp = false;
+        let filling = false;
+        const { promise: released, resolve: release } = Promise.withResolvers<void>();
+        await using feed = core.openFeed({
+          ...OPTIONS,
+          readRemote: async (tr, keys, reduction) => {
+            const frame = await core.readTimed(tr, keys, reduction);
+            if (tr.end.equals(TimeStamp.MAX)) caughtUp = true;
+            else {
+              filling = true;
+              await released;
+            }
+            return frame;
+          },
+        });
+        const span = TimeSpan.minutes(1);
+        const sub = feed.subscribe(raw([key], span));
+        await expect
+          .poll(() => {
+            if (drawn) sub.value(key);
+            return caughtUp && filling === drawn;
+          }, POLL)
+          .toBe(true);
+        // The stream moves past the block, which closes it as complete.
+        core.advance(TimeSpan.milliseconds(100));
+        core.advance(TimeSpan.seconds(3));
+        release();
+        await settledData(core, sub, key, span, lag);
+      },
+    );
+  });
+
+  describe("backfill", () => {
+    // Streams a sample 5 hours old of a second writer, which fills an old gap in a
+    // domain of its own.
+    const streamOld = (core: SyntheticCore): void => {
+      const at = START.add(TimeSpan.hours(1)).add(TimeSpan.seconds(5));
+      const props = {
+        timeRange: new TimeRange(at, at.add(TimeSpan.NANOSECOND)),
+        alignment: 9n << 32n,
+        clock: core.index.key,
+      };
+      const frame = new framer.Frame();
+      frame.push(
+        core.index.key,
+        new Series({ ...props, data: [at.valueOf()], dataType: DataType.TIMESTAMP }),
+      );
+      const data = new Float32Array([1]);
+      frame.push(core.data[0].key, new Series({ ...props, data }));
+      core.stream(frame);
+    };
+
+    it("should not go back to an old sample that streams while a join waits", async () => {
+      const core = createCore({ now: START.add(TimeSpan.hours(6)) });
+      const { key } = core.data[0];
+      let failing = true;
+      let failed = 0;
+      const reads: number[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        readRemote: async (tr, keys, reduction) => {
+          const catchUp = tr.end.equals(TimeStamp.MAX);
+          if (catchUp && failing) {
+            failed++;
+            throw new Error("read failed");
+          }
+          const frame = await core.readTimed(tr, keys, reduction);
+          if (catchUp) reads.push(frame.get(key).length);
+          return frame;
+        },
+      });
+      const span = TimeSpan.minutes(1);
+      const sub = feed.subscribe(raw([key], span));
+      await expect.poll(() => failed, POLL).toBeGreaterThan(0);
+      streamOld(core);
+      core.advance(TimeSpan.milliseconds(100));
+      const newest = newestOf(core) + 1n;
+      await expect.poll(() => sub.value(key).end?.valueOf(), POLL).toBe(newest);
+      failing = false;
+      await settledData(core, sub, key, span);
+      // The read holds at most the block of the commit point and the samples after it.
+      expect(reads).toHaveLength(1);
+      expect(reads[0]).toBeLessThan(10_000);
+    });
+
+    it("should read nothing for a streamed sample far before the window", async () => {
+      const core = createCore({ now: START.add(TimeSpan.hours(6)) });
+      const { key } = core.data[0];
+      const reads: number[] = [];
+      await using feed = core.openFeed({
+        ...OPTIONS,
+        readRemote: async (tr, keys, reduction) => {
+          const frame = await core.readTimed(tr, keys, reduction);
+          reads.push(frame.get(key).length);
+          return frame;
+        },
+      });
+      const span = TimeSpan.minutes(1);
+      const sub = feed.subscribe(raw([key], span));
+      await settledData(core, sub, key, span);
+      core.advance(TimeSpan.milliseconds(100));
+      await settledData(core, sub, key, span);
+      reads.length = 0;
+      streamOld(core);
+      core.advance(TimeSpan.milliseconds(100));
+      const newest = newestOf(core) + 1n;
+      await expect.poll(() => sub.value(key).end?.valueOf(), POLL).toBe(newest);
+      // A read that the sample started would leave within a few batches.
+      await sleep.sleep(OPTIONS.batchDebounce!.mult(20));
+      expect(reads).toEqual([]);
+      await settledData(core, sub, key, span);
+    });
   });
 
   describe("alignment", () => {

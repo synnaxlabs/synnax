@@ -110,6 +110,10 @@ const fillRead = (store: cacheStore.Store, seconds: number[], end = seconds): vo
   store.addStamps(INDEX, createStamps(seconds, coreAlignment(0)));
 };
 
+// Holds the block of DATA, as a window that draws it does.
+const hold = (store: cacheStore.Store): void =>
+  store.repin(new Set(), new Set([store.raw(DATA, BLOCK)]));
+
 describe("Joins", () => {
   describe("landed", () => {
     it("should hold the series of a waiting member until its join lands", () => {
@@ -282,6 +286,7 @@ describe("Joins", () => {
 
     it("should not cover the span of a held series with no stamps", () => {
       const { store, joins } = createJoins();
+      hold(store);
       const waits = joins.waiting(INDEX);
       write(joins, dataAt([1], 0));
       write(joins, [DATA, createData([20], coreAlignment(1))]);
@@ -508,10 +513,101 @@ describe("Joins", () => {
     });
   });
 
+  describe("a sample in a block before the catch-up read", () => {
+    const createLanded = (from?: number) => {
+      const { store, joins } = createJoins();
+      const waits = joins.waiting(INDEX).map((w) => ({ ...w, from }));
+      joins.landed(INDEX, waits);
+      return { store, joins };
+    };
+
+    it("should leave the block unread when nothing holds it", () => {
+      const { store, joins } = createLanded(BLOCK + 1);
+      expect(write(joins, dataAt([5, 6], 5)).size).toBe(0);
+      expect(store.open(DATA)).toBeNull();
+      expect(joins.joined(DATA)).toBe(true);
+      expect(store.raw(DATA, BLOCK).covers(RANGE)).toBe(false);
+    });
+
+    it("should wait for a read of the block when a window holds it", () => {
+      const { store, joins } = createLanded(BLOCK + 1);
+      hold(store);
+      expect(write(joins, dataAt([5, 6], 5))).toEqual(new Set([INDEX]));
+      expect(store.open(DATA)).toBeNull();
+      expect(joins.bounced(DATA)).toBe(false);
+      expect(joins.catchUpFrom(DATA, at(1000))).toBe(BLOCK);
+      expect(joins.held(DATA)).toHaveLength(1);
+    });
+
+    it("should wait again when the sample streamed during the read", () => {
+      const { store, joins } = createJoins();
+      hold(store);
+      const waits = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK + 1 }));
+      write(joins, dataAt([5, 6], 5));
+      write(joins, dataAt([7], 7));
+      expect(joins.landed(INDEX, waits)).toEqual(new Set([INDEX]));
+      expect(store.open(DATA)).toBeNull();
+      expect(joins.bounced(DATA)).toBe(false);
+      expect(joins.held(DATA)).toHaveLength(2);
+      fillRead(store, [0, 1, 2, 3, 4]);
+      const next = joins.waiting(INDEX).map((w) => ({ ...w, from: BLOCK }));
+      expect(joins.landed(INDEX, next).size).toBe(0);
+      expect(streamed(store, DATA)).toEqual([50, 60, 70]);
+    });
+
+    it("should write the sample when a read covers the block", () => {
+      const { store, joins } = createLanded(BLOCK + 1);
+      fillRead(store, [0, 1, 2, 3, 4], [0, 60]);
+      expect(write(joins, dataAt([5, 6], 5)).size).toBe(0);
+      expect(streamed(store, DATA)).toEqual([50, 60]);
+    });
+
+    it("should write the sample when the channel has no history", () => {
+      const { store, joins } = createLanded();
+      expect(write(joins, dataAt([5, 6], 5)).size).toBe(0);
+      expect(streamed(store, DATA)).toEqual([50, 60]);
+    });
+  });
+
   describe("catchUpFrom", () => {
-    it("should start a member's read at the stamp of its first held sample", () => {
+    const LATER = block.rawTile(at(1000));
+
+    it("should go back to the block of a held sample that a window holds", () => {
+      const { store, joins } = createJoins();
+      hold(store);
+      write(joins, dataAt([1], 0));
+      expect(joins.catchUpFrom(DATA, at(1000))).toBe(BLOCK);
+    });
+
+    it("should not go back to the block of a held sample that nothing holds", () => {
       const { joins } = createJoins();
       write(joins, dataAt([1], 0));
+      expect(joins.catchUpFrom(DATA, at(1000))).toBe(LATER);
+    });
+
+    it("should not go back to a block that a read covers", () => {
+      const { store, joins } = createJoins();
+      hold(store);
+      fillRead(store, [0], [0, 60]);
+      write(joins, dataAt([1], 1));
+      expect(joins.catchUpFrom(DATA, at(1000))).toBe(LATER);
+    });
+
+    it.each([
+      ["an older one", -100_000],
+      ["a newer one", 1000],
+    ])("should go back to the block in use of a sample after %s", (_, seconds) => {
+      const { store, joins } = createJoins();
+      hold(store);
+      write(joins, dataAt([seconds], 0));
+      write(joins, dataAt([1], 1));
+      expect(joins.catchUpFrom(DATA, at(1000))).toBe(BLOCK);
+    });
+
+    it("should go back to the time range of a first series with no stamps", () => {
+      const { joins } = createJoins();
+      const s = createData([10], coreAlignment(0));
+      write(joins, [DATA, block.derive(s, { timeRange: spanOf([1]) })]);
       expect(joins.catchUpFrom(DATA, at(1000))).toBe(BLOCK);
     });
 

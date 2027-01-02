@@ -17,7 +17,7 @@ import {
 
 import type { channel } from "@/channel";
 import { UnsupportedError } from "@/errors";
-import type { Joins, Wait } from "@/framer/cache/join/join";
+import type { Joins, Landing, Wait } from "@/framer/cache/join/join";
 import type { reader as cacheReader } from "@/framer/cache/reader";
 import { NO_HISTORY, READ_FAILED } from "@/framer/cache/status";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
@@ -193,10 +193,11 @@ export class Joiner {
               await streamer.waitAcked([k], stop);
               const from = joins.catchUpFrom(k, now());
               releases.push(await reader.catchUp(k, from));
+              return from;
             }),
           );
           if (signal.aborted) return;
-          const caught: Wait[] = [];
+          const caught: Landing[] = [];
           const historyless: Wait[] = [];
           failed = false;
           results.forEach((r, i) => {
@@ -204,7 +205,7 @@ export class Joiner {
             if (left[i]?.aborted === true) return;
             if (r.status === "fulfilled") {
               this.failures.delete(k);
-              caught.push(waits[i]);
+              caught.push({ ...waits[i], from: r.value });
             } else if (UnsupportedError.matches(r.reason)) {
               // The Core rejects a read of a calculation over virtual channels as
               // unsupported. They store no samples, so they join without
