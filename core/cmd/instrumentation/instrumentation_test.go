@@ -23,6 +23,16 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("AddFlags", func() {
+	It("Should name the embedded Driver only in the debug help", func() {
+		cmd := &cobra.Command{}
+		instrumentation.AddFlags(cmd)
+		usage := func(flag string) string { return cmd.Flags().Lookup(flag).Usage }
+		Expect(usage(instrumentation.FlagVerbose)).To(ContainSubstring("Core only"))
+		Expect(usage(instrumentation.FlagDebug)).To(ContainSubstring("embedded Driver"))
+	})
+})
+
 var _ = Describe("Configure", func() {
 	AfterEach(viper.Reset)
 
