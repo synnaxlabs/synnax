@@ -365,8 +365,9 @@ named is no such change: it gives the channel its first unit (§3.4).
 - **A plot axis** gets the unit that it draws in, which is that of its first channel
   (§3.7). A change of another channel of the axis writes nothing, and that line
   converts. An axis also gets its unit when a person types a limit or adds a rule, so
-  the limit means the same after its first channel is removed. A limit from before its
-  channel had a unit takes the first one here, in phase 7.
+  the limit means the same after its first channel is removed. For the same reason, an
+  axis with a limit from before its channel had a unit gets the first one of the
+  channel.
 - **`units` of an Arc and a calculation** is a list of a channel and a `UnitKey`. It is
   not a map, because a map key cannot carry the link to its channel (RFC 0143 §3.6). It
   is on the Arc, not in its task config, because the numbers are in the Arc: a copy, a
