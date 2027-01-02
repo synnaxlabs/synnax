@@ -47,7 +47,8 @@ ReadBack struct {
     }
     incomplete bool = false {
         @doc value """
-            is true when the person also asked for copies that do not hold every sample.
+            is true when the person also asked for copies that did not always get every
+            sample.
         """
     }
     deletes    Span[]          {

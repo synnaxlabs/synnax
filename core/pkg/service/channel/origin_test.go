@@ -109,7 +109,8 @@ var _ = Describe("Origin", Ordered, func() {
 		Expect(channel.KeysFromChannels(got)).To(ConsistOf(a.Key(), b.Key()))
 	})
 
-	DescribeTable("Should refuse an edit of the origin",
+	DescribeTable(
+		"Should refuse an edit of the origin",
 		func(ctx SpecContext, act channel.Action) {
 			ch := MustSucceed(create(
 				ctx, &channel.Origin{Core: uuid.New(), Channel: 7},
@@ -128,7 +129,10 @@ var _ = Describe("Origin", Ordered, func() {
 				"core": "7f4c1c5e-6a3e-4a55-9a58-1d5c1a7f1c11", "channel": 8,
 			},
 		})),
-		Entry("a remove", channel.NewRemoveAction(channel.RemovePayload{Key: "origin"})),
+		Entry(
+			"a remove",
+			channel.NewRemoveAction(channel.RemovePayload{Key: "origin"}),
+		),
 	)
 
 	set := func(field string, value any) channel.Action {
@@ -152,18 +156,22 @@ var _ = Describe("Origin", Ordered, func() {
 		return *stored.Origin
 	}
 
-	It("Should refuse a second copy, whatever the two say of their samples", func(
+	DescribeTable("Should refuse a second copy, whatever it says of its samples",
+		func(ctx SpecContext, second channel.Origin) {
+			second.Core, second.Channel = uuid.New(), 7
+			MustSucceed(create(ctx, &channel.Origin{Core: second.Core, Channel: 7}))
+			Expect(create(ctx, &second)).Error().
+				To(MatchError(query.ErrUniqueViolation))
+		},
+		Entry("averages", channel.Origin{Reduced: true}),
+		Entry("a rate", channel.Origin{Rate: new(telem.Rate(10))}),
+	)
+
+	It("Should refuse a second copy once the first one got a rate", func(
 		ctx SpecContext,
 	) {
 		origin := channel.Origin{Core: uuid.New(), Channel: 7}
 		first := MustSucceed(create(ctx, &origin))
-		for _, second := range []channel.Origin{
-			{Core: origin.Core, Channel: 7, Reduced: true},
-			{Core: origin.Core, Channel: 7, Rate: new(telem.Rate(10))},
-		} {
-			Expect(create(ctx, &second)).Error().
-				To(MatchError(query.ErrUniqueViolation))
-		}
 		Expect(apply(ctx, first.Key(), set("rate", 10))).To(Succeed())
 		Expect(create(ctx, &origin)).Error().
 			To(MatchError(query.ErrUniqueViolation))

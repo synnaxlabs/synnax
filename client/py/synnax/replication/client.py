@@ -217,8 +217,8 @@ class Client:
 
         :param link: The key of the link to the Core that holds the copies.
         :param time_range: The time of the samples. None is all time.
-        :param incomplete: Also brings back copies that do not hold every sample, such
-            as averages.
+        :param incomplete: Also brings back copies that did not always get every
+            sample, such as averages.
         :raises ValidationError: If the time range is empty, if the link leads back to
             this Core, or if another link copies to the same Core.
         :raises LinkDown: If the link is down and only the other Core can tell which

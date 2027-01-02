@@ -49,7 +49,7 @@ const readBackReqZ = z.object({
 export interface ReadBackOptions {
   /** The time of the samples. Absent for all time. */
   timeRange?: CrudeTimeRange;
-  /** Also brings back copies that do not hold every sample. False by default. */
+  /** Also brings back copies that did not always get every sample. False by default. */
   incomplete?: boolean;
 }
 
@@ -180,8 +180,8 @@ export class Client {
    * does not have. It needs no rule. The status of the copies shows how far it is.
    * @param link - The key of the link to the Core that holds the copies.
    * @param options.timeRange - The time of the samples. Absent for all time.
-   * @param options.incomplete - Also brings back copies that do not hold every sample,
-   * such as averages. False by default.
+   * @param options.incomplete - Also brings back copies that did not always get every
+   * sample, such as averages. False by default.
    * @throws {ValidationError} if the time range is empty, if the link leads back to
    * this Core, or if another link copies to the same Core.
    * @throws {LinkDownError} if the link is down and only the other Core can tell which

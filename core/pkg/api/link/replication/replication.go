@@ -510,7 +510,7 @@ type ReadBackRequest struct {
 	Link link.Key `json:"link"`
 	// TimeRange holds the samples to bring back. Absent for all time.
 	TimeRange *telem.TimeRange `json:"time_range,omitzero"`
-	// Incomplete also brings back copies that do not hold every sample.
+	// Incomplete also brings back copies that did not always get every sample.
 	Incomplete bool `json:"incomplete"`
 }
 
