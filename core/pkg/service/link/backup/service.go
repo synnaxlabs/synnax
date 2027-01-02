@@ -21,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -48,6 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Link *link.Service
+	// Core holds the name of this Core, which the status of each link says.
+	//
+	// [REQUIRED]
+	Core *core.Service
 	// Status stores how the backups of each link go.
 	//
 	// [REQUIRED]
@@ -69,6 +74,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.Link = override.Nil(c.Link, other.Link)
+	c.Core = override.Nil(c.Core, other.Core)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -81,6 +87,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("storage", c.Storage)
 	v.NotNil("link", c.Link)
+	v.NotNil("core", c.Core)
 	v.NotNil("status", c.Status)
 	return v.Error()
 }

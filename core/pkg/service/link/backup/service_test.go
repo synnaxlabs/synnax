@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/core"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
 	"github.com/synnaxlabs/synnax/pkg/service/link/backup"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -112,6 +113,7 @@ var _ = Describe("OpenService", func() {
 				DB:      &gorp.DB{},
 				Storage: &storage.Layer{},
 				Link:    &link.Service{},
+				Core:    &core.Service{},
 				Status:  &status.Service{},
 			}
 			unset(&cfg)

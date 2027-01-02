@@ -132,6 +132,16 @@ func (k *keeper) run(ctx context.Context) error {
 	}
 }
 
+// here returns the name of this Core to begin a sentence with. People on other Cores
+// read the statuses too, so "this Core" would name the wrong one.
+func (s *Service) here(ctx context.Context) string {
+	name, _, err := s.cfg.Core.Name(ctx, s.cfg.DB)
+	if err != nil && ctx.Err() == nil {
+		s.cfg.L.Error("failed to read the name of this Core", zap.Error(err))
+	}
+	return lo.CoalesceOrEmpty(name, "This Core")
+}
+
 // look makes a backup when one is due, deletes those over the number to keep, and shows
 // the result. A link that is down shows only after linkGrace.
 func (k *keeper) look(ctx context.Context) error {
@@ -252,7 +262,7 @@ func (k *keeper) backUp(
 		return newest, failure{
 			message: "Not allowed to back up " + l.Name,
 			description: fmt.Sprintf(
-				"The user %[1]s of %[2]s may not create backups. Ask an admin of "+
+				"The user %[1]s of %[2]s may not create backups. Ask an Owner of "+
 					"%[2]s to give this user a role with `create` on backups.",
 				session.User().Name, l.Name,
 			),
@@ -350,8 +360,8 @@ func (k *keeper) prune(
 	if err = k.svc.prune(newest.Core, lim.most.Backups.Keep); err != nil {
 		return lim, failure{
 			message: "Failed to delete an old backup of " + l.Name,
-			description: "This Core has a new backup, but it cannot delete an older " +
-				"one: " + err.Error() + ". It tries again within a minute.",
+			description: k.svc.here(ctx) + " has a new backup, but it cannot delete " +
+				"an older one: " + err.Error() + ". It tries again within a minute.",
 		}
 	}
 	return lim, nil
@@ -372,18 +382,19 @@ func (k *keeper) show(
 	if newest != nil {
 		now.last, details.Last = newest.Time, &newest.Time
 	}
-	now.variant, now.message, now.description = describe(l.Name, err)
+	here := k.svc.here(ctx)
+	now.variant, now.message, now.description = describe(l.Name, here, err)
 	switch {
 	case err != nil:
 	case lim.blocker != "":
 		now.description = fmt.Sprintf(
-			"This Core deletes no old backup until the link %s connects, since that "+
-				"link can lead to the same Core.", lim.blocker,
+			"%s deletes no old backup until the link %s connects, since that link "+
+				"can lead to the same Core.", here, lim.blocker,
 		)
 	case lim.most.Key != l.Key:
 		now.description = fmt.Sprintf(
-			"This Core keeps the newest %d backups, as many as the link %s asks for.",
-			lim.most.Backups.Keep, lim.most.Name,
+			"%s keeps the newest %d backups, as many as the link %s asks for.",
+			here, lim.most.Backups.Keep, lim.most.Name,
 		)
 	}
 	if now == k.shown {
@@ -407,8 +418,11 @@ func (k *keeper) show(
 }
 
 // describe returns the status of the backups of the Core with the given name, after a
-// look that ended with err.
-func describe(name string, err error) (_ status.Variant, message, description string) {
+// look of the Core with the name here that ended with err.
+func describe(
+	name, here string,
+	err error,
+) (_ status.Variant, message, description string) {
 	failed := "Failed to back up " + name
 	if err == nil {
 		return status.VariantSuccess, "Backed up " + name, ""
@@ -419,19 +433,19 @@ func describe(name string, err error) (_ status.Variant, message, description st
 	switch {
 	case errors.Is(err, link.ErrDown):
 		return status.VariantWarning, "Not backed up", "The link to " + name +
-			" does not work: " + err.Error() + ". This Core tries again within a minute."
+			" does not work: " + err.Error() + ". " + here + " tries again within a minute."
 	case errors.Is(err, freighter.ErrInterrupted):
 		return status.VariantWarning, "Not backed up", "The download from " + name +
-			" was cut short. This Core tries again soon."
+			" was cut short. " + here + " tries again soon."
 	case errors.Is(err, storage.ErrInvalidBackup):
 		return status.VariantError, failed, name +
-			" sent a backup that is not whole. This Core did not keep it: " +
+			" sent a backup that is not whole. " + here + " did not keep it: " +
 			err.Error() + "."
 	case errors.Is(err, errHere) && errors.Is(err, storage.ErrDiskFull):
-		return status.VariantError, failed, "This Core has no room: " + err.Error() +
-			". Free space on this Core, or delete old backups."
+		return status.VariantError, failed, here + " has no room: " + err.Error() +
+			". Free space on " + here + ", or delete old backups."
 	case errors.Is(err, errHere):
-		return status.VariantError, failed, "This Core cannot keep the backup: " +
+		return status.VariantError, failed, here + " cannot keep the backup: " +
 			err.Error() + "."
 	default:
 		return status.VariantError, failed, name + " did not send a backup: " +
