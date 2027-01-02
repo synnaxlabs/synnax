@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -184,6 +184,49 @@ var _ = Describe("Writes on a full disk", func() {
 				cfg.TimeGroups = []channel.Keys{{keys[0]}, {keys[1]}}
 			},
 		),
+	)
+
+	It("Should count as recorded only what it stores", func(ctx SpecContext) {
+		// Each write holds a sample of both channels and a stamp.
+		const size = 3 * telem.Size(8)
+		refused := open(ctx, "refused", 100, true)
+		w := open(ctx, "task", 200, true)
+		Expect(db.svc.Recorded()).To(BeZero())
+		Expect(write(w, 10)).To(BeTrue())
+		Expect(db.svc.Recorded()).To(Equal(size))
+		db.full.Store(true)
+		Expect(write(w, 11)).To(BeTrue())
+		Expect(db.svc.Recorded()).To(Equal(size))
+		db.full.Store(false)
+		Expect(write(w, 12)).To(BeTrue())
+		Expect(db.svc.Recorded()).To(Equal(2 * size))
+		Expect(write(refused, 13)).To(BeFalse())
+		Expect(db.svc.Recorded()).To(Equal(2 * size))
+	})
+
+	It("Should count a write as recorded once, before its commit", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, "task", 200, false)
+		Expect(write(w, 10)).To(BeTrue())
+		Expect(db.svc.Recorded()).To(Equal(telem.Size(24)))
+		_, authorized := MustSucceed2(w.Commit())
+		Expect(authorized).To(BeTrue())
+		Expect(db.svc.Recorded()).To(Equal(telem.Size(24)))
+	})
+
+	DescribeTable("Should count the samples of each mode that stores",
+		func(ctx SpecContext, mode writer.Mode, expected telem.Size) {
+			cfg := controlConfig("task", 200, keys...)
+			cfg.EnableAutoCommit = new(true)
+			cfg.Mode = mode
+			w := MustOpen(db.svc.Open(ctx, cfg))
+			Expect(write(w, 10)).To(BeTrue())
+			Expect(db.svc.Recorded()).To(Equal(expected))
+		},
+		Entry("persist and stream", writer.ModePersistStream, telem.Size(24)),
+		Entry("persist only", writer.ModePersistOnly, telem.Size(24)),
+		Entry("stream only", writer.ModeStreamOnly, telem.Size(0)),
 	)
 
 	DescribeTable("Should let another writer take one channel and give it back",

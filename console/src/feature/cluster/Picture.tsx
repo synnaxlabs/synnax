@@ -9,6 +9,7 @@
 
 import "@/feature/cluster/Picture.css";
 
+import type { metrics } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { dimensions, TimeStamp, xy } from "@synnaxlabs/x";
 import {
@@ -16,9 +17,12 @@ import {
   type KeyboardEvent,
   type ReactElement,
   useId,
+  useState,
 } from "react";
 
+import { placeAt, type Segment, type Spot, spotOf } from "@/feature/cluster/beside";
 import { CORE_RADIUS, CORE_SIZE, type Edge, fit } from "@/feature/cluster/layout";
+import { percentText, sharesOf } from "@/feature/cluster/load";
 import {
   type Cluster,
   isBroken,
@@ -26,6 +30,8 @@ import {
   type Pair,
 } from "@/feature/cluster/members";
 import { noteOf } from "@/feature/cluster/note";
+import { type Focus, Legend, Rings } from "@/feature/cluster/Rings";
+import { delayText, settle, type Steps } from "@/feature/cluster/step";
 import { useArrangement } from "@/feature/cluster/useArrangement";
 import { type Points, useGlide } from "@/feature/cluster/useGlide";
 import { CSS } from "@/platform/css";
@@ -75,10 +81,21 @@ const handlePress =
     onPress();
   };
 
+/** The size on the screen that holds each delay, so that none changes its spot. */
+const TEXT = { width: 42, height: 14 };
+
+/** @returns the size of the text of a link in a picture of this scale. */
+const textOf = (scale: number): dimensions.Dimensions => ({
+  width: TEXT.width / scale,
+  height: TEXT.height / scale,
+});
+
 interface LinkProps {
   pair: Pair;
   a: xy.XY;
   b: xy.XY;
+  spot: Spot;
+  text: dimensions.Dimensions;
   label: string;
   isChosen: boolean;
   isLit: boolean;
@@ -86,9 +103,11 @@ interface LinkProps {
 }
 
 const Link = ({
-  pair: { state, message },
+  pair: { state, message, delay },
   a,
   b,
+  spot,
+  text,
   label,
   isChosen,
   isLit,
@@ -99,12 +118,15 @@ const Link = ({
   const turn = (Math.atan2(y, x) * 180) / Math.PI;
   const broken = isBroken(state);
   const fade = useId();
+  const beside = placeAt([a, b], spot, text);
+  const delayed = delay == null ? undefined : delayText(delay);
   const line = `M${LINK_START} 0L${Math.max(LINK_START, length - LINK_START)} 0`;
   return (
     <g
       role="button"
       tabIndex={0}
       aria-label={`${label}: ${message}`}
+      aria-description={delayed}
       aria-pressed={isChosen}
       className={CSS.cls(
         CSS.BE(B, "link"),
@@ -144,13 +166,34 @@ const Link = ({
           {state === "silent" ? message : "Link down"}
         </text>
       )}
+      {delayed != null && (
+        <text x={beside.x} y={beside.y} className={CSS.BE(B, "delay")}>
+          {delayed}
+        </text>
+      )}
     </g>
   );
 };
 
 /** The diameters, in pixels on the screen, from which a circle holds more lines. */
 const TWO_LINES = 72;
-const THREE_LINES = 96;
+const THREE_LINES = 128;
+
+const NAMES: Record<Focus["metric"], string> = {
+  disk: "Disk",
+  memory: "Memory",
+  cpu: "CPU",
+};
+
+/** The line below the name of a Core: what it records, or what the pointer is on. */
+const valueOf = (load: metrics.Load, focus: Focus | null): string => {
+  if (focus == null) return `${load.recording.toString("semantic")}/s`;
+  const share = sharesOf(load)[focus.metric];
+  if (share == null) return `${NAMES[focus.metric]} not reported`;
+  if (focus.isNext && load.filling == null) return "Not known yet";
+  if (focus.isNext) return `+${percentText(share.next)} in 24 h`;
+  return `${NAMES[focus.metric]} ${percentText(share.now)}`;
+};
 
 interface CoreProps {
   member: Member;
@@ -159,6 +202,8 @@ interface CoreProps {
   at: xy.XY;
   now: TimeStamp;
   isChosen: boolean;
+  focus: Focus | null;
+  onFocus: (focus: Focus | null) => void;
   onClick: () => void;
 }
 
@@ -168,16 +213,26 @@ const Core = ({
   at,
   now,
   isChosen,
+  focus,
+  onFocus,
   onClick,
 }: CoreProps): ReactElement => {
-  const { name, state, message } = member;
-  const { text, variant } = noteOf(member, now);
+  const { name, state, message, load } = member;
+  const { text, short = text, variant } = noteOf(member, now);
   const isUp = state === "connected";
   const lines = [
-    { key: "state", text: isUp ? "" : message },
-    { key: "note", text, variant },
+    {
+      key: "state",
+      text: !isUp ? message : load == null ? "" : valueOf(load, focus),
+    },
+    { key: "note", text, short, variant },
   ].filter(({ text }) => text !== "");
   const room = size < TWO_LINES ? 0 : size < THREE_LINES ? 1 : 2;
+  // With one line to spare, a problem goes before a number that nobody points at.
+  const shown =
+    room === 1 && variant != null && focus == null
+      ? lines.slice(-1)
+      : lines.slice(0, room);
   return (
     <button
       type="button"
@@ -199,10 +254,11 @@ const Core = ({
         onClick();
       }}
     >
+      <Rings load={load} focus={focus} onFocus={onFocus} />
       <Text.Text el="span" lineClamp={2} className={CSS.BE(B, "name")}>
         {name}
       </Text.Text>
-      {lines.slice(0, room).map(({ key, text, variant }) => (
+      {shown.map(({ key, text, short = text, variant }) => (
         <span
           key={key}
           className={CSS.cls(
@@ -210,7 +266,7 @@ const Core = ({
             variant != null && CSS.BEM(B, "note", variant),
           )}
         >
-          {text}
+          {room === 1 ? short : text}
         </span>
       ))}
     </button>
@@ -219,6 +275,8 @@ const Core = ({
 
 /** The room between the picture and the edge of its space. */
 const INSET = 36;
+/** The height of the legend under the picture. */
+const LEGEND = 26;
 /** A space of about the same shape keeps the picture, so a resize does not turn it. */
 const SHAPE_STEP = 0.4;
 /** In a small picture the circles shrink more than their words. */
@@ -227,7 +285,7 @@ const MAX_TEXT_SCALE = 1.3;
 /** @returns the part of a space that the Cores can take. */
 const insideOf = ({ width, height }: dimensions.Dimensions): dimensions.Dimensions => ({
   width: Math.max(1, width - 2 * INSET),
-  height: Math.max(1, height - 2 * INSET),
+  height: Math.max(1, height - 2 * INSET - LEGEND),
 });
 
 const shapeOf = ({ width, height }: dimensions.Dimensions): number =>
@@ -246,6 +304,17 @@ export interface PictureProps {
   onChoose: (target: Target | null) => void;
 }
 
+/** @returns the step of each link whose delay is known, also after its link is lost. */
+const useSteps = (pairs: Pair[]): Steps => {
+  const delays = Object.fromEntries(
+    pairs.flatMap(({ key, delay }) => (delay == null ? [] : [[key, delay]])),
+  );
+  const [steps, setSteps] = useState(() => settle(delays, {}));
+  const next = settle(delays, steps);
+  if (next !== steps) setSteps(next);
+  return next;
+};
+
 /** Draws each Core as a circle, and each link as a line between two of them. */
 export const Picture = ({
   cluster: { members, pairs },
@@ -256,12 +325,15 @@ export const Picture = ({
   lit,
   onChoose,
 }: PictureProps): ReactElement => {
+  const [focus, setFocus] = useState<Focus | null>(null);
   // The order of the keys holds when a person renames a Core, and so does the picture.
   const keys = members.map(({ key }) => key).sort();
+  const steps = useSteps(pairs);
   const edges = pairs
-    .map(({ ends: [a, b] }): Edge => ({
+    .map(({ key, ends: [a, b] }): Edge => ({
       a: keys.indexOf(a),
       b: keys.indexOf(b),
+      step: steps[key],
     }))
     .sort((l, m) => l.a - m.a || l.b - m.b);
   const picture = useArrangement(keys.length, edges, shapeOf(insideOf(reserved)));
@@ -276,11 +348,23 @@ export const Picture = ({
   points.forEach(({ x, y }, i) => {
     target[keys[i]] = {
       x: space.width / scale / 2 + x,
-      y: space.height / scale / 2 + y,
+      y: (space.height - LEGEND) / scale / 2 + y,
     };
   });
   const shown = useGlide(target);
   const pointOf = (key: string): xy.XY => shown[key] ?? target[key];
+  // The spots follow the places at the end of a glide, so that no text jumps in it.
+  const text = textOf(scale);
+  const segments = pairs.map(({ ends: [a, b] }): Segment => [target[a], target[b]]);
+  const cores = Object.values(target);
+  const spots = segments.map((segment) =>
+    spotOf(
+      segment,
+      text,
+      cores,
+      segments.filter((other) => other !== segment),
+    ),
+  );
   const names = new Map(members.map(({ key, name }) => [key, name]));
   const isChosen = (type: Target["type"], key: string): boolean =>
     chosen?.type === type && chosen.key === key;
@@ -297,7 +381,7 @@ export const Picture = ({
         }
       >
         <svg width={space.width / scale} height={space.height / scale}>
-          {pairs.map((pair) => {
+          {pairs.map((pair, i) => {
             const [a, b] = pair.ends;
             return (
               <Link
@@ -305,6 +389,8 @@ export const Picture = ({
                 pair={pair}
                 a={pointOf(a)}
                 b={pointOf(b)}
+                spot={spots[i]}
+                text={text}
                 label={`${names.get(a)} to ${names.get(b)}`}
                 isChosen={isChosen("link", pair.key)}
                 isLit={lit === pair.key}
@@ -321,10 +407,17 @@ export const Picture = ({
             at={pointOf(member.key)}
             now={now}
             isChosen={isChosen("core", member.key)}
+            focus={focus}
+            onFocus={setFocus}
             onClick={() => onChoose({ type: "core", key: member.key })}
           />
         ))}
       </div>
+      <Legend
+        hasLoads={members.some(({ load }) => load != null)}
+        hasDelays={pairs.some(({ delay }) => delay != null)}
+        onFocus={setFocus}
+      />
     </div>
   );
 };

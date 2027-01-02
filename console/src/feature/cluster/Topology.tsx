@@ -14,6 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { useCombinedRefs, useNow, useResize } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Access, Link, Synnax } from "@synnaxlabs/pluto";
 import { box, type dimensions, TimeSpan } from "@synnaxlabs/x";
 import {
@@ -39,8 +40,10 @@ const ALL_LINKS = {};
 
 /** Below this width, in pixels, the panel goes under the picture. */
 const MIN_WIDTH = 800;
-/** The size of the panel beside the picture and under it, in pixels. */
-const PANEL = { width: 348, height: 240 };
+/** The width of the panel beside the picture, in pixels. */
+const PANEL_WIDTH = 348;
+/** The height of the picture over the panel, in pixels, also while it is closed. */
+const NARROW_HEIGHT = 560;
 
 /** How long the first picture waits for the linked Cores to report their own links. */
 const FIRST_WAIT = TimeSpan.seconds(1);
@@ -63,11 +66,12 @@ const useIsReady = (hasLinks: boolean, hasAnswers: boolean): boolean => {
 /** Every linked Core and every link between two of them, in one picture. */
 export const Topology = (): ReactElement => {
   const { variant, status, data: links } = Link.useResultList(ALL_LINKS);
-  const { data: report } = Core.usePoll(retrieveReport);
+  const { data: report, error: reportError } = Core.usePoll(retrieveReport);
   const { nodeVersion } = Synnax.useConnectionStatus().details;
   const isConnected = Core.useConnected();
   const name = CoreLink.useHereName();
   const now = useNow(CoreLink.nextMinute);
+  const isLight = Theming.use().key === Theming.SYNNAX_LIGHT.key;
   const [readings, setReadings] = useState<Record<link.Key, Reading>>({});
   const [chosen, setChosen] = useState<Target | null>(null);
   const [lit, setLit] = useState<string | null>(null);
@@ -78,20 +82,34 @@ export const Topology = (): ReactElement => {
     if (box.width(b) > 0) setWhole(box.dims(b));
   });
   const ref = useCombinedRefs(rootRef, resizeRef);
+  const isNarrow = whole != null && whole.width < MIN_WIDTH;
+  // Under the picture, the panel can open below the edge of the window.
+  useEffect(() => {
+    if (!isNarrow || chosen == null) return;
+    rootRef.current?.querySelector("aside")?.scrollIntoView({ block: "nearest" });
+  }, [isNarrow, chosen]);
   const isUp = ({ status }: link.Link): boolean =>
     isConnected && status?.details.state === "connected";
   const isReady = useIsReady(
     links != null,
-    links?.every((l) => {
-      const reading = readings[l.key];
-      return !isUp(l) || reading?.report != null || reading?.error != null;
-    }) ?? false,
+    ((report != null || reportError != null) &&
+      links?.every((l) => {
+        const reading = readings[l.key];
+        return !isUp(l) || reading?.report != null || reading?.error != null;
+      })) ??
+      false,
   );
   if (variant === "error") return <Status.Summary status={status} />;
   const cluster = createCluster({
-    here: { name, version: nodeVersion, failed: report?.failed ?? [] },
+    here: {
+      name,
+      version: nodeVersion,
+      failed: report?.failed ?? [],
+      load: report?.load,
+    },
     isConnected,
     links: links ?? [],
+    delays: report?.delays ?? {},
     readings,
   });
   const isChosen =
@@ -99,11 +117,11 @@ export const Topology = (): ReactElement => {
     (chosen.type === "core" ? cluster.members : cluster.pairs).some(
       ({ key }) => key === chosen.key,
     );
-  const isNarrow = whole != null && whole.width < MIN_WIDTH;
-  const besidePanel = whole && {
-    width: whole.width - (isNarrow ? 0 : PANEL.width),
-    height: whole.height - (isNarrow ? PANEL.height : 0),
-  };
+  const reserved =
+    whole &&
+    (isNarrow
+      ? { width: whole.width, height: NARROW_HEIGHT }
+      : { width: whole.width - PANEL_WIDTH, height: whole.height });
   const handleReading = (key: link.Key, reading: Reading | null): void =>
     setReadings((prev) => ({
       ...prev,
@@ -125,11 +143,15 @@ export const Topology = (): ReactElement => {
       ref={ref}
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      className={CSS.cls(CSS.B(B), isNarrow && CSS.BM(B, "narrow"))}
+      className={CSS.cls(
+        CSS.B(B),
+        isNarrow && CSS.BM(B, "narrow"),
+        isLight && CSS.BM(B, "light"),
+      )}
       style={
         {
-          "--console-cluster-panel-width": `${PANEL.width}px`,
-          "--console-cluster-panel-height": `${PANEL.height}px`,
+          "--console-cluster-panel-width": `${PANEL_WIDTH}px`,
+          "--console-cluster-narrow-height": `${NARROW_HEIGHT}px`,
         } as CSSProperties
       }
     >
@@ -141,14 +163,13 @@ export const Topology = (): ReactElement => {
           onChange={handleReading}
         />
       ))}
-      {whole != null && besidePanel != null && links != null && isReady && (
+      {whole != null && reserved != null && links != null && isReady && (
         <>
           <Picture
             cluster={cluster}
             now={now}
-            space={isChosen ? besidePanel : whole}
-            // A narrow page has no room to spare for a panel that is closed.
-            reserved={isNarrow ? whole : besidePanel}
+            space={isChosen || isNarrow ? reserved : whole}
+            reserved={reserved}
             chosen={chosen}
             lit={lit}
             onChoose={setChosen}

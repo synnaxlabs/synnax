@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -379,6 +379,14 @@ var _ = Describe("Metrics", func() {
 			Expect(svc.Close()).To(Succeed())
 			Eventually(errs).Should(Receive(BeNil()))
 			Expect(read()).To(BeNumerically(">", 0))
+		})
+		It("Should measure the load only while it runs", func() {
+			Expect(svc.Load()).To(BeZero())
+			stop := StartRun(svc.Run)
+			Eventually(svc.Load).Should(HaveField("Memory", BeNumerically(">", 0)))
+			Expect(svc.Load().Disk).To(BeNil())
+			stop()
+			Expect(svc.Close()).To(Succeed())
 		})
 		It("Should return nil when ctx ends before it starts", func(ctx SpecContext) {
 			runCtx, cancel := context.WithCancel(ctx)

@@ -23,10 +23,12 @@ import {
   type Synnax,
   type SynnaxParams,
 } from "@/index";
+import { label } from "@/label";
 import { link } from "@/link";
 import { query } from "@/query";
 import {
   createTestClient,
+  createTestClientWithPolicy,
   createTestUser,
   expectLive,
   testCoreAddress,
@@ -179,6 +181,40 @@ describe("Link", () => {
       const err: unknown = await call(linked).catch((e: unknown) => e);
       expect(LinkDownError.matchExact(err)).toBe(true);
       expect(err).toHaveProperty("message", expect.stringContaining(off.name));
+    });
+
+    describe("retrieveTraffic", () => {
+      it("should tell the delay and the copies of a connected link", async () => {
+        const traffic = (await client.links.retrieveTraffic()).find(
+          (t) => t.link === key,
+        );
+        if (traffic == null) throw new Error("the link has no traffic");
+        expect(traffic.delay.seconds).toBeGreaterThan(0);
+        expect(traffic.delay.seconds).toBeLessThan(2);
+        expect(traffic.sent.valueOf()).toEqual(0);
+        expect(traffic.received.valueOf()).toEqual(0);
+      });
+
+      it("should leave out a link that is not connected", async () => {
+        const off = await client.links.create({
+          name: uniqueName("Core A"),
+          route: { type: "dial", address: { host: "127.0.0.1", port: 1 } },
+          secret,
+        });
+        onTestFinished(async () => await client.links.delete(off.key));
+        const links = (await client.links.retrieveTraffic()).map((t) => t.link);
+        expect(links).toContain(key);
+        expect(links).not.toContain(off.key);
+      });
+
+      it("should leave out a link that the caller cannot retrieve", async () => {
+        const stranger = await createTestClientWithPolicy(client, {
+          name: "labels",
+          objects: [label.TYPE_RESOURCE_ID],
+          actions: ["retrieve"],
+        });
+        expect(await stranger.links.retrieveTraffic()).toEqual([]);
+      });
     });
 
     describe("backups", () => {

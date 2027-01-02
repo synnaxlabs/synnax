@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	"time"
 
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/link/conn"
 )
 
@@ -255,5 +256,71 @@ func TestFailedWrite(t *testing.T) {
 		g.Expect(a.Close()).To(Succeed())
 		g.Expect(b.Close()).To(Succeed())
 		l.pumps.Wait()
+	})
+}
+
+// TestDelay proves that Calls.Delay tells the delay of the line, also between bursts of
+// data, and follows a change of it.
+func TestDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewWithT(t)
+		started := time.Now()
+		uptime := func() time.Duration { return time.Since(started) }
+		l := &line{}
+		l.rate.Store(2e6 / 8)
+		l.delay.Store(int64(50 * time.Millisecond))
+		a, b := connect(g, uptime, l)
+		caller := conn.NewCaller(alamos.Instrumentation{})
+		_, ok := caller.Calls().Delay()
+		g.Expect(ok).To(BeFalse())
+		lis := conn.NewListener(alamos.Instrumentation{})
+		var users sync.WaitGroup
+		users.Go(func() {
+			g.Expect(caller.Use(
+				a, func(conn.Calls) error { return nil }, func() {},
+			)).To(MatchError(net.ErrClosed))
+		})
+		users.Go(func() {
+			g.Expect(lis.Serve(b, unchanged)).To(beHungUp())
+		})
+		time.Sleep(3 * time.Second)
+		expect := func(want time.Duration) {
+			t.Helper()
+			delay, ok := caller.Calls().Delay()
+			g.Expect(ok).To(BeTrue())
+			g.Expect(delay).To(BeNumerically("~", want, 10*time.Millisecond))
+		}
+		expect(100 * time.Millisecond)
+		users.Go(func() {
+			far, err := lis.Accept()
+			g.Expect(err).ToNot(HaveOccurred())
+			// The connection ends first, so the stream is not whole.
+			_, err = io.Copy(io.Discard, far)
+			g.Expect(err).To(MatchError(io.ErrUnexpectedEOF))
+		})
+		near, err := caller.Calls().Dial(t.Context(), "tcp", "core")
+		g.Expect(err).ToNot(HaveOccurred())
+		users.Go(func() {
+			traffic{size: 64 << 10, every: 700 * time.Millisecond}.send(near)
+		})
+		time.Sleep(5 * time.Second)
+		expect(100 * time.Millisecond)
+		l.delay.Store(int64(100 * time.Millisecond))
+		time.Sleep(3 * time.Second)
+		expect(200 * time.Millisecond)
+		// The clock stands still while a beat crosses this line.
+		l.rate.Store(0)
+		l.delay.Store(0)
+		time.Sleep(3 * time.Second)
+		delay, ok := caller.Calls().Delay()
+		g.Expect(ok).To(BeTrue())
+		g.Expect(delay).To(And(
+			BeNumerically(">", 0), BeNumerically("<", time.Millisecond),
+		))
+		g.Expect(a.Close()).To(Succeed())
+		users.Wait()
+		l.pumps.Wait()
+		_, ok = caller.Calls().Delay()
+		g.Expect(ok).To(BeFalse())
 	})
 }

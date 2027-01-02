@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Key uniquely identifies a link.
@@ -91,4 +92,20 @@ type Where struct {
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Users matches the links that name any of the given users.
 	Users []user.Key `json:"users,omitzero" msgpack:"users,omitempty"`
+}
+
+// Traffic is what goes over a link that is connected.
+type Traffic struct {
+	// Link is the key of the link.
+	Link Key `json:"link" msgpack:"link"`
+	// Delay is the shortest time that a message took to the other Core and back in the
+	// last one to two seconds. On a line that stays full, it includes the wait behind
+	// other data.
+	Delay telem.TimeSpan `json:"delay" msgpack:"delay"`
+	// Sent is how many bytes of copies this Core sends in a second, by the last 10
+	// seconds. The copies that the other Core sends here are in its own traffic.
+	Sent telem.Size `json:"sent" msgpack:"sent"`
+	// Received is how many bytes of copies this Core reads back from the other one in a
+	// second, by the last 10 seconds.
+	Received telem.Size `json:"received" msgpack:"received"`
 }
