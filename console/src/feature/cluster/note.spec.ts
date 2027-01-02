@@ -7,14 +7,32 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { link, status } from "@synnaxlabs/client";
+import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { Kept } from "@/feature/cluster/members";
 import { noteOf } from "@/feature/cluster/note";
 import { createLoad, createMember } from "@/feature/cluster/testutil";
 
 const NOW = TimeStamp.now();
+
+const createFailedBackup = (): Kept => {
+  const key = uuid.create();
+  return {
+    on: { key: "here", name: "Test control" },
+    link: key,
+    backups: { interval: TimeSpan.days(1), keep: 7 },
+    status: status.create<typeof link.backup.statusDetailsZ>({
+      key,
+      name: "Turbine hall",
+      variant: "error",
+      message: "Not allowed",
+      time: NOW,
+      details: link.backup.statusDetailsZ.parse({ link: key }),
+    }),
+  };
+};
 
 describe("noteOf", () => {
   const load = createLoad({ diskFullIn: TimeSpan.hours(6) });
@@ -37,5 +55,22 @@ describe("noteOf", () => {
   it("should say since when a Core is away", () => {
     const { text } = noteOf(createMember("Pump room", { since }), NOW);
     expect(text).toMatch(/^Since /);
+  });
+
+  it("should mark a Core whose backup failed", () => {
+    const kept = [createFailedBackup()];
+    expect(noteOf(createMember("Turbine hall", { kept }), NOW)).toEqual({
+      text: "Backup failed",
+      variant: "error",
+    });
+  });
+
+  it("should say since when a Core is away before a failed backup", () => {
+    const away = createMember("Turbine hall", {
+      kept: [createFailedBackup()],
+      state: "disconnected",
+      since,
+    });
+    expect(noteOf(away, NOW).text).toMatch(/^Since /);
   });
 });

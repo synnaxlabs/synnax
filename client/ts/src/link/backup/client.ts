@@ -12,6 +12,13 @@ import { array } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { type Backup, backupZ, type Key, keyZ } from "@/link/backup/types.gen";
+import type { resource } from "@/resource";
+
+/**
+ * The right to each backup that the Core keeps of a linked Core: retrieve to list them,
+ * create to download one, and delete to delete one.
+ */
+export const RESOURCE_ID: resource.ID = { type: "builtin", key: "link_backup" };
 
 const RETRIEVE_ENDPOINT = "/link/backup/retrieve";
 const DOWNLOAD_ENDPOINT = "/link/backup/download";
@@ -60,8 +67,8 @@ export class Client {
    * restore clears the secret values and the passwords.
    * @returns the backup as a stream of the bytes of a tar archive. The stream fails
    * when the archive is not complete.
-   * @throws {AccessDeniedError} if the caller lacks permission to create a backup, or
-   * calls through a link.
+   * @throws {AccessDeniedError} if the caller lacks create on {@link RESOURCE_ID}, or
+   * calls through a link. The right to back up this Core is not enough.
    * @throws {NotFoundError} if this Core keeps no such backup.
    */
   async download({ core, time }: Key): Promise<ReadableStream<Uint8Array>> {

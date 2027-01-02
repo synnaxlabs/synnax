@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -299,13 +299,9 @@ var _ = Describe("Built-in role keys", func() {
 			Entries(&internal).
 			Exec(ctx, db)).To(Succeed())
 		Expect(lo.Map(internal, func(r role.Role, _ int) role.Key { return r.Key })).
-			To(ConsistOf(
-				roles.Builtin.OwnerKey,
-				roles.Builtin.EngineerKey,
-				roles.Builtin.OperatorKey,
-				roles.Builtin.DriverKey,
-				roles.Builtin.ViewerKey,
-			))
+			To(ConsistOf(lo.Map(builtin.Roles(), func(b builtin.Role, _ int) role.Key {
+				return b.Role.Key
+			})))
 		Expect(svc.Policy.NewRetrieve().
 			Where(policy.MatchKeys(lo.Map(
 				storedPolicies,

@@ -513,7 +513,8 @@ back to it. To recover a forgotten root password, restart the Core with a new
 
 ## Roles
 
-A Core has five roles. **All** means create, read, change, and delete.
+A Core has seven roles. The table shows five. The other two are for the user of a linked
+Core. **All** means create, read, change, and delete.
 
 | Resources                                     | Owner | Engineer | Operator | Driver          | Viewer |
 | --------------------------------------------- | ----- | -------- | -------- | --------------- | ------ |
@@ -535,6 +536,10 @@ A Core has five roles. **All** means create, read, change, and delete.
 - **Driver** -> given to each Driver, so a Driver can log in. It can read and change
   every Driver, but cannot create or delete Drivers.
 - **Viewer** -> sees everything and changes nothing.
+- **Viewer with backups** -> a Viewer that can also make a backup of this Core. A linked
+  Core that keeps backups of this one gets this role.
+- **Managing Core with backups** -> an Engineer that can also make a backup of this
+  Core. A linked Core that manages this one and keeps backups of it gets this role.
 
 Secrets and certificates have their own permissions, in a role that you make from code.
 Read access to a secret shows its name, never its value. A user needs it to make a

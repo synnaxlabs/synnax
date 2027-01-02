@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,7 +47,7 @@ const LOGIN_RETRY: breaker.Config = { baseInterval: TimeSpan.milliseconds(200) }
 /** Outside the network of a Core, a login gets no answer at all, not a refusal. */
 const LOGIN_LIMIT = TimeSpan.seconds(10);
 
-const loginZ = z.discriminatedUnion("type", [
+export const loginZ = z.discriminatedUnion("type", [
   // The session that this Console saved for the other Core.
   z.object({ type: z.literal("saved") }),
   z.object({
@@ -61,12 +61,12 @@ const loginZ = z.discriminatedUnion("type", [
   }),
 ]);
 
-type Login = z.infer<typeof loginZ>;
+export type Login = z.infer<typeof loginZ>;
 
 export type LoginType = Login["type"];
 
 /** A login that opens a client of the other Core. */
-type ClientLogin = Exclude<Login, { type: "api_key" }>;
+export type ClientLogin = Exclude<Login, { type: "api_key" }>;
 
 export const formZ = z.object({
   /** The name of the link. An empty one takes the name of the other Core. */
@@ -155,12 +155,12 @@ const explainLoginFailure = (
   error: unknown,
   { type }: ClientLogin,
   { host, port = DEFAULT_PORT }: net.Address,
+  otherwise: string,
 ): Error => {
   const cause = errors.fromUnknown(error);
   if (Unreachable.matches(error) || Timeout.matches(error))
     return new Error(
-      `This Console cannot reach a Core at ${url.formatAddress(host, port)}. If this ` +
-        "Core can reach it, log in with an API key.",
+      `This Console cannot reach a Core at ${url.formatAddress(host, port)}. ${otherwise}`,
       { cause },
     );
   if (type === "saved" && AuthError.matches(error))
@@ -172,7 +172,7 @@ const explainLoginFailure = (
 
 const loginParamsOf = async (
   here: Synnax,
-  values: Values,
+  values: Pick<Values, "address" | "transport">,
   login: ClientLogin,
   known: Session.Core.Core | undefined,
 ): Promise<SynnaxParams> => {
@@ -187,6 +187,55 @@ const loginParamsOf = async (
     username: login.username,
     password: login.password,
   };
+};
+
+export interface WithLoginParams extends Pick<Values, "address" | "transport"> {
+  here: Synnax;
+  login: ClientLogin;
+  /** The Core of this Console at the address, if any. */
+  known?: Session.Core.Core;
+  /** What the person can do when this Console cannot reach the other Core. */
+  otherwise: string;
+}
+
+/**
+ * Logs in to the Core at an address directly, never through this one, and ends the
+ * login after use.
+ * @param act - Gets a client of that Core, and its name unless nobody named it.
+ * @throws {Error} with a message for the person if the login fails.
+ */
+export const withLogin = async <T>(
+  { here, login, known, otherwise, ...reach }: WithLoginParams,
+  act: (there: Synnax, thereName: string | undefined) => Promise<T>,
+): Promise<T> => {
+  const started = TimeStamp.now();
+  // The read of the certificate and the login share one limit.
+  const limit = async <R>(step: Promise<R>): Promise<R> => {
+    try {
+      return await sync.withTimeout(
+        step,
+        LOGIN_LIMIT.sub(TimeStamp.since(started)),
+        () => new Timeout(`no answer within ${LOGIN_LIMIT.toString()}`),
+      );
+    } catch (e) {
+      throw explainLoginFailure(e, login, reach.address, otherwise);
+    }
+  };
+  const there = new Synnax({
+    ...(await limit(loginParamsOf(here, reach, login, known))),
+    retry: LOGIN_RETRY,
+  });
+  let isLoggedIn = false;
+  try {
+    const thereName = await limit(retrieveName(there));
+    isLoggedIn = true;
+    return await act(there, thereName);
+  } finally {
+    const closed = there.close();
+    // A client that got no answer closes only once its request ends, in up to a minute.
+    if (isLoggedIn) await closed;
+    else closed.catch(console.error);
+  }
 };
 
 export interface ConnectParams {
@@ -225,47 +274,32 @@ export const connect = async ({
       transport,
       secret: login.secret,
     });
-  const started = TimeStamp.now();
-  // The read of the certificate and the login share one limit.
-  const limit = async <T>(step: Promise<T>): Promise<T> => {
-    try {
-      return await sync.withTimeout(
-        step,
-        LOGIN_LIMIT.sub(TimeStamp.since(started)),
-        () => new Timeout(`no answer within ${LOGIN_LIMIT.toString()}`),
-      );
-    } catch (e) {
-      throw explainLoginFailure(e, login, address);
-    }
-  };
-  const there = new Synnax({
-    ...(await limit(loginParamsOf(here, values, login, known))),
-    retry: LOGIN_RETRY,
-  });
-  let isLoggedIn = false;
-  try {
-    const thereName = await limit(retrieveName(there));
-    isLoggedIn = true;
-    if (viewable && thereName == null) {
-      if (name === "") throw new NameError("Enter a name. The other Core has none.");
-      if (!namesThere)
-        throw new NameError(
-          "The other Core has no name yet. Link again to give it this one.",
-        );
-    }
-    return await pair({
+  return await withLogin(
+    {
       here,
-      there,
-      hereName,
-      name: name === "" ? (thereName ?? address.host) : name,
       address,
       transport,
-      viewable,
-    });
-  } finally {
-    const closed = there.close();
-    // A client that got no answer closes only once its request ends, in up to a minute.
-    if (isLoggedIn) await closed;
-    else closed.catch(console.error);
-  }
+      login,
+      known,
+      otherwise: "If this Core can reach it, log in with an API key.",
+    },
+    async (there, thereName) => {
+      if (viewable && thereName == null) {
+        if (name === "") throw new NameError("Enter a name. The other Core has none.");
+        if (!namesThere)
+          throw new NameError(
+            "The other Core has no name yet. Link again to give it this one.",
+          );
+      }
+      return await pair({
+        here,
+        there,
+        hereName,
+        name: name === "" ? (thereName ?? address.host) : name,
+        address,
+        transport,
+        viewable,
+      });
+    },
+  );
 };
