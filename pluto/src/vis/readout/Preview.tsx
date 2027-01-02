@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/vis/value/Preview.css";
+import "@/vis/readout/Preview.css";
 
 import type { channel } from "@synnaxlabs/client";
 import { Telem } from "@synnaxlabs/lyra/telem";
@@ -24,15 +24,15 @@ import { telem } from "@/telem/aether";
 import { Text as PText } from "@/text";
 import { Canvas } from "@/vis/canvas";
 import { LatestSample } from "@/vis/latestSample";
-import { value } from "@/vis/value/aether";
-import { sparklineSources } from "@/vis/value/telem";
-import { use } from "@/vis/value/use";
+import { readout } from "@/vis/readout/aether";
+import { sparklineSources } from "@/vis/readout/telem";
+import { useNumeric } from "@/vis/readout/useNumeric";
 
 const TIME_SPAN = TimeSpan.minutes(2);
 
-const GUTTER_VARIABLE = CSS.variable("value-preview", "gutter");
+const GUTTER_VARIABLE = CSS.variable("readout-preview", "gutter");
 
-const MISSING_LABELS: Record<value.Missing, string> = {
+const MISSING_LABELS: Record<readout.Missing, string> = {
   samples: "No data yet",
   // A sensor that is not connected can write NaN.
   numbers: "Only NaN in the last 2 min of data",
@@ -73,7 +73,7 @@ const Labels = ({ freshness, start, end, gutter }: LabelsProps): ReactElement =>
       level="small"
       color={9}
       gap="tiny"
-      className={CSS.BE("value-preview", "freshness")}
+      className={CSS.BE("readout-preview", "freshness")}
     >
       {freshness}
     </Text.Text>
@@ -81,7 +81,7 @@ const Labels = ({ freshness, start, end, gutter }: LabelsProps): ReactElement =>
       level="small"
       color={9}
       justify="between"
-      className={CSS.BE("value-preview", "times")}
+      className={CSS.BE("readout-preview", "times")}
       style={{ [GUTTER_VARIABLE]: `${gutter}px` }}
     >
       <span>{start}</span>
@@ -96,7 +96,7 @@ const Live = ({ gutter }: LiveProps): ReactElement => (
   <Labels
     freshness={
       <>
-        <span className={CSS.BE("value-preview", "dot")} />
+        <span className={CSS.BE("readout-preview", "dot")} />
         Live
       </>
     }
@@ -138,8 +138,8 @@ interface ContentProps extends PreviewProps {
 const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
   const t = Theming.use();
   const size = theme.fontSize(t, "h3");
-  const unitsProps = PText.usePageProps(value.unitsLook(size));
-  const middle = value.middleOf({
+  const unitsProps = PText.usePageProps(readout.unitsLook(size));
+  const middle = readout.middleOf({
     y: "top",
     height: box.height(b),
     footer: 0,
@@ -147,8 +147,8 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
     digitHeight: size,
     base: t.sizes.base,
   });
-  const { missing, received, stale, gutter, width, units } = use({
-    aetherKey: "value",
+  const { missing, received, stale, gutter, width, units } = useNumeric({
+    aetherKey: "readout",
     box: b,
     telem: telem.streamChannelValue({ channel }),
     look: { size, weight: 400 },
@@ -166,7 +166,11 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
   });
   if (missing != null)
     return (
-      <Text.Text level="small" color={9} className={CSS.BE("value-preview", "missing")}>
+      <Text.Text
+        level="small"
+        color={9}
+        className={CSS.BE("readout-preview", "missing")}
+      >
         {MISSING_LABELS[missing]}
       </Text.Text>
     );
@@ -177,7 +181,7 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
         <Text.Text
           {...unitsProps}
           color={9}
-          className={CSS.BE("value-preview", "units")}
+          className={CSS.BE("readout-preview", "units")}
           style={{ ...unitsProps.style, top: middle, left: width }}
         >
           {units}
@@ -199,13 +203,13 @@ const Content = ({ channel, box: b }: ContentProps): ReactElement | null => {
  */
 export const Preview = ({ channel }: PreviewProps): ReactElement => {
   const [{ path }, { region }, setState] = Aether.use({
-    type: value.View.TYPE,
-    schema: value.View.z,
+    type: readout.View.TYPE,
+    schema: readout.View.z,
     initialState: { region: box.ZERO },
   });
   const ref = Canvas.useRegion((region) => setState((s) => ({ ...s, region })));
   return (
-    <div ref={ref} className={CSS.B("value-preview")}>
+    <div ref={ref} className={CSS.B("readout-preview")}>
       <Aether.Composite path={path}>
         <Content channel={channel} box={box.construct(xy.ZERO, box.dims(region))} />
       </Aether.Composite>

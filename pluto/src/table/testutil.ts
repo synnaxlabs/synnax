@@ -77,7 +77,7 @@ export const LOOK: Required<Look> = {
 };
 
 /**
- * Serves each channel a value, so a value cell shows text. A cell with no text draws
+ * Serves each channel a value, so a readout cell shows text. A cell with no text draws
  * nothing.
  */
 export class ValueFactory implements telem.Factory {

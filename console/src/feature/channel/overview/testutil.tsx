@@ -11,7 +11,7 @@ import { channel, type project, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Code } from "@synnaxlabs/pluto";
-import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 
@@ -42,7 +42,7 @@ const TASK_REGISTRY = createRegistry({
 const AETHER_REGISTRY = {
   ...canvas.REGISTRY,
   ...latestSample.REGISTRY,
-  ...value.REGISTRY,
+  ...readout.REGISTRY,
 };
 
 export interface RenderOverviewOptions {

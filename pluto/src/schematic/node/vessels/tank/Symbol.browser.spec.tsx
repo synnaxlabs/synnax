@@ -36,8 +36,8 @@ import { createSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { value } from "@/vis/value/aether";
 
 const AT = { x: 100, y: 100 };
 const SIZE = { width: 125, height: 200 };
@@ -537,7 +537,7 @@ describe("Tank readout", () => {
     const registry = {
       ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z),
       ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z),
-      ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) => {
+      ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) => {
         boxes.readout = s.box;
       }),
       ...stalenessTest.createRegistry(

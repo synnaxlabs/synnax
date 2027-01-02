@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,20 +21,20 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
-const valueState = z.object({ stalenessTimeout: z.number().optional() }).loose();
+const readoutStateZ = z.object({ stalenessTimeout: z.number().optional() }).loose();
 
 // Stands in for the value worker component, so the spec reads the state that the cell
 // sends to it.
-class CapturingValue extends aether.Leaf<typeof valueState> {
-  static readonly TYPE = "value";
-  static readonly states: Array<z.infer<typeof valueState>> = [];
-  override schema = valueState;
+class CapturingReadout extends aether.Leaf<typeof readoutStateZ> {
+  static readonly TYPE = readout.Numeric.TYPE;
+  static readonly states: Array<z.infer<typeof readoutStateZ>> = [];
+  override schema = readoutStateZ;
 
   override afterUpdate(): void {
-    CapturingValue.states.push(this.state);
+    CapturingReadout.states.push(this.state);
   }
 }
 
@@ -57,7 +57,7 @@ const renderReadout = (
   aether.render({
     worker: workerSide,
     registry: {
-      [CapturingValue.TYPE]: CapturingValue,
+      [CapturingReadout.TYPE]: CapturingReadout,
       [CapturingBandStrip.TYPE]: CapturingBandStrip,
     },
   });
@@ -99,12 +99,12 @@ class OldSampleFactory implements telem.Factory {
 
 // Reads if the number of the cell is stale, which the page does not show while its
 // channel is deleted.
-class ProbedValue extends value.Value {
+class ProbedReadout extends readout.Numeric {
   static stale: () => boolean = () => false;
 
   override afterUpdate(ctx: aether.Context): void {
     super.afterUpdate(ctx);
-    ProbedValue.stale = () => this.state.stale;
+    ProbedReadout.stale = () => this.state.stale;
   }
 }
 
@@ -116,7 +116,7 @@ const renderLiveReadout = async (
   const Providers = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
-      [value.Value.TYPE]: ProbedValue,
+      [readout.Numeric.TYPE]: ProbedReadout,
       [CapturingBandStrip.TYPE]: CapturingBandStrip,
     },
     telemFactories,
@@ -170,7 +170,7 @@ describe("Cell.Readout deleted channel", () => {
       .poll(
         () => {
           samples.send();
-          return ProbedValue.stale();
+          return ProbedReadout.stale();
         },
         { timeout: 5000 },
       )
@@ -205,7 +205,7 @@ describe("Cell.Readout", () => {
   it("should send its staleness timeout to the worker in nanoseconds", async () => {
     renderReadout({ stalenessTimeout: TimeSpan.seconds(2).nanoseconds });
     await waitFor(() =>
-      expect(CapturingValue.states.at(-1)?.stalenessTimeout).toBe(
+      expect(CapturingReadout.states.at(-1)?.stalenessTimeout).toBe(
         Number(TimeSpan.seconds(2).valueOf()),
       ),
     );
@@ -216,15 +216,15 @@ describe("Cell.Readout", () => {
       sparkline: Partial<table.Sparkline>,
       config: Partial<table.ReadoutCellConfig> = {},
       place?: location.XY,
-    ): Promise<z.infer<typeof value.Value.z>> => {
-      CapturingValue.states.length = 0;
+    ): Promise<z.infer<typeof readout.Numeric.z>> => {
+      CapturingReadout.states.length = 0;
       const defaults = table.readoutCellConfigZ.parse({ variant: "readout" }).sparkline;
       renderReadout(
         { channel: 7, ...config, sparkline: { ...defaults, ...sparkline } },
         place,
       );
-      await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
-      return value.Value.z.parse(CapturingValue.states.at(-1));
+      await waitFor(() => expect(CapturingReadout.states.length).toBeGreaterThan(0));
+      return readout.Numeric.z.parse(CapturingReadout.states.at(-1));
     };
 
     it("should send none, and center its value, by default", async () => {
@@ -305,14 +305,14 @@ describe("Cell.Readout", () => {
 
   describe("redline", () => {
     const renderRedline = async (config: Partial<table.ReadoutCellConfig>) => {
-      CapturingValue.states.length = 0;
+      CapturingReadout.states.length = 0;
       CapturingBandStrip.states.length = 0;
       const { container } = renderReadout({ channel: 7, ...config });
-      await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
+      await waitFor(() => expect(CapturingReadout.states.length).toBeGreaterThan(0));
       return {
         cell: container.querySelector<HTMLElement>("td"),
         bar: container.querySelector<HTMLElement>(".pluto-table__bar"),
-        footer: value.Value.z.parse(CapturingValue.states.at(-1)).footer,
+        footer: readout.Numeric.z.parse(CapturingReadout.states.at(-1)).footer,
         strip: CapturingBandStrip.states.at(-1),
       };
     };
@@ -345,7 +345,7 @@ describe("Cell.Readout", () => {
     const client = createTestClient();
     const wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: { [CapturingValue.TYPE]: CapturingValue },
+      additionalRegistry: { [CapturingReadout.TYPE]: CapturingReadout },
     });
     const named = await client.colors.create({
       name: `value-${id.create()}`,
@@ -372,7 +372,7 @@ describe("Cell.Readout", () => {
       return parsed.success ? xcolor.hex(parsed.data) : undefined;
     };
     const sent = (): Array<string | undefined> => {
-      const { fill, look } = value.Value.z.parse(CapturingValue.states.at(-1));
+      const { fill, look } = readout.Numeric.z.parse(CapturingReadout.states.at(-1));
       const background = container.querySelector("td")?.style.backgroundColor;
       expect(hex(fill)).toBe(hex(background));
       return [hex(look.color), hex(background)];

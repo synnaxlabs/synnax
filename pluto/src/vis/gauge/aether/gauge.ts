@@ -35,8 +35,8 @@ import { Round } from "@/vis/gauge/aether/round";
 import { Straight } from "@/vis/gauge/aether/straight";
 import type { Lane, Place, Tick, Track } from "@/vis/gauge/aether/track";
 import { live } from "@/vis/live/aether";
+import { readout } from "@/vis/readout/aether";
 import { render } from "@/vis/render";
-import { value } from "@/vis/value/aether";
 
 const trackZ = z.object({
   // track is the shape of the line that the value moves along.
@@ -326,7 +326,7 @@ export class Gauge
       );
     if (reading == null) return;
     const sign = ends.lower < 0 ? "-" : "";
-    const longest = sign + value.widestOf(state.precision, state.notation, ends);
+    const longest = sign + readout.widestOf(state.precision, state.notation, ends);
     i.valueSize = reading.size({
       widest: this.widthOf(longest, this.fontOf(PROBE_SIZE)) / PROBE_SIZE,
       number: widest,
