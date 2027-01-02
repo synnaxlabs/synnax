@@ -17,6 +17,9 @@ const LOCATIONS: location.Outer[] = ["bottom", "top", "left", "right"];
 
 const POSITION = xy.construct(20, 400);
 
+// The space in pixels between tick labels and the outer edge of their axis.
+const EDGE_PADDING = 6;
+
 const PROPS: axis.AxisProps = {
   plot: box.construct({ x: 0, y: 0 }, { width: 300, height: 200 }),
   // Reaches 20 past the axis on each side.
@@ -105,7 +108,7 @@ describe("axis/canvas", () => {
     });
 
     (["bottom", "top"] as const).forEach((loc) =>
-      it(`should draw ${loc} tick labels inside the size it reports`, () => {
+      it(`should keep ${loc} tick labels clear of the outer edge of the axis`, () => {
         const surface = canvasTest.atlasSurface();
         const canvas = axis.newCanvas(loc, surface.context, state(loc));
         const { size } = canvas.layout(PROPS);
@@ -115,10 +118,11 @@ describe("axis/canvas", () => {
         expect(glyphs.length).toBeGreaterThan(0);
         const inkOffset =
           canvasTest.ATLAS_BASELINE_OFFSET - canvasTest.ATLAS_INK_HEIGHT;
+        const [top, bottom] = loc === "top" ? [EDGE_PADDING, 0] : [0, EDGE_PADDING];
         glyphs.forEach(({ y }) => {
-          expect(y + inkOffset).toBeGreaterThanOrEqual(POSITION.y);
+          expect(y + inkOffset).toBeGreaterThanOrEqual(POSITION.y + top);
           expect(y + canvasTest.ATLAS_BASELINE_OFFSET).toBeLessThanOrEqual(
-            POSITION.y + size,
+            POSITION.y + size - bottom,
           );
         });
       }),

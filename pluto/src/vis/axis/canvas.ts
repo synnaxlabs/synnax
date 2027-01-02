@@ -48,7 +48,7 @@ const BREAK_STROKES = [-3, 3];
 const BREAK_STROKE_WIDTH = 5;
 const OPEN_BREAK_ALPHA = 0.35;
 
-// Space between a y axis's widest tick label and its outer edge.
+// The space in pixels between the tick labels of an axis and its outer edge.
 const EDGE_PADDING = 6;
 // Least space between a y axis's end tick labels and its ends.
 const END_PADDING = 3;
@@ -196,7 +196,7 @@ export class Base {
     const measure = this.measurer();
     const { ticks, seams } = this.xTicks(props, box.width(props.plot), measure);
     const { ticks: measured, max } = this.measureTicks(ticks, measure);
-    const size = max.height + TICK_LINE_SIZE + TICK_PADDING;
+    const size = max.height + TICK_LINE_SIZE + TICK_PADDING + EDGE_PADDING;
     return { props, ticks: placeLabels(measured, labelEnds(props)), seams, size };
   }
 
