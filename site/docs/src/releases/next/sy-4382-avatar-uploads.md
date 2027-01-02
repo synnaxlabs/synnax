@@ -9,7 +9,7 @@ section: feature
   you save it. A user with no picture shows their initials.
 - The top bar has your picture and the Core's status side by side. Your picture opens
   your account: your profile, API keys, the theme, and **Log out**. The status opens the
-  Core: its address, its version, and **Disconnect**.
+  Core: its address, its version, and **Log out**.
 - The Python and TypeScript clients set, read, and remove pictures with
   `client.avatars`.
 - An Owner can remove the picture of another user: right-click the user on the **Users**

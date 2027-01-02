@@ -34,13 +34,16 @@ const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
   clientId: "synnax",
 }));
 
-const serveProviders = (providers = PROVIDERS): void => {
+const serveProviders = (
+  providers = PROVIDERS,
+  methods = ["password", "oidc"],
+): void => {
   const real = globalThis.fetch;
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     if (!url.endsWith("/auth/methods")) return await real(input, init);
     const body = JSON.stringify({
-      methods: ["password", "oidc"],
+      methods,
       providers,
     });
     return new Response(body, { headers: { "Content-Type": "application/json" } });
@@ -122,6 +125,45 @@ describe("auth/Login", () => {
     fireEvent.click(screen.getByText(CORE.name));
     await screen.findByText("I have an invite code");
     await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
+  });
+
+  it("should say how to get back in without a password", async () => {
+    serveProviders([]);
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    await renderLogin();
+    const help = await screen.findByText("Forgot password?");
+    const height = cardHeight();
+    const { top } = help.getBoundingClientRect();
+    fireEvent.click(help);
+    expect(await screen.findByText(/Ask an administrator/)).toBeTruthy();
+    // the help opens over the card, so the form does not move
+    expect(cardHeight()).toBe(height);
+    expect(help.getBoundingClientRect().top).toBe(top);
+    expect(screen.getByText("root-password")).toBeTruthy();
+    fireEvent.click(screen.getByText("Open the root user docs"));
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    expect(open.mock.calls[0][0]).toBe(
+      "https://docs.synnaxlabs.com/reference/enterprise/users#the-root-user",
+    );
+    // the help is no part of the login, so it leaves the form alone
+    expect(screen.queryByText("Password is required")).toBeNull();
+  });
+
+  it("should offer no password help on a Core that accepts no passwords", async () => {
+    serveProviders(PROVIDERS, ["oidc"]);
+    await renderLogin();
+    await screen.findByText("Log in with idp-9");
+    expect(screen.getByText("I have an invite code")).toBeTruthy();
+    expect(screen.queryByText("Forgot password?")).toBeNull();
+  });
+
+  it("should offer no password help while the user redeems an invite", async () => {
+    serveProviders([]);
+    await renderLogin();
+    fireEvent.click(await screen.findByText("I have an invite code"));
+    await screen.findByText("Invite code");
+    expect(screen.queryByText("Forgot password?")).toBeNull();
   });
 
   it("should scroll a list of more Cores than the card holds", async () => {

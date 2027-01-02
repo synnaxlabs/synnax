@@ -14,7 +14,8 @@
   menu. The avatar sits inset in its button.
 - The account menu holds who is logged in, their settings, and Log out. The Core menu
   holds the state, address, version, and license of the Core, its settings, Edit
-  connection, and Disconnect. The copy button of the address shows on hover or focus.
+  connection, and Log out. Both menus use the same name and icon for Log out, because
+  the action is the same. The copy button of the address shows on hover or focus.
 - The left bar holds toolbars only. Settings and the Library are tabs, not toolbars, so
   their buttons never go in the left bar.
 - The Library holds what users make to use again: labels, colors, text styles,

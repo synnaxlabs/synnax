@@ -47,6 +47,7 @@ import {
 import * as z from "zod";
 
 import { Certificate } from "@/feature/auth/Certificate";
+import { ForgotPassword } from "@/feature/auth/ForgotPassword";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
 import { OIDC } from "@/platform/credential/oidc";
@@ -769,15 +770,16 @@ export const Login = (): ReactElement => {
                     </Flex.Box>
                   )}
                   {inviteOffered && !inviteRevealed && (
-                    <Button.Button
-                      variant="text"
-                      size="large"
-                      full="x"
-                      justify="center"
-                      onClick={() => setInviteRevealed(true)}
-                    >
-                      I have an invite code
-                    </Button.Button>
+                    <Flex.Box x justify="center" gap="small" full="x">
+                      <Button.Button
+                        variant="text"
+                        size="large"
+                        onClick={() => setInviteRevealed(true)}
+                      >
+                        I have an invite code
+                      </Button.Button>
+                      {passwordAccepted && <ForgotPassword />}
+                    </Flex.Box>
                   )}
                   {passwordAccepted && providersFailure != null
                     ? providersFailure

@@ -278,8 +278,8 @@
   fitting shows nothing, because many drawings have parts with no channel on purpose,
   and a readout keeps its dashes.
 - Rejected for a part with no channel: a "No channel" text under it, a yellow, blue, or
-  violet badge, and a plug icon, which is too complex at 12 px and means Disconnect in
-  the account menu.
+  violet badge, and a plug icon, which is too complex at 12 px and means a dropped
+  connection.
 - Rejected places for the badges: the top right corner of the body, where a badge covers
   the drawing, and under or to the right of the symbol, where it covers the names of the
   symbols nearby.

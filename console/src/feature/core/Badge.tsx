@@ -64,7 +64,7 @@ const Content = ({ items }: ItemsProps): ReactElement => {
   const core = Session.Core.useSelectSelected();
   const copy = Clipboard.useCopy();
   const openConnect = Core.useConnectModal();
-  const disconnect = Core.useLogOut();
+  const logOut = Core.useLogOut();
   const { close } = Dialog.useContext();
   const degraded =
     variant === "loading" || variant === "warning" || variant === "error";
@@ -151,9 +151,10 @@ const Content = ({ items }: ItemsProps): ReactElement => {
               <Icon.Edit />
               Edit connection
             </Menu.Item>
-            <Menu.Item itemKey="disconnect" onClick={disconnect}>
-              <Icon.Disconnect />
-              Disconnect
+            <Menu.Divider />
+            <Menu.Item itemKey="logout" onClick={logOut}>
+              <Icon.Logout />
+              Log out
             </Menu.Item>
           </>
         )}

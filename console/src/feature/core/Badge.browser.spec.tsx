@@ -254,7 +254,7 @@ describe("Core.Badge", () => {
     // "Save" is the edit-mode submit, so the modal opened on the active Core rather
     // than in create mode.
     expect(await screen.findByRole("button", { name: "Save" })).toBeTruthy();
-    expect(screen.queryByText("Disconnect")).toBeNull();
+    expect(screen.queryByText("Log out")).toBeNull();
   });
 
   it("should offer to edit the connection on the dev server", async () => {
@@ -295,7 +295,7 @@ describe("Core.Badge", () => {
     );
     clickCoreBadge(container);
     const menu = await screen.findByRole("dialog");
-    expect(within(menu).getByText("Disconnect")).toBeTruthy();
+    expect(within(menu).getByText("Log out")).toBeTruthy();
     // the height applies once the frame places the dialog
     await waitFor(() => expect(menu.scrollHeight).toBe(menu.clientHeight));
   });
@@ -310,7 +310,7 @@ describe("Core.Badge", () => {
     clickCoreBadge(container);
     await screen.findByRole("dialog");
     expect(screen.queryByText("Edit connection")).toBeNull();
-    expect(screen.queryByText("Disconnect")).toBeNull();
+    expect(screen.queryByText("Log out")).toBeNull();
   });
 
   it("should not offer to edit the connection in a browser", async () => {
@@ -320,7 +320,7 @@ describe("Core.Badge", () => {
     clickCoreBadge(container);
     await screen.findByRole("dialog");
     expect(screen.queryByText("Edit connection")).toBeNull();
-    expect(screen.queryByText("Disconnect")).toBeNull();
+    expect(screen.queryByText("Log out")).toBeNull();
   });
 
   it("should log out of the active Core from the account menu", async () => {
@@ -333,13 +333,13 @@ describe("Core.Badge", () => {
     await waitFor(() => expect(store.getState().core.selected).toBeUndefined());
   });
 
-  it("should end the session from Disconnect", async () => {
+  it("should log out of the active Core from the Core menu", async () => {
     mocks.engine = "tauri";
     const { container, store } = await renderWithConsole(<Core.Badge />, {
       preloadedState: createStateWithUser("Core-user"),
     });
     clickCoreBadge(container);
-    fireEvent.click(await screen.findByText("Disconnect"));
+    fireEvent.click(await screen.findByText("Log out"));
     await waitFor(() => expect(store.getState().core.selected).toBeUndefined());
   });
 });
