@@ -192,6 +192,8 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return quotient("%·V", "mV") }, "%·V/mV", "%·V/mV"),
 		Entry("a percent times a ratio with the size of 1",
 			func() *types.Unit { return quotient("%·m", "cm") }, "%·m/cm", "%·m/cm"),
+		Entry("an angle times a voltage, which has the size of a V",
+			func() *types.Unit { return product("rad", "V") }, "rad·V", "rad·V"),
 		Entry("an angle times a ratio",
 			func() *types.Unit { return quotient("°·V", "V") }, "°", "°"),
 		Entry("an angle times a ratio of two torques",

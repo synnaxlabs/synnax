@@ -115,6 +115,8 @@ var _ = Describe("Units of a calculation", func() {
 		Entry("a percent times a ratio of two units that convert",
 			"50pct * v_v / 100000mV -> out", "%", 25.0),
 		Entry("an angle times a ratio", "90deg * v_v / 100V -> out", "rev", 0.125),
+		Entry("an angle in radians times a ratio",
+			"2rad * v_v / 100V -> out", "°", 57.29577951308232),
 		Entry("the efficiency of a motor",
 			"tau * w_rpm / 523.5987755982989W -> out", "", 0.5),
 		Entry("a percent of a pressure", "p_psi * 50pct -> out", "psi", 25.0),
