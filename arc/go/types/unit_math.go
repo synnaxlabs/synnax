@@ -277,19 +277,10 @@ func factorsIn(text string, isArc bool) []factor {
 	return factors
 }
 
-// sameNumbers reports whether a and b name the same angles and ratios, which the SI
-// counts as numbers. The angle that makes a torque a power does not count.
-func sameNumbers(a, b *Unit) bool {
-	anglesA, ratiosA := numbersIn(a)
-	anglesB, ratiosB := numbersIn(b)
-	return ratiosA == ratiosB && (anglesA == anglesB ||
-		lo.FromPtr(a).Dimensions.Angle == lo.FromPtr(b).Dimensions.Angle)
-}
-
-// numbersIn returns the powers of the angles and of the ratios in the name of u, such
-// as 0 and -1 for mA/%.
-func numbersIn(u *Unit) (angles, ratios float64) {
-	for _, f := range multiply(nil, u, 1) {
+// numbersIn returns the powers of the angles and of the ratios in factors, which the SI
+// counts as numbers, such as 0 and -1 for mA/%.
+func numbersIn(factors []factor) (angles, ratios float64) {
+	for _, f := range factors {
 		switch kindDimensions[f.unit.Kind] {
 		case DimAngle:
 			angles += f.power
@@ -298,6 +289,24 @@ func numbersIn(u *Unit) (angles, ratios float64) {
 		}
 	}
 	return angles, ratios
+}
+
+// sameNumbers reports whether a and b name the same powers of angles and of ratios.
+func sameNumbers(a, b *Unit) bool {
+	anglesA, ratiosA := numbersIn(multiply(nil, a, 1))
+	anglesB, ratiosB := numbersIn(multiply(nil, b, 1))
+	return anglesA == anglesB && ratiosA == ratiosB
+}
+
+// isNumbered reports whether factors name an angle or a ratio. An angle over a time
+// does
+// not count, because N·m times rad/s is W.
+func isNumbered(factors []factor) bool {
+	angles, ratios := numbersIn(factors)
+	times := lo.SumBy(factors, func(f factor) float64 {
+		return lo.Ternary(f.unit.Kind == unit.KindTime, f.power, 0)
+	})
+	return ratios != 0 || angles != 0 && angles != -times
 }
 
 // newUnit returns the unit of factors, or nil for a number with no unit.
@@ -318,13 +327,11 @@ func newUnit(factors []factor) *Unit {
 		ok, name = false, nameOf(lo.Reverse(factors))
 	}
 	if !ok {
-		named := sizedUnit(name, d, size)
-		if d.IsZero() && math.Abs(size-1) < sizeTolerance && sameNumbers(named, nil) {
+		if d.IsZero() && math.Abs(size-1) < sizeTolerance && !isNumbered(factors) {
 			return nil
 		}
-		shared, ok = quantityOf(d, size)
-		if !ok || !sameNumbers(named, fromShared(shared)) {
-			return named
+		if shared, ok = quantityOf(d, size); !ok || isNumbered(factors) {
+			return sizedUnit(name, d, size)
 		}
 	}
 	u := fromShared(shared)

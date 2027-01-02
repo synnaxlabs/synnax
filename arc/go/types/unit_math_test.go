@@ -183,7 +183,7 @@ var _ = Describe("Unit math", func() {
 		Entry("a modulus times a strain",
 			func() *types.Unit { return product("GPa", "µε") }, "GPa·µε", "kPa"),
 		Entry("a speed times a turn",
-			func() *types.Unit { return product("rad/s", "m") }, "rad·m/s", "m/s"),
+			func() *types.Unit { return product("rad/s", "m") }, "m/s", "m/s"),
 		Entry("a torque times an angular speed",
 			func() *types.Unit { return product("N·m", "rad/s") }, "W", "W"),
 		Entry("a percent of a pressure, which has the size of a kPa",
