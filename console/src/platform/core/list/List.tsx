@@ -26,6 +26,7 @@ import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { Item, nameID } from "@/platform/core/list/Item";
 import { useConnectModal } from "@/platform/core/useConnectModal";
+import { useRemove } from "@/platform/core/useRemove";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Link } from "@/platform/link";
@@ -38,7 +39,7 @@ export interface ListProps
 
 export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
   const menuProps = Menu.useContextMenu();
-  const dispatch = Session.useDispatch();
+  const remove = useRemove();
   const cores = Session.Core.useSelectMany();
   const [testing, setTesting] = useState<string | null>(null);
   const addStatus = Status.useAdder();
@@ -59,7 +60,8 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
     });
     if (confirmed !== true) return;
     if (key === value) onChange(keys.find((k) => k !== key));
-    dispatch(Session.Core.remove(key));
+    const core = cores.find((c) => c.key === key);
+    if (core != null) remove(core);
   };
 
   const handleRename = (key: string): void => Text.edit(nameID(key));

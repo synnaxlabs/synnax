@@ -23,6 +23,7 @@ import {
   PasswordChangedError,
   SessionEndedError,
   SessionRevokedError,
+  Unreachable,
   ValidationError,
 } from "@/index";
 import {
@@ -373,6 +374,40 @@ describe("auth", () => {
           password: "x",
         }),
       ).rejects.toThrow(InvalidCredentialsError);
+    });
+  });
+
+  describe("endSession", () => {
+    const { host, port } = testClientParams();
+    const tokenless = auth.createTokenlessClient({ host, port, insecure: true });
+    const login = async () =>
+      await auth.createSession(tokenless, { method: "password", ...TEST_CREDENTIALS });
+
+    it("should end only the session of the token", async () => {
+      const [ended, kept] = [await login(), await login()];
+      await auth.endSession(tokenless, ended.token);
+      const keys = (await createTestClient().auth.sessions.retrieve()).map(
+        (s) => s.key,
+      );
+      expect(keys).not.toContain(ended.session.key);
+      expect(keys).toContain(kept.session.key);
+    });
+
+    it("should accept a session that the Core already ended", async () => {
+      const { token } = await login();
+      await auth.endSession(tokenless, token);
+      await expect(auth.endSession(tokenless, token)).resolves.toBeUndefined();
+    });
+
+    it("should report a Core that it cannot reach", async () => {
+      const unreachable = auth.createTokenlessClient({
+        host,
+        port: 9999,
+        insecure: true,
+      });
+      await expect(auth.endSession(unreachable, "sys_token")).rejects.toThrow(
+        Unreachable,
+      );
     });
   });
 

@@ -7,6 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { auth } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  TEST_CREDENTIALS,
+  testCoreAddress,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -47,7 +53,7 @@ import {
 import { Link } from "@/platform/link";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
-import { createCore, createCoreState } from "@/session/core/testutil";
+import { createCore, createCoreState, keychainAccount } from "@/session/core/testutil";
 import {
   captureFetchURLs,
   CaptureStatuses,
@@ -113,6 +119,21 @@ const rename = async (from: string, to: string): Promise<HTMLElement> => {
   editable.innerText = to;
   fireEvent.keyDown(editable, { key: "Enter" });
   return editable;
+};
+
+// Answers each keychain read with read, and gives each deleted account.
+const stubKeychain = (read: () => string | null = () => null): (() => unknown[]) => {
+  const deleted: unknown[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "keychain_delete") deleted.push(args);
+    return cmd === "keychain_get" ? read() : undefined;
+  });
+  // Unmount first, so that a late effect does not call the cleared mock.
+  onTestFinished(() => {
+    cleanup();
+    clearMocks();
+  });
+  return () => deleted;
 };
 
 describe("Core List", () => {
@@ -182,6 +203,7 @@ describe("Core List", () => {
   });
 
   it("should remove a Core and reselect a sibling from the context menu", async () => {
+    stubKeychain();
     const onChange = vi.fn();
     const { store } = await renderList([ALPHA, BRAVO], ALPHA, onChange);
     fireEvent.contextMenu(await screen.findByText("Alpha"));
@@ -430,6 +452,103 @@ describe("Core List against a live Core", () => {
           variant: "success",
           name: "Alpha",
           message: "Connected to Core",
+        }),
+      ),
+    );
+  });
+});
+
+describe("removing a Core", () => {
+  disableActEnvironment();
+
+  const remove = async (name: string): Promise<void> => {
+    fireEvent.contextMenu(await screen.findByText(name));
+    fireEvent.click(await screen.findByText("Remove"));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+  };
+
+  const openSession = async () =>
+    await auth.createSession(
+      auth.createTokenlessClient({ ...testCoreAddress(), insecure: true }),
+      { method: "password", ...TEST_CREDENTIALS },
+    );
+
+  const createSessionReader = (): (() => Promise<string[]>) => {
+    const client = createTestClient();
+    return async () => (await client.auth.sessions.retrieve()).map(({ key }) => key);
+  };
+
+  it("should end the session and delete the saved token", async () => {
+    const { token, session } = await openSession();
+    const open = createSessionReader();
+    expect(await open()).toContain(session.key);
+    const deleted = stubKeychain(() => token);
+    await renderList([ALPHA, BRAVO]);
+    await remove("Alpha");
+    await waitFor(() =>
+      expect(deleted()).toEqual([{ account: keychainAccount(ALPHA) }]),
+    );
+    await expect.poll(open).not.toContain(session.key);
+  });
+
+  it("should end the session when the keychain cannot delete the token", async () => {
+    const { token, session } = await openSession();
+    const open = createSessionReader();
+    mockIPC((cmd) => {
+      if (cmd === "keychain_delete") throw new Error("keychain locked");
+      return cmd === "keychain_get" ? token : undefined;
+    });
+    onTestFinished(() => {
+      cleanup();
+      clearMocks();
+    });
+    const statuses = await renderListWithStatuses([ALPHA, BRAVO]);
+    await remove("Alpha");
+    await expect.poll(open).not.toContain(session.key);
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          name: "Alpha",
+          message: "Failed to forget the session",
+        }),
+      ),
+    );
+  });
+
+  it("should remove a Core that does not answer and delete its token", async () => {
+    const deleted = stubKeychain(() => "sys_token");
+    const statuses = await renderListWithStatuses([ALPHA, BRAVO]);
+    await remove("Bravo");
+    await waitFor(() => expect(screen.queryByText("Bravo")).toBeNull());
+    await waitFor(() =>
+      expect(deleted()).toEqual([{ account: keychainAccount(BRAVO) }]),
+    );
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          variant: "error",
+          name: "Bravo",
+          message: "Failed to end session",
+        }),
+      ),
+    );
+  });
+
+  it("should delete the token when the keychain cannot read it", async () => {
+    const deleted = stubKeychain(() => {
+      throw new Error("keychain locked");
+    });
+    const statuses = await renderListWithStatuses([ALPHA, BRAVO]);
+    await remove("Alpha");
+    await waitFor(() =>
+      expect(deleted()).toEqual([{ account: keychainAccount(ALPHA) }]),
+    );
+    await waitFor(() =>
+      expect(statuses()).toContainEqual(
+        expect.objectContaining({
+          name: "Alpha",
+          message: "Failed to end session",
+          description: expect.stringMatching(/stays open .* keychain locked/),
         }),
       ),
     );

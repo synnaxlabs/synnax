@@ -205,6 +205,34 @@ export const createSession = async (
   return { token, session };
 };
 
+/**
+ * Ends the session that a saved token names, without a logged-in client. A session the
+ * Core already ended counts as ended.
+ * @param client - A client from {@link createTokenlessClient}.
+ * @throws {Unreachable} if the Core cannot be reached.
+ */
+export const endSession = async (client: UnaryClient, token: string): Promise<void> => {
+  const params = { Authorization: `Bearer ${token}` };
+  try {
+    const { session: own } = await client.send(
+      SESSION_RENEW_ENDPOINT,
+      undefined,
+      z.void(),
+      renewResZ,
+      params,
+    );
+    await client.send(
+      session.DELETE_ENDPOINT,
+      { keys: [own.key] },
+      session.deleteReqZ,
+      session.deleteResZ,
+      params,
+    );
+  } catch (err) {
+    if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
+  }
+};
+
 export interface RedeemInviteParams {
   /** The token of the invite. */
   token: string;
