@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,6 +47,8 @@ type ServiceConfig struct {
 	// Credentials names the tables of Held whose records let a caller log in as the
 	// holder, such as API keys. A new one needs update on its holder as well as create,
 	// or nothing when the holder makes it.
+	//
+	// [OPTIONAL]
 	Credentials []string
 	// Owned names the tables of the records that a user or rack can own through a use
 	// link to it, such as draft panels and file certificates. A change to a record that

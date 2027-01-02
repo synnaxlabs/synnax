@@ -121,19 +121,9 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 						return err
 					}
 					prefix := fmt.Sprintf("ch_%d_%d_%d", a, s, l)
-					created, err := w.createLeafChannels(ctx, tx, leaf, prefix)
+					path := fmt.Sprintf("%s.%s.%s", top.Name, mid.Name, leaf.Name)
+					created, err := w.createLeaf(ctx, tx, leaf, path, prefix)
 					if err != nil {
-						return err
-					}
-					first := fmt.Sprintf(
-						"%s.%s.%s.%s_0", top.Name, mid.Name, leaf.Name, prefix,
-					)
-					if err = w.layer.Calculation.NewWriter(tx).Create(
-						ctx, &calculation.Calculation{
-							Output:     created[len(created)-1],
-							Expression: "return " + first + " * 2",
-						},
-					); err != nil {
 						return err
 					}
 					keys = append(keys, created...)
@@ -143,6 +133,29 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 		return nil
 	})).To(gomega.Succeed())
 	return keys
+}
+
+// createLeaf creates the channels of createLeafChannels in leaf, the group at path, and
+// a calculation of the last one from the first.
+func (w benchWorkspace) createLeaf(
+	ctx context.Context,
+	tx gorp.Tx,
+	leaf group.Group,
+	path, prefix string,
+) ([]channel.Key, error) {
+	created, err := w.createLeafChannels(ctx, tx, leaf, prefix)
+	if err != nil {
+		return nil, err
+	}
+	if err = w.layer.Calculation.NewWriter(tx).Create(
+		ctx, &calculation.Calculation{
+			Output:     created[len(created)-1],
+			Expression: fmt.Sprintf("return %s.%s_0 * 2", path, prefix),
+		},
+	); err != nil {
+		return nil, err
+	}
+	return created, nil
 }
 
 // createLeafChannels creates 10 channels named prefix_<i> in the group leaf.

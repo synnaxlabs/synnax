@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,12 +30,14 @@ import (
 	"github.com/synnaxlabs/x/coalesce"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Changes is a batch of channel changes the Graph reconciles as a unit.
@@ -98,6 +100,8 @@ type Graph struct {
 	cfg        Config
 	obs        observe.Observer[Changes]
 	disconnect observe.Disconnect
+	// guard orders Run against Close.
+	guard lifetime.Guard
 	// outputs maps the key of each calculation to the key of its output, so a delete of
 	// a calculation, which carries no value, reaches its output.
 	outputs struct {
@@ -182,7 +186,7 @@ func (c Config) Override(other Config) Config {
 }
 
 // Open creates a Graph, hydrates it from all existing calculated channels, and
-// subscribes to the changes to channels and channel folders for reactive updates.
+// subscribes to the changes to channels and channel folders. Run handles those changes.
 func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	cfg, err := config.New(Config{}, cfgs...)
 	if err != nil {
@@ -200,24 +204,33 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	}); err != nil {
 		return nil, err
 	}
-	// ctx can end before the Graph closes.
-	if g.changed, err = coalesce.Open(
-		context.WithoutCancel(ctx),
-		coalesce.Config[channel.Key, channelChange]{
-			Handle: g.handleChanges,
-			Merge:  keepDeletedName,
-		},
-	); err != nil {
+	if g.changed, err = coalesce.New(coalesce.Config[channel.Key, channelChange]{
+		Handle: g.handleChanges,
+		Merge:  keepDeletedName,
+	}); err != nil {
 		return nil, err
 	}
-	if g.folders, err = coalesce.Open(
-		context.WithoutCancel(ctx),
-		coalesce.Config[group.Key, group.Group]{Handle: g.handleFolderChanges},
-	); err != nil {
-		return nil, errors.Combine(err, g.changed.Close())
+	if g.folders, err = coalesce.New(coalesce.Config[group.Key, group.Group]{
+		Handle: g.handleFolderChanges,
+	}); err != nil {
+		return nil, err
 	}
 	g.subscribe()
 	return g, nil
+}
+
+// Run reconciles the Graph with the changes to channels, calculations, and folders
+// since Open, until ctx ends. It then returns nil. A second Run, or a Run after Close,
+// returns an error.
+func (g *Graph) Run(ctx context.Context) error {
+	if err := g.guard.Begin(); err != nil {
+		return err
+	}
+	defer g.guard.End()
+	eg, ctx := errgroup.WithContext(ctx)
+	eg.Go(func() error { return g.changed.Run(ctx) })
+	eg.Go(func() error { return g.folders.Run(ctx) })
+	return eg.Wait()
 }
 
 // subscribe subscribes g to the changes to channels, folders, and calculations.
@@ -489,10 +502,14 @@ func (g *Graph) renameStatus(
 	}
 }
 
-// Close disconnects the graph from the channel and folder changes.
+// Close disconnects the graph from the channel and folder changes. Call it after Run
+// returns: while Run runs, Close returns an error.
 func (g *Graph) Close() error {
+	if first, err := g.guard.Close(); !first || err != nil {
+		return err
+	}
 	g.disconnect()
-	return errors.Combine(g.changed.Close(), g.folders.Close())
+	return nil
 }
 
 // keepDeletedName keeps the name of a deleted channel when a change of its calculation

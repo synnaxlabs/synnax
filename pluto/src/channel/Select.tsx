@@ -21,6 +21,7 @@ import type { ReactElement, ReactNode } from "react";
 import { DELETED_TEXT, useDeleted } from "@/channel/Deleted";
 import { Folder } from "@/channel/Folder";
 import { HaulPreview } from "@/channel/HaulPreview";
+import { MatchedPoint } from "@/channel/MatchedPoint";
 import { useMenu } from "@/channel/menu";
 import { type ListQuery, useList, type UseListReturn } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
@@ -29,10 +30,12 @@ import { CSS } from "@/css";
 import type { Flux } from "@/flux";
 import { Project } from "@/project";
 
-const ListItem = ({
-  itemKey,
-  ...rest
-}: List.ItemRenderProps<channel.Key>): ReactElement | null => {
+interface ListItemProps extends List.ItemRenderProps<channel.Key> {
+  /** The search term that the list answers. */
+  term: string;
+}
+
+const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | null => {
   const item = List.useItem<channel.Key, channel.Channel>(itemKey);
   const Icon = resolveIcon(item?.payload);
   return (
@@ -41,13 +44,15 @@ const ListItem = ({
       <Select.ItemName itemKey={itemKey} className={CSS.BE("channel", "name")}>
         {item?.name}
       </Select.ItemName>
-      {item != null && <Folder channel={item} />}
+      {item != null && (
+        <MatchedPoint channel={item} term={term}>
+          <Folder channel={item} />
+        </MatchedPoint>
+      )}
       {item != null && <Project.GlobalMark record={item} />}
     </Select.Item>
   );
 };
-
-const listItemRenderProp = Component.renderProp(ListItem);
 
 export interface SelectMultipleProps
   extends
@@ -79,8 +84,8 @@ const shownStatus = <S,>(
   status: S,
 ): S | undefined => (query === null ? undefined : status);
 
-const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
-  query === null ? null : { ...query, includePath: true };
+const toListQuery = (query: ListQuery | null | undefined): ListQuery | null =>
+  query === null ? null : { ...query, includePath: true, byPoint: true };
 
 const renderHaulPreview = (entry: unknown): ReactNode =>
   isChannel(entry) ? <HaulPreview channel={entry.payload} /> : undefined;
@@ -121,10 +126,11 @@ export const SelectMultiple = ({
   ...rest
 }: SelectMultipleProps): ReactElement => {
   const menu = useChannelMenu();
-  const { data, getItem, subscribe, status, more, search, matches } = useList({
-    query: withPaths(query),
-    filter,
-  });
+  const { data, getItem, subscribe, status, more, search, searchTerm, matches } =
+    useList({
+      query: toListQuery(query),
+      filter,
+    });
   return (
     <Select.Multiple<channel.Key, channel.Channel | undefined>
       haulType={HAUL_TYPE}
@@ -142,7 +148,7 @@ export const SelectMultiple = ({
       getItem={getItem}
       subscribe={subscribe}
     >
-      {listItemRenderProp}
+      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
     </Select.Multiple>
   );
 };
@@ -163,10 +169,11 @@ export const SelectSingle = ({
 }: SelectSingleProps): ReactElement => {
   const deleted = useDeleted(rest.value ?? 0);
   const menu = useChannelMenu();
-  const { data, getItem, subscribe, status, more, search, matches } = useList({
-    query: withPaths(query),
-    filter,
-  });
+  const { data, getItem, subscribe, status, more, search, searchTerm, matches } =
+    useList({
+      query: toListQuery(query),
+      filter,
+    });
   return (
     <Select.Single<channel.Key, channel.Channel | undefined>
       onFetchMore={more}
@@ -188,7 +195,7 @@ export const SelectSingle = ({
       subscribe={subscribe}
       resourceName="channel"
     >
-      {listItemRenderProp}
+      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
     </Select.Single>
   );
 };

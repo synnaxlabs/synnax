@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,8 +28,8 @@ const (
 	sizeLength  = 8
 )
 
-// source is a connection that can stop a read that takes too long.
-type source interface {
+// Source is a connection that can stop a read that takes too long.
+type Source interface {
 	io.Reader
 	SetReadDeadline(t time.Time) error
 }
@@ -37,7 +37,7 @@ type source interface {
 // file reads the content of one file from src: its size as 8 bytes, big-endian, and
 // then its bytes.
 type file struct {
-	src source
+	src Source
 	// left is how many bytes are left, once sized is true.
 	left  uint64
 	sized bool
@@ -46,7 +46,7 @@ type file struct {
 // NewFile returns the content of the one file that the program at the other end of src
 // sends. A read returns io.ErrUnexpectedEOF when the program stops before the end of
 // the file, and a validation error for a file over 1 GiB.
-func NewFile(src source) io.Reader { return &file{src: src} }
+func NewFile(src Source) io.Reader { return &file{src: src} }
 
 // Read implements io.Reader.
 func (f *file) Read(p []byte) (int, error) {
