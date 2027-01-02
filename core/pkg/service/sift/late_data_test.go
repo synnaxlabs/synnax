@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,9 @@ import (
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
 )
+
+// closeMarker marks the ctx that a spec gives to Close.
+type closeMarker struct{}
 
 // The Driver opens a live writer after an outage, then stores the samples of the outage
 // behind it. These specs write samples at milliseconds after base, a time after the
@@ -285,7 +288,7 @@ var _ = Describe("Late data", func() {
 			startLive(ctx)
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 			f = openFactory(factoryConfig())
 			start(ctx)
@@ -296,7 +299,7 @@ var _ = Describe("Late data", func() {
 		func(ctx SpecContext) {
 			start(ctx)
 			Expect(dt.Stop(ctx)).To(Succeed())
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			// The stream started an hour ago, so samples after its start can be late.
 			s := MustSucceed(progressOf(ctx))
 			base = telem.Now().Add(-telem.Hour)
@@ -326,8 +329,35 @@ var _ = Describe("Late data", func() {
 			MustCommit(w)
 			Expect(w.Close()).To(Succeed())
 			Expect(kinds).To(Equal([]cesium.HistoryKind{framer.HistoryCommitted}))
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(fillsOf(ctx)).To(BeEmpty())
+		})
+
+	It("Should save under the ctx of Close the late data that no save holds yet",
+		func(ctx SpecContext) {
+			startLive(ctx)
+			Expect(dt.Stop(ctx)).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
+			// Only Run saves at an interval, so a factory that does not run leaves the
+			// save to Close.
+			idle := MustOpenContext(sift.OpenFactory(ctx, factoryConfig()))
+			store(ctx, 5, 6, 7)
+			var saves []bool
+			disconnect := db.Observe().OnChange(
+				func(ctx context.Context, c gorp.Commit) {
+					for _, change := range c.Changes {
+						if change.Record.Key == sift.ProgressKey(t.Key) {
+							saves = append(saves, ctx.Value(closeMarker{}) != nil)
+						}
+					}
+				},
+			)
+			defer disconnect()
+			Expect(fillsOf(ctx)).To(BeEmpty())
+			Expect(idle.Close(context.WithValue(ctx, closeMarker{}, true))).
+				To(Succeed())
+			Expect(saves).To(HaveExactElements(BeTrue()))
+			Expect(fillsOf(ctx)).To(HaveExactElements(lateFill()))
 		})
 
 	Describe("Unsent", func() {
@@ -549,7 +579,7 @@ var _ = Describe("Late data", func() {
 			remove(ctx, 20, 21)
 			store(ctx, 15)
 			if reopen {
-				Expect(f.Close()).To(Succeed())
+				Expect(f.Close(ctx)).To(Succeed())
 				f = openFactory(factoryConfig())
 			}
 			start(ctx)
@@ -649,7 +679,7 @@ var _ = Describe("Late data", func() {
 			})).To(Succeed())
 			store(ctx, 5, 6)
 			// The close saves what no save holds yet.
-			Expect(f.Close()).To(Succeed())
+			Expect(f.Close(ctx)).To(Succeed())
 			Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 			f = openFactory(factoryConfig())
 			Eventually(telem.Now).Should(BeNumerically(">", at(12)))
@@ -681,7 +711,7 @@ var _ = Describe("Late data", func() {
 			_, err := progressOf(ctx)
 			return err
 		}).Should(MatchError(query.ErrNotFound))
-		Expect(f.Close()).To(Succeed())
+		Expect(f.Close(ctx)).To(Succeed())
 		Expect(progressOf(ctx)).Error().To(MatchError(query.ErrNotFound))
 	})
 })

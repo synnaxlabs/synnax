@@ -89,6 +89,7 @@ const renderAnalogRead = async (
   const rendered = await renderNITaskForm(NI.Task.FORMS[NI.Task.ANALOG_READ_TYPE], {
     client,
     taskKey: draft.key,
+    items: NI.TREE_ITEMS,
   });
   return { ...rendered, draft };
 };
@@ -1299,6 +1300,26 @@ describe("AnalogRead ports", () => {
     expect(cell(grid, "ai3").getAttribute("aria-pressed")).toBe("true");
   });
 
+  it("should put the channel of a free port in the folder of the selected one", async () => {
+    const dev = await createDevice();
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key, name: "engine.fuel" }),
+    ]);
+    fireEvent.click(await screen.findByText("Ports"));
+    const grid = await screen.findByRole("group", { name: `${dev.name} ports` });
+    fireEvent.click(cell(grid, "ai3"));
+    await waitFor(async () => {
+      const { config } = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      expect(config.channels.map(({ name }) => name)).toEqual([
+        "engine.fuel",
+        "engine.",
+      ]);
+    });
+  });
+
   it("should add a channel on a typed NI device of the rack from the ports view", async () => {
     const dev = await createDevice();
     const other = await createTypedNIDevice(client, dev.rack);
@@ -1317,6 +1338,19 @@ describe("AnalogRead ports", () => {
         other.key,
       ]);
     });
+  });
+
+  it("should close the list that adds a device when an item of its menu acts", async () => {
+    const dev = await createDevice();
+    const other = await createTypedNIDevice(client, dev.rack);
+    await renderWith([createChannel("ai_voltage", 0, { device: dev.key })]);
+    fireEvent.click(await screen.findByText("Ports"));
+    fireEvent.click(await findDialogTriggerByText("Add device"));
+    fireEvent.contextMenu(await screen.findByText(other.name));
+    const menu = await screen.findByRole("menu");
+    // An item that opens a dialog closes the list in any case.
+    fireEvent.click(await within(menu).findByText("Copy"));
+    await waitFor(() => expect(screen.queryByText(other.name)).toBeNull());
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {
@@ -1349,7 +1383,7 @@ describe("AnalogRead ports", () => {
       expect(cell(grid, "ai1").getAttribute("aria-pressed")).toBe("true"),
     );
     expect(cell(grid, "ai0").getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByText("chan_second")).toBeTruthy();
+    expect(screen.getByDisplayValue("chan_second")).toBeTruthy();
   });
 
   it("should offer no ports view when no device has a port list", async () => {

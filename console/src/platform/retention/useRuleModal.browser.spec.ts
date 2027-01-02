@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -159,14 +159,14 @@ const pushEnter = async (search: string): Promise<void> => {
 const isDisabled = (button: HTMLElement): boolean =>
   button.getAttribute("aria-disabled") === "true";
 
-/** Waits until the button takes a click, then clicks it, which closes the dialog. */
+/**
+ * Clicks the button as soon as it takes a click, which closes the dialog. The check and
+ * the click are one step, because each new preview disables the button for a moment.
+ */
 const press = async (name: string): Promise<void> => {
-  const button = await waitFor(() => {
-    const found = findButton(name);
-    expect(isDisabled(found)).toBe(false);
-    return found;
-  });
-  await act(async () => {
+  await waitFor(() => {
+    const button = findButton(name);
+    expect(isDisabled(button)).toBe(false);
     fireEvent.click(button);
   });
   await waitFor(() => expect(screen.queryByText(/^Applies to/)).toBeNull());
@@ -882,6 +882,33 @@ describe("useRuleModal", () => {
     ).toBeTruthy();
     await press("Create rule");
     expect((await findRule(target)).keep).toBeUndefined();
+  });
+
+  it("should go to the rule of the folder that the channel follows", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    await createTestSavedData(client, { group: folder.id.key });
+    await createRule(folder, { keep: TimeSpan.days(90) });
+    await open(targetOf(ch));
+    fireEvent.click(await screen.findByText(`Open the rule of ${folder.name}`));
+    expect(await screen.findByText("Applies to 2 channels.")).toBeTruthy();
+    expect(screen.queryByText(`Open the rule of ${folder.name}`)).toBeNull();
+    await pick(AGE, "1 year");
+    await press("Save");
+    expect((await findRule(folder)).keep).toEqual(TimeSpan.days(365));
+    expect(await rulesOf(targetOf(ch))).toEqual([]);
+  });
+
+  it("should not leave a change behind for the rule of the folder", async () => {
+    const folder = await createFolder();
+    const { ch } = await createTestSavedData(client, { group: folder.id.key });
+    await createRule(folder, { keep: TimeSpan.days(90) });
+    await open(targetOf(ch));
+    await screen.findByText(`Open the rule of ${folder.name}`);
+    await pick(AGE, "1 year");
+    await waitFor(() =>
+      expect(screen.queryByText(`Open the rule of ${folder.name}`)).toBeNull(),
+    );
   });
 
   it("should follow the rule of the project that holds the channel", async () => {

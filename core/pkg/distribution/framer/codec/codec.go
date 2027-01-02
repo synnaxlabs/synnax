@@ -161,12 +161,8 @@ type Codec struct {
 		// applied yet, oldest first. pendingMu guards it.
 		pending   []*state
 		pendingMu sync.Mutex
-		// staged holds the states that Stage resolved and Apply has not taken, oldest
-		// first. pendingMu guards it.
-		staged []*state
-		// applied is the number of stages that Apply took. Only the caller of Apply
-		// touches it, so Apply reads it with no lock.
-		applied int
+		// advanced is the number of updates that Advance counted.
+		advanced int
 		// seqNum corresponds to the most recent update in states. This is incremented
 		// and communicated each time a state is added.
 		seqNum uint32
@@ -199,8 +195,8 @@ type Option func(*Codec)
 // WithDecodeLimit makes Decode and DecodeStream reject a frame whose series hold more
 // than limit bytes once decoded. A boolean sample counts one byte, and each series also
 // counts SeriesOverhead. The codec checks each series before it allocates the series.
-// Update, UpdateDecodeOnly, and Stage reject a list of keys that counts more than limit
-// bytes at SeriesOverhead for each key.
+// Update, UpdateDecodeOnly, and Resolve reject a list of keys that counts more than
+// limit bytes at SeriesOverhead for each key.
 func WithDecodeLimit(limit int64) Option {
 	return func(c *Codec) { c.decodeLimit = limit }
 }
@@ -271,11 +267,11 @@ func newCodec(opts []Option) *Codec {
 // types through the codec's ChannelResolver. It returns an error if the channel
 // resolver does not return exactly one data type per key.
 func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
-	s, err := c.resolve(ctx, keys)
+	dataTypes, err := c.Resolve(ctx, keys)
 	if err != nil {
 		return err
 	}
-	c.update(s)
+	c.update(newState(keys, dataTypes))
 	return nil
 }
 
@@ -302,56 +298,12 @@ func (c *Codec) checkKeys(keys []channel.Key) error {
 	return nil
 }
 
-// Stage resolves the state of keys as Update does, and holds it until Apply takes it,
-// so a stream can swap its state when its relay applies the request. States apply in
-// the order of their stages. Stage takes every request after the open, one with no keys
-// too.
-func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
-	var s *state
-	if len(keys) > 0 {
-		var err error
-		if s, err = c.resolve(ctx, keys); err != nil {
-			return err
-		}
-	}
-	c.mu.pendingMu.Lock()
-	c.mu.staged = append(c.mu.staged, s)
-	c.mu.pendingMu.Unlock()
-	return nil
-}
-
-// Apply takes the stages of the requests up to applied, the total of requests since the
-// open, in order. Each stage that names keys becomes the state in turn, so the next
-// Encode uses the last of them. A total at or below that of an earlier call takes
-// nothing. The stage of a request with no keys leaves the state and its sequence number
-// as they are, since clients advance only on a request that names keys. It returns an
-// error when applied passes the stages that Stage made. Apply is not safe for
-// concurrent use with itself, but Stage may run beside it.
-func (c *Codec) Apply(applied int) error {
-	if applied <= c.mu.applied {
-		return nil
-	}
-	c.mu.pendingMu.Lock()
-	n := applied - c.mu.applied
-	if n > len(c.mu.staged) {
-		c.mu.pendingMu.Unlock()
-		return errors.New("framer codec: a request applied that no stage holds")
-	}
-	taken := c.mu.staged[:n]
-	c.mu.staged = c.mu.staged[n:]
-	c.mu.pendingMu.Unlock()
-	c.mu.applied = applied
-	for _, s := range taken {
-		if s != nil {
-			c.update(s)
-		}
-	}
-	return nil
-}
-
-// resolve returns the state of keys, with their data types from the channel resolver.
-// It returns an error if the resolver does not return exactly one data type per key.
-func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error) {
+// Resolve returns the data types of keys, in order, for a later Advance. It returns an
+// error if the channel resolver does not return exactly one data type per key.
+func (c *Codec) Resolve(
+	ctx context.Context,
+	keys []channel.Key,
+) ([]telem.DataType, error) {
 	if err := c.checkKeys(keys); err != nil {
 		return nil, err
 	}
@@ -367,7 +319,24 @@ func (c *Codec) resolve(ctx context.Context, keys []channel.Key) (*state, error)
 			len(keys),
 		)
 	}
-	return newState(keys, dataTypes), nil
+	return dataTypes, nil
+}
+
+// Advance makes keys, with their data types from Resolve, the state of the update that
+// updates counts, so a stream can swap its state when its relay applies a request. The
+// count holds each update after the open that names keys, as the remote decoder counts
+// them. A state that Advance passes over encodes no frame, so the codec never holds it.
+// A count at or below that of an earlier call changes nothing. Advance is not safe for
+// concurrent use with itself or with Encode, but Resolve may run beside it.
+func (c *Codec) Advance(updates int, keys channel.Keys, dataTypes []telem.DataType) {
+	if updates <= c.mu.advanced {
+		return
+	}
+	c.processUpdates()
+	c.mu.seqNum += uint32(updates - c.mu.advanced)
+	c.mu.advanced = updates
+	c.prune(c.mu.seqNum)
+	c.mu.states[c.mu.seqNum] = newState(keys, dataTypes)
 }
 
 // Initialized returns true if the codec was initialized using NewStatic, or if Update

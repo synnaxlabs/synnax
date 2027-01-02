@@ -28,4 +28,4 @@ func (k Key) ResourceID() resource.ID {
 func (k Key) IsZero() bool { return k == 0 }
 
 // String returns the key formatted as its decimal integer value.
-func (k Key) String() string { return strconv.Itoa(int(k)) }
+func (k Key) String() string { return strconv.FormatUint(uint64(k), 10) }

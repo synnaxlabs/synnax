@@ -17,7 +17,9 @@
             padding-left: var(--pluto-modal-inset);
         }
 
+        /* The left padding keeps a long status off the buttons. */
         &.lyra--end {
+            padding-left: var(--pluto-modal-inset);
             padding-right: var(--pluto-modal-inset);
         }
     }

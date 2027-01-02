@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -118,6 +118,8 @@ func (c *clock) sampled(tr telem.TimeRange) bool {
 // pacedModule is a calculation of a history read.
 type pacedModule struct {
 	compiler.Module
+	// units converts the inputs of the module to the units that it takes them in.
+	units *framer.UnitReader
 	// clocks holds the positions of the clocks of the stored channels at the end of the
 	// module's chain.
 	clocks []int
@@ -263,9 +265,6 @@ type pacerConfig struct {
 	// storedTimes holds the timestamp channels that the stored read sends. One can be
 	// the clock of a calculation, and the pacer does not send its samples again.
 	storedTimes channel.Keys
-	// inputUnits converts the inputs of each of modules, by the position of the module.
-	// Modules can share one.
-	inputUnits []*framer.UnitReader
 	// outputUnits converts the output of the calculations in keep.
 	outputUnits *framer.UnitReader
 	bounds      telem.TimeRange
@@ -368,7 +367,15 @@ func (p *pacer) paceModules(
 	p.channels = make(map[channel.Key]channel.Channel)
 	for i, mod := range cfg.modules {
 		byOutput[mod.Channel.Key()] = i
-		m := pacedModule{Module: mod}
+		units, err := cfg.framer.NewUnitReader(
+			ctx,
+			framer.UnitSelection{Keys: mod.Dependencies.Units},
+			mod.Dependencies.Reads.Slice(),
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		m := pacedModule{Module: mod, units: units}
 		bases, err := cfg.bases(mod.Channel.Key())
 		if err != nil {
 			return nil, nil, err
@@ -1117,7 +1124,7 @@ func (p *pacer) openCalculators(ctx context.Context, end telem.TimeStamp) error 
 		calc, err := calculator.Open(ctx, calculator.Config{
 			Module: m.Module,
 			Load:   p.load,
-			Units:  p.cfg.inputUnits[i],
+			Units:  m.units,
 			History: &calculator.History{
 				Numbering: p.numbering,
 				From:      m.from,
@@ -1178,6 +1185,10 @@ func (p *pacer) lookBack(
 	back, found := telem.TimeStampMin, false
 	for _, ch := range u.primaries {
 		parts, err := calculation.SamplesBefore(ctx, p.cfg.framer, ch, at, n)
+		if err == nil {
+			// The calculator of u fails on a sample that does not convert.
+			parts, err = calculator.ConvertParts(ctx, u.Module, u.units, ch, parts)
+		}
 		if err != nil {
 			return 0, err
 		}

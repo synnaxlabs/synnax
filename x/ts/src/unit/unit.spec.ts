@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -106,6 +106,18 @@ describe("unit", () => {
     );
 
     it.each([
+      [4.2, "bar", "kPa", 420],
+      [4.3, "bar", "kPa", 430],
+      [33.8, "°F", "°C", 1],
+      [1.9999999, "bar", "kPa", 200],
+      [118.149979, "K", "°F", -247.000046],
+    ])("should give a float32 of %d %s in %s as %d", (value, from, to, expected) => {
+      const conversion = unit.Conversion.between(from, to);
+      const shown = conversion?.value(Math.fround(value), DataType.FLOAT32);
+      expect(Math.fround(shown ?? NaN)).toBe(Math.fround(expected));
+    });
+
+    it.each([
       {
         name: "a gauge pressure and one that does not say its zero",
         a: "psig",
@@ -155,6 +167,29 @@ describe("unit", () => {
       const passed = settings.map((v) => back?.setting(conversion?.setting(v) ?? NaN));
       expect(passed).toEqual(settings);
     });
+
+    it.each([
+      ["°C", 5, "°F", 9],
+      ["°F", 9, "°C", 5],
+      ["°C", 5, "K", 5],
+      ["ft", 0.1, "in", 1.2],
+      ["psi", 5, "bar", 0.345],
+      ["psi", 1, "bar", 0.069],
+    ])(
+      "should give a difference of %s %d in %s by the ratio alone",
+      (from, v, to, w) => {
+        expect(unit.Conversion.between(from, to)?.difference(v)).toBe(w);
+      },
+    );
+
+    it.each([0.1, 1, 2.5, 5, 12.5, 15, 29, 50, 250])(
+      "should give a difference of %d back after a pass through another unit",
+      (value) => {
+        const conversion = unit.Conversion.between("psi", "bar");
+        const passed = conversion?.invert().difference(conversion.difference(value));
+        expect(passed).toBe(value);
+      },
+    );
 
     it.each([
       [4.2, "bar", "psi"],

@@ -50,6 +50,7 @@ export class Client extends query.Retriever<
   constructor(cfg: ClientConfig) {
     const store = cfg.cache.createTable<channel.Key, KeyedState>({
       name: "channel control",
+      revivable: true, // A channel that was free can have a holder again.
       fetch: async (keys) => await this.execRetrieve({ keys }),
       listen: [transferListener()],
     });

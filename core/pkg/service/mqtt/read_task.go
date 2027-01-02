@@ -201,7 +201,12 @@ type readSource struct {
 	stored map[channel.Key]channel.Keys
 	// subject identifies the task to the writers of its historical values.
 	subject control.Subject
-	ins     alamos.Instrumentation
+	// units holds the unit that the task states for each channel.
+	units map[channel.Key]string
+	// unitKeys holds the key of the unit that each channel had at the start, for a
+	// channel with no entry in units.
+	unitKeys map[channel.Key]uint16
+	ins      alamos.Instrumentation
 	// broker is the key of the broker.
 	broker    broker.Key
 	queueSize int

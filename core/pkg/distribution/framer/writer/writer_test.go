@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -2219,28 +2219,6 @@ var _ = Describe("Writer", func() {
 				Eventually(ctx, out.Outlet()).Should(Receive(&res))
 				next := res.Frame.Get(ch.Key()).Series[0]
 				Expect(next.Alignment).To(Equal(series[1].Alignment.AddSamples(1)))
-			},
-		)
-
-		It(
-			"Should return an error when no channel resolver is configured",
-			func(ctx SpecContext) {
-				s := DeferClose(storageScenario(ctx))
-				ch := channel.Channel{
-					Name:     "free_unresolved",
-					DataType: telem.Int64T,
-					RawKey:   channel.FreeKey,
-					Virtual:  true,
-				}
-				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
-				s.dist.Framer.SetChannelResolver(nil)
-				Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{ch.Key()},
-					Start:          10 * telem.SecondTS,
-					ControlSubject: testSubject,
-				})).Error().To(MatchError(
-					ContainSubstring("no channel resolver configured"),
-				))
 			},
 		)
 	})

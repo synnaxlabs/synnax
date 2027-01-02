@@ -20,6 +20,10 @@ export interface UseProps extends z.input<typeof button.buttonStateZ> {
   aetherKey: string;
   /** guard stops a command that cannot go out, as when another has control. */
   guard?: Control.Parts.Guard;
+  /** onPress runs when a press goes out. */
+  onPress?: () => void;
+  /** onRelease runs when the release of a press goes out. */
+  onRelease?: () => void;
 }
 
 export interface UseReturn {
@@ -36,7 +40,14 @@ const SEND: Control.Parts.Guard =
     return true;
   };
 
-export const use = ({ aetherKey, sink, mode, guard = SEND }: UseProps): UseReturn => {
+export const use = ({
+  aetherKey,
+  sink,
+  mode,
+  guard = SEND,
+  onPress,
+  onRelease,
+}: UseProps): UseReturn => {
   const {
     methods: { onMouseDown: press, onMouseUp: release },
   } = Aether.useUnidirectional({
@@ -51,12 +62,18 @@ export const use = ({ aetherKey, sink, mode, guard = SEND }: UseProps): UseRetur
   const send = guard(() => release());
   const sendPress = guard(() => press());
   return {
-    onClick: () => void send(),
+    onClick: () => {
+      if (send()) onPress?.();
+    },
     onMouseDown: () => {
       pressed.current = sendPress();
+      if (pressed.current) onPress?.();
     },
     onMouseUp: () => {
-      if (pressed.current) release();
+      if (pressed.current) {
+        release();
+        onRelease?.();
+      }
       pressed.current = false;
     },
   };

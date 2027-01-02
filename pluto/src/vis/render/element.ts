@@ -175,13 +175,13 @@ export const drawPasses = (
 ): unknown[] => {
   const errors: unknown[] = [];
   const { stats } = renderCtx;
-  passes.forEach((pass) => {
-    if (!canvases.includes(pass.canvas)) return;
+  for (const pass of passes) {
+    if (!canvases.includes(pass.canvas)) continue;
     const canvas = pass.canvas === "gl" ? null : renderCtx[pass.canvas];
     let begun = false;
     try {
-      entries.forEach((en) => {
-        if (!en.passes.includes(pass)) return;
+      for (const en of entries) {
+        if (!en.passes.includes(pass)) continue;
         if (!begun) {
           stats.beginPass(pass.key);
           begun = true;
@@ -195,10 +195,10 @@ export const drawPasses = (
         } finally {
           while (canvas != null && canvas.saves > saves) canvas.restore();
         }
-      });
+      }
     } finally {
       if (begun) stats.endPass();
     }
-  });
+  }
   return errors;
 };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,12 +9,13 @@
 
 import { type project, table } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { deep, id, map, verbs, type xy } from "@synnaxlabs/x";
+import { deep, id, map, primitive, verbs, type xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Cell } from "@/table/cells";
 import { formatOf } from "@/table/format";
 import { findCellPosition, layoutOf } from "@/table/layout";
+import { readRows } from "@/table/readRows";
 import { Scope } from "@/table/scope";
 import { isWhole } from "@/table/window";
 
@@ -75,7 +76,6 @@ export const useColumns = Scope.bindHook(createSelector(({ columns }) => columns
 export const useFormats = Scope.bindHook(createSelector(formatOf, deep.equal));
 
 export interface CopyParams extends KeyParams {
-  editable: boolean;
   selected: string[];
 }
 
@@ -97,7 +97,7 @@ export interface CopySources {
 
 const copySourcesIn = (
   { rows }: table.Table,
-  { editable, selected }: Omit<CopyParams, "key">,
+  { selected }: Omit<CopyParams, "key">,
 ): CopySources => {
   if (selected.length === 0) return { drawn: [], reads: [] };
   const keys = new Set(selected);
@@ -107,11 +107,7 @@ const copySourcesIn = (
   for (const { cells } of rows)
     for (const { key: cell, config } of cells) {
       if (!keys.has(cell) || Cell.textOf(config) != null) continue;
-      if (
-        isAllDrawn ||
-        config.variant !== "readout" ||
-        Cell.staysMounted(config, editable)
-      ) {
+      if (isAllDrawn || config.variant !== "readout" || Cell.staysMounted(config)) {
         drawn.push(cell);
         continue;
       }
@@ -140,23 +136,51 @@ export const useCopySources = Scope.bindHook(
   createSelector<CopySources, CopyParams>(copySourcesIn, deep.equal),
 );
 
-export interface KeptParams extends KeyParams {
-  editable: boolean;
-}
+// The columns of the cells of a row that stay on the page.
+const keptOf = readRows(({ cells }) =>
+  cells.flatMap(({ config }, x) => (Cell.staysMounted(config) ? [x] : [])),
+);
 
-const keptIn = (
-  { rows }: table.Table,
-  { editable }: Omit<KeptParams, "key">,
-): xy.XY[] =>
-  rows.flatMap(({ cells }, y) =>
-    cells.flatMap(({ config }, x) =>
-      Cell.staysMounted(config, editable) ? [{ x, y }] : [],
-    ),
-  );
+const keptIn = (t: table.Table): xy.XY[] =>
+  keptOf(t).flatMap((columns, y) => columns.map((x) => ({ x, y })));
 
 /** @returns the places of the cells that stay on the page out of view. */
 export const useKept = Scope.bindHook(
-  createSelector<xy.XY[], KeptParams>(keptIn, deep.equal),
+  createSelector<xy.XY[], KeyParams>(keptIn, deep.equal),
+);
+
+/** Readouts that lose their data the same way. */
+export interface ReadoutGroup extends Pick<
+  table.ReadoutCellConfig,
+  "channel" | "stalenessTimeout" | "enumeration"
+> {
+  key: string;
+  cells: string[];
+}
+
+const rowGroupsOf = readRows(({ cells }) => {
+  const groups = new Map<string, ReadoutGroup>();
+  for (const { key: cell, config } of cells) {
+    if (config.variant !== "readout" || primitive.isZero(config.channel)) continue;
+    const { channel, stalenessTimeout, enumeration } = config;
+    const key = [channel, stalenessTimeout, enumeration].join(" ");
+    const group = groups.get(key);
+    if (group != null) group.cells.push(cell);
+    else
+      groups.set(key, { key, channel, stalenessTimeout, enumeration, cells: [cell] });
+  }
+  return [...groups.values()];
+});
+
+const readoutGroupsIn = (t: table.Table): ReadoutGroup[] =>
+  [...Map.groupBy(rowGroupsOf(t).flat(), ({ key }) => key).values()].map((parts) => ({
+    ...parts[0],
+    cells: parts.flatMap(({ cells }) => cells),
+  }));
+
+/** @returns the readouts of the table that have a channel, in groups. */
+export const useReadoutGroups = Scope.bindHook(
+  createSelector<ReadoutGroup[], KeyParams>(readoutGroupsIn, deep.equal),
 );
 
 export const useGridlines = Scope.bindHook(
@@ -166,20 +190,6 @@ export const useGridlines = Scope.bindHook(
 export interface CellParams extends KeyParams {
   cellKey: string;
 }
-
-export interface RowCellParams extends CellParams {
-  /** The key of the row that holds the cell. */
-  row: string;
-}
-
-const rowOf = (rows: table.Row[], cellKey: string): table.Row | undefined =>
-  rows.find((r) => r.cells.some((c) => c.key === cellKey));
-
-const cellIn = (
-  rows: table.Row[],
-  { row, cellKey }: Pick<RowCellParams, "row" | "cellKey">,
-): table.Cell | undefined =>
-  rows.find((r) => r.key === row)?.cells.find((c) => c.key === cellKey);
 
 export interface RowParams extends KeyParams {
   /** The key of the row. */
@@ -195,32 +205,6 @@ export const useRowCells = Scope.bindHook(
     ({ rows }, { row }) => rows.find(({ key }) => key === row)?.cells,
   ),
 );
-
-const useRowOf = Scope.bindHook(
-  createSelector<string | undefined, CellParams>(
-    ({ rows }, { cellKey }) => rowOf(rows, cellKey)?.key,
-  ),
-);
-
-const useDocumentCellForm = Flux.createDocumentForm<
-  table.Key,
-  table.Table,
-  typeof Cell.configZ,
-  RowCellParams
->({
-  name: "table cell",
-  schema: Cell.configZ,
-  domain: (client) => client.tables,
-  useEnsure,
-  toValues: ({ rows }, query) => cellIn(rows, query)?.config,
-  pathOf: ({ row, cellKey }) => ["rows", row, "cells", cellKey, "config"],
-});
-
-const useCellFormBase = (query: CellParams) =>
-  useDocumentCellForm({ query: { ...query, row: useRowOf(query) ?? "" } });
-
-/** A form over one cell's config in the cached table. */
-export const useCellForm = Scope.bindHook(useCellFormBase);
 
 const NO_CONFIGS = new Map<string, Cell.Config>();
 

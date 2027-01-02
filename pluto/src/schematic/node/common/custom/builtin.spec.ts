@@ -56,6 +56,31 @@ describe("Custom.createBuiltin", () => {
   });
 });
 
+describe("Custom.outlineOf", () => {
+  const OUTLINE = { path: "M0 0h1", at: { x: 2, y: 3 }, selectors: [".body"] };
+
+  it("should give the outline of a built-in, which a custom copy leaves out", () => {
+    const spec = Custom.createBuiltin({ svg, handles: [], outline: OUTLINE });
+    expect(Custom.outlineOf(spec)).toBe(OUTLINE);
+    expect(Custom.outlineOf({ ...spec })).not.toBe(OUTLINE);
+  });
+
+  it("should fall back to the box of the drawing inside its padding", () => {
+    const markup =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 30"><path /></svg>';
+    const padding = { left: 4, top: 2, right: 6, bottom: 8 };
+    const spec = Custom.createBuiltin({ svg: markup, handles: [], padding });
+    const outline = Custom.outlineOf(spec);
+    expect(outline).toMatchObject({ at: { x: 4, y: 2 }, selectors: [] });
+    expect(outline?.path).toMatch(/^M5 0h20a5 5 0 0 1 5 5v10/);
+  });
+
+  it("should give none for a drawing that does not parse", () => {
+    const spec = Custom.createBuiltin({ svg: "<svg", handles: [] });
+    expect(Custom.outlineOf(spec)).toBeNull();
+  });
+});
+
 describe("Custom.showsReadoutByDefault", () => {
   it.each(["valve", "normallyOpenValve"] as const)(
     "should show the readout of a %s state",

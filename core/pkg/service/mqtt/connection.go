@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,9 +41,10 @@ const (
 	maxReconnectInterval = 30 * time.Second
 	// disconnectQuiesce is the time a client gets to finish its work on disconnect.
 	disconnectQuiesce = 250 * time.Millisecond
-	// stateTimeout bounds the offline STATE message of a connection that stops, and the
-	// NDEATH message of an edge node that stops. A session ends this time after its
-	// context, so a blocked client cannot hold a stop or an edit of the broker longer.
+	// stateTimeout bounds the offline STATE message of a connection that stops, the
+	// NDEATH message of an edge node that stops, and the drain of a session. A session
+	// ends this time after its context, so a blocked client cannot hold a stop or an
+	// edit of the broker longer.
 	stateTimeout = time.Second
 )
 
@@ -901,6 +902,13 @@ type session struct {
 	end func()
 	// over is the token of a call that the session ended under.
 	over *delivery
+	// sending counts the messages that Publish took and the client does not hold yet.
+	sending sync.WaitGroup
+	mu      struct {
+		sync.Mutex
+		// drained is true once drain runs, after which sending cannot grow.
+		drained bool
+	}
 }
 
 func newSession(
@@ -928,7 +936,7 @@ func newSession(
 // Publish publishes a message like paho.Client. It returns once the client holds the
 // message, so messages leave in the order of their calls, or once ctx or the session
 // ends. The client can still send a message whose ctx ended. A token ends with
-// errNotConnected when the session ends before it completes.
+// errNotConnected when the session ends before it completes, or when drain ran first.
 func (s *session) Publish(
 	ctx context.Context,
 	topic string,
@@ -936,10 +944,8 @@ func (s *session) Publish(
 	retained bool,
 	payload any,
 ) paho.Token {
-	select {
-	case <-s.ended:
+	if !s.startSend() {
 		return s.over
-	default:
 	}
 	var (
 		d      = &delivery{done: make(chan struct{})}
@@ -950,6 +956,7 @@ func (s *session) Publish(
 		// A drop during this call can block it for the write timeout of the client, or
 		// leave its token incomplete for good.
 		token := s.Client.Publish(topic, qos, retained, payload)
+		s.sending.Done()
 		close(queued)
 		timer := time.NewTimer(s.timeout)
 		defer timer.Stop()
@@ -969,6 +976,44 @@ func (s *session) Publish(
 		return d
 	case <-s.ended:
 		return s.over
+	}
+}
+
+// startSend adds one message to sending. It returns false when the session ended or
+// drain ran.
+func (s *session) startSend() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.ended:
+		return false
+	default:
+	}
+	if s.mu.drained {
+		return false
+	}
+	s.sending.Add(1)
+	return true
+}
+
+// drain blocks until the client holds each message that Publish took, until the session
+// ends, or for stateTimeout. A client that disconnects while it takes a message drops
+// the message, and blocks that call for its write timeout.
+func (s *session) drain() {
+	s.mu.Lock()
+	s.mu.drained = true
+	s.mu.Unlock()
+	held := make(chan struct{})
+	go func() {
+		s.sending.Wait()
+		close(held)
+	}()
+	select {
+	case <-held:
+	case <-s.ended:
+	case <-time.After(stateTimeout):
+		// No timer ends the session of a connection that failed before its context
+		// ended.
 	}
 }
 
@@ -1211,6 +1256,24 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 	return conn.mu.loop != nil, conn.mu.client != nil, conn.mu.configErr
 }
 
+// holds reports whether an open connection logs in with the client ID of cfg, either to
+// the broker key or at the address of cfg.
+func (p *pool) holds(key broker.Key, cfg clientConfig) bool {
+	p.mu.Lock()
+	conns := maps.Clone(p.conns)
+	p.mu.Unlock()
+	for k, conn := range conns {
+		conn.mu.Lock()
+		held := conn.mu.loop != nil && conn.mu.cfg.clientID == cfg.clientID &&
+			(k == key || conn.mu.cfg.url == cfg.url)
+		conn.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
+}
+
 // keys returns the keys of the brokers that have an open connection.
 func (p *pool) keys() []broker.Key {
 	p.mu.Lock()
@@ -1382,6 +1445,7 @@ func open(
 			// a client that leaves cleanly.
 			nc.close()
 		default:
+			client.drain()
 		}
 		client.Disconnect(uint(disconnectQuiesce.Milliseconds()))
 		nc.close()

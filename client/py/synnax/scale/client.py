@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -38,7 +38,8 @@ def _utc_day(value: date | telem.CrudeTimestamp | None) -> telem.Timestamp | Non
     if value is None:
         return None
     if not isinstance(value, date):
-        value = telem.Timestamp(value).datetime(UTC)
+        ns = int(telem.Timestamp(value))
+        return telem.Timestamp(ns - ns % int(telem.TimeSpan.DAY))
     return telem.Timestamp(datetime(value.year, value.month, value.day, tzinfo=UTC))
 
 

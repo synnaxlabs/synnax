@@ -149,11 +149,26 @@ describe("Range.ContextMenu", () => {
     it("should leave out the items the surface replaces", async () => {
       await renderReplaced(
         await createTestRange(client, { name: uniqueName("replaced") }),
-        ["open", "plot"],
+        ["open", "plot", "rename"],
       );
       expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Plot" })).toBeNull();
+      expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
     });
+  });
+
+  it("should rename the range through a dialog when the surface edits no name", async () => {
+    const rng = await createTestRange(client);
+    await renderMenu([rng]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const input = await screen.findByRole("textbox");
+    expect(input).toHaveValue(rng.name);
+    const name = createTestRangeName(client, "renamed");
+    fireEvent.change(input, { target: { value: name } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(async () =>
+      expect((await client.ranges.retrieve(rng.key)).name).toBe(name),
+    );
   });
 
   it("should create the child of an ended range with the time of its parent", async () => {

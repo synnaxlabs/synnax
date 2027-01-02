@@ -106,10 +106,14 @@ export const readProgram = async (
   return source.text.raw;
 };
 
-/** Creates a Modbus read task, on a rack and server of its own, that reads channels. */
+/**
+ * Creates a Modbus read task, on a rack and server of its own, that reads channels.
+ * @param entry - The fields of each entry that differ from those of a coil.
+ */
 export const createReadTask = async (
   client: Synnax,
   channels: channel.Key[],
+  entry: object = {},
 ): Promise<task.Task> => {
   const rack = await client.racks.create({ name: uniqueName("rack") });
   const server = await client.modbus.servers.create({
@@ -126,6 +130,7 @@ export const createReadTask = async (
         type: "coil",
         key: `coil-${i}`,
         channel: ch,
+        ...entry,
       })),
     },
   });
