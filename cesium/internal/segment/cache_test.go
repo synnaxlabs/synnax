@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@ import (
 	"io"
 	"sync"
 	"sync/atomic"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -287,7 +286,7 @@ var _ = Describe("Cache", func() {
 				}
 			}
 			cycle()
-			Expect(testing.AllocsPerRun(10, cycle)).To(BeZero())
+			ExpectNoAllocs(cycle)
 			Expect(err).ToNot(HaveOccurred())
 		})
 

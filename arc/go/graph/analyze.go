@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stratifier"
 	"github.com/synnaxlabs/arc/symbol"
@@ -28,7 +29,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/zyn"
 )
 
 // resolveQualified looks up name against scope. A literal-name lookup
@@ -266,16 +266,15 @@ func resolveNodeFunction(
 	return nodeType, fnSym, true
 }
 
-var channelKeySchema = zyn.Uint32().Coerce()
-
 // ChannelKey returns the channel key that v, the value of a node's channel param,
-// holds. Only a number in the range of a uint32 is a key, as a node config decodes it.
+// holds. Only a whole number in the range of a uint32 is a key.
 func ChannelKey(v any) (uint32, bool) {
-	var k uint32
-	if err := channelKeySchema.Parse(v, &k); err != nil {
+	value, err := literal.Coerce(v, types.U32())
+	if err != nil {
 		return 0, false
 	}
-	return k, true
+	k, ok := value.(uint32)
+	return k, ok
 }
 
 // bindChannelParam checks the channel that value names against param and binds it

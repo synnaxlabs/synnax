@@ -114,6 +114,12 @@ pnpm run clean --videos   # also drop rendered videos and stamps
 pnpm run clean --all      # remove out/ entirely
 ```
 
+Each night, CI rehearses every script against the Core and Console of `main`. The job
+`Rehearse the Studio scripts` fails once for each script that broke since the night
+before, and its summary lists every broken script. Its artifact
+`studio-rehearsal-screens` holds the screen and the elements where each script stopped.
+A script that needs a dev server always fails there.
+
 For each entry, batch captures light and dark at once against fresh ephemeral cores,
 renders the pair to `out/videos/<id>-light.mp4` / `-dark.mp4` (the id's slashes
 flattened), and stamps `out/<id>/produce.json` with a hash of the script, the modules it

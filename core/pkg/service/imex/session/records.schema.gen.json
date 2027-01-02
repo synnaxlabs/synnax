@@ -15422,6 +15422,47 @@
         "arc_folder"
       ]
     },
+    "retention.Protection": {
+      "description": "Protection keeps the data inside ranges longer than the base time of a rule.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "keep is how long the entry keeps the data, at least one hour. Absent keeps it forever.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 3600000000000
+        },
+        "label": {
+          "description": "label is the label of the ranges whose data the entry keeps. Absent for the data inside any range.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "retention.Rule": {
+      "description": "Rule tells the Core how long to keep the telemetry of its target.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "keep is how long the rule keeps data, at least one hour. Absent keeps it forever.",
+          "type": [
+            "string",
+            "integer"
+          ],
+          "minimum": 3600000000000
+        },
+        "keep_longer": {
+          "description": "keep_longer is the data that the rule keeps longer than its base time. When several entries cover the same data, the longest time applies.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/retention.Protection"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "role.Role": {
       "description": "Role is a named collection of policies that can be assigned to users, enabling group-based permission management. Roles define what actions users can perform on resources.",
       "type": "object",
@@ -15676,6 +15717,10 @@
         },
         "key": {
           "description": "key is the key of the command of the symbol.",
+          "type": "string"
+        },
+        "units": {
+          "description": "units is the unit of the numbers that the command writes. Absent takes the unit of the channel.",
           "type": "string"
         }
       },
@@ -17454,7 +17499,7 @@
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the range of values along the gauge, in its unit. It can go from high to low."
+          "description": "bounds is the range of values that the visualization shows, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -17935,7 +17980,7 @@
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the range of values along the gauge, in its unit. It can go from high to low."
+          "description": "bounds is the range of values that the visualization shows, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -17974,6 +18019,11 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 17
+        },
+        "readout_hidden": {
+          "description": "readout_hidden hides the readout.",
+          "type": "boolean",
+          "default": false
         },
         "redline": {
           "$ref": "#/$defs/color.Scale",
@@ -18023,11 +18073,6 @@
           "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
-        },
-        "value_hidden": {
-          "description": "value_hidden hides the number.",
-          "type": "boolean",
-          "default": false
         },
         "variant": {
           "const": "scale"
@@ -18117,6 +18162,11 @@
             "string",
             "integer"
           ]
+        },
+        "units": {
+          "description": "units is the unit of the entry values. Empty follows the command channel.",
+          "type": "string",
+          "default": ""
         },
         "variant": {
           "const": "select"
@@ -18405,27 +18455,13 @@
       "description": "tank is the configuration for tank vessel symbols.",
       "type": "object",
       "properties": {
-        "axis_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "axis_color is the color of the axis and its ticks, a named color or a fixed color."
-        },
         "border_radius": {
           "$ref": "#/$defs/border.Radius",
           "description": "border_radius is the corner radius of the tank, drawn while it has no heads. Absent draws 50 by 10 percent."
         },
         "bounds": {
           "$ref": "#/$defs/spatial.Endpoints",
-          "description": "bounds is the numeric range the indicator maps onto its extent."
-        },
-        "caret_side": {
-          "$ref": "#/$defs/spatial.OuterLocation",
-          "description": "caret_side is the edge the value readout sits on.",
-          "default": "right"
-        },
-        "caret_visible": {
-          "description": "caret_visible shows the caret marking the current level.",
-          "type": "boolean",
-          "default": false
+          "description": "bounds is the range of values that the visualization shows, in its unit. It can go from high to low."
         },
         "channel": {
           "description": "channel is the channel whose value the visualization shows, or 0 when it shows none.",
@@ -18462,10 +18498,10 @@
         },
         "level_color": {
           "$ref": "#/$defs/color.Ref",
-          "description": "level_color is the color of the filled portion, the caret, and the value readout border, a named color or a fixed color."
+          "description": "level_color is the color of the liquid, a named color or a fixed color. Absent takes a tint of the wall's color."
         },
         "level_hidden": {
-          "description": "level_hidden hides the filled portion.",
+          "description": "level_hidden hides the liquid.",
           "type": "boolean",
           "default": false
         },
@@ -18496,6 +18532,15 @@
           "minimum": 0,
           "maximum": 17
         },
+        "readout_visible": {
+          "description": "readout_visible shows the level in a readout.",
+          "type": "boolean",
+          "default": false
+        },
+        "redline": {
+          "$ref": "#/$defs/color.Scale",
+          "description": "redline holds the limits as threshold bands."
+        },
         "rolling_average": {
           "description": "rolling_average is the number of samples in the rolling average. 1 shows each sample as it arrives.",
           "type": "integer",
@@ -18503,19 +18548,19 @@
           "minimum": 1,
           "maximum": 65535
         },
+        "scale_side": {
+          "$ref": "#/$defs/spatial.XLocation",
+          "description": "scale_side is the side of the tank that the scale stands on.",
+          "default": "right"
+        },
         "scale_visible": {
-          "description": "scale_visible shows the axis and its tick labels.",
+          "description": "scale_visible shows a scale beside the tank, with the limits and the target.",
           "type": "boolean",
           "default": false
         },
         "shape": {
           "$ref": "#/$defs/schematic.VesselShape",
           "description": "shape is how the tank stands. Absent stands it up."
-        },
-        "side": {
-          "$ref": "#/$defs/spatial.OuterLocation",
-          "description": "side is the edge the axis is drawn along.",
-          "default": "left"
         },
         "staleness_timeout": {
           "description": "staleness_timeout is the span after which the value is considered stale.",
@@ -18535,16 +18580,20 @@
           "$ref": "#/$defs/schematic.VesselSupports",
           "description": "supports is what the tank stands or hangs on. Absent draws none."
         },
-        "text_color": {
-          "$ref": "#/$defs/color.Ref",
-          "description": "text_color is the color of the tick labels, a named color or a fixed color."
+        "target_channel": {
+          "description": "target_channel is the channel whose value the target marks, or 0 when there is no target.",
+          "type": [
+            "string",
+            "integer"
+          ]
         },
-        "text_style": {
-          "$ref": "#/$defs/text.Ref",
-          "description": "text_style is the size and weight of the tick labels."
+        "ticks_hidden": {
+          "description": "ticks_hidden hides the numbers and the ticks of the scale.",
+          "type": "boolean",
+          "default": false
         },
         "units": {
-          "description": "units is the unit suffix displayed after each tick label.",
+          "description": "units is the unit suffix shown with the number.",
           "type": "string",
           "default": ""
         },
@@ -18735,7 +18784,7 @@
           }
         },
         "sides": {
-          "description": "sides are the sides that a person laid out. A side with no entry stacks its items above and below the symbol, sets them side by side at its left and right, and centers them.",
+          "description": "sides are the sides that a person laid out. A side with no entry stacks its items above, below, and in the center of the symbol, sets them side by side at its left and right, and centers them.",
           "type": "array",
           "default": [],
           "items": {
@@ -21187,6 +21236,11 @@
             "string",
             "integer"
           ]
+        },
+        "units": {
+          "description": "units is the unit of the entry values. Empty follows the command channel.",
+          "type": "string",
+          "default": ""
         },
         "variant": {
           "const": "select"

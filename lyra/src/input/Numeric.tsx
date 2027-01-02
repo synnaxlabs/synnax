@@ -149,12 +149,6 @@ export const Numeric = ({
     const commit = (v: number | null): void => {
       if (v != null)
         onChange?.(bounds.clamp(boundsRef.current, integer ? Math.round(v) : v));
-      else
-        setInternalValue(
-          valueRef.current == null || Object.is(valueRef.current, emptyValue)
-            ? ""
-            : valueRef.current.toString(),
-        );
     };
     const plain = parseNumber(raw);
     if (plain != null) return commit(plain);

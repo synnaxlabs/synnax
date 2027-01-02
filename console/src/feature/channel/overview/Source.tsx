@@ -146,12 +146,13 @@ const RecordEntry = ({ id }: Source): ReactElement | null => {
 interface RecordsProps {
   title: string;
   icon: Icon.ReactElement;
+  actions?: ReactNode;
   records: Source[];
 }
 
 /** The tasks and other records at one end of a channel. */
-export const Records = ({ title, icon, records }: RecordsProps): ReactElement => (
-  <RecordPage.Section title={title} icon={icon}>
+export const Records = ({ records, ...rest }: RecordsProps): ReactElement => (
+  <RecordPage.Section {...rest}>
     <div className={CSS.BE("channel-overview", "entries")}>
       {records.map((record) => {
         const key = resource.idToString(record.id);

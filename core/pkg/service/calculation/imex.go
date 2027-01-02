@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -168,10 +168,10 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		c.Output = output.Key()
 		w := s.importWriter(tx, opts)
 		if opts.Record != nil {
-			err = w.update(ctx, *opts.Record, output, &c, f.Units)
+			err = w.update(ctx, *opts.Record, &c, f.Units)
 		} else {
-			c.Units, err = w.unitsOfFile(ctx, output, c, f.Units, Calculation{})
-			if err != nil {
+			if c.Units, err = w.channels.NewWriter(tx).
+				UsesOfFile(ctx, f.Units, nil, nil); err != nil {
 				return resource.ID{}, err
 			}
 			err = withoutOutput(w.Create(ctx, &c))
@@ -303,12 +303,11 @@ func (s *Service) importWriter(tx gorp.Tx, opts imex.ImportOptions) Writer {
 	return s.NewWriter(tx).WithAllowed(allowed)
 }
 
-// update gives c, which writes output, the key of the stored calculation id, and writes
-// what differs in c and in units, the units of its file, to it.
+// update gives c the key of the stored calculation id, and writes what differs in c and
+// in units, the units of its file, to it.
 func (w Writer) update(
 	ctx context.Context,
 	id resource.ID,
-	output channel.Channel,
 	c *Calculation,
 	units []channelversions.FileUnit,
 ) (err error) {
@@ -327,7 +326,8 @@ func (w Writer) update(
 			validate.ErrValidation, "a calculation cannot move to another channel",
 		), "name")
 	}
-	if c.Units, err = w.unitsOfFile(ctx, output, *c, units, prev); err != nil {
+	if c.Units, err = w.channels.NewWriter(w.tx).
+		UsesOfFile(ctx, units, prev.Units, fileChannels(prev)); err != nil {
 		return err
 	}
 	if !slices.Equal(c.Units, prev.Units) {
@@ -367,33 +367,6 @@ func fileChannels(c Calculation) []channel.Key {
 				return u.Channel == key
 			})
 	})
-}
-
-// unitsOfFile returns the units of c, the calculation of a file that names file. prev
-// is the stored calculation that the file changes, or the zero Calculation for a new
-// one. The numbers are in the first unit of a channel that gets no unit from the file.
-func (w Writer) unitsOfFile(
-	ctx context.Context,
-	output channel.Channel,
-	c Calculation,
-	file []channelversions.FileUnit,
-	prev Calculation,
-) ([]channel.UnitUse, error) {
-	uses, settled, err := w.channels.NewWriter(w.tx).
-		UsesOfFile(ctx, file, prev.Units, fileChannels(prev))
-	if err != nil {
-		return nil, err
-	}
-	// An expression that does not compile names its channels too. The write reports it.
-	result, err := w.newAnalyzer().AnalyzeExpression(
-		ctx, output, c.Expression, compiler.HasDerivative(c.Operations), uses,
-	)
-	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
-		return nil, err
-	}
-	return w.channels.PinFirstUnits(
-		ctx, w.tx, uses, lo.Without(result.Deps, append(settled, output.Key())...),
-	)
 }
 
 // withoutOutput returns err without the path of the output, which no file holds.

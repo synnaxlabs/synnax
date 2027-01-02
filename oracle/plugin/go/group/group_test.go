@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,11 +29,8 @@ var _ = Describe("Go Group Plugin", func() {
 			@go output "core/pkg/service/resource"
 
 			Type enum {
-				channel          = "channel"
-				device           = "device"
-				group            = "group"
-				rack             = "rack"
-				schematic_symbol = "schematic_symbol"
+				group = "group"
+				rack  = "rack"
 			}
 		`)
 		loader.Add("schemas/group", `
@@ -53,6 +50,10 @@ var _ = Describe("Go Group Plugin", func() {
 			}
 		`)
 	})
+
+	DescribeTable("Golden files", func(dir string) {
+		ExpectGolden(dir, p)
+	}, GoldenCases("testdata"))
 
 	It("Should have the name, domains, and requirements of a Go plugin", func() {
 		Expect(p.Name()).To(Equal("go/group"))
@@ -78,92 +79,12 @@ var _ = Describe("Go Group Plugin", func() {
 		Expect(resp.Files).To(BeEmpty())
 	})
 
-	It("Should name a resource type by its @go name", func() {
-		loader.Add("schemas/resource", `
-			@go output "core/pkg/service/resource"
-
-			Type enum {
-				group = "group"
-				rack  = "rack" {
-					@go name "Shelf"
-				}
-			}
-		`)
+	It("Should emit no files when the group record has no Go output", func() {
 		resp := MustGenerate(`
-			import "schemas/group"
-
-			@go output "core/pkg/service/rack"
-
-			Rack struct {
-				key   uint32 {
-					@key
-				}
-				group group.Key? {
-					@group scope rack
-				}
-
-				@resource type "rack"
-			}
-		`, "rack", loader, p)
-		ExpectContent(resp, "members.gen.go").
-			ToContain("resource.TypeShelf: {scope: resource.TypeShelf},").
-			ToNotContain("TypeRack")
-	})
-
-	It("Should emit the rule of each member next to the group", func() {
-		resp := MustGenerate(`
-			import "schemas/group"
-
-			@go output "core/pkg/service/rack"
-
-			Rack struct {
-				key   uint32 {
-					@key
-				}
-				group group.Key? {
-					@group scope device
-					@group pinned
-				}
-
-				@resource type "rack"
-			}
-
-			Symbol struct {
-				key   uuid {
-					@key
-				}
-				group group.Key? {
-					@group scope schematic_symbol
-				}
-
-				@resource type "schematic_symbol"
-			}
-		`, "rack", loader, p)
-		Expect(resp.Files).To(HaveLen(1))
-		Expect(resp.Files[0].Path).To(Equal("core/pkg/service/group/members.gen.go"))
-		ExpectContent(resp, "members.gen.go").
-			ToBeValidGoSource().
-			ToContain(
-				"package group",
-				`"github.com/synnaxlabs/synnax/core/pkg/service/resource"`,
-				"scope resource.Type",
-				"var memberRules = map[resource.Type]memberRule{",
-				"resource.TypeRack: {scope: resource.TypeDevice, pinned: true},",
-				"resource.TypeSchematicSymbol: {scope: resource.TypeSchematicSymbol},",
-			).
-			ToPreserveOrder("resource.TypeRack:", "resource.TypeSchematicSymbol:")
-	})
-
-	It(
-		"Should name the resource types unqualified in their own package",
-		func() {
-			loader.Add("schemas/group", `
-			@go output "core/pkg/service/group"
-
 			Key = uuid
 
 			Type enum {
-				channel = "channel"
+				rack = "rack"
 			}
 
 			Group struct {
@@ -173,51 +94,18 @@ var _ = Describe("Go Group Plugin", func() {
 				scope Type
 			}
 
-			Channel struct {
+			Rack struct {
 				key   uint32 {
 					@key
 				}
 				group Key? {
-					@group scope channel
+					@group scope rack
 				}
 
-				@resource type "channel"
+				@resource type "rack"
 			}
-		`)
-			resp := MustGenerateMulti(loader, p)
-			ExpectContent(resp, "members.gen.go").
-				ToBeValidGoSource().
-				ToContain("TypeChannel: {scope: TypeChannel},").
-				ToNotContain("import")
-		},
-	)
-
-	It("Should mark the rule of a namespaced member", func() {
-		resp := MustGenerate(`
-			import "schemas/group"
-
-			@go output "core/pkg/service/channel"
-
-			Channel struct {
-				key   uint32 {
-					@key
-				}
-				name  string
-				group group.Key? {
-					@group scope channel
-					@group namespaced
-				}
-
-				@resource type "channel"
-			}
-		`, "channel", loader, p)
-		Expect(resp.Files).To(HaveLen(1))
-		ExpectContent(resp, "members.gen.go").
-			ToBeValidGoSource().
-			ToContain(
-				"namespaced bool",
-				"resource.TypeChannel: {scope: resource.TypeChannel, namespaced: true},",
-			)
+		`, "group", NewMockFileLoader(), p)
+		Expect(resp.Files).To(BeEmpty())
 	})
 
 	It("Should return the error of a malformed @group", func() {

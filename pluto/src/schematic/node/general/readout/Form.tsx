@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,7 +23,6 @@ import { Text } from "@/text";
 import { Properties } from "@/vis/properties";
 import { Readout } from "@/vis/readout";
 import { Staleness } from "@/vis/staleness";
-import { Value } from "@/vis/value";
 
 /** The name of the symbol. */
 export const NAME = "Readout";
@@ -89,7 +88,7 @@ export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactEleme
         <TelemForm />
       </Tabs.Content>
       <Tabs.Content itemKey="redline">
-        <Value.RedlineForm path={path.redline} />
+        <Readout.RedlineForm path={path.redline} />
       </Tabs.Content>
     </Properties.Tabs>
   );

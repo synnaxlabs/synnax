@@ -28,7 +28,7 @@ import {
   THEMES,
 } from "@/cli/common";
 import { entryHash, versionOf } from "@/cli/hash";
-import { loadTimeline, runRender, STUDIO_PORT } from "@/cli/pipeline";
+import { loadTimeline, runRender, STUDIO_PORT, withCompositor } from "@/cli/pipeline";
 import { eachTheme, schedule } from "@/cli/schedule";
 import { type Entry, stillsDir, videoName } from "@/manifest";
 
@@ -44,7 +44,9 @@ unchanged since their last successful production are skipped.
   --draft           fast review renders: higher crf + fast encoder preset
   --force           re-produce even when unchanged
   --rehearse        play the light theme of each entry without recording, changed or
-                    not, to check that its script still works
+                    not, to check that its script still works, and write the ids that
+                    played and failed to rehearsal.json
+  --out <dir>       folder for the logs and the result of a rehearsal (default: out)
   --keep-frames     keep captured frames after a successful render (default:
                     pruned, since each theme's frames run to gigabytes)
   --list            print matching entries and exit
@@ -61,7 +63,6 @@ unchanged since their last successful production are skipped.
 
 const paths = (entry: Entry) => ({
   captureDir: (theme: Theme) => path.join(OUT_ROOT, entry.id, theme),
-  rehearsalDir: path.join(OUT_ROOT, entry.id, "rehearsal"),
   video: (theme: Theme) => path.join(OUT_ROOT, videoName(entry.id, theme)),
   stills: path.join(OUT_ROOT, stillsDir(entry.id)),
 });
@@ -131,6 +132,7 @@ const capture = async ({
 const produceVideo = async (
   entry: Entry,
   port: number,
+  compositor: string,
   opts: Options,
 ): Promise<void> => {
   const p = paths(entry);
@@ -140,6 +142,7 @@ const produceVideo = async (
     const captureDir = p.captureDir(theme);
     await capture({ ...opts, entry, theme, port, outDir: captureDir });
     await runRender({
+      compositor,
       timeline: await loadTimeline(captureDir),
       captureDir,
       outputLocation: rendered(theme),
@@ -198,9 +201,10 @@ const produceStills = async (
 const produceEntry = async (
   entry: Entry,
   port: number,
+  compositor: string,
   opts: Options,
 ): Promise<void> => {
-  if (entry.stills == null) await produceVideo(entry, port, opts);
+  if (entry.stills == null) await produceVideo(entry, port, compositor, opts);
   else await produceStills(entry, entry.stills.regions, port, opts);
   const stamp: Stamp = {
     hash: await entryHash(entry, opts.draft, ROOT),
@@ -216,6 +220,7 @@ const main = async (): Promise<void> => {
     options: {
       draft: { type: "boolean", default: false },
       rehearse: { type: "boolean", default: false },
+      out: { type: "string" },
       force: { type: "boolean", default: false },
       "keep-frames": { type: "boolean", default: false },
       list: { type: "boolean", default: false },
@@ -255,11 +260,19 @@ const main = async (): Promise<void> => {
     if (failed.length > 0) process.exit(1);
   };
 
+  if (values.out != null && !values.rehearse)
+    throw new Error("--out works only with --rehearse");
   if (values.rehearse) {
+    const out = path.resolve(values.out ?? OUT_ROOT);
     const { finished, failed } = await schedule(entries, slots, async (entry, port) => {
-      const outDir = paths(entry).rehearsalDir;
+      const outDir = path.join(out, entry.id, "rehearsal");
       await capture({ ...opts, entry, theme: "light", port, outDir, rehearsal: true });
     });
+    await mkdir(out, { recursive: true });
+    await writeFile(
+      path.join(out, "rehearsal.json"),
+      JSON.stringify({ played: finished, failed }, null, 2),
+    );
     finish(`${finished.length} played`, failed);
     return;
   }
@@ -277,12 +290,19 @@ const main = async (): Promise<void> => {
       console.log(`${entry.id}: unchanged, skipping`);
     else stale.push(entry);
   }
-  const { finished, failed } = await schedule(
-    stale,
-    slots,
-    async (entry, port) => await produceEntry(entry, port, opts),
-  );
   const skipped = entries.length - stale.length;
+  if (stale.length === 0) {
+    finish(`0 produced, ${skipped} skipped`, []);
+    return;
+  }
+  const { finished, failed } = await withCompositor(
+    async (compositor) =>
+      await schedule(
+        stale,
+        slots,
+        async (entry, port) => await produceEntry(entry, port, compositor, opts),
+      ),
+  );
   finish(`${finished.length} produced, ${skipped} skipped`, failed);
 };
 

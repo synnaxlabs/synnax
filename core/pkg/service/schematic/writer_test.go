@@ -536,12 +536,10 @@ var _ = Describe("Writer", func() {
 				Entry(
 					"sets a value that fails the config's schema",
 					schematic.NewSetAction(schematic.SetPayload{
-						Path: []string{"nodes", "v0", "config", "text_style"},
-						Value: map[string]any{
-							"type": "fixed", "size": 7, "weight": 400,
-						},
+						Path:  []string{"nodes", "v0", "config", "jacket_coverage"},
+						Value: 5,
 					}),
-					"nodes.0.config.text_style.size: must be greater than or equal to 8",
+					"nodes.0.config.jacket_coverage: must be greater than or equal to 10",
 				),
 			)
 		})
