@@ -33,8 +33,9 @@ interface Device {
   master?: ethercat.master.Key;
 }
 
-interface Table {
-  watch: (keys: string[]) => query.Live<Device[]>;
+interface Table extends Tree.Retriever<Record<never, never>, Device> {
+  watch: Tree.Retriever<Record<never, never>, Device>["watch"] &
+    ((keys: string[]) => query.Live<Device[]>);
 }
 
 type CreateTable = (client: Synnax) => Table;
@@ -128,3 +129,39 @@ const getCached = (watched: Watched[]): Tree.Hit[] | undefined => {
   }
   return nodes;
 };
+
+// The sources fetch no pages, so each one lists every device of its type.
+const sourcesOf = (client: Synnax): Tree.Source[] =>
+  TYPES.flatMap((type) => {
+    const table = TABLES[type];
+    if (table == null) return [];
+    return [
+      Tree.createSource(table(client), {}, Tree.toResource(type), { paged: false }),
+    ];
+  });
+
+const toIDs = (windows: Tree.Window[]): resource.ID[] =>
+  windows.flatMap(({ resources }) => resources.map(({ id }) => id));
+
+const getCachedIDs = (sources: Tree.Source[]): resource.ID[] | undefined => {
+  const windows = sources.flatMap((source) => source.getCached() ?? []);
+  return windows.length === sources.length ? toIDs(windows) : undefined;
+};
+
+/** Returns the IDs of every device. */
+export const { useResult: useIDs } = Flux.createRetrieve<
+  Record<string, never>,
+  resource.ID[]
+>({
+  name: "devices",
+  equal: deep.equal,
+  retrieve: async ({ client }) =>
+    toIDs(await Promise.all(sourcesOf(client).map(async (s) => await s.retrieve()))),
+  onChange: ({ client }, handler) => {
+    const sources = sourcesOf(client);
+    const notify = () => handler(getCachedIDs(sources));
+    const releases = sources.map((source) => source.onChange(notify));
+    return () => destructor.unwind(...releases);
+  },
+  getCached: ({ client }) => getCachedIDs(sourcesOf(client)),
+});
