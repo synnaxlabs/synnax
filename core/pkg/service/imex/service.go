@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -223,7 +223,7 @@ func (s *Service) Decode(
 	}
 	write, err := importer.Decode(ctx, envelope)
 	if err != nil {
-		return nil, errors.Wrap(err, "import envelope")
+		return nil, err
 	}
 	return func(
 		ctx context.Context,
@@ -236,7 +236,7 @@ func (s *Service) Decode(
 		}
 		id, err := write(ctx, tx, opts)
 		if err != nil {
-			return resource.ID{}, errors.Wrap(err, "import envelope")
+			return resource.ID{}, err
 		}
 		return id, nil
 	}, nil

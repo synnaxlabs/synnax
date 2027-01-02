@@ -333,17 +333,25 @@ func (s *Service) newRoot(
 	hidden bool,
 	opts ...symbol.RootOption,
 ) *symbol.Symbol {
-	loader := arctext.NewLoader(arctext.LoaderConfig{
+	return symbol.NewRoot(channels, standardSymbols(), append([]symbol.RootOption{
+		symbol.WithModules(newLoader(source, paths, hidden)),
+		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
+		symbol.WithChannelNamesHidden(hidden),
+	}, opts...)...)
+}
+
+// newLoader returns a loader of the modules that source reads, for one root of newRoot.
+func newLoader(
+	source func(context.Context, string) (arctext.Module, error),
+	paths func(context.Context) ([]string, error),
+	hidden bool,
+) *arctext.Loader {
+	return arctext.NewLoader(arctext.LoaderConfig{
 		Source:             source,
 		Paths:              paths,
 		Ambient:            standardSymbols,
 		ChannelNamesHidden: hidden,
 	})
-	return symbol.NewRoot(channels, standardSymbols(), append([]symbol.RootOption{
-		symbol.WithModules(loader),
-		symbol.WithLocalChannelLimit(s.cfg.LocalChannelLimit),
-		symbol.WithChannelNamesHidden(hidden),
-	}, opts...)...)
 }
 
 func standardSymbols() []*symbol.Symbol {

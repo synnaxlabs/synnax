@@ -1386,6 +1386,44 @@ var _ = Describe("Expressions", func() {
 			Entry("slice end", "0:g", "f32"),
 		)
 
+		DescribeTable(
+			"Should reject an index or a slice of a value that is not a series",
+			func(ctx SpecContext, value, message string) {
+				samples := symbol.Symbol{
+					Name: "samples",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.Series(types.F64())),
+					ID:   1,
+				}
+				expectFailure(ctx, fmt.Sprintf(`
+				import math
+				func one() f64 {
+					return 1.0
+				}
+				func testFunc() {
+					f f64 := 1.0
+					s str := "a"
+					arr series i32 := [1, 2, 3]
+					x := %s
+				}
+			`, value), []symbol.Symbol{samples}, message)
+			},
+			Entry("a number", "f[0]", "cannot index f64, only a series"),
+			Entry("a string", "s[0]", "cannot index str, only a series"),
+			Entry("a call", "one()[0]", "cannot index f64, only a series"),
+			Entry("a slice of a number", "f[0:1]", "cannot slice f64, only a series"),
+			Entry("an element", "arr[0][0]", "cannot index i32, only a series"),
+			Entry("an integer literal", "1[0]", "cannot index i64, only a series"),
+			Entry("a float literal", "2.5[0:1]", "cannot slice f64, only a series"),
+			Entry("a sum of literals", "(1 + 2)[0]", "cannot index i64, only a series"),
+			Entry("a constant", "math.inf[0]", "cannot index f64, only a series"),
+			Entry(
+				"an element of a channel",
+				"samples[0][0]",
+				"cannot index f64, only a series",
+			),
+		)
+
 		It("Should reject index with undefined variable", func(ctx SpecContext) {
 			expectFailure(
 				ctx,
