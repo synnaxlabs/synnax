@@ -12,7 +12,15 @@ import {
   type UnaryClient,
   WebSocketClient,
 } from "@synnaxlabs/freighter";
-import { binary, control, DataType, record, Series, url } from "@synnaxlabs/x";
+import {
+  binary,
+  control,
+  DataType,
+  record,
+  Series,
+  TimeStamp,
+  url,
+} from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -27,12 +35,19 @@ import { project } from "@/project";
 import type { query } from "@/query";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { status } from "@/status";
+import { task } from "@/task";
 import {
   createStreamedCache,
   expectDeleted,
   expectLive,
   testCoreAddress,
 } from "@/testutil";
+
+const keySeries = (key: string | number): Series =>
+  typeof key === "number"
+    ? new Series({ data: new Uint32Array([key]) })
+    : new Series([key]);
 
 const KEY = "4e2b9d71-0c3a-4f58-8d6e-7a1b2c3d4e5f";
 const OTHER_KEY = "5c2b3a4e-0f7d-4f5e-9a51-1d2a3b4c5d6e";
@@ -112,18 +127,23 @@ const CHANNEL: channel.Payload = {
   unitKey: channel.UNLABELED_UNIT,
 };
 
+const createFrames = ({ unary, file }: Transports) =>
+  new framer.Client({
+    stream: new WebSocketClient({
+      endpoint: new url.URL(testCoreAddress()),
+      codec: binary.JSON_CODEC,
+    }),
+    unary,
+    file,
+    retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
+    lookUpProject: async () => "",
+  });
+
 const createChannels = (transports: Transports) => {
   const { unary, file, cache, batch } = transports;
-  const endpoint = new url.URL(testCoreAddress());
   return new channel.Client({
-    framer: new framer.Client({
-      stream: new WebSocketClient({ endpoint, codec: binary.JSON_CODEC }),
-      unary,
-      file,
-      retrieveChannels: async () => [],
-      retrieveTopLevel: async () => [],
-      lookUpProject: async () => "",
-    }),
+    framer: createFrames(transports),
     unary,
     writer: new channel.Writer(unary),
     cache,
@@ -366,13 +386,9 @@ describe("an answer that comes after later changes of its record", () => {
     });
 
     it("should keep a delete that streamed in before it", async () => {
-      const keys =
-        typeof key === "number"
-          ? new Series({ data: new Uint32Array([key]) })
-          : new Series([key]);
       const { create, getCached } = await openCase(c, [
         echoOf(c),
-        new framer.Frame({ [c.channels.delete]: keys }),
+        new framer.Frame({ [c.channels.delete]: keySeries(key) }),
       ]);
       await create();
       expectDeleted(getCached());
@@ -394,5 +410,209 @@ describe("an answer that comes after later changes of its record", () => {
     );
     await create({ retrieveIfNameExists: true });
     await expect.poll(getCached).toHaveProperty("unit", "psi");
+  });
+});
+
+const TASK = {
+  key: KEY,
+  handle: "task",
+  name: "created",
+  type: "test",
+  config: {},
+  configHash: "",
+  internal: false,
+  tares: [],
+};
+
+const TASK_STATUS = status.statusZ().parse({
+  key: OTHER_KEY,
+  name: "created",
+  variant: "warning",
+  message: "Task not deployed",
+  time: TimeStamp.seconds(1),
+  owner: task.resourceID(KEY),
+});
+
+const SYMBOL = {
+  key: OTHER_KEY,
+  handle: "",
+  name: "created",
+  group: KEY,
+  data: { drawing: { type: "svg", markup: "<svg></svg>" }, handles: [] },
+};
+
+interface DeletedRecord {
+  /** The frame that creates or sets the record. */
+  echo: framer.Frame;
+  /** The frame that deletes the record. */
+  deleted: framer.Frame;
+}
+
+interface DeleteCase {
+  /** The records that the delete removes, in the order of getCached. */
+  records: DeletedRecord[];
+  /** The answer of the delete. */
+  answer: object;
+  open: (transports: Transports) => {
+    /** Caches the records as the client that created them does. */
+    seed: () => Promise<unknown>;
+    delete: () => Promise<unknown>;
+    getCached: () => Array<query.Cached<object> | undefined>;
+  };
+}
+
+const deletedRecord = (c: Case): DeletedRecord => ({
+  echo: echoOf(c),
+  deleted: new framer.Frame({ [c.channels.delete]: keySeries(c.key ?? KEY) }),
+});
+
+const DELETES: Record<string, DeleteCase> = {
+  "a task": {
+    records: [
+      deletedRecord({
+        ...CASES["a project import"],
+        field: "task",
+        channels: {
+          action: task.ACTION_CHANNEL_NAME,
+          delete: task.DELETE_CHANNEL_NAME,
+        },
+        record: TASK,
+      }),
+      {
+        echo: new framer.Frame({
+          [status.SET_CHANNEL_NAME]: new Series([TASK_STATUS]),
+        }),
+        deleted: new framer.Frame({
+          [status.DELETE_CHANNEL_NAME]: keySeries(OTHER_KEY),
+        }),
+      },
+    ],
+    answer: {},
+    open: (transports) => {
+      const statuses = new status.Client(transports);
+      const tasks = new task.Client({
+        ...transports,
+        framer: createFrames(transports),
+        channels: transports.cache.createTable({ name: "channels" }),
+        groups: transports.cache.createTable({ name: "folders" }),
+        statuses,
+        lookUpChannels: async () => [],
+      });
+      return {
+        seed: async () => {
+          tasks.store.set(tasks.sugar(TASK));
+          statuses.store.set(TASK_STATUS);
+        },
+        delete: async () => await tasks.delete(KEY),
+        getCached: () => [
+          tasks.watch(KEY).getCached(),
+          statuses.watch(OTHER_KEY).getCached(),
+        ],
+      };
+    },
+  },
+  "a symbol group": {
+    records: [
+      deletedRecord(CASES["a group create"]),
+      deletedRecord({
+        ...CASES["a group create"],
+        field: "symbol",
+        channels: {
+          action: schematic.symbol.ACTION_CHANNEL_NAME,
+          delete: schematic.symbol.DELETE_CHANNEL_NAME,
+        },
+        record: SYMBOL,
+        key: OTHER_KEY,
+      }),
+    ],
+    answer: { symbols: [SYMBOL] },
+    open: (transports) => {
+      const groups = createGroups(transports);
+      const symbols = new schematic.symbol.Client({
+        ...transports,
+        groupStore: groups.store,
+      });
+      return {
+        seed: async () => {
+          groups.store.set(group.groupZ.parse(GROUP));
+          await symbols.create(schematic.symbol.symbolZ.parse(SYMBOL));
+        },
+        delete: async () => await symbols.deleteGroup(KEY),
+        getCached: () => [
+          groups.watch(KEY).getCached(),
+          symbols.watch(OTHER_KEY).getCached(),
+        ],
+      };
+    },
+  },
+  "a channel by its name": {
+    records: [deletedRecord(CASES["a channel create"])],
+    answer: { keys: [CHANNEL_KEY] },
+    open: (transports) => {
+      const channels = createChannels(transports);
+      return {
+        seed: async () => channels.store.set(channels.sugar(CHANNEL)),
+        delete: async () => await channels.delete("created"),
+        getCached: () => [channels.watch(CHANNEL_KEY).getCached()],
+      };
+    },
+  },
+  "an Arc folder": {
+    records: [deletedRecord(CASES["an Arc folder create"])],
+    answer: { folders: [CASES["an Arc folder create"].record] },
+    open: (transports) => {
+      const folders = new arc.folder.Client({
+        ...transports,
+        arcs: transports.cache.createTable({ name: "Arcs" }),
+      });
+      return {
+        seed: async () =>
+          await folders.create({ key: KEY, name: "created", parent: OTHER_KEY }),
+        delete: async () => await folders.delete(KEY),
+        getCached: () => [folders.watch(KEY).getCached()],
+      };
+    },
+  },
+};
+
+describe("a delete whose answer comes after frames of its records", () => {
+  describe.each(Object.entries(DELETES))("of %s", (_, { records, answer, open }) => {
+    // Opens the case on a Core that streams the frames before it answers the delete.
+    const openDelete = async (frames: framer.Frame[]) => {
+      const { cache, push } = createStreamedCache();
+      const unary = {
+        use: () => {},
+        send: async (target: string, _: unknown, __: unknown, resZ: z.ZodType) => {
+          if (target.endsWith("/delete")) for (const frame of frames) await push(frame);
+          return resZ.parse(answer);
+        },
+      } as unknown as UnaryClient;
+      const file = {} as FileTransport;
+      const opened = open({ unary, file, cache, batch: new batch.Client(unary) });
+      await cache.ensureStreaming();
+      await opened.seed();
+      opened.getCached().forEach(expectLive);
+      return opened;
+    };
+
+    it("should remove the records", async () => {
+      const opened = await openDelete([]);
+      await opened.delete();
+      opened.getCached().forEach(expectDeleted);
+    });
+
+    it("should remove the records when the echo of their create comes late", async () => {
+      const opened = await openDelete(records.map(({ echo }) => echo));
+      await opened.delete();
+      opened.getCached().forEach(expectDeleted);
+    });
+
+    it("should keep the records that came back after the delete", async () => {
+      const opened = await openDelete(
+        records.flatMap(({ echo, deleted }) => [deleted, echo]),
+      );
+      await opened.delete();
+      opened.getCached().forEach(expectLive);
+    });
   });
 });

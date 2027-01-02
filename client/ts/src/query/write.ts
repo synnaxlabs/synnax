@@ -48,8 +48,8 @@ export type Rewritable = Pick<Table<never, never>, "track" | "rewrite">;
 
 /**
  * Runs fn while each table holds a stamp of the current point in its write history.
- * Hands it a function that runs a write of the tables, in which the sets and deletes
- * skip each record that the change stream or this client wrote or deleted since.
+ * Hands it a function that runs a write of the tables and keeps newer changes, as
+ * {@link Table.rewrite} does.
  * @returns what fn returns.
  */
 export const trackWrites = async <R>(

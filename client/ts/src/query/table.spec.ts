@@ -4211,6 +4211,16 @@ describe("a write that runs again after its commit", () => {
     expect(table.get("k1")).toEqual(doc("later"));
   });
 
+  it("should delete a key that the stream set with no delete before it", async () => {
+    const table = createTable();
+    table.set(doc("ours"));
+    await table.track(async (since) => {
+      table.mirrorSet("k1", doc("ours"), 1);
+      table.rewrite(since, () => table.delete("k1"));
+    });
+    expect(table.get("k1")).toBeUndefined();
+  });
+
   it("should write nothing after a reset", async () => {
     const table = createTable();
     await writeAround(table, () => table.reset());

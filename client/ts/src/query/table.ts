@@ -344,6 +344,8 @@ export class Table<
    * write of the key, and the stamp of the write before it.
    */
   private readonly missed = new Map<Key, { stamp: Stamp; prior: Stamp }>();
+  /** By key, the stamp of a stream delete that arrived while a fetch was in flight. */
+  private readonly streamDeletes = new Map<Key, Stamp>();
   /** Set while {@link rewrite} runs, with the keys it wrote so far. */
   private rewriting: { since: Stamp; written: Set<Key> } | null = null;
   private readonly broadSubscribers = new Set<TableSubscriber<Key, Value>>();
@@ -929,6 +931,9 @@ export class Table<
       this.dropped.forEach((stamp, key) => {
         if (stamp <= oldest) this.dropped.delete(key);
       });
+      this.streamDeletes.forEach((stamp, key) => {
+        if (stamp <= oldest) this.streamDeletes.delete(key);
+      });
       this.unheldWrites.forEach(({ stamp }, key) => {
         if (stamp <= oldest) this.unheldWrites.delete(key);
       });
@@ -937,9 +942,10 @@ export class Table<
 
   /**
    * Runs a write again after the Core committed it, since a fetch that read the Core
-   * before the commit can have replaced it. The sets and deletes in write skip each key
-   * that the change stream or this client wrote or deleted after the stamp, which is
-   * newer. Several writes of one key in write all apply.
+   * before the commit can have replaced it. A set in write skips a key that the change
+   * stream or this client wrote or deleted after the stamp. A delete skips only a key
+   * whose delete the change stream delivered after the stamp, since a record that the
+   * table holds then came back later. Several writes of one key in write all apply.
    * @param since - A stamp that {@link track} gave after the first run of write, and
    * still holds.
    */
@@ -954,11 +960,22 @@ export class Table<
     });
   }
 
-  // Returns whether a set or delete of the key may run. Only a rewrite skips keys.
+  // Returns whether a set of the key may run. Only a rewrite skips keys.
   private rewrites(key: Key): boolean {
     if (this.rewriting == null) return true;
     const { since, written } = this.rewriting;
     if (!written.has(key) && this.supersededSince(key, since)) return false;
+    written.add(key);
+    return true;
+  }
+
+  // Returns whether a rewrite may delete the key. A set that the stream delivered with
+  // no delete before it, such as the late echo of a create, is older than the delete.
+  private redeletes(key: Key): boolean {
+    if (this.rewriting == null) return true;
+    const { since, written } = this.rewriting;
+    if (this.resetSeq > since || (this.streamDeletes.get(key) ?? 0) > since)
+      return false;
     written.add(key);
     return true;
   }
@@ -1263,15 +1280,7 @@ export class Table<
   delete(
     key: Key | Key[] | ((value: Value, key: Key) => boolean),
   ): destructor.Destructor {
-    if (this.rewriting == null) return this.remove(key, "local");
-    const keys =
-      typeof key === "function"
-        ? [...this.entries].filter(([k, value]) => key(value, k)).map(([k]) => k)
-        : array.toArray(key);
-    return this.remove(
-      keys.filter((k) => this.rewrites(k)),
-      "local",
-    );
+    return this.remove(key, "local");
   }
 
   /**
@@ -1303,6 +1312,8 @@ export class Table<
   mirrorDelete(keys: Key[]): void {
     keys.forEach((key) => this.pendingDeletes.delete(key));
     this.remove(keys, "confirmed");
+    if (this.inFlight.length > 0)
+      keys.forEach((key) => this.streamDeletes.set(key, ++this.writeSeq));
   }
 
   /**
@@ -1321,7 +1332,7 @@ export class Table<
     key: Key | Key[] | ((value: Value, key: Key) => boolean),
     removal: Removal,
   ): destructor.Destructor {
-    const toDelete: Array<{ key: Key; value?: Value }> = [];
+    let toDelete: Array<{ key: Key; value?: Value }> = [];
     const absent = new Map<Key, Stamp>();
 
     if (typeof key === "function")
@@ -1330,6 +1341,8 @@ export class Table<
       });
     else
       array.toArray(key).forEach((k) => toDelete.push({ key: k, value: this.base(k) }));
+    if (removal === "local")
+      toDelete = toDelete.filter(({ key: k }) => this.redeletes(k));
 
     this.batch(() =>
       toDelete.forEach(({ key: k, value }) => {
@@ -1503,6 +1516,7 @@ export class Table<
     this.tombstones.clear();
     this.pendingDeletes.clear();
     this.missed.clear();
+    this.streamDeletes.clear();
     this.unsequencedStamps.clear();
     this.sequencedStamps.clear();
     this.seqs.clear();
