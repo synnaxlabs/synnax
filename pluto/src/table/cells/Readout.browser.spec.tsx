@@ -125,6 +125,12 @@ describe("Cell.Readout redline", () => {
   });
 });
 
+const DELETED = ".pluto-deleted-channel";
+
+/** @returns whether an element shows all of its text. */
+const isWhole = (el: HTMLElement): boolean =>
+  el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+
 describe("Cell.Readout kinds", () => {
   const client = createTestClient();
 
@@ -387,6 +393,41 @@ describe("Cell.Readout kinds", () => {
       await client.channels.delete(channel);
       const s = await setup({ channel, units: "psi" });
       await expectShown(s, { number: "", page: "Deleted channel" });
+    });
+  });
+
+  describe("deleted channel", () => {
+    const DEFAULT_CELL = box.construct(xy.ZERO, 72, 36);
+
+    it.each<[string, Partial<table.ReadoutCellConfig>, location.XY | undefined]>([
+      ["in the middle", {}, undefined],
+      ["over a redline", { redline: REDLINE }, undefined],
+      ["at the top", {}, location.TOP_LEFT],
+      ["at the bottom", {}, location.BOTTOM_RIGHT],
+    ])(
+      "should show both words whole in a cell of the default size, %s",
+      async (_, config, align) => {
+        const channel = await createChannel();
+        await client.channels.delete(channel);
+        const s = await setup({ channel, ...config }, { cell: DEFAULT_CELL, align });
+        await expectShown(s, { number: "", page: "Deleted channel" });
+        const text = s.find(DELETED);
+        expect(isWhole(text)).toBe(true);
+        expect(box.contains(box.construct(s.find("td")), box.construct(text))).toBe(
+          true,
+        );
+        expect(s.has(".pluto-table__bar")).toBe(false);
+      },
+    );
+
+    it("should show one whole line in a cell with no room for two", async () => {
+      const channel = await createChannel();
+      await client.channels.delete(channel);
+      const s = await setup({ channel }, { cell: box.construct(xy.ZERO, 72, 24) });
+      await expectShown(s, { number: "", page: "Deleted channel" });
+      const text = s.find(DELETED);
+      const line = parseFloat(getComputedStyle(text).lineHeight);
+      expect(box.height(box.construct(text))).toBeCloseTo(line, 1);
     });
   });
 

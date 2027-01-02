@@ -67,6 +67,11 @@ A table gives the reason, the count, and the list of a schematic. "Why data is l
 - A stale cell shows the clock in its top left corner, and a cell with no sample shows
   its dashes. The hover panel of either starts with the reason. Rejected: a "?" badge in
   a cell, because the dashes already say that there is no data.
+- A cell whose channel was deleted says "Deleted channel", the words of the list, in
+  place of its reading or its control. At the default size of a cell it takes two lines,
+  so both words are whole. A row with room for one line says "Deleted". It has no clock
+  and no bar. The control icon shows only while the command channel lives and someone
+  has control of it.
 - The clock never covers a reading. It moves to the top right corner in a cell whose
   reading starts at the left. Beside a sparkline, it moves only for a number at the top.
 - The clock is 12 px, as everywhere else, in a 14 px box. A box of 18 px touches the

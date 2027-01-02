@@ -1460,11 +1460,37 @@ describe("control cells", () => {
       await client.channels.delete(deleted === "command" ? command : state);
       const config = { variant, commandChannel: command, stateChannel: state };
       const values = { [command]: 1, [state]: 1 };
-      const s = await setup(config, { client, values });
+      const s = await setup(config, { client, values, width: 72 });
       await expect.poll(() => s.find("td").textContent).toBe("Deleted channel");
+      const text = s.find(".pluto-deleted-channel");
+      expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth);
+      expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight);
+      expect(getComputedStyle(text).textAlign).toBe("center");
       expect(s.copied()).toBeUndefined();
       expect(s.queryByRole("textbox")).toBeNull();
       expect(s.queryByRole("checkbox")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["state", 1],
+    ["command", 0],
+  ] as const)(
+    "should show who has control while a command channel lives, with its %s deleted",
+    async (deleted, count) => {
+      const [command, state] = await createChannels(2);
+      await client.channels.delete(deleted === "command" ? command : state);
+      const config = {
+        variant: "switch",
+        commandChannel: command,
+        stateChannel: state,
+      } as const;
+      const held = [{ ...SEQUENCE, channel: command }];
+      const s = await setup(config, { client, held });
+      await expect.poll(() => s.find("td").textContent).toContain("Deleted channel");
+      await expect
+        .poll(() => s.find("td").querySelectorAll(".pluto-control-icon").length)
+        .toBe(count);
     },
   );
 

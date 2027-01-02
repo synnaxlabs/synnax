@@ -13,7 +13,7 @@ import type { table } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, color, type location } from "@synnaxlabs/x";
+import { bounds, box, color, type location } from "@synnaxlabs/x";
 import type { CSSProperties, FC, ReactElement, ReactNode } from "react";
 
 import { Channel } from "@/channel";
@@ -95,6 +95,10 @@ interface FrameProps
   children?: ReactNode;
 }
 
+/** @returns how far the two words of a deleted channel can move and still fit. */
+const deletedShift = ({ sizes, typography }: Theming.Theme, height: number): number =>
+  Math.max(height - 2 * typography.small.lineHeight * sizes.base, 0);
+
 const Frame = ({
   cellKey,
   channel,
@@ -108,22 +112,27 @@ const Frame = ({
   stale,
   received,
   unmatched,
-  bar,
+  bar: readingBar,
   hasSparkline = false,
   children,
 }: FrameProps): ReactElement => {
   const t = Theming.use();
   const watched = useWatched();
   const height = box.height(b);
+  // A deleted channel has no reading for the bar to show.
+  const bar = deleted ? undefined : readingBar;
   const middle = middleOf(t, {
     place,
     height,
     size: look.size,
     footer: bar == null ? 0 : footerOf(bottomInset),
   });
-  const style = {
+  const maxShift = deleted ? deletedShift(t, height) : Infinity;
+  const shift = bounds.clamp([-maxShift, maxShift], 2 * middle - height);
+  const style: CSSProperties = {
     justifyContent: FLEX[place.x],
-    [SHIFT]: `${2 * middle - height}px`,
+    textAlign: place.x,
+    [SHIFT]: `${shift}px`,
   };
   // The clock never covers the start of a reading. A number beside a sparkline starts
   // clear of it, unless it is at the top.
