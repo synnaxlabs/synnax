@@ -41,6 +41,8 @@ describe("Channel.MatchedPoint", () => {
     const { channel, device } = await newPortChannel(client, uniqueName("daq"), "AIN2");
     const container = await renderPoint(channel, `${device.name} ain2`);
     await waitFor(() => expect(container.textContent).toBe(`${device.name} AIN2`));
+    const marks = [...container.querySelectorAll("mark")].map((m) => m.textContent);
+    expect(marks).toEqual([device.name, "AIN2"]);
   });
 
   it("should show the point that matches the most words of a channel with many", async () => {

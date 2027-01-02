@@ -52,16 +52,6 @@ const ListItem = ({ itemKey, term, ...rest }: ListItemProps): ReactElement | nul
   );
 };
 
-const createListItem = (term: string) => {
-  const renderItem = ({
-    key,
-    ...props
-  }: List.ItemRenderProps<channel.Key>): ReactElement => (
-    <ListItem key={key} {...props} term={term} />
-  );
-  return renderItem;
-};
-
 export interface SelectMultipleProps
   extends
     Omit<
@@ -156,7 +146,7 @@ export const SelectMultiple = ({
       getItem={getItem}
       subscribe={subscribe}
     >
-      {createListItem(searchTerm)}
+      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
     </Select.Multiple>
   );
 };
@@ -203,7 +193,7 @@ export const SelectSingle = ({
       subscribe={subscribe}
       resourceName="channel"
     >
-      {createListItem(searchTerm)}
+      {({ key, ...p }) => <ListItem key={key} {...p} term={searchTerm} />}
     </Select.Single>
   );
 };

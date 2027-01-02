@@ -175,8 +175,8 @@ interface MatchedPointProps extends Tree.MatchGroupProps {
 
 /** Shows the device and port that a search found a channel by, or else its folder. */
 const MatchedPoint = ({ channel: key, itemKey }: MatchedPointProps): ReactElement => {
-  const { data: ch } = PChannel.useResult({ key });
   const term = Tree.useHighlight();
+  const { data: ch } = PChannel.useResult(term == null ? null : { key });
   const folder = <Tree.MatchGroup itemKey={itemKey} />;
   if (ch == null) return folder;
   return (
