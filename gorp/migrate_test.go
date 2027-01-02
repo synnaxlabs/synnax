@@ -193,6 +193,32 @@ var _ = Describe("Migrate", func() {
 		})
 	})
 
+	Describe("IsMigrating", func() {
+		It("Should report true only in the transaction of Migrate", func(
+			ctx SpecContext,
+		) {
+			db := DeferClose(OpenGorpMsgpackDB())
+			var inside bool
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        db,
+				Namespace: testNamespace,
+				Migrations: []gorp.Migration{
+					migrate.New("check", func(
+						_ context.Context,
+						tx gorp.Tx,
+						_ alamos.Instrumentation,
+					) error {
+						inside = gorp.IsMigrating(tx)
+						return nil
+					}),
+				},
+			})).To(Succeed())
+			Expect(inside).To(BeTrue())
+			Expect(gorp.IsMigrating(DeferClose(db.OpenTx()))).To(BeFalse())
+			Expect(gorp.IsMigrating(db)).To(BeFalse())
+		})
+	})
+
 	Describe("Error handling", func() {
 		It("Should not commit when a migration fails", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()

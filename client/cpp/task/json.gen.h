@@ -12,15 +12,25 @@
 #pragma once
 
 #include <cmath>
-#include <cstdint>
 #include <string>
 #include <vector>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+#include <cstdint>
 
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/handle/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/rate.h"
@@ -80,10 +90,14 @@ inline ChannelSlot ChannelSlot::parse(x::json::Parser parser) {
             std::vector<std::string>{}
         ),
         .name = parser.field<std::string>("name", ""),
-        .data_types = parser.field<std::vector<::x::telem::DataType>>(
-            "data_types",
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
+        .accepts = parser.field<std::vector<::x::telem::DataType>>(
+            "accepts",
             std::vector<::x::telem::DataType>{}
         ),
+        .channel = parser.field<std::optional<::synnax::channel::Key>>("channel"),
+        .unit = parser.field<std::string>("unit", ""),
+        .unit_key = parser.field<std::optional<::synnax::channel::UnitKey>>("unit_key"),
     };
 }
 
@@ -91,13 +105,18 @@ inline x::json::json ChannelSlot::to_json() const {
     x::json::json j = x::json::json::object();
     j["path"] = this->path;
     j["name"] = this->name;
-    j["data_types"] = this->data_types;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["accepts"] = this->accepts;
+    if (this->channel.has_value()) j["channel"] = *this->channel;
+    j["unit"] = this->unit;
+    if (this->unit_key.has_value()) j["unit_key"] = *this->unit_key;
     return j;
 }
 
 inline Task Task::parse(x::json::Parser parser) {
     Task result{
         .key = parser.field<Key>("key", x::uuid::create()),
+        .handle = parser.field<::x::handle::Handle>("handle", ""),
         .rack = parser.field<std::optional<::synnax::rack::Key>>("rack"),
         .name = parser.required_field<std::string>("name"),
         .type = parser.field<std::string>("type"),
@@ -106,15 +125,28 @@ inline Task Task::parse(x::json::Parser parser) {
         .tares = parser.field<std::vector<Tare>>("tares", std::vector<Tare>{}),
         .internal = parser.field<bool>("internal", false),
         .status = parser.field<std::optional<Status>>("status"),
+        .channel_slots = parser.field<std::optional<std::vector<ChannelSlot>>>(
+            "channel_slots"
+        ),
     };
+    static const std::regex handle_pattern(R"re(^([a-z_][a-z0-9_]*)?$)re");
+    if (!parser.field_has_err("handle") &&
+        !std::regex_search(result.handle, handle_pattern))
+        parser.field_err(
+            "handle",
+            "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit"
+        );
     if (result.rack.has_value() && !parser.field_has_err("rack") && *result.rack < 1)
         parser.field_err("rack", "must be greater than or equal to 1");
+    if (!parser.field_has_err("handle") && x::json::code_points(result.handle) > 63)
+        parser.field_err("handle", "must be at most 63 characters long");
     return result;
 }
 
 inline x::json::json Task::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    j["handle"] = this->handle;
     if (this->rack.has_value()) j["rack"] = *this->rack;
     j["name"] = this->name;
     j["type"] = this->type;
@@ -123,6 +155,8 @@ inline x::json::json Task::to_json() const {
     j["tares"] = x::json::to_array(this->tares);
     j["internal"] = this->internal;
     if (this->status.has_value()) j["status"] = this->status->to_json();
+    if (this->channel_slots.has_value())
+        j["channel_slots"] = x::json::to_array(*this->channel_slots);
     return j;
 }
 
@@ -132,6 +166,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .or_ = parser.field<std::optional<std::vector<Where>>>("or"),
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
+        .handle = parser.field<std::optional<::x::filter::String>>("handle"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
         .type = parser.field<std::optional<::x::filter::String>>("type"),
         .rack = parser.field<std::optional<::x::filter::Set<::synnax::rack::Key>>>(
@@ -148,6 +183,7 @@ inline x::json::json Where::to_json() const {
     if (this->or_.has_value()) j["or"] = x::json::to_array(*this->or_);
     if (this->not_.has_value()) j["not"] = this->not_->to_json();
     if (this->key.has_value()) j["key"] = this->key->to_json();
+    if (this->handle.has_value()) j["handle"] = this->handle->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->type.has_value()) j["type"] = this->type->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
@@ -240,6 +276,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         parser.field_err("stream_rate", "must be greater than or equal to 0");
     if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() > 1000000000)
         parser.field_err("stream_rate", "must be less than or equal to 1e+09");
+    if (!parser.has("stream_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.stream_rate = result.sample_rate;
+    if (!parser.has("sample_rate") && !parser.field_has_err("stream_rate") &&
+        !parser.field_has_err("sample_rate") && result.stream_rate > result.sample_rate)
+        result.sample_rate = result.stream_rate;
     return result;
 }
 
@@ -250,6 +292,14 @@ inline x::json::json ReadConfig::to_json() const {
     j["sample_rate"] = this->sample_rate;
     j["stream_rate"] = this->stream_rate;
     return j;
+}
+
+inline void ReadConfig::validate_save(x::json::Parser &parser) const {
+    if (this->stream_rate > this->sample_rate)
+        parser.field_err(
+            "stream_rate",
+            "must be less than or equal to the sample rate"
+        );
 }
 
 inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
@@ -309,6 +359,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
+        .include_channel_slots = parser.field<bool>("include_channel_slots", false),
     };
 }
 
@@ -320,6 +371,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
+    j["include_channel_slots"] = this->include_channel_slots;
     return j;
 }
 

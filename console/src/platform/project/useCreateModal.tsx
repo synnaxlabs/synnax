@@ -35,7 +35,7 @@ const Create = ({ close }: Modals.ContentProps<Record<never, never>, void>) => {
 
   const { form, save, variant } = Project.useForm({
     query: null,
-    initialValues: { name: "" },
+    initialValues: { handle: "", name: "" },
     afterSave: ({ value }) => {
       const { key } = value();
       if (key == null) throw new UnexpectedError("Project key is null");

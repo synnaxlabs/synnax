@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,8 +13,8 @@ import { describe, expect, it } from "vitest";
 import { table } from "@/table/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { mountCanvas, specTextRedraws } from "@/testutil/internal";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { value } from "@/vis/value/aether";
 
 const ROWS = 10;
 const COLUMNS = 2;
@@ -31,12 +31,12 @@ const STATE = {
 };
 const KEY = `${table.Table.TYPE}-table`;
 
-// mount draws a table of 20 value cells on the real canvas and loop, then clears the
+// mount draws a table of 20 readout cells on the real canvas and loop, then clears the
 // stats of its first frame. colorOf gives the text color of each cell.
 const mount = (colorOf: (i: number) => string | undefined = () => undefined) => {
   const m = mountCanvas({
     region: REGION,
-    registry: { ...table.REGISTRY, ...value.REGISTRY },
+    registry: { ...table.REGISTRY, ...readout.REGISTRY },
   });
   const path = [...m.path, "table"];
   m.stack.driver.update(path, table.Table.TYPE, STATE);
@@ -47,12 +47,12 @@ const mount = (colorOf: (i: number) => string | undefined = () => undefined) => 
       column: `${i % COLUMNS}`,
       row: `${Math.floor(i / COLUMNS)}`,
     });
-    m.stack.driver.update([...cell, `value-${i}`], value.Value.TYPE, {
+    m.stack.driver.update([...cell, `value-${i}`], readout.Numeric.TYPE, {
       box: box.construct(0, 0, CELL_WIDTH, CELL_HEIGHT),
       telem: telemTest.numberSourceSpec(source),
       precision: 0,
       clip: true,
-      color: colorOf(i),
+      look: { size: 14, weight: 400, color: colorOf(i) },
     });
     return source;
   });
@@ -110,7 +110,7 @@ describe("table render counts", () => {
     m.frame();
     const { calls } = m.recorder.upper2d;
     expect(canvasTest.countGlyphs(calls)).toBe(CELLS);
-    TEXT_STYLE.forEach((prop) => expect(writesTo(calls, prop)).toHaveLength(1));
+    for (const prop of TEXT_STYLE) expect(writesTo(calls, prop)).toHaveLength(1);
   });
 
   it("should write the color of a cell that differs from the other cells", () => {

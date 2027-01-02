@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -76,37 +77,37 @@ func (s *Service) slotSlaves(snap gorp.Snapshot) slotSlaves {
 	return slotSlaves{svc: s, snap: snap, found: make(map[slave.Key]slave.Slave)}
 }
 
-// retrieve returns the slave of e. It returns a path error when e names no slave or no
-// PDO entry.
-func (r slotSlaves) retrieve(ctx context.Context, e slotEntry) (slave.Slave, error) {
-	fail := func(field, message string) (slave.Slave, error) {
-		return slave.Slave{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, message),
-			"channels", strconv.Itoa(e.position), field,
-		)
-	}
-	if e.slave == nil {
-		return fail("device", "choose a slave")
-	}
-	if e.index == 0 || e.dataType == nil {
-		return fail("index", "choose a PDO entry")
-	}
-	s, ok := r.found[*e.slave]
+func (r slotSlaves) retrieve(ctx context.Context, key slave.Key) (slave.Slave, error) {
+	s, ok := r.found[key]
 	if !ok {
 		if err := r.svc.Slaves.NewRetrieve().
-			Where(slave.MatchKeys(*e.slave)).
+			Where(slave.MatchKeys(key)).
 			Entry(&s).
 			Exec(ctx, r.snap); err != nil {
 			return slave.Slave{}, err
 		}
-		r.found[*e.slave] = s
+		r.found[key] = s
 	}
 	return s, nil
 }
 
+// checkReady returns an error at the field to fill when e names no slave or no PDO
+// entry.
+func (e slotEntry) checkReady() error {
+	if err := config.CheckChosen(e.slave, "slave"); err != nil {
+		return err
+	}
+	if e.index == 0 || e.dataType == nil {
+		return validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a PDO entry"), "index",
+		)
+	}
+	return nil
+}
+
 // slot returns the slot of the channel key held in field of e. A deploy calls its
-// channel name, or when name is empty, what defaultName returns for the slave. The slot
-// is unnamed when the slave then has no identifier.
+// channel name, or else what defaultName returns for the slave. The slot has no default
+// name when the slave has no identifier.
 func (r slotSlaves) slot(
 	ctx context.Context,
 	e slotEntry,
@@ -115,33 +116,19 @@ func (r slotSlaves) slot(
 	name string,
 	defaultName func(slave.Slave) string,
 ) (config.Slot, error) {
-	s := config.Slot{
-		Path:     []string{"channels", e.key, field},
-		Position: []string{"channels", strconv.Itoa(e.position), field},
-		Channel:  held,
-		Name:     name,
-		NamePosition: []string{
-			"channels",
-			strconv.Itoa(e.position),
-			config.NameField(field),
-		},
-		DataType: lo.FromPtr(e.dataType),
-		Accepts:  e.dataTypes,
-		Converts: true,
-		Disabled: e.disabled,
-	}
-	// A deploy makes nothing for a disabled entry, so its slave can be missing.
-	if e.disabled {
+	s := config.EntrySlot(e.key, e.position, field, config.NameField(field))
+	s.Channel, s.Name, s.Disabled = held, name, e.disabled
+	s.DataType, s.Accepts, s.Converts = lo.FromPtr(e.dataType), e.dataTypes, true
+	s.Entry = entryAddress(e.index, e.subIndex)
+	if err := e.checkReady(); err != nil {
+		s.NotReady = validate.PathedError(err, "channels", strconv.Itoa(e.position))
 		return s, nil
 	}
-	sl, err := r.retrieve(ctx, e)
+	sl, err := r.retrieve(ctx, *e.slave)
 	if err != nil {
 		return config.Slot{}, err
 	}
-	s.Entry = entryAddress(e.index, e.subIndex) + " of " + sl.Name
-	if name != "" {
-		return s, nil
-	}
+	s.Entry += " of " + sl.Name
 	if sl.Identifier == "" {
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(validate.ErrValidation, "configure slave %q first", sl.Name),
@@ -149,7 +136,7 @@ func (r slotSlaves) slot(
 		)
 		return s, nil
 	}
-	s.Name = defaultName(sl)
+	s.Default = defaultName(sl)
 	return s, nil
 }
 
@@ -175,8 +162,6 @@ func (s *Service) readSlots(
 			dataTypes: config.NumberTypes(lo.FromPtr(v.DataType)),
 		}
 		suffix := ""
-		// The Driver refuses a calibrated channel that is no float.
-		scaled := v.Scale != nil || v.Calibrated
 		if v.Scale != nil {
 			suffix = "_scaled"
 		}
@@ -199,11 +184,12 @@ func (s *Service) readSlots(
 		if err != nil {
 			return nil, err
 		}
-		slot.Exclusive = true
-		if scaled {
-			slot = slot.Scaled()
+		slot.Scale = v.Scale
+		if v.Calibrated && unit.Measures(slot.DataType) {
+			// The Driver refuses a calibrated channel that is no float.
+			slot.DataType = telem.Float64T
 		}
-		slot = slot.Decimals()
+		slot = slot.Input()
 		slots = append(slots, slot)
 		if v.Raw != nil {
 			slots = append(slots, slot.Raw(v.Raw.Channel))
@@ -272,7 +258,8 @@ func (s *Service) writeSlots(
 		}
 		// The Driver skips a command that it cannot convert, and casts a state to the
 		// type of its channel.
-		cmd.AnyKind, state.AnyKind = true, true
+		cmd.Misfit, state.Misfit = config.MisfitKeep, config.MisfitKeep
+		cmd.Command = true
 		slots = append(slots, cmd, state)
 	}
 	return slots, nil

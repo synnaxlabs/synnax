@@ -157,7 +157,7 @@ describe("Color.Field", () => {
   };
 
   const enterPaletteName = (name: string): void => {
-    const input = screen.getByPlaceholderText("Palette name");
+    const input = screen.getByLabelText("Palette name");
     fireEvent.change(input, { target: { value: name } });
     fireEvent.keyDown(input, { key: "Enter" });
   };
@@ -435,8 +435,8 @@ describe("Color.Field", () => {
         await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
       });
 
-      const escape = (placeholder: string): void => {
-        fireEvent.keyDown(screen.getByPlaceholderText(placeholder), {
+      const escape = (label: string): void => {
+        fireEvent.keyDown(screen.getByLabelText(label), {
           key: "Escape",
           code: "Escape",
         });
@@ -499,7 +499,7 @@ describe("Color.Field", () => {
         await waitFor(() => expect(cancel.getAttribute("aria-disabled")).toBe("true"));
         escape("Palette name");
         fireEvent.click(cancel);
-        expect(screen.getByPlaceholderText("Palette name")).toBeTruthy();
+        expect(screen.getByLabelText("Palette name")).toBeTruthy();
         release();
         await waitFor(() => expect(document.activeElement).toBe(plusOf(name)));
       });
@@ -558,11 +558,17 @@ describe("Color.Field", () => {
         const { result } = await renderField();
         openPicker(result);
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
+        const field = screen.getByLabelText("Palette name");
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        const offset = (): number =>
+          cancel.getBoundingClientRect().top - field.getBoundingClientRect().top;
+        const before = offset();
         enterPaletteName(palette.name);
         expect(
           await screen.findByText(`A palette named ${palette.name} already exists`),
         ).toBeTruthy();
-        expect(screen.getByPlaceholderText("Palette name")).toBeTruthy();
+        expect(field.isConnected).toBe(true);
+        expect(offset()).toBe(before);
       });
 
       it("should keep the picker open and focus Create palette on Escape", async () => {
@@ -570,11 +576,11 @@ describe("Color.Field", () => {
         const { result } = await renderField();
         openPicker(result);
         fireEvent.click(await screen.findByRole("button", { name: "Create palette" }));
-        fireEvent.keyDown(screen.getByPlaceholderText("Palette name"), {
+        fireEvent.keyDown(screen.getByLabelText("Palette name"), {
           key: "Escape",
           code: "Escape",
         });
-        expect(screen.queryByPlaceholderText("Palette name")).toBeNull();
+        expect(screen.queryByLabelText("Palette name")).toBeNull();
         expect(screen.getByRole("dialog")).toBeTruthy();
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Create palette" }),

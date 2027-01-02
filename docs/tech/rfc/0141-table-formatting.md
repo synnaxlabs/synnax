@@ -56,9 +56,12 @@ Borders struct { top Line?, right Line?, bottom Line?, left Line? }
 Gridlines enum { always, editing, never }
 
 Cell struct  {
-    key, config, fill_color color.Ref?, borders Borders = {}, align spatial.LocationXY?
+    key, config, fill_color color.Ref?, borders Borders = {}, align spatial.LocationXY?,
+    merge string?
 }
-Table struct { ..., gridlines Gridlines = GridlinesAlways }
+Table struct {
+    ..., gridlines Gridlines = GridlinesAlways, frozen_row string?, frozen_column string?
+}
 ```
 
 - **An edge has three states**: No line set, which shows the gridline; `none`, which
@@ -159,7 +162,7 @@ moves to the center. The table measures its container before the first paint ins
 Text with no color of its own takes the light or the dark text color, whichever reads
 better on the fill behind it. A picked color never changes, except that a number still
 turns gray under a contrast of 1.5, as today. The rule covers cells and the number,
-text, and name readouts of a schematic (`pluto/src/vis/value/aether/value.ts` and
+text, and name readouts of a schematic (`pluto/src/vis/readout/aether/numeric.ts` and
 `pluto/src/schematic/node/general/readout`).
 
 ### 3.7 Sizes and selection
@@ -215,11 +218,74 @@ values fits. The preview shows each name. A cell with no match, or with two, sta
 empty, and a warning lists it. A fill replaces content with no question, as in a
 spreadsheet.
 
+### 3.12 Frozen rows and columns
+
+The first rows and columns can stay in view while the rest scrolls, for every person who
+opens the table. `frozen_row` and `frozen_column` hold the key of the last one that
+stays. A key that no row has freezes nothing.
+
+| Edit                           | Frozen rows after |
+| ------------------------------ | ----------------- |
+| Add among them                 | One more          |
+| Add after them                 | The same          |
+| Remove one of them             | One less          |
+| Move one of them out           | One less          |
+| Move another one in among them | One more          |
+| Any other move                 | The same          |
+
+The key then names the last of them, and with none left it is cleared. Columns follow
+the same rule. The reducers apply it in Go and in TypeScript, and both suites read one
+list of cases, `core/testdata/table_reduce/vectors.json`. A count in place of a key is
+rejected: two people who edit at once would each move the edge.
+
+The letters and the numbers stay in view too. A line of 2 px marks the edge while cells
+are hidden under it, unless a person set a line there. An axis freezes only while 78 px
+beside the frozen part can scroll. In a smaller tab the table scrolls as one, and
+nothing stored changes.
+
+### 3.13 Merged cells
+
+A person can merge a block of cells into one, such as a title over three columns. Each
+cell of the block holds the same mark in `merge`, a key that means nothing else. The
+cells show as one only when they fill a whole rectangle and only the first has content.
+Otherwise each one shows on its own, so an edit from any client can split a merged cell
+but never hide content.
+
+- **Rejected shapes**: A list of blocks on the table, with a start and a size, goes
+  stale when a client that knows nothing of it adds a row. A column span on the first
+  cell has the same fault. A mark that names the first cell needs a new value in each
+  cell when the first one goes.
+- **One undo step**: Pluto adds the changes that keep the marks right to the same list
+  of actions as the edit. The Core applies them and holds no rule for merged cells.
+
+| Edit under a title                                | Result                                     |
+| ------------------------------------------------- | ------------------------------------------ |
+| Add a column between its columns                  | It gets one column longer                  |
+| Delete a column of it                             | It gets shorter and keeps its content      |
+| Move a column within it                           | It keeps its place and its content         |
+| Move a column out of it                           | It gets shorter, and an empty cell leaves  |
+| Move a column in whose cell there is empty        | It gets longer                             |
+| Move a column in whose cell there has content     | The column lands at the nearest free place |
+| Paste one cell on it                              | It stays merged and takes the content      |
+| Paste a block of cells on it                      | It takes the cells as they were copied     |
+| Paste text of a spreadsheet, a covered cell empty | It stays merged                            |
+
+Rows follow the same rules. To be merged is a part of the format, as a fill is, so a
+copy of cells brings it. Each cell of the block keeps its own lines, and those inside do
+not show. When one of these edits changes which cells are at a side of the block, each
+line of that side stays in its row or column, and a cell that leaves the block loses it.
+A new row or column takes the line of a side that has only one.
+
+"Merge cells" keeps the first content of the block and asks first when more than one
+cell has content. A covered cell keeps its size and draws no content, so a merged cell
+needs no span on the page. A merged cell across the frozen edge gets shorter as the
+table scrolls, and its content stays in the middle of what shows.
+
 ## 4 Outside this design
 
 - Text styles shared by every visualization (a name, a size, a weight, a color) get
   their own RFC. The weight of a readout comes with them.
-- Merged cells, frozen rows, and formulas.
+- Formulas.
 
 ## 5 Implementation phases
 
@@ -237,11 +303,11 @@ Phases 2 to 6 are a stack, because each one edits the same panel, menu, and clip
   and never sets a command channel. #13047 (a strip for the view toolbar) fits, but
   phase 1 hides the letters that its read-only specs check.
 
-| Phase | Scope                                          | Touches                                                                                                                                                                          | Depends on |
-| ----- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Center tables and hide letters when not edited | `console/src/session/table`, `console/src/feature/table`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                                | -          |
-| 2     | Give table cells borders and fills             | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src/table`, `pluto/src/vis/value`, `pluto/src/schematic/node`, `console/src/feature/table`, `docs/agents/ux`, `site/docs` | -          |
-| 3     | Size and style several table cells at once     | `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                                                                    | 1, 2       |
-| 4     | Add a cell types tab and properties to paste   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`, `docs/agents/ux`, `site/docs`                                                                       | 3          |
-| 5     | Fill a table from dropped channels             | `pluto/src/channel`, `pluto/src/schematic/drop`, `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                   | 4          |
-| 6     | Continue a series of channels with a handle    | `pluto/src/table`, `docs/agents/ux`, `site/docs`                                                                                                                                 | 5          |
+| Phase | Scope                                          | Touches                                                                                                                                                                            | Depends on |
+| ----- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Center tables and hide letters when not edited | `console/src/session/table`, `console/src/feature/table`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                                  | -          |
+| 2     | Give table cells borders and fills             | `schemas/synnax`, `core/pkg/service`, `client`, `pluto/src/table`, `pluto/src/vis/readout`, `pluto/src/schematic/node`, `console/src/feature/table`, `docs/agents/ux`, `site/docs` | -          |
+| 3     | Size and style several table cells at once     | `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                                                                      | 1, 2       |
+| 4     | Add a cell types tab and properties to paste   | `pluto/src/table`, `console/src/feature/table`, `console/src/session/table`, `docs/agents/ux`, `site/docs`                                                                         | 3          |
+| 5     | Fill a table from dropped channels             | `pluto/src/channel`, `pluto/src/schematic/drop`, `pluto/src/table`, `console/src/feature/table`, `docs/agents/ux`, `site/docs`                                                     | 4          |
+| 6     | Continue a series of channels with a handle    | `pluto/src/table`, `docs/agents/ux`, `site/docs`                                                                                                                                   | 5          |

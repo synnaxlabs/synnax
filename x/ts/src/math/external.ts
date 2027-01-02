@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/math/constants";
+export * from "@/math/interpolate";
 export * from "@/math/math";
 export * from "@/math/round";

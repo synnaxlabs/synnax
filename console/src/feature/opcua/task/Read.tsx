@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, type opcua } from "@synnaxlabs/client";
+import { opcua } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -24,12 +24,12 @@ import type { FC, ReactElement } from "react";
 import { Device } from "@/feature/opcua/device";
 import {
   type ChannelGetter,
-  type ChannelNamer,
   createForm,
   type ExtraItemProps,
 } from "@/feature/opcua/task/Form";
 import {
   deployReadConfigZ,
+  READ_RATES,
   READ_SCHEMAS,
   type ReadChannel,
   type ReadSchemas,
@@ -169,6 +169,8 @@ const TimeField = (): ReactElement => {
   );
 };
 
+const DEFAULT_STREAM_RATE = opcua.readConfigZ.parse({}).streamRate;
+
 const Properties = (): ReactElement => {
   const samplingType = Form.useFieldValue(path.config.sampling.type);
   return (
@@ -178,8 +180,10 @@ const Properties = (): ReactElement => {
         <Form.Field<opcua.Sampling>
           label="Sampling mode"
           path={path.config.sampling}
-          onChange={({ type }, { set }) => {
-            if (type === "unary") set(path.config.streamRate, 25);
+          onChange={({ type }, { get, set }) => {
+            if (type !== "unary") return;
+            const { value: sampleRate } = get(path.config.sampleRate);
+            set(path.config.streamRate, Math.min(DEFAULT_STREAM_RATE, sampleRate));
           }}
         >
           {({ value, onChange }) => (
@@ -197,7 +201,7 @@ const Properties = (): ReactElement => {
         <TimeField />
         <Task.Fields.SampleRate />
         {samplingType === "array" ? (
-          <Form.NumericField
+          <Task.Fields.Numeric
             label="Array size"
             path={deep.variant(path.config.sampling, "type", "array").size}
             className={CSS.B("opc-array-size-field")}
@@ -206,7 +210,6 @@ const Properties = (): ReactElement => {
           <Task.Fields.StreamRate />
         )}
         <Task.Fields.NaNFill />
-        <Task.FolderField />
       </Flex.Box>
     </>
   );
@@ -218,16 +221,10 @@ const getChannel: ChannelGetter<ReadChannel> = (entry, key) => ({
   id: Task.getChannelNameID(key),
 });
 
-const channelName: ChannelNamer = ({ name, nodeName }) => {
-  if (primitive.isNonZero(name)) return name;
-  return nodeName === "" ? undefined : channel.escapeInvalidName(nodeName);
-};
-
 const TaskForm: FC = createForm<ReadChannel>({
   path: path.config.channels,
   convertNodeToChannel,
   getChannel,
-  channelName,
   contextMenuItems: Task.readChannelContextMenuItem,
   getScaling: ({ scale, raw }) => ({ path: scale, rawPath: raw }),
   children: timeItem,
@@ -244,5 +241,6 @@ export const Read = Task.wrapForm({
   Form: TaskForm,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: READ_RATES,
   useRedeployTooltip,
 });

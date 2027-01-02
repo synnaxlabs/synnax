@@ -495,7 +495,7 @@ var _ = Describe("Update", func() {
 			Expect(update(ctx, true)).To(And(
 				matchMark(installation.ErrUnconfirmed),
 				MatchError("the updater did not begin the update within 50ms. It can "+
-					"still begin"),
+					"still begin."),
 			))
 		})
 

@@ -30,8 +30,20 @@ const Latest = v4.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "labjack.ReadConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "labjack_device"},
+		{Path: "channels.*.channel", Type: "channel"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"analog", "thermocouple"},
+		},
+		{Path: "channels.*.raw.channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -75,8 +87,20 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v2.Version,
-	Latest: Latest,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "labjack.WriteConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "labjack_device"},
+		{Path: "channels.*.cmd_channel", Type: "channel"},
+		{Path: "channels.*.state_channel", Type: "channel"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"analog"},
+		},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -116,9 +140,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v2.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v2.Version,
+	Latest:     Latest,
+	Definition: "labjack.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

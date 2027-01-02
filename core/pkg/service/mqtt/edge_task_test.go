@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -88,9 +89,14 @@ var _ = Describe("Edge task", func() {
 	})
 
 	// start configures and starts an edge task, and waits for its birth.
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) (driver.Task, task.Task) {
+	start := func(
+		ctx context.Context,
+		cfg msgpack.EncodedJSON,
+		slots ...task.ChannelSlot,
+	) (driver.Task, task.Task) {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, cfg)
+		t.ChannelSlots = slots
 		configured := configure(ctx, factory, t)
 		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
 			To(Succeed())
@@ -233,6 +239,77 @@ var _ = Describe("Edge task", func() {
 		Entry("with a token that never completes", false),
 		Entry("with a call that blocks", true),
 	)
+
+	Describe("Leaving the broker while the client blocks a publish", func() {
+		var (
+			stall      *publishStall
+			ch         channel.Channel
+			configured driver.Task
+		)
+
+		BeforeEach(func(ctx SpecContext) {
+			stall = newPublishStall(true)
+			factory = stall.factory()
+			ch = createVirtual(ctx, telem.Float64T)
+			configured, _ = start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			DeferCleanup(stall.release)
+			stall.armed.Store(true)
+		})
+
+		// The next publish is the NDEATH unless a spec blocks an NDATA first.
+		blockData := func(ctx context.Context) {
+			GinkgoHelper()
+			stream(ctx, ch, telem.NewSeriesV(1.5), func(
+				g Gomega, _ []telem.TimeStamp,
+			) {
+				g.Expect(stall.stalled.Load()).To(BeTrue())
+			})
+		}
+		// The writer waits for its turn behind a blocked NBIRTH.
+		blockBirth := func(ctx context.Context) {
+			GinkgoHelper()
+			host.sendRebirth()
+			Eventually(stall.stalled.Load).Should(BeTrue())
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          nextStamp(1),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.5)))).
+				To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		blockDeath := func(context.Context) {}
+
+		DescribeTable("Should connect again for an edit of the broker",
+			func(ctx SpecContext, block func(context.Context)) {
+				block(ctx)
+				editBroker(ctx, dev, "keep_alive", 20*telem.Second)
+				Eventually(host.births, 5*time.Second).Should(HaveLen(2))
+				Expect(host.deaths()).To(HaveLen(1))
+				Expect(stall.stalled.Load()).To(BeTrue())
+				Expect(publishWatchers()).To(BeNumerically(">", 0))
+			},
+			Entry("under an NDATA", blockData),
+			Entry("under an NBIRTH", blockBirth),
+			Entry("under the NDEATH", blockDeath),
+		)
+
+		DescribeTable("Should stop",
+			func(ctx SpecContext, block func(context.Context)) {
+				block(ctx)
+				stopped := make(chan error, 1)
+				go func() { stopped <- configured.Stop(ctx) }()
+				Eventually(stopped, 5*time.Second).Should(Receive(BeNil()))
+				Eventually(host.deaths).Should(HaveLen(1))
+				Expect(stall.stalled.Load()).To(BeTrue())
+				Expect(publishWatchers()).To(BeNumerically(">", 0))
+			},
+			Entry("under an NDATA", blockData),
+			Entry("under an NBIRTH", blockBirth),
+			Entry("under the NDEATH", blockDeath),
+		)
+	})
 
 	It("Should release a publish that the broker never answers",
 		func(ctx SpecContext) {
@@ -599,8 +676,7 @@ var _ = Describe("Edge task", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Message).To(Equal("Failed to write data"))
 					g.Expect(stat.Description).To(Equal(
-						"tag count: 1.5 as Int32: value does not fit the data type: " +
-							"validation error",
+						"tag count: 1.5 as Int32: value does not fit the data type",
 					))
 				}).Should(Succeed())
 				// The birth carries the last value that fit.
@@ -647,8 +723,7 @@ var _ = Describe("Edge task", func() {
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Message).To(Equal("Failed to write data"))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 2.5 as Int32: value does not fit the data type: " +
-								"validation error",
+							"tag count: 2.5 as Int32: value does not fit the data type",
 						))
 					},
 				)
@@ -669,8 +744,7 @@ var _ = Describe("Edge task", func() {
 						stat := taskStatus(ctx, t)
 						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 						g.Expect(stat.Description).To(Equal(
-							"tag count: 1.5 as Int32: value does not fit the data type: " +
-								"validation error",
+							"tag count: 1.5 as Int32: value does not fit the data type",
 						))
 					},
 				)
@@ -992,6 +1066,34 @@ var _ = Describe("Edge task", func() {
 			),
 		)
 
+		It("Should write a command in the unit that its channel had at the start",
+			func(ctx SpecContext) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float64T,
+					Units:    map[channel.UnitKey]string{channel.UnlabeledUnit: "kPa"},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				start(
+					ctx,
+					edgeConfig(dev, commandTag(createVirtual(ctx, telem.Float64T), ch)),
+					task.ChannelSlot{Channel: new(ch.Key()), UnitKey: new(ch.Unit)},
+				)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					_, err := channelSvc.NewWriter(tx).Apply(ctx, ch.Key(),
+						channel.NewSetUnitAction(channel.SetUnitPayload{Unit: "bar"}),
+					)
+					return err
+				})).To(Succeed())
+				host.sendCommand(commandMetric("setpoint", 0, 150.0))
+				Eventually(func() int64 { return stored(ctx, ch).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, ch)).To(MatchSeriesData(telem.NewSeriesV(1.5)))
+			},
+		)
+
 		It("Should not write a command value that the channel cannot take",
 			func(ctx SpecContext) {
 				cmdData := createChannels(ctx, telem.Float64T)
@@ -1263,7 +1365,7 @@ var _ = Describe("Edge task", func() {
 				host = startHost(broker)
 				key := createPassword(ctx, "valve-7")
 				dev = createBroker(
-					ctx, rackKey, broker.port, withPassword("operator", key),
+					ctx, rackKey, broker.port, withPassword(key),
 				)
 				start(ctx, edgeConfig(
 					dev, edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
@@ -1388,6 +1490,7 @@ var _ = Describe("Edge task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
 			Expect(stat.Description).To(containSubstringFold(message))
+			Expect(stat.Description).ToNot(ContainSubstring(".: "))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 			Expect(broker.clientCount()).To(BeZero())
 		}
@@ -1574,7 +1677,7 @@ var _ = Describe("Edge task", func() {
 					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel temp_cmd does not exist. " +
-							"Create it, then set its key"
+							"Create it, then set its key."
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",

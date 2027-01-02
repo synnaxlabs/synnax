@@ -22,6 +22,8 @@ from synnax import (
     enumeration as enumeration_,
     group as group_,
     project as project_,
+    resource,
+    text as text_,
     vis,
 )
 from synnax.resource import ID
@@ -29,10 +31,10 @@ from synnax.schematic import symbol
 from x import (
     border,
     filter,
+    handle as handle_,
     notation as notation_,
     spatial,
     telem,
-    text as text_,
     validate,
 )
 from x.filter import shorthand
@@ -120,10 +122,14 @@ COMPONENT_SIZE_HUGE: Literal["huge"] = "huge"
 
 ComponentSize = Literal["tiny", "small", "medium", "large", "huge"]
 
-ORDER_FIELD_NAME: Literal["name"] = "name"
+GAUGE_SHAPE_TWO_THIRDS: Literal["two_thirds"] = "two_thirds"
+
+GAUGE_SHAPE_THREE_QUARTERS: Literal["three_quarters"] = "three_quarters"
+
+GAUGE_SHAPE_HALF: Literal["half"] = "half"
 
 
-OrderField = Literal["name"]
+GaugeShape = Literal["two_thirds", "three_quarters", "half"]
 
 VESSEL_SHAPE_VERTICAL: Literal["vertical"] = "vertical"
 
@@ -155,6 +161,11 @@ VESSEL_SUPPORTS_LUGS: Literal["lugs"] = "lugs"
 
 
 VesselSupports = Literal["legs", "skirt", "saddles", "lugs"]
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
@@ -188,21 +199,29 @@ class LabelConfig(BaseModel):
     """Is the text label configuration shared by schematic symbols.
 
     Attributes:
-        level: Is the typography level of the label text.
         direction: Is the axis along which the label text flows.
         max_inline_size: Is the maximum inline size of the label in pixels before
             wrapping.
         align: Is the alignment of the label text within its box.
         text: Is the text that the label draws in place of the node's name. Empty draws
             the name.
+        text_style: Is the size and weight of the label text.
+        text_color: Is the color of the label text, a named color or a fixed color.
+            Absent uses the color of the text style, or else the text color of the
+            theme.
         hidden: Hides the label.
     """
 
-    level: text_.Level = "h5"
     direction: spatial.Direction = "x"
     max_inline_size: int = Field(default=150, ge=1, le=65535)
     align: FlexAlignment = "center"
     text: str = ""
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+    )
+    text_color: color_.Ref | None = None
     hidden: bool = False
 
 
@@ -226,41 +245,6 @@ class ReadoutConfig(BaseModel):
     """
 
     hidden: bool | None = None
-
-
-class ScaleIndicatorConfig(vis.NumericTelemConfig, vis.StalenessConfig):
-    """Is a live level indicator driven by a channel, extended by symbols that show a
-    level against a numeric range.
-
-    Attributes:
-        bounds: Is the numeric range the indicator maps onto its extent.
-        level_color: Is the color of the filled portion, the caret, and the value
-            readout border, a named color or a fixed color.
-        axis_color: Is the color of the axis and its ticks, a named color or a fixed
-            color.
-        text_color: Is the color of the tick labels, a named color or a fixed color.
-        units: Is the unit suffix displayed after each tick label.
-        level_hidden: Hides the filled portion.
-        caret_hidden: Hides the caret marking the current value.
-        scale_hidden: Hides the axis and its tick labels.
-        side: Is the edge the axis is drawn along.
-        caret_side: Is the edge the value readout sits on.
-        level: Is the typography level of the tick labels.
-    """
-
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
-    )
-    level_color: color_.Ref | None = None
-    axis_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_hidden: bool = False
-    scale_hidden: bool = False
-    side: spatial.OuterLocation = "right"
-    caret_side: spatial.OuterLocation = "right"
-    level: text_.Level = "small"
 
 
 class Page(BaseModel):
@@ -306,10 +290,13 @@ class CommandBinding(BaseModel):
     Attributes:
         key: Is the key of the command of the symbol.
         channel: Is the channel that the command writes to.
+        units: Is the unit of the numbers that the command writes. Absent takes the unit
+            of the channel.
     """
 
     key: str
     channel: channel_.Key = Field(ge=0, le=4294967295)
+    units: str | None = None
 
 
 class EdgeLabelPosition(BaseModel):
@@ -388,6 +375,34 @@ class SideLayout(BaseModel):
     align: SideAlign = "center"
 
 
+class Padding(BaseModel):
+    """Is the space in pixels inside each edge of a box.
+
+    Attributes:
+        top: Is the space at the top.
+        right: Is the space at the right.
+        bottom: Is the space at the bottom.
+        left: Is the space at the left.
+    """
+
+    top: int = Field(default=0, ge=0, le=65535)
+    right: int = Field(default=0, ge=0, le=65535)
+    bottom: int = Field(default=0, ge=0, le=65535)
+    left: int = Field(default=0, ge=0, le=65535)
+
+
+class BaseGroupLayout(BaseModel):
+    """Holds the fields that each layout of a group has.
+
+    Attributes:
+        gap: Is the space between two members in pixels.
+        align: Is where the members line up across the layout.
+    """
+
+    gap: int = Field(default=12, ge=0, le=65535)
+    align: SideAlign = "start"
+
+
 class Order(BaseModel):
     """Is a sort of schematics.
 
@@ -430,6 +445,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         groups: Matches the schematics in any of the given groups.
         grouped: Matches the schematics in a group, or in no group when false.
         projects: Matches the schematics in any of the given projects.
@@ -441,6 +457,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
@@ -460,6 +477,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
@@ -478,7 +496,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class EdgeLabel(BaseModel):
@@ -488,14 +506,21 @@ class EdgeLabel(BaseModel):
         text: Is the text that the label draws in place of the edge's name. Empty draws
             the name.
         hidden: Hides the label.
-        level: Is the typography level, and so the size, of the label text.
+        text_style: Is the size and weight of the label text.
+        text_color: Is the color of the label text, a named color or a fixed color.
+            Absent uses the color of the text style, or else the color of the line.
         positions: Are the copies of the label that a person placed. Empty places one
             copy automatically.
     """
 
     text: str = ""
     hidden: bool = False
-    level: text_.Level = "small"
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("6e63e43e-025b-432c-97ff-b6c4ec14578a")
+        )
+    )
+    text_color: color_.Ref | None = None
     positions: list[EdgeLabelPosition] = Field(default_factory=list)
 
 
@@ -506,8 +531,8 @@ class Places(BaseModel):
         items: Are the items that a person moved, in the order they sit on their side.
             An item with no entry sits at its default place.
         sides: Are the sides that a person laid out. A side with no entry stacks its
-            items above and below the symbol, sets them side by side at its left and
-            right, and centers them.
+            items above, below, and in the center of the symbol, sets them side by side
+            at its left and right, and centers them.
     """
 
     items: Annotated[list[PlacedItem], AfterValidator(validate.unique("item"))] = Field(
@@ -516,6 +541,32 @@ class Places(BaseModel):
     sides: Annotated[list[SideLayout], AfterValidator(validate.unique("side"))] = Field(
         default_factory=list
     )
+
+
+class RowGroupLayout(BaseGroupLayout):
+    """Puts the members side by side."""
+
+    type: Literal["row"] = "row"
+
+
+class ColumnGroupLayout(BaseGroupLayout):
+    """Puts the members one below the other."""
+
+    type: Literal["column"] = "column"
+
+
+class GridGroupLayout(BaseGroupLayout):
+    """Fills lines of a fixed number of members, from the top."""
+
+    type: Literal["grid"] = "grid"
+    columns: int = Field(default=2, ge=1, le=255)
+
+
+# Is how a group lines its members up.
+GroupLayout = Annotated[
+    RowGroupLayout | ColumnGroupLayout | GridGroupLayout,
+    Field(discriminator="type"),
+]
 
 
 class StateBinding(FormatConfig):
@@ -617,7 +668,8 @@ class InputSymbolConfig(LabeledConfig, vis.SettableConfig):
         dimensions: Is the rendered size of the input in pixels. Zero sizes it to its
             content.
         control: Is the control state display configuration.
-        inline_size: Is the width of the field in pixels, not counting the Set button.
+        inline_size: Is the width of the field in pixels. The Set button of an edit
+            takes its room from it.
     """
 
     disabled: bool = False
@@ -636,7 +688,8 @@ class SelectSymbolConfig(LabeledConfig, vis.SelectConfig):
         disabled: Is true when the control takes no input.
         size: Is the rendered size preset of the select.
         control: Is the control state display configuration.
-        inline_size: Is the width of the field in pixels, not counting the Set button.
+        inline_size: Is the width of the field in pixels. The Set button of an edit
+            takes its room from it.
     """
 
     disabled: bool = False
@@ -654,7 +707,8 @@ class SetpointSymbolConfig(LabeledConfig, vis.SetpointConfig):
         dimensions: Is the rendered size of the setpoint in pixels. Zero sizes it to its
             content.
         control: Is the control state display configuration.
-        inline_size: Is the width of the field in pixels, not counting the Set button.
+        inline_size: Is the width of the field in pixels. The Set button of an edit
+            takes its room from it.
     """
 
     disabled: bool = False
@@ -666,24 +720,85 @@ class SetpointSymbolConfig(LabeledConfig, vis.SetpointConfig):
     inline_size: int = Field(default=100, ge=1, le=65535)
 
 
-class GaugeSymbolConfig(LabeledConfig, vis.NumericTelemConfig, vis.StalenessConfig):
+class GaugeSymbolConfig(LabeledConfig, vis.GaugeConfig):
     """Is a gauge on a schematic.
 
     Attributes:
-        stroke_color: Is the color of the gauge arc, a named color or a fixed color.
-        bounds: Is the numeric range displayed by the gauge.
-        bar_width: Is the thickness of the gauge arc in pixels.
-        units: Is the unit suffix displayed after the value.
-        level: Is the typography level of the displayed value.
+        shape: Is how much of a circle the ring covers.
+        size: Is the rendered size preset of the gauge.
+        scale_visible: Shows numbers and ticks around the ring.
+    """
+
+    shape: GaugeShape = "two_thirds"
+    size: ComponentSize = "medium"
+    scale_visible: bool = False
+
+
+class ScaleSymbolConfig(LabeledConfig, vis.GaugeConfig):
+    """Is a straight gauge on a schematic.
+
+    Attributes:
+        orientation: Is the axis the bar fills along: top for vertical, right for
+            horizontal. Any other value reads as vertical.
+        size: Is the rendered size preset of the text and the bar.
+        length: Is the length of the bar in pixels.
+        scale_hidden: Hides the numbers and the ticks along the bar.
+        readout_hidden: Hides the readout.
+    """
+
+    orientation: spatial.OuterLocation = "top"
+    size: ComponentSize = "medium"
+    length: int = Field(default=160, ge=1, le=65535)
+    scale_hidden: bool = False
+    readout_hidden: bool = False
+
+
+class TankSymbolConfig(LabeledConfig, vis.BoundedTelemConfig):
+    """Is a tank on a schematic.
+
+    Attributes:
+        stroke_color: Is the color of the tank's wall, a named color or a fixed color.
+        fill_color: Is the fill color of the tank body, a named color or a fixed color.
+        dimensions: Is the rendered size of the tank in pixels.
+        border_radius: Is the corner radius of the tank, drawn while it has no heads.
+            Absent draws 50 by 10 percent.
+        shape: Is how the tank stands. Absent stands it up.
+        heads: Is how the ends of the tank close. Absent draws its corners from its
+            border radius.
+        supports: Is what the tank stands or hangs on. Absent draws none.
+        nozzles: Are the places on the tank's wall where pipes connect, by handle key.
+            Empty places the eight default points, keyed "1" to "8".
+        ends: Is how pipes join the tank's nozzles. Absent takes the schematic's ends.
+        jacket_coverage: Is the percent of the vessel height that this jacket covers.
+        level_color: Is the color of the liquid, a named color or a fixed color. Absent
+            takes a tint of the wall's color.
+        level_hidden: Hides the liquid.
+        readout_visible: Shows the level in a readout.
+        scale_visible: Shows a scale beside the tank, with the limits and the target.
+        scale_side: Is the side of the tank that the scale stands on.
+        ticks_hidden: Hides the numbers and the ticks of the scale.
     """
 
     stroke_color: color_.Ref | None = None
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
+    fill_color: color_.Ref | None = None
+    dimensions: spatial.Dimensions = Field(
+        default_factory=lambda: spatial.Dimensions(width=125, height=200)
     )
-    bar_width: int = Field(default=10, ge=1, le=65535)
-    units: str = ""
-    level: text_.Level = "h5"
+    border_radius: border.Radius | None = None
+    shape: VesselShape | None = None
+    heads: VesselHeads | None = None
+    supports: VesselSupports | None = None
+    nozzles: dict[str, Nozzle] = Field(default_factory=dict)
+    ends: Ends | None = None
+    jacket_coverage: float | None = Field(
+        default=None, ge=10, le=100, allow_inf_nan=False
+    )
+    level_color: color_.Ref | None = None
+    level_hidden: bool = False
+    readout_visible: bool = False
+    scale_visible: bool = False
+    scale_side: spatial.XLocation = "right"
+    ticks_hidden: bool = False
 
 
 class PipeEdgeConfig(SegmentedEdgeConfig):
@@ -854,14 +969,10 @@ class SelectNodeConfig(SelectSymbolConfig):
     variant: Literal["select"] = "select"
 
 
-class ScaleNodeConfig(LabeledConfig, ScaleIndicatorConfig):
+class ScaleNodeConfig(ScaleSymbolConfig):
     """Is the configuration for standalone scale symbols."""
 
     variant: Literal["scale"] = "scale"
-    orientation: spatial.OuterLocation = "top"
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=34, height=160)
-    )
 
 
 class SetpointNodeConfig(SetpointSymbolConfig):
@@ -878,8 +989,12 @@ class TextBoxNodeConfig(LabeledConfig):
     inline_size: int = Field(default=75, ge=1, le=65535)
     align: FlexAlignment = "center"
     auto_fit_disabled: bool = False
-    level: text_.Level = "p"
     value: str = ""
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("53b88f4a-efdf-4134-8473-fe70bbf77182")
+        )
+    )
 
 
 class ReadoutNodeConfig(LabeledConfig, vis.ReadoutConfig):
@@ -891,7 +1006,11 @@ class ReadoutNodeConfig(LabeledConfig, vis.ReadoutConfig):
     fill_color: color_.Ref | None = None
     stroke_color: color_.Ref | None = None
     inline_size: int | None = Field(default=None, ge=1, le=65535)
-    level: text_.Level = "h4"
+    text_style: text_.Ref = Field(
+        default_factory=lambda: text_.NamedRef(
+            type="named", key=UUID("6872c917-96da-4ec1-9353-f997de10c101")
+        )
+    )
 
 
 class CylinderNodeConfig(LabeledConfig, ScaledConfig):
@@ -906,44 +1025,10 @@ class CylinderNodeConfig(LabeledConfig, ScaledConfig):
     fill_color: color_.Ref | None = None
 
 
-class TankNodeConfig(LabeledConfig):
+class TankNodeConfig(TankSymbolConfig):
     """Is the configuration for tank vessel symbols."""
 
     variant: Literal["tank"] = "tank"
-    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    rolling_average: int = Field(default=1, ge=1, le=65535)
-    precision: int | None = Field(default=None, ge=0, le=17)
-    notation: notation_.Notation = "standard"
-    staleness_timeout: telem.TimeSpan = Field(
-        default=telem.TimeSpan(5000000000), ge=1000000000, le=9007199254740991
-    )
-    bounds: spatial.Endpoints = Field(
-        default_factory=lambda: spatial.Endpoints(lower=0, upper=100)
-    )
-    level_color: color_.Ref | None = None
-    axis_color: color_.Ref | None = None
-    text_color: color_.Ref | None = None
-    units: str = ""
-    level_hidden: bool = False
-    caret_side: spatial.OuterLocation = "right"
-    level: text_.Level = "small"
-    stroke_color: color_.Ref | None = None
-    fill_color: color_.Ref | None = None
-    dimensions: spatial.Dimensions = Field(
-        default_factory=lambda: spatial.Dimensions(width=125, height=200)
-    )
-    border_radius: border.Radius | None = None
-    shape: VesselShape | None = None
-    heads: VesselHeads | None = None
-    supports: VesselSupports | None = None
-    nozzles: dict[str, Nozzle] = Field(default_factory=dict)
-    caret_visible: bool = False
-    scale_visible: bool = False
-    side: spatial.OuterLocation = "left"
-    jacket_coverage: float | None = Field(
-        default=None, ge=10, le=100, allow_inf_nan=False
-    )
-    ends: Ends | None = None
 
 
 class GroupBoxNodeConfig(BaseModel):
@@ -954,6 +1039,20 @@ class GroupBoxNodeConfig(BaseModel):
     variant: Literal["group_box"] = "group_box"
     assembly: bool | None = None
     wall: Wall | None = None
+    label: LabelConfig = Field(
+        default_factory=lambda: LabelConfig(
+            max_inline_size=400,
+            align="start",
+            text_style=text_.NamedRef(
+                type="named", key=UUID("d0db7361-03b0-458d-9949-a09db6eee12a")
+            ),
+        )
+    )
+    stroke_color: color_.Ref | None = None
+    fill_color: color_.Ref | None = None
+    border_radius: int | None = Field(default=None, ge=0, le=65535)
+    padding: Padding | None = None
+    layout: GroupLayout | None = None
 
 
 class SymbolNodeConfig(LabeledConfig, ScaledConfig, vis.StalenessConfig):
@@ -1088,22 +1187,27 @@ class Schematic(BaseModel):
 
     Attributes:
         key: Is the unique identifier for this schematic.
+        handle: Names the schematic in files, links, and scripts. It is unique in its
+            folder.
         name: Is a human-readable name for the schematic.
+        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
+            draws plain ends.
         nodes: Contains all diagram nodes in the schematic.
         edges: Contains all connections between nodes.
         group: Is the group the schematic sits in, if any.
         project: Is the project that holds the schematic.
-        ends: Is how pipes join a symbol or tank that sets no ends of its own. Absent
-            draws plain ends.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str = Field(min_length=1)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
+    name: resource.Name = Field(min_length=1)
+    ends: Ends | None = None
     nodes: list[Node] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
-    ends: Ends | None = None
 
     @_override
     def __hash__(self) -> int:

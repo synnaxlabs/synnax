@@ -68,6 +68,8 @@ var _ = Describe("Repair", func() {
 		keys      []cesium.ChannelKey
 		// dataTypes holds the data type of each key that a spec writes.
 		dataTypes map[cesium.ChannelKey]telem.DataType
+		// units holds the unit of each key that a spec writes with one.
+		units map[cesium.ChannelKey]uint16
 		// capped holds the options that a spec adds to each open.
 		capped []cesium.Option
 		// logGen is the generation of the log whose frames a spec reads and damages.
@@ -164,6 +166,7 @@ var _ = Describe("Repair", func() {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:    dataTypes,
+			Units:    units,
 			Clock:    idx,
 			Channels: chs,
 			Start:    start,
@@ -643,6 +646,7 @@ var _ = Describe("Repair", func() {
 		fs, capped, logGen, held = xfs.NewMem(), nil, 1, 0
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
+		units = nil
 		dataTypes = testutil.Types(withIndex(idx, data, telem.Int64T)...)
 	})
 
@@ -1342,6 +1346,43 @@ var _ = Describe("Repair", func() {
 			}))
 		},
 	)
+
+	It("Should give a segment whose Create is lost the unknown unit, and list its "+
+		"channel once", func(ctx SpecContext) {
+		units = map[cesium.ChannelKey]uint16{data: 7}
+		write(ctx, stretch(10, 3), stretch(13, 2), stretch(15, 1))
+		breakCommits(0)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Unrecovered).To(BeEmpty())
+		Expect(rep.LostUnits).To(Equal([]cesium.ChannelKey{data}))
+		session(ctx, func(db *cesium.DB) {
+			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			Expect(samplesOf(f, data)).To(Equal([]int64{10, 11, 12, 13, 14, 15}))
+			Expect(
+				f.Get(data).Series,
+			).To(HaveEach(HaveField("Unit", telem.UnknownUnit)))
+			Expect(f.Get(idx).Series).To(HaveEach(HaveField("Unit", BeZero())))
+			commitFrames(ctx, db, keys, 20*telem.SecondTS, frame(keys, 20, 21))
+			later := (20 * telem.SecondTS).Range(22 * telem.SecondTS)
+			after := MustSucceed(db.Read(ctx, later, data))
+			Expect(samplesOf(after, data)).To(Equal([]int64{20, 21}))
+			Expect(after.Get(data).Series).To(HaveEach(HaveField("Unit", uint16(7))))
+		})
+	})
+
+	It("Should keep the unit of a segment that lost only a commit", func(
+		ctx SpecContext,
+	) {
+		units = map[cesium.ChannelKey]uint16{data: 7}
+		write(ctx, stretch(10, 3), stretch(13, 2), stretch(15, 1))
+		breakCommits(1)
+		rep := MustSucceed(repair(ctx, yes))
+		Expect(rep.Rebuilt).To(HaveLen(2))
+		Expect(rep.LostUnits).To(BeEmpty())
+		f := readKeys(ctx, data)
+		Expect(samplesOf(f, data)).To(Equal([]int64{10, 11, 12, 13, 14, 15}))
+		Expect(f.Get(data).Series).To(HaveEach(HaveField("Unit", uint16(7))))
+	})
 
 	// unknown creates a segment of a format version that no Core knows.
 	unknown := &log.Create{Segment: 1 << 40, Key: data, Clock: idx, Version: 1 << 15}
@@ -2545,7 +2586,9 @@ var _ = Describe("Repair", func() {
 		// part, and runs fn, whose records go to log 3.
 		partedBy := func(ctx context.Context, write, fn func(db *cesium.DB)) {
 			GinkgoHelper()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			capped = []cesium.Option{
 				cesium.WithClock(clock), watch,
@@ -2730,7 +2773,9 @@ var _ = Describe("Repair", func() {
 		) {
 			disk := &unreadFS{FS: fs}
 			fs = disk
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			clock := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			watch, taken := watchHeads()
 			capped = []cesium.Option{
 				cesium.WithClock(clock), watch,
@@ -3885,6 +3930,38 @@ var _ = Describe("Repair", func() {
 			Entry("a copy of the clock", true, int64(10), int64(11), int64(12),
 				int64(13), int64(14), int64(15)),
 		)
+
+		It("Should take the unit of a segment with no Create from its copy", func(
+			ctx SpecContext,
+		) {
+			units = map[cesium.ChannelKey]uint16{data: 7}
+			capped = []cesium.Option{cesium.WithFileSizeCap(extra + 48)}
+			var (
+				name string
+				old  []byte
+			)
+			session(ctx, func(db *cesium.DB) {
+				commitFrames(ctx, db, keys, 10*telem.SecondTS,
+					frameAt(keys, dense(10, 11)), frame(keys, 12, 13),
+					frame(keys, 14, 15))
+				before := segmentIDs(data)[0]
+				name = segmentPath(data, before)
+				old = MustSucceed(xfs.ReadFile(fs, name))
+				del(ctx, db, keys[1:], 10, 12)
+				Eventually(func() []uint64 { return segmentIDs(data) }).
+					ShouldNot(ContainElement(before))
+			})
+			within(ctx, func(*cesium.DB) {})
+			// A crash before the removal of the old file leaves it.
+			Expect(xfs.WriteFile(fs, name, old)).To(Succeed())
+			breakCommits(0)
+			rep := MustSucceed(repair(ctx, yes))
+			Expect(rep.LostUnits).To(BeEmpty())
+			Expect(rep.Skipped).ToNot(ContainElement(HaveField("Kind", "Replace")))
+			f := readKeys(ctx, data)
+			Expect(samplesOf(f, data)).To(Equal([]int64{12, 13, 14, 15}))
+			Expect(f.Get(data).Series).To(HaveEach(HaveField("Unit", uint16(7))))
+		})
 
 		It("Should not place the data of a gap when the copy of its clock fails its "+
 			"check", func(ctx SpecContext) {
@@ -5346,7 +5423,9 @@ var _ = Describe("Repair", func() {
 		// segment a candidate for a rewrite, holds the rewrite until the last delete,
 		// and then waits for it.
 		clockRewrite := func(ctx context.Context) (func(*cesium.DB) func(), *uint64) {
-			fake := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+			fake := timetestutil.NewClock(
+				time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+			)
 			// The clock fills its segment. The segment of the data stays open, so only
 			// the clock is rewritten.
 			capped = []cesium.Option{
@@ -5450,7 +5529,7 @@ var _ = Describe("Repair", func() {
 			"its copy holds its stamps and a cut takes out another clock segment",
 			func(ctx SpecContext) {
 				fake := timetestutil.NewClock(
-					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+					time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
 				)
 				capped = []cesium.Option{
 					cesium.WithFileSizeCap(extra + 88),
@@ -7690,6 +7769,8 @@ var _ = Describe("Repair", func() {
 				Reason:  "the repair places none of its samples",
 				Name:    name + ".unrecovered",
 			}}))
+			// No sample keeps the unknown unit of the segment.
+			Expect(rep.LostUnits).To(BeEmpty())
 			kept(ctx, name, b)
 		})
 

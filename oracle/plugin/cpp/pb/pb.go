@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package pb
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -169,7 +168,7 @@ func isArrayWrapper(entry resolution.Type, table *resolution.Table) bool {
 	if omit.IsSkipped(entry, "cpp") || omit.IsSkipped(entry, "pb") {
 		return false
 	}
-	if !hasPBFlag(entry) || !hasExplicitPBName(entry) {
+	if !hasExplicitPBName(entry) {
 		return false
 	}
 	form, ok := entry.Form.(resolution.DistinctForm)
@@ -226,11 +225,15 @@ func (p *Plugin) generateOutput(
 ) ([]byte, error) {
 	structs := o.structs[outputPath]
 	unions := o.unions[outputPath]
+	distinct := o.distinct[outputPath]
 	var namespace, filePath string
-	if len(structs) > 0 {
+	switch {
+	case len(structs) > 0:
 		namespace, filePath = structs[0].Namespace, structs[0].FilePath
-	} else if len(unions) > 0 {
+	case len(unions) > 0:
 		namespace, filePath = unions[0].Namespace, unions[0].FilePath
+	case len(distinct) > 0:
+		namespace, filePath = distinct[0].Namespace, distinct[0].FilePath
 	}
 	enums := enum.CollectReferenced(structs, req.Resolutions)
 	// Standalone pb enums must translate even when no sibling pb struct references
@@ -245,6 +248,7 @@ func (p *Plugin) generateOutput(
 		outputPath,
 		structs,
 		unions,
+		distinct,
 		enums,
 		namespace,
 		filePath,
@@ -275,6 +279,7 @@ func (p *Plugin) generateProto(
 	outputPath string,
 	structs []resolution.Type,
 	unions []resolution.Type,
+	distinct []resolution.Type,
 	enums []resolution.Type,
 	namespace string,
 	filePath string,
@@ -302,7 +307,7 @@ func (p *Plugin) generateProto(
 	data.AddInternal(data.jsonInclude(outputPath))
 	data.AddInternal("x/cpp/errors/errors.h")
 	data.AddInternal("x/cpp/pb/pb.h")
-	addProtoIncludes(data, append(slices.Clone(structs), unions...))
+	addProtoIncludes(data, slices.Concat(structs, unions, distinct))
 	p.addStructTranslators(data, structs)
 	p.addUnionTranslators(data, unions)
 	if slices.ContainsFunc(data.Translators, func(t translatorData) bool {
@@ -316,11 +321,7 @@ func (p *Plugin) generateProto(
 		len(data.ArrayWrappers) == 0 && len(data.UnionTranslators) == 0 {
 		return nil, nil
 	}
-	var buf bytes.Buffer
-	if err := protoTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(protoTemplate, data)
 }
 
 // addProtoIncludes includes the generated protobuf header of each type's pb output
@@ -418,7 +419,7 @@ func (p *Plugin) addArrayWrappers(
 		if omit.IsSkipped(dt, "cpp") || omit.IsSkipped(dt, "pb") {
 			continue
 		}
-		if !hasPBFlag(dt) || !hasExplicitPBName(dt) {
+		if !hasExplicitPBName(dt) {
 			continue
 		}
 		form, ok := dt.Form.(resolution.DistinctForm)
@@ -1467,7 +1468,7 @@ func (p *Plugin) generateArrayConversion(
 		)
 	}
 
-	elemType := typeRef.TypeArgs[0]
+	elemType := typeParamDefault(typeRef.TypeArgs[0])
 	return p.generateArrayElementConversion(
 		cppFieldName,
 		pbAccessorName,
@@ -1475,6 +1476,15 @@ func (p *Plugin) generateArrayConversion(
 		field.Optional,
 		data,
 	)
+}
+
+// typeParamDefault returns the default of the type parameter ref, or ref when it is not
+// a type parameter with a default.
+func typeParamDefault(ref resolution.TypeRef) resolution.TypeRef {
+	for ref.TypeParam != nil && ref.TypeParam.HasDefault() {
+		ref = *ref.TypeParam.Default
+	}
+	return ref
 }
 
 // distinctStructBase returns the struct that ref stands for when ref resolves to a
@@ -1710,11 +1720,69 @@ func primitiveArrayConversion(
 }
 
 // elementConversion returns the per-item statements that translate an array element
-// that proto cannot hold as is: a uuid or bytes (directly or through aliases and
-// distinct types), a type hand-written in C++, or an enum. toPB takes the proto adder
-// and fromPB takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read
-// the loop variable item.
+// that proto cannot hold as is: a type parameter, a uuid or bytes (directly or through
+// aliases and distinct types), a type hand-written in C++, or an enum. toPB takes the
+// proto adder and fromPB takes the C++ container prefix ("cpp.field." or
+// "cpp.field->"). Both read the loop variable item.
 func (p *Plugin) elementConversion(
+	elemType resolution.TypeRef,
+	data *templateData,
+) (toPB, fromPB func(string) string, ok bool) {
+	if elemType.TypeParam != nil {
+		toPB, fromPB = typeParamElementConversion(elemType.TypeParam.Name)
+		return toPB, fromPB, true
+	}
+	if toPB, fromPB, ok = primitiveElementConversion(elemType, data); ok {
+		return toPB, fromPB, true
+	}
+	resolved, _, ok := resolution.Dealias(elemType, data.table)
+	if !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
+		omit.IsSkipped(resolved, "cpp") {
+		cppName := handWrittenName(resolved, data)
+		toPB = func(add string) string {
+			return add + "(item.to_proto());"
+		}
+		fromPB = func(dst string) string {
+			return dst + fmt.Sprintf("push_back(%s::from_proto(item));", cppName)
+		}
+		return toPB, fromPB, true
+	}
+	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
+		return narrowElementConversion(elemType, data)
+	}
+	if resolution.DropsUnknown(resolved) {
+		toPB, fromPB = dropUnknownElementConversion(resolved, data)
+		return toPB, fromPB, true
+	}
+	toPB, fromPB = enumElementConversion(resolved, data)
+	return toPB, fromPB, true
+}
+
+// typeParamElementConversion returns the statements of elementConversion for an element
+// of the type parameter name, which proto holds as an Any.
+func typeParamElementConversion(name string) (toPB, fromPB func(string) string) {
+	toPB = func(add string) string {
+		return fmt.Sprintf(`auto [v, err] = x::json::to_any(x::json::to_json(item));
+            if (err) return {{}, err};
+            *%s() = v;`, add)
+	}
+	fromPB = func(dst string) string {
+		return fmt.Sprintf(`auto [v, err] = x::json::from_any(item);
+            if (err) return {{}, err};
+            x::json::Parser parser(v);
+            auto value = parser.field<%s>();
+            if (parser.error()) return {{}, parser.error()};
+            `, name) + dst + "push_back(std::move(value));"
+	}
+	return toPB, fromPB
+}
+
+// primitiveElementConversion returns the statements of elementConversion for an element
+// that resolves to a uuid, bytes, a record, or any.
+func primitiveElementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
@@ -1724,9 +1792,9 @@ func (p *Plugin) elementConversion(
 			return add + "(item.to_string());"
 		}
 		fromPB = func(dst string) string {
-			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
+			return `auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
-            %spush_back(v);`, dst)
+            ` + dst + "push_back(v);"
 		}
 		return toPB, fromPB, true
 	case "bytes":
@@ -1760,30 +1828,7 @@ func (p *Plugin) elementConversion(
 		}
 		return toPB, fromPB, true
 	}
-	resolved, _, ok := resolution.Dealias(elemType, data.table)
-	if !ok {
-		return narrowElementConversion(elemType, data)
-	}
-	if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct &&
-		omit.IsSkipped(resolved, "cpp") {
-		cppName := handWrittenName(resolved, data)
-		toPB = func(add string) string {
-			return add + "(item.to_proto());"
-		}
-		fromPB = func(dst string) string {
-			return fmt.Sprintf("%spush_back(%s::from_proto(item));", dst, cppName)
-		}
-		return toPB, fromPB, true
-	}
-	if _, ok := resolved.Form.(resolution.EnumForm); !ok {
-		return narrowElementConversion(elemType, data)
-	}
-	if resolution.DropsUnknown(resolved) {
-		toPB, fromPB = dropUnknownElementConversion(resolved, data)
-		return toPB, fromPB, true
-	}
-	toPB, fromPB = enumElementConversion(resolved, data)
-	return toPB, fromPB, true
+	return nil, nil, false
 }
 
 // narrowElementConversion returns the per-item statements that translate an integer
@@ -1901,7 +1946,7 @@ func (p *Plugin) generateMapConversion(
 	forward, backward = p.generateMapLoops(field, src, dst, data)
 	if len(field.Type.TypeArgs) >= 2 {
 		if key.ResolvePrimitive(field.Type.TypeArgs[0], data.table) == "uuid" {
-			forward = strings.ReplaceAll(forward, "[k] = ", "[k.to_string()] = ")
+			forward = strings.ReplaceAll(forward, "[k]", "[k.to_string()]")
 		}
 		backward = p.checkMapKeys(field.Type.TypeArgs[0], backward, data)
 	}
@@ -1933,10 +1978,11 @@ func (p *Plugin) checkMapKeys(
 	if members, ok := stringEnumMembers(keyRef, data); ok {
 		return checkMapKey(backward, members)
 	}
-	if key.ResolvePrimitive(keyRef, data.table) == "uuid" {
+	primitive := key.ResolvePrimitive(keyRef, data.table)
+	if primitive == "uuid" {
 		return parseMapKey(backward)
 	}
-	if narrow := narrowType(key.ResolvePrimitive(keyRef, data.table)); narrow != "" {
+	if narrow := narrowType(primitive); narrow != "" {
 		return narrowMapKey(backward, narrow)
 	}
 	return backward
@@ -1948,7 +1994,7 @@ func narrowMapKey(backward, keyType string) string {
 	check := fmt.Sprintf(`
         auto [key, key_err] = x::pb::narrow<%s>(k);
         if (key_err) return {{}, key_err};`, keyType)
-	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k] = ", "[key] = ")
+	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k]", "[key]")
 }
 
 // parseMapKey rewrites a map's backward loop so that it parses each protobuf key as a
@@ -1957,7 +2003,7 @@ func parseMapKey(backward string) string {
 	check := `
         auto [key, key_err] = x::uuid::UUID::parse(k);
         if (key_err) return {{}, key_err};`
-	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k] = ", "[key] = ")
+	return strings.ReplaceAll(prependToMapLoop(backward, check), "[k]", "[key]")
 }
 
 // checkMapKey rewrites a map's backward loop so that it returns a validation error for
@@ -2017,14 +2063,25 @@ func (p *Plugin) generateMapLoops(
 		return "// TODO: map without enough type args", "// TODO: map without enough type args"
 	}
 
-	valueType := distinctStructBase(typeRef.TypeArgs[1], data.table)
+	valueType := typeParamDefault(typeRef.TypeArgs[1])
+	if valueType.TypeParam != nil {
+		return typeParamMapLoops(src, dst, accessorName, valueType.TypeParam.Name)
+	}
+	valueType = distinctStructBase(valueType, data.table)
 	if inst, ok := instance.Of(valueType, data.rawNs, data.table); ok {
-		return instanceMapLoops(src, dst, accessorName, p.addInstance(inst, data))
+		name := p.addInstance(inst, data)
+		return callMapLoops(
+			src,
+			dst,
+			accessorName,
+			name+"_to_proto",
+			name+"_from_proto",
+		)
 	}
-	if key.ResolvePrimitive(valueType, data.table) == "uuid" {
+	primitive := key.ResolvePrimitive(valueType, data.table)
+	switch primitive {
+	case "uuid":
 		return uuidMapLoops(src, dst, accessorName)
-	}
-	switch key.ResolvePrimitive(valueType, data.table) {
 	case "record":
 		data.AddInternal("x/cpp/json/struct.h")
 		return recordMapLoops(src, dst, accessorName)
@@ -2038,6 +2095,16 @@ func (p *Plugin) generateMapLoops(
 	value, _, dealiased := resolution.Dealias(valueType, data.table)
 
 	if dealiased {
+		if _, isUnion := value.Form.(resolution.UnionForm); isUnion {
+			toProto, fromProto := p.unionTranslatorNames(value, data)
+			return callMapLoops(src, dst, accessorName, toProto, fromProto)
+		}
+		if _, isDistinct := value.Form.(resolution.DistinctForm); isDistinct &&
+			omit.IsSkipped(value, "cpp") {
+			return handWrittenMapLoops(
+				src, dst, accessorName, handWrittenName(value, data),
+			)
+		}
 		if _, isStruct := value.Form.(resolution.StructForm); isStruct {
 			return p.structMapLoops(src, dst, accessorName, value, valueType, data)
 		}
@@ -2046,25 +2113,63 @@ func (p *Plugin) generateMapLoops(
 		}
 	}
 
-	primitive := key.ResolvePrimitive(valueType, data.table)
 	return primitiveMapLoops(src, dst, accessorName, primitive)
 }
 
-// instanceMapLoops translates a map whose values are the generic instance name.
-func instanceMapLoops(
+// callMapLoops translates a map whose values the functions toProto and fromProto
+// translate.
+func callMapLoops(
+	src, dst, accessorName, toProto, fromProto string,
+) (forward, backward string) {
+	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
+        auto [pb_v, err] = %s(v);
+        if (err) return {{}, err};
+        (*pb.mutable_%s())[k] = pb_v;
+    }`, src, toProto, accessorName)
+	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
+        auto [cpp_v, err] = %s(v);
+        if (err) return {{}, err};
+        %s[k] = cpp_v;
+    }`, accessorName, fromProto, dst)
+	return forward, backward
+}
+
+// typeParamMapLoops translates a map whose values are the type parameter name, which
+// proto holds as an Any.
+func typeParamMapLoops(
 	src, dst, accessorName, name string,
 ) (forward, backward string) {
 	forward = fmt.Sprintf(`for (const auto& [k, v] : %s) {
-        auto [pb_v, err] = %s_to_proto(v);
+        auto [pb_v, err] = x::json::to_any(x::json::to_json(v));
         if (err) return {{}, err};
         (*pb.mutable_%s())[k] = pb_v;
-    }`, src, name, accessorName)
+    }`, src, accessorName)
 	backward = fmt.Sprintf(`for (const auto& [k, v] : pb.%s()) {
-        auto [cpp_v, err] = %s_from_proto(v);
+        auto [json_v, err] = x::json::from_any(v);
         if (err) return {{}, err};
-        %s[k] = cpp_v;
+        x::json::Parser parser(json_v);
+        auto cpp_v = parser.field<%s>();
+        if (parser.error()) return {{}, parser.error()};
+        %s[k] = std::move(cpp_v);
     }`, accessorName, name, dst)
 	return forward, backward
+}
+
+// handWrittenMapLoops translates a map whose values are the type cppName, hand-written
+// in C++, through its to_proto and from_proto members.
+func handWrittenMapLoops(
+	src, dst, accessorName, cppName string,
+) (forward, backward string) {
+	return fmt.Sprintf(
+			"for (const auto& [k, v] : %s) (*pb.mutable_%s())[k] = v.to_proto()",
+			src,
+			accessorName,
+		), fmt.Sprintf(
+			"for (const auto& [k, v] : pb.%s()) %s[k] = %s::from_proto(v);",
+			accessorName,
+			dst,
+			cppName,
+		)
 }
 
 // primitiveMapLoops translates a map whose values are primitive. A value that proto

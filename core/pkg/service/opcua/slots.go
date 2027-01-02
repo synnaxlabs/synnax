@@ -10,18 +10,17 @@
 package opcua
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -36,20 +35,11 @@ func nodeTypes(dt telem.DataType) []telem.DataType {
 		return []telem.DataType{dt, telem.StringT}
 	case dt == telem.BooleanT || dt == telem.Uint8T:
 		return config.SwitchTypes()
-	case config.IsNumber(dt):
+	case unit.Measures(dt):
 		return config.AnalogTypes()
 	default:
 		return []telem.DataType{dt}
 	}
-}
-
-func checkServer(key *server.Key) error {
-	if key != nil {
-		return nil
-	}
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, "choose a server"), "device",
-	)
 }
 
 // slot returns the slot of the channel key held in field of ch, the entry i of a
@@ -66,20 +56,13 @@ func slot(
 	if ch.NodeName != "" {
 		entry = fmt.Sprintf("%s (%s)", ch.NodeName, ch.NodeID)
 	}
-	s := config.Slot{
-		Path:         []string{"channels", ch.Key, field},
-		Position:     []string{"channels", strconv.Itoa(i), field},
-		Channel:      held,
-		Entry:        entry,
-		Name:         cmp.Or(ch.Name, name),
-		NamePosition: []string{"channels", strconv.Itoa(i), "name"},
-		DataType:     dataType,
-		Accepts:      nodeTypes(dataType),
-		Converts:     config.IsNumber(dataType),
-		Disabled:     ch.Disabled,
-	}
-	if ch.Name == "" && ch.NodeName == "" {
-		s.Name = ""
+	s := config.EntrySlot(ch.Key, i, field, "name")
+	s.Channel, s.Entry, s.Disabled = held, entry, ch.Disabled
+	s.Name, s.Default = ch.Name, name
+	s.DataType, s.Accepts = dataType, nodeTypes(dataType)
+	s.Converts = unit.Measures(dataType)
+	if ch.NodeName == "" {
+		s.Default = ""
 		s.Unnamed = validate.PathedError(
 			errors.Wrapf(
 				validate.ErrValidation,
@@ -91,6 +74,20 @@ func slot(
 	return s
 }
 
+// heldTypes returns the data type of each channel that an entry of c holds.
+func heldTypes(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	channels *channel.Service,
+	c *ReadConfig,
+) (map[channel.Key]telem.DataType, error) {
+	keys := make(set.Set[channel.Key], len(c.Channels))
+	for _, ch := range c.Channels {
+		keys.Add(ch.Channel)
+	}
+	return config.ChannelTypes(ctx, snap, channels, keys)
+}
+
 // readSlots returns a function that returns the channel of each input of a config, and
 // after it the channel of its raw readings when the input saves them.
 func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
@@ -99,14 +96,10 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		snap gorp.Snapshot,
 		c *ReadConfig,
 	) ([]config.Slot, error) {
-		if err := checkServer(c.Device); err != nil {
+		if err := config.CheckChosen(c.Device, "server"); err != nil {
 			return nil, err
 		}
-		keys := make(set.Set[channel.Key], len(c.Channels))
-		for _, ch := range c.Channels {
-			keys.Add(ch.Channel)
-		}
-		held, err := config.ChannelTypes(ctx, snap, channels, keys)
+		held, err := heldTypes(ctx, snap, channels, c)
 		if err != nil {
 			return nil, err
 		}
@@ -117,14 +110,11 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 				config.EntryType(ch.DataType, held[ch.Channel]),
 				channel.EscapeName(ch.NodeName),
 			)
-			if ch.Scale != nil {
-				s = s.Scaled()
-			}
-			s = s.Decimals()
+			s.Scale = ch.Scale
+			s = s.Input()
 			if ch.Field != "" {
 				s.Entry = ch.Field + " of " + s.Entry
 			}
-			s.Exclusive = true
 			slots = append(slots, s)
 			if ch.Raw != nil {
 				slots = append(slots, s.Raw(ch.Raw.Channel))
@@ -142,7 +132,7 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 		snap gorp.Snapshot,
 		c *WriteConfig,
 	) ([]config.Slot, error) {
-		if err := checkServer(c.Device); err != nil {
+		if err := config.CheckChosen(c.Device, "server"); err != nil {
 			return nil, err
 		}
 		keys := make(set.Set[channel.Key], len(c.Channels))
@@ -161,8 +151,8 @@ func writeSlots(channels *channel.Service) config.SlotsFunc[*WriteConfig] {
 				channel.EscapeName(ch.NodeName)+"_cmd",
 			)
 			// The Driver skips a command that it cannot convert.
-			slots[i].AnyKind = true
-			slots[i].Exclusive = true
+			slots[i].Misfit = config.MisfitKeep
+			slots[i].Exclusive, slots[i].Command = true, true
 		}
 		return slots, nil
 	}

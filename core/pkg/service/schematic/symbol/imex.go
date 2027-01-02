@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions"
 )
@@ -37,11 +38,23 @@ func (*Service) Match(body map[string]any) bool {
 // RequiresLinks reports false: the file holds no channel link.
 func (*Service) RequiresLinks() bool { return false }
 
+// Format implements imex.Importer.
+func (*Service) Format(string) imex.Format {
+	return imex.Format{
+		Type:       resource.TypeSchematicSymbol,
+		Version:    versions.Latest,
+		Definition: versions.Definition,
+		Links:      versions.Links,
+	}
+}
+
 // Decode decodes env into a Symbol that its Write creates in opts.Group, with the
-// project of that group. opts.Parent is ignored. The key and the project on the wire
-// are discarded so every import mints a new resource. A state keeps an enumeration that
-// the Core has and clears one that it lacks. An unknown envelope version is a
-// path-scoped validation error.
+// project of that group. The key and the project on the wire are discarded: a new
+// record gets a new key, and opts.Record keeps its own. With no group, a new symbol is
+// in the project of a file of a tree (project.SharedOwner) and global for any other
+// file, and opts.Record keeps its project. A state keeps an enumeration that the Core
+// has and clears one that it lacks. An unknown envelope version is a path-scoped
+// validation error.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	sym, err := versions.DecodeImExEnvelope(ctx, env)
 	if err != nil {
@@ -56,9 +69,18 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &sym); err != nil {
 			return resource.ID{}, err
 		}
-		sym.Group = opts.Group
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		sym.Group, sym.Project = opts.Group, owner
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
-		if err := w.Create(ctx, &sym); err != nil {
+		if opts.Record != nil {
+			err = w.replace(ctx, *opts.Record, &sym)
+		} else {
+			err = w.Create(ctx, &sym)
+		}
+		if err != nil {
 			return resource.ID{}, err
 		}
 		return sym.ResourceID(), nil

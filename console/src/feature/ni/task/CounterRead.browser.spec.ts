@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, type task } from "@synnaxlabs/client";
+import { ni, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { caseconv, type closedBounds, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -27,6 +27,7 @@ import {
   saveRawReading,
 } from "@/platform/scale/testutil";
 import {
+  awaitChannelSlots,
   clickDeploy,
   createWithHook,
   deployAndAwaitTask,
@@ -149,6 +150,7 @@ describe("CounterRead", () => {
       createConfig([createChannel(type, 0, { ...overrides, name: "chan" })]),
     );
     fireEvent.click(await findChannelListItem("chan"));
+    await awaitChannelSlots(client, draft.key);
     await clickNewScale();
     const s = await awaitScaleOf(client, draft.key);
     expect(s.name).toMatch(/^chan/);
@@ -432,6 +434,26 @@ describe("CounterRead channel names", () => {
     const identifier = id.create();
     await client.ni.devices.dispatch(
       dev.key,
+      ni.device.set({ path: ["identifier"], value: identifier }),
+    );
+    expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();
+  });
+
+  it("should follow an identifier that another client changes, after an edit names another device", async () => {
+    const [first, second] = [
+      await createNIDevice(client),
+      await createNIDevice(client),
+    ];
+    const channel = createChannel("ci_frequency", 1, { device: first.key });
+    const { draft } = await renderCounterRead(createConfig([channel]));
+    await findChannelListItem(`${first.identifier}_ctr_1`);
+    const path = ["config", "channels", channel.key, "device"];
+    await client.tasks.dispatch(draft.key, task.set({ path, value: second.key }));
+    await findChannelListItem(`${second.identifier}_ctr_1`);
+    const other = createTestClient();
+    const identifier = id.create();
+    await other.ni.devices.dispatch(
+      second.key,
       ni.device.set({ path: ["identifier"], value: identifier }),
     );
     expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();

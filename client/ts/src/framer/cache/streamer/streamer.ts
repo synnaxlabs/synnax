@@ -203,6 +203,8 @@ export class Multiplexed {
   // The keys the current stream acked. A drop clears them until the stream reopens.
   private acked = new Set<channel.Key>();
   private readonly ackWaiters = new Set<AckWaiter>();
+  // Counts the calls of renewUnit for each key that the stream did not renew yet.
+  private readonly renewals = new Map<channel.Key, number>();
 
   constructor(props: MultiplexedProps) {
     const {
@@ -279,6 +281,19 @@ export class Multiplexed {
   }
 
   /**
+   * Streams the channel in the unit that it has now. The stream drops the samples of
+   * the key, and does not count the key as acked, until the Core sends it in that unit.
+   * Does nothing for a key with no demand.
+   */
+  renewUnit(key: channel.Key): void {
+    if (this.connMu.closed || !this.entriesByKey.has(key)) return;
+    this.renewals.set(key, (this.renewals.get(key) ?? 0) + 1);
+    this.setAcked(this.acked);
+    this.flushBuffers([key]);
+    this.scheduleReconcile();
+  }
+
+  /**
    * Resolves when the stream carries the keys and the Core has acked them, so the
    * stream delivers every sample written after it resolves.
    * @param signal - Rejects the wait with its reason when it aborts.
@@ -310,8 +325,8 @@ export class Multiplexed {
   }
 
   private setAcked(keys: Set<channel.Key>): void {
-    this.acked = keys;
-    this.props.store.setAcked(keys);
+    this.acked = keys.difference(this.renewals);
+    this.props.store.setAcked(this.acked);
     this.settleAckWaiters();
   }
 
@@ -521,6 +536,8 @@ export class Multiplexed {
       const arrKeys = Array.from(desired);
       const untimedKeys = Array.from(untimed);
       const fresh = arrKeys.filter((k) => !this.sentKeys.has(k));
+      const renewals = new Map(this.renewals);
+      const renewedUnits = arrKeys.filter((k) => renewals.has(k));
       try {
         if (desired.size === 0) {
           const removed = this.sentKeys;
@@ -539,7 +556,8 @@ export class Multiplexed {
           desired.size === this.sentKeys.size &&
           desired.isSubsetOf(this.sentKeys) &&
           untimed.size === this.sentUntimed.size &&
-          untimed.isSubsetOf(this.sentUntimed)
+          untimed.isSubsetOf(this.sentUntimed) &&
+          renewedUnits.length === 0
         )
           return this.releaseDeferred();
         const removed = Array.from(this.sentKeys).filter((k) => !desired.has(k));
@@ -580,8 +598,17 @@ export class Multiplexed {
             this.setAcked(
               new Set(Array.from(this.acked).filter((k) => !timed.includes(k))),
             );
-          await this.streamer.update(arrKeys, { waitForAck: true, untimedKeys });
+          await this.streamer.update(arrKeys, {
+            waitForAck: true,
+            untimedKeys,
+            renewedUnits,
+          });
         }
+        // A unit that changed again since is renewed again.
+        renewals.forEach((count, key) => {
+          if (this.renewals.get(key) === count) this.renewals.delete(key);
+          else this.scheduleReconcile();
+        });
         this.sentKeys = desired;
         this.sentUntimed = untimed;
         this.setAcked(new Set(desired));
@@ -669,6 +696,7 @@ export class Multiplexed {
         // Group series by key in one pass; per-key get() scans the whole frame.
         const grouped: Map<channel.Key, Series[]> = new Map();
         frame.forEach((k, s) => {
+          if (this.renewals.has(k as channel.Key)) return;
           map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
         });
         const timeOf = (s: Series): Series | undefined => heldTime(frame, s);

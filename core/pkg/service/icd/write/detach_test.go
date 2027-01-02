@@ -126,6 +126,18 @@ var _ = Describe("Detach", func() {
 			},
 		)
 
+		It("Should drop a disabled binding of a field that is gone", func(
+			ctx SpecContext,
+		) {
+			withFields(value)
+			store(ctx)
+			wm.Bindings, wm.DisabledBindings = wm.Bindings[:1], wm.Bindings[1:]
+			items := []item{{wm: &wm}}
+			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeTrue())
+			Expect(items[0].wm.Bindings).To(HaveLen(1))
+			Expect(items[0].wm.DisabledBindings).To(BeEmpty())
+		})
+
 		It("Should report no change when of skips every item", func(ctx SpecContext) {
 			items := []item{{name: "a"}}
 			Expect(write.DetachEach(ctx, db, resolver, items, of, with)).To(BeFalse())

@@ -688,7 +688,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Rack:    rackSvc.EmbeddedKey,
 			HostKey: 1,
 		}))
-		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db}))
+		MustOpen(arc.OpenTable(ctx, arc.TableConfig{DB: db, Status: statusSvc}))
 		// The Arcs the Arc fixtures run.
 		Expect(gorp.NewCreate[arc.Key, *arc.Arc]().Entries(&[]*arc.Arc{
 			{Variant: arc.AutomationArc{Base: arc.Base{
@@ -1160,14 +1160,16 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			if t, ok := revealed["time"]; ok {
 				revealed["time"] = name(t)
 			}
-			bindings := as[[]any](revealed["bindings"])
-			revealedBindings := make([]any, len(bindings))
-			for j, b := range bindings {
-				binding := maps.Clone(as[map[string]any](b))
-				binding["field"] = name(binding["field"])
-				revealedBindings[j] = binding
+			for _, list := range []string{"bindings", "disabled_bindings"} {
+				bindings := as[[]any](revealed[list])
+				revealedBindings := make([]any, len(bindings))
+				for j, b := range bindings {
+					binding := maps.Clone(as[map[string]any](b))
+					binding["field"] = name(binding["field"])
+					revealedBindings[j] = binding
+				}
+				revealed[list] = revealedBindings
 			}
-			revealed["bindings"] = revealedBindings
 			return revealed
 		}
 		revealed := maps.Clone(ep)
@@ -1330,7 +1332,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
 				Expect(
 					MustSucceed(
-						store.Decode(ctx, store.Version(), imported.Config),
+						store.Decode(ctx, store.Format().Version, imported.Config),
 					).Normalize(ctx, db),
 				).
 					To(Equal(imported.Config))

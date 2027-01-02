@@ -74,7 +74,6 @@ const (
 	TypeNIChassis      Type = versions.TypeNIChassis
 	TypeNIDevice       Type = versions.TypeNIDevice
 	TypeOPCUAServer    Type = versions.TypeOPCUAServer
-	TypeArcDirectory   Type = versions.TypeArcDirectory
 	// TypeSecret identifies a secret.
 	TypeSecret Type = versions.TypeSecret
 	// TypeCertificate identifies a certificate.
@@ -117,6 +116,10 @@ const (
 	TypeGitRemote Type = versions.TypeGitRemote
 	// TypeRetentionRule identifies a retention rule.
 	TypeRetentionRule Type = versions.TypeRetentionRule
+	// TypeTextStyle identifies a text style.
+	TypeTextStyle Type = versions.TypeTextStyle
+	// TypeArcFolder identifies a folder of Arcs.
+	TypeArcFolder Type = versions.TypeArcFolder
 )
 
 // ID is a unique identifier for a Resource. An example:
@@ -128,6 +131,10 @@ const (
 // unique for a particular resource (e.g. channel), it might not be unique across all
 // resources. We need something universally unique across the entire Synnax Core.
 type ID = versions.ID
+
+// Name is the name that a person gives a record. The Core refuses to store one that is
+// empty, that is only whitespace, or that has whitespace at its start or end.
+type Name = versions.Name
 
 // Resource is the ID and name of a record of any type.
 type Resource struct {

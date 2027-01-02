@@ -7,15 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from __future__ import annotations
-
 import json
 import os
-import shutil
 import tempfile
-from typing import Annotated, Literal, TypeAlias
-
-from pydantic import BaseModel, Field, TypeAdapter
+from typing import Any
 
 import synnax as sy
 from console.case import ConsoleCase
@@ -24,36 +19,8 @@ from console.plot import Plot
 from console.schematic.schematic import Schematic
 from console.table import Table
 from framework.utils import get_fixture_path, resolve_channel_placeholders
-from x.spatial import Direction
 
 EXPECTED_PAGES = ["Metrics Plot", "Metrics Schematic", "Metrics Log", "Metrics Table"]
-
-
-class _ResourceTab(sy.panel.TabBase):
-    """A resource tab of an exported panel. Its resource is a member path, not a
-    resource ID."""
-
-    variant: Literal["resource"] = "resource"
-    resource: str
-
-
-class _Leaf(BaseModel):
-    variant: Literal["leaf"] = "leaf"
-    tabs: list[
-        Annotated[_ResourceTab | sy.panel.ViewTab, Field(discriminator="variant")]
-    ]
-
-
-class _Split(BaseModel):
-    variant: Literal["split"] = "split"
-    direction: Direction
-    size: float
-    first: _Node
-    last: _Node
-
-
-_Node: TypeAlias = Annotated[_Leaf | _Split, Field(discriminator="variant")]
-_NODE: TypeAdapter[_Leaf | _Split] = TypeAdapter(_Node)
 
 
 class Project(ConsoleCase):
@@ -280,34 +247,38 @@ class Project(ConsoleCase):
         for p in EXPECTED_PAGES:
             self.console.layout.close_tab(p)
 
-        # The bundle holds a manifest naming the project, one envelope per member
-        # document, and one envelope per panel whose resource tabs reference the member
-        # files by path.
-        with open(
-            os.path.join(self._export_dir, "manifest.json"), encoding="utf-8"
-        ) as f:
-            manifest = json.load(f)
-        assert manifest["type"] == "project", f"Unexpected manifest: {manifest}"
-        assert manifest["version"] == 1, f"Unexpected manifest: {manifest}"
-        assert manifest["name"] == "ImportSpace", f"Unexpected manifest: {manifest}"
+        # The export holds a file that names the project, one file per record in the
+        # folder of its type, and panels whose tabs name the records. The name of a
+        # folder is in lower case.
+        root = os.path.join(self._export_dir, "projects", "ImportSpace".lower())
 
-        def collect_references(node: _Leaf | _Split, out: list[str]) -> None:
-            if isinstance(node, _Leaf):
+        def read(*path: str) -> dict[str, Any]:
+            with open(os.path.join(root, *path), encoding="utf-8") as f:
+                content: dict[str, Any] = json.load(f)
+            return content
+
+        header = read("project.json")
+        assert header["type"] == "project", f"Unexpected project file: {header}"
+        assert header["name"] == "ImportSpace", f"Unexpected project file: {header}"
+
+        # The key of a tab's resource in a file is the path of the record.
+        def collect_shown(
+            node: sy.panel.Node, out: list[tuple[str, str | None]]
+        ) -> None:
+            if isinstance(node, sy.panel.LeafNode):
                 out.extend(
-                    tab.resource for tab in node.tabs if isinstance(tab, _ResourceTab)
+                    (tab.resource.type, tab.resource.key)
+                    for tab in node.tabs
+                    if isinstance(tab, sy.panel.ResourceTab)
                 )
                 return
-            collect_references(node.first, out)
-            collect_references(node.last, out)
+            collect_shown(node.first, out)
+            collect_shown(node.last, out)
 
-        referenced: list[str] = []
-        for entry in os.listdir(self._export_dir):
-            if not entry.endswith(".json") or entry == "manifest.json":
-                continue
-            with open(os.path.join(self._export_dir, entry), encoding="utf-8") as f:
-                envelope = json.load(f)
-            if envelope.get("type") == "panel":
-                collect_references(_NODE.validate_python(envelope["root"]), referenced)
+        shown: list[tuple[str, str | None]] = []
+        for entry in os.listdir(os.path.join(root, "panels")):
+            panel = sy.panel.Panel.model_validate(read("panels", entry))
+            collect_shown(panel.root, shown)
 
         expected = {
             "Metrics Plot": "lineplot",
@@ -315,38 +286,23 @@ class Project(ConsoleCase):
             "Metrics Log": "log",
             "Metrics Table": "table",
         }
-        for page_name, page_type in expected.items():
-            member_path = os.path.join(self._export_dir, f"{page_name}.json")
-            assert os.path.exists(member_path), (
-                f"Export should contain {page_name}.json"
+        for name, page_type in expected.items():
+            record = read(f"{page_type}s", f"{name.lower()}.json")
+            assert record["type"] == page_type, (
+                f"{name} should have type {page_type}, got {record.get('type')}"
             )
-            with open(member_path, encoding="utf-8") as f:
-                member = json.load(f)
-            assert member["type"] == page_type, (
-                f"{page_name}.json should have type {page_type}, "
-                f"got {member.get('type')}"
-            )
-            assert f"{page_name}.json" in referenced, (
-                f"A panel should reference {page_name}.json, got {referenced}"
+            assert (page_type, name) in shown, (
+                f"A panel should show {name}, got {shown}"
             )
 
     def test_import_project(self) -> None:
         """Test importing a project through the real "Import project" command."""
         self.log("Testing import project via command palette")
 
-        # Rename the bundle (directory and manifest) so the imported project has a
-        # distinct name from the original ImportSpace project.
-        imported_dir = os.path.join(os.path.dirname(self._export_dir), "ImportedSpace")
-        if os.path.isdir(imported_dir):
-            shutil.rmtree(imported_dir)
-        os.rename(self._export_dir, imported_dir)
-        manifest_path = os.path.join(imported_dir, "manifest.json")
-        with open(manifest_path, encoding="utf-8") as f:
-            manifest = json.load(f)
-        manifest["name"] = "ImportedSpace"
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f)
-
+        # The original ImportSpace project still holds its name.
+        imported_dir = self.console.project.rename_export(
+            self._export_dir, "ImportedSpace"
+        )
         self.console.project.import_from_directory(imported_dir)
 
         for tab_name in EXPECTED_PAGES:

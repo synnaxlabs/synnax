@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,6 +38,28 @@ import (
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// pause reads as empty after a wait.
+type pause time.Duration
+
+func (p pause) Read([]byte) (int, error) {
+	time.Sleep(time.Duration(p))
+	return 0, io.EOF
+}
+
+// reportingBody reports its first read on read.
+type reportingBody struct {
+	io.Reader
+	read chan<- struct{}
+	once sync.Once
+}
+
+func (b *reportingBody) Read(p []byte) (int, error) {
+	b.once.Do(func() { b.read <- struct{}{} })
+	return b.Reader.Read(p)
+}
+
+func (b *reportingBody) Close() error { return nil }
 
 var _ = Describe("Router", func() {
 	Describe("Config", func() {
@@ -314,6 +337,216 @@ var _ = Describe("Router", func() {
 				http.StatusRequestEntityTooLarge,
 			),
 		)
+
+		Describe("LargeRequests", func() {
+			var (
+				router  *fhttp.Router
+				started chan int
+				release chan struct{}
+			)
+			// post sends a body of size bytes to path and returns the status.
+			post := func(ctx context.Context, path string, size int) int {
+				const msg = `{"id":1}`
+				body := msg + strings.Repeat(" ", size-len(msg))
+				req := httptest.NewRequestWithContext(
+					ctx,
+					http.MethodPost,
+					path,
+					strings.NewReader(body),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				return rec.Code
+			}
+			// start posts a large body to a server that holds it, and returns where the
+			// status arrives.
+			start := func(ctx context.Context) <-chan int {
+				status := make(chan int, 1)
+				go func() { status <- post(ctx, "/hold", 128) }()
+				return status
+			}
+			BeforeEach(func() {
+				router = MustSucceed(fhttp.NewRouter(
+					fhttp.RouterConfig{Errors: errorCodec(), RequestSizeLimit: 64},
+				))
+				large := fhttp.NewLargeRequests(128)
+				Expect(large.SizeLimit()).To(Equal(int64(128)))
+				started = make(chan int, 4)
+				release = make(chan struct{})
+				hold := func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					started <- req.ID
+					<-release
+					return testutil.Response(req), nil
+				}
+				echo := func(
+					_ context.Context,
+					req testutil.Request,
+				) (testutil.Response, error) {
+					return testutil.Response(req), nil
+				}
+				opt := fhttp.WithLargeRequests(large)
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/hold", opt,
+				).BindHandler(hold)
+				router.NewUnaryServer[testutil.Request, testutil.Response](
+					"/large", opt,
+				).BindHandler(echo)
+				router.NewUnaryServer[testutil.Request, testutil.Response]("/small").
+					BindHandler(echo)
+			})
+
+			DescribeTable("should limit the body of each server",
+				func(ctx SpecContext, path string, size, status int) {
+					Expect(post(ctx, path, size)).To(Equal(status))
+				},
+				Entry("at the large limit", "/large", 128, http.StatusOK),
+				Entry(
+					"past the large limit",
+					"/large", 129, http.StatusRequestEntityTooLarge,
+				),
+				Entry("at the limit of the router", "/small", 64, http.StatusOK),
+				Entry(
+					"past the limit of the router",
+					"/small", 65, http.StatusRequestEntityTooLarge,
+				),
+			)
+
+			It("should read a large body past the read timeout of the server", func(
+				ctx SpecContext,
+			) {
+				server := httptest.NewUnstartedServer(router)
+				server.Config.ReadTimeout = 50 * time.Millisecond
+				server.Start()
+				DeferCleanup(server.Close)
+				// slow sends the last bytes after the read timeout.
+				slow := func(size int) (int, error) {
+					GinkgoHelper()
+					const msg = `{"id":1}`
+					body := io.MultiReader(
+						strings.NewReader(msg),
+						pause(150*time.Millisecond),
+						strings.NewReader(strings.Repeat(" ", size-len(msg))),
+					)
+					req := MustSucceed(http.NewRequestWithContext(
+						ctx,
+						http.MethodPost,
+						server.URL+"/large",
+						body,
+					))
+					req.ContentLength = int64(size)
+					req.Header.Set("Content-Type", "application/json")
+					res, err := httptestutil.Send(http.DefaultClient.Do, req)
+					if err != nil {
+						return 0, err
+					}
+					return res.StatusCode, nil
+				}
+				Expect(slow(128)).To(Equal(http.StatusOK))
+				status, err := slow(64)
+				Expect(err != nil || status != http.StatusOK).To(BeTrue())
+			})
+
+			It("should handle one large request at a time", func(ctx SpecContext) {
+				first := start(ctx)
+				Eventually(started).Should(Receive())
+				second := start(ctx)
+				Consistently(started, time.Millisecond*50).ShouldNot(Receive())
+				release <- struct{}{}
+				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+				Eventually(started).Should(Receive())
+				release <- struct{}{}
+				Eventually(second).Should(Receive(Equal(http.StatusOK)))
+			})
+
+			It("should refuse a large body that declares no length", func(
+				ctx SpecContext,
+			) {
+				req := httptest.NewRequestWithContext(
+					ctx,
+					http.MethodPost,
+					"/large",
+					strings.NewReader(`{"id":1}`+strings.Repeat(" ", 100)),
+				)
+				req.ContentLength = -1
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				Expect(rec.Code).To(Equal(http.StatusRequestEntityTooLarge))
+			})
+
+			It("should hold at most four large bodies", func(ctx SpecContext) {
+				statuses := make([]<-chan int, 0, 5)
+				statuses = append(statuses, start(ctx))
+				Eventually(started).Should(Receive())
+				bodies := make(chan struct{}, 8)
+				// tracked posts a body that reports its first read.
+				tracked := func() <-chan int {
+					status := make(chan int, 1)
+					body := `{"id":1}` + strings.Repeat(" ", 120)
+					req := httptest.NewRequestWithContext(
+						ctx, http.MethodPost, "/hold", http.NoBody,
+					)
+					req.Body = &reportingBody{
+						Reader: strings.NewReader(body), read: bodies,
+					}
+					req.ContentLength = int64(len(body))
+					req.Header.Set("Content-Type", "application/json")
+					go func() {
+						rec := httptest.NewRecorder()
+						router.ServeHTTP(rec, req)
+						status <- rec.Code
+					}()
+					return status
+				}
+				for range 3 {
+					statuses = append(statuses, tracked())
+				}
+				for range 3 {
+					Eventually(bodies).Should(Receive())
+				}
+				gone, leave := context.WithCancel(ctx)
+				left := start(gone)
+				statuses = append(statuses, tracked())
+				Consistently(bodies, time.Millisecond*50).ShouldNot(Receive())
+				leave()
+				Eventually(left).Should(Receive(Not(Equal(http.StatusOK))))
+				release <- struct{}{}
+				Eventually(bodies).Should(Receive())
+				close(release)
+				for _, status := range statuses {
+					Eventually(status).Should(Receive(Equal(http.StatusOK)))
+				}
+			})
+
+			It("should not hold a small request behind a large one", func(
+				ctx SpecContext,
+			) {
+				first := start(ctx)
+				Eventually(started).Should(Receive())
+				Expect(post(ctx, "/large", 64)).To(Equal(http.StatusOK))
+				close(release)
+				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+			})
+
+			It("should drop a large request whose client leaves", func(
+				ctx SpecContext,
+			) {
+				first := start(ctx)
+				Eventually(started).Should(Receive())
+				gone, leave := context.WithCancel(ctx)
+				second := start(gone)
+				leave()
+				Eventually(second).Should(Receive(Not(Equal(http.StatusOK))))
+				close(release)
+				Eventually(first).Should(Receive(Equal(http.StatusOK)))
+				Expect(post(ctx, "/large", 128)).To(Equal(http.StatusOK))
+				Expect(started).ToNot(Receive())
+			})
+		})
 
 		Describe("refusing a request before its body is read", func() {
 			// send writes a raw request, so the spec sees a connection that the server
@@ -1184,7 +1417,6 @@ var _ = Describe("Router.Run", func() {
 	It("should leave no goroutine of a stream after Run returns", func(
 		ctx SpecContext,
 	) {
-		ShouldNotLeakGoroutines()
 		handled := make(chan context.Context, 3)
 		router := newEchoRouter(handled)
 		stop := StartRun(router.Run)

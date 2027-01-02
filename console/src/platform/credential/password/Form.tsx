@@ -21,7 +21,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Credential, Synnax, User } from "@synnaxlabs/pluto";
-import { type ReactElement, useEffect, useState } from "react";
+import { type ReactElement, type SubmitEvent, useEffect, useId, useState } from "react";
 
 import { Core } from "@/platform/core";
 import { findProblem, RULE } from "@/platform/credential/password/rule";
@@ -60,13 +60,24 @@ const useUsernameError = (): FieldError =>
   );
 
 interface PasswordHelpProps {
+  id: string;
   problem?: string;
 }
 
-const PasswordHelp = ({ problem }: PasswordHelpProps): ReactElement => (
-  <Input.HelpText variant={problem == null ? undefined : "error"}>
+const PasswordHelp = ({ id, problem }: PasswordHelpProps): ReactElement => (
+  <Input.HelpText id={id} variant={problem == null ? undefined : "error"}>
     {problem ?? RULE}
   </Input.HelpText>
+);
+
+interface AccountProps {
+  username: string;
+}
+
+// Names the account of a form with no username field, so a password manager saves the
+// new password under it and not over another login of the viewer.
+const Account = ({ username }: AccountProps): ReactElement => (
+  <input name="username" autoComplete="username" value={username} readOnly hidden />
 );
 
 interface CreateFormProps {
@@ -80,6 +91,7 @@ const CreateForm = ({
   onCreate,
   onMessage,
 }: CreateFormProps): ReactElement => {
+  const helpID = useId();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const usernameError = useUsernameError();
@@ -101,8 +113,12 @@ const CreateForm = ({
     setPassword(value);
     onMessage(null);
   };
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    create.update({ subject, username, password });
+  };
   return (
-    <>
+    <Flex.Box el="form" y onSubmit={handleSubmit}>
       <Input.Item
         label="Username"
         required
@@ -110,50 +126,71 @@ const CreateForm = ({
         helpText={usernameError.message}
         status={usernameError.message == null ? undefined : "error"}
       >
-        <Input.Text value={username} onChange={handleUsername} full="x" />
+        <Input.Text
+          value={username}
+          onChange={handleUsername}
+          name="username"
+          autoComplete="username"
+          full="x"
+        />
       </Input.Item>
       <Flex.Box x wrap justify="end" align="end">
         <Input.Item
           label="Password"
           required
-          showHelpText={false}
-          helpText={problem}
           status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
-          <Input.Text value={password} onChange={handlePassword} type="password" />
+          <Input.Text
+            value={password}
+            onChange={handlePassword}
+            type="password"
+            name="password"
+            autoComplete="new-password"
+            status={problem == null ? undefined : "error"}
+            aria-describedby={helpID}
+          />
         </Input.Item>
         <Button.Button
+          type="submit"
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(create.variant, "loading")}
           disabled={username === "" || password === "" || problem != null}
-          onClick={() => create.update({ subject, username, password })}
         >
           Create password
         </Button.Button>
       </Flex.Box>
-      <PasswordHelp problem={problem} />
-    </>
+      <PasswordHelp id={helpID} problem={problem} />
+    </Flex.Box>
   );
 };
 
 interface RenameFormProps {
-  password: auth.password.Password;
+  passwordKey: auth.password.Key;
+  /** The username that the Core has. */
+  saved: string;
   /** Whether the password is the logged-in user's. */
   own: boolean;
+  onRename: (username: string) => void;
   onMessage: MessageHandler;
 }
 
-const RenameForm = ({ password, own, onMessage }: RenameFormProps): ReactElement => {
-  const [saved, setSaved] = useState(password.username);
-  const [username, setUsername] = useState(password.username);
+const RenameForm = ({
+  passwordKey,
+  saved,
+  own,
+  onRename,
+  onMessage,
+}: RenameFormProps): ReactElement => {
+  const helpID = useId();
+  const [username, setUsername] = useState(saved);
   const usernameError = useUsernameError();
   const setCoreUsername = Core.useSetUsername();
   const rename = Credential.Password.useRename({
     showError: usernameError.showError,
     afterSuccess: () => {
-      setSaved(username);
+      onRename(username);
       if (own) setCoreUsername(username);
       onMessage("Successfully changed username");
     },
@@ -170,30 +207,36 @@ const RenameForm = ({ password, own, onMessage }: RenameFormProps): ReactElement
         <Input.Item
           label="Username"
           required
-          showHelpText={false}
-          helpText={usernameError.message}
           status={usernameError.message == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
-          <Input.Text value={username} onChange={handleUsername} />
+          <Input.Text
+            value={username}
+            onChange={handleUsername}
+            status={usernameError.message == null ? undefined : "error"}
+            aria-describedby={helpID}
+          />
         </Input.Item>
         <Button.Button
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(rename.variant, "loading")}
           disabled={username === "" || username === saved}
-          onClick={() => rename.update({ key: password.key, username })}
+          onClick={() => rename.update({ key: passwordKey, username })}
         >
           Set username
         </Button.Button>
       </Flex.Box>
-      <Input.HelpText variant="error">{usernameError.message}</Input.HelpText>
+      <Input.HelpText id={helpID} variant="error">
+        {usernameError.message}
+      </Input.HelpText>
     </Flex.Box>
   );
 };
 
 interface SetFormProps {
   subject: resource.ID;
+  username: string;
   onMessage: MessageHandler;
 }
 
@@ -201,7 +244,8 @@ interface SetFormProps {
  * Sets the subject's password. The logged-in user must give the current password to
  * change their own.
  */
-const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
+const SetForm = ({ subject, username, onMessage }: SetFormProps): ReactElement => {
+  const helpID = useId();
   const { data: currentKey } = User.useResultKey({});
   const own = currentKey === subject.key;
   const [password, setPassword] = useState("");
@@ -239,14 +283,16 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
     setPassword(value);
     onMessage(null);
   };
-  const handleSet = () => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
     if (!own) return set.update({ subject, password });
     if (currentPassword === "")
       return currentError.setMessage("Current password is required");
     set.update({ password, currentPassword });
   };
   return (
-    <Flex.Box y>
+    <Flex.Box el="form" y onSubmit={handleSubmit}>
+      <Account username={username} />
       {own && (
         <Input.Item
           label="Current password"
@@ -259,6 +305,8 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
             value={currentPassword}
             onChange={handleCurrentPassword}
             type="password"
+            name="current-password"
+            autoComplete="current-password"
             full="x"
           />
         </Input.Item>
@@ -267,24 +315,30 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
         <Input.Item
           label="New password"
           required
-          showHelpText={false}
-          helpText={problem}
           status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
-          <Input.Text value={password} onChange={handlePassword} type="password" />
+          <Input.Text
+            value={password}
+            onChange={handlePassword}
+            type="password"
+            name="new-password"
+            autoComplete="new-password"
+            status={problem == null ? undefined : "error"}
+            aria-describedby={helpID}
+          />
         </Input.Item>
         <Button.Button
+          type="submit"
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(set.variant, "loading")}
           disabled={password === "" || problem != null}
-          onClick={handleSet}
         >
           Set password
         </Button.Button>
       </Flex.Box>
-      <PasswordHelp problem={problem} />
+      <PasswordHelp id={helpID} problem={problem} />
     </Flex.Box>
   );
 };
@@ -305,17 +359,27 @@ const Passwords = ({
   const own = currentKey === subject.key;
   // A rename needs update on the user, even for the user's own password.
   const canRename = Access.useUpdateGranted(subject);
+  // The read has no live updates, so a rename made here keeps its username.
+  const [renamed, setRenamed] = useState<string>();
   if (passwords.variant === "error")
     return <Text.Text status="error">{passwords.status.message}</Text.Text>;
   if (passwords.data == null) return null;
   if (passwords.data.length === 0)
     return <CreateForm subject={subject} onCreate={onCreate} onMessage={onMessage} />;
+  const [{ key, username: stored }] = passwords.data;
+  const username = renamed ?? stored;
   return (
     <>
       {canRename && (
-        <RenameForm password={passwords.data[0]} own={own} onMessage={onMessage} />
+        <RenameForm
+          passwordKey={key}
+          saved={username}
+          own={own}
+          onRename={setRenamed}
+          onMessage={onMessage}
+        />
       )}
-      <SetForm subject={subject} onMessage={onMessage} />
+      <SetForm subject={subject} username={username} onMessage={onMessage} />
     </>
   );
 };

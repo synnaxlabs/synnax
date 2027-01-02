@@ -1,0 +1,163 @@
+[
+  {
+    "name": "the boiling point of water",
+    "value": 100.0,
+    "from": "°C",
+    "to": "°F",
+    "expected": 212.0
+  },
+  {
+    "name": "the freezing point of water",
+    "value": 0.0,
+    "from": "°C",
+    "to": "°F",
+    "expected": 32.0
+  },
+  {
+    "name": "the boiling point of water in °F",
+    "value": 212.0,
+    "from": "°F",
+    "to": "°C",
+    "expected": 100.0
+  },
+  {
+    "name": "the freezing point of water in °F",
+    "value": 32.0,
+    "from": "°F",
+    "to": "°C",
+    "expected": 0.0
+  },
+  {
+    "name": "the point where °C and °F meet",
+    "value": -40.0,
+    "from": "°F",
+    "to": "°C",
+    "expected": -40.0
+  },
+  {
+    "name": "0 °C in kelvins",
+    "value": 0.0,
+    "from": "°C",
+    "to": "K",
+    "expected": 273.15
+  },
+  {
+    "name": "millivolts to volts",
+    "value": 4700.0,
+    "from": "mV",
+    "to": "V",
+    "expected": 4.7
+  },
+  {
+    "name": "volts to millivolts",
+    "value": 4.7,
+    "from": "V",
+    "to": "mV",
+    "expected": 4700.0
+  },
+  {
+    "name": "atmospheres to torr",
+    "value": 1.0,
+    "from": "atm",
+    "to": "torr",
+    "expected": 760.0
+  },
+  {
+    "name": "12 °C to °F",
+    "value": 12.0,
+    "from": "°C",
+    "to": "°F",
+    "expected": 53.6
+  },
+  {
+    "name": "70 °F to °C",
+    "value": 70.0,
+    "from": "°F",
+    "to": "°C",
+    "expected": 21.11111111111111
+  },
+  {
+    "name": "millikelvins to kelvins",
+    "value": 15.0,
+    "from": "mK",
+    "to": "K",
+    "expected": 0.015
+  },
+  {
+    "name": "nanokelvins to kelvins",
+    "value": 100.0,
+    "from": "nK",
+    "to": "K",
+    "expected": 1e-7
+  },
+  {
+    "name": "femtokelvins to kelvins",
+    "value": 3.0,
+    "from": "fK",
+    "to": "K",
+    "expected": 3e-15
+  },
+  {
+    "name": "kelvins to °R",
+    "value": 100.0,
+    "from": "K",
+    "to": "°R",
+    "expected": 180.0
+  },
+  {
+    "name": "feet to inches",
+    "value": 3.0,
+    "from": "ft",
+    "to": "in",
+    "expected": 36.0
+  },
+  {
+    "name": "a difference of 10 °C to °F",
+    "value": 10.0,
+    "from": "Δ°C",
+    "to": "Δ°F",
+    "expected": 18.0
+  },
+  {
+    "name": "a unit to itself",
+    "value": 7.0,
+    "from": "psi",
+    "to": "psi",
+    "expected": 7.0
+  },
+  {
+    "name": "bar to a whole number of kilopascals",
+    "value": 4.1,
+    "from": "bar",
+    "to": "kPa",
+    "expected": 410.0
+  },
+  {
+    "name": "megapascals to a whole number of bar",
+    "value": 4.1,
+    "from": "MPa",
+    "to": "bar",
+    "expected": 41.0
+  },
+  {
+    "name": "a whole number of °C",
+    "value": 33.8,
+    "from": "°F",
+    "to": "°C",
+    "expected": 1.0
+  },
+  {
+    "name": "a whole number of °C from a large offset",
+    "value": 493.47,
+    "from": "°R",
+    "to": "°C",
+    "expected": 1.0
+  },
+  {
+    "name": "the microseconds of a Unix time",
+    "value": 1767303075.123456,
+    "from": "s",
+    "to": "ms",
+    "expected": 1767303075123.456
+  }
+]

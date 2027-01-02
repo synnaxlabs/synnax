@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import type { Draw } from "@/schematic/edge/spec";
+import { Flow } from "@/schematic/flow";
 import { createSynnaxWrapper } from "@/testutil";
 
 const wrapper = createSynnaxWrapper({ client: null });
@@ -60,7 +61,7 @@ const glyphs = (g: SVGGElement): Array<{ x: number; y: number; angle: number }> 
 
 const LABEL: Lines.Label = {
   text: "Signal",
-  size: 10,
+  look: { size: 10, weight: 400 },
   at: { x: 200, y: -6 },
   angle: 0,
   along: 0.5,
@@ -78,6 +79,26 @@ describe("signal lines", () => {
     );
     expect(svg.querySelector("text")!.style.fill).toBe("var(--pluto-gray-l10)");
   });
+
+  it.each(["tube", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should ink a %s with no color in the default color of a symbol",
+    (variant) => {
+      const svg = drawn(line(ACROSS), variant);
+      expect(svg.querySelector("path[stroke]")!.getAttribute("stroke")).toBe(
+        "var(--pluto-gray-l10)",
+      );
+    },
+  );
+
+  it.each(["tube", "hose", "jacketed", "hydraulic", "pneumatic"] as const)(
+    "should tint a %s with no color at rest, as an empty tank with no color",
+    (variant) => {
+      const tint = drawn(line(ACROSS), variant).querySelector(
+        `:scope > g > g[opacity="${Flow.TINT.rest}"] > path`,
+      );
+      expect(tint?.getAttribute("stroke")).toBe("var(--pluto-gray-l10)");
+    },
+  );
 
   it("should draw with a pen as wide as a tube wall", () => {
     expect(draw(line(ACROSS), {}).getAttribute("stroke-width")).toBe("1.5");
@@ -127,7 +148,7 @@ describe("signal lines", () => {
     const xs = glyphs(draw(line(ACROSS), "pneumatic")).map(({ x }) => x);
     expect(xs.length).toBe(10);
     const steps = xs.slice(1).map((x, i) => x - xs[i]);
-    steps.forEach((s) => expect(s).toBeCloseTo(steps[0]));
+    for (const s of steps) expect(s).toBeCloseTo(steps[0]);
     expect(xs[0]).toBeGreaterThan(END);
     expect(xs.at(-1)).toBeLessThan(400 - END);
   });
@@ -156,18 +177,16 @@ describe("signal lines", () => {
     const ln = line(ACROSS, {
       gaps: [{ at: { x: 200, y: 0 }, over: 10, direction: { x: 0, y: 1 } }],
     });
-    glyphs(draw(ln, { glyph: "cross" })).forEach(({ x }) =>
-      expect(Math.abs(x - 200)).toBeGreaterThan(10),
-    );
+    for (const { x } of glyphs(draw(ln, { glyph: "cross" })))
+      expect(Math.abs(x - 200)).toBeGreaterThan(10);
   });
 
   it("should keep glyphs farther from a line that passes over at a slant", () => {
     const direction = { x: 0.97, y: Math.sqrt(1 - 0.97 ** 2) };
     const ln = line(ACROSS, { gaps: [{ at: { x: 200, y: 0 }, over: 10, direction }] });
     const rest = (10 / 2 + 3) / direction.y;
-    glyphs(draw(ln, { glyph: "cross" })).forEach(({ x }) =>
-      expect(Math.abs(x - 200)).toBeGreaterThan(rest),
-    );
+    for (const { x } of glyphs(draw(ln, { glyph: "cross" })))
+      expect(Math.abs(x - 200)).toBeGreaterThan(rest);
   });
 
   it.each([
@@ -190,14 +209,13 @@ describe("signal lines", () => {
         }),
       );
       expect(found.length).toBeGreaterThan(0);
-      found.forEach(({ x }) => expect(x < lo || x > hi).toBe(true));
+      for (const { x } of found) expect(x < lo || x > hi).toBe(true);
     },
   );
 
   it("should keep glyphs clear of the line's label", () => {
-    glyphs(draw(line(ACROSS, { labels: [LABEL] }), "hydraulic")).forEach(({ x }) =>
-      expect(Math.abs(x - 200)).toBeGreaterThan(20),
-    );
+    for (const { x } of glyphs(draw(line(ACROSS, { labels: [LABEL] }), "hydraulic")))
+      expect(Math.abs(x - 200)).toBeGreaterThan(20);
   });
 
   it("should turn glyphs with the run they sit on", () => {
@@ -263,7 +281,7 @@ describe("signal lines", () => {
         draw(line(ELL), { dashed: true }).querySelectorAll("path[stroke-dasharray]"),
       );
       expect(runs).toHaveLength(2);
-      runs.forEach((run) => {
+      for (const run of runs) {
         const [x0, y0, x1, y1] = run
           .getAttribute("d")!
           .match(/-?[\d.]+/g)!
@@ -275,7 +293,7 @@ describe("signal lines", () => {
           .map(Number);
         const periods = length / (dash + gap);
         expect(periods).toBeCloseTo(Math.round(periods));
-      });
+      }
     });
   });
 

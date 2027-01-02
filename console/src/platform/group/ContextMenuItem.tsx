@@ -33,7 +33,7 @@ export const ContextMenuItem = ({
   return (
     <Menu.Item itemKey="group" {...rest}>
       <Icon.Group />
-      Group selection
+      Move to new folder
     </Menu.Item>
   );
 };

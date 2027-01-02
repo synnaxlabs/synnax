@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace synnax::resource {
 
 constexpr const char *TYPE_ARC = "arc";
@@ -44,7 +46,6 @@ constexpr const char *TYPE_MODBUS_SERVER = "modbus_server";
 constexpr const char *TYPE_NI_CHASSIS = "ni_chassis";
 constexpr const char *TYPE_NI_DEVICE = "ni_device";
 constexpr const char *TYPE_OPCUA_SERVER = "opcua_server";
-constexpr const char *TYPE_ARC_DIRECTORY = "arc_directory";
 constexpr const char *TYPE_SECRET = "secret";
 constexpr const char *TYPE_CERTIFICATE = "certificate";
 constexpr const char *TYPE_COLOR = "color";
@@ -66,4 +67,8 @@ constexpr const char *TYPE_COMMIT = "commit";
 constexpr const char *TYPE_SCALE = "scale";
 constexpr const char *TYPE_GIT_REMOTE = "git_remote";
 constexpr const char *TYPE_RETENTION_RULE = "retention_rule";
+constexpr const char *TYPE_TEXT_STYLE = "text_style";
+constexpr const char *TYPE_ARC_FOLDER = "arc_folder";
+
+using Name = std::string;
 }

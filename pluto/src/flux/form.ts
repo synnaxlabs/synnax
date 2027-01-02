@@ -33,6 +33,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { z } from "zod";
 
 import { refusalText } from "@/flux/errors";
@@ -237,6 +238,17 @@ interface QueuedSave {
   request: { explicit: boolean };
 }
 
+/** The error at the path of a value that the Core refused. */
+interface Refusal {
+  path: string;
+  message: string;
+}
+
+const setRefusal = <Schema extends z.ZodType<query.Data>>(
+  form: Form.UseReturn<Schema>,
+  { path, message }: Refusal,
+): void => form.setStatus(deep.target(path), { key: path, variant: "error", message });
+
 interface PersistParams<
   Query extends query.Params,
   Schema extends z.ZodType<query.Data>,
@@ -249,6 +261,8 @@ interface PersistParams<
     > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
+  /** The refusals that fields showed since the last save that passed, by path. */
+  refusals: RefObject<Map<string, Refusal>>;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
   addStatus: Status.Adder;
   signal?: AbortSignal;
@@ -283,8 +297,8 @@ const ownPath = <Schema extends z.ZodType<query.Data>>(
  * Puts a Core refusal of one value on the field that shows it, as a sentence about the
  * field such as "Local address must be an IP address", and focuses that field.
  * @param written - the values that the refused save sent.
- * @returns false when the error names no value that a part of the form shows at its
- * own path, or when the value changed after the save sent it.
+ * @returns the refusal, or null when the error names no value that a part of the form
+ * shows at its own path, or when the value changed after the save sent it.
  */
 const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   error: unknown,
@@ -292,20 +306,21 @@ const markRefusedField = <Schema extends z.ZodType<query.Data>>(
   form: Form.UseReturn<Schema>,
   written: z.infer<Schema>,
   textOf: CreateFormParams<query.Params, Schema>["refusalText"],
-): boolean => {
-  if (!PathError.matchExact(error)) return false;
+): Refusal | null => {
+  if (!PathError.matchExact(error)) return null;
   const own = ownPath(error.path, schema, written);
   const { path: camel } = caseconv.snakeToCamelPath(own, { schema });
   const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
-  if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
+  if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return null;
   const target = deep.target(path);
-  const refusal = error.error.message;
-  const message =
-    textOf?.(path, refusal) ?? refusalText(deep.element(path, -1), refusal);
-  form.setStatus(target, { key: path, variant: "error", message });
-  if (form.focus(target, { optional: true, exact: true })) return true;
+  const reason = error.error.message;
+  const message = textOf?.(path, reason) ?? refusalText(deep.element(path, -1), reason);
+  const refusal = { path, message };
+  // A closed section opens on the error, and only then shows the field to focus.
+  flushSync(() => setRefusal(form, refusal));
+  if (form.focus(target, { optional: true, exact: true })) return refusal;
   form.clearStatus(target);
-  return false;
+  return null;
 };
 
 /**
@@ -323,6 +338,7 @@ const persist = async <
   schema,
   params,
   stored,
+  refusals,
   update,
   statusName,
   isNew,
@@ -370,12 +386,12 @@ const persist = async <
     return { written, read };
   } catch (error) {
     if (signal?.aborted === true) return undefined;
-    if (
-      explicit &&
-      written !== undefined &&
-      current() &&
-      markRefusedField(error, schema, params, written, textOf)
-    ) {
+    const refused =
+      explicit && written !== undefined && current()
+        ? markRefusedField(error, schema, params, written, textOf)
+        : null;
+    if (refused != null) {
+      refusals.current.set(refused.path, refused);
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
@@ -544,16 +560,42 @@ export const createForm = <
       if (covers(pending, path)) return;
       noNotifySet(target, keepPending(form.value(), path, value, pending), options);
     };
-    // The reset values become the baseline, so each pending edit stays touched.
+    const refusals = useRef(new Map<string, Refusal>());
+    // A new value, or a status over it, takes a refusal off its field.
+    const shownRefusals = (): Refusal[] => {
+      const statuses = form.getStatuses();
+      return [...refusals.current.values()].filter(({ path, message }) =>
+        statuses.some((s) => s.key === path && s.message === message),
+      );
+    };
+    // The Core can take a value that it refused before, such as once a channel exists.
+    const dropRefusals = () => {
+      for (const { path } of shownRefusals()) form.clearStatus(deep.target(path));
+      refusals.current.clear();
+    };
+    // The reset values become the baseline, so each pending edit stays touched. A value
+    // that the reset leaves in place keeps its refusal.
     const resetKeeping = (pending: () => Set<string>) => (next?: z.infer<Schema>) => {
       const live = form.value();
       const kept = next == null ? new Set<string>() : pending();
+      const refused = next == null ? [] : shownRefusals();
       form.reset(next);
-      for (const p of kept) {
-        const edit = readLive(live, p);
-        if (edit === ABSENT || !deep.canSet(form.value(), p)) continue;
-        form.set(deep.target(p), edit, { notifyOnChange: false });
-      }
+      // One batch, so an error that validation finds takes the place of a refusal.
+      form.batch(() => {
+        for (const p of kept) {
+          const edit = readLive(live, p);
+          if (edit === ABSENT || !deep.canSet(form.value(), p)) continue;
+          form.set(deep.target(p), edit, { notifyOnChange: false });
+        }
+        for (const refusal of refused) {
+          const { path } = refusal;
+          const value = readLive(live, path);
+          // The Core took an edit that its own record now holds.
+          if (covers(kept, path) && deep.equal(value, readLive(next, path))) continue;
+          if (deep.equal(value, readLive(form.value(), path)))
+            setRefusal(form, refusal);
+        }
+      });
     };
     const listenerReset = (next?: z.infer<Schema>) => {
       if (next != null) stored.current = next;
@@ -607,6 +649,7 @@ export const createForm = <
           },
         },
         stored,
+        refusals,
         update,
         statusName,
         isNew,
@@ -623,7 +666,8 @@ export const createForm = <
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
       if (!current()) return saved;
-      if (!saved) sent.forEach((path) => unsaved.current.add(path));
+      if (saved) dropRefusals();
+      if (!saved) for (const path of sent) unsaved.current.add(path);
       else if (stored.current === persisted.read) stored.current = persisted.written;
       // A listener reset landed during the save. It can be older than the write, so
       // keep the written values at the paths this save sent.

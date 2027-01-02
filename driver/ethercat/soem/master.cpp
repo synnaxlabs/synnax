@@ -345,7 +345,7 @@ master::Activation Master::activate(
             errors::CYCLIC_ERROR,
             std::string(NO_FRAME) + ". " + this->name() +
                 " is a USB adapter, which can hold frames back. Use a PCIe or onboard "
-                "Ethernet adapter, or lower the rate of the fastest task on the network"
+                "Ethernet adapter, or lower the rate of the fastest task on the network."
         );
     return this->start(start_cycle);
 }
@@ -1081,7 +1081,7 @@ void Master::discover_slave_pdos(
             slave.status.pdo_discovery_error = std::format(
                 "SOEM cannot map this module because sync manager {} has fixed PDOs "
                 "and the other sync managers have assigned PDOs. Use IgH for this "
-                "module",
+                "module.",
                 fixed->index
             );
             // No esi::fill: SOEM would still leave the fixed sync manager unmapped.

@@ -67,9 +67,17 @@ describe("useCreate", () => {
     );
     const second = Session.Panel.selectSelected(store.getState());
     if (second == null) throw new Error("no panel selected after second create");
+    // The Core can store either panel first, and gives the other a free name. The
+    // client shows the plain name for both until the Core answers.
     await waitFor(async () => {
-      const doc = await client.panels.retrieve(second);
-      expect(doc.name).toEqual("New panel");
+      const docs = await Promise.all([
+        client.panels.retrieve(first),
+        client.panels.retrieve(second),
+      ]);
+      expect(docs.map(({ name }) => name).sort()).toEqual([
+        "New panel",
+        "New panel (1)",
+      ]);
     });
   });
 });

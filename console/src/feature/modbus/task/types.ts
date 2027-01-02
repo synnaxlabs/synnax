@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, rack, type task } from "@synnaxlabs/client";
+import { modbus, rack, task } from "@synnaxlabs/client";
 import { DataType, map } from "@synnaxlabs/x";
 import * as z from "zod";
 
@@ -67,34 +67,14 @@ const SPACES: Partial<Record<ReadChannelType, ReadChannelType>> = {
 /** @returns the register type whose addresses a channel of the type uses. */
 export const spaceOf = (type: ReadChannelType): ReadChannelType => SPACES[type] ?? type;
 
-// Auto-generated channel names and binding keys keep the released type
-// spellings, so channels created before the labels were renamed keep matching.
-const NAME_TYPES: Record<ReadChannelType, string> = {
-  coil: "coil_input",
-  discrete_input: "discrete_input",
-  holding_register: "holding_register_input",
-  input_register: "register_input",
-  holding_register_string: "holding_register_input",
-  input_register_string: "register_input",
-  holding_register_bit: "holding_register_bit_input",
-  input_register_bit: "register_bit_input",
-};
-
-const readMapKey = (channel: ReadChannel) => {
-  let s = `${NAME_TYPES[channel.type]}-${channel.address.toString()}`;
-  const dataType = readDataType(channel);
-  if (dataType != null) s += `-${dataType}`;
-  if ("bit" in channel) s += `-${channel.bit}`;
-  return s.replaceAll("_", "-");
-};
-
-export const readChannelName = (deviceName: string, channel: ReadChannel) => {
-  let s = `${deviceName}_${NAME_TYPES[channel.type]}_${channel.address}`;
-  const dataType = readDataType(channel);
-  if (dataType != null) s += `_${new DataType(dataType).toString(true)}`;
-  if ("bit" in channel) s += `_${channel.bit}`;
-  return s;
-};
+/** @returns a text that two channels share when they read the same value. */
+const readKey = (channel: ReadChannel): string =>
+  [
+    spaceOf(channel.type),
+    channel.address,
+    readDataType(channel),
+    "bit" in channel ? channel.bit : null,
+  ].join(" ");
 
 export type WriteChannel = modbus.WriteChannel;
 export type WriteChannelType = modbus.WriteChannelType;
@@ -185,7 +165,7 @@ export const findOverlaps = (channels: Channel[]): Overlaps => {
       if (active.size < 2) continue;
       keys.add(key);
       if (active.size > 2) continue;
-      active.forEach((k) => keys.add(k));
+      for (const k of active) keys.add(k);
       const last = shared.at(-1);
       if (last?.[1] === address - 1) {
         shared.pop();
@@ -267,15 +247,15 @@ const validateReadChannels = ({
   value: channels,
   issues,
 }: z.core.ParsePayload<ReadChannel[]>) => {
-  const bindings = new Set<string>();
-  channels.forEach((ch, i) => {
-    if (ch.disabled) return;
+  const read = new Set<string>();
+  for (const [i, ch] of channels.entries()) {
+    if (ch.disabled) continue;
     const rangeIssue = addressRangeIssue(channels, ch, i);
     if (rangeIssue != null) issues.push(rangeIssue);
-    const binding = readMapKey(ch);
-    if (!bindings.has(binding)) {
-      bindings.add(binding);
-      return;
+    const key = readKey(ch);
+    if (!read.has(key)) {
+      read.add(key);
+      continue;
     }
     issues.push({
       continue: true,
@@ -284,7 +264,7 @@ const validateReadChannels = ({
       path: [i, "address"],
       input: channels,
     });
-  });
+  }
 };
 
 const isCoil = (ch: WriteChannel) => ch.type === "coil";
@@ -302,13 +282,13 @@ const validateWriteChannels = ({
   issues,
 }: z.core.ParsePayload<WriteChannel[]>) => {
   const enabled: WriteChannel[] = [];
-  channels.forEach((ch, i) => {
-    if (ch.disabled) return;
+  for (const [i, ch] of channels.entries()) {
+    if (ch.disabled) continue;
     const rangeIssue = addressRangeIssue(channels, ch, i);
     if (rangeIssue != null) issues.push(rangeIssue);
     const overlap = enabled.find((other) => writesOverlap(other, ch));
     enabled.push(ch);
-    if (overlap == null) return;
+    if (overlap == null) continue;
     issues.push({
       continue: true,
       code: "custom",
@@ -316,7 +296,7 @@ const validateWriteChannels = ({
       path: [i, "address"],
       input: channels,
     });
-  });
+  }
 };
 
 export const READ_TYPE = `${PREFIX}_read`;
@@ -330,7 +310,7 @@ export const deployReadConfigZ = modbus.readConfigZ
     sampleRate: z.number().positive().max(50000),
     streamRate: z.number().positive().max(50000),
   })
-  .check(Task.validateStreamRate);
+  .check(task.validateReadConfigStreamRate);
 
 export const READ_SCHEMAS = {
   type: z.literal(READ_TYPE),

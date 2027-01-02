@@ -20,7 +20,8 @@ import { ALIGN_X } from "@/feature/table/align";
  */
 export const AlignItems = (): ReactElement | null => {
   const { editable, cells } = Table.Menu.useContext();
-  const { places, align } = Table.useAlign({ cellKeys: cells });
+  const cellKeys = Table.Merge.useShown({ cellKeys: cells });
+  const { places, align } = Table.useAlign({ cellKeys });
   if (!editable || places.length === 0) return null;
   return (
     <Menu.Sub itemKey="align" textValue="Align">

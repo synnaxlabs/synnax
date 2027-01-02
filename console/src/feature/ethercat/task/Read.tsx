@@ -35,11 +35,8 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createReadChannel,
   deployReadConfigZ,
-  entryAt,
-  hasEntry,
   READ_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
 } from "@/feature/ethercat/task/types";
 import { Scale } from "@/platform/scale";
@@ -48,13 +45,10 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<ReadSchemas>>();
 
 const Properties = () => (
-  <>
-    <Flex.Box x grow wrap>
-      <Task.Fields.SampleRate />
-      <Task.Fields.StreamRate />
-    </Flex.Box>
-    <Task.FolderField />
-  </>
+  <Flex.Box x grow wrap>
+    <Task.Fields.SampleRate />
+    <Task.Fields.StreamRate />
+  </Flex.Box>
 );
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
@@ -62,15 +56,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    slave != null &&
-      Device.isConfigured(slave) &&
-      hasEntry(ch) &&
-      entryAt(slave.pdos.inputs, ch) != null
-      ? readChannelName(slave, ch)
-      : undefined,
-  );
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
@@ -78,7 +63,6 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       portMaxChars={20}
@@ -121,7 +105,6 @@ const Form: FC = () => {
         detailsTitle={detailsTitle}
         createChannel={createReadChannel}
         contextMenuItems={contextMenuItems}
-        resolve={null}
         tareable
       />
       <ChannelUsage path={path.config.channels} />
@@ -149,6 +132,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "ethercat_read",
   onConfigure,
   useRedeployTooltip,

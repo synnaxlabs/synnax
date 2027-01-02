@@ -25,20 +25,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/project/bundle"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -54,15 +50,17 @@ func TestAPIProject(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db         *gorp.DB
-	rbacSvc    *rbac.Service
-	groupSvc   *group.Service
-	projectSvc *project.Service
-	logSvc     *log.Service
-	channelSvc *channel.Service
-	panelSvc   *panel.Service
-	userSvc    *user.Service
-	apiSvc     *apiproject.Service
+	db             *gorp.DB
+	rbacSvc        *rbac.Service
+	groupSvc       *group.Service
+	projectSvc     *project.Service
+	logSvc         *log.Service
+	channelSvc     *channel.Service
+	calculationSvc *calculation.Service
+	panelSvc       *panel.Service
+	rangerSvc      *ranger.Service
+	userSvc        *user.Service
+	apiSvc         *apiproject.Service
 	// create, dispatch, importBundle, retrieve, and export run their routes as
 	// the API layer binds them.
 	create freighter.UnaryHandler[
@@ -86,72 +84,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc = channeltestutil.OpenGroups(ctx, db)
-	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		Cipher:     secrettestutil.NewCipher(),
-		DB:         db,
-		WeakHashes: new(true),
-	}))
-	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB: db,
-	}))
-	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-		DB: db,
-	}))
-	rbacSvc = MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
-		DB:     db,
-		User:   userSvc,
-		Status: statusSvc,
-	})).RBAC
-	MustSucceed2(
-		user.ProvisionRoot(
-			ctx,
-			userSvc,
-			passwordSvc,
-			auth.Credentials{Username: "suite-root", Password: "synnax-password"},
-			rbacSvc.Builtin.OwnerKey,
-		),
-	)
-	imexSvc := imex.NewService()
-	panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
-		DB: db,
-	}))
-	logSvc = MustOpen(log.OpenService(ctx, log.ServiceConfig{
-		DB:   db,
-		ImEx: imexSvc,
-	}))
-	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
-		DB: db,
-	}))
-	resourceSvc := MustSucceed(resource.NewService(resource.ServiceConfig{
-		Providers: map[resource.Type]resource.Provider{
-			resource.TypeGroup:   groupSvc.Resources(),
-			resource.TypeLog:     logSvc.Resources(),
-			resource.TypePanel:   panelSvc.Resources(),
-			resource.TypeProject: projectSvc.Resources(),
-		},
-	}))
-	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-		Channel: node.Channel,
-		TS:      node.Storage.TS,
-		Framer:  node.Framer,
-		DB:      db,
-		HostKey: node.Identity.HostKey,
-		Status:  statusSvc,
-		Group:   groupSvc,
-	}))
-	bundleSvc := MustSucceed(bundle.NewService(bundle.Config{
-		Resource: resourceSvc,
-		Project:  projectSvc,
-		Group:    groupSvc,
-		Panel:    panelSvc,
-		ImEx:     imexSvc,
-		Channel:  channelSvc,
-		DB:       db,
-	}))
+	l := MustOpenContext(layer.Open(ctx, node))
+	groupSvc, userSvc, rbacSvc = l.Group, l.User, l.RBAC
+	panelSvc, logSvc, projectSvc = l.Panel, l.Log, l.Project
+	channelSvc, calculationSvc = l.Channel, l.Calculation
+	rangerSvc = l.Ranger
 	apiSvc = MustSucceed(apiproject.NewService(apiproject.ServiceConfig{
 		Project: projectSvc,
-		Bundle:  bundleSvc,
+		Bundle:  l.Bundle,
 		DB:      db,
 		RBAC:    rbacSvc,
 	}))

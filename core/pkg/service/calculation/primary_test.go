@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,9 +47,7 @@ var _ = Describe("Stored samples of an input", func() {
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: dataType,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 
@@ -308,84 +307,6 @@ var _ = Describe("Stored samples of an input", func() {
 		return data
 	}
 
-	DescribeTable(
-		"Should give a sample from before a change of the data type in the new type",
-		func(
-			ctx SpecContext,
-			before telem.Series,
-			after telem.Series,
-			at int,
-			want telem.Series,
-		) {
-			data := retyped(ctx, before, after, want.DataType)
-			d, t := joined(MustSucceed(
-				calculation.SamplesBefore(
-					ctx,
-					node.Framer,
-					data,
-					telem.TimeStampMax,
-					1,
-				),
-			))
-			Expect(d.Len()).To(Equal(want.Len()))
-			Expect(t.Len()).To(Equal(want.Len()))
-			from, fromTime := joined(MustSucceed(
-				calculation.SamplesFrom(
-					ctx,
-					node.Framer,
-					data,
-					telem.TimeStampMax,
-					telem.TimeStampMax,
-					1,
-				),
-			))
-			Expect(from.Data).To(Equal(d.Data))
-			Expect(fromTime.Len()).To(Equal(want.Len()))
-			if want.Len() == 0 {
-				return
-			}
-			Expect(d.DataType).To(Equal(want.DataType))
-			Expect(d.Data).To(Equal(want.Data))
-			Expect(t.Unmarshal[telem.TimeStamp]()).
-				To(Equal(seconds(at, at)))
-		},
-		Entry(
-			"when it changed after the sample",
-			telem.NewSeriesV[float32](1, 2, 3),
-			telem.Series{},
-			3,
-			telem.NewSeriesV[float64](3),
-		),
-		Entry(
-			"when it changed before the sample",
-			telem.NewSeriesV[float32](1, 2, 3),
-			telem.NewSeriesV(4.5, 5.5),
-			5,
-			telem.NewSeriesV(5.5),
-		),
-		Entry(
-			"when an older sample is out of its range",
-			telem.NewSeriesV[int64](300, 5),
-			telem.Series{},
-			2,
-			telem.NewSeriesV[uint8](5),
-		),
-		Entry(
-			"but give none for text that no number holds",
-			telem.NewSeriesV("a", "b", "c"),
-			telem.Series{},
-			0,
-			telem.Series{DataType: telem.Int64T},
-		),
-		Entry(
-			"but give none for a number out of its range",
-			telem.NewSeriesV[int64](1, 300),
-			telem.Series{},
-			0,
-			telem.Series{DataType: telem.Uint8T},
-		),
-	)
-
 	It("Should return the last sample alone when no later one follows the stamp",
 		func(ctx SpecContext) {
 			data := stored(ctx, 20)
@@ -425,41 +346,6 @@ var _ = Describe("Stored samples of an input", func() {
 		Entry("between two samples", 4990*telem.SecondTS+1, 4990),
 		Entry("several chunks back", 100*telem.SecondTS, 100),
 		Entry("before each sample", telem.TimeStamp(1), 1),
-	)
-
-	DescribeTable(
-		"Should return the samples around a change of the data type in the new type",
-		func(ctx SpecContext, before, after telem.Series, first int, want telem.Series) {
-			data := retyped(ctx, before, after, want.DataType)
-			d, t := joined(MustSucceed(
-				calculation.SamplesFrom(
-					ctx,
-					node.Framer,
-					data,
-					telem.SecondTS,
-					telem.TimeStampMax,
-					1,
-				),
-			))
-			Expect(d.DataType).To(Equal(want.DataType))
-			Expect(d.Data).To(Equal(want.Data))
-			Expect(t.Unmarshal[telem.TimeStamp]()).
-				To(Equal(seconds(first, first+int(want.Len())-1)))
-		},
-		Entry(
-			"when each older sample converts",
-			telem.NewSeriesV[float32](1, 2, 3),
-			telem.NewSeriesV(4.5, 5.5),
-			1,
-			telem.NewSeriesV(1, 2, 3, 4.5, 5.5),
-		),
-		Entry(
-			"but only those after text that no number holds",
-			telem.NewSeriesV("a", "b", "c"),
-			telem.NewSeriesV[int64](4, 5),
-			4,
-			telem.NewSeriesV[int64](4, 5),
-		),
 	)
 
 	DescribeTable("Should return as many samples at or before the stamp as a join asks",
@@ -525,24 +411,25 @@ var _ = Describe("Stored samples of an input", func() {
 		})
 	})
 
-	It("Should return one part for each stretch of the store", func(ctx SpecContext) {
-		data := retyped(
-			ctx,
-			telem.NewSeriesV[float32](1, 2),
-			telem.NewSeriesV(3.0, 4.0),
-			telem.Float64T,
-		)
-		parts := MustSucceed(calculation.SamplesBefore(
-			ctx, node.Framer, data, telem.TimeStampMax, 17,
-		))
-		Expect(parts).To(HaveLen(2))
-		Expect(parts[0].Data.Unmarshal[float64]()).To(Equal(values(1, 2)))
-		Expect(parts[0].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 2)))
-		Expect(parts[1].Data.Unmarshal[float64]()).To(Equal(values(3, 4)))
-		Expect(parts[1].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(3, 4)))
-		Expect(parts[1].Data.Alignment).
-			To(BeNumerically(">=", parts[0].Data.AlignmentBounds().Upper))
-	})
+	It("Should return one part for each stretch of the store, in its stored data type",
+		func(ctx SpecContext) {
+			data := retyped(
+				ctx,
+				telem.NewSeriesV[float32](1, 2),
+				telem.NewSeriesV(3.0, 4.0),
+				telem.Float64T,
+			)
+			parts := MustSucceed(calculation.SamplesBefore(
+				ctx, node.Framer, data, telem.TimeStampMax, 17,
+			))
+			Expect(parts).To(HaveLen(2))
+			Expect(parts[0].Data).To(MatchSeriesDataV[float32](1, 2))
+			Expect(parts[0].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 2)))
+			Expect(parts[1].Data).To(MatchSeriesDataV(3.0, 4.0))
+			Expect(parts[1].Time.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(3, 4)))
+			Expect(parts[1].Data.Alignment).
+				To(BeNumerically(">=", parts[0].Data.AlignmentBounds().Upper))
+		})
 
 	It("Should return at most what a live join keeps, up to the newest sample",
 		func(ctx SpecContext) {
@@ -602,9 +489,7 @@ var _ = Describe("Stored samples of an input", func() {
 			DataType: telem.Float64T,
 			Virtual:  true,
 		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &virtual)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &virtual)
 		d, t := joined(MustSucceed(
 			calculation.SamplesBefore(ctx, node.Framer, virtual, telem.TimeStampMax, 1),
 		))

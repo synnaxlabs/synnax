@@ -7,12 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  DisconnectedError,
-  type Synnax as Client,
-  UnsupportedError,
-} from "@synnaxlabs/client";
+import { type channel, DisconnectedError } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Channel, LinePlot, Synnax } from "@synnaxlabs/pluto";
@@ -27,10 +22,11 @@ export interface Line {
   channels: { x: channel.Key; y: channel.Key };
 }
 
-export interface Params {
-  timeRanges: TimeRange[];
+export interface Params extends Pick<
+  Framer.DownloadModalParams,
+  "ranges" | "timeRanges" | "name"
+> {
   lines: Line[];
-  name: string;
 }
 
 const channelsOf = (lines: Line[]): channel.Key[] =>
@@ -38,86 +34,70 @@ const channelsOf = (lines: Line[]): channel.Key[] =>
     lines.flatMap((l) => [l.channels.y, l.channels.x]).filter((v) => v !== 0),
   );
 
-// Returns the end of the newest stored sample of the channel, or null when it stores
-// none.
-const readNewest = async (
-  client: Client,
-  key: channel.Key,
-): Promise<TimeStamp | null> => {
-  try {
-    const { series } = await client.readLatest([key], 1);
-    return series.findLast((s) => !s.timeRange.isZero)?.timeRange.end ?? null;
-  } catch (e) {
-    // The Core stores no samples for a calculation over virtual channels.
-    if (UnsupportedError.matches(e)) return null;
-    throw e as Error;
-  }
-};
-
-// Returns where a live window of the plot ends: the end of the newest stored sample of
-// its channels, or now when they store none. Each channel reads alone, since the Core
-// rejects a read that holds a calculation over virtual channels.
-const readEdge = async (
-  client: Client,
-  channels: channel.Key[],
-): Promise<TimeStamp> => {
-  const newest = await Promise.all(channels.map((k) => readNewest(client, k)));
-  const ends = newest.filter((t): t is TimeStamp => t != null);
-  return ends.length === 0 ? TimeStamp.now() : TimeStamp.max(...ends);
-};
-
 /**
- * @returns a line to export for each of yChannels, drawn over xChannel. A deleted
- * channel is left out, since the Core fails a read of one.
+ * @returns a line to export for each line of the plot. A deleted channel is left out,
+ * since the Core fails a read of one.
  */
-export const useLines = (xChannel: channel.Key, yChannels: channel.Key[]): Line[] => {
+export const useLines = (key: string): Line[] => {
+  const yChannels = LinePlot.useLines({ key }).map(({ yChannel }) => yChannel);
+  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" }) ?? 0;
   const deleted = Channel.useDeletedKeys([xChannel, ...yChannels]);
-  const live = (key: channel.Key) => (deleted.has(key) ? 0 : key);
+  const live = (ch: channel.Key) => (deleted.has(ch) ? 0 : ch);
   const x = live(xChannel);
   return yChannels.map((y) => ({ channels: { x, y: live(y) } }));
 };
 
 export const use = (): ((params: Params) => void) => {
   const openModal = Framer.useDownloadModal();
-  return ({ timeRanges, lines, name }) =>
+  return ({ lines, ...params }) =>
     openModal({
-      timeRanges,
-      name,
+      ...params,
       channels: channelsOf(lines),
       icon: <Icon.LinePlot />,
     });
 };
 
-export const usePlot = (key: string): (() => void) => {
+type ChannelDownload = Pick<Framer.DownloadModalParams, "channels" | "name">;
+
+/**
+ * @returns a download on the time that the plot shows, of the channels given, or of
+ * every line of the plot.
+ */
+export const usePlot = (key: string): ((given?: ChannelDownload) => void) => {
   const client = Synnax.use();
   const handleError = Status.useErrorHandler();
   const download = use();
-  const derived = LinePlot.useLines({ key });
-  const xChannel = LinePlot.useXAxisChannel({ key, axisKey: "x1" });
-  const lines = useLines(
-    xChannel ?? 0,
-    derived.map((d) => d.yChannel),
-  );
+  const openModal = Framer.useDownloadModal();
+  const lines = useLines(key);
   const ranges = LinePlot.useRanges({ key });
   const name = LinePlot.useName({ key });
   const windows = Session.Range.useResolveWindows(ranges);
+  const relative = LinePlot.isRelative(LinePlot.useXAxis({ key, axisKey: "x1" }));
   const breaksHidden = Session.LinePlot.useSelectBreaksHidden({ key });
   const openBreaks = Session.LinePlot.useSelectOpenBreaks({ key });
-  return () =>
+  return (given) =>
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      const live = windows.some((w) => w.variant === "dynamic");
-      const end = live ? await readEdge(client, channelsOf(lines)) : TimeStamp.now();
+      const live = !relative && windows.some((w) => w.variant === "dynamic");
+      // A live window ends at the newest sample of the lines, or now with none.
+      const newest = live ? await Framer.readNewest(client, channelsOf(lines)) : null;
+      const end = newest ?? TimeStamp.now();
+      let timeRanges: TimeRange[] = [];
+      // Relative time shows each range apart, with no breaks and no live window.
+      if (relative)
+        timeRanges = windows
+          .filter((w) => w.variant === "static")
+          .map((w) => resolveWindow(w, end));
+      else if (!breaksHidden)
+        timeRanges = LinePlot.shownSpans(windows, {
+          now: TimeStamp.now(),
+          newest: end,
+          open: openBreaks,
+        });
       // A merge of no ranges runs from the end of time back to its start.
-      const timeRanges = breaksHidden
-        ? windows.length === 0
-          ? []
-          : [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
-        : LinePlot.shownSpans(windows, {
-            now: TimeStamp.now(),
-            newest: end,
-            open: openBreaks,
-          });
-      download({ timeRanges, lines, name });
+      else if (windows.length > 0)
+        timeRanges = [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))];
+      if (given == null) return download({ timeRanges, lines, name });
+      openModal({ ...given, timeRanges, icon: <Icon.Channel /> });
     }, "Failed to download plot data");
 };

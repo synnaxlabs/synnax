@@ -53,6 +53,7 @@ import { DefaultItem, type Drop, type Item } from "@/platform/tree/item";
 import { useMenu } from "@/platform/tree/menu";
 import { MatchProvider, type Search, type SearchAnswer } from "@/platform/tree/search";
 import { Store } from "@/platform/tree/store";
+import { useTier } from "@/platform/tree/tier";
 import type {
   GetResource,
   Resource,
@@ -377,6 +378,7 @@ const Internal = ({
   const contextMenus = useContextMenus();
   const resolveItem = (type: resource.Type): Item => items[type] ?? DefaultItem;
   const rootItem = useRootItems()[root.type];
+  const tier = useTier();
   const RootItem = rootItem ?? resolveItem(root.type);
   const handleError = Status.useErrorHandler();
   const rootKey = resource.idToString(root);
@@ -450,6 +452,7 @@ const Internal = ({
     client,
     store,
     root,
+    tier,
     resolveItem,
     rootItem: RootItem,
     selectedRef,
@@ -526,7 +529,6 @@ const Internal = ({
             {(rootDropProps) => (
               <Base.Tree<string, Resource>
                 {...treeProps}
-                showRules
                 shape={shape}
                 subscribe={store.subscribeKey}
                 // Not getResource: it throws, and a resource may not be cached before

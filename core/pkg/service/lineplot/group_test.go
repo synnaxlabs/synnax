@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -97,6 +98,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				DB:    moveDB,
 				Group: groups,
 			}))
+			MustOpen(text.OpenService(ctx, text.ServiceConfig{DB: moveDB}))
 			plots = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
 				DB:      moveDB,
 				ImEx:    imex.NewService(),
@@ -181,17 +183,24 @@ func moves() svctestutil.Moves[lineplot.Key, *lineplot.LinePlot, lineplot.Action
 		New: func(name string, p project.Key) *lineplot.LinePlot {
 			return new(defaults.Fill(lineplot.LinePlot{Name: name, Project: &p}))
 		},
+		NewInGroup: func(name string, g group.Key, p *project.Key) *lineplot.LinePlot {
+			return new(defaults.Fill(
+				lineplot.LinePlot{Name: name, Group: &g, Project: p},
+			))
+		},
 		Retrieve: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
 			key lineplot.Key,
-		) (e *lineplot.LinePlot, err error) {
-			e = new(lineplot.LinePlot)
-			err = svc.NewRetrieve().
+		) (*lineplot.LinePlot, error) {
+			var e lineplot.LinePlot
+			if err := svc.NewRetrieve().
 				Where(lineplot.MatchKeys(key)).
-				Entry(e).
-				Exec(ctx, snap)
-			return e, err
+				Entry(&e).
+				Exec(ctx, snap); err != nil {
+				return nil, err
+			}
+			return &e, nil
 		},
 		Location: func(e *lineplot.LinePlot) (*group.Key, *project.Key) {
 			return e.Group, e.Project

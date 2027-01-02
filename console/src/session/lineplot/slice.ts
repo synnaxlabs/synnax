@@ -26,17 +26,17 @@ export interface ViewportState extends z.infer<typeof viewportZ> {}
 const selectionZ = z.object({ box: box.box.default(box.ZERO) });
 export interface SelectionState extends z.infer<typeof selectionZ> {}
 
-export const toolbarTabZ = z.enum([
-  "data",
-  "lines",
-  "axes",
-  "properties",
-  "annotations",
-]);
+export const toolbarTabZ = z.enum(["data", "lines", "axes", "properties", "rules"]);
 export type ToolbarTab = z.infer<typeof toolbarTabZ>;
-const toolbarZ = z.object({ activeTab: toolbarTabZ.default("data") });
 
-export const clickModeZ = z.enum(["annotate", "measure"]);
+// Releases before 0.63 stored the rules tab as "annotations".
+const storedToolbarTabZ = z.preprocess(
+  (raw) => (raw === "annotations" ? "rules" : raw),
+  toolbarTabZ,
+);
+const toolbarZ = z.object({ activeTab: storedToolbarTabZ.default("data") });
+
+export const clickModeZ = z.enum(["measure"]);
 export type ClickMode = z.infer<typeof clickModeZ>;
 const controlZ = z.object({
   hold: z.boolean().default(false),
@@ -273,7 +273,7 @@ export const { actions, reducer } = createSlice({
     setSelectedRule: withSelectedState<SetSelectedRulePayload, SliceState>(
       (state, { payload: { ruleKey } }) => {
         state.selectedRules = array.toArray(ruleKey);
-        state.toolbar.activeTab = "annotations";
+        state.toolbar.activeTab = "rules";
       },
     ),
     setMeasureMode: withSelectedState<SetMeasureModePayload, SliceState>(

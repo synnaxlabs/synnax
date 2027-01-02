@@ -161,9 +161,7 @@ func createIn(ctx context.Context, folder, name string) channel.Channel {
 		f := MustSucceed(groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 		ch.Group = &f.Key
 	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
+	channeltestutil.Create(ctx, db, channelSvc, &ch)
 	return ch
 }
 

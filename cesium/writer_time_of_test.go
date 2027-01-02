@@ -939,7 +939,7 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(s.Close(ctx)).To(Succeed())
 			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(14) + 1))
 			Expect(w.Close(ctx)).To(Succeed())
-			stored := telem.NewMultiSeries(read(ctx, a))
+			stored := NewMultiSeries(read(ctx, a))
 			Expect(
 				DataOf(stored),
 			).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5).Data))
@@ -1097,7 +1097,7 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		source := read(ctx, src)
 		Expect(source).To(HaveLen(1))
-		stored := telem.NewMultiSeries(read(ctx, a))
+		stored := NewMultiSeries(read(ctx, a))
 		Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2, 3, 4).Data))
 		Expect(TimeRangeOf(stored)).To(Equal(sec(7).Range(sec(10) + 1)))
 		Expect(
@@ -1317,6 +1317,23 @@ var _ = Describe("Writers timed by a source", func() {
 			MatchError(ContainSubstring("channel <%d>", src)),
 			MatchError(ContainSubstring("is the clock of group")),
 		))
+	})
+
+	It("Should refuse a frame with only the times of one of two groups", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		cfg := timeOf(10, a)
+		cfg.Groups = append(cfg.Groups, cesium.Group{Keys: []cesium.ChannelKey{b}})
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
+		Expect(w.Write(ctx, telem.UnaryFrame(
+			w.Clocks()[0],
+			telem.NewSeriesSecondsTSV(10),
+		), nil)).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("%d", a)),
+		))
+		Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should refuse a writer with a source and no start", func(ctx SpecContext) {

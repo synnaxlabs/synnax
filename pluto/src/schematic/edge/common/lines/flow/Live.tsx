@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
 import { Channel } from "@/channel";
@@ -59,16 +58,14 @@ export const Live = ({
   const flow = binding == null ? undefined : readings.get(binding.key)?.value;
   const contents = readings.get(Flow.CONTENTS.key)?.value ?? Flow.CONTENTS.default;
   const missing =
-    deleted ||
+    deleted.length > 0 ||
     (channel != null && dataType == null) ||
     (flow != null && !Number.isFinite(flow)) ||
     Flow.lineTint(contents, false) == null;
   const stale = Bind.stale(readings);
-  const unreadable = loaded === "error" && !deleted;
+  const unreadable = loaded === "error";
   const valueOf = (state: string): number => readings.get(state)?.value ?? NaN;
-  // A line draws again on each live value, so its report stays the same until a problem
-  // changes.
-  const report = useMemoDeepEqual<Problem.Report>({
+  Problem.useReport(line.key, {
     name: "",
     group: line.pipeGroup,
     stale: Bind.channelsWhere(states, (s) => readings.get(s)?.stale === true),
@@ -90,7 +87,6 @@ export const Live = ({
     unreadable: unreadable && channel != null ? [channel] : [],
     deleted,
   });
-  Problem.useReport(line.key, Problem.isShown(report) || deleted ? report : null);
   const { draw } = line;
   const vacuum = draw === "vacuum";
   const empty = contents === 0;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
+import type { ethercat } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
@@ -143,48 +143,6 @@ describe("getUnresolvedMessage", () => {
     expect(EtherCAT.Task.getUnresolvedMessage("Output", two, "outputs")).toBe(
       "'Output' matches more than one output entry on module EL1008: " +
         "0x7000:01 (Channel 1), 0x7010:01 (Channel 2). Pick an entry.",
-    );
-  });
-});
-
-describe("default channel names", () => {
-  const nameOf = (inputs: ethercat.slave.InputEntry[], entry: ethercat.PDOEntry) =>
-    EtherCAT.Task.readChannelName(
-      ethercat.slave.slaveZ.parse({
-        rack: 1,
-        name: "EL1008",
-        identifier: "dev",
-        vendorId: 2,
-        productCode: 1,
-        revision: 1,
-        master: FIRST,
-        pdos: { inputs, outputs: [] },
-      }),
-      EtherCAT.Task.createEntryReadChannel(DEV, entry),
-    );
-
-  it("should use the entry name when it is unique on the slave", () => {
-    expect(nameOf([STATUS_ENTRY], STATUS_ENTRY)).toBe("dev_Status");
-  });
-
-  it("should add the PDO name when the entry name repeats", () => {
-    const { inputs } = createRepeatedNamePDOs();
-    expect(nameOf(inputs, inputs[2])).toBe("dev_Channel_3_Input");
-  });
-
-  it("should give each of eight repeated entries a different name", () => {
-    const { inputs } = createRepeatedNamePDOs();
-    expect(new Set(inputs.map((e) => nameOf(inputs, e))).size).toBe(8);
-  });
-
-  it("should add the address when the entry name repeats and no PDO name is known", () => {
-    const inputs = createRepeatedNamePDOs().inputs.map(({ pdoName: _, ...e }) => e);
-    expect(nameOf(inputs, inputs[1])).toBe("dev_Input_6010_01");
-  });
-
-  it("should throw when the slave has no entry at the address", () => {
-    expect(() => nameOf([STATUS_ENTRY], { ...STATUS_ENTRY, subIndex: 2 })).toThrow(
-      "The module has no entry at 0x6000:02",
     );
   });
 });

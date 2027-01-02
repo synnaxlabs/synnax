@@ -12,10 +12,16 @@ import {
   connection,
   DataType,
   lineplot as lineplotClient,
+  project as projectClient,
   query,
   type ranger,
+  text,
 } from "@synnaxlabs/client";
-import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
   bounds,
@@ -31,6 +37,7 @@ import {
   type Window,
   xy,
 } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
   fireEvent,
@@ -208,6 +215,16 @@ describe("LinePlot", () => {
     return key;
   };
 
+  // findRule returns the rule that a plot draws in the worker.
+  const findRule = async (roots: aether.Root[]): Promise<rule.Rule> =>
+    await waitFor(() => {
+      const found = roots
+        .flatMap(aetherTest.flatten)
+        .find((c) => c instanceof rule.Rule);
+      assert(found instanceof rule.Rule);
+      return found;
+    });
+
   const plot = (
     key: string,
     hold: boolean,
@@ -305,6 +322,74 @@ describe("LinePlot", () => {
     });
   });
 
+  describe("text styles", () => {
+    // createTextPlot creates a plot that shows its title and the label of its y axis.
+    const createTextPlot = async (textStyle?: text.Ref): Promise<string> => {
+      const project = await client.projects.create({ name: uniqueName("lineplot") });
+      const { key } = await client.linePlots.create({
+        project: project.key,
+        name: "plot",
+        title: { visible: true, textStyle },
+        axes: { y1: { key: "y1", label: "Temperature", labelStyle: textStyle } },
+      });
+      return key;
+    };
+
+    const renderText = async (key: string, as: FC<PropsWithChildren> = wrapper) => {
+      await renderHookSuspended(() => LinePlot.use({ key }), { wrapper: as });
+      render(plot(key, false, undefined), { wrapper: as });
+    };
+
+    const expectLook = async (value: string, fontSize: string, fontWeight: string) =>
+      await waitFor(() =>
+        expect(screen.getByText(value).style).toMatchObject({ fontSize, fontWeight }),
+      );
+
+    it("should draw the text of a new plot in the built-in styles", async () => {
+      await renderText(await createTextPlot());
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
+    });
+
+    it("should follow an edit of the style that its text points at", async () => {
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 20,
+        weight: 700,
+      });
+      await renderText(await createTextPlot({ type: "named", key: style.key }));
+      await expectLook("plot", "20px", "700");
+      await act(
+        async () =>
+          await client.textStyles.dispatch(
+            style.key,
+            text.set({ path: ["size"], value: 31 }),
+          ),
+      );
+      await expectLook("plot", "31px", "700");
+      await expectLook("Temperature", "31px", "700");
+    });
+
+    it("should draw the built-in styles for a role with no right on them", async () => {
+      const key = await createTextPlot();
+      const restricted = await createTestClientWithPolicy(client, {
+        name: "plots",
+        objects: [lineplotClient.TYPE_RESOURCE_ID, projectClient.TYPE_RESOURCE_ID],
+        actions: ["retrieve"],
+      });
+      await renderText(
+        key,
+        await createAsyncSynnaxWrapper({
+          client: restricted,
+          additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+          renderContext: canvasTest.record(),
+        }),
+      );
+      await expectLook("plot", "16px", "600");
+      await expectLook("Temperature", "12px", "400");
+    });
+  });
+
   describe("not editable", () => {
     let roots: aether.Root[] = [];
     beforeEach(async () => {
@@ -384,13 +469,7 @@ describe("LinePlot", () => {
           },
         }),
       ]);
-      const leaf = await waitFor(() => {
-        const found = roots
-          .flatMap(aetherTest.flatten)
-          .find((c) => c instanceof rule.Rule);
-        assert(found instanceof rule.Rule);
-        return found;
-      });
+      const leaf = await findRule(roots);
       act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
       commit(await result.findByText("Old"), "New");
       await expect(
@@ -398,6 +477,100 @@ describe("LinePlot", () => {
           timeout: 300,
         }),
       ).rejects.toThrow();
+    });
+  });
+
+  describe("units of an axis", () => {
+    const createChannel = async (unit: string): Promise<channel.Key> => {
+      const ch = await client.channels.create({
+        name: `units_${uuid.create().replaceAll("-", "_")}`,
+        dataType: "float64",
+        virtual: true,
+        unit,
+      });
+      return ch.key;
+    };
+
+    const renderPlot = async (
+      units: string[],
+      {
+        editable,
+        rules = [],
+      }: { editable?: boolean; rules?: lineplotClient.Rule[] } = {},
+    ) => {
+      const key = await createPlot();
+      const channels = await Promise.all(units.map(createChannel));
+      await client.linePlots.dispatch(key, [
+        lineplotClient.setChannels({ axisKey: "y1", channels }),
+        ...rules.map((rule) => lineplotClient.setRule({ rule })),
+      ]);
+      const result = render(
+        <LinePlot.Scope.Provider value={key}>
+          <LinePlot.LinePlot editable={editable} />
+        </LinePlot.Scope.Provider>,
+        { wrapper },
+      );
+      return { ...result, key };
+    };
+
+    it("should show the unit of the first channel that has one", async () => {
+      const result = await renderPlot(["", "bar"]);
+      expect(await result.findByRole("button", { name: "Unit bar" })).toBeTruthy();
+    });
+
+    it("should name the lines that cannot draw in the unit of the axis", async () => {
+      const result = await renderPlot(["psi", "°C", ""]);
+      expect(await result.findByText(/, °C, no unit/)).toBeTruthy();
+    });
+
+    it("should show the unit as text when the plot is not editable", async () => {
+      const result = await renderPlot(["psi"], { editable: false });
+      expect(await result.findByText("psi")).toBeTruthy();
+      expect(result.queryByRole("button", { name: "Unit psi" })).toBeNull();
+    });
+
+    // renderRule renders a rule, whose own text is "of max", on an axis in units.
+    const renderRule = async (units: string) => {
+      const roots: aether.Root[] = [];
+      wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: { ...lineplot.REGISTRY, ...range.REGISTRY },
+        renderContext: canvasTest.record(),
+        onRoot: (r) => roots.push(r),
+      });
+      const result = await renderPlot([units], {
+        rules: [
+          lineplotClient.ruleZ.parse({
+            key: "rule",
+            label: "Limit",
+            axis: "y1",
+            position: 0.5,
+            units: "of max",
+          }),
+        ],
+      });
+      const leaf = await findRule(roots);
+      act(() => leaf.setState((p) => ({ ...p, pixelPosition: 10 })));
+      const tag = (await result.findByText("Limit")).closest(".pluto-rule");
+      return { key: result.key, leaf, tag };
+    };
+
+    it.each([
+      ["the unit of its axis", "psi", "0.500psi"],
+      ["its own text on an axis with no unit", "", "0.500of max"],
+    ])("should show %s after the position of a rule", async (_, units, expected) => {
+      const { tag } = await renderRule(units);
+      await waitFor(() => expect(tag?.textContent).toContain(expected));
+    });
+
+    it("should store the unit of the axis with a moved rule", async () => {
+      const { key, leaf, tag } = await renderRule("psi");
+      await waitFor(() => expect(tag?.textContent).toContain("psi"));
+      act(() => leaf.setState((p) => ({ ...p, proposal: { key: 1, position: 4 } })));
+      await waitFor(async () => {
+        const { axes, rules } = await client.linePlots.retrieve(key);
+        expect([axes.y1.units, rules[0].position]).toEqual(["psi", 4]);
+      });
     });
   });
 
@@ -580,11 +753,17 @@ describe("LinePlot", () => {
         await expectColors(BY_CHANNEL);
       });
 
-      // dropColor drops GREEN on the swatch of a line in the legend.
-      const dropColor = async (label: string): Promise<void> => {
+      // swatchOf returns the swatch of a line in the legend.
+      const swatchOf = async (label: string): Promise<Element> => {
         const entry = (await screen.findByText(label)).closest(".pluto-legend-entry");
         const swatch = entry?.querySelector(".lyra-color-swatch");
         if (swatch == null) throw new Error(`${label} has no swatch`);
+        return swatch;
+      };
+
+      // dropColor drops GREEN on the swatch of a line in the legend.
+      const dropColor = async (label: string): Promise<void> => {
+        const swatch = await swatchOf(label);
         await act(async () => {
           fireEvent.dragStart(screen.getByTestId("source"));
           fireEvent.dragOver(swatch);
@@ -617,6 +796,21 @@ describe("LinePlot", () => {
         update({ editable: true });
         await dropColor("flow");
         await expectColors({ "line/r1": BLUE, "line1/r1": GREEN });
+      });
+
+      it("should offer no edit of a line when the plot is not editable", async () => {
+        const { update } = await renderTraces(
+          { ranges: [RANGE_1], editable: false },
+          LABELS,
+        );
+        const picker = async () =>
+          (await swatchOf("flow")).getAttribute("aria-haspopup");
+        const label = () => screen.getByText("flow").getAttribute("contenteditable");
+        expect(await picker()).toBeNull();
+        expect(label()).toBeNull();
+        update({ editable: true });
+        expect(await picker()).toBe("dialog");
+        expect(label()).toBe("false");
       });
     });
 
@@ -1973,7 +2167,7 @@ describe("LinePlot", () => {
       const held: lineplot.HeldView = {
         variant: "time",
         timeRange: { start: 100, end: 200 },
-        y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+        y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
       };
       const { result, plot } = await renderFrame({
         extra: () => <LinePlot.Viewport initial={held} />,

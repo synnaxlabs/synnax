@@ -15,7 +15,8 @@ Usage: security_osv.py, from the repository root.
 Checks each Git submodule by its commit, each Bazel module in BAZEL by its release
 tag, the prebuilt wasmtime by its crate version, and the OpenSSL FIPS module and the
 OpenSSL of the Console by the release tag of their source. OSV has no Git data for the
-other Bazel modules. It leaves out the vulnerabilities in UNAFFECTED.
+other Bazel modules. It leaves out the vulnerabilities in UNAFFECTED, and those in
+ACCEPTED until their dates.
 """
 
 import json
@@ -23,6 +24,8 @@ import re
 import subprocess
 import sys
 import urllib.request
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +68,33 @@ UNAFFECTED = {
     OPEN62541: {
         "CVE-2026-155822": "The Driver is only a client, and the bug is in the server.",
     },
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Acceptance:
+    """Why a vulnerability can wait for a fix, and the last day that it may."""
+
+    reason: str
+    until: date
+
+
+CCM = Acceptance(
+    reason=(
+        "Only a program that sets a CCM key before the length of the nonce is"
+        " affected. OpenSSL's TLS never does, and no code that links OpenSSL calls CCM"
+        " itself. No 3.5 release has the fix. SY-8622 moves the Driver and the Console"
+        " to 3.5.11, and says what to do for the FIPS module, which cannot move."
+    ),
+    until=date(2027, 1, 29),
+)
+# The vulnerabilities that wait for a fix, by the location of the dependency. The scan
+# reports each one again after its date. Remove an entry when its dependency moves to a
+# release with the fix.
+ACCEPTED = {
+    "MODULE.bazel": {"CVE-2026-72896": CCM},
+    FIPS: {"CVE-2026-72896": CCM},
+    CONSOLE_OPENSSL: {"CVE-2026-72896": CCM},
 }
 BAZEL_DEP = re.compile(
     r'bazel_dep\(\s*name\s*=\s*"([^"]+)"\s*,\s*version\s*=\s*"([^"]+)"'
@@ -112,10 +142,14 @@ def queries(
     return found
 
 
-def affecting(path: str, vulns: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Returns the vulnerabilities that can affect what the repository ships."""
-    unaffected = UNAFFECTED.get(path, {})
-    return [vuln for vuln in vulns if vuln["id"] not in unaffected]
+def affecting(
+    path: str, vulns: list[dict[str, Any]], today: date
+) -> list[dict[str, Any]]:
+    """Returns the vulnerabilities that can affect what the repository ships, without
+    the ones accepted on the day today."""
+    accepted = {k for k, v in ACCEPTED.get(path, {}).items() if today <= v.until}
+    left_out = UNAFFECTED.get(path, {}).keys() | accepted
+    return [vuln for vuln in vulns if vuln["id"] not in left_out]
 
 
 def query_osv(query: dict[str, Any], url: str = OSV_URL) -> list[dict[str, Any]]:
@@ -150,9 +184,10 @@ def main(url: str = OSV_URL) -> int:
     module = Path("MODULE.bazel").read_text()
     fips = Path(FIPS).read_text()
     console = Path(CONSOLE_OPENSSL).read_text()
+    today = datetime.now(UTC).date()
     gitlinks = subprocess.check_output(["git", "ls-files", "-s"], text=True)
     found = [
-        (p, d, affecting(p, query_osv(q, url)))
+        (p, d, affecting(p, query_osv(q, url), today))
         for p, d, q in queries(module, fips, console, gitlinks)
     ]
     print(json.dumps(sarif(found)))

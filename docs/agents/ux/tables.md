@@ -31,6 +31,21 @@ The control cells of a table are in `symbols.md`.
 - A drag that selects, fills, or moves a row or column scrolls the table while the
   pointer waits at the edge of the view.
 
+## Frozen rows and columns
+
+- The first rows and columns can stay in view while the rest scrolls. They belong to the
+  table, so each person who opens it sees them. The column letters and row numbers
+  always stay in view.
+- A person sets them from the menu of a row number or a column letter, **Freeze up to
+  row 2**, or in the settings of the table. Each menu item names the row or column that
+  it freezes up to.
+- A row that moves in among the frozen ones joins them, and one that moves out leaves
+  them. A new row among them is frozen too.
+- **A 2 px gray line marks the edge, only while cells are hidden under it.** A gridline
+  there reads as any other line, so nothing would tell that rows are out of view. A line
+  that a person set stays as it is.
+- In a tab too small to scroll beside them, the whole table scrolls.
+
 ## Keys
 
 These keys work while a person edits the table.
@@ -63,8 +78,10 @@ A table gives the reason, the count, and the list of a schematic. "Why data is l
 - A line of the list fades every other reading and control. The labels and the fills
   stay, so a person still reads which value is lost.
 - While a person edits, the clocks stay, and there is no count and no reason.
-- A setpoint or a select that is too narrow for its state does not show the state, so it
-  reports no problem with it.
+- A setpoint that is too narrow for its state does not show the state, so it reports no
+  problem with it. Neither does a select with no bar.
+- A button whose state channel was deleted shows an X in the corner of the clock,
+  because it still works and so has no "Deleted channel" text.
 
 ## Cell types and the menu
 
@@ -80,7 +97,9 @@ other.
 - A change asks first only when a cell loses content, and it names the content.
 - The right-click menu has the order of the schematic's menu and acts on every selected
   cell.
-- **Paste properties** never changes text, a channel, units, or an enumeration.
+- **Paste properties** never changes text, a channel, units, or an enumeration. A pasted
+  redline converts to the unit of the cell, so 800 psi pastes as 55.158 on a cell in
+  bar.
 
 ## Channels dropped on a table
 
@@ -98,6 +117,24 @@ other.
   copy could show a wrong unit.
 - The table draws each result, new rows included, before the release.
 
+## Copy and paste with a spreadsheet
+
+- A copy gives other programs what each cell shows: its text, its value, the name of its
+  state, or the label of its button. In a table, a paste of it still brings the whole
+  cell.
+- Other programs give a table plain text. A table never reads their formats, so a paste
+  keeps the look that a person gave the cells.
+- A text cell takes the text. A readout or a control takes the channel that the text
+  names, and one with no content becomes a text cell when the text names none.
+- **A paste never guesses a channel.** A cell with a channel keeps it when the text
+  names no channel, or several, and a warning lists the names.
+- A list of one column in which each line names one channel can mean two things, so the
+  table asks: **Channels** or **Text**. One name alone goes in as text.
+- A list that goes in as channels goes down from the selected cell, as a drop does. Each
+  line keeps its own row, so a command and its state make two readouts, not one control.
+  An empty line leaves its row alone.
+- A paste of text fills up to 5,000 cells.
+
 ## The fill handle
 
 - A selected block has a handle at its lower right corner while a person edits the
@@ -113,13 +150,37 @@ other.
   cell that it covers, and one undo brings the content back.
 - An outer line of the table stays at the edge and does not repeat.
 
+## Merged cells
+
+- **Merge cells** and **Unmerge cells** are in the right-click menu and in the size
+  settings of the panel. They have no key.
+- A merge keeps the first content of the block, and asks first only when more than one
+  cell has content. The rule is the one of a type change.
+- A merged cell never locks its rows and columns. A person can add, delete, and move
+  them under a title. A move that would cut a merged cell lands at the nearest place
+  that cuts none, and the drag shows it there. When columns with a gap between them
+  leave no such place, the move lands where it was asked to.
+- The lines round a merged cell belong to it. They stay round it when a column or a row
+  in it moves, goes, or comes, and the drag shows them there. A cell that moves out
+  takes none of them, and shows again only a line that the merged cell hid. A side with
+  no line stays open. A side with more than one line keeps each one in its row or
+  column.
+- Content is never hidden. When a covered cell gets content, the cells show on their own
+  again.
+- A merged cell is one stop for the arrows, Tab, and Enter. It is one cell in a count, a
+  type change, and a paste. Delete clears it and never removes its row.
+- A paste of one cell keeps a merged cell. A paste of a block brings its own merged
+  cells, and splits the ones that it covers in part.
+- Across the frozen edge it gets shorter while the table scrolls, and its content stays
+  in the middle of what shows.
+
 ## Fills and lines
 
 A table works like a spreadsheet made for instruments. A person can style every cell,
 and there is no fixed set of looks.
 
-- Each cell holds its own fill and four optional lines. The table holds only its
-  gridlines setting: always, while editing, or never.
+- Each cell holds its own fill and four optional lines. The table holds its gridlines
+  setting (always, while editing, or never) and its last frozen row and column.
 - An edge shows one line. A drawn line beats no line, then the thicker line wins, then
   the line of the cell above or to the left.
 - An edge with no line shows the gridline, except beside a filled cell. **None** hides
@@ -130,11 +191,22 @@ and there is no fixed set of looks.
   the one beside it, but not the line between the two. At an edge of the table it takes
   the outer line. The line after the only row or column stays, as that one is the
   header.
-- Text set to **Auto** turns light or dark to suit the fill behind it, as on a schematic
-  readout. A picked color never changes, except a number that would not be readable.
+- Text set to **Auto** takes the color of its text style. With none in the style either,
+  it turns light or dark to suit the fill behind it, as on a schematic readout. A picked
+  color never changes, except a number that would not be readable.
 - The format controls sit in the component toolbar, as on a schematic. With no cell
   selected, it shows the settings of the table.
 - A selection shows as one outline round the cells with a light tint over them.
+
+## Text
+
+- A text starts on the Label text style and a readout on Readout. A change of type moves
+  a cell on the style that its old type starts with to the one of the new type. Any
+  other style or size stays.
+- Bold (Ctrl+B) sets the weight of a cell alone, so it takes the cell off its style. The
+  size and the color stay as they were.
+- A setpoint has a size step, not a text style. With several cells selected, it has its
+  own Setpoint section.
 
 ## Alignment
 
@@ -147,6 +219,9 @@ and there is no fixed set of looks.
   height. So a heading stays over its numbers.
 - A number at the left leaves room for its minus sign, so its first digit stays in place
   for any sign.
+- A row keeps its stored height, whatever its cells hold. Text that does not fit is cut
+  as other text is: one line fades at its end, more lines end with "…", and a tooltip
+  gives all of it.
 - The panel sets both directions with one control. The **Align** menu has only **Left**,
   **Center**, and **Right**, the ones that a column of numbers needs.
 - A change in one direction keeps the place of each cell in the other one.

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/query"
@@ -121,18 +122,17 @@ var _ = Describe("Writer", func() {
 			Expect(res.Channels[0].Precision).To(HaveValue(BeZero()))
 		})
 
-		It(
-			"Should reject a log with no project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				l := defaults.Fill(log.Log{Name: "orphan"})
-				Expect(
-					svc.NewWriter(tx).Create(ctx, &l),
-				).To(MatchError(ContainSubstring(
-					"project: must belong to a project",
-				)))
-			},
-		)
+		It("Should create a global log", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			l := defaults.Fill(log.Log{Name: "global"})
+			Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+			var res log.Log
+			Expect(svc.NewRetrieve().
+				Where(log.MatchKeys(l.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.Project).To(BeNil())
+		})
 
 		It("Should reject a log whose project does not exist", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
@@ -672,6 +672,28 @@ var _ = Describe("Writer", func() {
 					Expect(retrieve(ctx, l.Key).Channels).To(Equal(l.Channels))
 				},
 			)
+
+			It("Should set the style and color of the text", func(ctx SpecContext) {
+				l := defaults.Fill(log.Log{Project: &proj.Key, Name: "text"})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &l)
+				})).To(Succeed())
+				Expect(dispatch(ctx, l.Key, "", []log.Action{
+					log.NewSetTextStyleAction(log.SetTextStylePayload{
+						TextStyle: texttestutil.Fixed(16, 600),
+					}),
+					log.NewSetTextColorAction(log.SetTextColorPayload{
+						TextColor: fixedColor("#ff0000"),
+					}),
+				})).To(Succeed())
+				var res log.Log
+				Expect(svc.NewRetrieve().
+					Where(log.MatchKeys(l.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.TextStyle).To(Equal(texttestutil.Fixed(16, 600)))
+				Expect(res.TextColor).To(Equal(fixedColor("#ff0000")))
+			})
 
 			It(
 				"Should set the timestamp precision via SetTimestampPrecision",

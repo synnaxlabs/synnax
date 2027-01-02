@@ -72,7 +72,7 @@ const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement 
     }
   };
   return (
-    <Flex.Box x align="center" gap="small">
+    <Flex.Box x align="start" gap="small">
       <Form.Form<typeof createPaletteFormSchema> {...form}>
         <Form.Field
           path={createPaletteFormPath.name}
@@ -82,7 +82,7 @@ const PaletteEntry = ({ onCreated, onCancel }: PaletteEntryProps): ReactElement 
         >
           {(p) => (
             <Input.Text
-              placeholder="Palette name"
+              placeholder="Name"
               aria-label="Palette name"
               autoFocus
               full="x"
@@ -146,6 +146,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
   const methods = Form.use<typeof createFormSchema>({
     schema: createFormSchema,
     values: {
+      handle: "",
       name: "",
       light: xcolor.construct(linked?.light ?? value),
       dark: !dark
@@ -165,7 +166,7 @@ const CreateView = ({ palette: initialPalette }: CreateViewProps): ReactElement 
     const key = uuid.create();
     void create({
       key,
-      name: name.trim(),
+      name,
       light,
       dark: darkValue,
       ...(palette === NO_PALETTE ? {} : { group: palette }),
@@ -231,7 +232,7 @@ const Add = (): ReactElement => {
       tooltip="Create color"
       aria-label={`Create a color in ${palette.name}`}
       onClick={(e) =>
-        open("New color", <CreateView palette={palette.key} />, e.currentTarget)
+        open("Create color", <CreateView palette={palette.key} />, e.currentTarget)
       }
     >
       <Icon.Add />
@@ -265,7 +266,7 @@ export const SaveToLibrary = (): ReactElement => {
   return (
     <Button.CreateListItem
       size="small"
-      onClick={(e) => open("New color", <CreateView />, e.currentTarget)}
+      onClick={(e) => open("Create color", <CreateView />, e.currentTarget)}
     >
       Save to library
     </Button.CreateListItem>

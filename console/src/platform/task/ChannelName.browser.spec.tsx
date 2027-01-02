@@ -13,17 +13,25 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Task } from "@/platform/task";
-import { renderInTaskForm, renderInTaskFormWithClient } from "@/platform/task/testutil";
+import {
+  planChannelNames,
+  renderInTaskForm,
+  renderInTaskFormWithClient,
+} from "@/platform/task/testutil";
 import { Tree } from "@/platform/tree";
 import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
-const path = deep.path<{ config: { name: string }; name: string; channel: number }>();
+const path = deep.path<{
+  config: { name: string; channel: number };
+  name: string;
+  channel: number;
+}>();
 
 const isMissing = (): boolean =>
   screen.queryByRole("img", { name: "Channel not found" }) != null;
@@ -34,94 +42,70 @@ const hoverTip = async (name: string): Promise<string> => {
 };
 
 describe("ChannelName", () => {
-  it("should show No channel when the channel has no name yet", async () => {
+  it("should show New channel, dim, while nobody knows the name", async () => {
     await renderInTaskForm(
-      <Task.ChannelName channel={0} namePath={path.config.name} />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+      />,
       { values: { config: { name: "" } } },
     );
-    await waitFor(() => expect(screen.getByText("No channel")).toBeTruthy());
-    expect(screen.queryByRole("img", { name: "New channel" })).toBeNull();
-    expect(await hoverTip("No channel")).toBe(
-      "No channelDeploying the task creates and names it.",
+    const name = await screen.findByText("New channel");
+    expect(screen.getByRole("img", { name: "New channel" })).toBeTruthy();
+    const { color } = getComputedStyle(name);
+    cleanup();
+    await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+      />,
+      { values: { config: { name: "pressure" } } },
     );
+    expect(getComputedStyle(await screen.findByText("pressure")).color).not.toBe(color);
   });
 
   it("should mark a channel that deploying will create as new", async () => {
     await renderInTaskForm(
       <Task.ChannelName
         channel={0}
+        path={path.config.channel}
         namePath={path.config.name}
-        defaultName="pressure_0"
       />,
-      { values: { config: { name: "" } } },
-    );
-    await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
-    expect(screen.getByRole("img", { name: "New channel" })).toBeTruthy();
-    expect(await hoverTip("pressure_0")).toBe(
-      "New channelDeploying the task creates it.",
-    );
-  });
-
-  it("should show the default name of a new channel that the form names nowhere", async () => {
-    await renderInTaskForm(<Task.ChannelName channel={0} defaultName="pressure_0" />, {
-      values: { config: { name: "" } },
-    });
-    await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
-    expect(screen.getByRole("img", { name: "New channel" })).toBeTruthy();
-  });
-
-  it("should mark a named channel with no default as new", async () => {
-    await renderInTaskForm(
-      <Task.ChannelName channel={0} namePath={path.config.name} />,
       { values: { config: { name: "unbound_name" } } },
     );
     await waitFor(() => expect(screen.getByText("unbound_name")).toBeTruthy());
     expect(screen.getByRole("img", { name: "New channel" })).toBeTruthy();
-  });
-
-  it("should lead the name with the given icon", async () => {
-    await renderInTaskForm(
-      <Task.ChannelName
-        channel={0}
-        namePath={path.config.name}
-        icon={<span>lead</span>}
-      />,
-      { values: { config: { name: "" } } },
+    expect(await hoverTip("unbound_name")).toBe(
+      "New channelDeploying the task creates it.",
     );
-    await waitFor(() => expect(screen.getByText("lead")).toBeTruthy());
   });
 
   it("should show the new icon in place of the given icon", async () => {
     await renderInTaskForm(
       <Task.ChannelName
         channel={0}
+        path={path.config.channel}
         namePath={path.config.name}
-        defaultName="pressure_0"
         icon={<span>lead</span>}
       />,
-      { values: { config: { name: "" } } },
+      { values: { config: { name: "pressure_0" } } },
     );
     await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
     expect(screen.queryByText("lead")).toBeNull();
     expect(screen.getByRole("img", { name: "New channel" })).toBeTruthy();
   });
 
-  it("should prefer the form name over the default when set", async () => {
-    await renderInTaskForm(
-      <Task.ChannelName
-        channel={0}
-        namePath={path.config.name}
-        defaultName="No channel"
-      />,
-      { values: { config: { name: "Manually Named" } } },
-    );
-    await waitFor(() => expect(screen.getByText("Manually Named")).toBeTruthy());
-  });
-
   it("should write a committed rename to the form when no channel is bound", async () => {
     const editID = Task.getChannelNameID("unbound");
     const { form } = await renderInTaskForm(
-      <Task.ChannelName channel={0} namePath={path.config.name} id={editID} />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
       { values: { config: { name: "name_before" } } },
     );
     act(() => Text.edit(editID));
@@ -132,10 +116,52 @@ describe("ChannelName", () => {
     );
   });
 
+  it("should show the folder of a new channel after its name", async () => {
+    await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+      />,
+      { values: { config: { name: "engine.ox.tank" } } },
+    );
+    const name = await screen.findByText("tank");
+    const folder = screen.getByText("engine.ox");
+    expect(name.compareDocumentPosition(folder)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(getComputedStyle(folder).color).not.toBe(getComputedStyle(name).color);
+  });
+
+  it.each([
+    { typed: "pump", expected: "engine.ox.pump", rule: "keep the folder" },
+    { typed: "valves.pump", expected: "valves.pump", rule: "take the typed folder" },
+  ])("should $rule of a new channel in a rename to $typed", async (rename) => {
+    const editID = Task.getChannelNameID(rename.typed);
+    const { form } = await renderInTaskForm(
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
+      { values: { config: { name: "engine.ox.tank" } } },
+    );
+    act(() => Text.edit(editID));
+    const el = await awaitTextEditing(editID);
+    act(() => commitTextEdit(el, rename.typed));
+    await waitFor(() =>
+      expect(form.current?.get(path.config.name).value).toBe(rename.expected),
+    );
+  });
+
   it("should mark a refused name until the user types another", async () => {
     const editID = Task.getChannelNameID("refused");
     const { form } = await renderInTaskForm(
-      <Task.ChannelName channel={0} namePath={path.config.name} id={editID} />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        id={editID}
+      />,
       { values: { config: { name: "" } } },
     );
     act(() =>
@@ -144,7 +170,7 @@ describe("ChannelName", () => {
         message: "enter a name",
       }),
     );
-    expect(await hoverTip("No channel")).toBe(
+    expect(await hoverTip("New channel")).toBe(
       "Enter a nameRename the channel, then deploy the task.",
     );
     act(() => Text.edit(editID));
@@ -162,12 +188,12 @@ describe("ChannelName", () => {
     await renderInTaskForm(
       <Task.ChannelName
         channel={0}
+        path={path.config.channel}
         namePath={path.config.name}
-        defaultName="pressure_0"
         icon={<span>lead</span>}
         skipped
       />,
-      { values: { config: { name: "" } } },
+      { values: { config: { name: "pressure_0" } } },
     );
     await waitFor(() => expect(screen.getByText("pressure_0")).toBeTruthy());
     expect(screen.getByText("lead")).toBeTruthy();
@@ -177,13 +203,18 @@ describe("ChannelName", () => {
     );
   });
 
-  it("should say why a skipped channel with no name has none", async () => {
+  it("should say that deploying skips a disabled channel with no name", async () => {
     await renderInTaskForm(
-      <Task.ChannelName channel={0} namePath={path.config.name} skipped />,
+      <Task.ChannelName
+        channel={0}
+        path={path.config.channel}
+        namePath={path.config.name}
+        skipped
+      />,
       { values: { config: { name: "" } } },
     );
-    expect(await hoverTip("No channel")).toBe(
-      "No channelDeploying the task does not create a disabled channel.",
+    expect(await hoverTip("New channel")).toBe(
+      "Skipped channelDeploying the task does not create a disabled channel.",
     );
   });
 
@@ -208,10 +239,35 @@ describe("ChannelName", () => {
         },
       });
 
+    it("should show the planned name while the form has none", async () => {
+      const key = planChannelNames(client, [[path.config.channel, "tank_2"]]);
+      const { form } = await renderInTaskFormWithClient(
+        <Task.ChannelName
+          channel={0}
+          path={path.config.channel}
+          namePath={path.config.name}
+        />,
+        { client, values: { key, config: { name: "" } } },
+      );
+      await screen.findByText("tank_2");
+      act(() => form.current?.set(path.config.name, "tank"));
+      await screen.findByText("tank");
+    });
+
+    it("should show the planned name of a channel that the form names nowhere", async () => {
+      const key = planChannelNames(client, [[path.config.channel, "tank_raw"]]);
+      await renderInTaskFormWithClient(
+        <Task.ChannelName channel={0} path={path.config.channel} />,
+        { client, values: { key } },
+      );
+      await screen.findByText("tank_raw");
+      expect(screen.getByRole("img", { name: "New channel" })).toBeTruthy();
+    });
+
     it("should resolve and display the name of a real channel", async () => {
       const ch = await createChannel();
       await renderInTaskFormWithClient(
-        <Task.ChannelName channel={ch.key} namePath={path.name} />,
+        <Task.ChannelName channel={ch.key} path={path.channel} namePath={path.name} />,
         { client, values: { name: "" } },
       );
       await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
@@ -222,7 +278,11 @@ describe("ChannelName", () => {
     // grace period, so the name has to hold through both the wait and the failure.
     it("should mark a channel that is not found as missing", async () => {
       await renderInTaskFormWithClient(
-        <Task.ChannelName channel={123456789} namePath={path.name} />,
+        <Task.ChannelName
+          channel={123456789}
+          path={path.channel}
+          namePath={path.name}
+        />,
         { client, values: { name: "form_name" } },
       );
       expect(screen.getByText("form_name")).toBeTruthy();
@@ -238,7 +298,12 @@ describe("ChannelName", () => {
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
         <>
-          <Task.ChannelName channel={ch.key} namePath={path.name} id={editID} />
+          <Task.ChannelName
+            channel={ch.key}
+            path={path.channel}
+            namePath={path.name}
+            id={editID}
+          />
           <Modals.Stack />
         </>,
         { client, values: { name: "" } },
@@ -260,7 +325,12 @@ describe("ChannelName", () => {
       const editID = Task.getChannelNameID("live_ch");
       await renderInTaskFormWithClient(
         <Tree.Provider items={{}}>
-          <Task.ChannelName channel={ch.key} namePath={path.name} id={editID} />
+          <Task.ChannelName
+            channel={ch.key}
+            path={path.channel}
+            namePath={path.name}
+            id={editID}
+          />
           <Modals.Stack />
         </Tree.Provider>,
         { client, values: { name: "" } },
@@ -288,7 +358,12 @@ describe("ChannelName", () => {
       const deleted = await createDeleted();
       const editID = Task.getChannelNameID("missing");
       const { form } = await renderInTaskFormWithClient(
-        <Task.ChannelName channel={deleted.key} namePath={path.name} id={editID} />,
+        <Task.ChannelName
+          channel={deleted.key}
+          path={path.channel}
+          namePath={path.name}
+          id={editID}
+        />,
         { client, values: { name: "name_before" } },
       );
       await waitFor(() => expect(isMissing()).toBe(true));
@@ -303,7 +378,12 @@ describe("ChannelName", () => {
     it("should say that deploying skips a missing skipped channel", async () => {
       const deleted = await createDeleted();
       await renderInTaskFormWithClient(
-        <Task.ChannelName channel={deleted.key} namePath={path.name} skipped />,
+        <Task.ChannelName
+          channel={deleted.key}
+          path={path.channel}
+          namePath={path.name}
+          skipped
+        />,
         { client, values: { name: "form_name" } },
       );
       await waitFor(() => expect(isMissing()).toBe(true));
@@ -317,7 +397,13 @@ describe("ChannelName", () => {
       // Reads its key from the form so a spec can change it under a mounted name.
       const FormBound = () => {
         const channel = Form.useFieldValue(path.channel);
-        return <Task.ChannelName channel={channel} namePath={path.name} />;
+        return (
+          <Task.ChannelName
+            channel={channel}
+            path={path.channel}
+            namePath={path.name}
+          />
+        );
       };
 
       it("should show the channel once the row's key changes to one that resolves", async () => {
@@ -342,7 +428,11 @@ describe("ChannelName", () => {
         });
         try {
           await renderInTaskFormWithClient(
-            <Task.ChannelName channel={ch.key} namePath={path.name} />,
+            <Task.ChannelName
+              channel={ch.key}
+              path={path.channel}
+              namePath={path.name}
+            />,
             { client, values: { name: "" } },
           );
           await screen.findByText(ch.name);

@@ -10,7 +10,6 @@
 package logix
 
 import (
-	"cmp"
 	"context"
 	"regexp"
 	"slices"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -29,19 +27,9 @@ import (
 // programPrefix starts the tag of a program, before the name of the program.
 var programPrefix = regexp.MustCompile(`(?i)^Program:`)
 
-func checkController(key *controller.Key) error {
-	if key != nil {
-		return nil
-	}
-	return validate.PathedError(
-		errors.Wrap(validate.ErrValidation, "choose a controller"), "device",
-	)
-}
-
 // slot returns the slot of the channel key held in field of ch, the entry i of a
 // config. An entry with no data type takes heldType, the type of that channel, which is
-// empty when unknown. The default name of the channel is the tag and suffix. It returns
-// a path error when ch is enabled and names no tag.
+// empty when unknown. The default name of the channel is the tag and suffix.
 func slot(
 	ch BaseChannel,
 	i int,
@@ -49,31 +37,27 @@ func slot(
 	held channel.Key,
 	heldType telem.DataType,
 	suffix string,
-) (config.Slot, error) {
-	if ch.Tag == "" && !ch.Disabled {
-		return config.Slot{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a tag"),
-			"channels", strconv.Itoa(i), "tag",
-		)
-	}
+) config.Slot {
 	accepts := config.SwitchTypes()
 	// No tag holds text, so the error for such a channel asks for a number.
 	if !slices.Contains(accepts, heldType) {
 		heldType = ""
 	}
-	tag := programPrefix.ReplaceAllString(ch.Tag, "")
-	return config.Slot{
-		Path:         []string{"channels", ch.Key, field},
-		Position:     []string{"channels", strconv.Itoa(i), field},
-		Channel:      held,
-		Entry:        ch.Tag,
-		Name:         cmp.Or(ch.Name, channel.EscapeName(tag)+suffix),
-		NamePosition: []string{"channels", strconv.Itoa(i), "name"},
-		DataType:     config.EntryType(ch.DataType, heldType),
-		Accepts:      accepts,
-		Converts:     true,
-		Disabled:     ch.Disabled,
-	}, nil
+	s := config.EntrySlot(ch.Key, i, field, "name")
+	s.Channel, s.Entry, s.Disabled = held, ch.Tag, ch.Disabled
+	s.Name = ch.Name
+	if ch.Tag == "" {
+		s.NotReady = validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "choose a tag"),
+			"channels", strconv.Itoa(i), "tag",
+		)
+	} else {
+		tag := programPrefix.ReplaceAllString(ch.Tag, "")
+		s.Default = channel.EscapeName(tag) + suffix
+	}
+	s.DataType = config.EntryType(ch.DataType, heldType)
+	s.Accepts, s.Converts = accepts, true
+	return s
 }
 
 // readSlots returns the channel of each input of c, and after it the channel of its raw
@@ -84,7 +68,7 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		snap gorp.Snapshot,
 		c *ReadConfig,
 	) ([]config.Slot, error) {
-		if err := checkController(c.Device); err != nil {
+		if err := config.CheckChosen(c.Device, "controller"); err != nil {
 			return nil, err
 		}
 		keys := make(set.Set[channel.Key], len(c.Channels))
@@ -97,17 +81,13 @@ func readSlots(channels *channel.Service) config.SlotsFunc[*ReadConfig] {
 		}
 		slots := make([]config.Slot, 0, len(c.Channels))
 		for i, ch := range c.Channels {
-			s, err := slot(
-				ch.BaseChannel, i, "channel", ch.Channel, held[ch.Channel], "",
-			)
-			if err != nil {
-				return nil, err
-			}
-			s.Exclusive = true
+			s := slot(ch.BaseChannel, i, "channel", ch.Channel, held[ch.Channel], "")
+			s.Scale = ch.Scale
 			if ch.Scale != nil {
+				// The Driver scales a boolean tag too when its channel is a float.
 				s.DataType = telem.Float64T
 			}
-			s = s.Decimals()
+			s = s.Input()
 			slots = append(slots, s)
 			if ch.Raw != nil {
 				slots = append(slots, s.Raw(ch.Raw.Channel))
@@ -123,18 +103,13 @@ func writeSlots(
 	_ gorp.Snapshot,
 	c *WriteConfig,
 ) ([]config.Slot, error) {
-	if err := checkController(c.Device); err != nil {
+	if err := config.CheckChosen(c.Device, "controller"); err != nil {
 		return nil, err
 	}
 	slots := make([]config.Slot, len(c.Channels))
 	for i, ch := range c.Channels {
-		var err error
-		if slots[i], err = slot(
-			ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, "", "_cmd",
-		); err != nil {
-			return nil, err
-		}
-		slots[i].Exclusive = true
+		slots[i] = slot(ch.BaseChannel, i, "cmd_channel", ch.CmdChannel, "", "_cmd")
+		slots[i].Exclusive, slots[i].Command = true, true
 	}
 	return slots, nil
 }

@@ -1212,6 +1212,19 @@ class TestChannelUses:
         assert plain.key not in keys
 
 
+class TestChannelLookups:
+    def test_refuses_channel_with_no_key(self) -> None:
+        """Should refuse a channel that was not created."""
+        ch = sy.Channel(name="pressure", data_type="float32")
+        with pytest.raises(sy.ValidationError, match="channel 'pressure' has no key"):
+            sy.channel.lookups([1048577, ch])
+
+    def test_reads_channel_as_key(self) -> None:
+        """Should read a channel with a key as its key."""
+        ch = sy.Channel(key=1048577, name="pressure", data_type="float32")
+        assert sy.channel.lookups([ch, "stand.pt"]) == [1048577, "stand.pt"]
+
+
 class TestChannelPayload:
     """Tests the conversion of a channel to its payload."""
 

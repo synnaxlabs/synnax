@@ -147,11 +147,11 @@ func (s *session) addPieces(c *clockWriter, fr cesium.Frame) {
 func (s *session) sendCommands(written cesium.Frame) cesium.Frame {
 	var (
 		old     []Late
-		arrival = telem.NewTimeStamp(s.clock.Now())
+		arrival = telem.NewTimeStamp(s.svc.cfg.Clock.Now())
 	)
 	for i := range s.pieces {
 		p := &s.pieces[i]
-		if s.skipsLate {
+		if *s.cfg.SkipsLate {
 			old = s.removeOld(p, old)
 		}
 		s.recordCommands(*p, arrival)
@@ -184,7 +184,7 @@ func (s *session) removeOld(p *piece, old []Late) []Late {
 		if t == nil {
 			continue
 		}
-		last := t.besides(s.subject)
+		last := t.besides(s.cfg.ControlSubject.Key)
 		n, stamp := samplesBefore(series, stamps, last-telem.TimeStamp(maxCommandAge))
 		if n == 0 {
 			continue
@@ -282,7 +282,7 @@ func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
 	at := min(stampAt(stamps, n-1), arrival)
 	for key, series := range p.fr.Entries() {
 		if t := s.commands[key]; t != nil && series.Len() > 0 {
-			t.add(s.subject, at)
+			t.add(s.cfg.ControlSubject.Key, at)
 		}
 	}
 }

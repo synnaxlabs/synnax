@@ -4,11 +4,12 @@ description: "Rename channels, or delete them and their data."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 Rename a [channel](/reference/channels) to give it a clearer name. Delete a channel to
@@ -22,10 +23,11 @@ remove it and all of its data.
 
   <Fragment slot="console">
 
-Right-click the channel in the channels toolbar and select **Rename**. Type the new name
-and press **Enter**. When the rename changes other records, such as the text of an Arc
-automation, a dialog lists them. Click **Rename** to apply the change. You can also
-rename the channel on its page: right-click it and select **Open**.
+Right-click the channel in the channels toolbar, or in a list where you choose a
+channel, and select **Rename**. Type the new name and press <Keys keys="Enter" />. When
+the rename changes other records, such as the text of an Arc automation, a dialog lists
+them. Click **Rename** to apply the change. You can also rename the channel on its page:
+right-click it and select **Open**.
 
 <Video id="client/channels/rename" label="Rename a channel in the channels toolbar" />
 
@@ -75,7 +77,7 @@ Calculated channels and Arc automations refer to channels by name or path. After
 rename, Synnax changes the expression of each calculated channel and the text of each
 Arc automation in the text editor that uses the old name, also when the text has a
 syntax error. Synnax puts the new name in single quotes where Arc needs them (see
-[groups and paths](/reference/channels#groups-and-paths)). A raw format string
+[folders and paths](/reference/channels#folders-and-paths)). A raw format string
 (`rf"..."`) cannot hold a name with a `"`. That text keeps the old name and shows an
 error. Edit it to use the new name. A script that uses the old name no longer finds the
 channel. Update it to the new name.
@@ -90,8 +92,8 @@ channel. Update it to the new name.
 
 To make more than one change to a channel, send actions to `dispatch`. The Core applies
 the actions in order, in one transaction. If the Core refuses one action, it applies
-none of them. A `set` action can change only the group, the description, and the data
-type (`data_type`) of a channel.
+none of them. A `set` action can change only the folder (`group`), the description, and
+the data type (`data_type`) of a channel.
 
 <Client.Tabs exclude={["console"]}>
 
@@ -120,6 +122,44 @@ await client.channels.dispatch(tankPressure.key, [
   channel.rename({ name: "ox_tank_pressure" }),
   channel.set({ path: ["description"], value: "Ox tank pressure" }),
 ]);
+```
+
+  </Fragment>
+
+</Client.Tabs>
+
+Two actions change the [unit](/reference/channels/reference#properties) of a channel,
+and neither changes a number. `set_unit` sets the unit of its new samples, and the
+stored ones stay in their own. `label_unit` corrects a unit of samples that the channel
+has, by its key in `units`. This example gives the stored samples of a channel their
+first unit. New samples take it too, because they have the same key.
+
+<Client.Tabs exclude={["console"]}>
+
+  <Fragment slot="python">
+
+```python
+client.channels.dispatch(
+    tank_pressure.key,
+    [
+        sy.channel.label_unit(
+            sy.channel.LabelUnitPayload(key=tank_pressure.unit_key, unit="psi")
+        ),
+    ],
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+import { channel } from "@synnaxlabs/client";
+
+await client.channels.dispatch(
+  tankPressure.key,
+  channel.labelUnit({ key: tankPressure.unitKey, unit: "psi" }),
+);
 ```
 
   </Fragment>
@@ -167,7 +207,7 @@ client.channels.delete(["tank_pressure", "tank_temperature"])
 ```
 
 A name with no `.` matches the channel of that name at the top level. For a channel in a
-group, pass its path, such as `engine.tank_pressure`. To delete the channels that a
+folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
 their keys. `delete` raises a `NotFoundError` when a name matches no channel. A key that
 matches no channel raises no error.
@@ -189,7 +229,7 @@ await client.channels.delete(["tank_pressure", "tank_temperature"]);
 ```
 
 A name with no `.` matches the channel of that name at the top level. For a channel in a
-group, pass its path, such as `engine.tank_pressure`. To delete the channels that a
+folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
 their keys. `delete` throws a `NotFoundError` when a name matches no channel. A key that
 matches no channel throws no error.

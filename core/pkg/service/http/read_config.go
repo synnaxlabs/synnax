@@ -28,6 +28,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
@@ -115,7 +116,7 @@ func (r readResolver) importInline(
 		return err
 	}
 	if warning, ok := unreadWarning(name, l.ResolvedRead); ok {
-		return opts.Report(ctx, tx, r.statuses, r.ins, warning)
+		return report.Write(ctx, tx, opts, r.statuses, r.ins, warning)
 	}
 	return nil
 }
@@ -262,9 +263,8 @@ func (r readResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg as check does. It also refuses an
-// endpoint with no request, a message of an endpoint that binds no field, a scale that
-// takes another unit than its field has, and a message that is not a reply of the
-// request of its endpoint, which a save keeps as a draft.
+// endpoint with no request, a message of an endpoint that binds no field, and a message
+// that is not a reply of the request of its endpoint, which a save keeps as a draft.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -286,6 +286,20 @@ func (r readResolver) checkReferences(
 		return err
 	}
 	return checkReplies(cfg, icds)
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), nil)
+	if err != nil {
+		return err
+	}
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg, icds))
 }
 
 // detachReferences removes from the endpoints of cfg each binding of a field that its
@@ -409,15 +423,14 @@ func icdsOf(
 // base URL of the device. It is empty when ic has no such message with an HTTP
 // request.
 func endpointName(ic icd.ICD, w icd.WriteMessage) string {
-	r, ok := requestOf(ic, w.Message, w.Bindings)
+	method, path, ok := requestOf(ic, w)
 	if !ok {
 		return ""
 	}
-	method := string(r.method)
-	if r.path == "" {
-		return "new " + method + " endpoint"
+	if path == "" {
+		return "new " + string(method) + " endpoint"
 	}
-	return "endpoint " + method + " " + r.path
+	return "endpoint " + string(method) + " " + path
 }
 
 // readName names the read endpoint ep after its request in icds.
@@ -428,18 +441,23 @@ func readName(ep ReadEndpoint, icds map[icd.Key]icd.ICD) string {
 	return endpointName(icds[*ep.ICD], *ep.Request)
 }
 
+// readOf returns the read of ep, endpoint i of a config, which names an ICD.
+func readOf(i int, ep ReadEndpoint, icds map[icd.Key]icd.ICD) read.Read {
+	return read.Read{
+		Path:     []string{"endpoints", strconv.Itoa(i)},
+		Name:     readName(ep, icds),
+		ICD:      *ep.ICD,
+		Messages: ep.Messages,
+	}
+}
+
 // readsOf returns the read of each enabled endpoint of cfg that names an ICD, named
 // after its request in icds.
 func readsOf(cfg *ReadConfig, icds map[icd.Key]icd.ICD) []read.Read {
 	var reads []read.Read
 	for i, ep := range cfg.Endpoints {
 		if !ep.Disabled && ep.ICD != nil {
-			reads = append(reads, read.Read{
-				Path:     []string{"endpoints", strconv.Itoa(i)},
-				Name:     readName(ep, icds),
-				ICD:      *ep.ICD,
-				Messages: ep.Messages,
-			})
+			reads = append(reads, readOf(i, ep, icds))
 		}
 	}
 	return reads

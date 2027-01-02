@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,12 +9,13 @@
 
 import "@/platform/scale/Section.css";
 
-import { type channel, resource, type scale, task } from "@synnaxlabs/client";
+import { channel, resource, type scale, status, task } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Channel, Scale, Synnax } from "@synnaxlabs/pluto";
+import { Access, Channel, Scale, Synnax } from "@synnaxlabs/pluto";
 import { type closedBounds, curve, DataType, deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -77,6 +78,44 @@ const Facts = ({ scale: s, otherChannels }: FactsProps): ReactElement | null => 
 const isStray = ({ uses, ...now }: scale.Scale, created: scale.Scale): boolean =>
   uses?.length === 0 && deep.equal(now, created);
 
+interface RemoveUnitProps {
+  channel: channel.Channel;
+}
+
+/**
+ * Offers to take the unit off a channel. A deploy keeps it, since it cannot know that
+ * the unit came from a scale that the user removed.
+ */
+const RemoveUnit = ({ channel: ch }: RemoveUnitProps): ReactElement | null => {
+  const taskKey = Task.useKey();
+  const canEdit = Access.useUpdateGranted(channel.resourceID(ch.key));
+  const { update, variant } = Channel.useEdit({
+    // The Core refuses the change until it holds the edit that drops the scale.
+    beforeUpdate: async ({ client, data }) => {
+      if (taskKey != null) await client.tasks.settled(taskKey);
+      return data;
+    },
+  });
+  if (!canEdit || ch.unit === "") return null;
+  return (
+    <Input.Item label="Unit" padHelpText={false}>
+      <Flex.Box x align="center" gap="medium" className={CSS.BE(CLASS, "unit")}>
+        <Text.Text level="small" color={9}>
+          New samples are still in {ch.unit}
+        </Text.Text>
+        <Button.Button
+          size="small"
+          variant="outlined"
+          status={status.keepVariants(variant, "loading")}
+          onClick={() => update({ key: ch.key, unit: "" })}
+        >
+          Remove unit
+        </Button.Button>
+      </Flex.Box>
+    </Input.Item>
+  );
+};
+
 interface DiscardProps {
   /** The scale, as it was created. */
   created: scale.Scale;
@@ -108,13 +147,8 @@ export interface Paths {
   rawPath?: deep.Target<scale.RawReadings | undefined>;
 }
 
-interface RawReadingsProps extends Required<Pick<Paths, "rawPath">> {
-  /** The name of the channel of the values. */
-  name: string;
-}
-
 /** Turns raw readings on, and names the channel that saves them. */
-const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
+const RawReadings = ({ rawPath }: Required<Pick<Paths, "rawPath">>): ReactElement => {
   const { set, remove } = Form.useContext();
   const raw = Form.useFieldValue(rawPath, { optional: true }) ?? undefined;
   const isPreview = Task.useIsPreview();
@@ -136,7 +170,7 @@ const RawReadings = ({ rawPath, name }: RawReadingsProps): ReactElement => {
         {raw != null && (
           <Task.ChannelName
             channel={raw.channel}
-            defaultName={Task.rawChannelName(name)}
+            path={deep.present(rawPath).channel}
             level="p"
             color={10}
           />
@@ -156,12 +190,10 @@ const LiveInput = ({ rawPath, ...rest }: LiveInputProps): ReactElement => {
 };
 
 export interface SectionProps extends Paths {
-  /** The channel of the input, or the command channel of the output. 0 while none. */
-  channel: channel.Key;
+  /** Holds the channel of the input, or the command channel of the output. */
+  channelPath: deep.Target<channel.Key>;
   /** The channel that holds the state of an output. The header shows its value. */
   stateChannel?: channel.Key;
-  /** The name of the channel until it exists. A new scale takes the channel's name. */
-  defaultName: string;
   /** The unit of the signal before the scale, or empty when nobody knows it. */
   unit?: string;
   /** The values that the signal can take, for the two points of a new scale. */
@@ -188,9 +220,8 @@ export interface SectionProps extends Paths {
 export const Section = ({
   path,
   rawPath,
-  channel,
-  stateChannel = channel,
-  defaultName,
+  channelPath,
+  stateChannel,
   unit = "",
   range = DEFAULT_RANGE,
   scales,
@@ -201,20 +232,26 @@ export const Section = ({
   const client = Synnax.use();
   const taskKey = Task.useKey();
   const { set, remove } = Form.useContext();
+  const channelKey = Form.useFieldValue(channelPath);
+  const planned = Task.usePlannedChannelName(channelPath);
   const picked = Form.useFieldValue(path, { optional: true }) ?? undefined;
   const isRunning = Task.useIsRunning();
   const isPreview = Task.useIsPreview();
   const isDrifted = Task.useDrifted();
   const tare = Form.useFieldValue(Task.formPath.tares).find(
-    (t) => t.channel === channel,
+    (t) => t.channel === channelKey,
   );
-  const { data: main } = Channel.useResult(channel === 0 ? null : { key: channel });
+  const { data: main } = Channel.useResult(
+    channelKey === 0 ? null : { key: channelKey },
+  );
   const result = Scale.useResult(
     picked == null ? null : { key: picked, includeUses: true },
   );
   // The scale that the user created here, as it was created.
   const [created, setCreated] = useState<scale.Scale>();
   const [discarded, setDiscarded] = useState<scale.Scale>();
+  // The channel whose scale the user removed here.
+  const [cleared, setCleared] = useState<channel.Key>();
   const current = picked == null ? undefined : result.data;
   // The Core refuses to delete a scale until it holds the edit that drops it.
   const discard = async (s: scale.Scale): Promise<void> => {
@@ -223,6 +260,7 @@ export const Section = ({
     setDiscarded(s);
   };
   const handleChange = (next?: scale.Key): void => {
+    setCleared(next == null ? channelKey : undefined);
     if (next == null) remove(path);
     else {
       set(path, next);
@@ -237,10 +275,9 @@ export const Section = ({
       setCreated(data);
     },
   });
-  const channelName = main?.name ?? defaultName;
   const handleCreate = (term: string): void => {
-    const names = [term, channelName, defaultName].map((name) => name.trim());
-    const name = names.find((name) => name !== "") ?? "Untitled";
+    const source = term || main?.name || planned || "";
+    const name = strings.trimSpace(source) || "Untitled";
     create(Scale.createDraft(name, unit, range));
   };
   const isMismatched = current != null && !Scale.fits(current, unit);
@@ -252,13 +289,6 @@ export const Section = ({
       status: "warning",
       helpText: `${current.name} takes ${current.rawUnit}, but this signal is in ${unit}`,
     };
-  // Until a redeploy, the value can come from another scale, in another unit.
-  const units = isDrifted
-    ? { unit: "" }
-    : {
-        unit: current?.scaledUnit ?? unit,
-        rawUnit: unit === "" ? current?.rawUnit : unit,
-      };
   let next: NextScale | undefined;
   if (isDrifted && picked == null) next = { unit };
   else if (isDrifted && current != null && !isMismatched) {
@@ -266,22 +296,22 @@ export const Section = ({
     const { data } = curve.curveZ.safeParse(current.curve);
     if (data != null) next = { curve: data, unit: current.scaledUnit };
   }
-  const live = { channel: stateChannel, ...units };
+  const shown = stateChannel ?? channelKey;
   return (
     <Form.Section
       title="Scaling"
       actions={
         isRunning &&
-        stateChannel !== 0 &&
+        shown !== 0 &&
         (rawPath == null ? (
-          <LiveValue key={stateChannel} {...live} />
+          <LiveValue key={shown} channel={shown} />
         ) : (
           <LiveInput
-            key={stateChannel}
+            key={shown}
+            channel={shown}
             rawPath={rawPath}
             next={next}
             tare={tare?.offset}
-            {...live}
           />
         ))
       }
@@ -304,6 +334,9 @@ export const Section = ({
           />
         )}
       </Input.Item>
+      {cleared === channelKey && picked == null && unit === "" && main != null && (
+        <RemoveUnit channel={main} />
+      )}
       {current != null && (
         <Editor
           key={current.key}
@@ -313,11 +346,15 @@ export const Section = ({
         />
       )}
       {tareable && main?.dataType.isFloat === true && (
-        <Tare channel={main.key} tare={tare} unit={units.unit} skipped={skipped} />
+        <Tare
+          channel={main.key}
+          tare={tare}
+          // A person can change the unit of the channel while the task keeps its own.
+          unit={isDrifted ? "" : (current?.scaledUnit ?? unit)}
+          skipped={skipped}
+        />
       )}
-      {rawPath != null && (
-        <RawReadings key={channel} rawPath={rawPath} name={channelName} />
-      )}
+      {rawPath != null && <RawReadings key={channelKey} rawPath={rawPath} />}
       {discarded != null && (
         <Discard
           key={discarded.key}

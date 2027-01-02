@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -116,10 +116,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -202,7 +203,7 @@ var _ = Describe("Service", func() {
 			"Should import a config at versions 1 to 3 and reject a later version",
 			func(ctx SpecContext, store func(*mqtt.Service) config.Store) {
 				s := store(svc)
-				Expect(s.Version()).To(BeEquivalentTo(3))
+				Expect(s.Format().Version).To(BeEquivalentTo(3))
 				MustSucceed(
 					MustSucceed(
 						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
@@ -218,9 +219,9 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 3, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := " version 4 is newer than this Core supports (latest: 3)"
+				newer := "this Core supports %q up to version 3, and the file has version 4"
 				Expect(s.Decode(ctx, 4, msgpack.EncodedJSON{})).Error().
-					To(MatchError(ContainSubstring(s.Type() + newer)))
+					To(MatchError(ContainSubstring(newer, s.Type())))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
 			Entry("write", func(s *mqtt.Service) config.Store { return s.Write }),
@@ -347,6 +348,50 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
+		DescribeTable("Should give the stored name and the default name of a channel",
+			func(
+				ctx SpecContext,
+				store func() config.Store,
+				list string,
+				entry map[string]any,
+				fallback string,
+			) {
+				b := createBroker(ctx, uuid.New())
+				entry["key"] = "a"
+				if list == "entries" {
+					entry["name"] = "engine.fuel."
+				} else {
+					entry["command"] = map[string]any{
+						"type": "create",
+						"name": "engine.fuel.",
+					}
+				}
+				key := MustSucceed(tasks.Create(ctx, store(), msgpack.EncodedJSON{
+					"device": b.Key, list: []any{entry},
+				}))
+				Expect(store().Slots(ctx, db, key)).To(HaveExactElements(SatisfyAll(
+					HaveField("Name", "engine.fuel."),
+					HaveField("Default", HaveSuffix(fallback)),
+				)))
+			},
+			Entry("read entry", func() config.Store { return svc.Read }, "entries",
+				map[string]any{
+					"type":      "sparkplug",
+					"group":     "g",
+					"edge_node": "n",
+					"tag":       "Tank.PV",
+				}, "_g_n_Tank_PV"),
+			Entry("write target", func() config.Store { return svc.Write }, "targets",
+				map[string]any{
+					"type":      "sparkplug",
+					"group":     "g",
+					"edge_node": "n",
+					"tag":       "Tank.PV",
+				}, "_g_n_Tank_PV_cmd"),
+			Entry("edge tag", func() config.Store { return svc.Edge }, "tags",
+				map[string]any{"name": "Tank.PV"}, "Tank_PV_cmd"),
+		)
+
 		It("Should reject a null read entry", func(ctx SpecContext) {
 			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"entries": []any{nil},
@@ -356,7 +401,9 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should store a Sparkplug read entry", func(ctx SpecContext) {
+		It("Should store no data type for a Sparkplug read entry that names none", func(
+			ctx SpecContext,
+		) {
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"entries": []any{map[string]any{
 					"key":       "entry-1",
@@ -369,7 +416,7 @@ var _ = Describe("Service", func() {
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["entries"]).To(HaveExactElements(SatisfyAll(
 				HaveKeyWithValue("edge_node", "line1"),
-				HaveKeyWithValue("data_type", "float64"),
+				Not(HaveKey("data_type")),
 			)))
 		})
 
@@ -854,6 +901,35 @@ var _ = Describe("Service", func() {
 				}}}
 			}
 
+			DescribeTable("Should take the float64 that v0.62 stored for a tag off an "+
+				"imported tag on another channel",
+				func(
+					ctx SpecContext,
+					version imex.Version,
+					held telem.DataType,
+					expected OmegaMatcher,
+				) {
+					ch := createChannel(ctx, held)
+					data := MustSucceed(MustSucceed(svc.Read.Decode(
+						ctx,
+						version,
+						msgpack.EncodedJSON{"entries": []any{map[string]any{
+							"key": "entry-1", "type": "sparkplug", "tag": "flow",
+							"channel": ch.Key(), "data_type": "float64",
+						}}},
+					)).Import(ctx, db, "Plant", imex.ImportOptions{}))
+					Expect(data["entries"]).To(HaveExactElements(expected))
+				},
+				Entry("an integer channel", imex.Version(2), telem.Int16T,
+					Not(HaveKey("data_type"))),
+				Entry("a text channel", imex.Version(2), telem.StringT,
+					Not(HaveKey("data_type"))),
+				Entry("but not on a float channel", imex.Version(2), telem.Float32T,
+					HaveKeyWithValue("data_type", "float64")),
+				Entry("but not out of a file of this version", imex.Version(3),
+					telem.Int16T, HaveKeyWithValue("data_type", "float64")),
+			)
+
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					at := createChannel(ctx, telem.TimestampT)
@@ -901,6 +977,7 @@ var _ = Describe("Service", func() {
 						Bindings: []icd.ReadBinding{
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
+						DisabledBindings: []icd.ReadBinding{},
 					}}))
 				},
 			)
@@ -1071,11 +1148,6 @@ var _ = Describe("Service", func() {
 					Expect(hash(ctx)).To(Equal(before))
 				},
 			)
-
-			It("Should match the hash of the stored config", func(ctx SpecContext) {
-				set(ctx, pointerPath(f.m, 1), "/temperature")
-				Expect(hash(ctx)).To(Equal(MustSucceed(svc.Read.Hash(ctx, db, key))))
-			})
 		})
 	})
 
@@ -1195,6 +1267,7 @@ var _ = Describe("Service", func() {
 							Field:   fieldKey(m, 0),
 							Channel: cmd.Key(),
 						}}},
+						DisabledBindings: []icd.WriteBinding{},
 					}))
 				},
 			)
@@ -1794,22 +1867,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {

@@ -10,6 +10,7 @@
 package certificate_test
 
 import (
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
@@ -21,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"math/big"
+	"strings"
 	"time"
 	"uuid"
 
@@ -172,6 +174,106 @@ var _ = Describe("Writer", func() {
 			c := e.create(ctx, stored("RSA", string(certPEM)), keyPEM)
 			Expect(e.resolveKey(ctx, c)).To(Equal(keyPEM))
 		})
+		// cutEnd returns pemText without its last 60 bytes, so with no END line. A line
+		// break keeps the next block on its own line.
+		cutEnd := func(pemText string) string { return pemText[:len(pemText)-60] + "\n" }
+		DescribeTable("Should refuse a chain that holds a broken block",
+			func(ctx SpecContext, chain func(a, b, c string) string) {
+				text := chain(
+					newCertificate(newKey(), "a", time.Hour),
+					newCertificate(newKey(), "b", time.Hour),
+					newCertificate(newKey(), "c", time.Hour),
+				)
+				cert := stored("Plant", text)
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Create(ctx, &cert, nil)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"pem: is damaged or incomplete. Copy the whole certificate again.",
+					)),
+				))
+			},
+			Entry("first", func(a, b, c string) string { return cutEnd(a) + b + c }),
+			Entry("in the middle", func(a, b, c string) string {
+				return a + cutEnd(b) + c
+			}),
+			Entry("last", func(a, b, c string) string { return a + b + cutEnd(c) }),
+			Entry("first, with the next block on its last line",
+				func(a, b, c string) string { return a[:len(a)-60] + b + c },
+			),
+			Entry("first, cut in its BEGIN line", func(_, b, c string) string {
+				return "-----BEGIN CERT\n" + b + c
+			}),
+			Entry("first, with no BEGIN line", func(a, b, c string) string {
+				return a[len("-----BEGIN CERTIFICATE-----\n"):] + b + c
+			}),
+			Entry("first, with no line break after its END line",
+				func(a, b, c string) string {
+					return strings.TrimSuffix(a, "\n") + b + c
+				},
+			),
+			Entry("first, with CRLF line breaks", func(a, b, c string) string {
+				return strings.ReplaceAll(cutEnd(a)+b+c, "\n", "\r\n")
+			}),
+		)
+		It("Should refuse a private key cut before its end in a chain", func(
+			ctx SpecContext,
+		) {
+			c := stored(
+				"Plant",
+				cutEnd(string(encodeKey(newKey())))+
+					newCertificate(newKey(), "a", time.Hour),
+			)
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Create(ctx, &c, nil)
+			})).To(MatchError(ContainSubstring(
+				"pem: contains a private key. Remove it, and keep only certificates.",
+			)))
+		})
+		DescribeTable("Should accept a whole chain with other text",
+			func(ctx SpecContext, change func(leaf, ca string) string) {
+				leaf := newCertificate(newKey(), "leaf", time.Hour)
+				ca := newCertificate(newKey(), "ca", time.Hour)
+				c := e.create(ctx, stored("Plant", change(leaf, ca)), nil)
+				Expect(storedOf(c).Pem).To(Equal(leaf + ca))
+				Expect(storedOf(c).Details.Subject).To(Equal("CN=leaf"))
+			},
+			Entry("comments around the blocks", func(leaf, ca string) string {
+				return "Bag Attributes\n    localKeyID: 01\n" + leaf +
+					"\n# -----BEGIN CERTIFICATE----- starts the CA\n" + ca + "end\n"
+			}),
+			Entry("CRLF line breaks", func(leaf, ca string) string {
+				return strings.ReplaceAll(leaf+ca, "\n", "\r\n")
+			}),
+			Entry("no line break at the end", func(leaf, ca string) string {
+				return strings.TrimSuffix(leaf+ca, "\n")
+			}),
+			Entry("a byte order mark before each block", func(leaf, ca string) string {
+				return "\uFEFF" + leaf + "\uFEFF" + ca
+			}),
+		)
+		DescribeTable("Should refuse a whole private key beside a broken block",
+			func(ctx SpecContext, text func(key string) string) {
+				key := newKey()
+				c := stored("Plant", newCertificate(key, "a", time.Hour))
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Create(ctx, &c, []byte(text(string(encodeKey(key)))))
+				})).To(MatchError(ContainSubstring(
+					"private_key_pem: is damaged or incomplete. " +
+						"Copy the whole private key again.",
+				)))
+			},
+			Entry("a cut private key before it", func(key string) string {
+				return cutEnd(string(encodeKey(newKey()))) + key
+			}),
+			Entry("a cut private key after it", func(key string) string {
+				return key + cutEnd(string(encodeKey(newKey())))
+			}),
+			Entry("a cut certificate after it", func(key string) string {
+				return key + cutEnd(newCertificate(newKey(), "a", time.Hour))
+			}),
+		)
 		It("Should ignore a private key secret the caller sets", func(ctx SpecContext) {
 			planted := uuid.New()
 			c := stored("Plant", newCertificate(newKey(), "a", time.Hour))
@@ -199,7 +301,13 @@ var _ = Describe("Writer", func() {
 				"text with no certificate",
 				func() string { return "not a certificate" },
 				func() []byte { return nil },
-				"pem: holds no certificate",
+				"pem: must be PEM text that starts with -----BEGIN CERTIFICATE-----",
+			),
+			Entry(
+				"a certificate cut before its end",
+				func() string { return newCertificate(newKey(), "a", time.Hour)[:200] },
+				func() []byte { return nil },
+				"pem: is damaged or incomplete. Copy the whole certificate again.",
 			),
 			Entry(
 				"a private key block",
@@ -208,7 +316,7 @@ var _ = Describe("Writer", func() {
 					return newCertificate(key, "a", time.Hour) + string(encodeKey(key))
 				},
 				func() []byte { return nil },
-				"pem: holds a PRIVATE KEY block. Send a private key as private_key_pem",
+				"pem: contains a private key. Remove it, and keep only certificates.",
 			),
 			Entry(
 				"a block that is not a certificate",
@@ -217,7 +325,8 @@ var _ = Describe("Writer", func() {
 						string(pem.EncodeToMemory(&pem.Block{Type: "X509 CRL"}))
 				},
 				func() []byte { return nil },
-				"pem: holds a X509 CRL block, not a certificate",
+				"pem: contains a block of type X509 CRL. "+
+					"Remove it, and keep only certificates.",
 			),
 			Entry(
 				"a block that does not parse",
@@ -228,7 +337,7 @@ var _ = Describe("Writer", func() {
 					}))
 				},
 				func() []byte { return nil },
-				"pem: x509: malformed certificate",
+				"pem: is damaged or incomplete. Copy the whole certificate again.",
 			),
 			Entry(
 				"a private key for another certificate",
@@ -251,7 +360,8 @@ var _ = Describe("Writer", func() {
 				"a private key that is not PEM",
 				func() string { return newCertificate(newKey(), "a", time.Hour) },
 				func() []byte { return []byte("not a key") },
-				"private_key_pem: is not a PEM private key",
+				"private_key_pem: must be PEM text with a line such as "+
+					"-----BEGIN PRIVATE KEY-----",
 			),
 			Entry(
 				"a certificate in place of a private key",
@@ -259,7 +369,8 @@ var _ = Describe("Writer", func() {
 				func() []byte {
 					return []byte(newCertificate(newKey(), "b", time.Hour))
 				},
-				"private_key_pem: is not a PEM private key",
+				"private_key_pem: must be PEM text with a line such as "+
+					"-----BEGIN PRIVATE KEY-----",
 			),
 			Entry(
 				"a private key of a type Synnax cannot read",
@@ -270,7 +381,93 @@ var _ = Describe("Writer", func() {
 						Bytes: []byte("key"),
 					})
 				},
-				"private_key_pem: is a key type Synnax cannot read",
+				"private_key_pem: is not a supported type. Use an RSA, ECDSA, Ed25519, "+
+					"or seed-only ML-DSA key in PKCS #8 format.",
+			),
+			Entry(
+				"a private key cut before its end",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return encodeKey(newKey())[:60]
+				},
+				"private_key_pem: is damaged or incomplete. Copy the whole private key again.",
+			),
+			Entry(
+				"a private key with a part of its content missing",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type:  "PRIVATE KEY",
+						Bytes: MustSucceed(x509.MarshalPKCS8PrivateKey(newKey()))[:40],
+					})
+				},
+				"private_key_pem: is damaged or incomplete. Copy the whole private key again.",
+			),
+			Entry(
+				"a PKCS #8 private key with a password",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type:  "ENCRYPTED PRIVATE KEY",
+						Bytes: []byte("key"),
+					})
+				},
+				"private_key_pem: has a password. Remove the password from the key first.",
+			),
+			Entry(
+				"a PKCS #1 private key with a password",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type: "RSA PRIVATE KEY",
+						Headers: map[string]string{
+							"Proc-Type": "4,ENCRYPTED",
+							"DEK-Info":  "AES-256-CBC,00",
+						},
+						Bytes: []byte("key"),
+					})
+				},
+				"private_key_pem: has a password. Remove the password from the key first.",
+			),
+			Entry(
+				"a whole private key of an algorithm Go does not know",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type: "PRIVATE KEY",
+						Bytes: MustSucceed(asn1.Marshal(struct {
+							Version    int
+							Algorithm  pkix.AlgorithmIdentifier
+							PrivateKey []byte
+						}{
+							Algorithm: pkix.AlgorithmIdentifier{
+								Algorithm: asn1.ObjectIdentifier{
+									1,
+									2,
+									840,
+									10040,
+									4,
+									1,
+								},
+							},
+							PrivateKey: []byte("key"),
+						})),
+					})
+				},
+				"private_key_pem: is not a supported type",
+			),
+			Entry(
+				"a private key that cannot sign",
+				func() string { return newCertificate(newKey(), "a", time.Hour) },
+				func() []byte {
+					return pem.EncodeToMemory(&pem.Block{
+						Type: "PRIVATE KEY",
+						Bytes: MustSucceed(x509.MarshalPKCS8PrivateKey(
+							MustSucceed(ecdh.X25519().GenerateKey(rand.Reader)),
+						)),
+					})
+				},
+				"private_key_pem: is not a supported type",
 			),
 		)
 		It("Should reject a certificate with no name", func(ctx SpecContext) {
@@ -422,6 +619,15 @@ var _ = Describe("Writer", func() {
 				Expect(e.keyName(ctx, c)).To(Equal("After private key (1)"))
 			},
 		)
+		It("Should rename the private key secret of a certificate with a number",
+			func(ctx SpecContext) {
+				c := e.createNumbered(ctx, "Before")
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Rename(ctx, c.Base().Key, "After")
+				})).To(Succeed())
+				Expect(e.keyName(ctx, c)).To(Equal("After private key"))
+			},
+		)
 		It("Should reject an empty name", func(ctx SpecContext) {
 			c := e.create(
 				ctx,
@@ -506,6 +712,34 @@ var _ = Describe("Writer", func() {
 				Expect(found).To(BeEmpty())
 			},
 		)
+		It("Should delete the key of a certificate with a number", func(
+			ctx SpecContext,
+		) {
+			c := e.createNumbered(ctx, "Plant")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
+		It("Should delete the key that two certificates share with both", func(
+			ctx SpecContext,
+		) {
+			key := newKey()
+			c := e.create(
+				ctx,
+				stored("Plant", newCertificate(key, "a", time.Hour)),
+				encodeKey(key),
+			)
+			other := e.share(ctx, c, "Plant (1)")
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Delete(ctx, c.Base().Key, other.Base().Key)
+			})).To(Succeed())
+			Expect(e.secrets.NewRetrieve().
+				Where(secret.MatchKeys(*storedOf(c).PrivateKey)).
+				Exec(ctx, e.db)).To(MatchError(query.ErrNotFound))
+		})
 		It("Should delete the file certificates of a rack that is deleted", func(
 			ctx SpecContext,
 		) {

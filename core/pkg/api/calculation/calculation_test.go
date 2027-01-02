@@ -494,7 +494,7 @@ var _ = Describe("Calculation", func() {
 			anyCalculation,
 		)
 		Expect(retrieve(AuthedCtx(ctx, u), byKey(c))).Error().To(MatchError(
-			u.ResourceID().String() +
+			"subject " + u.ResourceID().String() +
 				" cannot retrieve a record that it cannot retrieve: " +
 				access.ErrDenied.Error(),
 		))

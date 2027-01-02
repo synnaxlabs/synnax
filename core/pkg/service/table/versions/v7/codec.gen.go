@@ -14,7 +14,7 @@ package v7
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v1"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -142,6 +142,12 @@ func (c Cell) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if c.Merge != nil {
+		w.Bool(true)
+		w.String(*c.Merge)
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -183,6 +189,19 @@ func (c *Cell) DecodeOrc(r *orc.Reader) error {
 			c.Align = &hv
 		}
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			c.Merge = &hv
+		}
+	}
 	return nil
 }
 
@@ -192,8 +211,6 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 	case TextCellConfig:
 		w.String("text")
 		w.String(v.Value)
-		w.String(string(v.Level))
-		w.Float64(float64(v.Weight))
 		if v.TextColor != nil {
 			w.Bool(true)
 			if err := v.TextColor.EncodeOrc(w); err != nil {
@@ -202,12 +219,17 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
+		if err := v.TextStyle.EncodeOrc(w); err != nil {
+			return err
+		}
 	case ReadoutCellConfig:
 		w.String("readout")
 		if err := v.ReadoutConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-		w.String(string(v.Level))
+		if err := v.TextStyle.EncodeOrc(w); err != nil {
+			return err
+		}
 		if err := v.Sparkline.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -252,16 +274,6 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Level = text.Level(rawV)
-		}
-		if v.Weight, err = r.Float64(); err != nil {
-			return err
-		}
-		{
 			present, err := r.Bool()
 			if err != nil {
 				return err
@@ -274,18 +286,17 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 				v.TextColor = &hv
 			}
 		}
+		if err = v.TextStyle.DecodeOrc(r); err != nil {
+			return err
+		}
 		cc.Variant = v
 	case "readout":
 		var v ReadoutCellConfig
 		if err := v.ReadoutConfig.DecodeOrc(r); err != nil {
 			return err
 		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Level = text.Level(rawV)
+		if err = v.TextStyle.DecodeOrc(r); err != nil {
+			return err
 		}
 		if err = v.Sparkline.DecodeOrc(r); err != nil {
 			return err
@@ -492,7 +503,21 @@ func (s *Sparkline) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (t Table) EncodeOrc(w *orc.Writer) error {
 	w.Write(t.Key[:])
+	w.String(t.Handle)
 	w.String(t.Name)
+	w.String(string(t.Gridlines))
+	if t.FrozenRow != nil {
+		w.Bool(true)
+		w.String(*t.FrozenRow)
+	} else {
+		w.Bool(false)
+	}
+	if t.FrozenColumn != nil {
+		w.Bool(true)
+		w.String(*t.FrozenColumn)
+	} else {
+		w.Bool(false)
+	}
 	w.Bool(t.Rows != nil)
 	if t.Rows != nil {
 		w.Uint32(uint32(len(t.Rows)))
@@ -523,7 +548,6 @@ func (t Table) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
-	w.String(string(t.Gridlines))
 	return nil
 }
 
@@ -533,8 +557,44 @@ func (t *Table) DecodeOrc(r *orc.Reader) error {
 	if _, err := r.Read(t.Key[:]); err != nil {
 		return err
 	}
+	if t.Handle, err = r.String(); err != nil {
+		return err
+	}
 	if t.Name, err = r.String(); err != nil {
 		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		t.Gridlines = Gridlines(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			t.FrozenRow = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			t.FrozenColumn = &hv
+		}
 	}
 	{
 		present, err := r.Bool()
@@ -597,13 +657,6 @@ func (t *Table) DecodeOrc(r *orc.Reader) error {
 			}
 			t.Project = &hv
 		}
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		t.Gridlines = Gridlines(rawV)
 	}
 	return nil
 }

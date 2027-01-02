@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/color"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @cpp output "client/cpp/label"
@@ -22,18 +24,26 @@ Key = uuid {
 }
 
 Label struct {
-    key   Key = create {
+    key    Key = create {
         @doc value "is the unique identifier for this label."
         @key
     }
-    name  string    {
+    handle handle.Handle = "" {
+        @doc value     """
+            names the label in files, links, and scripts. It is unique in the Core.
+        """
+        @index sibling
+        @patch
+        @search
+    }
+    name   resource.Name {
         @doc value     "is a human-readable name for the label."
         @index sibling
         @index sorted
         @patch
         @search
     }
-    color color.Ref {
+    color  color.Ref     {
         @doc value """
             is the display color for visual identification of the label, a named color
             or a fixed color.
@@ -64,6 +74,7 @@ Label struct {
         can be attached to resources like ranges for organization and filtering.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type   "label"
@@ -72,6 +83,7 @@ Label struct {
 
 Where filter Label {
     key
+    handle
     name
 
     @cpp omit

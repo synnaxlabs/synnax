@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,6 +21,7 @@ import {
   MissingCredentialsError,
   NotFoundError,
   SessionEndedError,
+  UserDisabledError,
 } from "@/index";
 import { query } from "@/query";
 
@@ -1804,6 +1805,7 @@ describe("intercept", () => {
     key: string;
     n: number;
   }
+  type Counters = query.Table<string, Counter>;
   const counter = (n: number): Counter => ({ key: "a", n });
 
   // Keeps each base and shows what show returns, as the action controller does.
@@ -1828,14 +1830,10 @@ describe("intercept", () => {
   };
 
   it.each([
-    [
-      "set",
-      (t: query.Table<string, Counter>) => t.set("a", counter(1)),
-      { origin: "local", added: true },
-    ],
+    ["set", (t: Counters) => t.set("a", counter(1)), { origin: "local", added: true }],
     [
       "ingest",
-      (t: query.Table<string, Counter>) => t.ingest(counter(1)),
+      (t: Counters) => t.ingest(counter(1)),
       { origin: "fetch", discovered: true, added: true },
     ],
   ])(
@@ -1855,6 +1853,16 @@ describe("intercept", () => {
       });
     },
   );
+
+  it.each([
+    ["the shown value of", "a local", (t: Counters) => t.delete("a"), counter(11)],
+    ["the base of", "the Core's", (t: Counters) => t.mirrorDelete(["a"]), counter(1)],
+  ])("should corpse %s an entry on %s delete", (_, __, remove, corpse) => {
+    const { table } = newTable((b) => ({ ...b, n: b.n + 10 }));
+    table.set("a", counter(1));
+    remove(table);
+    expect(table.getTombstone("a")?.corpse).toEqual(corpse);
+  });
 
   it("should pass the base to a setter", () => {
     const { table, bases } = newTable((b) => ({ ...b, n: b.n + 10 }));
@@ -1992,6 +2000,7 @@ describe("delete rollback", () => {
     ["runs with an expired token", () => new ExpiredTokenError()],
     ["runs after its session ended", () => new SessionEndedError()],
     ["runs with rejected credentials", () => new InvalidCredentialsError()],
+    ["runs as a disabled user", () => new UserDisabledError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
@@ -3797,6 +3806,36 @@ describe("reset", () => {
     table.reset();
     table.set("k1", { key: "k1", name: "b" });
     expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+  });
+
+  it("should not restore the value of a set rolled back after a reset", () => {
+    const table = newTable();
+    table.set("k1", { key: "k1", name: "a" });
+    const rollback = table.set("k1", { key: "k1", name: "b" });
+    table.reset();
+    rollback();
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not restore the tombstone of a set rolled back after a reset", () => {
+    const table = newTable();
+    table.set("k1", { key: "k1", name: "a" });
+    table.delete("k1");
+    const rollback = table.set("k1", { key: "k1", name: "b" });
+    table.reset();
+    rollback();
+    expect(table.status("k1")).toBe("unknown");
+  });
+
+  it("should not restore an entry whose delete is rolled back after a reset", () => {
+    const fetch = vi.fn(async () => []);
+    const table = new query.Table<string, Doc>({ ...TABLE_PARAMS, fetch });
+    table.set("k1", { key: "k1", name: "a" });
+    const rollback = table.delete("k1");
+    table.reset();
+    rollback();
+    expect(table.status("k1")).toBe("unknown");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 

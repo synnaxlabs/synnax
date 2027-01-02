@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/can/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/common/hardware"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -60,33 +59,6 @@ var _ = Describe("Signals", func() {
 			return svc.NewWriter(tx).Delete(ctx, d.Key)
 		})).To(Succeed())
 		Expect(testutil.ReceiveDeletedKeys(deletes)).To(Equal([]uuid.UUID{d.Key}))
-	})
-
-	It("Should expect a create when a held channel is deleted", func(ctx SpecContext) {
-		env := testutil.OpenSignals(ctx)
-		MustOpen(bus.OpenService(ctx, hardware.Config{
-			DB:      env.Node.DB,
-			Status:  env.Status,
-			Signals: env.Provider,
-		}))
-		env.Run()
-		testutil.ExpectCreateOnChannelDelete(
-			ctx,
-			env,
-			"sy_can_bus_action_set",
-			func(ch channel.Key) *bus.Bus {
-				return &bus.Bus{
-					Key:  uuid.New(),
-					Rack: env.Rack.EmbeddedKey,
-					Name: "Engine bus",
-					Adapter: bus.Adapter{
-						Variant: bus.SocketcanAdapter{Interface: "can0"},
-					},
-					Bitrate: 500000,
-					Writes:  map[string]bus.WriteChannel{"m#s": {Channel: ch}},
-				}
-			},
-		)
 	})
 
 	It("Should stream each key given to OpenStreamer", func(ctx SpecContext) {

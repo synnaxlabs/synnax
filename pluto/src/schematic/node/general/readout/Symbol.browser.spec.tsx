@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,12 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, enumeration, schematic } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  enumeration,
+  schematic,
+  type text,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Component } from "@synnaxlabs/lyra/component";
 import { computed, renderThemed, resolve, treatment } from "@synnaxlabs/lyra/styletest";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, id, type location, scale, type text, uuid } from "@synnaxlabs/x";
+import { box, color, id, type location, scale, uuid } from "@synnaxlabs/x";
 import { ReactFlow } from "@xyflow/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -24,10 +30,9 @@ import { Readout } from "@/schematic/node/general/readout";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
 
@@ -82,7 +87,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let text = (): string | undefined => undefined;
   let textColor = (): color.Crude | undefined => undefined;
   let textWidth = (): number | undefined => undefined;
-  class NumberProbe extends value.Value {
+  class NumberProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       number = () => this.layout(LAYOUT)?.text;
@@ -96,7 +101,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       number = () => undefined;
     }
   }
-  class TextProbe extends stringValue.StringValue {
+  class TextProbe extends readout.Text {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       text = () => this.layout(LAYOUT)?.text.text;
@@ -114,8 +119,8 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     additionalRegistry: {
       ...stateIndicator.REGISTRY,
       ...bandStrip.REGISTRY,
-      [value.Value.TYPE]: NumberProbe,
-      [stringValue.StringValue.TYPE]: TextProbe,
+      [readout.Numeric.TYPE]: NumberProbe,
+      [readout.Text.TYPE]: TextProbe,
     },
     telemFactories: [factory],
     renderContext: canvasTest.record(),
@@ -366,19 +371,17 @@ describe("Readout", () => {
       expect(s.numberColor()).toEqual(THEME.colors.gray.l11);
     });
 
-    it.each<[string, text.Level | undefined, Component.Size, text.Level]>([
-      ["a new readout", undefined, "medium", "h4"],
-      ["a stored h5", "h5", "small", "h5"],
-      ["a stored h3", "h3", "large", "h3"],
-    ])("should size %s to its level", async (_, level, size, shown) => {
+    it.each<[string, text.Ref | undefined, number, Component.Size]>([
+      ["a new readout", undefined, 16, "medium"],
+      ["a readout of 14 px", { type: "fixed", size: 14, weight: 400 }, 14, "small"],
+      ["a readout of 21 px", { type: "fixed", size: 21, weight: 400 }, 21, "large"],
+    ])("should size the text and the box of %s", async (_, textStyle, px, size) => {
       const channel = await createChannel();
-      const s = await setup({ channel, level }, { values: { [channel]: 1 } });
+      const s = await setup({ channel, textStyle }, { values: { [channel]: 1 } });
       await expectShown(s, { number: "1.00" });
+      expect(s.fontHeight()).toBe(px);
       expect(s.find(".pluto-readout").getBoundingClientRect().height).toBe(
         Component.HEIGHTS[size],
-      );
-      expect(`${s.fontHeight()}px`).toBe(
-        resolve(`var(--pluto-${shown}-size)`, "font-size"),
       );
     });
   });
@@ -483,8 +486,9 @@ describe("Readout", () => {
     const GREEN = color.construct("#00ff00");
     const BLUE = color.construct("#0000ff");
 
-    const setReading = (s: Setup, reading: number): void =>
-      [...s.sources.values()].forEach((source) => source.setValue(reading));
+    const setReading = (s: Setup, reading: number): void => {
+      for (const source of [...s.sources.values()]) source.setValue(reading);
+    };
 
     it("should show the name of the entry that the channel matches", async () => {
       const s = await named(1);
@@ -649,7 +653,7 @@ describe("Readout", () => {
         s.find(".pluto-readout").style.getPropertyValue(Primitive.SYMBOL_COLOR);
       const fill = (): string => getComputedStyle(s.reading()).backgroundColor;
       const strip = (): HTMLElement => s.find(".pluto-readout__strip");
-      const state = (): HTMLElement => s.find(".pluto-readout__state");
+      const state = (): HTMLElement => s.find(".pluto-symbol-strip__state");
       const stateColor = (): string => getComputedStyle(state()).backgroundColor;
       expect(color.construct(stateColor())).toEqual(ORANGE);
       expect(state().offsetWidth).toBe(strip().clientWidth);

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -152,6 +152,7 @@ export class SyntheticCore {
   private readonly pauses: Pause[] = [];
   private readonly rewrites: Rewrite[] = [];
   private readonly dataTypes = new Map<channel.Key, DataType>();
+  private readonly units = new Map<channel.Key, { unit: string; unitKey: number }>();
   private disconnected = false;
   private readonly ackDelay: TimeSpan;
   private readonly dataFramedApart: boolean;
@@ -271,18 +272,47 @@ export class SyntheticCore {
    */
   rewrite(key: channel.Key, tr: TimeRange, delta: number): void {
     this.rewrites.push({ key, tr, delta });
-    const signal = new Series({
-      data: [caseconv.camelToSnake([{ key, timeRange: tr }])],
-      dataType: DataType.JSON,
-    });
-    this.stream(new framer.Frame(this.historyChange.key, signal));
+    this.streamHistoryChanges([{ key, timeRange: tr }]);
+  }
+
+  /** Gives a unit to the samples that later reads and streams of a channel serve. */
+  setUnit(key: channel.Key, unit: string): void {
+    this.units.set(key, { unit, unitKey: (this.units.get(key)?.unitKey ?? 0) + 1 });
+  }
+
+  /**
+   * Corrects the text of the unit that the samples of a data channel have now. The
+   * record of the channel changes at once, and samples that were served before keep the
+   * old text.
+   */
+  labelUnit(key: channel.Key, text: string): void {
+    const at = this.data.findIndex((c) => c.key === key);
+    if (at === -1) throw new NotFoundError(`data channel ${key} not found`);
+    const unitKey = this.units.get(key)?.unitKey ?? 0;
+    this.units.set(key, { unit: text, unitKey });
+    const units = { ...this.data[at].units, [unitKey]: text };
+    const ch = new channel.Channel({ ...this.data[at].payload, units });
+    this.data[at] = ch;
+    this.watchers.get(key)?.forEach((handler) => handler(ch));
+  }
+
+  /** Streams the history change of a channel that got another unit. */
+  changeUnit(key: channel.Key): void {
+    this.streamHistoryChanges([{ key, timeRange: TimeRange.MAX, unitChanged: true }]);
   }
 
   /** Deletes every index and data sample from the time on, and streams the change. */
   truncate(from: TimeStamp): void {
     this.end = this.end == null ? from : TimeStamp.min(this.end, from);
     const timeRange = new TimeRange(from, TimeStamp.MAX);
-    const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
+    this.streamHistoryChanges(
+      [this.index, ...this.data].map(({ key }) => ({ key, timeRange })),
+    );
+  }
+
+  private streamHistoryChanges(
+    changes: { key: channel.Key; timeRange: TimeRange; unitChanged?: boolean }[],
+  ): void {
     const signal = new Series({
       data: [caseconv.camelToSnake(changes)],
       dataType: DataType.JSON,
@@ -441,7 +471,7 @@ export class SyntheticCore {
    */
   async adapt(keys: channel.Key[], frame: framer.Frame): Promise<framer.Frame> {
     const adapter = await ReadAdapter.open(this.retrieveChannels, keys);
-    return adapter.adapt(frame);
+    return await adapter.adapt(frame);
   }
 
   /**
@@ -747,6 +777,7 @@ export class SyntheticCore {
       timeRange,
       alignment,
       clock: this.clockOf(key),
+      ...this.units.get(key),
     });
   }
 
@@ -797,6 +828,7 @@ export class SyntheticCore {
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),
       clock: this.clockOf(key),
+      ...this.units.get(key),
     });
   }
 }
@@ -954,6 +986,8 @@ const seriesProps = (s: Series) => ({
   timeRange: s.timeRange,
   alignment: s.alignment,
   clock: s.clock,
+  unit: s.unit,
+  unitKey: s.unitKey,
 });
 
 const toKeys = (channels: channel.Params): channel.Key[] =>

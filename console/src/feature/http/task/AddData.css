@@ -11,9 +11,9 @@
 
 .console-http-add-data {
     .console-http-add-data__payload {
-        margin: 0 3rem 3rem;
-        padding: 2rem;
-        overflow: auto;
+        margin: 0 calc(3rem - var(--pluto-scrollbar-width)) 3rem 3rem;
+        padding: 2rem calc(2rem - var(--pluto-scrollbar-width)) 2rem 2rem;
+        overflow: auto var(--pluto-scrollbar-overflow);
         background: var(--pluto-gray-l1);
         border: var(--console-divider);
         border-radius: var(--pluto-border-radius-large);

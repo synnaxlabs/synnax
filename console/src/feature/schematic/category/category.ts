@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { Schematic } from "@synnaxlabs/pluto";
+import { Schematic, Unit } from "@synnaxlabs/pluto";
 import { type closedBounds, type DataType, primitive } from "@synnaxlabs/x";
 
 import { MultiEdit } from "@/platform/multiedit";
@@ -36,8 +36,8 @@ type Config = Schematic.ElementConfig;
 export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
 
 // A symbol label pastes all but its text onto another symbol. A line label and a symbol
-// label share only their size and whether they show, so only those paste between them.
-const LINE_LABEL = ["hidden", "level"];
+// label share only their look and whether they show, so only those paste between them.
+const LINE_LABEL = ["hidden", "textStyle", "textColor"];
 const SYMBOL_LABEL = [...LINE_LABEL, "direction", "maxInlineSize", "align"];
 
 const has = (config: Config, field: string): boolean =>
@@ -111,10 +111,19 @@ export type DataTypeOf = (key: channel.Key) => DataType | undefined;
 /** Reads the records that a config names by key. */
 export interface Lookup {
   dataTypeOf: DataTypeOf;
+  /**
+   * Reads the unit of a channel. Returns empty text when it has none, and undefined
+   * when the channel is deleted.
+   */
+  unitOf: (key: channel.Key) => string | undefined;
   specOf: Schematic.Node.SpecOf;
 }
 
-const UNKNOWN: Lookup = { dataTypeOf: () => undefined, specOf: () => undefined };
+const UNKNOWN: Lookup = {
+  dataTypeOf: () => undefined,
+  unitOf: () => "",
+  specOf: () => undefined,
+};
 
 const rateStateOf = (config: Config) => {
   const state = Schematic.Edge.isConfig(config)
@@ -155,6 +164,8 @@ export const rateOf = (config: Config, dataTypeOf: DataTypeOf) => {
   return {
     key: state.key,
     name: state.name,
+    channel,
+    units: binding.units,
     bounds: binding.bounds ?? state.bounds,
     withBounds: (bounds: closedBounds.ClosedBounds) =>
       Schematic.Node.Form.upsert(states, { ...binding, bounds }),
@@ -216,8 +227,16 @@ const writes = (
   if (category === "telemetry") {
     const src = rateOf(source, lookup.dataTypeOf);
     const dst = rateOf(target, lookup.dataTypeOf);
-    if (src != null && src.key === dst?.key && src.bounds.upper !== dst.bounds.upper)
-      out.push(["states", dst.withBounds(src.bounds)]);
+    if (src != null && src.key === dst?.key) {
+      // rateOf returns no rate for a deleted channel, so the unit is known here.
+      const recordedOf = ({ channel = 0 }: typeof src) => lookup.unitOf(channel) ?? "";
+      const { bounds } = Unit.carry(src, recordedOf(src), {
+        recorded: recordedOf(dst),
+        units: dst.units,
+      });
+      if (bounds.upper !== dst.bounds.upper)
+        out.push(["states", dst.withBounds(bounds)]);
+    }
   }
   if (category === "label") {
     const from = labelOf(source);

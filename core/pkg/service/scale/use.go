@@ -14,28 +14,26 @@ import (
 	"encoding/json/v2"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/analyzer/units"
-	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/content"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/unit"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // HashedTables returns the tables of the records that Service.Hash reads.
 func HashedTables() []string { return []string{tableName} }
 
-// Hash writes to h the curve and the raw unit of each scale with keys, read through
-// snap, so an edit to either changes the hash. The rest of a scale does not change what
-// a task writes, so an edit to it does not. For a key that no scale has, it writes only
-// that the scale is absent.
+// Hash writes to h the curve and the two units of each scale with keys, read through
+// snap, so an edit to one of them changes the hash. The rest of a scale does not change
+// what a task writes, so an edit to it does not. For a key that no scale has, it writes
+// only that the scale is absent.
 func (s *Service) Hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	h *content.Hash,
 	keys ...Key,
 ) error {
-	scales, err := s.byKey(ctx, snap, keys)
+	scales, err := s.ByKey(ctx, snap, keys)
 	if err != nil {
 		return err
 	}
@@ -51,6 +49,7 @@ func (s *Service) Hash(
 		}
 		h.Bytes(b)
 		h.String(sc.RawUnit)
+		h.String(sc.ScaledUnit)
 	}
 	return nil
 }
@@ -75,14 +74,14 @@ func (s *Service) CheckUnits(
 	snap gorp.Snapshot,
 	uses []Use,
 ) error {
-	scales, err := s.byKey(ctx, snap, lo.Map(uses, func(u Use, _ int) Key {
+	scales, err := s.ByKey(ctx, snap, lo.Map(uses, func(u Use, _ int) Key {
 		return u.Scale
 	}))
 	if err != nil {
 		return err
 	}
 	for _, u := range uses {
-		if sc := scales[u.Scale]; differ(u.Unit, sc.RawUnit) {
+		if sc := scales[u.Scale]; unit.Differ(u.Unit, sc.RawUnit) {
 			return validate.Errorf(
 				"%s is in %s, but its scale %q takes %s",
 				u.Name, u.Unit, sc.Name, sc.RawUnit,
@@ -109,9 +108,9 @@ func (s *Service) HashReferences[C any](
 	}
 }
 
-// CheckReferences returns the config.ServiceConfig.CheckReferences of a config of type
-// C, which calls CheckUnits. usesOf returns the uses by its enabled channels.
-func (s *Service) CheckReferences[C any](
+// CheckUnitsOf returns the config.ServiceConfig.CheckUnits of a config of type C, which
+// calls CheckUnits. usesOf returns the uses by its enabled channels.
+func (s *Service) CheckUnitsOf[C any](
 	usesOf func(*C) []Use,
 ) func(context.Context, gorp.Snapshot, *C) error {
 	return func(ctx context.Context, snap gorp.Snapshot, c *C) error {
@@ -119,33 +118,9 @@ func (s *Service) CheckReferences[C any](
 	}
 }
 
-// portUnits holds the units of a port that package units does not know. No two of them
-// are the same unit.
-var portUnits = set.New(
-	"mV/V", "V/V", "Ω", "strain", "°C", "°F", "°R", "m/s²", "in/s²", "m/s", "in/s", "N",
-	"RPM", "rad/s", "°/s",
-)
-
-// differ reports whether a and b both name a unit, and not the same one.
-func differ(a, b string) bool {
-	ua, resolvedA := resolve(a)
-	ub, resolvedB := resolve(b)
-	if resolvedA && resolvedB {
-		return ua.Dimensions != ub.Dimensions || ua.Scale != ub.Scale
-	}
-	return a != b &&
-		(resolvedA || portUnits.Contains(a)) &&
-		(resolvedB || portUnits.Contains(b))
-}
-
-func resolve(name string) (*types.Unit, bool) {
-	if name == "°" {
-		name = "deg"
-	}
-	return units.Resolve(name)
-}
-
-func (s *Service) byKey(
+// ByKey returns the scales with keys, read through snap. It leaves out each key that no
+// scale has.
+func (s *Service) ByKey(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []Key,

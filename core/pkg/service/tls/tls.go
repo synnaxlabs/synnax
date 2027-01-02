@@ -16,7 +16,10 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -50,4 +53,41 @@ func Certificates(t TLS) []certificate.Key {
 		keys = append(keys, *t.ClientCertificate)
 	}
 	return keys
+}
+
+// CheckGranted returns an error when t names a client certificate whose private key
+// granted does not hold: the Core signs with the key only for a command whose sender
+// may use it. The error is access.ErrDenied, or query.ErrNotFound when the certificate
+// does not exist in snap.
+func CheckGranted(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	certs *certificate.Service,
+	t TLS,
+	granted secret.Granted,
+) error {
+	if t.ClientCertificate == nil {
+		return nil
+	}
+	key := *t.ClientCertificate
+	var cert certificate.Certificate
+	if err := certs.NewRetrieve().
+		Where(certificate.MatchKeys(key)).
+		Entry(&cert).
+		Exec(ctx, snap); err != nil {
+		return err
+	}
+	switch v := cert.Variant.(type) {
+	case certificate.StoredCertificate:
+		if v.PrivateKey == nil || granted.HoldsSecret(*v.PrivateKey) {
+			return nil
+		}
+	case certificate.FileCertificate:
+		if granted.HoldsCertificate(key) {
+			return nil
+		}
+	}
+	return errors.Wrapf(
+		access.ErrDenied, "grant does not hold client certificate %s", key,
+	)
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -104,7 +105,10 @@ var _ = Describe("Cutover", func() {
 				alamos.New("drop", alamos.WithLogger(logger)),
 				stat,
 				dev,
-				"bad host\nbad port",
+				errors.Join(
+					errors.Wrap(validate.ErrValidation, "bad host"),
+					errors.Wrap(validate.ErrValidation, "bad port"),
+				),
 			)).To(Succeed())
 			entries := logs.FilterMessage(
 				"dropped a legacy device that cannot move to its typed table",

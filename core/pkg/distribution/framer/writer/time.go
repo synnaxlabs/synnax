@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -180,11 +180,10 @@ func checkGroupRecords(
 	}
 	for _, ch := range stored {
 		if key := ch.Key(); !grouped.Contains(key) {
-			return validate.PathedError(channelInvalid(
-				key,
-				"is in no time group. Each stored channel of the writer is in exactly "+
-					"one time group",
-			), "time_groups")
+			return validate.PathedError(channel.Error{Key: key, Err: validate.Errorf(
+				"is in no time group. Each stored channel of the writer is in exactly " +
+					"one time group.",
+			)}, "time_groups")
 		}
 	}
 	return nil
@@ -206,11 +205,7 @@ func (s *Service) checkTimeOf(
 		found  bool
 	)
 	if !cfg.TimeOf.Free() {
-		rp := s.resolver.Load()
-		if rp == nil || *rp == nil {
-			return errors.New("cannot open a writer: no channel resolver configured")
-		}
-		records, err := (*rp).Resolve(ctx, channel.Keys{cfg.TimeOf})
+		records, err := s.cfg.Resolver.Resolve(ctx, channel.Keys{cfg.TimeOf})
 		if err != nil {
 			return err
 		}
@@ -234,9 +229,9 @@ func timeOfError(source channel.Key, err error) error {
 	}
 	return validate.PathedError(channel.Error{Key: source, Err: errors.Combine(
 		errors.Mark(
-			invalid(
+			validate.Errorf(
 				"has no stored sample at the start. A writer with time_of starts "+
-					"at a stored sample of that channel",
+					"at a stored sample of that channel.",
 			),
 			cesium.ErrNoSampleAtStart,
 		),

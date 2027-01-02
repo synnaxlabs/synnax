@@ -34,6 +34,8 @@ const (
 	// recordTerminator ends the body. Its payload is empty when the read completed and
 	// a JSON error payload when it did not.
 	recordTerminator byte = 1
+	// recordUnits holds the unit of each channel, as the JSON of a unit selection.
+	recordUnits byte = 2
 )
 
 const recordHeaderSize = 5
@@ -43,10 +45,11 @@ const timeColumn = "time"
 
 // NewFrameEncoder returns an encoder that writes a read as a sequence of records, each
 // a one-byte kind, a four-byte little-endian length, and that many bytes of payload.
-// Data records hold the requested channels and the time of each timed one, encoded by
-// the frame codec. The last record is a terminator: empty when the read completed, a
-// JSON error payload when it did not. A body that ends without a terminator was cut
-// short in transit. errs encodes the error payload.
+// The first record holds the unit of each channel, when the request asks for it. Data
+// records hold the requested channels and the time of each timed one, encoded by the
+// frame codec. The last record is a terminator: empty when the read completed, a JSON
+// error payload when it did not. A body that ends without a terminator was cut short in
+// transit. errs encodes the error payload.
 func NewFrameEncoder(errs *errors.Codec) http.Encoder {
 	return frameEncoder{errs: errs}
 }
@@ -68,6 +71,11 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 	if err != nil {
 		return err
 	}
+	if res.Units != nil {
+		if err = writeUnits(w, *res.Units); err != nil {
+			return errors.Combine(err, iter.Close())
+		}
+	}
 	c := codec.NewStatic(keys, dataTypes)
 	var buf bytes.Buffer
 	write := func(fr Frame) error {
@@ -86,6 +94,14 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 		}
 	}
 	return writeRecord(w, recordTerminator, payload)
+}
+
+func writeUnits(w io.Writer, units svcframer.UnitSelection) error {
+	payload, err := json.Codec.Encode(units)
+	if err != nil {
+		return err
+	}
+	return writeRecord(w, recordUnits, payload)
 }
 
 func writeRecord(w io.Writer, kind byte, payload []byte) error {
@@ -307,11 +323,15 @@ func newColumns(ctx context.Context, res ReadResponse) ([]column, error) {
 }
 
 // openColumns opens an iterator for every column over the rows of its channel. A column
-// whose channel has no sample in the rows gets no iterator and is done at once. On
+// whose channel has no sample in the rows gets no iterator and is done at once. It
+// returns a validation error when the samples of a channel are in two units. On
 // failure, it closes the iterators it opened.
 func openColumns(ctx context.Context, res ReadResponse, columns []*column) error {
 	ranges, err := rowRanges(ctx, res, columns)
 	if err != nil {
+		return err
+	}
+	if err = checkUnits(ctx, res, ranges); err != nil {
 		return err
 	}
 	for _, c := range columns {
@@ -325,6 +345,32 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 			return errors.Combine(err, closeColumns(columns))
 		}
 		c.iter, c.done = iter, !iter.SeekFirst()
+	}
+	return nil
+}
+
+// checkUnits returns a validation error when the samples of a channel of res in its
+// ranges are in two units, which one column of numbers cannot tell apart.
+func checkUnits(
+	ctx context.Context,
+	res ReadResponse,
+	ranges map[channel.Key][]telem.TimeRange,
+) error {
+	for _, ch := range res.Channels {
+		units, err := res.MixedUnits(ctx, ch, ranges[ch.Key()])
+		if err != nil {
+			return res.Name(ctx, err)
+		}
+		if len(units) > 0 {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"a CSV or TDMS read cannot hold samples of channel %s in %s and in %s: "+
+					"shorten the time range or remove the channel",
+				ch.Name,
+				units[0],
+				units[1],
+			)
+		}
 	}
 	return nil
 }

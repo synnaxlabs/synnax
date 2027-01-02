@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -117,6 +118,7 @@ var _ = Describe("Upload", func() {
 		})).To(Succeed())
 		moved := dev
 		moved.Key = uuid.New()
+		moved.Handle = ""
 		moved.Name = "other-" + uuid.New().String()[:8]
 		moved.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -666,6 +668,31 @@ var _ = Describe("Upload", func() {
 		))
 		Expect(server.Points("stand", ch.Name)).To(BeEmpty())
 		Expect(server.Runs()).To(BeEmpty())
+	})
+
+	It("Should fail an upload whose API key the Core cannot read", func(
+		ctx SpecContext,
+	) {
+		file := secret.Secret{Variant: secret.FileSecret{
+			Base:     secret.Base{Name: "sift-" + uuid.New().String()[:8]},
+			Filename: "sift-key.txt",
+			Rack:     rackSvc.EmbeddedKey,
+		}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return secretSvc.NewWriter(tx).Create(ctx, &file, nil)
+		})).To(Succeed())
+		dev = createEnvironment(ctx, sift.Properties{
+			URI:    server.Address(),
+			APIKey: file.Base().Key,
+		})
+		key := upload(ctx)
+		statusOf(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Failed to upload to Sift"),
+			HaveField("Description", Equal(fmt.Sprintf(
+				"read secret %q: the Core has no secrets folder", file.Base().Name,
+			))),
+		))
 	})
 
 	It("Should reject upload arguments that do not decode", func(ctx SpecContext) {

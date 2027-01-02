@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -38,6 +38,10 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Writes confluence.Outlet[Response]
+	// Resolver looks up the units of the channels of each streamer.
+	//
+	// [REQUIRED]
+	Resolver channel.Resolver
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -70,6 +74,7 @@ var (
 func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Writes = override.Nil(c.Writes, other.Writes)
+	c.Resolver = override.Nil(c.Resolver, other.Resolver)
 	c.StreamerBufferSize = override.Numeric(
 		c.StreamerBufferSize,
 		other.StreamerBufferSize,
@@ -82,6 +87,7 @@ func (c Config) Override(other Config) Config {
 func (c Config) Validate() error {
 	v := validate.New()
 	v.NotNil("writes", c.Writes)
+	v.NotNil("resolver", c.Resolver)
 	v.Positive("streamer_buffer_size", c.StreamerBufferSize)
 	v.Positive("restart_interval", c.RestartInterval)
 	return v.Error()

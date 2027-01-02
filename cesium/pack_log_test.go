@@ -555,7 +555,7 @@ var _ = Describe("Check: a crash at each disk call of a pack", func() {
 		im := &rewriteImages{disk: disk}
 		w := &waitDB{
 			disk:  disk,
-			fs:    &rewriteFS{FS: disk, im: im},
+			fs:    im.watch(),
 			clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 			rate:  1,
 		}

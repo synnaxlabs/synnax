@@ -9,12 +9,11 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, id, primitive } from "@synnaxlabs/x";
+import { DataType, deep, id } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Server } from "@/feature/modbus/server";
@@ -35,7 +34,6 @@ import {
   READ_CHANNEL_SCHEMAS,
   READ_SCHEMAS,
   type ReadChannel,
-  readChannelName,
   type ReadSchemas,
   UNSUPPORTED_DATA_TYPES,
 } from "@/feature/modbus/task/types";
@@ -50,7 +48,6 @@ const Properties = () => (
     <Flex.Box x grow wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -70,27 +67,17 @@ const COLUMNS: List.Column[] = [
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   const [scaling, setScaling] = useState(false);
   const scalable = isVariableDensityReadChannel(ch)
     ? deep.variant(entry, "type", ch.type)
     : undefined;
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    dev == null
-      ? undefined
-      : primitive.isNonZero(ch.name)
-        ? ch.name
-        : readChannelName(channel.escapeInvalidName(dev.name), ch),
-  );
   const item = (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       selectable
     >
@@ -139,8 +126,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
         <Scale.Drawer
           path={scalable.scale}
           rawPath={scalable.raw}
-          channel={ch.channel}
-          defaultName={defaultName ?? ch.name}
+          channelPath={entry.channel}
           channels={path.config.channels}
           tareable
           skipped={ch.disabled}
@@ -174,7 +160,6 @@ const Form: FC = () => (
       contextMenuItems={Task.readChannelContextMenuItem}
       tareable
       listItem={listItem}
-      resolve={null}
       map={map}
       columns={COLUMNS}
       checkable
@@ -192,6 +177,7 @@ export const Read = Task.wrapForm({
   Form,
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
+  saveRule: Task.READ_RATES,
   type: "modbus_read",
   useRedeployTooltip,
 });

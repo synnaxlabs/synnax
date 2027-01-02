@@ -18,9 +18,11 @@
 package imex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"maps"
 	"math"
 	"reflect"
 	"slices"
@@ -70,17 +72,21 @@ func (v *Version) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// NewErrUnsupportedVersion reports that given exceeds the highest version this Core
-// supports for typ. The error is path-scoped to the "version" field.
+// NewErrUnsupportedVersion reports that this Core cannot read version given of typ,
+// whose highest version is supported. The error is path-scoped to the "version" field.
 func NewErrUnsupportedVersion(typ string, given, supported Version) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"%s version %d is newer than this Core supports (latest: %d)",
-			typ, given, supported,
-		),
-		"version",
+	err := errors.Wrapf(
+		validate.ErrValidation,
+		"this Core supports %q up to version %d, and the file has version %d",
+		typ, supported, given,
 	)
+	if given < supported {
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"no export wrote %q at version %d, which the file has", typ, given,
+		)
+	}
+	return validate.PathedError(err, "version")
 }
 
 // Ladder lifts a body stamped at any version a type has exported to the type's current
@@ -90,6 +96,13 @@ type Ladder[T any] struct {
 	First Version
 	// Latest is the version stamped on exports and the newest version Decode accepts.
 	Latest Version
+	// Definition is the name of the generated schema of the type (Format.Definition).
+	Definition string
+	// Omit holds the path of each field that stays in the Core, in the form that Encode
+	// takes.
+	Omit []string
+	// Links are the fields of an exported body that name other records.
+	Links []Link
 	// Decode decodes data with opts as the type's shape at version and migrates it to
 	// the current shape. It returns a path-scoped validation error for a version the
 	// type never exported.
@@ -127,7 +140,12 @@ type Envelope struct {
 
 	codec encoding.Codec
 	raw   []byte
-	body  map[string]any
+	// body is the decoded body of an envelope that was unmarshaled, or nil.
+	body map[string]any
+	// members are the fields of the body that Encode built, in the order of the file.
+	members []member
+	// omitted are the top-level fields that Encode left out of members.
+	omitted []member
 	// encoded is the body as Freeze wrote it, or nil.
 	encoded jsontext.Value
 	// decodeOptions are the options that WithDecodeOptions added.
@@ -138,39 +156,46 @@ type Envelope struct {
 // returns an error when the envelope has no body, so a service that returns an empty
 // Envelope from Export fails loudly instead of sending null. Indentation and escaping
 // come from the encoder: the codec an export writes through owns them, not this method.
-// Member order comes from Freeze when it wrote the body, and from the encoder if not.
+//
+// The order of the fields is fixed, so one record always gives the same bytes: the
+// version, type, and name, then each field in the order its struct declares it. The
+// entries of a map sort by name.
 func (e Envelope) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if e.encoded != nil {
 		return enc.WriteValue(e.encoded)
 	}
-	if e.body == nil {
+	if e.members == nil {
 		return errors.New(
 			"envelope has no body; build one with Encode before marshaling",
 		)
 	}
-	return json.MarshalEncode(enc, e.body)
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	for _, m := range e.members {
+		if err := m.marshalTo(enc); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
 }
 
-// Freeze returns e with its body written now with opts, in a deterministic order, so
-// that a later marshal reads nothing that opts read. An export passes the options that
-// write its channel links, which read the Core. It returns an error when e has no body
-// or opts fail to write it.
+// Freeze returns e with its body written now with opts, so that a later marshal reads
+// nothing that opts read. An export passes the options that write its channel links,
+// which read the Core. It returns an error when e has no body or opts fail to write it.
 func (e *Envelope) Freeze(opts ...json.Options) (Envelope, error) {
-	if e.body == nil {
-		return Envelope{}, errors.New(
-			"envelope has no body; build one with Encode before freezing",
-		)
-	}
-	encoded, err := json.Marshal(
-		e.body,
-		append([]json.Options{json.Deterministic(true)}, opts...)...,
-	)
+	encoded, err := json.Marshal(*e, opts...)
 	if err != nil {
 		return Envelope{}, errors.Wrap(err, "encode envelope body")
 	}
 	c := *e
 	c.encoded = encoded
 	return c, nil
+}
+
+// Add appends the top-level field name with value to the body that Encode built.
+func (e *Envelope) Add(name string, value any) {
+	e.members = append(e.members, member{name: name, value: value})
 }
 
 // WithDecodeOptions returns e with opts added to each decode of its body. An import
@@ -280,65 +305,80 @@ type BodyExporter interface {
 	ExportBody() any
 }
 
-// Encode reduces data to a flat map and stamps it onto e as the body, merging in the
-// Version, Type, and Name headers. data wins for `type` and `name`; both must end up
-// non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error e is left untouched.
+// Encode reduces data to its top-level fields and stamps them onto e as the body, after
+// the Version, Type, and Name headers. data wins for `type` and `name`; both must end
+// up non-empty, unless omit holds "name", for a record with no name. A top-level `key`
+// or `handle` is always dropped: an import makes new ones. On any error e is left
+// untouched.
 //
-// data may be a map[string]any, which is merged flat; any other value must be a struct.
-// A BodyExporter is reduced through ExportBody instead of directly. references names
-// the top-level fields that hold where the record sits, such as its group. Encode
-// leaves them out, since an import places the record anew.
-func (e *Envelope) Encode[T any](data T, references ...string) error {
+// data may be a map[string]any, whose fields sort by name; any other value must be a
+// struct. A BodyExporter is reduced through ExportBody instead of directly.
+//
+// omit holds the path of each field to leave out: where the record sits, such as its
+// group, which an import sets anew, and each field that stays in the Core. A path joins
+// the names of its fields with dots, and "*" stands for each item of a list and each
+// entry of a map, as in "alerts.*.status".
+func (e *Envelope) Encode[T any](data T, omit ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
 		value = b.ExportBody()
 	}
-	// The map branch exists only for the task exporter, whose config is an opaque
-	// object it merges flat rather than a Go struct. Once task configs are strongly
-	// typed, this assertion (and its test) can go: every caller passes a struct.
-	body, ok := value.(map[string]any)
-	if !ok {
-		var err error
-		if body, err = structToMap(value); err != nil {
-			return errors.Wrap(err, "encode envelope")
-		}
+	fields, err := topLevel(value)
+	if err != nil {
+		return errors.Wrap(err, "encode envelope")
 	}
-	for _, ref := range references {
-		delete(body, ref)
-	}
-	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
-	// hazard at worst.
-	delete(body, "key")
-	typ := e.Type
-	if v, ok := body["type"]; ok {
-		s, ok := v.(string)
-		if !ok {
-			return newFieldError("type", "type must be a string, got %T", v)
+	typ, name := e.Type, e.Name
+	_, nameless := below(omit, "name")
+	members := make([]member, 0, len(fields)+3)
+	var left []member
+	for _, f := range fields {
+		switch f.name {
+		case "key", "handle", "version":
+			continue
+		case "type":
+			if typ, err = headerFrom(f); err != nil {
+				return err
+			}
+			continue
+		case "name":
+			if name, err = headerFrom(f); err != nil {
+				return err
+			}
+			continue
 		}
-		typ = s
+		var omitted bool
+		if f.omit, omitted = below(omit, f.name); omitted {
+			left = append(left, f)
+			continue
+		}
+		members = append(members, f)
 	}
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	name := e.Name
-	if v, ok := body["name"]; ok {
-		s, ok := v.(string)
-		if !ok {
-			return newFieldError("name", "name must be a string, got %T", v)
-		}
-		name = s
-	}
-	if name == "" {
+	if name == "" && !nameless {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	body["version"] = e.Version
-	body["type"] = typ
-	body["name"] = name
-	e.Type = typ
-	e.Name = name
-	e.body = body
+	// The headers come first. An import makes a new key and a new handle, because the
+	// record that the file came from can still hold its own.
+	headers := []member{
+		{name: "version", value: e.Version}, {name: "type", value: typ},
+	}
+	if !nameless {
+		headers = append(headers, member{name: "name", value: name})
+	}
+	members = slices.Insert(members, 0, headers...)
+	e.Type, e.Name, e.members, e.omitted = typ, name, members, left
 	return nil
+}
+
+// headerFrom returns the value of f, a type or name field of a body.
+func headerFrom(f member) (string, error) {
+	s, ok := f.value.(string)
+	if !ok {
+		return "", newFieldError(f.name, "%s must be a string, got %T", f.name, f.value)
+	}
+	return s, nil
 }
 
 // versionFromAny converts a generic Go value (as produced by a decode into
@@ -382,21 +422,121 @@ func legacyToNumeric(s string) (Version, error) {
 	return Version(major), nil
 }
 
-// structToMap reduces a struct to a flat map keyed by each field's json tag name.
-// Untagged fields and `json:"-"` are skipped; embedded untagged structs are flattened,
-// shallower fields winning, with same-depth collisions resolved last-wins rather than
-// dropped as encoding/json would.
-func structToMap(v any) (map[string]any, error) {
+// member is one top-level field of a body.
+type member struct {
+	name  string
+	value any
+	// omit holds the path of each field below value to leave out.
+	omit []string
+}
+
+func (m member) marshalTo(enc *jsontext.Encoder) error {
+	if err := enc.WriteToken(jsontext.String(m.name)); err != nil {
+		return err
+	}
+	if len(m.omit) == 0 {
+		return json.MarshalEncode(enc, m.value, json.Deterministic(true))
+	}
+	b, err := json.Marshal(m.value, enc.Options(), json.Deterministic(true))
+	if err != nil {
+		return err
+	}
+	return copyWithout(enc, jsontext.NewDecoder(bytes.NewReader(b)), m.omit)
+}
+
+// copyWithout copies the next value of dec to enc without the fields at omit.
+func copyWithout(enc *jsontext.Encoder, dec *jsontext.Decoder, omit []string) error {
+	kind := dec.PeekKind()
+	if len(omit) == 0 || kind != '{' && kind != '[' {
+		v, err := dec.ReadValue()
+		if err != nil {
+			return err
+		}
+		return enc.WriteValue(v)
+	}
+	if err := copyToken(enc, dec); err != nil {
+		return err
+	}
+	for next := dec.PeekKind(); next != '}' && next != ']'; next = dec.PeekKind() {
+		step := anyStep
+		if kind == '{' {
+			name, err := dec.ReadToken()
+			if err != nil {
+				return err
+			}
+			step = name.String()
+		}
+		rest, omitted := below(omit, step)
+		if omitted {
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+			continue
+		}
+		if kind == '{' {
+			if err := enc.WriteToken(jsontext.String(step)); err != nil {
+				return err
+			}
+		}
+		if err := copyWithout(enc, dec, rest); err != nil {
+			return err
+		}
+	}
+	return copyToken(enc, dec)
+}
+
+func copyToken(enc *jsontext.Encoder, dec *jsontext.Decoder) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	return enc.WriteToken(tok)
+}
+
+// anyStep is the step of a path that matches each item of a list and each entry of a
+// map.
+const anyStep = "*"
+
+// anySteps is the step of a path that matches any number of steps, or none.
+const anySteps = "**"
+
+// below returns the rest of each path that starts with step. omitted reports whether a
+// path ends there.
+func below(paths []string, step string) (rest []string, omitted bool) {
+	for _, path := range paths {
+		first, after, more := strings.Cut(path, ".")
+		if first != step && first != anyStep {
+			continue
+		}
+		if !more {
+			return nil, true
+		}
+		rest = append(rest, after)
+	}
+	return rest, false
+}
+
+// topLevel returns the top-level fields of v, a struct or a map[string]any. The fields
+// of a map sort by name. A struct gives each field with a json tag name, in the order
+// it declares them. The fields of an embedded untagged struct come before its own, and
+// a later field takes the place of one with the same name. An omitzero field that is
+// zero is left out.
+func topLevel(v any) ([]member, error) {
+	if m, ok := v.(map[string]any); ok {
+		fields := make([]member, 0, len(m))
+		for _, name := range slices.Sorted(maps.Keys(m)) {
+			fields = append(fields, member{name: name, value: m[name]})
+		}
+		return fields, nil
+	}
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Struct {
 		return nil, errors.Newf("expected struct, got %s", rv.Kind())
 	}
-	m := make(map[string]any)
-	flattenStruct(rv, m)
-	return m, nil
+	return appendFields(nil, rv), nil
 }
 
-func flattenStruct(rv reflect.Value, m map[string]any) {
+func appendFields(fields []member, rv reflect.Value) []member {
 	t := rv.Type()
 	for i := range t.NumField() {
 		f := t.Field(i)
@@ -414,7 +554,7 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 			fv = fv.Elem()
 		}
 		if fv.Kind() == reflect.Struct {
-			flattenStruct(fv, m)
+			fields = appendFields(fields, fv)
 		}
 	}
 	for i := range t.NumField() {
@@ -422,16 +562,20 @@ func flattenStruct(rv reflect.Value, m map[string]any) {
 		if !f.IsExported() {
 			continue
 		}
-		tag, ok := f.Tag.Lookup("json")
-		if !ok {
-			continue
-		}
-		name, _, _ := strings.Cut(tag, ",")
+		name, options, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "" || name == "-" {
 			continue
 		}
-		m[name] = rv.Field(i).Interface()
+		fields = slices.DeleteFunc(fields, func(m member) bool {
+			return m.name == name
+		})
+		if rv.Field(i).IsZero() &&
+			slices.Contains(strings.Split(options, ","), "omitzero") {
+			continue
+		}
+		fields = append(fields, member{name: name, value: rv.Field(i).Interface()})
 	}
+	return fields
 }
 
 // ImportOptions carries the per-request settings for an import that arrive out-of-band
@@ -451,13 +595,27 @@ type ImportOptions struct {
 	// Group is the group a groupable resource sits in, or nil for none. An importer
 	// ignores any group the envelope carries.
 	Group *group.Key
+	// Folder is the Arc folder that holds a new Arc of a file of a tree, or zero
+	// for the root folder. The importers of other types ignore it.
+	Folder resource.ID
+	// Tree reports that the envelope is a file of a tree. Each of its links holds the
+	// key of a stored record, and a record of a type that both a project and the Core
+	// can hold is in the project Parent, or global when Parent is zero. Without it, a
+	// shared item is always global.
+	Tree bool
+	// Rack is the rack of a new record that needs one and whose file names none, such
+	// as a secret in a file on a rack. It is zero for none.
+	Rack resource.ID
+	// Record is the record to update, of the type of the Importer. Nil makes a new
+	// record.
+	Record *resource.ID
 	// RenameIfTaken gives the imported resource a free name, such as "Overview (1)",
 	// when another one holds its name. Without it, a taken name fails the import. The
 	// records that an import makes beside the resource always get a free name.
 	RenameIfTaken bool
 	// Retrievable reports whether the importer can retrieve a stored record. An import
-	// reuses only such records. Nil means none: a bundle import leaves it nil, so its
-	// members reuse no stored record.
+	// reuses only such records, and those that Record links already. Nil means none: a
+	// bundle import leaves it nil, so its members reuse no stored record.
 	Retrievable func(resource.ID) bool
 	// Allows reports whether the importer can do action to the record with id. An
 	// import makes a record that the file does not hold only when Allows accepts it.
@@ -469,8 +627,26 @@ type ImportOptions struct {
 	Move gorp.MoveFunc
 }
 
+// CheckTree returns a validation error unless the envelope is a file of a tree. The
+// importers of access records, credentials, and devices call it, because their files
+// name records that a key does not name on another Core. So do those of channels and
+// calculations, which are entries of the one file of a folder.
+func (o ImportOptions) CheckTree(t resource.Type) error {
+	if o.Tree {
+		return nil
+	}
+	return validate.PathedError(errors.Wrapf(
+		validate.ErrValidation,
+		"a %s file cannot be imported by itself, only with the whole folder of an "+
+			"export",
+		t,
+	), "type")
+}
+
 // Write persists a decoded envelope on tx, under opts.Parent and opts.Group when the
-// resource type uses them, and returns the ID of the created resource.
+// resource type uses them, and returns the ID of the resource. It creates one, or with
+// opts.Record replaces that record, and it returns query.ErrNotFound when the record
+// does not exist.
 type Write func(context.Context, gorp.Tx, ImportOptions) (resource.ID, error)
 
 // Importer materializes a resource from an Envelope and persists it. The envelope's
@@ -481,6 +657,11 @@ type Importer interface {
 	// resource. The registry resolves the envelope's Name before Decode, so importers
 	// treat it as the resource's name rather than re-deriving one from the body.
 	Decode(ctx context.Context, env Envelope) (Write, error)
+	// Lift returns env, a file of any version that a tree has held, with the body that
+	// an export of its record has today. The returned envelope is in the form that
+	// Encode leaves it in, and it holds each link as the decode options of env read it.
+	// Lift reads no stored data, so no format after the first tree can need some.
+	Lift(ctx context.Context, env Envelope) (Envelope, error)
 	// Match reports whether the envelope body, decoded as a flat map, is this
 	// importer's resource. It routes envelopes carrying no `type` header: some legacy
 	// Console state files never carried one, so Service.ResolveType offers the body to
@@ -494,6 +675,9 @@ type Importer interface {
 	// gives detach to a raw key of no channel. A record of another type works with no
 	// channel in a link, so the plan also offers drop, and gives drop to such a key.
 	RequiresLinks() bool
+	// Format returns the form of the files that an export writes under typ, a type that
+	// this importer is registered for.
+	Format(typ string) Format
 }
 
 // Exporter serializes a stored resource as an Envelope, stamping its own per-schema

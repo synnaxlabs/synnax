@@ -5594,6 +5594,27 @@ TEST(NextCompletionTest, AdvancesTheParentOfANestedSequence) {
     EXPECT_EQ(flushed<std::string>(h, "log"), (std::vector<std::string>{"after"}));
 }
 
+/// @brief it should not return a stateful variable to its initial value after a flow
+/// from another variable wrote it.
+TEST(VariableWriteTest, KeepsTheNewestWrite) {
+    auto h = Sequence(
+        R"(
+    sequence main() {
+        n f64 := 0.0
+        total f64 $= 1.0
+        stage s {
+            5.0 -> n
+            n -> total
+            total -> %out%
+        }
+    }
+    %start_cmd% => main())",
+        {{"start_cmd", x::telem::UINT8_T}, {"out", x::telem::FLOAT64_T}}
+    );
+    h.trigger("start_cmd");
+    EXPECT_EQ(flushed<double>(h, "out"), (std::vector<double>{0, 5}));
+}
+
 /// @brief it should keep a stage active when the sequence declared inside it ends.
 TEST(NextCompletionTest, KeepsTheStageOfAnInnerSequenceActive) {
     auto h = next_completion::new_h(R"(

@@ -100,7 +100,7 @@ func compileChannelRead[ASTNode antlr.ParserRuleContext](
 	if ctx.Hint.Kind == types.KindChan {
 		return scope.Type
 	}
-	emitChannelRead(ctx, scope.Type)
+	ctx.Resolver.EmitChannelRead(ctx.Writer, ctx.WriterID, scope.Type)
 	return scope.Type.Unwrap()
 }
 
@@ -322,11 +322,4 @@ func emitZeroValue[ASTNode antlr.ParserRuleContext](
 	default:
 		panic("unknown type kind " + t.Kind.String())
 	}
-}
-
-func emitChannelRead[ASTNode antlr.ParserRuleContext](
-	ctx context.Context[ASTNode],
-	t types.Type,
-) {
-	ctx.Resolver.EmitChannelRead(ctx.Writer, ctx.WriterID, t)
 }

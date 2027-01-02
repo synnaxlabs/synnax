@@ -14,6 +14,8 @@ import * as z from "zod";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
+import { project } from "@/project";
+import { rack } from "@/rack";
 import { resource } from "@/resource";
 
 export const EFFECTS = [
@@ -40,6 +42,27 @@ type NoteZSchema = typeof noteZSchema;
 export interface NoteZ extends NoteZSchema {}
 export const noteZ: NoteZ = noteZSchema;
 export type Note = z.infer<typeof noteZ>;
+
+export const UNIT_CHANGES = ["create", "update", "rename", "delete"] as const;
+const unitChangeZSchema = z.enum(UNIT_CHANGES);
+type UnitChangeZSchema = typeof unitChangeZSchema;
+export interface UnitChangeZ extends UnitChangeZSchema {}
+export const unitChangeZ: UnitChangeZ = unitChangeZSchema;
+export type UnitChange = z.infer<typeof unitChangeZ>;
+
+export const UNIT_SIDES = ["files", "core", "both"] as const;
+const unitSideZSchema = z.enum(UNIT_SIDES);
+type UnitSideZSchema = typeof unitSideZSchema;
+export interface UnitSideZ extends UnitSideZSchema {}
+export const unitSideZ: UnitSideZ = unitSideZSchema;
+export type UnitSide = z.infer<typeof unitSideZ>;
+
+export const UNIT_CHOICES = ["apply", "keep"] as const;
+const unitChoiceZSchema = z.enum(UNIT_CHOICES);
+type UnitChoiceZSchema = typeof unitChoiceZSchema;
+export interface UnitChoiceZ extends UnitChoiceZSchema {}
+export const unitChoiceZ: UnitChoiceZ = unitChoiceZSchema;
+export type UnitChoice = z.infer<typeof unitChoiceZ>;
 const entryZSchema = z.object({
   /** record is the record that the change touches. A pick names it in text form. */
   record: resource.idZ,
@@ -64,6 +87,40 @@ export interface EntryZ extends EntryZSchema {}
 /** Entry is one record that a change touches. */
 export const entryZ: EntryZ = entryZSchema;
 export interface Entry extends z.infer<typeof entryZ> {}
+const unmatchedLinkZSchema = z.object({
+  /** field is the path of the link in the record, with its segments joined by a dot. */
+  field: z.string(),
+  /** type is the type of the record that the link names. */
+  type: resource.typeZ,
+  /** name is the name of that record in the file. */
+  name: z.string(),
+});
+type UnmatchedLinkZSchema = typeof unmatchedLinkZSchema;
+export interface UnmatchedLinkZ extends UnmatchedLinkZSchema {}
+/** UnmatchedLink is a link of a file to a record that the Core does not have. */
+export const unmatchedLinkZ: UnmatchedLinkZ = unmatchedLinkZSchema;
+export interface UnmatchedLink extends z.infer<typeof unmatchedLinkZ> {}
+const unitPickZSchema = z.object({
+  /**
+   * path is the path of the lines that the pick is for. A plan refuses a path that no
+   * file and no record has, and a second pick for one path.
+   */
+  path: z.string(),
+  /** choice is what the apply does with the lines. Absent takes the default. */
+  choice: unitChoiceZ.optional(),
+  /**
+   * from is the path of the record with no file that the file is a rename of: where the
+   * Core has it, or where the last apply had it. Absent leaves the file a new record.
+   */
+  from: z.string().optional(),
+  /** rack is the rack of a new record that needs one. */
+  rack: rack.keyZ.optional(),
+});
+type UnitPickZSchema = typeof unitPickZSchema;
+export interface UnitPickZ extends UnitPickZSchema {}
+/** UnitPick is what a person picks for the lines of a unit plan at one path. */
+export const unitPickZ: UnitPickZ = unitPickZSchema;
+export interface UnitPick extends z.infer<typeof unitPickZ> {}
 const importPlanParamsZSchema = z.object({
   /**
    * filename is the name of the file, which names the imported record when the file
@@ -90,6 +147,72 @@ export interface ImportPlanParamsZ extends ImportPlanParamsZSchema {}
  */
 export const importPlanParamsZ: ImportPlanParamsZ = importPlanParamsZSchema;
 export interface ImportPlanParams extends z.infer<typeof importPlanParamsZ> {}
+const treeExportRequestZSchema = z.object({
+  /** projects are the projects to export, each as one unit. */
+  projects: project.keyZ.array().default(() => []),
+  /** global exports the records that are in no project. */
+  global: z.boolean().default(false),
+});
+type TreeExportRequestZSchema = typeof treeExportRequestZSchema;
+export interface TreeExportRequestZ extends TreeExportRequestZSchema {}
+/**
+ * TreeExportRequest names the units of a tree to export. With none, it exports every
+ * unit.
+ */
+export const treeExportRequestZ: TreeExportRequestZ = treeExportRequestZSchema;
+export interface TreeExportRequest extends z.infer<typeof treeExportRequestZ> {}
+const treeSchemaResponseZSchema = z.object({
+  /** text is the text of the JSON Schema. */
+  text: z.string(),
+});
+type TreeSchemaResponseZSchema = typeof treeSchemaResponseZSchema;
+export interface TreeSchemaResponseZ extends TreeSchemaResponseZSchema {}
+/** TreeSchemaResponse holds one JSON Schema for every JSON file of a tree. */
+export const treeSchemaResponseZ: TreeSchemaResponseZ = treeSchemaResponseZSchema;
+export interface TreeSchemaResponse extends z.infer<typeof treeSchemaResponseZ> {}
+const unitFindRequestZSchema = z.object({
+  /** path is the folder of the unit in the tree, or empty for the Global tier. */
+  path: z.string(),
+  /**
+   * projects maps the folder of each project in the tree to the name in its
+   * project.json.
+   */
+  projects: caseconv.preserveKeys(z.record(z.string(), z.string()).default(() => ({}))),
+  /**
+   * pick is the project that a person picked for the files. Absent lets the Core find
+   * it.
+   */
+  pick: project.keyZ.optional(),
+});
+type UnitFindRequestZSchema = typeof unitFindRequestZSchema;
+export interface UnitFindRequestZ extends UnitFindRequestZSchema {}
+/** UnitFindRequest asks which project the files of a unit belong to. */
+export const unitFindRequestZ: UnitFindRequestZ = unitFindRequestZSchema;
+export interface UnitFindRequest extends z.infer<typeof unitFindRequestZ> {}
+const unitFindResponseZSchema = z.object({
+  /**
+   * project is the project that the files belong to. Absent for the Global tier, and
+   * when a person must pick one or make a new one.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * candidates are the projects that the files most likely belong to, when a person
+   * must pick one.
+   */
+  candidates: project.keyZ.array().default(() => []),
+  /**
+   * commit is the hash of the commit that the unit last applied. Absent when it applied
+   * none.
+   */
+  commit: z.string().optional(),
+  /** commitPath is the folder of the unit in the tree at that commit. */
+  commitPath: z.string().optional(),
+});
+type UnitFindResponseZSchema = typeof unitFindResponseZSchema;
+export interface UnitFindResponseZ extends UnitFindResponseZSchema {}
+/** UnitFindResponse names the project of a unit and the commit that it last applied. */
+export const unitFindResponseZ: UnitFindResponseZ = unitFindResponseZSchema;
+export interface UnitFindResponse extends z.infer<typeof unitFindResponseZ> {}
 
 const deleteChangeZSchema = z.object({
   type: z.literal("delete"),
@@ -199,6 +322,28 @@ export interface MoveGroupsChangeZ extends MoveGroupsChangeZSchema {}
 export const moveGroupsChangeZ: MoveGroupsChangeZ = moveGroupsChangeZSchema;
 export interface MoveGroupsChange extends z.infer<typeof moveGroupsChangeZ> {}
 
+const moveToTierChangeZSchema = z.object({
+  type: z.literal("move_to_tier"),
+  /** channels are the channels to move. */
+  channels: channel.keyZ.array().default(() => []),
+  /**
+   * groups are the channel folders to move, each with every channel and folder in it.
+   */
+  groups: group.keyZ.array().default(() => []),
+  /** project is the project to move them to. Absent moves them to the Global tier. */
+  project: project.keyZ.optional(),
+});
+type MoveToTierChangeZSchema = typeof moveToTierChangeZSchema;
+export interface MoveToTierChangeZ extends MoveToTierChangeZSchema {}
+/**
+ * MoveToTierChange moves channels and channel folders to the top of a project or of the
+ * Global tier, in one write, and heals each tombstone at a new path. A move that leaves
+ * a link from one project to another, or from a global record to a record of a project,
+ * fails.
+ */
+export const moveToTierChangeZ: MoveToTierChangeZ = moveToTierChangeZSchema;
+export interface MoveToTierChange extends z.infer<typeof moveToTierChangeZ> {}
+
 export const CHANGE_TYPES = [
   "delete",
   "delete_groups",
@@ -207,6 +352,7 @@ export const CHANGE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
+  "move_to_tier",
 ] as const;
 const changeTypeZSchema = z.enum(CHANGE_TYPES);
 type ChangeTypeZSchema = typeof changeTypeZSchema;
@@ -222,6 +368,7 @@ const changeZSchema = z.discriminatedUnion("type", [
   renameChannelChangeZ,
   renameGroupChangeZ,
   moveGroupsChangeZ,
+  moveToTierChangeZ,
 ]);
 type ChangeZSchema = typeof changeZSchema;
 export interface ChangeZ extends ChangeZSchema {}
@@ -237,7 +384,8 @@ export type Change =
   | MoveChannelsChange
   | RenameChannelChange
   | RenameGroupChange
-  | MoveGroupsChange;
+  | MoveGroupsChange
+  | MoveToTierChange;
 
 export const CHANGE_SCHEMAS: {
   [K in ChangeType]: z.ZodType<Extract<Change, { type: K }>>;
@@ -249,6 +397,7 @@ export const CHANGE_SCHEMAS: {
   rename_channel: renameChannelChangeZ,
   rename_group: renameGroupChangeZ,
   move_groups: moveGroupsChangeZ,
+  move_to_tier: moveToTierChangeZ,
 };
 const planZSchema = z.object({
   /** entries are the records that the change touches, sorted by record. */
@@ -274,6 +423,110 @@ export interface PlanZ extends PlanZSchema {}
 /** Plan is every record that a change touches, with the picks for each. */
 export const planZ: PlanZ = planZSchema;
 export interface Plan extends z.infer<typeof planZ> {}
+const unitLineZSchema = z.object({
+  /**
+   * path is the path of the record from the folder of the unit. That of a record in a
+   * file with a list ends with "#" and the name of the record. That of a folder of
+   * records is the path of the folder.
+   */
+  path: z.string(),
+  /** type is the type of the record, or of the folder. */
+  type: resource.typeZ,
+  /** change is what the files ask for. */
+  change: unitChangeZ,
+  /** side is where the record changed. */
+  side: unitSideZ,
+  /** record is the record that changes. Absent for a new one. */
+  record: resource.idZ.optional(),
+  /** from is the path that the record has now, for a rename. */
+  from: z.string().optional(),
+  /** before is the file of the record now. Absent for a new one. */
+  before: z.string().optional(),
+  /**
+   * beforeText is the text beside the file of the record now, such as the source of an
+   * Arc.
+   */
+  beforeText: z.string().optional(),
+  /** after is the file of the record after the apply. Absent for a delete. */
+  after: z.string().optional(),
+  /** afterText is the text beside the file of the record after the apply. */
+  afterText: z.string().optional(),
+  /**
+   * fits are the paths of the records with no file that the file is most likely a
+   * rename of, when the plan cannot tell. A pick can name one of them.
+   */
+  fits: z
+    .string()
+    .array()
+    .default(() => []),
+  /**
+   * racks are the racks that a person can pick for a new record that needs one, when
+   * more than one fits.
+   */
+  racks: rack.keyZ.array().default(() => []),
+  /**
+   * unmatched are the secrets and the certificates that the file of a device names and
+   * that the Core does not have. An apply does not set such a link: a new device has
+   * none, and a stored device keeps the one that it has, if any.
+   */
+  unmatched: unmatchedLinkZ.array().default(() => []),
+  /**
+   * choice is what the apply does: the pick, or else the default. Absent when a person
+   * must pick, and then the apply fails: one of racks, the delete of a channel with
+   * recorded data, or a line with shortened above zero.
+   */
+  choice: unitChoiceZ.optional(),
+  /**
+   * shortened is how many channels with recorded data the Core keeps for less time
+   * because of the line, such as a shorter retention rule. Above zero, a person must
+   * pick.
+   */
+  shortened: z.uint32(),
+  /**
+   * running reports whether the record is a task that runs now, or an Arc whose task
+   * does. The apply does not deploy a changed task, so it goes on with its old config.
+   * The apply stops a task before it deletes it.
+   */
+  running: z.boolean(),
+});
+type UnitLineZSchema = typeof unitLineZSchema;
+export interface UnitLineZ extends UnitLineZSchema {}
+/** UnitLine is one difference between the files of a unit and the Core. */
+export const unitLineZ: UnitLineZ = unitLineZSchema;
+export interface UnitLine extends z.infer<typeof unitLineZ> {}
+const unitPlanParamsZSchema = z.object({
+  /** path is the folder of the unit in the tree, or empty for the Global tier. */
+  path: z.string(),
+  /**
+   * project is the project that the files belong to. Absent for the Global tier, and to
+   * make a new project.
+   */
+  project: project.keyZ.optional(),
+  /** commit is the hash of the commit that holds the files. */
+  commit: z.string(),
+  /**
+   * baseCommit is the commit that the unit last applied, whose files the body holds in
+   * the folder base. Absent applies with no base: the plan deletes nothing, and each
+   * difference is a conflict.
+   */
+  baseCommit: z.string().optional(),
+  /** picks are the picks for the lines of the plan. */
+  picks: unitPickZ.array().default(() => []),
+  /**
+   * holderPicks maps the text form of a record that holds a deleted record to the pick
+   * for it.
+   */
+  holderPicks: caseconv.preserveKeys(z.record(z.string(), effectZ).default(() => ({}))),
+});
+type UnitPlanParamsZSchema = typeof unitPlanParamsZSchema;
+export interface UnitPlanParamsZ extends UnitPlanParamsZSchema {}
+/**
+ * UnitPlanParams are the params of the plan of a unit. The body is a zip with these
+ * params in params.json, the files of the unit in the folder files, and those of the
+ * last apply in the folder base, each at its path from the root of the tree.
+ */
+export const unitPlanParamsZ: UnitPlanParamsZ = unitPlanParamsZSchema;
+export interface UnitPlanParams extends z.infer<typeof unitPlanParamsZ> {}
 
 const importApplyParamsZSchema = importPlanParamsZ.extend({
   token: z.string().default(""),
@@ -386,6 +639,17 @@ export interface MoveGroupsResponseZ extends MoveGroupsResponseZSchema {}
 export const moveGroupsResponseZ: MoveGroupsResponseZ = moveGroupsResponseZSchema;
 export interface MoveGroupsResponse extends z.infer<typeof moveGroupsResponseZ> {}
 
+const moveToTierResponseZSchema = z.object({
+  type: z.literal("move_to_tier"),
+  /** plan is the plan of the move. */
+  plan: planZ,
+});
+type MoveToTierResponseZSchema = typeof moveToTierResponseZSchema;
+export interface MoveToTierResponseZ extends MoveToTierResponseZSchema {}
+/** MoveToTierResponse answers a move to a project or to the Global tier. */
+export const moveToTierResponseZ: MoveToTierResponseZ = moveToTierResponseZSchema;
+export interface MoveToTierResponse extends z.infer<typeof moveToTierResponseZ> {}
+
 const importResponseZSchema = z.object({
   type: z.literal("import"),
   /** plan is the plan of the import. */
@@ -405,6 +669,7 @@ export const RESPONSE_TYPES = [
   "rename_channel",
   "rename_group",
   "move_groups",
+  "move_to_tier",
   "import",
 ] as const;
 const responseTypeZSchema = z.enum(RESPONSE_TYPES);
@@ -421,6 +686,7 @@ const responseZSchema = z.discriminatedUnion("type", [
   renameChannelResponseZ,
   renameGroupResponseZ,
   moveGroupsResponseZ,
+  moveToTierResponseZ,
   importResponseZ,
 ]);
 type ResponseZSchema = typeof responseZSchema;
@@ -435,6 +701,7 @@ export type Response =
   | RenameChannelResponse
   | RenameGroupResponse
   | MoveGroupsResponse
+  | MoveToTierResponse
   | ImportResponse;
 
 export const RESPONSE_SCHEMAS: {
@@ -447,5 +714,42 @@ export const RESPONSE_SCHEMAS: {
   rename_channel: renameChannelResponseZ,
   rename_group: renameGroupResponseZ,
   move_groups: moveGroupsResponseZ,
+  move_to_tier: moveToTierResponseZ,
   import: importResponseZ,
 };
+const unitPlanZSchema = z.object({
+  /**
+   * project is the project that the unit is. Absent for the Global tier, and for a
+   * project that the apply makes.
+   */
+  project: project.keyZ.optional(),
+  /**
+   * lines are the differences between the files and the Core, sorted by path. A file
+   * that the Core holds with the same contents has no line, and neither does a record
+   * with no file.
+   */
+  lines: unitLineZ.array().default(() => []),
+  /** holders is the plan of the deletes, with the records that hold them. */
+  holders: planZ,
+  /**
+   * token is the hex form of a hash of the plan, the files, and the picks. Apply
+   * refuses a token that no longer matches.
+   */
+  token: z.string(),
+});
+type UnitPlanZSchema = typeof unitPlanZSchema;
+export interface UnitPlanZ extends UnitPlanZSchema {}
+/**
+ * UnitPlan is what the apply of the files of one unit does. A unit is one project, or
+ * the Global tier.
+ */
+export const unitPlanZ: UnitPlanZ = unitPlanZSchema;
+export interface UnitPlan extends z.infer<typeof unitPlanZ> {}
+
+const unitApplyParamsZSchema = unitPlanParamsZ.extend({
+  token: z.string().default(""),
+});
+type UnitApplyParamsZSchema = typeof unitApplyParamsZSchema;
+export interface UnitApplyParamsZ extends UnitApplyParamsZSchema {}
+export const unitApplyParamsZ: UnitApplyParamsZ = unitApplyParamsZSchema;
+export interface UnitApplyParams extends z.infer<typeof unitApplyParamsZ> {}

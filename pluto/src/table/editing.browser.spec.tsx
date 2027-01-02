@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,8 +14,8 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { clickInPage, fireDragEvent } from "@synnaxlabs/lyra/testutil";
-import { box, DataType, type dimensions, id } from "@synnaxlabs/x";
-import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
+import { box, color as xcolor, DataType, type dimensions, id } from "@synnaxlabs/x";
+import { assertDefined, expectAlways, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent } from "@testing-library/react";
 import { type ReactElement, Suspense, useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,10 +26,10 @@ import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -63,8 +63,8 @@ const Source = ({ items }: Pick<Haul.DraggingState, "items">): ReactElement => {
   );
 };
 
-const get = (selector: string): Element => {
-  const el = document.querySelector(selector);
+const get = <E extends Element = Element>(selector: string): E => {
+  const el = document.querySelector<E>(selector);
   assertDefined(el, `${selector} did not render`);
   return el;
 };
@@ -76,20 +76,28 @@ interface SetupOptions extends Partial<Table.TableProps> {
   items?: Haul.Item[];
   /** The channel of b1. */
   channel?: channel.Key;
+  /** Takes the place of the text in a1. */
+  a1?: Table.Cell.Config;
   /** Takes the place of the readout in b1. Its channels then hold no value. */
   b1?: Table.Cell.Config;
+  /** The value of the channel. Every readout then shows it. */
+  reading?: number;
+  count?: number;
   /** The size of the tab. A small one shows only a part of the table. */
   view?: dimensions.Dimensions;
 }
 
 const READOUT = [Table.Cell.createHaulItem("readout")];
 
-// Three rows of text, two of readouts in the last column: a1 b1, a2 b2, a3 b3.
+// Rows of a text and a readout, three by default: a1 b1, a2 b2, a3 b3.
 const setup = async ({
   start = [],
   items = READOUT,
   channel = 0,
+  a1,
   b1,
+  reading,
+  count = 3,
   view = { width: 600, height: 400 },
   ...props
 }: SetupOptions = {}) => {
@@ -97,11 +105,15 @@ const setup = async ({
   const { key } = await client.tables.create({
     project: project.key,
     name: "editing",
-    rows: [1, 2, 3].map((row) => ({
+    rows: Array.from({ length: count }, (_, y) => y + 1).map((row) => ({
       key: `r${row}`,
       size: 40,
       cells: [
-        { key: `a${row}`, config: { variant: "text", value: `text ${row}` } },
+        {
+          key: `a${row}`,
+          config:
+            row === 1 && a1 != null ? a1 : { variant: "text", value: `text ${row}` },
+        },
         {
           key: `b${row}`,
           config:
@@ -110,23 +122,25 @@ const setup = async ({
               : {
                   variant: "readout",
                   units: `u${row}`,
-                  channel: row === 1 ? channel : 0,
+                  channel: reading != null || row === 1 ? channel : 0,
                 },
         },
       ],
     })),
     columns: [{ size: 100 }, { size: 100 }],
   });
+  const values = reading == null ? {} : { [channel]: reading };
   const Synnax = await createAsyncSynnaxWrapper({
     client,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...setpoint.REGISTRY,
       ...stateIndicator.REGISTRY,
     },
     // The other cells look their channels up in the Core.
-    telemFactories: b1 == null ? [] : [TelemTest.createChannels().factory],
+    telemFactories:
+      b1 == null && reading == null ? [] : [TelemTest.createChannels(values).factory],
     renderContext: canvasTest.record(),
   });
   const onSelectionChange = vi.fn<(cells: string[]) => void>();
@@ -298,11 +312,17 @@ describe("Table editing", () => {
   });
 
   describe("keys", () => {
+    const { textStyle } = Table.Cell.defaultConfig("text");
+    const label = textStyle.type === "named" ? textStyle.key : null;
+
+    // The weight of each text, or the key of its style.
     const weights = async (stored: (cell: string) => Promise<table.Cell>) =>
       await Promise.all(
         ["a1", "a2"].map(async (key) => {
           const { config } = await stored(key);
-          return config.variant === "text" ? config.weight : null;
+          if (config.variant !== "text") return null;
+          const { textStyle } = config;
+          return textStyle.type === "fixed" ? textStyle.weight : textStyle.key;
         }),
       );
 
@@ -310,12 +330,39 @@ describe("Table editing", () => {
       const { stored } = await setup();
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{Control>}b{/Control}");
-      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      await expect.poll(async () => await weights(stored)).toEqual([600, label]);
       fireEvent.click(cellOf("a2"), { shiftKey: true });
       await userEvent.keyboard("{Control>}b{/Control}");
       await expect.poll(async () => await weights(stored)).toEqual([600, 600]);
       await userEvent.keyboard("{Control>}b{/Control}");
       await expect.poll(async () => await weights(stored)).toEqual([400, 400]);
+    });
+
+    it("should keep the size and the color of the style when text becomes bold", async () => {
+      const color = { type: "fixed", value: xcolor.construct("#ff0000") } as const;
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 23,
+        weight: 400,
+        color,
+      });
+      const { stored } = await setup({
+        a1: {
+          ...Table.Cell.defaultConfig("text"),
+          value: "Tank",
+          textStyle: { type: "named", key: style.key },
+        },
+      });
+      await clickInPage(cellOf("a1"));
+      await userEvent.keyboard("{Control>}b{/Control}");
+      await expect
+        .poll(async () => (await stored("a1")).config)
+        .toEqual({
+          variant: "text",
+          value: "Tank",
+          textStyle: { type: "fixed", size: 23, weight: 600 },
+          textColor: color,
+        });
     });
 
     const textOf = async (
@@ -426,19 +473,50 @@ describe("Table editing", () => {
       await userEvent.keyboard("{Control>}b{/Control}");
       fireEvent.click(cellOf("a1"), { shiftKey: true });
       await userEvent.keyboard("{Control>}b{/Control}");
-      await expect.poll(async () => await weights(stored)).toEqual([600, 400]);
+      await expect.poll(async () => await weights(stored)).toEqual([600, label]);
       expect(await stored("b1")).toEqual(before);
     });
   });
 
+  it("should copy the values of selected readouts out of view", async () => {
+    const { key: channel } = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    // The view shows about nine rows.
+    const count = 20;
+    const copied = Array.from({ length: count }, (_, y) => y + 1);
+    const start = copied.flatMap((row) => [`a${row}`, `b${row}`]);
+    await setup({ channel, reading: 12.5, count, start });
+    const copy = (): string[] => {
+      const clipboardData = new DataTransfer();
+      const init = { clipboardData, bubbles: true, cancelable: true };
+      cellOf("a1").dispatchEvent(new ClipboardEvent("copy", init));
+      return clipboardData.getData("text/plain").split("\n");
+    };
+    const lines = copied.map((row) => `text ${row}\t12.50`);
+    await expect.poll(copy, { timeout: 5000 }).toEqual(lines);
+  });
+
   describe("in a view smaller than the table", () => {
+    afterEach(() => void vi.restoreAllMocks());
+
     const view = { width: 180, height: 100 };
     const scroller = (): Element => get(".pluto-table-surface__scroll");
+    // The space inside the scrollbars, which cover what is past it.
+    const shown = (): box.Box => {
+      const { clientWidth: width, clientHeight: height } = scroller();
+      return box.construct(box.topLeft(box.construct(scroller())), { width, height });
+    };
     const isInView = (cell: string): boolean =>
-      box.contains(box.construct(scroller()), box.construct(cellOf(cell)));
+      box.contains(shown(), box.construct(cellOf(cell)));
 
     it("should scroll to the cell that a key selects, and back to the start", async () => {
       await setup({ view });
+      // A headless browser draws no scrollbars. A border takes the same space.
+      const { style } = get<HTMLElement>(".pluto-table-surface__scroll");
+      style.borderRight = style.borderBottom = "6px solid transparent";
       await clickInPage(cellOf("a1"));
       await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
       await expect.poll(() => isInView("b3")).toBe(true);
@@ -483,6 +561,29 @@ describe("Table editing", () => {
       fireEvent.pointerMove(window, { ...pointer, clientY: bottom - 22 });
       await expect.poll(() => scroller().scrollTop).toBeGreaterThan(5);
       fireEvent.pointerUp(window, { ...pointer, clientY: bottom - 22 });
+    });
+
+    it("should not scroll the wrong way when the first frame began before it", async () => {
+      await setup({ view });
+      scroller().scrollTop = 10;
+      const tops: number[] = [];
+      const request = window.requestAnimationFrame.bind(window);
+      // A busy page draws a frame late, with the time when the frame began.
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
+        request((now) => {
+          callback(now - 100);
+          tops.push(scroller().scrollTop);
+        }),
+      );
+      const el = cellOf("a1");
+      const { x, y } = box.center(box.construct(el));
+      const { bottom } = scroller().getBoundingClientRect();
+      const pointer = { pointerId: 1, isPrimary: true, button: 0, clientX: x };
+      fireEvent.pointerDown(el, { ...pointer, clientY: y });
+      fireEvent.pointerMove(window, { ...pointer, clientY: bottom - 4 });
+      await expect.poll(() => scroller().scrollTop).toBeGreaterThan(15);
+      expect(Math.min(...tops)).toBeGreaterThanOrEqual(10);
+      fireEvent.pointerUp(window, { ...pointer, clientY: bottom - 4 });
     });
 
     it("should scroll every way, and stop on Escape", async () => {
@@ -927,7 +1028,7 @@ describe("Table editing", () => {
       expect(inner.right).toBeLessThanOrEqual(outer.right);
     });
 
-    it("should cover the values that the canvas draws", async () => {
+    it("should cover the readouts that the canvas draws", async () => {
       const { items } = await createChannels("_a");
       await setup({ items, confirmLosses: allow() });
       startDrag();
@@ -969,6 +1070,29 @@ describe("Table editing", () => {
       expect(previews()).toHaveLength(0);
     });
 
+    it("should fill a merged cell and select all of it", async () => {
+      const { channels, items } = await createChannels("_a");
+      const { onSelectionChange, retrieve } = await setup({
+        items,
+        confirmLosses: allow(),
+      });
+      const t = await retrieve();
+      const row = ["a2", "b2"];
+      await client.tables.dispatch(t.key, Table.Merge.merge(t, row));
+      const widthOf = (el: Element) => box.width(box.construct(el));
+      const width = widthOf(cellOf("a2")) + widthOf(cellOf("b2"));
+      await expect
+        .poll(() => widthOf(get("#a2 > .pluto-table__cell--content")))
+        .toBeCloseTo(width, 0);
+      startDrag();
+      fireDragEvent(cellOf("a2"), "drop", dragOver(cellOf("a2")));
+      await expect
+        .poll(async () => (await retrieve()).rows[1].cells[0].config)
+        .toMatchObject({ variant: "readout", channel: channels[0].key });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(row);
+      expect(Table.Merge.mergesOf(await retrieve()).get("a2")?.cells).toEqual(row);
+    });
+
     it("should add a row below the table, with the name of the channel", async () => {
       const { channels, items } = await createChannels("_a");
       const { onSelectionChange, retrieve } = await setup({
@@ -1004,9 +1128,17 @@ describe("Table editing", () => {
     });
 
     it("should show a name in one line in the column that it widens", async () => {
-      // The widest letters, so a width that counts letters is too small.
-      const { items, channels } = await createChannels(`_${"W".repeat(8)}`);
-      const { retrieve } = await setup({ items, confirmLosses: allow() });
+      // The widest letters, so a width that counts letters is too small. The ID is
+      // short, as a column widens to 280 px at most and an ID can hold wide letters.
+      const { key: channel, name } = await client.channels.create({
+        name: `${id.create().slice(0, 5)}_${"W".repeat(12)}`,
+        dataType: DataType.UINT8,
+        virtual: true,
+      });
+      const { retrieve } = await setup({
+        items: [Channel.createHaulItem(channel)],
+        confirmLosses: allow(),
+      });
       startDrag();
       fireDragEvent(blank(), "drop", dragOver(blank()));
       await expect.poll(async () => (await retrieve()).rows.length).toBe(4);
@@ -1014,7 +1146,7 @@ describe("Table editing", () => {
       await expect.poll(() => document.querySelector(`#${key}`)).not.toBeNull();
       const text = cellOf(key).querySelector(".lyra-text");
       assertDefined(text);
-      expect(text.textContent).toBe(channels[0].name);
+      expect(text.textContent).toBe(name);
       const lines = document.createRange();
       lines.selectNodeContents(text);
       expect(lines.getClientRects()).toHaveLength(1);

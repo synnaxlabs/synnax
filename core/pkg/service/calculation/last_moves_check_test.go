@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,9 +53,7 @@ var _ = Describe(
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: dt,
 			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			channeltestutil.Create(ctx, node.DB, channels, &ch)
 			return ch
 		}
 		seconds := func(first, last int) []telem.TimeStamp {
@@ -103,9 +101,9 @@ var _ = Describe(
 			_, authorized := MustSucceed2(w.Commit())
 			Expect(authorized).To(BeTrue())
 		}
-		// expectParts checks that parts hold the samples of dt from first to last, each
-		// in a part on the clock that wrote it, and returns first. A zero first stands
-		// for the first sample that parts hold.
+		// expectParts checks that parts hold the samples from first to last, as dt,
+		// each in a part on the clock that wrote it, and returns first. A zero first
+		// stands for the first sample that parts hold.
 		expectParts := func(
 			parts []stljoin.Part,
 			dt telem.DataType,
@@ -120,7 +118,6 @@ var _ = Describe(
 			for _, p := range parts {
 				Expect(p.Data.Len()).To(BeNumerically(">", 0))
 				Expect(p.Time.Len()).To(Equal(p.Data.Len()))
-				Expect(p.Data.DataType).To(Equal(dt))
 				Expect(p.Time.Alignment).To(Equal(p.Data.Alignment))
 				Expect(p.Time.Clock).To(Equal(p.Data.Clock))
 				for _, stamp := range p.Time.Unmarshal[telem.TimeStamp]() {
@@ -132,7 +129,10 @@ var _ = Describe(
 					)
 					stamps = append(stamps, stamp)
 				}
-				data = slices.Concat(data, p.Data.Data)
+				data = slices.Concat(
+					data,
+					MustSucceed(telem.Convert(p.Data, dt)).Data,
+				)
 			}
 			if first == 0 {
 				first = last - len(stamps) + 1

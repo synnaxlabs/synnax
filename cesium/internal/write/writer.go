@@ -58,6 +58,13 @@ type Writer struct {
 	skips *skips
 	// groups holds a writer for each group.
 	groups []*groupWriter
+	// adaptive is true for a writer with an adaptive group.
+	adaptive bool
+	// byKey holds the groups that a series of each key belongs to, for a writer of
+	// several groups. It is nil for an adaptive writer, whose moves change its groups.
+	byKey map[channel.Key][]*groupWriter
+	// written holds the groups of the running Write, kept between calls.
+	written []*groupWriter
 	// due is the channel of SyncDue.
 	due chan struct{}
 	// writers is the owner of the writer, where a pause move picks a clock.
@@ -138,7 +145,8 @@ const syncWidth = files.SyncWidth / 2
 // ErrDBClosed, and the sync takes those commits back. It syncs every group, also after
 // one that fails, and joins their errors. Its file and log syncs run with the writer
 // free, so a Write, Commit, or EndDomain runs beside them, and one Sync of a group runs
-// at a time. After a Close that runs meanwhile, it syncs no other group.
+// at a time. After a Close that runs meanwhile, it syncs no other group. It returns the
+// error of a call that breaks the writer meanwhile.
 func (w *Writer) Sync(ctx context.Context) error {
 	w.skips.guard.Check()
 	w.lock.Lock()
@@ -188,7 +196,9 @@ func (w *Writer) Sync(ctx context.Context) error {
 	if err != nil {
 		return w.fail(errors.Join(failed, ended))
 	}
-	return ended
+	// A takeover can take back the commits of a group and break the writer meanwhile. A
+	// Close after it ends this sync before it reaches that group.
+	return errors.Join(w.err, ended)
 }
 
 // SyncClock makes the commits of the writer on clock durable, as Sync does for every
@@ -303,42 +313,85 @@ func (w *Writer) Write(
 	return w.writeGroups(ctx, fr)
 }
 
-// writeGroups writes fr as Write does. Each step runs for every group before the next
-// one, so a frame that one group refuses stores no sample in any group.
+// indexGroups fills byKey.
+func (w *Writer) indexGroups() {
+	if w.adaptive || len(w.groups) == 1 {
+		return
+	}
+	w.byKey = make(map[channel.Key][]*groupWriter)
+	for i, g := range w.groups {
+		g.position = i
+		for _, lk := range g.keys {
+			w.byKey[lk.ch.Key] = append(w.byKey[lk.ch.Key], g)
+		}
+		if k := g.timesKey(); g.byKey[k] == nil {
+			w.byKey[k] = append(w.byKey[k], g)
+		}
+	}
+}
+
+// groupsOf returns the groups that the running Write of fr writes, in the order of the
+// writer. A writer of many groups can get a frame for each, so a Write must not visit
+// them all.
+func (w *Writer) groupsOf(fr channel.Frame) []*groupWriter {
+	if w.byKey == nil {
+		return w.groups
+	}
+	w.written = w.written[:0]
+	for i, k := range fr.RawKeys() {
+		if fr.ShouldExcludeRaw(i) {
+			continue
+		}
+		for _, g := range w.byKey[k] {
+			if g.seen != w.writes {
+				g.seen = w.writes
+				w.written = append(w.written, g)
+			}
+		}
+	}
+	slices.SortFunc(w.written, func(a, b *groupWriter) int {
+		return a.position - b.position
+	})
+	return w.written
+}
+
+// writeGroups writes fr as Write does. Each step runs for every group of fr before the
+// next one, so a frame that one group refuses stores no sample in any group.
 func (w *Writer) writeGroups(
 	ctx context.Context,
 	fr channel.Frame,
 ) (channel.Frame, bool, error) {
 	w.writes++
 	fr, cut := w.adaptFrame(fr)
+	groups := w.groupsOf(fr)
 	// A plan that waits releases the lock, and a takeover can then take a key of the
 	// frame, so the checks start again. The next plan waits again only for a sync that
 	// started meanwhile. A pause move checks the frame again.
 	counted := false
 	for waits := -1; waits != w.lock.waits; {
 		waits = w.lock.waits
-		err := w.prepareGroups(ctx, fr)
+		err := w.prepareGroups(ctx, fr, groups)
 		if err == nil && !counted && waits == w.lock.waits {
 			counted = true
 			var moved bool
 			if fr, moved, err = w.movePauses(ctx, fr); moved {
-				waits = -1
+				groups, waits = w.groups, -1
 			}
 		}
 		if err != nil {
-			for _, g := range w.groups {
+			for _, g := range groups {
 				g.dropPlan()
 			}
 			return channel.Frame{}, false, err
 		}
 	}
-	for _, g := range w.groups {
+	for _, g := range groups {
 		if err := g.claim(ctx); err != nil {
 			return channel.Frame{}, false, w.failUnlessLate(err)
 		}
 	}
 	partial := cut
-	for _, g := range w.groups {
+	for _, g := range groups {
 		var (
 			skipped bool
 			err     error
@@ -360,10 +413,14 @@ func (w *Writer) writeGroups(
 	return fr, partial || skipped, nil
 }
 
-// prepareGroups claims the free keys of fr, checks fr, places its samples, and plans
-// the moves of each group with a source.
-func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
-	for _, g := range w.groups {
+// prepareGroups claims the free keys of fr, a frame of groups, checks fr, places its
+// samples, and plans the moves of each group with a source.
+func (w *Writer) prepareGroups(
+	ctx context.Context,
+	fr channel.Frame,
+	groups []*groupWriter,
+) error {
+	for _, g := range groups {
 		err := g.claimWanted(ctx, fr)
 		if errors.Is(err, errTakeOver) {
 			return w.fail(err)
@@ -371,17 +428,17 @@ func (w *Writer) prepareGroups(ctx context.Context, fr channel.Frame) error {
 			return err
 		}
 	}
-	for _, g := range w.groups {
+	for _, g := range groups {
 		if err := g.check(fr); err != nil {
 			return w.failUnlessLate(err)
 		}
 	}
-	for _, g := range w.groups {
+	for _, g := range groups {
 		if err := g.place(); err != nil {
 			return err
 		}
 	}
-	for _, g := range w.groups {
+	for _, g := range groups {
 		if err := g.planMoves(ctx); waitEnded(err) {
 			return err
 		} else if err != nil {

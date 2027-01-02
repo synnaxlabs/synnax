@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 
 @go output "core/pkg/service/access/rbac/role"
@@ -23,16 +25,22 @@ Role struct {
         @doc value "is the unique identifier for this role."
         @key
     }
-    name        string {
-        @doc value         """
+    handle      handle.Handle = "" {
+        @doc value     """
+            names the role in files, links, and scripts. It is unique in the Core.
+        """
+        @index sibling
+        @search
+    }
+    name        resource.Name {
+        @doc value     """
             is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
         """
         @filter
-        @index exempt      internal
+        @index exempt  internal
         @index sibling
         @index sorted
         @search
-        @validate required
     }
     description string = "" {
         @doc value """
@@ -42,6 +50,7 @@ Role struct {
     internal    bool = false {
         @doc value "is true if this is a built-in system role that cannot be deleted."
         @filter
+        @go imex   omit
     }
 
     action Create {
@@ -68,6 +77,7 @@ Role struct {
         on resources.
     """
     @go entry
+    @go imex
     @go marshal
     @go migrate
     @resource type "role"
@@ -76,6 +86,7 @@ Role struct {
 
 Where filter Role {
     key
+    handle
     name
     internal
 

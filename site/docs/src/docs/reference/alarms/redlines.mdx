@@ -5,20 +5,22 @@ description: "Show how close a value on a table or a schematic is to its limits.
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import Image from "@/components/media/Image.astro";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 A redline shows a color when a value passes a threshold. Use redlines to show an
 operator which values are near or outside their limits.
 
 Redlines are available on [readout cells](/reference/visualize/tables#readout-cells) in
-tables and on readouts in [schematics](/reference/visualize/schematics). The color shows
-in a bar under the value. A pointer on the bar shows where the value is between its
-limits. When the value passes a limit, the whole bar takes the color of that limit. A
-redline notifies no one. To alert an operator, use an
-[Arc alarm](/reference/alarms/arc).
+tables, and on readouts, gauges, and scales in
+[schematics](/reference/visualize/schematics). The color shows in a bar under the value,
+or on the ring of a [gauge](/reference/visualize/schematics#show-a-value-on-a-gauge). A
+pointer on the bar shows where the value is between its limits. When the value passes a
+limit, the whole bar takes the color of that limit. A redline notifies no one. To alert
+an operator, use an [Arc alarm](/reference/alarms/arc).
 
 <Image
   id="console/tables/redline/e699e73f3309/redline"
@@ -31,8 +33,8 @@ redline notifies no one. To alert an operator, use an
 ## Add a redline
 
 1. Turn on editing for the table or the schematic.
-2. Select the readout cell or the readout symbol, then press **V** to open the component
-   toolbar.
+2. Select the readout cell or the symbol, then press <Keys keys="Alt+B" /> to open the
+   component toolbar.
 3. Open the **Redline** tab. On a schematic, it is inside the **Properties** tab, next
    to **Telemetry**, **Style**, and **Label**.
 4. Under **Bands**, click **Add band**.

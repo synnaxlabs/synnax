@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -80,8 +80,8 @@ export const createCellRow = (
 export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
   createCellRow(
     {
-      a: { variant: "text", value: "Cell A", level: "h5" },
-      b: { variant: "text", value: "Cell B", level: "h5" },
+      a: { variant: "text", value: "Cell A" },
+      b: { variant: "text", value: "Cell B" },
     },
     {
       a: { type: "fixed", value: color.construct("#ff0000") },
@@ -125,8 +125,9 @@ class LeafStub extends aether.Leaf<typeof stubStateZ> {
 
 // The published ether entry exports no worker that the content of a cell draws through.
 const CONTENT_WORKERS = [
-  "value",
-  "StringValue",
+  "BandStrip",
+  "readout-numeric",
+  "readout-text",
   "StateIndicator",
   "Button",
   "Setpoint",

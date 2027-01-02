@@ -6,10 +6,10 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -30,7 +30,7 @@ compare ranges, and to measure and export data.
 
 1. Click <Icon.Add /> in the tab bar, or press **Ctrl+T** (**Cmd+T** on macOS).
 2. Select **Line plot**.
-3. Press **V** to open the component toolbar.
+3. Press **Alt+B** (**Option+B** on macOS) to open the component toolbar.
 4. On the **Data** tab, select one or more channels in **Y1**.
 
 The plot shows the last 30 seconds of data and adds each new sample when it arrives. If
@@ -38,10 +38,9 @@ a range is active, the plot shows that range instead.
 
 You can also run the "Create line plot" command from the
 [command palette](/reference/get-started/ui-overview#search-and-command-palette). In the
-channels toolbar, double-click a channel to add it to the focused line plot, or to a new
-line plot when none is focused. When a [log](/reference/visualize/logs) that you can
-edit has the focus, the channel goes to the log. To create a line plot from a Python or
-TypeScript script, see
+channels toolbar, right-click a channel and select **Plot** to open it in a new line
+plot, or double-click it to add it to the focused line plot. To create a line plot from
+a Python or TypeScript script, see
 [visualizations in code](/reference/visualize/code#create-a-line-plot).
 
 <Video
@@ -131,8 +130,8 @@ on each side of it.
   break was. Click the faint `//` to hide the time again.
 - **Right-click the plot** -> select **Open all breaks** to show all hidden time, or
   **Close all breaks** to hide it again.
-- **Reset the zoom** -> click <Icon.Expand /> or **Ctrl+click** the plot. Every open
-  break closes again.
+- **Reset the zoom** -> click <Icon.Expand /> or **Ctrl+click** (**Cmd+click** on macOS)
+  the plot. Every open break closes again.
 - **Hide the breaks** -> click <Icon.SplitX /> in the plot controls to show all the time
   between ranges at its true length. Click it again to show the breaks. The zoom resets
   each time.
@@ -211,6 +210,9 @@ the time of the T0. To go back to the start, right-click the range name and sele
 - Right-click a line, or a channel in the legend, for **Isolate in this range**,
   **Isolate in all ranges**, and **Hide in all ranges**. For a channel hidden in all
   ranges, **Hide in all ranges** reads **Show in all ranges**.
+- The menu of a range name or a channel in the legend also holds the actions of the
+  range or the channel, such as **Open** and **Download data**. The download of a
+  channel opens on the times of all the ranges.
 - When an item is hidden, right-click the plot and select **Show all** to show every
   item again.
 
@@ -251,6 +253,19 @@ does not take a drag of a `string`, `json`, `bytes`, `uuid`, or `video` channel.
 The axis lists do not show `string`, `json`, `bytes`, `uuid`, or `video` channels, or
 virtual channels that are not [calculated](/reference/channels/calculated). To see these
 values, use a [log](/reference/visualize/logs).
+
+<Divider.Divider x />
+
+## Show an axis in another unit
+
+An axis shows the [unit](/reference/channels/reference) of its first channel that has
+one, and each line converts to it. To show another unit, click the unit on the axis and
+select one. The lines, the bounds, and the rules of the axis convert. Only this plot
+changes, and only a person who can edit the plot can change its unit.
+
+A line that does not convert to the unit of the axis, or that has no unit, draws its own
+numbers. The axis then shows the unit of that line too. Put the channel on **Y2** to
+give it an axis of its own.
 
 <Divider.Divider x />
 
@@ -344,6 +359,8 @@ The legend lists each line with its color and label.
 - Click the eye beside a line to hide or show it.
 - Click a color swatch to change the color of the line.
 - Click a label to rename the line. The channel keeps its name.
+- Right-click a channel to open its menu. You can open, copy, or move the channel,
+  download its data for the time of the plot, or add it to another plot.
 - Drag the legend to move it.
 
 In relative time, the legend groups the lines by range. See
@@ -380,7 +397,7 @@ the plot draws the groups. See [lines](#lines).
 - **Zoom in** -> the plot loads finer data for the new view. The coarse data stays on
   the plot until the finer data arrives.
 - **Pan past the time range** -> the plot loads the data there. To go back to the time
-  range, click <Icon.Expand /> or **Ctrl+click** the plot.
+  range, click <Icon.Expand /> or **Ctrl+click** (**Cmd+click** on macOS) the plot.
 - **First load** -> while the plot loads a range, or a live span longer than one minute,
   it shows a message such as **Fetching 1h of data**.
 
@@ -393,13 +410,16 @@ leaves the time between the two runs empty, however short it is. A writer that s
 open usually keeps one line through a pause, though a long pause can show as a break. A
 sample with a break on both sides draws no line, but the tooltip still finds it.
 
+A line also breaks where its samples change to a unit that does not convert, such as
+from volts to psi.
+
 <Divider.Divider x />
 
 ## Toolbar reference
 
-Open the component toolbar with **V**, or double-click the plot. The header has buttons
-to download the data as CSV or TDMS, export the plot, and copy a link to it. Synnax
-Desktop does not show **Copy link**.
+Open the component toolbar with **Alt+B** (**Option+B** on macOS), or double-click the
+plot. The header has buttons to download the data as CSV or TDMS, export the plot, and
+copy a link to it. Synnax Desktop does not show **Copy link**.
 
 <Video id="console/line-plots/toolbar" label="The tabs of the line plot toolbar" />
 
@@ -435,29 +455,33 @@ channel draws the first sample of each group.
 | --------------------- | --------- | --------------------------------------------------------------------------------------- |
 | Lower and upper bound | Automatic | The limits of the axis. Click the auto button to fit the data.                          |
 | Tick spacing          | 75        | The space between ticks in pixels, up to 200. The least is 50 on X1 and 15 on a Y-axis. |
+| Units                 | Automatic | The [unit](#show-an-axis-in-another-unit) of the axis.                                  |
 | Label                 | None      | The title of the axis.                                                                  |
 | Label direction       | Vertical  | The direction of the title. Y-axes only.                                                |
-| Label size            | Small     | The size of the title.                                                                  |
+| Label style           | Note      | The size and weight of the title: a text style, or your own.                            |
+| Label color           | Automatic | The color of the title.                                                                 |
 
 ### Properties
 
-| Field       | Default   | Description                                      |
-| ----------- | --------- | ------------------------------------------------ |
-| Title       | Line plot | The title of the plot. It also renames the plot. |
-| Show title  | Off       | Shows the title above the plot.                  |
-| Show legend | On        | Shows the legend.                                |
+| Field       | Default   | Description                                                  |
+| ----------- | --------- | ------------------------------------------------------------ |
+| Title       | Line plot | The title of the plot. It also renames the plot.             |
+| Title style | Heading   | The size and weight of the title: a text style, or your own. |
+| Title color | Automatic | The color of the title.                                      |
+| Show title  | Off       | Shows the title above the plot.                              |
+| Show legend | On        | Shows the legend.                                            |
 
 ### Rules
 
-| Field      | Default                                            | Description                              |
-| ---------- | -------------------------------------------------- | ---------------------------------------- |
-| Label      | Rule N, where N is the number of rules plus one    | The text beside the rule.                |
-| Units      | None                                               | The units after the value.               |
-| Position   | The middle of the Y1 bounds, or 0 with auto bounds | The value where the rule sits.           |
-| Axis       | Y1                                                 | The axis of the rule, **Y1** or **Y2**.  |
-| Color      | Automatic                                          | The color of the rule.                   |
-| Line width | 1                                                  | The thickness of the rule, from 1 to 10. |
-| Line dash  | 0                                                  | The length of the dashes, from 0 to 50.  |
+| Field      | Default                                            | Description                                                      |
+| ---------- | -------------------------------------------------- | ---------------------------------------------------------------- |
+| Label      | Rule N, where N is the number of rules plus one    | The text beside the rule.                                        |
+| Units      | None                                               | The units after the value. Shows only when the axis has no unit. |
+| Position   | The middle of the Y1 bounds, or 0 with auto bounds | The value where the rule sits.                                   |
+| Axis       | Y1                                                 | The axis of the rule, **Y1** or **Y2**.                          |
+| Color      | Automatic                                          | The color of the rule.                                           |
+| Line width | 1                                                  | The thickness of the rule, from 1 to 10.                         |
+| Line dash  | 0                                                  | The length of the dashes, from 0 to 50.                          |
 
 <Divider.Divider x />
 
@@ -497,7 +521,7 @@ its times.
 - **No new samples arrive** -> the legend shows a clock beside each line that stopped,
   and the reason. See [find out why a line stopped](#find-out-why-a-line-stopped).
 - **The newest data is not in view** -> to go back to it, click <Icon.Expand /> or
-  **Ctrl+click** the plot.
+  **Ctrl+click** (**Cmd+click** on macOS) the plot.
 
 </Problem.Fix>
 </Problem.Body>

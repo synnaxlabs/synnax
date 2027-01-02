@@ -1021,20 +1021,20 @@ type segmentRead struct {
 func (t *track) joins(res segmentRead) bool {
 	return res.series.Len() > 0 && t.tail != nil && res.head != nil &&
 		t.tail.Start() == res.head.Start() &&
-		sameSource(t.series[len(t.series)-1], res.series.Clock, res.series.DataType)
+		sameSource(t.series[len(t.series)-1], res.series)
 }
 
 // joinsFront mirrors joins for prepend and the frame's first series.
 func (t *track) joinsFront(res segmentRead) bool {
 	return res.series.Len() > 0 && t.head != nil && res.tail != nil &&
 		res.tail.Start() == t.head.Start() &&
-		sameSource(t.series[0], res.series.Clock, res.series.DataType)
+		sameSource(t.series[0], res.series)
 }
 
-// sameSource reports whether s can share a reduction group with samples of dataType on
-// clock.
-func sameSource(s telem.Series, clock uint32, dataType telem.DataType) bool {
-	return s.Clock == clock && s.DataType == dataType
+// sameSource reports whether a and b can share a reduction group: their samples have
+// one clock, one data type, and one unit.
+func sameSource(a, b telem.Series) bool {
+	return a.Clock == b.Clock && a.DataType == b.DataType && a.Unit == b.Unit
 }
 
 // append adds res to the end of the frame under key and returns the series it added.
@@ -1119,12 +1119,9 @@ func (i *Iterator) readSegment(
 	if err != nil {
 		return segmentRead{}, err
 	}
-	return i.readSamples(r, telem.Series{
-		DataType:  i.dataType(),
-		TimeRange: tr.BoundBy(seg.TimeRange),
-		Alignment: seg.Alignment,
-		Clock:     i.clock(),
-	}, offset, endOffset-offset)
+	series := i.source()
+	series.TimeRange, series.Alignment = tr.BoundBy(seg.TimeRange), seg.Alignment
+	return i.readSamples(r, series, offset, endOffset-offset)
 }
 
 // readTime reads the stamps of seg from the clock of the current range by their offset
@@ -1481,6 +1478,16 @@ func (i *Iterator) clock() uint32 {
 	return i.idx.Channel.Key
 }
 
+// source returns an empty series with the data type, the clock, and the unit of the
+// current range.
+func (i *Iterator) source() telem.Series {
+	return telem.Series{
+		DataType: i.dataType(),
+		Clock:    i.clock(),
+		Unit:     i.internal.Unit(),
+	}
+}
+
 // index returns the index of the clock of the current range. The cursor must be at a
 // range.
 func (i *Iterator) index() *index.Domain {
@@ -1564,7 +1571,7 @@ func (i *Iterator) cutGroupEnd(ctx context.Context, start, limit int64) (int64, 
 		return start, err
 	}
 	seg := i.segments[0]
-	if !sameSource(i.series[len(i.series)-1], i.clock(), i.dataType()) ||
+	if !sameSource(i.series[len(i.series)-1], i.source()) ||
 		telem.GroupStart(seg.Alignment, i.groupSize) != i.tail.Start() {
 		return start, nil
 	}
@@ -1580,7 +1587,7 @@ func (i *Iterator) cutGroupStart(ctx context.Context, first, end int64) (int64, 
 	}
 	seg := i.segments[len(i.segments)-1]
 	last := seg.Alignment.AddSamples(uint32(seg.Len - 1))
-	if !sameSource(i.series[0], i.clock(), i.dataType()) ||
+	if !sameSource(i.series[0], i.source()) ||
 		telem.GroupStart(last, i.groupSize) != i.head.Start() {
 		return end, nil
 	}

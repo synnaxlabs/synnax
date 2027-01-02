@@ -10,6 +10,7 @@
 import {
   type actions,
   type query,
+  ReversalTooLargeError,
   type Synnax as Client,
   TooLargeError,
 } from "@synnaxlabs/client";
@@ -71,8 +72,29 @@ const failure = (
 
 const tooLargeTo = (side: "undo" | "redo"): TooLargeText => ({
   message: `Failed to ${side} change`,
-  description: `The change is too large to ${side} in one step.`,
+  description: `The change is too large to ${side} with your other edits. Try again.`,
 });
+
+// reversalFailure builds the error status of an undo or a redo. The changes below one
+// on the undo stack are older, and those below one on the redo stack are later.
+const reversalFailure = (
+  side: "undo" | "redo",
+  error: unknown,
+): ErrorResult["status"] => {
+  const status = failure(`${side} change`, error, tooLargeTo(side));
+  if (!ReversalTooLargeError.matchExact(error)) return status;
+  const sentences = [
+    `The change is too large to ${side}, so the document stays as it is.`,
+  ];
+  if (error.droppedOthers)
+    sentences.push(
+      side === "undo"
+        ? "Older changes to the same parts can no longer be undone."
+        : "Later changes to the same parts can no longer be redone.",
+    );
+  if (error.othersLeft) sentences.push(`You can still ${side} other changes.`);
+  return { ...status, description: sentences.join(" ") };
+};
 
 /** Return value for the `useDispatch` hook. */
 export interface UseDispatchReturn<Key extends record.Key, Action> {
@@ -192,9 +214,7 @@ export const createDispatch = <
       if (client == null) return;
       domain(client)
         .undo(key)
-        .catch((e: unknown) =>
-          addStatus(failure("undo change", e, tooLargeTo("undo"))),
-        );
+        .catch((e: unknown) => addStatus(reversalFailure("undo", e)));
     };
     return { undo, canUndo };
   };
@@ -207,9 +227,7 @@ export const createDispatch = <
       if (client == null) return;
       domain(client)
         .redo(key)
-        .catch((e: unknown) =>
-          addStatus(failure("redo change", e, tooLargeTo("redo"))),
-        );
+        .catch((e: unknown) => addStatus(reversalFailure("redo", e)));
     };
     return { redo, canRedo };
   };

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	arcunits "github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
@@ -36,7 +37,7 @@ import (
 type cachingResolver struct {
 	arc.SymbolResolver
 	temp struct {
-		// stored holds the analyzed type of each stored channel by key.
+		// stored holds the analyzed type of the samples of each stored channel by key.
 		stored map[channel.Key]types.Type
 		// unstored holds analyzed channels that are not stored yet by place. A stored
 		// channel at the same path resolves first.
@@ -63,7 +64,7 @@ type unstoredPlace struct {
 // channel is at resolves to that channel before an analyzed output that is not stored
 // yet. Analyzer is not safe for concurrent use.
 type Analyzer struct {
-	symbols  func(reader *project.Key) arc.SymbolResolver
+	symbols  resolver.Source
 	resolver *cachingResolver
 	// snap reads the folders of the analyzed outputs that are not stored yet, and the
 	// channels that each analysis keeps.
@@ -82,12 +83,12 @@ type Analyzer struct {
 }
 
 // NewAnalyzer returns an Analyzer that resolves the channels of an expression through
-// the resolver that symbols returns for the project of its output, such as those of
-// resolver.ByReader. snap reads the folders of the outputs that are not stored yet.
-// With a nil snap, the Analyzer cannot analyze an output that is in a folder and not
-// stored yet.
+// the resolver that symbols returns for the project of its output and the units of its
+// calculation, such as those of resolver.ByReader. snap reads the folders of the
+// outputs that are not stored yet. With a nil snap, the Analyzer cannot analyze an
+// output that is in a folder and not stored yet.
 func NewAnalyzer(
-	symbols func(reader *project.Key) arc.SymbolResolver,
+	symbols resolver.Source,
 	snap gorp.Snapshot,
 ) *Analyzer {
 	r := &cachingResolver{}
@@ -161,7 +162,7 @@ func (r *cachingResolver) Resolve(
 	}
 	if t, ok := r.temp.stored[channel.Key(sym.ID)]; ok {
 		analyzed := *sym
-		analyzed.Type = t
+		analyzed.Type = types.Chan(arcunits.InUnitOf(t, sym.Type.Unwrap()))
 		return &analyzed, nil
 	}
 	return sym, nil
@@ -264,7 +265,8 @@ func (r AnalysisResult) ScopeAt(line, column int) *symbol.Symbol {
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. The names in expression
 // read the channels of the project of output and of Global. A derivative makes the
-// output a float64 channel. Later calls resolve the output with its analyzed type. kept
+// output a float64 channel. Later calls resolve the output with its analyzed type, in
+// the unit of the channel. units holds the units that the calculation names. kept
 // holds the channels that the stored calculation reads: an expression whose bare name
 // reads another channel in place of one of kept fails, as resolver.BareGuard describes.
 // Analyzing with kept needs WithChannels. An expression that fails analysis returns
@@ -275,9 +277,10 @@ func (a *Analyzer) AnalyzeExpression(
 	output channel.Channel,
 	expression string,
 	derivative bool,
+	units []channel.UnitUse,
 	kept ...channel.Key,
 ) (AnalysisResult, error) {
-	guard, err := a.guard(ctx, output.Project, kept)
+	guard, err := a.guard(ctx, output.Project, units, kept)
 	if err != nil {
 		return AnalysisResult{}, err
 	}
@@ -314,13 +317,14 @@ func (a *Analyzer) AnalyzeExpression(
 			root: root,
 		}, parser.UnwrapDiagnostics(aCtx.Diagnostics, expression)
 	}
-	if err = a.place(ctx, output, types.Chan(dataType)); err != nil {
+	placed := arcunits.In(dataType, "")
+	if derivative {
+		inferredDataType, placed = telem.Float64T, types.F64()
+	}
+	if err = a.place(ctx, output, placed); err != nil {
 		return AnalysisResult{}, err
 	}
 	readNames := readsOf(aCtx, t)
-	if derivative {
-		inferredDataType = telem.Float64T
-	}
 	return AnalysisResult{
 		ChanDataType:         inferredDataType,
 		Deps:                 keysOf(readNames),
@@ -332,7 +336,7 @@ func (a *Analyzer) AnalyzeExpression(
 	}, nil
 }
 
-// place makes later calls resolve output with the type t.
+// place makes later calls resolve output with samples of the type t.
 func (a *Analyzer) place(
 	ctx context.Context,
 	output channel.Channel,
@@ -351,11 +355,12 @@ func declaresState(scope *symbol.Symbol) bool {
 		slices.ContainsFunc(scope.Children(), declaresState)
 }
 
-// guard returns the channel resolver of an analysis for reader that keeps the channels
-// with keys kept.
+// guard returns the channel resolver of an analysis for reader, with the units that the
+// calculation names, that keeps the channels with keys kept.
 func (a *Analyzer) guard(
 	ctx context.Context,
 	reader *project.Key,
+	units []channel.UnitUse,
 	kept []channel.Key,
 ) (*resolver.BareGuard, error) {
 	if len(kept) > 0 && a.channels == nil {
@@ -372,7 +377,7 @@ func (a *Analyzer) guard(
 		a.channels,
 		a.snap,
 		lookups,
-		resolver.NewConsistent(a.symbols(reader)),
+		resolver.NewConsistent(a.symbols(reader, units...)),
 		kept,
 		a.allowed,
 	)
@@ -426,8 +431,9 @@ func keysOf(names map[uint32]string) channel.Keys {
 	return keys
 }
 
-// placeUnstored makes output, which is not stored yet, resolve at its path with type t.
-// An output in a folder that does not exist has no path, so it places none.
+// placeUnstored makes output, which is not stored yet, resolve at its path with samples
+// of the type t. An output in a folder that does not exist has no path, so it places
+// none.
 func (a *Analyzer) placeUnstored(
 	ctx context.Context,
 	output channel.Channel,
@@ -450,11 +456,12 @@ func (a *Analyzer) placeUnstored(
 		}
 		path = channel.PathTexts(paths)[0]
 	}
+	_, unit := channel.UnitOf(output, nil)
 	at := unstoredPlace{project: lo.FromPtr(output.Project), path: path}
 	a.resolver.temp.unstored[at] = &symbol.Symbol{
 		Name: path,
 		Kind: symbol.KindChannel,
-		Type: t,
+		Type: types.Chan(arcunits.In(t, unit)),
 	}
 	return nil
 }

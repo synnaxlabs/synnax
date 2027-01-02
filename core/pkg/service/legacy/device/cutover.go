@@ -82,29 +82,30 @@ func Report(
 	})
 }
 
-// Drop logs a warning with reason that d cannot move to its typed table and is
-// dropped, and reports it. It leaves d in place. The report has the limit that Report
-// sets on its texts.
+// Drop logs a warning that d cannot move to its typed table and is dropped, with the
+// text of reason, and reports it. It leaves d in place. The report has the limit that
+// Report sets on its texts.
 func Drop(
 	ctx context.Context,
 	tx gorp.Tx,
 	ins alamos.Instrumentation,
 	statuses *status.Service,
 	d Device,
-	reason string,
+	reason error,
 ) error {
+	text := errors.MessageWithout(reason, validate.ErrValidation)
 	ins.L.Warn(
 		"dropped a legacy device that cannot move to its typed table",
 		zap.String("key", d.Key),
 		zap.String("name", d.Name),
 		zap.String("make", d.Make),
-		zap.String("reason", reason),
+		zap.String("reason", text),
 	)
 	return Report(ctx, tx, statuses, d, "Deleted device in the update", fmt.Sprintf(
 		"The update could not move this `%s` device: %s. Add the device again, and "+
 			"select it in its tasks. A backup from before the update still holds it.",
 		d.Make,
-		strings.ReplaceAll(reason, "\n", "; "),
+		strings.ReplaceAll(text, "\n", "; "),
 	))
 }
 

@@ -34,7 +34,7 @@ TEST(Wrap, NamesChannelsAndAddresses) {
     ASSERT_OCCURRED_AS(wrapped, device::CRITICAL_ERROR);
     EXPECT_EQ(
         wrapped.data(),
-        "pump_speed, flow (holding registers 100-124): Illegal data address"
+        "Channels pump_speed, flow (holding registers 100-124): Illegal data address"
     );
 }
 }

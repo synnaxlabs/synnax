@@ -47,8 +47,8 @@ func SortResources(resources []resource.Resource) {
 	})
 }
 
-// Claims tracks the filenames taken in one bundle directory. Names are folded before
-// comparison so a bundle extracts safely on case-insensitive file systems.
+// Claims names the files and directories of one bundle directory. Names are folded
+// before comparison so a bundle extracts safely on case-insensitive file systems.
 type Claims struct {
 	// taken holds the folded names in use, reserved or claimed.
 	taken set.Set[string]
@@ -64,14 +64,31 @@ func NewClaims(reserved ...string) *Claims {
 	return c
 }
 
-// Claim records a member's filename and returns the name to export under. A name that
-// folds to a taken name gains a numeric suffix before extension, so extension must be
-// the one name carries; a directory passes "".
-func (c *Claims) Claim(name, extension string) string {
-	claimed := name
+// File returns the filename of the member named name and takes it: the name folded to
+// lowercase and made safe for a disk, then extension. A taken filename gains a numeric
+// suffix before the extension. The true name of the member is in its file. It returns a
+// validation error for an extension that leaves no room for a name.
+func (c *Claims) File(name, extension string) (string, error) {
+	return c.claim(filename.Fold(name), extension)
+}
+
+// Folder returns the directory name of the folder of a tree named name and takes it:
+// the name folded to lowercase and made safe for a disk, with a numeric suffix when it
+// is taken. The true name of a folder that has another name on the disk goes in its
+// FolderFilename.
+func (c *Claims) Folder(name string) (string, error) {
+	return c.claim(filename.Fold(name), "")
+}
+
+func (c *Claims) claim(name, extension string) (string, error) {
+	safe, err := filename.Sanitize(name, extension)
+	if err != nil {
+		return "", err
+	}
+	claimed := safe
 	for n := 1; c.taken.Contains(filename.Fold(claimed)); n++ {
-		claimed = filename.WithSuffix(name, " ("+strconv.Itoa(n)+")", extension)
+		claimed = filename.WithSuffix(safe, " ("+strconv.Itoa(n)+")", extension)
 	}
 	c.taken.Add(filename.Fold(claimed))
-	return claimed
+	return claimed, nil
 }

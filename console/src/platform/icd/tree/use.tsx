@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,7 +24,6 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
-import { keptChannels, newChannelName } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
@@ -34,16 +33,19 @@ import {
   heldMessage,
   useFormats,
 } from "@/platform/icd/Formats";
+import { type Move, moveOf, MoveToFolder } from "@/platform/icd/MoveToFolder";
 import { createPayload, createSiblingPayload } from "@/platform/icd/payload";
-import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
   fieldsPath,
   givesTime,
   isReadable,
+  moveBindings,
   type ReadSource,
   type TreeField,
   treeFieldOf,
+  withoutField,
+  withRead,
   withTime,
 } from "@/platform/icd/read";
 import { removeMade } from "@/platform/icd/sources";
@@ -59,6 +61,7 @@ import {
 } from "@/platform/icd/tree/nodes";
 import { useStructure } from "@/platform/icd/tree/structure";
 import { useDeleteItem } from "@/platform/icd/tree/useDeleteItem";
+import { useInheritFolders } from "@/platform/icd/useInheritFolders";
 import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, in the task's form. */
@@ -72,25 +75,6 @@ const fieldsOf = (
   icdKey: icd.Key,
   message: icd.MessageKey,
 ): Field[] => heldMessage(formats, icdKey, message)?.payload.fields ?? [];
-
-/** Starts or stops reading a field of a message. */
-const setRead = (
-  ctx: Form.ContextValue,
-  path: deep.Path<ReadSource>,
-  read: number,
-  field: TreeField,
-  on: boolean,
-  bindingOf: () => icd.ReadBinding,
-): void => {
-  const bindings = path.messages[read].bindings;
-  const value = ctx.get(bindings).value;
-  const bound = value.some(({ field: key }) => key === field.key);
-  if (bound === on || (on && !field.readable)) return;
-  ctx.set(
-    bindings,
-    on ? [...value, bindingOf()] : value.filter(({ field: k }) => k !== field.key),
-  );
-};
 
 interface Index {
   nodes: Tree.Node[];
@@ -194,7 +178,6 @@ interface FieldItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   node: FieldNode;
   onChange: (on: boolean) => void;
-  readDisabled: boolean;
   tareable: boolean;
 }
 
@@ -202,28 +185,19 @@ const FieldItem = ({
   path,
   node: { read, field },
   onChange,
-  readDisabled,
   tareable,
   ...props
 }: FieldItemProps) => {
   const bindingsPath = path.messages[read].bindings;
   const bindings = Form.useFieldValue(bindingsPath);
   const sourceOff = Form.useFieldValue(path.disabled);
-  const plan = usePlan(path, read);
   const i = bindings.findIndex(({ field: key }) => key === field.key);
-  const replaced =
-    i >= 0 &&
-    bindings[i].channel !== 0 &&
-    plan != null &&
-    newChannelName(plan, field.key) != null;
   return (
     <Task.Views.TreeFieldItem
       {...props}
       label={field.name}
       emptyLabel="Unnamed field"
       channel={i < 0 ? null : bindingsPath[i].channel}
-      replaced={replaced}
-      stored={plan == null ? 0 : (keptChannels(plan)[field.key] ?? 0)}
       off={i < 0}
       skipped={i < 0 || sourceOff}
     >
@@ -233,12 +207,7 @@ const FieldItem = ({
           disabled={sourceOff}
         />
       )}
-      <ReadCheckbox
-        bindings={bindingsPath}
-        field={field}
-        onChange={onChange}
-        disabled={readDisabled}
-      />
+      <ReadCheckbox bindings={bindingsPath} field={field} onChange={onChange} />
     </Task.Views.TreeFieldItem>
   );
 };
@@ -265,10 +234,8 @@ interface BaseArgs<S extends Source> {
   pathOf: (key: string) => deep.Path<ReadSource>;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
-  /** @returns the binding of a field that the task starts to read. */
-  bindingOf: (source: string, r: number, field: Field) => icd.ReadBinding;
-  /** Disables each control that binds a field to a channel. */
-  bindDisabled?: boolean;
+  /** @returns the move of the channel of a source that reads no ICD messages. */
+  sourceMove?: (key: string) => Move;
   /** The fields with float channels can tare while the task runs. */
   tareable?: boolean;
   /** @returns a name for a new message of a source that no message in held has. */
@@ -308,6 +275,17 @@ export interface UseReturn {
   /** Adds a field to a message of a source and to its ICD, reads it, and selects it. */
   addField: (source: string, read: number) => void;
   /**
+   * Starts reading fields of a message of a source, with time as its time field when it
+   * is given. A new channel goes in the folder of the selected field of the message, or
+   * else of the last field that is on.
+   */
+  readFields: (
+    source: string,
+    read: number,
+    fields: icd.FieldKey[],
+    time?: icd.FieldKey,
+  ) => void;
+  /**
    * Adds a message with no fields to a source and to its ICD, in the format of the
    * source's other messages. A text message splits on their delimiter, and has an empty
    * prefix for the user to fill in. A JSON match has the type of the source's other
@@ -345,8 +323,7 @@ export const use = <
   sourceOf,
   pathOf,
   SourceItem,
-  bindingOf,
-  bindDisabled = false,
+  sourceMove,
   tareable = false,
   messageName,
   fallbackPayload = () => createSiblingPayload([], "json"),
@@ -361,6 +338,8 @@ export const use = <
   const ctx = Form.useContext();
   const formats = useFormats();
   const deleteItem = useDeleteItem();
+  const inheritFolder = Task.useInheritFolder();
+  const inheritFolders = useInheritFolders();
   const { groups: grouping } = layout;
   const lists = (): List<S>[] =>
     grouping == null
@@ -395,17 +374,31 @@ export const use = <
     if (field == null) throw new Error(`Message ${message} has no field ${key}`);
     return field;
   };
-  /** full is the field to bind, for a read whose format is not open yet. */
-  const read = (
-    source: string,
-    r: number,
-    field: TreeField,
-    on: boolean,
-    full?: Field,
-  ) =>
-    setRead(ctx, pathOf(source), r, field, on, () =>
-      bindingOf(source, r, full ?? fullField(source, r, field.key)),
-    );
+  const [first] = selected;
+  const current = first == null ? undefined : byKey.get(first);
+  const readFields: UseReturn["readFields"] = (source, r, fields, time) => {
+    const path = pathOf(source).messages[r];
+    const { value } = ctx.get(path);
+    const timed = time == null || time === value.time ? value : withTime(value, time);
+    const next = fields.reduce((m, key) => withRead(m, key, true), timed);
+    if (next === value) return;
+    const beside =
+      current?.kind === "field" && current.source === source && current.read === r
+        ? current.field.key
+        : undefined;
+    ctx.set(path, inheritFolders(value, next, beside));
+  };
+  /** Starts or stops reading a field of a message. */
+  const read = (source: string, r: number, field: TreeField, on: boolean) => {
+    if (on) {
+      if (field.readable) readFields(source, r, [field.key]);
+      return;
+    }
+    const path = pathOf(source).messages[r];
+    const { value } = ctx.get(path);
+    const next = withRead(value, field.key, false);
+    if (next !== value) ctx.set(path, next);
+  };
 
   const addMessage = (sourceKey: string) => {
     const path = pathOf(sourceKey);
@@ -428,7 +421,7 @@ export const use = <
     made.current.add(message.key);
     ctx.set(path.messages, [
       ...source.messages,
-      { message: message.key, bindings: [] },
+      { message: message.key, bindings: [], disabledBindings: [] },
     ]);
     const shown = [...source.messages.map((m) => m.message), message.key];
     onExpand((prev) =>
@@ -447,6 +440,12 @@ export const use = <
     const source = ctx.get(path).value;
     const [prior] = source.messages;
     if (source.icd === icdKey && prior.message === message.key) return;
+    const was = heldMessage(formats, source.icd, prior.message);
+    // Each field that reads takes the binding of the field that was at its pointer.
+    const disabledBindings =
+      was == null
+        ? []
+        : moveBindings([...prior.bindings, ...prior.disabledBindings], was, message);
     const fields = message.payload.fields;
     const readable = fields.filter(isReadable);
     const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
@@ -465,8 +464,13 @@ export const use = <
     });
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
-      ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
-      for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
+      ctx.set(path.messages, [
+        readable.reduce<icd.ReadMessage>((m, { key }) => withRead(m, key, true), {
+          message: message.key,
+          bindings: [],
+          disabledBindings,
+        }),
+      ]);
       if (time != null)
         ctx.set(path.messages[0], withTime(ctx.get(path.messages[0]).value, time.key));
     });
@@ -503,12 +507,14 @@ export const use = <
     if (held == null) return;
     const message = held.key;
     const field = createMessageField(held.payload);
-    formatOf(formats, source.icd).insert(
-      fieldsPath(message),
-      field,
-      held.payload.fields.at(-1)?.key,
-    );
-    read(sourceKey, r, treeFieldOf(field), true, field);
+    ctx.batch(() => {
+      formatOf(formats, source.icd).insert(
+        fieldsPath(message),
+        field,
+        held.payload.fields.at(-1)?.key,
+      );
+      read(sourceKey, r, treeFieldOf(field), true);
+    });
     const parent = source.messages.length > 1 ? [messageKey(sourceKey, message)] : [];
     onExpand((prev) => unique.unique([...prev, sourceKey, ...parent]));
     onSelect([fieldKey(sourceKey, message, field.key)]);
@@ -527,22 +533,22 @@ export const use = <
         formatOf(formats, icdKey).remove(fieldsPath(message)[field.key]);
         for (const s of all())
           sourceOf(s)?.messages.forEach((m, i) => {
-            if (m.message !== message) return;
-            if (m.time === field.key)
-              ctx.set(pathOf(s.key).messages[i], {
-                message: m.message,
-                bindings: m.bindings.filter((b) => b.field !== field.key),
-              });
-            else read(s.key, i, field, false);
+            if (m.message === message)
+              ctx.set(pathOf(s.key).messages[i], withoutField(m, field.key));
           });
       }
     });
     onSelect([]);
   };
 
+  /** @returns a copy of binding on a new channel in the folder of its channel. */
+  const copyBinding = (binding: icd.ReadBinding): icd.ReadBinding =>
+    inheritFolder({ ...Task.unbindRead(binding), name: "" }, binding);
+
   /**
    * Copies each chosen field after it in its message. Each chosen source that reads the
-   * field reads its copy into a new channel, as with Add field. Selects the first copy.
+   * field reads its copy into a new channel in the folder of the field's channel.
+   * Selects the first copy.
    */
   const duplicateFields = (chosen: FieldNode[]) => {
     const copies = new Map<string, Field>();
@@ -568,10 +574,7 @@ export const use = <
         const value = ctx.get(bindings).value;
         const binding = value.find(({ field: key }) => key === field.key);
         if (binding != null)
-          ctx.set(bindings, [
-            ...value,
-            { ...Task.unbindRead(binding), field: copy.key },
-          ]);
+          ctx.set(bindings, [...value, { ...copyBinding(binding), field: copy.key }]);
         keys.push(fieldKey(source, message, copy.key));
       }
     });
@@ -580,7 +583,8 @@ export const use = <
 
   /**
    * Copies each chosen source after it. A copy reads the messages of its source, each
-   * field into a new channel. Selects the first copy.
+   * field into a new channel in the folder of the field's channel. Selects the first
+   * copy.
    */
   const duplicateSources = (chosen: SourceNode[]) => {
     const copies: InitialSource[] = [];
@@ -593,10 +597,13 @@ export const use = <
           { ...ctx.get(deep.widen<S[]>(list)[source]).value, key },
           source,
         );
-        const messages = ctx.get(pathOf(source).messages).value.map((m) => ({
-          ...m,
-          bindings: m.bindings.map(Task.unbindRead),
-        }));
+        const messages = ctx
+          .get(pathOf(source).messages)
+          .value.map((message): icd.ReadMessage => ({
+            ...message,
+            bindings: message.bindings.map(copyBinding),
+            disabledBindings: message.disabledBindings.map(copyBinding),
+          }));
         ctx.set(pathOf(key).messages, messages);
         copies.push({ key, messages });
       }
@@ -671,12 +678,36 @@ export const use = <
   /** @returns whether the source of a key reads ICD messages. */
   const readsMessages = (key: string): boolean =>
     all().some((s) => s.key === key && sourceOf(s) != null);
+  /** @returns the moves of the channels of a read, or of one field of it. */
+  const readMoves = (source: string, r: number, field?: icd.FieldKey): Move[] => {
+    const { bindings, disabledBindings } = pathOf(source).messages[r];
+    return [bindings, disabledBindings].map((path) => moveOf(ctx, path, field));
+  };
+  const movesOf = (node: Node): Move[] => {
+    if (node.kind === "field") return readMoves(node.source, node.read, node.field.key);
+    if (node.kind === "message") return readMoves(node.source, node.read);
+    if (!readsMessages(node.source))
+      return sourceMove == null ? [] : [sourceMove(node.source)];
+    const { value } = ctx.get(pathOf(node.source).messages);
+    return value.flatMap((_, r) => readMoves(node.source, r));
+  };
   const contextMenu = ({ keys }: Menu.ContextMenuMenuProps) => {
     const chosenGroups = keys.filter((k) => groups.has(k));
+    const chosen = keys.flatMap((k) => byKey.get(k) ?? []);
+    const grouped =
+      grouping == null
+        ? []
+        : chosenGroups.flatMap((k) =>
+            ctx
+              .get(grouping.sourcesOf(k))
+              .value.map(({ key }): SourceNode => ({ kind: "source", source: key })),
+          );
+    const moveItem = <MoveToFolder moves={[...chosen, ...grouped].flatMap(movesOf)} />;
     if (chosenGroups.length > 0)
       return (
         <Task.Views.ContextMenu
           keys={keys}
+          extraMenuItems={moveItem}
           onRemove={
             chosenGroups.length === keys.length
               ? () => removeGroups(chosenGroups)
@@ -684,7 +715,6 @@ export const use = <
           }
         />
       );
-    const chosen = keys.flatMap((k) => byKey.get(k) ?? []);
     const switchable = chosen.filter(
       (n): n is SourceNode | FieldNode => n.kind !== "message",
     );
@@ -739,24 +769,23 @@ export const use = <
         keys={keys}
         onRemove={onRemove}
         deleteMenuItem={deleteMenuItem}
-        onEnable={
-          off.length > 0 && !(bindDisabled && off.some(({ kind }) => kind === "field"))
-            ? () => setEnabled(switchable, true)
-            : undefined
-        }
+        onEnable={off.length > 0 ? () => setEnabled(switchable, true) : undefined}
         onDisable={
           switchable.some(isEnabled) ? () => setEnabled(switchable, false) : undefined
         }
-        onAddField={bindDisabled ? undefined : onAddField}
-        onDuplicate={bindDisabled ? undefined : onDuplicate}
+        onAddField={onAddField}
+        onDuplicate={onDuplicate}
         tareChannels={tareable ? tareChannels : undefined}
         extraMenuItems={
-          source != null && (
-            <Menu.Item itemKey="addMessage" onClick={() => addMessage(source)}>
-              <Icon.Add />
-              Add message
-            </Menu.Item>
-          )
+          <>
+            {source != null && (
+              <Menu.Item itemKey="addMessage" onClick={() => addMessage(source)}>
+                <Icon.Add />
+                Add message
+              </Menu.Item>
+            )}
+            {moveItem}
+          </>
         }
       />
     );
@@ -774,7 +803,6 @@ export const use = <
           path={pathOf(node.source)}
           node={node}
           onChange={(on) => read(node.source, node.read, node.field, on)}
-          readDisabled={bindDisabled}
           tareable={tareable}
         />
       );
@@ -785,8 +813,6 @@ export const use = <
     return <SourceItem key={key} {...p} />;
   };
 
-  const [first] = selected;
-  const current = first == null ? undefined : byKey.get(first);
   const currentGroup = first != null && groups.has(first) ? first : undefined;
   return {
     tree,
@@ -796,6 +822,7 @@ export const use = <
     current,
     currentGroup,
     addField,
+    readFields,
     addMessage,
     setMessage,
     setNewMessage,

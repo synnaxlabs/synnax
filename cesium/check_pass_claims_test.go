@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -235,22 +236,21 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 	It("Should leave a segment whose cut meets a delete in flight, and cut it in the "+
 		"next round", func(ctx SpecContext) {
 		r := fallenRoot{index: 1, data: 2, stamps: []int64{1, 3, 2, 4}, first: 3}
-		disk := &holdFS{FS: xfs.NewMem()}
+		disk := fstestutil.Intercept(xfs.NewMem())
 		r.write(disk)
 		p := holdPass(ctx, disk)
 		tr := telem.TimeRange{Start: telem.SecondTS, End: 2 * telem.SecondTS}
-		disk.hold(markerOf(tr.Start, tr.End))
-		DeferCleanup(disk.unhold)
+		held := disk.Hold(tombstoneWrite(tr))
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- p.DeleteTimeRange(
 				ctx, []cesium.ChannelKey{r.index, r.data}, nil, tr,
 			)
 		}()
-		Eventually(disk.waiting).Should(Receive())
+		Eventually(held.Held).Should(BeClosed())
 		p.expectHeld()
 		Expect(checkFiles(disk, r.index)).To(HaveEach(0))
-		disk.unhold()
+		held.Release()
 		Eventually(deleted).Should(Receive(BeNil()))
 		p.retry()
 		Expect(p.cuts()).To(HaveLen(1))
@@ -288,19 +288,24 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 	Describe("While the log write of a cut waits", func() {
 		var (
 			r    fallenRoot
-			disk *holdFS
+			disk *fstestutil.Interceptor
+			held *fstestutil.Gate
 			p    pass
 		)
 		BeforeEach(func(ctx SpecContext) {
 			r = fallenRoot{index: 1, data: 2, stamps: []int64{1, 3, 2, 4}, first: 3}
-			disk = &holdFS{FS: xfs.NewMem()}
+			disk = fstestutil.Intercept(xfs.NewMem())
 			r.write(disk)
 			p = openPass(ctx, disk, func() {
 				// The cut of the stamp 2 takes out the time between 3 and 4.
-				disk.hold(markerOf(3*telem.SecondTS+1, 4*telem.SecondTS))
+				held = disk.Hold(tombstoneWrite(
+					(3*telem.SecondTS + 1).Range(4 * telem.SecondTS),
+				))
 			})
-			DeferCleanup(disk.unhold)
-			Eventually(disk.waiting).Should(Receive())
+			// Hold came before the open, so its own cleanup runs after the close of the
+			// DB.
+			DeferCleanup(held.Release)
+			Eventually(held.Held).Should(BeClosed())
 		})
 		// waits calls call beside the held cut, expects it to wait for the cut, and
 		// returns once both ended.
@@ -309,7 +314,7 @@ var _ = Describe("Check pass cuts that a claim holds", func() {
 			ended := make(chan error, 1)
 			go func() { ended <- call() }()
 			Consistently(ended).ShouldNot(Receive())
-			disk.unhold()
+			held.Release()
 			Eventually(ended).Should(Receive(BeNil()))
 			p.rounds(1)
 			Expect(p.cuts()).To(HaveLen(1))

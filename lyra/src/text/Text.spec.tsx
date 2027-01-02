@@ -16,12 +16,13 @@ import { Text } from "@/text";
 
 describe("Text", () => {
   describe("levels", () => {
-    text.LEVELS.filter((level) => level !== "tiny").forEach((level) => {
+    for (const level of text.LEVELS) {
+      if (level === "tiny") continue;
       it(`should render text with the correct HTML tag for ${level}`, () => {
         const c = render(<Text.Text level={level}>Hello</Text.Text>);
         expect(c.getByText("Hello").tagName.toLowerCase()).toBe(level);
       });
-    });
+    }
 
     it("should render tiny text in a small element", () => {
       const c = render(<Text.Text level="tiny">Hello</Text.Text>);
@@ -451,14 +452,15 @@ describe("Code", () => {
         Run <Text.Code>synnax start</Text.Code> now.
       </Text.Text>,
     );
-    const code = c.getByText("synnax start");
+    const code = c.getByRole("code");
     expect(code.tagName.toLowerCase()).toBe("code");
     expect(code.className).toContain("lyra-text__code");
+    expect(code.textContent).toBe("synnax start");
     expect(code.parentElement?.textContent).toBe("Run synnax start now.");
   });
 
   it("should keep a class it is given", () => {
     const c = render(<Text.Code className="extra">x</Text.Code>);
-    expect(c.getByText("x").className).toContain("extra");
+    expect(c.getByRole("code").className).toContain("extra");
   });
 });

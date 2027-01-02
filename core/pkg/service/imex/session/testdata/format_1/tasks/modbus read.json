@@ -1,0 +1,45 @@
+{
+  "version": 4,
+  "type": "modbus_read",
+  "name": "modbus read",
+  "auto_start": true,
+  "data_saving_disabled": true,
+  "sample_rate": 654.5,
+  "stream_rate": 65.5,
+  "channels": [
+    {
+      "type": "coil",
+      "key": "ch-mb-coil-in",
+      "name": "fixture_mb_coil_input",
+      "disabled": false,
+      "channel": "plant_1",
+      "address": 1001
+    },
+    {
+      "type": "discrete_input",
+      "key": "ch-mb-discrete-in",
+      "name": "fixture_mb_discrete_input",
+      "disabled": true,
+      "channel": "plant_2",
+      "address": 1002
+    },
+    {
+      "type": "holding_register",
+      "key": "ch-mb-holding-in",
+      "name": "fixture_mb_holding_register_input",
+      "disabled": false,
+      "channel": "plant_3",
+      "address": 1003,
+      "data_type": "float32"
+    },
+    {
+      "type": "input_register",
+      "key": "ch-mb-register-in",
+      "name": "fixture_mb_register_input",
+      "disabled": false,
+      "channel": "plant_4",
+      "address": 1004,
+      "data_type": "int32"
+    }
+  ]
+}

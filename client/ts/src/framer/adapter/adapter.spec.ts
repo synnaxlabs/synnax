@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import {
   type ChannelRetriever,
   type CrudeSamples,
   ReadAdapter,
+  type UnitParams,
   WriteAdapter,
 } from "@/framer/adapter";
 import { Frame, NotFoundError, ValidationError } from "@/index";
@@ -107,34 +108,52 @@ describe("WriteFrameAdapter", () => {
     adapter = await WriteAdapter.open(retrieveChannels, [timeCh.key, dataCh.key]);
   });
 
-  it("should correctly adapt a record of keys to single values", async () => {
+  // Each form writes ts to the time channel and 1 to the data channel.
+  it.each<[string, (ts: bigint) => Promise<Frame>]>([
+    [
+      "a record of keys",
+      async (ts) => await adapter.adapt({ [timeCh.key]: ts, [dataCh.key]: 1 }),
+    ],
+    [
+      "a record of names",
+      async (ts) => await adapter.adapt({ [timeCh.name]: ts, [dataCh.name]: 1 }),
+    ],
+    [
+      "a list of names and a list of series",
+      async (ts) =>
+        await adapter.adapt(
+          [timeCh.name, dataCh.name],
+          [new Series(ts), new Series(1)],
+        ),
+    ],
+    [
+      "a frame keyed by name",
+      async (ts) =>
+        await adapter.adapt(
+          new Frame({ [timeCh.name]: new Series(ts), [dataCh.name]: new Series(1) }),
+        ),
+    ],
+    [
+      "a frame keyed by key",
+      async (ts) =>
+        await adapter.adapt(
+          new Frame({ [timeCh.key]: new Series(ts), [dataCh.key]: new Series(1) }),
+        ),
+    ],
+  ])("should adapt %s", async (_, write) => {
     const ts = TimeStamp.now().valueOf();
-    const res = await adapter.adapt({ [timeCh.key]: ts, [dataCh.key]: 1 });
-    expect(res.columns).toHaveLength(2);
-    expect(res.series).toHaveLength(2);
-    expect(res.get(timeCh.key)).toHaveLength(1);
-    expect(res.get(dataCh.key)).toHaveLength(1);
-    expect(res.get(timeCh.key).at(0)).toEqual(ts);
-    expect(res.get(dataCh.key).at(0)).toEqual(1);
+    const res = await write(ts);
+    expect(res.columns).toEqual([timeCh.key, dataCh.key]);
+    expect(res.series.map((s) => [...s])).toEqual([[ts], [1]]);
   });
 
-  it("should correctly adapt a record of names to single values", async () => {
-    const ts = TimeStamp.now().valueOf();
-    const res2 = await adapter.adapt({ [timeCh.name]: ts, [dataCh.name]: 1 });
-    expect(res2.columns).toHaveLength(2);
-    expect(res2.series).toHaveLength(2);
-    expect(res2.get(timeCh.key)).toHaveLength(1);
-    expect(res2.get(dataCh.key)).toHaveLength(1);
-    expect(res2.get(timeCh.key).at(0)).toEqual(ts);
-    expect(res2.get(dataCh.key).at(0)).toEqual(1);
-  });
-
-  it("should correctly adapt a single name to a single series", async () => {
-    const res3 = await adapter.adapt(dataCh.name, new Series(1));
-    expect(res3.columns).toHaveLength(1);
-    expect(res3.series).toHaveLength(1);
-    expect(res3.get(dataCh.key)).toHaveLength(1);
-    expect(res3.get(dataCh.key).at(0)).toEqual(1);
+  it.each<[string, () => Promise<Frame>]>([
+    ["a name", async () => await adapter.adapt(dataCh.name, new Series(1))],
+    ["a map", async () => await adapter.adapt(new Map([[dataCh.key, new Series(1)]]))],
+  ])("should adapt one series given with %s", async (_, write) => {
+    const res = await write();
+    expect(res.columns).toEqual([dataCh.key]);
+    expect(res.series.map((s) => [...s])).toEqual([[1]]);
   });
 
   it("should read a name pattern as an exact channel name", async () => {
@@ -144,18 +163,6 @@ describe("WriteFrameAdapter", () => {
     await expect(adapt).rejects.toThrow(`${pattern} does not exist`);
   });
 
-  it("should correctly adapt multiple names to multiple series", async () => {
-    const ts = TimeStamp.now().valueOf();
-    const res4 = await adapter.adapt(
-      [timeCh.name, dataCh.name],
-      [new Series(ts), new Series(1)],
-    );
-    expect(res4.get(timeCh.key)).toHaveLength(1);
-    expect(res4.get(dataCh.key)).toHaveLength(1);
-    expect(res4.get(timeCh.key).at(0)).toEqual(ts);
-    expect(res4.get(dataCh.key).at(0)).toEqual(1);
-  });
-
   it("should refuse a different number of series than channels", async () => {
     await expect(adapter.adapt([dataCh.key], [1, 2, 3])).rejects.toThrow(
       "Received 1 channels but 3 series.",
@@ -163,19 +170,6 @@ describe("WriteFrameAdapter", () => {
     await expect(adapter.adapt([dataCh.key, timeCh.key], [[1]])).rejects.toThrow(
       "Received 2 channels but 1 series.",
     );
-  });
-
-  it("should correctly adapt a frame keyed by name", async () => {
-    const ts = TimeStamp.now().valueOf();
-    const fr = new Frame({
-      [timeCh.name]: new Series(ts),
-      [dataCh.name]: new Series(1),
-    });
-    const res = await adapter.adapt(fr);
-    expect(res.columns).toHaveLength(2);
-    expect(res.series).toHaveLength(2);
-    expect(res.get(timeCh.key).at(0)).toEqual(ts);
-    expect(res.get(dataCh.key).at(0)).toEqual(1);
   });
 
   it("should key a frame column by a path that names a channel of a writer opened by key", async () => {
@@ -267,53 +261,19 @@ describe("WriteFrameAdapter", () => {
     expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
-  it("should not modify a frame keyed by key", async () => {
-    const ts = TimeStamp.now().valueOf();
-    const fr = new Frame({ [timeCh.key]: new Series(ts), [dataCh.key]: new Series(1) });
-    const res = await adapter.adapt(fr);
-    expect(res.columns).toHaveLength(2);
-    expect(res.series).toHaveLength(2);
-    expect(res.get(timeCh.key).at(0)).toEqual(ts);
-    expect(res.get(dataCh.key).at(0)).toEqual(1);
-  });
-
-  it("should correctly adapt a map of series", async () => {
-    const ts = TimeStamp.now().valueOf();
-    const m = new Map();
-    m.set(timeCh.key, new Series(ts));
-    const res = await adapter.adapt(m);
-    expect(res.columns).toHaveLength(1);
-    expect(res.series).toHaveLength(1);
-    expect(res.get(timeCh.key)).toHaveLength(1);
-    expect(res.get(timeCh.key).at(0)).toEqual(ts);
-  });
-
-  it("should correctly adapt a name and JSON value", async () => {
-    const jsonChannel = await client.channels.create({
+  it.each([
+    ["a list of values", [{ dog: "blue" }]],
+    ["a series", new Series([{ dog: "blue" }])],
+  ])("should adapt a name and %s for a json channel", async (_, data) => {
+    const ch = await client.channels.create({
       name: id.create(),
       dataType: DataType.JSON,
       virtual: true,
     });
-    const adapter = await WriteAdapter.open(retrieveChannels, [jsonChannel.key]);
-    const res = await adapter.adapt(jsonChannel.name, [{ dog: "blue" }]);
-    expect(res.columns).toHaveLength(1);
-    expect(res.series).toHaveLength(1);
-    expect(res.get(jsonChannel.key)).toHaveLength(1);
-    expect(res.get(jsonChannel.key).at(0)).toEqual({ dog: "blue" });
-  });
-
-  it("should correctly adapt a name and a json typed series", async () => {
-    const jsonChannel = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.JSON,
-      virtual: true,
-    });
-    const adapter = await WriteAdapter.open(retrieveChannels, [jsonChannel.key]);
-    const res = await adapter.adapt(jsonChannel.name, new Series([{ dog: "blue" }]));
-    expect(res.columns).toHaveLength(1);
-    expect(res.series).toHaveLength(1);
-    expect(res.get(jsonChannel.key)).toHaveLength(1);
-    expect(res.get(jsonChannel.key).at(0)).toEqual({ dog: "blue" });
+    const adapter = await WriteAdapter.open(retrieveChannels, [ch.key]);
+    const res = await adapter.adapt(ch.name, data);
+    expect(res.columns).toEqual([ch.key]);
+    expect(res.series.map((s) => [...s])).toEqual([[{ dog: "blue" }]]);
   });
 
   it("should correctly adapt a numeric value to a BigInt keyed by key", async () => {
@@ -497,323 +457,159 @@ describe("writes to a json channel", () => {
   });
 });
 
+describe("the unit of a write", () => {
+  const create = (key: channel.Key, name: string, unit: string): channel.Payload =>
+    channel.payloadZ.parse({ key, name, dataType: "float64", virtual: true, unit });
+  const P1 = create(1, "p1", "psi");
+  const CHANNELS: Record<channel.Lookup, channel.Payload> = {
+    1: P1,
+    "rig.p1": P1,
+    2: create(2, "bare", ""),
+    3: create(3, "v1", "V"),
+  };
+  const open = async (
+    lookups: channel.Lookup[],
+    unit?: UnitParams,
+  ): Promise<WriteAdapter> => {
+    const adapter = await WriteAdapter.open(
+      async (found) => found.map((l) => CHANNELS[l]),
+      lookups,
+    );
+    if (unit != null) await adapter.adaptUnits(unit);
+    return adapter;
+  };
+  const seriesIn = (unit: string, targetUnit?: string): Series =>
+    new Series({ data: new Float64Array([2.5]), unit, targetUnit });
+  const KPA = seriesIn("kPa");
+  const MIXED = [seriesIn("V"), seriesIn("psi")];
+  const IN_KPA = 'the samples are in kPa and channel p1 is in psi: pass unit: "kPa"';
+  const IN_TWO = "one channel of a write cannot hold samples in several units: V, psi";
+
+  type Data = Record<channel.Key, CrudeSamples> | Frame;
+  it.each<[string, channel.Key, UnitParams | undefined, Data, string]>([
+    ["a series", 1, undefined, { 1: KPA }, IN_KPA],
+    ["a MultiSeries", 1, undefined, { 1: new MultiSeries([KPA, KPA]) }, IN_KPA],
+    ["a frame by key", 1, undefined, new Frame([1], [KPA]), IN_KPA],
+    ["a frame by name", 1, undefined, new Frame(["rig.p1"], [KPA]), IN_KPA],
+    ["two units", 1, undefined, { 1: new MultiSeries(MIXED) }, IN_TWO],
+    ["two units in a frame", 1, undefined, new Frame([1, 1], MIXED), IN_TWO],
+    ["two units beside a named one", 1, "V", { 1: new MultiSeries(MIXED) }, IN_TWO],
+    ["two units for no unit", 2, undefined, { 2: new MultiSeries(MIXED) }, IN_TWO],
+  ])("should refuse %s", async (_, key, unit, data, message) => {
+    const adapter = await open([key], unit);
+    await expect(adapter.adapt(data)).rejects.toThrow(new ValidationError(message));
+  });
+
+  it.each<[channel.Lookup[], string]>([
+    [["rig.p1", 3], "rig.p1"],
+    [[1, 3], "1"],
+  ])("should name a channel as the open of %j did", async (lookups, label) => {
+    const adapter = await open(lookups);
+    await expect(adapter.adapt({ 1: KPA, 3: seriesIn("V") })).rejects.toThrow(
+      `pass unit: {"${label}":"kPa"}`,
+    );
+  });
+
+  it.each<[string, channel.Key, UnitParams | undefined, CrudeSamples]>([
+    ["a series in the unit of its channel", 1, undefined, seriesIn("psi")],
+    ["a series with no unit", 1, undefined, [2.5]],
+    ["samples in the unit that the writer names", 1, "kPa", KPA],
+    ["a series in a unit to a channel with none", 2, undefined, KPA],
+    [
+      "samples that did not convert to the unit that a read asked for",
+      3,
+      undefined,
+      new MultiSeries([seriesIn("V", "psi"), seriesIn("V", "psi")]),
+    ],
+  ])("should write %s", async (_, key, unit, data) => {
+    const frame = await (await open([key], unit)).adapt(key, data);
+    expect(frame.get(key).at(0, true)).toEqual(2.5);
+  });
+});
+
 describe("ReadFrameAdapter", () => {
   let timeCh: channel.Channel;
   let dataCh: channel.Channel;
-  let extraCh: channel.Channel;
   let adapter: ReadAdapter;
 
   beforeAll(async () => {
     timeCh = await newStoredChannel(client, DataType.TIMESTAMP);
     dataCh = await newStoredChannel(client, DataType.FLOAT32);
-    extraCh = await newStoredChannel(client, DataType.FLOAT64);
-
     adapter = await ReadAdapter.open(retrieveChannels, [timeCh.key, dataCh.key]);
   });
 
-  describe("adapt", () => {
-    describe("with keys (no conversion)", () => {
-      describe("hot path - exact channel match", () => {
-        it("should return frame unchanged when all channels match", () => {
-          // HOT PATH: Frame has exactly the channels registered with adapter
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts]),
-            [dataCh.key]: new Series([1.5]),
-          });
+  describe.each(["key", "name"] as const)("adapt for a reader opened by %s", (by) => {
+    const SERIES = {
+      time: new Series({ data: [1n, 2n, 3n], dataType: DataType.TIMESTAMP }),
+      data: new Series({ data: [1.5, 2.5], dataType: DataType.FLOAT32 }),
+      int: new Series({ data: [100n, 200n], dataType: DataType.INT64 }),
+      empty: new Series({ data: [], dataType: DataType.FLOAT32 }),
+      // The reader does not open on this channel.
+      extra: new Series({ data: [999, 888], dataType: DataType.FLOAT64 }),
+    };
+    type Column = keyof typeof SERIES;
+    let channels: Record<Column, channel.Channel>;
+    let reader: ReadAdapter;
 
-          const result = adapter.adapt(inputFrame);
+    const open = async (...columns: Column[]): Promise<ReadAdapter> =>
+      await ReadAdapter.open(
+        retrieveChannels,
+        columns.map((c) => channels[c][by]),
+      );
+    const frameOf = (...columns: Column[]): Frame =>
+      new Frame(
+        columns.map((c) => channels[c].key),
+        columns.map((c) => SERIES[c]),
+      );
+    const expectColumns = (frame: Frame, ...columns: Column[]): void => {
+      expect(frame.columns).toEqual(columns.map((c) => channels[c][by]));
+      expect(frame.series.map((s) => [s.dataType.toString(), ...s])).toEqual(
+        columns.map((c) => [SERIES[c].dataType.toString(), ...SERIES[c]]),
+      );
+    };
 
-          // Frame should be returned unchanged (zero allocations)
-          expect(result).toBe(inputFrame); // Same object reference
-          expect(result.columns).toHaveLength(2);
-          expect(result.has(timeCh.key)).toBe(true);
-          expect(result.has(dataCh.key)).toBe(true);
-          expect(result.get(timeCh.key).at(0)).toEqual(ts);
-          expect(result.get(dataCh.key).at(0)).toEqual(1.5);
-        });
-
-        it("should preserve series data types in hot path", () => {
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series({ data: [ts], dataType: DataType.TIMESTAMP }),
-            [dataCh.key]: new Series({ data: [1.5], dataType: DataType.FLOAT32 }),
-          });
-
-          const result = adapter.adapt(inputFrame);
-
-          expect(result.get(timeCh.key).dataType).toEqual(DataType.TIMESTAMP);
-          expect(result.get(dataCh.key).dataType).toEqual(DataType.FLOAT32);
-        });
-      });
-
-      describe("cold path - filtering needed", () => {
-        it("should filter out extra channels in key mode", () => {
-          // COLD PATH: Frame has extra channels not in adapter
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts]),
-            [dataCh.key]: new Series([1.5]),
-            [extraCh.key]: new Series([999.0]), // Extra channel
-          });
-
-          const result = adapter.adapt(inputFrame);
-
-          // Should filter out extraCh
-          expect(result).not.toBe(inputFrame); // Different object (filtered)
-          expect(result.columns).toHaveLength(2);
-          expect(result.has(timeCh.key)).toBe(true);
-          expect(result.has(dataCh.key)).toBe(true);
-          expect(result.has(extraCh.key)).toBe(false);
-        });
-
-        it("should handle partial matches in key mode", () => {
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts]),
-            [extraCh.key]: new Series([999.0]),
-          });
-
-          const result = adapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(1);
-          expect(result.has(timeCh.key)).toBe(true);
-          expect(result.has(extraCh.key)).toBe(false);
-        });
-
-        it("should return empty frame when no channels match in key mode", () => {
-          const inputFrame = new Frame({
-            [extraCh.key]: new Series([999.0]),
-          });
-
-          const result = adapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(0);
-          expect(result.series).toHaveLength(0);
-        });
-      });
+    beforeAll(async () => {
+      channels = {
+        time: timeCh,
+        data: dataCh,
+        int: await newStoredChannel(client, DataType.INT64),
+        empty: await newStoredChannel(client, DataType.FLOAT32),
+        extra: await newStoredChannel(client, DataType.FLOAT64),
+      };
+      reader = await open("time", "data", "int", "empty");
     });
 
-    describe("with names (conversion)", () => {
-      let nameAdapter: ReadAdapter;
-
-      beforeAll(async () => {
-        nameAdapter = await ReadAdapter.open(retrieveChannels, [
-          timeCh.name,
-          dataCh.name,
-        ]);
-      });
-
-      describe("hot path - exact match, only convert", () => {
-        it("should convert channel keys to names when all channels match", () => {
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts]),
-            [dataCh.key]: new Series([2.5]),
-          });
-
-          const result = nameAdapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(2);
-          expect(result.has(timeCh.name)).toBe(true);
-          expect(result.has(dataCh.name)).toBe(true);
-          expect(result.get(timeCh.name).at(0)).toEqual(ts);
-          expect(result.get(dataCh.name).at(0)).toEqual(2.5);
-        });
-
-        it("should handle multiple values in hot path", () => {
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts, ts + 1000n]),
-            [dataCh.key]: new Series([1.0, 2.0]),
-          });
-
-          const result = nameAdapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(2);
-          expect(result.get(timeCh.name)).toHaveLength(2);
-          expect(result.get(dataCh.name)).toHaveLength(2);
-          expect(result.get(timeCh.name).at(0)).toEqual(ts);
-          expect(result.get(timeCh.name).at(1)).toEqual(ts + 1000n);
-          expect(result.get(dataCh.name).at(0)).toEqual(1.0);
-          expect(result.get(dataCh.name).at(1)).toEqual(2.0);
-        });
-
-        it("should preserve data types during name conversion", () => {
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series({ data: [ts], dataType: DataType.TIMESTAMP }),
-            [dataCh.key]: new Series({ data: [3.5], dataType: DataType.FLOAT32 }),
-          });
-
-          const result = nameAdapter.adapt(inputFrame);
-
-          expect(result.get(timeCh.name).dataType).toEqual(DataType.TIMESTAMP);
-          expect(result.get(dataCh.name).dataType).toEqual(DataType.FLOAT32);
-        });
-      });
-
-      describe("cold path - filter and convert", () => {
-        it("should filter out extra channels while converting", async () => {
-          // COLD PATH: Frame has extra channels that need filtering
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts]),
-            [dataCh.key]: new Series([1.5]),
-            [extraCh.key]: new Series([999.0]), // Extra channel
-          });
-
-          const result = nameAdapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(2);
-          expect(result.has(timeCh.name)).toBe(true);
-          expect(result.has(dataCh.name)).toBe(true);
-          expect(result.has(extraCh.key)).toBe(false);
-        });
-
-        it("should handle partial matches while converting", async () => {
-          const filterAdapter = await ReadAdapter.open(retrieveChannels, [timeCh.name]);
-
-          const ts = TimeStamp.now().valueOf();
-          const inputFrame = new Frame({
-            [timeCh.key]: new Series([ts]),
-            [extraCh.key]: new Series([999.0]),
-          });
-
-          const result = filterAdapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(1);
-          expect(result.has(timeCh.name)).toBe(true);
-          expect(result.has(extraCh.key)).toBe(false);
-          expect(result.get(timeCh.name).at(0)).toEqual(ts);
-        });
-
-        it("should return empty frame when no channels match", async () => {
-          const filterAdapter = await ReadAdapter.open(retrieveChannels, [timeCh.name]);
-
-          const inputFrame = new Frame({
-            [extraCh.key]: new Series([999.0]),
-          });
-
-          const result = filterAdapter.adapt(inputFrame);
-
-          expect(result.columns).toHaveLength(0);
-          expect(result.series).toHaveLength(0);
-        });
-      });
+    it.each<[string, Column[], Column[]]>([
+      [
+        "every column of the reader",
+        ["time", "data", "int", "empty"],
+        ["time", "data", "int", "empty"],
+      ],
+      ["the order of the columns", ["int", "data", "time"], ["int", "data", "time"]],
+      ["a column with no samples", ["empty"], ["empty"]],
+      ["no other column", ["time", "extra", "data"], ["time", "data"]],
+      ["the one column that matches", ["time", "extra"], ["time"]],
+      ["nothing when no column matches", ["extra"], []],
+      ["nothing of an empty frame", [], []],
+    ])("should keep %s", async (_, columns, kept) => {
+      expectColumns(await reader.adapt(frameOf(...columns)), ...kept);
     });
 
-    describe("edge cases", () => {
-      it("should handle empty frames", () => {
-        const inputFrame = new Frame({});
-
-        const result = adapter.adapt(inputFrame);
-
-        expect(result.columns).toHaveLength(0);
-        expect(result.series).toHaveLength(0);
-      });
-
-      it("should handle frames with empty series", () => {
-        const inputFrame = new Frame({
-          [timeCh.key]: new Series({ data: [], dataType: DataType.TIMESTAMP }),
-          [dataCh.key]: new Series({ data: [], dataType: DataType.FLOAT32 }),
-        });
-
-        const result = adapter.adapt(inputFrame);
-
-        expect(result.columns).toHaveLength(2);
-        expect(result.get(timeCh.key)).toHaveLength(0);
-        expect(result.get(dataCh.key)).toHaveLength(0);
-      });
+    it("should keep the columns of the last update", async () => {
+      const updated = await open("time");
+      expectColumns(await updated.adapt(frameOf("time", "data")), "time");
+      await updated.update([timeCh[by], dataCh[by]]);
+      expect([...updated.keys]).toEqual([timeCh.key, dataCh.key]);
+      expectColumns(await updated.adapt(frameOf("time", "data")), "time", "data");
     });
+  });
 
-    describe("data integrity", () => {
-      it("should preserve series values across multiple data types", async () => {
-        const int64Ch = await newStoredChannel(client, DataType.INT64);
-
-        const testAdapter = await ReadAdapter.open(retrieveChannels, [
-          timeCh.key,
-          dataCh.key,
-          int64Ch.key,
-        ]);
-
-        const ts = TimeStamp.now().valueOf();
-        const inputFrame = new Frame({
-          [timeCh.key]: new Series([ts, ts + 1000n]),
-          [dataCh.key]: new Series([1.5, 2.5]),
-          [int64Ch.key]: new Series([100n, 200n]),
-        });
-
-        const result = testAdapter.adapt(inputFrame);
-
-        expect(result.get(timeCh.key).at(0)).toEqual(ts);
-        expect(result.get(timeCh.key).at(1)).toEqual(ts + 1000n);
-        expect(result.get(dataCh.key).at(0)).toEqual(1.5);
-        expect(result.get(dataCh.key).at(1)).toEqual(2.5);
-        expect(result.get(int64Ch.key).at(0)).toEqual(100n);
-        expect(result.get(int64Ch.key).at(1)).toEqual(200n);
-      });
-
-      it("should preserve series lengths after filtering", () => {
-        const ts = TimeStamp.now().valueOf();
-        const inputFrame = new Frame({
-          [timeCh.key]: new Series([ts, ts + 1000n, ts + 2000n]),
-          [dataCh.key]: new Series([1.0, 2.0, 3.0]),
-          [extraCh.key]: new Series([999.0, 888.0, 777.0]),
-        });
-
-        const result = adapter.adapt(inputFrame);
-
-        expect(result.get(timeCh.key)).toHaveLength(3);
-        expect(result.get(dataCh.key)).toHaveLength(3);
-      });
-
-      it("should preserve series order", () => {
-        const ts = TimeStamp.now().valueOf();
-        const inputFrame = new Frame(
-          [dataCh.key, timeCh.key],
-          [new Series([1.0, 2.0, 3.0]), new Series([ts, ts + 1000n, ts + 2000n])],
-        );
-
-        const result = adapter.adapt(inputFrame);
-
-        expect(result.columns[0]).toEqual(dataCh.key);
-        expect(result.columns[1]).toEqual(timeCh.key);
-      });
-    });
-
-    describe("state management", () => {
-      it("should handle multiple sequential updates correctly", async () => {
-        const newAdapter = await ReadAdapter.open(retrieveChannels, [timeCh.name]);
-
-        const ts = TimeStamp.now().valueOf();
-        const inputFrame = new Frame({
-          [timeCh.key]: new Series([ts]),
-          [dataCh.key]: new Series([1.5]),
-        });
-
-        let result = newAdapter.adapt(inputFrame);
-        expect(result.columns).toHaveLength(1);
-        expect(result.has(timeCh.name)).toBe(true);
-        expect(result.has(dataCh.name)).toBe(false);
-
-        await newAdapter.update([timeCh.name, dataCh.name]);
-
-        result = newAdapter.adapt(inputFrame);
-        expect(result.columns).toHaveLength(2);
-        expect(result.has(timeCh.name)).toBe(true);
-        expect(result.has(dataCh.name)).toBe(true);
-      });
-    });
-
-    describe("codec integration", () => {
-      it("should update codec when channels change", async () => {
-        const codecAdapter = await ReadAdapter.open(retrieveChannels, [timeCh.key]);
-        expect(codecAdapter.keys).toHaveLength(1);
-        await codecAdapter.update([timeCh.key, dataCh.key]);
-        expect(codecAdapter.keys).toHaveLength(2);
-      });
-    });
+  it("should return the same frame when it keeps every column by key", async () => {
+    const frame = new Frame(
+      [timeCh.key, dataCh.key],
+      [new Series([1n]), new Series([1])],
+    );
+    expect(await adapter.adapt(frame)).toBe(frame);
   });
 
   describe("update", () => {
@@ -843,14 +639,16 @@ describe("ReadAdapter", () => {
     const { ch, path } = await createInFolder();
     const adapter = await ReadAdapter.open(retrieveChannels, [ch.key, path]);
     const series = new Series(new Float32Array([1]));
-    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([ch.key]);
+    const frame = await adapter.adapt(new Frame([ch.key], [series]));
+    expect(frame.columns).toEqual([ch.key]);
   });
 
   it("should key frames by the path that the reader opened with", async () => {
     const { ch, path } = await createInFolder();
     const adapter = await ReadAdapter.open(retrieveChannels, [path]);
     const series = new Series(new Float32Array([1]));
-    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([path]);
+    const frame = await adapter.adapt(new Frame([ch.key], [series]));
+    expect(frame.columns).toEqual([path]);
   });
 
   describe("update", () => {
@@ -865,13 +663,15 @@ describe("ReadAdapter", () => {
     it("should key frames by name after an update from keys to names", async () => {
       const adapter = await ReadAdapter.open(retrieve, [1]);
       await adapter.update(["a"]);
-      expect(adapter.adapt(new Frame([1], [series])).columns).toEqual(["a"]);
+      const frame = await adapter.adapt(new Frame([1], [series]));
+      expect(frame.columns).toEqual(["a"]);
     });
 
     it("should key frames by key after an update from names to keys", async () => {
       const adapter = await ReadAdapter.open(retrieve, ["a"]);
       await adapter.update([1]);
-      expect(adapter.adapt(new Frame([1], [series])).columns).toEqual([1]);
+      const frame = await adapter.adapt(new Frame([1], [series]));
+      expect(frame.columns).toEqual([1]);
     });
   });
 });

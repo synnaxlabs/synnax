@@ -11,7 +11,6 @@ package labjack
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -38,10 +37,8 @@ func (s *Service) slotDevice(
 	snap gorp.Snapshot,
 	key *device.Key,
 ) (device.Device, error) {
-	if key == nil {
-		return device.Device{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a device"), "device",
-		)
+	if err := config.CheckChosen(key, "device"); err != nil {
+		return device.Device{}, err
 	}
 	var dev device.Device
 	if err := s.Devices.NewRetrieve().
@@ -53,19 +50,18 @@ func (s *Service) slotDevice(
 	return dev, nil
 }
 
-// named returns s with the name that the user typed, or else one of the identifier of
-// dev, the port, and suffix. A device with no identifier leaves s unnamed.
+// named returns s with the name that the user typed, and a default name of the
+// identifier of dev, the port, and suffix. A device with no identifier gives no
+// default.
 func named(s config.Slot, name string, dev device.Device, suffix string) config.Slot {
-	switch {
-	case name != "":
-		s.Name = name
-	case dev.Identifier != "":
-		s.Name = dev.Identifier + "_" + s.Entry + suffix
-	default:
+	s.Name = name
+	if dev.Identifier == "" {
 		s.Unnamed = validate.PathedError(errors.Wrapf(
 			validate.ErrValidation, "configure device %q first", dev.Name,
 		), "device")
+		return s
 	}
+	s.Default = dev.Identifier + "_" + s.Entry + suffix
 	return s
 }
 
@@ -88,30 +84,23 @@ func (s *Service) readSlots(
 		var (
 			raw     *scale.RawReadings
 			scaled  *scale.Key
+			port    string
 			digital bool
 		)
 		switch v := ch.Variant.(type) {
 		case AnalogReadChannel:
-			scaled, raw = v.Scale, v.Raw
+			scaled, raw, port = v.Scale, v.Raw, analogUnit
 		case ThermocoupleReadChannel:
-			scaled, raw = v.Scale, v.Raw
+			scaled, raw, port = v.Scale, v.Raw, temperatureUnit(v.Units)
 		case DigitalReadChannel:
 			digital = true
 		}
 		base := ch.Base()
-		slot := named(typed(config.Slot{
-			Path:         []string{"channels", base.Key, "channel"},
-			Position:     []string{"channels", strconv.Itoa(i), "channel"},
-			Channel:      base.Channel,
-			Entry:        base.Port,
-			Disabled:     base.Disabled,
-			Exclusive:    true,
-			NamePosition: []string{"channels", strconv.Itoa(i), "name"},
-		}, digital), base.Name, dev, "")
-		if scaled != nil {
-			slot = slot.Scaled()
-		}
-		slot = slot.Decimals()
+		slot := config.EntrySlot(base.Key, i, "channel", "name")
+		slot.Channel, slot.Entry = base.Channel, base.Port
+		slot.Disabled = base.Disabled
+		slot.Scale, slot.Unit = scaled, port
+		slot = named(typed(slot, digital), base.Name, dev, "").Input()
 		slots = append(slots, slot)
 		if raw != nil {
 			slots = append(slots, slot.Raw(raw.Channel))
@@ -139,21 +128,15 @@ func (s *Service) writeSlots(
 		analog, _ := ch.Variant.(AnalogWriteChannel)
 		base := ch.Base()
 		slot := func(field, name, suffix string) config.Slot {
-			s := named(typed(config.Slot{
-				Path:     []string{"channels", base.Key, field},
-				Position: []string{"channels", strconv.Itoa(i), field},
-				NamePosition: []string{
-					"channels",
-					strconv.Itoa(i),
-					config.NameField(field),
-				},
-				Entry:    base.Port,
-				Disabled: base.Disabled,
-			}, digital), name, dev, suffix)
+			s := config.EntrySlot(base.Key, i, field, config.NameField(field))
+			s.Entry, s.Disabled = base.Port, base.Disabled
+			s = named(typed(s, digital), name, dev, suffix)
 			// The Driver skips a command that it cannot convert.
-			s.AnyKind = true
+			s.Misfit = config.MisfitKeep
 			if digital {
 				s.Accepts = config.SwitchTypes()
+			} else {
+				s.Scale, s.Unit = analog.Scale, analogUnit
 			}
 			if analog.Scale != nil {
 				s.DataType = telem.Float64T
@@ -162,6 +145,7 @@ func (s *Service) writeSlots(
 		}
 		command := slot("cmd_channel", base.CmdChannelName, "_cmd")
 		command.Channel, command.Exclusive = base.CmdChannel, true
+		command.Command = true
 		state := slot("state_channel", base.StateChannelName, "_state")
 		state.Channel, state.Exclusive = base.StateChannel, true
 		slots = append(slots, command, state)

@@ -934,6 +934,7 @@ var _ = Describe("Cutover", func() {
 				Expect(found).To(HaveLen(1))
 				Expect(found[0]).To(Equal(scale.Scale{
 					Key:     found[0].Key,
+					Handle:  found[0].Handle,
 					Name:    named.Name,
 					RawUnit: "V",
 					Curve:   curve.Curve{Variant: expected},
@@ -1227,6 +1228,16 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"identifier": []any{1}},
 		}),
 	)
+
+	It("Should report why it drops a device", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{Key: "470010001", Model: "LJM_dtT9"})
+		openLabJack(ctx)
+		var all []status.Status[any]
+		Expect(stat.NewRetrieve[any]().Entries(&all).Exec(ctx, node.DB)).To(Succeed())
+		Expect(all).To(ContainElement(HaveField("Description", ContainSubstring(
+			"device: unknown model \"LJM_dtT9\". Add the device again",
+		))))
+	})
 
 	// The 0.62.1 Console stored the port of a task before the Driver checked it.
 	DescribeTable("Should move a device whatever its port map holds", func(

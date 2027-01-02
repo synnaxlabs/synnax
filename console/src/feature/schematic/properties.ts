@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic } from "@synnaxlabs/client";
-import { Schematic, Synnax } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Channel, Schematic, Synnax } from "@synnaxlabs/pluto";
 
 import { Category } from "@/feature/schematic/category";
 import { Session } from "@/session";
@@ -53,7 +54,8 @@ export const useClipboard = (): Clipboard => {
   const edit = Schematic.useEdit();
   const sessionDispatch = Session.useDispatch();
   const getCopied = Session.Schematic.useGetCopied();
-  const fitted = Schematic.Node.Coil.useFitted();
+  const handleError = Status.useErrorHandler();
+  const fitted = Schematic.Node.Accessories.useFitted();
   const targetsIn = (s: schematic.Schematic, keys: string[]): Map<string, Config> => {
     const selected = new Set(keys);
     const elements = [...s.nodes, ...s.edges].filter(({ key }) => selected.has(key));
@@ -63,30 +65,43 @@ export const useClipboard = (): Clipboard => {
     copy: (keys) => {
       const s = read();
       const config = s == null ? null : sourceOf(targetsIn(s, keys));
-      if (config != null) sessionDispatch(Session.Schematic.copyProperties({ config }));
+      if (client == null || config == null) return;
+      const inlines = client.references.inlinesIn(config);
+      sessionDispatch(Session.Schematic.copyProperties({ config, inlines }));
     },
     paste: (keys, categories) => {
       const copied = getCopied();
-      if (client == null || copied == null) return;
+      const current = read();
+      if (client == null || copied == null || current == null) return;
+      const channels = [copied.config, ...targetsIn(current, keys).values()]
+        .map(Category.flowChannelOf)
+        .filter((key) => key != null);
       const lookup: Category.Lookup = {
         dataTypeOf: (key) => {
           const ch = client.channels.watch(key).getCached();
           return query.isLive(ch) ? ch.dataType : undefined;
         },
+        unitOf: (key) => Channel.cachedUnit(client, key),
         specOf: (key) => {
           const symbol = client.schematics.symbols.watch(key).getCached();
           return query.isLive(symbol) ? symbol.data : undefined;
         },
       };
-      edit((s) =>
-        [...targetsIn(s, keys)].flatMap(([key, base]) =>
-          schematic.setChanged({
-            key,
-            base,
-            next: Category.paste(copied, base, categories, fitted.has(key), lookup),
-          }),
-        ),
-      );
+      handleError(async () => {
+        const { config, inlines } = copied;
+        const source = await client.references.fit(config, current.project, inlines);
+        // The lookup reads the cache, which can miss a channel of another window.
+        await client.channels.retrieve({ where: { key: { in: channels } } });
+        edit((s) =>
+          [...targetsIn(s, keys)].flatMap(([key, base]) =>
+            schematic.setChanged({
+              key,
+              base,
+              next: Category.paste(source, base, categories, fitted.has(key), lookup),
+            }),
+          ),
+        );
+      }, "Failed to paste properties");
     },
   };
 };

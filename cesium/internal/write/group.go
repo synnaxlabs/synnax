@@ -73,6 +73,9 @@ type groupWriter struct {
 	// frame.
 	stamps *placer
 	plan   stampPlan
+	// position is the position of w in the groups of a Writer that is not adaptive, and
+	// seen the count in Writer.writes of its last Write with a series of w.
+	position, seen int
 	// adapt is the state of an adaptive group, and nil for every other group.
 	adapt *adaptive
 	// wanted holds the keys of the running Write that w does not claim and that its
@@ -191,6 +194,7 @@ type groupRecord struct {
 type groupKey struct {
 	ch   channel.Channel
 	code telem.DataTypeCode
+	unit uint16
 	h    *segment.Handle
 	w    *segment.Writer
 	id   uint64
@@ -214,6 +218,15 @@ type groupKey struct {
 	// can be open. When split is not zero, the ones from it on go to the next segment.
 	ranges []keyRange
 	split  int
+}
+
+// stateKey returns the key, the data type, and the unit of lk for a state writer.
+func (lk *groupKey) stateKey() state.WriterKey {
+	return state.WriterKey{
+		Key:      lk.ch.Key,
+		DataType: uint8(lk.code),
+		Unit:     lk.unit,
+	}
 }
 
 // keyRange is a range of uncommitted samples of one key with consecutive alignments.
@@ -442,9 +455,12 @@ func readChannels(
 			code:   telem.CodeOf(ch.DataType),
 			newDir: !e.State.HasSegments(key),
 		}
+		if !ch.IsIndex {
+			lk.unit = cfg.Units[key]
+		}
 		w.byKey[key] = lk
 		w.keys = append(w.keys, lk)
-		keys = append(keys, state.WriterKey{Key: key, DataType: uint8(lk.code)})
+		keys = append(keys, lk.stateKey())
 	}
 	if _, ok := w.byKey[w.clock]; !ok && !picked {
 		w.placeOnClock(cfg.Start, source)
@@ -589,7 +605,7 @@ func clocksOfOthers(e *store.Engine, groups []Group) (set.Set[channel.Key], erro
 			var err error
 			// A large part gives the clocks of all its keys, so only the records of
 			// this key can confirm one.
-			parted, err = read.PartClocks(e, ch)
+			parted, err = read.PartClocks(e, ch, telem.TimeRange{})
 			if err == nil && slices.ContainsFunc(parted, named) {
 				parted, err = read.PartClocks(e, ch, telem.TimeRangeMax)
 			}
@@ -920,7 +936,7 @@ func (w *groupWriter) writeKeys(
 			w.putBack()
 			return fr, false, err
 		}
-		s.Alignment, s.TimeRange = alignment, tr
+		s.Alignment, s.TimeRange, s.Unit = alignment, tr, lk.unit
 		fr.SetRawSeriesAt(i, s)
 	}
 	if w.samples == 0 {
@@ -1333,6 +1349,7 @@ func (w *groupWriter) createSegment(lk *groupKey) error {
 		Clock:    w.clock,
 		Version:  cfg.Version,
 		DataType: uint8(lk.code),
+		Unit:     lk.unit,
 	})
 	lk.h, lk.w, lk.id, lk.committed = h, sw, id, 0
 	// The log must not name the file before its directory entry is durable, also
@@ -1595,6 +1612,7 @@ func (w *groupWriter) commitRanges(ctx context.Context) error {
 		w.history(ctx, store.HistoryChange{
 			Key:       b.Key,
 			TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+			Kind:      store.HistoryAdded,
 		})
 	}
 	for _, c := range w.commits {
@@ -2275,7 +2293,11 @@ func (w *groupWriter) reportTaken(
 	lost bool,
 ) {
 	for _, t := range taken {
-		w.history(ctx, store.HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
+		w.history(ctx, store.HistoryChange{
+			Key:       t.Key,
+			TimeRange: t.TimeRange,
+			Kind:      store.HistoryLost,
+		})
 	}
 	if !lost || len(taken) == 0 {
 		return

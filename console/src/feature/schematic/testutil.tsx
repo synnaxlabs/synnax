@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,13 +86,13 @@ class SymbolNodeStub extends aether.Leaf<typeof stubStateZ> {
   override schema = stubStateZ;
 }
 
-class ValueStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "value";
+class NumericReadoutStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "readout-numeric";
   override schema = stubStateZ;
 }
 
-class StringValueStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = "StringValue";
+class TextReadoutStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "readout-text";
   override schema = stubStateZ;
 }
 
@@ -119,8 +119,8 @@ export const STUB_REGISTRY: aether.ComponentRegistry = {
   [DiagramStub.TYPE]: DiagramStub,
   ...createControlRegistry(1),
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
-  [ValueStub.TYPE]: ValueStub,
-  [StringValueStub.TYPE]: StringValueStub,
+  [NumericReadoutStub.TYPE]: NumericReadoutStub,
+  [TextReadoutStub.TYPE]: TextReadoutStub,
   [GaugeStub.TYPE]: GaugeStub,
   [BackdropStub.TYPE]: BackdropStub,
   [GridStub.TYPE]: GridStub,
@@ -332,10 +332,6 @@ export const getInspector = (): HTMLElement =>
 /** Returns the state strip above the drawing of the symbol editor. */
 export const getStateStrip = (): HTMLElement =>
   getEditorPart("console-symbol-editor__strip", "state strip");
-
-/** Returns the open paint dialog of the symbol editor. */
-export const getPaintDialog = (): HTMLElement =>
-  getEditorPart("console-symbol-editor__paint-dialog", "paint dialog");
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

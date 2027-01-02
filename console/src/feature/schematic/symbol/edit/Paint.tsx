@@ -169,7 +169,10 @@ export const Paint = ({
         )}
         {text}
       </Dialog.Trigger>
-      <Dialog.Dialog className={CSS.BE("symbol-editor", "paint-dialog")}>
+      <Dialog.Dialog
+        aria-label={`Options for ${ariaLabel}`}
+        className={CSS.BE("symbol-editor", "paint-dialog")}
+      >
         <Flex.Box y gap={0} className={CSS.BE("symbol-editor", "paint-kinds")}>
           <Menu.Menu value={kind} onChange={(k: string) => handleKindChange(k as Kind)}>
             {KINDS.map((k) => {

@@ -7,8 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 [Metadata](/reference/ranges#metadata) stores key and value pairs on a range, such as a
@@ -31,7 +32,7 @@ pair and fails if the key does not exist.
    (**Add metadata**) in the metadata section. A range with no metadata shows a
    **Metadata** line instead. Click it.
 2. Enter a key and a value.
-3. Press **Enter**, or click <Icon.Check />.
+3. Press <Keys keys="Enter" />, or click <Icon.Check />.
 
 To change a value, click it and type the new value. The Console saves it when you click
 away. You cannot change a key; delete the pair and add a new one. A value that is a link
@@ -189,9 +190,9 @@ await myRange.metadata.delete(["part_number", "test_configuration"]);
 
 Select labels in the create dialog or on the
 [range overview](/reference/ranges/find#range-overview). To make a new label, select
-**New label** at the bottom of the label list. When you type a name that no label has,
-the item shows **Create label "name"**. In the dialog, pick the color, enter or change
-the name, and click **Create**. The range gets the new label.
+**Create label** at the bottom of the label list. When you type a name that no label
+has, the item shows **Create label "name"**. In the dialog, pick the color, enter or
+change the name, and click **Create**. The range gets the new label.
 
 To rename, recolor, or delete labels, go to the **Labels** page of the Library, or run
 the "Edit labels" command from the

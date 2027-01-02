@@ -13,8 +13,7 @@ import { compare, unique } from "@synnaxlabs/x";
 import { Channel } from "@/platform/channel";
 import { Tree } from "@/platform/tree";
 
-// Every task counts, since several can use one channel. What the device remembers does
-// not: a port keeps its channel there after the task moves.
+// Every task counts, since several can use one channel.
 const placeOn = (device: resource.ID, uses: readonly channel.Use[]): Tree.Place => {
   const points = uses
     .filter(({ id }) => id.type === "task")
@@ -51,17 +50,19 @@ const createLineUp = (): ((resources: Tree.Resource[]) => Tree.Resource[]) => {
   return (resources) => (resources.some(isWide) ? resources.map(widen) : resources);
 };
 
+/** Returns the channel as it shows under a device, at its place there. */
+export const placeChannel = (
+  device: resource.ID,
+  { payload, uses = [] }: channel.Channel,
+): Tree.Resource =>
+  Tree.placeIn(device, Tree.toResource("channel")(payload), placeOn(device, uses));
+
 /** Lists the channels that tasks use on a device, each at its place there. */
 export const listChannels: Tree.Children = ({ client, id }) => [
   Tree.createSource(
     client.channels,
     { where: { devices: [id] }, includeUses: true },
-    (ch) =>
-      Tree.placeIn(
-        id,
-        Tree.toResource("channel")(ch.payload),
-        placeOn(id, ch.uses ?? []),
-      ),
+    (ch) => placeChannel(id, ch),
     { paged: false, arrange: createLineUp() },
   ),
 ];

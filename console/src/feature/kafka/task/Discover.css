@@ -11,8 +11,12 @@
 
 .console-kafka-discover__warning {
     flex-shrink: 0;
-    padding: 0 3rem 2rem;
+    padding: 0 calc(3rem - var(--pluto-scrollbar-width)) 2rem 3rem;
     overflow-wrap: anywhere;
+}
+
+.console-kafka-discover__failure {
+    padding: 0 3rem;
 }
 
 .console-kafka-discover__format {

@@ -10,6 +10,7 @@
 import { ni, type resource, status, type Synnax, task } from "@synnaxlabs/client";
 import { createRunningRack, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors, Flux } from "@synnaxlabs/pluto";
@@ -20,8 +21,10 @@ import {
   render,
   type RenderOptions,
   type RenderResult,
+  waitFor,
 } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
+import { type FC, type PropsWithChildren, type ReactElement, useEffect } from "react";
+import { expect } from "vitest";
 import * as z from "zod";
 
 import { Analytics } from "@/platform/analytics";
@@ -34,10 +37,17 @@ import type {
 } from "@/platform/device/adapter";
 import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
 import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
-import type { Hardware } from "@/platform/device/integration";
+import { createUseReplace } from "@/platform/device/createUseReplace";
+import type { Found, Hardware } from "@/platform/device/integration";
+import { createReplaceMenuItem } from "@/platform/device/ReplaceMenuItem";
+import {
+  type Scanner,
+  TEST_CONNECTION_COMMAND_TYPE,
+} from "@/platform/device/scanCommand";
 import { Select, type SelectProps } from "@/platform/device/Select";
 import { Modals } from "@/platform/modals";
-import { createTaskStatus } from "@/platform/task/testutil";
+import { pressSubmit } from "@/platform/modals/testutil";
+import { answerNextCommand, createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
@@ -88,6 +98,34 @@ const useConfigurable = (key: string): Configurable => {
   };
 };
 
+const { useResult: useTestDevices } = Flux.createRetrieve<
+  ni.device.RetrieveRequest,
+  ni.device.Device[]
+>({
+  name: "Test devices",
+  normalizeQuery: (query) => ({ includeStatus: true, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.ni.devices.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.ni.devices.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) => client.ni.devices.watch(query).getCached()?.records,
+});
+
+const ALL = {};
+
+const useFound = (): Found[] | undefined =>
+  useTestDevices(ALL).data?.map((d) => ({
+    key: d.key,
+    name: d.name,
+    model: d.model,
+    rack: d.rack,
+    location: d.alias,
+    configured: d.identifier != null,
+    connected: d.status?.details.connected === true,
+    status: d.status,
+    fit: d.rack.toString(),
+  }));
+
 /**
  * Binds the configure form and menu items to the NI device table, where
  * `createTestDevice` makes its devices. It reports the make `acme` to analytics and
@@ -115,6 +153,13 @@ export const ADAPTER: Adapter = {
       return data;
     },
   }).useUpdate,
+  useFound,
+  useReplace: createUseReplace({
+    name: "Test device",
+    replace: async (client, { key, replacement, ports }) =>
+      await client.ni.devices.replace(key, replacement, { ports }),
+    affected: (_, key) => [ni.device.resourceID(key)],
+  }),
 };
 
 /** The configure menu item of the test devices, through {@link ADAPTER}. */
@@ -124,6 +169,12 @@ export const ConfigureMenuItem = createConfigureMenuItem(ADAPTER);
 export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
   adapter: ADAPTER,
   icon: "Hardware",
+});
+
+/** The replace menu item of the test devices, through {@link ADAPTER}. */
+export const ReplaceMenuItem = createReplaceMenuItem({
+  adapter: ADAPTER,
+  hardware: { icon: <Icon.Device /> },
 });
 
 export interface CreateGrantProbeProps {
@@ -141,7 +192,7 @@ export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElem
 CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
-  Pick<ni.device.New, "key" | "name" | "rack" | "identifier">
+  Pick<ni.device.New, "key" | "name" | "rack" | "identifier" | "model">
 > {
   /** Whether the device has an identifier. Defaults to true. */
   configured?: boolean;
@@ -217,14 +268,15 @@ export const TEST_DEVICE_STATUS_MESSAGE = "Device reported";
 export const setTestDeviceStatus = async (
   client: Synnax,
   { key, name, rack }: Pick<ni.device.Device, "key" | "name" | "rack">,
+  connected: boolean = true,
 ): Promise<void> => {
   await client.statuses.set(
     status.create<typeof ni.device.statusDetailsZ>({
       owner: ni.device.resourceID(key),
       name,
-      variant: "success",
+      variant: connected ? "success" : "warning",
       message: TEST_DEVICE_STATUS_MESSAGE,
-      details: { rack, device: key, connected: true },
+      details: { rack, device: key, connected },
     }),
   );
 };
@@ -260,16 +312,24 @@ RackProbe.displayName = "RackProbe";
 
 /**
  * Mounts a device change listener hook in the Console provider stack of the client, and
- * waits until its change stream is live. statuses returns the notifications the
- * listener has raised.
+ * waits until its change stream is live and its device list has loaded: a device that
+ * the first list holds gives no notice. Give each call a new client, because a list
+ * that the client loaded before can load again unseen. statuses returns the
+ * notifications the listener has raised.
  */
 export const renderListener = async (
   useListen: () => void,
+  useFound: Adapter["useFound"],
   client: Synnax,
 ): Promise<{ statuses: () => Status.NotificationSpec[] }> => {
   const { wrapper } = await createConsoleWrapper({ client });
+  let loaded = false;
   const Listener = (): null => {
     useListen();
+    const ready = useFound() != null;
+    useEffect(() => {
+      loaded = ready;
+    }, [ready]);
     return null;
   };
   let latest: Status.NotificationSpec[] = [];
@@ -281,6 +341,7 @@ export const renderListener = async (
     { wrapper },
   );
   await waitForStreamLive(client.connection);
+  await waitFor(() => expect(loaded).toBe(true));
   return { statuses: () => latest };
 };
 
@@ -418,3 +479,27 @@ export const renderSelectInForm = async (
     </>,
     { deviceKey: "", ...options },
   );
+
+/** Creates the scan task of the scanner, whose commands a spec answers itself. */
+export const createScanTask = async (
+  client: Synnax,
+  { type, rack }: Scanner,
+): Promise<task.Task> =>
+  await (
+    await client.racks.retrieve({ key: rack })
+  ).createTask({ name: uniqueName("scan"), type, config: {} });
+
+/**
+ * Submits the open connect form and passes its connection test in place of the scan
+ * task. Returns the command of the test.
+ */
+export const submitAndPassTest = async (
+  client: Synnax,
+  scan: task.Task,
+): Promise<task.Command> => {
+  const { answered } = await answerNextCommand(client, scan, {
+    type: TEST_CONNECTION_COMMAND_TYPE,
+  });
+  pressSubmit();
+  return await answered;
+};

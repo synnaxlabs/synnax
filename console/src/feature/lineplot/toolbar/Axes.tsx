@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { lineplot } from "@synnaxlabs/client";
+import { type color, lineplot, type text } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
-import { Direction, LinePlot, Properties } from "@synnaxlabs/pluto";
-import type { closedBounds, text } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { Direction, LinePlot, Properties, Text, Unit } from "@synnaxlabs/pluto";
+import type { closedBounds } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -122,12 +122,12 @@ const BoundInput = ({
 }: BoundInputProps): ReactElement => (
   <Input.Item
     label={LABELS[edge]}
-    grow
+    className={CSS.BE("line-plot", "toolbar", "axes-number")}
     status={refused ? "error" : undefined}
     helpText={refused ? REFUSALS[edge] : undefined}
-    showHelpText={false}
   >
     <Input.Numeric
+      status={refused ? "error" : undefined}
       value={manual ? value : undefined}
       placeholder="Enter a value to override"
       endContent={manual ? undefined : <Input.AutoBadge />}
@@ -144,6 +144,8 @@ const BoundInput = ({
 const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElement => {
   const dispatch = LinePlot.useSingleDispatch();
   const axis = LinePlot.useAxis({ axisKey });
+  const { units, select } = LinePlot.useAxisUnits({ axisKey });
+  const textColor = Theming.use().colors.text;
   const [refused, setRefused] = useState<Edge | null>(null);
 
   const handleLabelChange: Input.Control<string>["onChange"] = (value) =>
@@ -155,13 +157,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
       const bounds = setManualEdge(axis, edge, value);
       if (bounds == null) return setRefused(edge);
       setRefused(null);
-      dispatch(
+      dispatch([
+        ...LinePlot.pinAxisUnits(axisKey, units),
         lineplot.setAxisBounds({
           key: axisKey,
           bounds,
           manualBounds: { ...axis.manualBounds, [edge]: true },
         }),
-      );
+      ]);
     };
 
   const handleAutoBoundEnable = (edge: Edge) => (): void => {
@@ -175,8 +178,16 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
   const handleTickSpacingChange: Input.Control<number>["onChange"] = (value) =>
     dispatch(lineplot.setAxisTickSpacing({ key: axisKey, tickSpacing: value }));
 
-  const handleLabelLevelChange: Input.Control<text.Level>["onChange"] = (value) =>
-    dispatch(lineplot.setAxisLabelLevel({ key: axisKey, labelLevel: value }));
+  const handleLabelStyleChange = (labelStyle: text.Ref, color?: color.Ref): void =>
+    dispatch([
+      lineplot.setAxisLabelStyle({ key: axisKey, labelStyle }),
+      ...(color == null
+        ? []
+        : [lineplot.setAxisLabelColor({ key: axisKey, labelColor: color })]),
+    ]);
+
+  const handleLabelColorChange = (labelColor?: color.Ref): void =>
+    dispatch(lineplot.setAxisLabelColor({ key: axisKey, labelColor }));
 
   return (
     <Flex.Box y className={CSS.BE("line-plot", "toolbar", "axes")} gap="small">
@@ -192,7 +203,10 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onAuto={handleAutoBoundEnable(edge)}
           />
         ))}
-        <Input.Item label="Tick spacing" grow>
+        <Input.Item
+          label="Tick spacing"
+          className={CSS.BE("line-plot", "toolbar", "axes-number")}
+        >
           <Input.Numeric
             resetValue={DEFAULT_TICK_SPACING}
             dragScale={AXES_BOUNDS_DRAG_SCALE}
@@ -212,6 +226,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             onChange={handleLabelChange}
           />
         </Input.Item>
+        {units !== "" && (
+          <Input.Item
+            label="Units"
+            className={CSS.BE("line-plot", "toolbar", "axes-units")}
+          >
+            <Unit.Select {...select} />
+          </Input.Item>
+        )}
         {axis.key.startsWith("y") && (
           <Input.Item
             label="Label direction"
@@ -223,12 +245,14 @@ const LinePlotAxisControls = ({ axisKey }: LinePlotAxisControlsProps): ReactElem
             />
           </Input.Item>
         )}
-        <Input.Item label="Label size">
-          <Select.Text.Level
-            value={axis.labelLevel}
-            onChange={handleLabelLevelChange}
-          />
-        </Input.Item>
+        <Text.LookFields
+          name="Label"
+          value={axis.labelStyle}
+          color={axis.labelColor}
+          fallback={textColor}
+          onChange={handleLabelStyleChange}
+          onColorChange={handleLabelColorChange}
+        />
       </Flex.Box>
     </Flex.Box>
   );

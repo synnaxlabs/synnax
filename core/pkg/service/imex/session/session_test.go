@@ -140,6 +140,31 @@ var _ = Describe("Session", func() {
 			Entry("a log with no parent", resource.TypeLog, resource.ID{}, uuid.Nil()),
 		)
 
+		DescribeTable("Should return the project of the folder for a file of a tree",
+			func(typ resource.Type, parent resource.ID, want uuid.UUID) {
+				Expect(session.ProjectOf(
+					l.ImEx,
+					imex.Envelope{Type: string(typ)},
+					imex.ImportOptions{Parent: parent, Tree: true},
+				)).To(Equal(want))
+			},
+			Entry(
+				"a calculation, which has no project of its own",
+				resource.TypeCalculation,
+				project.ResourceID(stand),
+				stand,
+			),
+			Entry(
+				"a channel", resource.TypeChannel, project.ResourceID(stand), stand,
+			),
+			Entry(
+				"a global calculation",
+				resource.TypeCalculation,
+				resource.ID{},
+				uuid.Nil(),
+			),
+		)
+
 		It("Should fail for a file that no importer claims", func() {
 			var env imex.Envelope
 			Expect(json.Unmarshal([]byte(`{"pressure": 1}`), &env)).To(Succeed())
@@ -195,6 +220,7 @@ var _ = Describe("Session", func() {
 						ctx,
 						l.ImEx,
 						l.Channel,
+						l.Resource,
 						tx,
 						session.File{Text: file, Options: imex.ImportOptions{
 							Filename:      "Manifold.json",

@@ -22,6 +22,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	logix "github.com/synnaxlabs/synnax/pkg/service/logix/controller"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	ni "github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -120,9 +121,7 @@ var _ = Describe("Channels of a task", Ordered, func() {
 			DataType: telem.Float32T,
 			Virtual:  true,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 
@@ -203,6 +202,52 @@ var _ = Describe("Channels of a task", Ordered, func() {
 		}
 	})
 
+	DescribeTable("Should deploy an OPC UA task of an imported file on a text channel",
+		func(ctx SpecContext, version imex.Version, kept, deployed OmegaMatcher) {
+			held := channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.StringT,
+				Virtual:  true,
+			}
+			t := task.Task{
+				Name: uuid.New().String(), Rack: new(rk), Type: "opc_read",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := layer.Channel.NewWriter(tx).Create(ctx, &held); err != nil {
+					return err
+				}
+				file := MustSucceed(layer.OPCUA.Read.Decode(
+					ctx, version, msgpack.EncodedJSON{"channels": []any{map[string]any{
+						"key": "a", "name": "label", "node_name": "Label",
+						"node_id": "ns=2;s=label", "channel": held.Key(),
+						"data_type": "float64",
+					}}},
+				))
+				t.Config = MustSucceed(file.Import(
+					ctx, tx, t.Name, imex.ImportOptions{},
+				))
+				t.Config["device"] = devices["opcua"].String()
+				return layer.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			Expect(t.Config["channels"]).To(HaveExactElements(kept))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.TaskProvision.NewWriter(tx).Apply(ctx, t.Key)
+				return err
+			})).To(deployed)
+			var got channel.Channel
+			Expect(layer.Channel.NewRetrieve().
+				Where(channel.MatchKeys(held.Key())).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got).To(Equal(held))
+		},
+		Entry("of v0.62, whose type it drops", imex.Version(2),
+			Not(HaveKey("data_type")), Succeed()),
+		Entry("but not of this version, whose type it keeps", imex.Version(3),
+			HaveKeyWithValue("data_type", "float64"),
+			MatchError(ContainSubstring("holds string, but"))),
+	)
+
 	// A script may give a task a virtual channel, as the NI write examples of v0.62.1
 	// do with a command.
 	DescribeTable("Should keep a virtual channel at a deploy",
@@ -227,6 +272,8 @@ var _ = Describe("Channels of a task", Ordered, func() {
 					Where(channel.MatchKeys(ch.Key())).
 					Entry(&got).
 					Exec(ctx, db)).To(Succeed())
+				// A deploy gives the channel the unit of its port.
+				got.Unit, got.Units = ch.Unit, ch.Units
 				Expect(got).To(Equal(ch))
 			}
 		},

@@ -42,6 +42,7 @@ const createFound = (
   location: "",
   configured: false,
   connected: false,
+  fit: "model",
   ...overrides,
 });
 
@@ -245,7 +246,7 @@ describe("Device.useFindModal", () => {
         message: "Failed to scan",
         description: "Run `nmcli` to check the network.",
       });
-      expect((await screen.findByText("nmcli")).tagName).toBe("CODE");
+      expect((await screen.findByRole("code")).textContent).toBe("nmcli");
     });
 
     it("should clear the result of a scan when a later scan fails", async () => {

@@ -7,9 +7,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A CAN read task records the values of CAN frames in channels, such as the engine speed
@@ -52,8 +52,8 @@ Each entry of a task reads the messages of one ICD.
 1. In the devices toolbar, right-click the bus and select **Create read task**. You can
    also run the "Create CAN read task" command.
 2. Click **Add entry**.
-3. Select the entry. In **Message format**, select the message, or select **New binary
-   message**.
+3. Select the entry. In **Message format**, select the message, or select **Create
+   binary message**.
 4. For a new message, under **Frame**, set **Identifier** to **CAN**, and enter the
    **ID**. Select **Extended ID** for a 29-bit ID.
 5. Click **Add field** for each value. Select a field to set its start bit and length.
@@ -61,15 +61,16 @@ Each entry of a task reads the messages of one ICD.
 7. Click the dot of a field to turn it on or off.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads. Rename a channel in
-the **Channel** field.
+The Core creates a channel for each field that the task reads. Rename a channel in the
+**Channel** field.
 
 <Video id="hardware/can/read-task" label="Create and start a CAN read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -114,7 +115,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { can } from "@synnaxlabs/client";
@@ -454,13 +456,13 @@ the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 Entry settings:
 
-| Field           | Default | Notes                                                                                           |
-| --------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages.                                                                |
-| `messages`      |         | The messages to read, and the channel and [scale](/reference/hardware/scales) of each field.    |
-| `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.        |
-| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz. |
-| `disabled`      | `false` | The task skips a disabled entry.                                                                |
+| Field           | Default | Notes                                                                                                                                                       |
+| --------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `icd`           |         | The ICD that holds the messages.                                                                                                                            |
+| `messages`      | `[]`    | The messages to read, and the channel, [scale](/reference/hardware/scales), and [raw readings](/reference/hardware/scales#save-raw-readings) of each field. |
+| `start_request` |         | The [message](#send-requests) that the task sends each time it starts. Absent when none.                                                                    |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.                                                             |
+| `disabled`      | `false` | The task skips a disabled entry.                                                                                                                            |
 
 <Divider.Divider x />
 

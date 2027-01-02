@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -666,8 +666,11 @@ export class Table<
     this.show(key, next, origin, discovered, forced);
     if (origin !== "local") this.markCoreWrite(key);
     const coreWrite = this.meta.get(key)?.coreWrite;
+    const { resetSeq } = this;
 
     return () => {
+      // A reset discards what the write replaced.
+      if (this.resetSeq !== resetSeq) return;
       // A set or a delete from the Core after this write is newer than both, so the
       // rollback keeps it, and fetches the key again in case it lacks a change.
       if (this.writtenByCore(key, coreWrite)) {
@@ -1255,9 +1258,12 @@ export class Table<
 
     this.batch(() =>
       toDelete.forEach(({ key: k, value }) => {
+        // The Core gets a local delete after the edits that the entry shows. It sends
+        // its own delete after the edits that it saved, which the base holds.
+        const corpse = removal === "local" ? this.entries.get(k) : value;
         this.applyDelete(k);
-        if (removal !== "evict" && value != null) {
-          this.tombstones.set(k, new Deleted(value, TimeStamp.now()));
+        if (removal !== "evict" && corpse != null) {
+          this.tombstones.set(k, new Deleted(corpse, TimeStamp.now()));
           // The Core sends no delete for a key it already lost. Its mark then holds
           // until the stream reopens, or until a reconcile finds the key gone.
           if (removal === "local") this.pendingDeletes.add(k);
@@ -1274,7 +1280,9 @@ export class Table<
       }),
     );
 
+    const { resetSeq } = this;
     return () => {
+      if (this.resetSeq !== resetSeq) return;
       const restored: Key[] = [];
       // A fetch may have skipped a key that was absent, so it is fetched again.
       absent.forEach((stamp, k) => {
@@ -1411,7 +1419,7 @@ export class Table<
    * Discards every entry and tombstone without notifying subscribers. Called only by
    * the cache's reset, which resets the answer spaces itself: per-entry delete events
    * would masquerade as deletions of live records. Fetches in flight when the reset
-   * runs discard their results.
+   * runs discard their results, and a rollback of a write from before it does nothing.
    */
   reset(): void {
     this.changes++;

@@ -17,17 +17,16 @@ from uuid import UUID, uuid4
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax import (
-    channel as channel_,
     group as group_,
-    icd,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
     tls,
 )
 from synnax.resource import ID
-from x import filter, net, payload, validate
+from x import filter, handle as handle_, net, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -48,26 +47,6 @@ class Credentials(BaseModel):
 
     username: str = Field(min_length=1)
     password: Annotated[secret.Key, AfterValidator(validate.non_nil_uuid)]
-
-
-class Read(BaseModel):
-    """Binds a value in the records of a topic to a channel.
-
-    Attributes:
-        topic: Is the topic to consume.
-        record_key: Is the Kafka key of the records read here, never empty. Absent reads
-            each record of the topic whose key no other read of the topic names, keyless
-            records included.
-        message: Is the ICD message that the values of the records hold.
-        pointer: Is the JSON Pointer to the value in the message.
-        channel: Is the channel that holds the samples of the value.
-    """
-
-    topic: str = Field(min_length=1)
-    record_key: str | None = Field(default=None, min_length=1)
-    message: Annotated[icd.MessageKey, AfterValidator(validate.non_nil_uuid)]
-    pointer: payload.Pointer = ""
-    channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -123,6 +102,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
         groups: Matches the clusters in any of the given groups.
@@ -136,6 +116,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
@@ -157,6 +138,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
@@ -176,7 +158,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class NoneAuth(BaseModel):
@@ -239,13 +221,14 @@ class Cluster(BaseModel):
 
     Attributes:
         key: Uniquely identifies the cluster.
+        handle: Names the cluster in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack that connects to the cluster.
         name: Is a human-readable name for the cluster.
         brokers: Are the bootstrap brokers of the cluster. A cluster has at least one,
             and a broker with no port takes 9092.
         transport: Is the transport that the Core connects to the brokers over.
         auth: Is the authentication that the brokers require.
-        reads: Bind the values that read tasks consume to channels.
         status: Is the current connection status of the cluster.
         group: Is the group the cluster sits in, if any.
         project: Is the project that holds the cluster. Absent when the cluster is
@@ -253,14 +236,16 @@ class Cluster(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     brokers: list[net.Address] = Field(min_length=1)
     transport: Transport = Field(
         default_factory=lambda: PlaintextTransport(type="plaintext")
     )
     auth: Auth = Field(default_factory=lambda: NoneAuth(mechanism="none"))
-    reads: list[Read] = Field(default_factory=list)
     status: Status | None = None
     group: group_.Key | None = None
     project: project_.Key | None = None

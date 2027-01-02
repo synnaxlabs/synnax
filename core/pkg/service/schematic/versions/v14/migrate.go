@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -19,8 +19,9 @@ import (
 	"uuid"
 
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
-	vis "github.com/synnaxlabs/synnax/pkg/service/vis/versions/v0"
+	text "github.com/synnaxlabs/synnax/pkg/service/text/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/set"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -29,10 +30,12 @@ import (
 // MigrateSchematic lifts a v13 schematic to v14, which stores each stroke, fill, text,
 // level, and axis color of an edge, shape, or readout as a color reference. Each such
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
-// color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
+// color, and a staleness timeout of 5 seconds, the old default, becomes the new
+// default. It gives each repeated key a new key; see uniqueKeys. It turns a switch
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
 // A group box lock and the text of a label move to their node; see MigrateNode. The
 // sides of a label and a control state move to the places of the node; see placeItems.
+// Text keeps the size and the weight that its level gave it.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -109,14 +112,20 @@ func swapSwitchHandle(h *Handle, turned set.Set[string]) {
 }
 
 // MigrateNode lifts a v13 node to v14. The lock of a group box moves from its config
-// onto the node, and the text of a label becomes the name of its node.
+// onto the node, and the text of a label becomes the name of its node. The node of a
+// scale moves, so its bar stays where it was.
 func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 	n, err := autoMigrateNode(ctx, old)
 	if err != nil {
 		return Node{}, err
 	}
-	if box, ok := old.Config.Variant.(v13.GroupBoxNodeConfig); ok {
-		n.Locked = box.Locked
+	switch v := old.Config.Variant.(type) {
+	case v13.GroupBoxNodeConfig:
+		n.Locked = v.Locked
+	case v13.ScaleNodeConfig:
+		shift := scaleShift(v)
+		n.Position.X += shift.X
+		n.Position.Y += shift.Y
 	}
 	n.Name = labelText(old.Config)
 	return n, nil
@@ -155,7 +164,12 @@ func MigrateLabelConfig(
 	ctx context.Context,
 	old v13.LabelConfig,
 ) (LabelConfig, error) {
-	return autoMigrateLabelConfig(ctx, old)
+	l, err := autoMigrateLabelConfig(ctx, old)
+	if err != nil {
+		return LabelConfig{}, err
+	}
+	l.TextStyle = text.FromPageLevel(old.Level)
+	return l, nil
 }
 
 // MigrateLabeledConfig lifts a v13 labeled config to v14, with no placed items.
@@ -194,7 +208,7 @@ func MigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig, err
 }
 
 // MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. The edge gains
-// an empty label at the default size. See MigrateSchematic for colors.
+// an empty label in the default text style. See MigrateSchematic for colors.
 func MigrateSegmentedEdgeConfig(
 	ctx context.Context,
 	old v13.SegmentedEdgeConfig,
@@ -209,36 +223,11 @@ func MigrateSegmentedEdgeConfig(
 	return cfg, nil
 }
 
-// MigrateScaleIndicatorConfig lifts a v13 scale indicator config to v14. See
-// MigrateSchematic for colors.
-func MigrateScaleIndicatorConfig(
-	ctx context.Context,
-	old v13.ScaleIndicatorConfig,
-) (ScaleIndicatorConfig, error) {
-	cfg, err := autoMigrateScaleIndicatorConfig(ctx, old)
-	if err != nil {
-		return ScaleIndicatorConfig{}, err
-	}
-	cfg.LevelColor = fixed(old.LevelColor)
-	cfg.AxisColor = fixed(old.AxisColor)
-	cfg.TextColor = fixed(old.TextColor)
-	cfg.Bounds = spatial.Endpoints(old.Bounds)
-	return cfg, nil
-}
-
-// migrateScaleIndicatorConfigStalenessConfig drops the staleness color, which v14 does
-// not store.
-func migrateScaleIndicatorConfigStalenessConfig(
-	_ context.Context,
-	old v13.StalenessConfig,
-) vis.StalenessConfig {
-	return vis.StalenessConfig{StalenessTimeout: old.StalenessTimeout}
-}
-
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
 // node; see SymbolNode. A value, a string display, and a state indicator become a
-// readout; see readoutNode. A control and a gauge take the settings they share with the
-// cells of a table; see telemNode. See MigrateSchematic for colors.
+// readout; see readoutNode. A control takes the settings it shares with the cells of a
+// table, and a gauge, a scale, and a tank the settings they share; see telemNode. See
+// MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(ctx, old)
 	if err != nil {
@@ -265,11 +254,13 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	if err != nil {
 		return NodeConfig{}, err
 	}
-	cfg.Variant = migrateColors(old.Variant, cfg.Variant)
+	cfg.Variant = migrateLook(old.Variant, cfg.Variant)
 	return cfg, nil
 }
 
-func migrateColors(
+// migrateLook sets the colors and the text style of migrated to those of old. A group
+// box keeps the outline that it drew.
+func migrateLook(
 	old v13.NodeConfigVariant,
 	migrated NodeConfigVariant,
 ) NodeConfigVariant {
@@ -286,6 +277,12 @@ func migrateColors(
 		n := as[CylinderNodeConfig](migrated)
 		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
 		return n
+	case v13.GroupBoxNodeConfig:
+		n := as[GroupBoxNodeConfig](migrated)
+		n.SetDefaults()
+		n.Label.Hidden = true
+		n.Padding = &Padding{Top: 40, Right: 20, Bottom: 20, Left: 20}
+		return n
 	case v13.LineNodeConfig:
 		n := as[LineNodeConfig](migrated)
 		n.StrokeColor = fixed(o.StrokeColor)
@@ -297,18 +294,11 @@ func migrateColors(
 	case v13.TextBoxNodeConfig:
 		n := as[TextBoxNodeConfig](migrated)
 		n.TextColor = fixed(o.TextColor)
+		n.TextStyle = text.FromPageLevel(o.Level)
 		return n
 	case v13.OffPageReferenceNodeConfig:
 		n := as[OffPageReferenceNodeConfig](migrated)
 		n.FillColor = fixed(o.FillColor)
-		return n
-	case v13.TankNodeConfig:
-		n := as[TankNodeConfig](migrated)
-		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
-		n.LevelColor = fixed(o.LevelColor)
-		n.AxisColor = fixed(o.AxisColor)
-		n.TextColor = fixed(o.TextColor)
-		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	}
 	return migrated
@@ -330,3 +320,11 @@ func fixed(c *xcolor.Color) *servicecolor.Ref {
 	}
 	return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c}}
 }
+
+// NameMigration corrects the name of each stored schematic that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Schematic",
+	func(s *Schematic) string { return s.Name },
+	func(s *Schematic, name string) { s.Name = name },
+)

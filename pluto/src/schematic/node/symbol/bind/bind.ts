@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -47,8 +47,12 @@ export const defaulted = (
 ): Set<string> =>
   new Set(bindings.flatMap(({ key, default: d }) => (d == null ? [] : [key])));
 
-/** Sourced is the source of one state of a symbol. */
-export type Sourced = Pick<schematic.StateBinding, "key" | "source">;
+/** Sourced is the source of one state of a symbol, and the unit of its numbers. */
+export type Sourced = Pick<schematic.StateBinding, "key" | "source" | "units">;
+
+// Two states can read one channel in two units, so a reading is keyed by both.
+const channelKey = (channel: channel.Key, units: string = ""): string =>
+  units === "" ? channel.toString() : `${channel} ${units}`;
 
 /** @returns whether a binding gives its state a value: a local value, or a channel. */
 export const sourced = ({ source }: Pick<schematic.StateBinding, "source">): boolean =>
@@ -64,9 +68,19 @@ export const channels = (bindings: Sourced[]): channel.Key[] =>
     ),
   );
 
+/** ChannelTarget is a channel that a command writes, in the unit of its binding. */
+export interface ChannelTarget {
+  type: "channel";
+  channel: channel.Key;
+  units?: string;
+}
+
 /** Target is where a command writes: a channel, or the local value of a state. */
-export type Target =
-  { type: "channel"; channel: channel.Key } | { type: "local"; state: string };
+export type Target = ChannelTarget | { type: "local"; state: string };
+
+/** @returns the key of the sink and of the newest command of a target. */
+export const targetKey = ({ channel, units }: ChannelTarget): string =>
+  channelKey(channel, units);
 
 /**
  * @returns where command writes: the command channel of its state, the local value of
@@ -79,48 +93,65 @@ export const target = (
 ): Target | undefined => {
   if (command.state == null) {
     const binding = commands.find(({ key }) => key === command.key);
-    return binding == null ? undefined : { type: "channel", channel: binding.channel };
+    if (binding == null) return undefined;
+    return { type: "channel", channel: binding.channel, units: binding.units };
   }
-  const source = states.find(({ key }) => key === command.state)?.source;
+  const { source, units } = states.find(({ key }) => key === command.state) ?? {};
   if (source?.type === "local") return { type: "local", state: command.state };
   if (source?.type === "channel" && source.command != null)
-    return { type: "channel", channel: source.command };
+    return { type: "channel", channel: source.command, units };
   return undefined;
+};
+
+/** @returns each channel and unit that a command of spec writes, once. */
+export const commandTargets = (
+  spec: Pick<schematic.symbol.Spec, "commands">,
+  states: Sourced[],
+  commands: schematic.CommandBinding[],
+): ChannelTarget[] => {
+  const targets = new Map<string, ChannelTarget>();
+  for (const command of spec.commands) {
+    const t = target(command, states, commands);
+    if (t?.type === "channel") targets.set(targetKey(t), t);
+  }
+  return Array.from(targets.values());
 };
 
 /** @returns each channel that a command of spec writes, once. */
 export const commandChannels = (
-  spec: Pick<schematic.symbol.Spec, "commands">,
-  states: Sourced[],
-  commands: schematic.CommandBinding[],
+  ...args: Parameters<typeof commandTargets>
 ): channel.Key[] =>
-  unique.unique(
-    spec.commands.flatMap((command) => {
-      const t = target(command, states, commands);
-      return t?.type === "channel" ? [t.channel] : [];
-    }),
-  );
+  unique.unique(commandTargets(...args).map(({ channel }) => channel));
 
-/** @returns a number sink for each channel in channels, by its key. */
-export const sinks = (channels: channel.Key[]): Record<string, telem.NumberSinkSpec> =>
+/** @returns a number sink for each target, by its key. */
+export const sinks = (targets: ChannelTarget[]): Record<string, telem.NumberSinkSpec> =>
   Object.fromEntries(
-    channels.map((key) => [key, control.setChannelValue({ channel: key })]),
+    targets.map((t) => [
+      targetKey(t),
+      control.setChannelValue({ channel: t.channel, units: t.units }),
+    ]),
   );
 
-/** @returns a number source for each channel in channels, by its key. */
-export const sources = (
-  channels: channel.Key[],
-): Record<string, telem.NumberSourceSpec> =>
+/** @returns a number source for each channel that a bound state reads or commands. */
+export const sources = (bindings: Sourced[]): Record<string, telem.NumberSourceSpec> =>
   Object.fromEntries(
-    channels.map((ch) => [ch, telem.streamChannelValue({ channel: ch })]),
+    bindings.flatMap(({ source, units }) =>
+      source?.type === "channel"
+        ? [source.key, source.command]
+            .filter((channel) => channel != null)
+            .map((channel) => [
+              channelKey(channel, units),
+              telem.streamChannelValue({ channel, units, shortest: true }),
+            ])
+        : [],
+    ),
   );
 
-// Readings are keyed by channel.
 const reading = (
   readings: Record<string, symbolNode.Reading>,
-  key: channel.Key | undefined,
+  key: string,
 ): symbolNode.Reading | undefined =>
-  key != null && Object.hasOwn(readings, key) ? readings[key] : undefined;
+  Object.hasOwn(readings, key) ? readings[key] : undefined;
 
 /**
  * @returns the reading of each bound state that has a source, by its key: that of its
@@ -131,10 +162,10 @@ export const read = (
   readings: Record<string, symbolNode.Reading>,
 ): Custom.Readings => {
   const out = new Map<string, Custom.Reading>();
-  for (const { key, source } of bindings)
+  for (const { key, source, units } of bindings)
     if (source?.type === "local") out.set(key, { value: source.value });
     else if (source?.type === "channel" && source.key != null) {
-      const r = reading(readings, source.key);
+      const r = reading(readings, channelKey(source.key, units));
       out.set(key, { value: r?.value ?? NaN, stale: r?.stale });
     }
   return out;
@@ -161,18 +192,18 @@ export const channelsWhere = (
 
 /**
  * @returns the newest value on the command channel of each state, by the key of that
- * channel. A channel with no value is not in it.
+ * target. A channel with no value is not in it.
  */
 export const commanded = (
   bindings: Sourced[],
   readings: Record<string, symbolNode.Reading>,
 ): Record<string, number> => {
   const out: Record<string, number> = {};
-  for (const { source } of bindings) {
+  for (const { source, units } of bindings) {
     if (source?.type !== "channel" || source.command == null) continue;
-    const { command } = source;
-    const v = reading(readings, command)?.value;
-    if (v != null) out[command] = v;
+    const key = channelKey(source.command, units);
+    const v = reading(readings, key)?.value;
+    if (v != null) out[key] = v;
   }
   return out;
 };

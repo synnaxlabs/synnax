@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -21,7 +21,7 @@ import {
   type Measurement,
   measurementsOf,
 } from "@/schematic/node/symbol/measurements";
-import { Coil } from "@/schematic/node/vessels/coil";
+import { Accessories } from "@/schematic/node/vessels/accessories";
 
 interface Props {
   configs: ReadonlyMap<string, schematic.ElementConfig>;
@@ -44,7 +44,7 @@ const helpOf = (
     const same = targets.every((t) => t.limits.upper === upper);
     const label = same ? `Maximum ${upper}` : `Maximum ${upper} for all coils`;
     if (field === "turns")
-      return upper === 12 ? label : `${label} at the current coil depth and tube size.`;
+      return upper === 12 ? label : `${label} at the current coil depth and tube size`;
     if (upper === 4) return label;
     const limiting = targets.filter((t) => t.limits.upper === upper);
     const room = limiting.some((t) => fitted.has(t.key))
@@ -68,7 +68,7 @@ const helpOf = (
 };
 
 const Field = ({ targets, total, onChange }: FieldProps): ReactElement => {
-  const fitted = Coil.useFitted();
+  const fitted = Accessories.useFitted();
   const first = targets[0];
   const common = targets.every((t) => t.value === first.value)
     ? first.value

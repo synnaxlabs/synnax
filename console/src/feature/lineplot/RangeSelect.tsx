@@ -18,6 +18,7 @@ import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import type { position } from "@synnaxlabs/lyra/position";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -39,6 +40,7 @@ import {
 } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 
+import { RangeMenu } from "@/feature/lineplot/RangeMenu";
 import { CSS } from "@/platform/css";
 import { Range } from "@/platform/range";
 import { Session } from "@/session";
@@ -78,16 +80,29 @@ const RangeItem = (props: List.ItemProps<ranger.Key>): ReactElement | null => {
   return (
     <Select.Item {...props} justify="between">
       <Ranger.Breadcrumb
+        itemKey={props.itemKey}
         name={range.name}
         parent={parent}
         timeRange={range.timeRange}
+        overflow="clip"
       />
-      <Telem.Text.TimeRange level="small">{range.timeRange}</Telem.Text.TimeRange>
+      <Telem.Text.TimeRange level="small" shrink={0}>
+        {range.timeRange}
+      </Telem.Text.TimeRange>
     </Select.Item>
   );
 };
 
 const rangeItem = Component.renderProp(RangeItem);
+
+const SelectMenu = ({
+  keys: [key],
+  editName,
+}: Menu.ContextMenuMenuProps): ReactElement => (
+  <RangeMenu rangeKey={key} editName={editName} />
+);
+
+const selectMenu = Component.renderProp(SelectMenu);
 
 interface RollingTagProps {
   onRemove: () => void;
@@ -100,12 +115,12 @@ const RollingTag = ({ onRemove, window }: RollingTagProps): ReactElement => (
   </Tag.Tag>
 );
 
-interface KeyTagProps {
+interface KeyTagProps extends Pick<Select.MultipleTagProps<string>, "edit"> {
   onRemove: () => void;
   range: ranger.KeyRef;
 }
 
-const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
+const KeyTag = ({ onRemove, edit, range: { key } }: KeyTagProps): ReactElement => {
   const result = Ranger.useResult({ key });
   let name = "";
   let tooltip: string | undefined;
@@ -120,6 +135,8 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
   }
   return (
     <Tag.Tag
+      className={result.variant === "success" ? Menu.CONTEXT_TARGET : undefined}
+      data-menu-key={key}
       icon={icon}
       onClose={onRemove}
       level="small"
@@ -127,7 +144,7 @@ const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
       textColor={result.variant === "error" ? 8 : undefined}
       tooltip={tooltip}
     >
-      {name}
+      {edit == null ? name : <Select.NameEditor edit={edit}>{name}</Select.NameEditor>}
     </Tag.Tag>
   );
 };
@@ -417,12 +434,12 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
         {status.message}
       </Status.Summary>
     );
-  const renderTag = ({ itemKey, onRemove }: Select.MultipleTagProps<string>) => {
+  const renderTag = ({ itemKey, onRemove, edit }: Select.MultipleTagProps<string>) => {
     const entry = entries.find(({ key }) => key === itemKey);
     if (entry == null) return null;
     const { ref } = entry;
     if (ref.variant === "key")
-      return <KeyTag key={itemKey} onRemove={onRemove} range={ref} />;
+      return <KeyTag key={itemKey} onRemove={onRemove} edit={edit} range={ref} />;
     if (ref.window.variant === "dynamic")
       return <RollingTag key={itemKey} onRemove={onRemove} window={ref.window} />;
     return <StaticTag key={itemKey} onRemove={onRemove} window={ref.window} />;
@@ -449,10 +466,16 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
             aria-label="Ranges"
             canDrop={Ranger.canDropHaulItem}
             onDrop={handleDrop}
+            menu={selectMenu}
           >
             {renderTag}
           </Select.MultipleTrigger>
-          <Select.Dialog>
+          <Select.Dialog
+            aria-label="Options for Ranges"
+            menu={selectMenu}
+            hasMenu={(key) => getItem(key) != null}
+            closeOnMenuItem
+          >
             <WindowSearch
               onSearch={(next) => {
                 setTerm({ term: next, typedAt: clock() });

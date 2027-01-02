@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -73,7 +73,7 @@ const Content = (): ReactElement => {
       </Toolbar.Header>
       <Toolbar.Body>
         {/* A toolbar that closes unmounts its content. */}
-        <Channel.Values visible>
+        <Channel.Readouts visible>
           <Tree.Tree
             root={Device.SCOPE_RESOURCE_ID}
             listRoot={listTreeRoot}
@@ -86,7 +86,7 @@ const Content = (): ReactElement => {
             }
             search={search}
           />
-        </Channel.Values>
+        </Channel.Readouts>
       </Toolbar.Body>
     </Toolbar.Content>
   );
@@ -100,6 +100,6 @@ export const TOOLBAR: Nav.Toolbar = {
   name: "devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
-  keys: ["D"],
+  keys: ["Alt+D"],
   useVisible: () => Access.useRetrieveGranted(Device.SCOPE_RESOURCE_ID),
 };

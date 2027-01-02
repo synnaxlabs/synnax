@@ -32,11 +32,6 @@ var _ = Describe("Actions", func() {
 			Brokers:   []net.Address{{Host: "kafka.example.com"}},
 			Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
 			Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-			Reads: []cluster.Read{{
-				Topic:   "plant/temp",
-				Message: uuid.New(),
-				Channel: 4,
-			}},
 		}
 	})
 	set := func(path []string, value any) cluster.Action {
@@ -59,10 +54,9 @@ var _ = Describe("Actions", func() {
 		res := MustSucceed(cluster.Reduce(base, set([]string{"name"}, "Mixer Cluster")))
 		Expect(res.Name).To(Equal("Mixer Cluster"))
 		Expect(res.Brokers).To(Equal(base.Brokers))
-		Expect(res.Reads).To(Equal(base.Reads))
 	})
 
-	It("Should replace the brokers and keep the reads", func() {
+	It("Should replace the brokers", func() {
 		res := MustSucceed(cluster.Reduce(base, set(
 			[]string{"brokers"},
 			[]map[string]any{
@@ -74,7 +68,6 @@ var _ = Describe("Actions", func() {
 			{Host: "kafka-1.example.com"},
 			{Host: "kafka-2.example.com", Port: new(uint16(9093))},
 		}))
-		Expect(res.Reads).To(Equal(base.Reads))
 	})
 
 	It("Should change the auth by its mechanism", func() {
@@ -207,35 +200,19 @@ var _ = Describe("Actions", func() {
 		))
 	})
 
-	It("Should replace the reads and keep the brokers", func() {
-		message := uuid.New()
-		res := MustSucceed(cluster.Reduce(base, set(
-			[]string{"reads"},
-			[]map[string]any{{
-				"topic":   "plant/pressure",
-				"message": message.String(),
-				"pointer": "/value",
-				"channel": 6,
-			}},
-		)))
-		Expect(res.Reads).To(Equal([]cluster.Read{{
-			Topic:   "plant/pressure",
-			Message: message,
-			Pointer: "/value",
-			Channel: 6,
-		}}))
-		Expect(res.Brokers).To(Equal(base.Brokers))
-	})
-
-	DescribeTable("Should reject a list edit",
+	DescribeTable(
+		"Should reject a list edit",
 		func(act cluster.Action) {
 			Expect(cluster.Reduce(base, act)).Error().
 				To(MatchError(validate.ErrValidation))
 		},
-		Entry("an insert into the reads", cluster.NewInsertAction(cluster.InsertPayload{
-			Path:  []string{"reads"},
-			Value: map[string]any{"topic": "plant/flow", "channel": 3},
-		})),
+		Entry(
+			"an insert into the brokers",
+			cluster.NewInsertAction(cluster.InsertPayload{
+				Path:  []string{"brokers"},
+				Value: map[string]any{"host": "kafka-2.example.com"},
+			}),
+		),
 		Entry("a move in the brokers", cluster.NewMoveAction(cluster.MovePayload{
 			Path: []string{"brokers"},
 			Key:  "0",

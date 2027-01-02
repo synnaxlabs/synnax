@@ -5,7 +5,9 @@
 - **Related**:
   [RFC 0045 - Serving Core on multiple listeners with per-listener certificates](0045-core-multi-listener-per-listener-certs.md),
   [RFC 0049 - Client connection lifecycle](0049-client-connection-lifecycle.md),
-  [RFC 0063 - Synnax Desktop](0063-synnax-desktop.md)
+  [RFC 0063 - Synnax Desktop](0063-synnax-desktop.md),
+  [RFC 0097 - Client access to Synnax Desktop](0097-desktop-client-access.md),
+  [RFC 0133 - FIPS mode](0133-fips-mode.md)
 
 ## 0 Summary
 
@@ -96,15 +98,15 @@ about 30 API files pass it to access control.
 3. **Every request carries a session token, and nothing else**: Passwords, API keys, and
    provider codes appear only at login.
 4. **A person can interrupt a test, and a timer cannot**: Revocation closes a live
-   stream. No clock does.
-5. **Passwords are never saved to disk**: The one exception is the root password in the
-   Core start settings (§4.11).
+   stream. No clock does, except the expiry of an API key that has one (§4.1).
+5. **Passwords are never saved to disk**: The exceptions are the root password in the
+   Core start settings (§4.11) and the first password of a new Core (§4.7).
 
 ## 4 Design
 
 ### 4.0 Subjects
 
-A subject is an existing record, named by its `ontology.ID`, which access control
+A subject is an existing record, named by its `resource.ID`, which access control
 already takes as its subject. Each subject type accepts a fixed set of methods, a map
 built in `core/pkg/service/layer.go` and passed to the service:
 
@@ -120,64 +122,107 @@ Each method has its own table and package, because the three need different fiel
 ```
 Password struct {
     key      Key
-    subject  ontology.ID
+    subject  resource.ID
     username string        // indexed, unique
-    hash     bytes         // tagged with its algorithm
+    hash     bytes         // tagged with its algorithm, then encrypted
     created  timestamp
 }
 
 APIKey struct {
-    key     Key
-    subject ontology.ID
-    hash    bytes        // SHA-256 of the secret
-    name    string
-    created timestamp
+    key           Key
+    subject       resource.ID
+    hash          bytes        // SHA-384 of the secret, tagged
+    previous_hash bytes        // set from a rotation to the next login
+    name          string
+    created       timestamp
+    expires       timestamp    // the maximum for a key that never expires
+    rotated       timestamp    // when the secret was set
+    last_used     timestamp    // absent when the Core recorded no use
+    created_by    resource.ID  // absent when the Core made the key
 }
 
 OIDCLink struct {
-    key      Key
-    subject  ontology.ID
-    provider string
-    account  string        // indexed with provider, unique
+    key     Key
+    user    user.Key
+    issuer  string
+    account string        // indexed with issuer, unique
+    label   string        // the email or name, for display
+}
+
+Invite struct {
+    key     Key
+    user    user.Key
+    hash    bytes         // SHA-384 of the secret, tagged
+    expires timestamp
 }
 ```
 
-A subject holds one password, any number of API keys, and one link per provider. A hash
-never leaves the Core. Passwords and API keys record `created` so that a later age
-policy, such as password rotation or key expiry, applies to credentials that already
-exist. A link has no lifecycle of its own, so it carries no date.
+A subject holds one password, any number of API keys, and one link per issuer. A hash
+never leaves the Core. `created` of a password and `rotated` of an API key are when the
+secret was set, and they are the version of that credential (§4.4). `created` of an API
+key stays as it was at its creation. An API key also records `created_by` and
+`last_used`. The Core writes `last_used` in the transaction that stores a login or the
+activity of a session, at most once an hour for each key. A link has no lifecycle of its
+own, so it carries no date.
 
 **Passwords.** The username lives here, so a rename edits one field. New passwords use
-Argon2id, the
-[first choice of OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
-Each hash carries a tag for its algorithm, so existing bcrypt hashes keep working: at
-login the Core checks with the tagged algorithm, then stores the password again with
-Argon2id.
+PBKDF2 with HMAC-SHA-512 in both modes, and the secrets key of the Core encrypts each
+stored hash (RFC 0133). Each hash carries a tag for its algorithm, so existing bcrypt
+and Argon2id hashes keep working: at login the Core checks with the tagged algorithm,
+then stores the password again with PBKDF2.
 
-A `fips` start setting, off by default, restricts passwords to PBKDF2, the only password
-hash
-[NIST approves](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-132.pdf).
-With it on, the Core refuses to check a bcrypt or Argon2id hash, so on an existing Core
-each older password fails until an administrator resets it. The root password is
-unaffected, because the Core hashes it from the settings at every start. This is the
-first piece of a FIPS mode for the whole Core.
+The `fips` start setting, off by default, accepts only PBKDF2 hashes. With it on, a user
+with an older hash cannot log in until an administrator sets the password again. RFC
+0133 covers the rest of FIPS mode.
+
+A new password has 15 to 256 characters and is not on a list of common passwords that
+the Core holds. There are no rules for its characters and no forced change, as
+[NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) says. An older
+password that breaks these rules still logs in.
+
+**Failed logins.** The Core checks every password proof and slows down the answer to a
+wrong one. It counts failures by username, and by address (an IPv4 address or an IPv6
+`/64` network). After 3 failures of a username or 20 of an address, the next answers
+wait 1, 2, and then 4 seconds. A correct password clears the count of its username. The
+count is the same for a username that does not exist.
+
+Each check first takes a place: one of 4 for its username and address, and one of 16 for
+its address. A wrong password keeps its places until its delay ends, also when the
+client drops the request, so a client gains nothing when it does not wait. A correct one
+frees them at once. A check that finds no free place waits up to 1.5 seconds, and then
+runs without one, so nobody can lock a person out. API keys, session tokens, and
+provider logins use no places and have no delay.
 
 **API keys.** A key is `syk_`, the record key, and 32 random bytes. The Core finds the
-record by its key and compares the hash. The key is shown once, never expires, and acts
-as its subject with no permissions of its own. A subject creates its own keys. A key for
-a rack takes create and update on the rack, which Engineer holds. A key for a user takes
-create and update on the user, which only Owner holds, because the holder can then act
-as that user. The Console shows whether a key is in use by listing its live sessions.
+record by its key and compares the hash. The key is shown once and acts as its subject
+with no permissions of its own. A subject creates its own keys. A key for a rack takes
+create and update on the rack, which Engineer holds. A key for a user takes create and
+update on the user, which only Owner holds, because the holder can then act as that
+user. The Console shows whether a key is in use by listing its live sessions.
 
-**OIDC links.** `provider` is the `name` of an entry in `oidc-providers`, a string
-because providers are site configuration. `account` is the `sub` claim, the permanent
+The creator of a key asks for a lifetime, a time, or the longest expiry that the Core
+allows. The `api-key-max-lifetime` start setting limits all three. Without it, the
+longest expiry is none.
+
+A client that holds a key can rotate it. The key gets a new secret and lasts as long as
+before, and its sessions stay open. The old secret works until the new one logs in, so a
+client that loses the answer can rotate again. The Driver rotates a key that it saved
+before the key expires. An expired key ends its sessions and closes their streams.
+
+**OIDC links.** `issuer` is the issuer URL of the provider, so a provider can get a new
+`name` in the settings and keep its links. `account` is the `sub` claim, the permanent
 opaque ID the provider gives the person.
+
+**Invites.** An invite gives a user their first login. Its code is `syi_`, the record
+key, and 32 random bytes. It works once, for 24 hours, and a new invite of a user
+replaces the old one. The person redeems it with a provider account, which links the
+account, or with a username and password when the user has no password. The Core refuses
+to create an invite that no accepted method can redeem.
 
 ### 4.2 OpenID Connect
 
 A provider is an entry in the Core config file: a name, an issuer URL, a client ID, and
-a client secret when the provider requires one. A change needs a restart, and every node
-needs the same entries.
+a client secret when the provider requires one. A change needs a restart.
 
 Only the Console logs in this way, following
 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252). It reads the provider's login
@@ -193,16 +238,17 @@ reassigned, and `name` fills a new user's `name`. After the login, the Core also
 the account's picture (RFC 0136 §3.4). It holds the access token in memory for that
 copy, and stores no provider token.
 
-1. The first login creates a user with the built-in Viewer role, so everyone in the
-   provider's directory can read the Core's data. A provider setting turns this off.
+1. The first login of an account creates no user. A provider setting turns user creation
+   on, with the built-in Viewer role, so everyone in the provider's directory can then
+   read the Core's data.
 2. The Core never links a provider account to an existing user because an email or name
    matches. Grafana
    [warns against it](https://grafana.com/docs/grafana/latest/setup-grafana/configure-security/configure-authentication/),
    and it caused an
    [account takeover](https://grafana.com/blog/2023/06/22/grafana-security-release-for-cve-2023-3128/)
    there.
-3. A logged-in user links their own provider account. With rule 1 off, this is the only
-   way in.
+3. A logged-in user links their own provider account. With user creation off, only this
+   or an invite lets an account in.
 
 ### 4.3 The interface
 
@@ -220,19 +266,23 @@ type or a method. Each method implements:
 type Authenticator interface {
     // Authenticate checks the proof and returns the subject and the credential used.
     Authenticate(ctx context.Context, proof Proof) (Identity, error)
-    // DeleteFor removes every credential of the given subjects within tx.
-    DeleteFor(ctx context.Context, tx gorp.Tx, subjects ...ontology.ID) error
+    // Version returns when the secret of the credential was set. It fails when the
+    // credential is gone or no longer logs in.
+    Version(
+        ctx context.Context, snap gorp.Snapshot, credential uuid.UUID,
+    ) (telem.TimeStamp, error)
 }
 ```
 
 `Proof` is an Oracle union on `Method`, like `Tab` in the panel schema. `Identity` is a
-subject and a credential key. The service takes a `map[Method]Authenticator` in its
-config. A proof for a method not in the map is a validation error. An unknown username
-and a wrong password return the same error.
+subject, a credential key, and the version of the credential. The service takes one
+authenticator for each method in its config. A proof for a method with none is a
+validation error. An unknown username and a wrong password return the same error.
 
 Credential management is not in the interface, because the operations differ: a person
 sets a password, creates a key, or links an account. Each method package has its own
-writer. Deleting a user or rack calls `DeleteFor` on every authenticator.
+writer. Each credential and session record refers to its subject, so Gorp deletes them
+with the user or rack.
 
 An API key is not accepted directly on a request, so the middleware makes one check and
 a stream watches one thing. The costs: a tool that can only send a fixed header, such as
@@ -244,18 +294,20 @@ the token prefix.
 
 ```
 Session struct {
-    key         Key
-    hash        bytes        // SHA-256 of the token's secret
-    subject     ontology.ID
-    credential  uuid
-    last_active timestamp
+    key                Key
+    hash               bytes        // SHA-384 of the token's secret, tagged
+    subject            resource.ID
+    credential         uuid
+    credential_version timestamp    // of the credential at login
+    last_active        timestamp
 }
 ```
 
-A session is a Gorp record, so it survives a restart and every node sees it. It replaces
-the JWT, which cannot be revoked, gives a stream nothing to watch, and needs a signing
-key on every node. The cost is one replicated write per login. `credential` lets a
-deleted credential end its sessions.
+A session is a Gorp record, so it survives a restart. It replaces the JWT, which cannot
+be revoked and gives a stream nothing to watch. The cost is one transaction per login.
+`credential` and `credential_version` let a deleted, changed, or expired credential end
+its sessions. The Core replaces a SHA-256 hash from an earlier release when its token is
+next used.
 
 A token is `sys_`, the session key, and 32 random bytes, the same layout as an API key.
 That exceeds the [64 bit minimum](https://pages.nist.gov/800-63-4/sp800-63b.html) for a
@@ -266,33 +318,63 @@ NIST requires from 2031. The FIPS mode governs the generator and the hash.
 The middleware puts the subject, the credential, and the session key on each request.
 Handlers use the first two, so a request with no session can exist later.
 
-A session ends in two ways:
+A session ends in three ways:
 
 1. **Revocation**: Logout deletes one session, and an administrator can delete any.
    Deleting a credential deletes its sessions. Deleting a subject deletes its
-   credentials. Changing a password ends that password's other sessions.
+   credentials. Changing a password ends that password's other sessions. An
+   administrator can also disable a user, which ends the user's sessions and refuses
+   each login with `sy.auth.user_disabled`. The credentials stay, and work again when
+   the user is enabled. A caller learns that a user is disabled only after a right
+   proof. The root user cannot be disabled.
 2. **Idle timeout**: No activity for 7 days, by default. Any request or open stream
-   counts, and a client with nothing to send calls a renew endpoint. A node tracks
+   counts, and a client with nothing to send calls a renew endpoint. The Core tracks
    activity in memory and writes `last_active` only when the stored value is older than
    a quarter of the timeout: at most four writes per session per period.
+3. **Key expiry**: A session that logged in with an API key ends when the key expires. A
+   rotation before that keeps the session open.
 
 The timeout measures the client, not the person. An open Console holds streams, so it
 never times out. When a client is gone and comes back, a Driver or script logs in again
-with its key, and a Console user logs in by hand. Revocations and new sessions reach
-other nodes when Aspen replicates them.
+with its key, and a Console user logs in by hand.
 
-There is no absolute lifetime. So a session can live forever, a stolen token works while
-someone uses it, a person disabled at the provider keeps access until their session is
-revoked or goes idle, and the
+The Core tells a client when a person ended its session, because that end needs a
+different answer. A client logs in again after an idle timeout. After a revocation, only
+a person can log in again with a password, or the revocation would undo itself. An API
+key logs in again after both, because it works until someone deletes it: to stop a rack
+or a script, delete its key.
+
+A revocation deletes the session and writes an ended session: its key, the hash of its
+token, the reason (`revoked` or `password_changed`), and the time. A request with the
+old token gets `sy.auth.invalid_token.session_revoked` or
+`sy.auth.invalid_token.password_changed`. An older client reads both as
+`sy.auth.invalid_token`, and logs in again as before. The sweep deletes an ended session
+after one idle timeout. A client that was away for longer gets a plain
+`sy.auth.invalid_token`, and logs in again if its credentials still work.
+
+Every other end writes no ended session, so the old token gets a plain
+`sy.auth.invalid_token`. These are a logout, the session that a caller replaces when it
+sets its own password, an expired key, a method that `auth-methods` no longer accepts,
+the disable of a user, and the delete of a user or a rack. The client asked for the
+first two, and a new login with the same credential fails after the others.
+
+An idle timeout writes none either. The first request after it gets
+`sy.auth.expired_token` and deletes the session, and each later one gets a plain
+`sy.auth.invalid_token`. When the sweep deletes the idle session first, every request
+gets the plain error.
+
+A session has no absolute lifetime of its own. So it can live forever, a stolen token
+works while someone uses it, a person disabled at the provider keeps access until their
+session is revoked or goes idle, and the
 [NIST SP 800-63B](https://pages.nist.gov/800-63-4/sp800-63b.html) limits of 24 hours at
 AAL2 and 12 at AAL3 are not met. A laptop left open is protected by its operating system
-lock, and offboarding must delete the Synnax user.
+lock, and offboarding must disable or delete the Synnax user.
 
 ### 4.5 Streams
 
 A stream opens with a session token, like any request, and the middleware checks it
 once. The stream then watches its session and closes with an authentication error when
-the session ends. Nothing else closes it.
+the session ends (§4.4). Nothing else closes it.
 
 ### 4.6 Accepted methods
 
@@ -310,8 +392,14 @@ The root user is the one user whose password the Core start settings own.
 
 - It is a normal user record with `root_user` set, and can hold an API key or a provider
   link like anyone else.
-- At every start the Core resets its password to the settings, as today
-  (`core/pkg/service/user/root.go:50`). The API refuses to change or delete it.
+- There is no default password. When the settings give none, a new Core makes a random
+  one and writes it to the `root-password` file in its data directory, which only the
+  user that runs the Core can read. The last line of the first start names the file. A
+  Core in memory prints the password to standard error. Later starts keep the stored
+  password.
+- When the settings give a password, each start resets the root password to it
+  (`core/pkg/service/user/root.go:33`). The API refuses to change, disable, or delete
+  it.
 - It exists for first access and recovery: anyone who can restart the Core can get in.
   It keeps the Owner role and cannot be deleted.
 
@@ -355,28 +443,35 @@ schema does not change.
 
 ### 4.10 API and clients
 
-| Endpoint                 | Token | Purpose                                                           |
-| ------------------------ | ----- | ----------------------------------------------------------------- |
-| `auth/methods`           | No    | Accepted methods, and each provider's login address and client ID |
-| `auth/session/create`    | No    | Log in with a proof                                               |
-| `auth/session/renew`     | Yes   | Report activity                                                   |
-| `auth/session/retrieve`  | Yes   | List sessions                                                     |
-| `auth/session/delete`    | Yes   | Log out or revoke                                                 |
-| `auth/password/create`   | Yes   | Give a user its first password                                    |
-| `auth/password/retrieve` | Yes   | List usernames by user or username                                |
-| `auth/password/dispatch` | Yes   | Change a username                                                 |
-| `auth/password/set`      | Yes   | Change a password                                                 |
-| `auth/api-key/create`    | Yes   | Create an API key, returned once                                  |
-| `auth/api-key/retrieve`  | Yes   | List API keys                                                     |
-| `auth/api-key/delete`    | Yes   | Delete API keys                                                   |
-| `auth/oidc/link`         | Yes   | Link a provider account to the caller                             |
-| `auth/oidc/retrieve`     | Yes   | List provider links                                               |
-| `auth/oidc/unlink`       | Yes   | Remove a provider link                                            |
+| Endpoint                           | Token | Purpose                                                           |
+| ---------------------------------- | ----- | ----------------------------------------------------------------- |
+| `auth/methods`                     | No    | Accepted methods, and each provider's login address and client ID |
+| `auth/session/create`              | No    | Log in with a proof                                               |
+| `auth/session/renew`               | Yes   | Report activity                                                   |
+| `auth/session/retrieve`            | Yes   | List sessions                                                     |
+| `auth/session/delete`              | Yes   | Log out or revoke                                                 |
+| `auth/password/create`             | Yes   | Give a user its first password                                    |
+| `auth/password/retrieve`           | Yes   | List usernames by user or username                                |
+| `auth/password/dispatch`           | Yes   | Change a username                                                 |
+| `auth/password/set`                | Yes   | Change a password                                                 |
+| `auth/api-key/create`              | Yes   | Create an API key, returned once                                  |
+| `auth/api-key/retrieve`            | Yes   | List API keys                                                     |
+| `auth/api-key/delete`              | Yes   | Delete API keys                                                   |
+| `auth/api-key/rotate`              | Yes   | Give the caller's API key a new secret                            |
+| `auth/oidc/link`                   | Yes   | Link a provider account to the caller                             |
+| `auth/oidc/retrieve`               | Yes   | List provider links                                               |
+| `auth/oidc/unlink`                 | Yes   | Remove a provider link                                            |
+| `auth/oidc/invite/create`          | Yes   | Invite a user, code returned once                                 |
+| `auth/oidc/invite/retrieve`        | Yes   | List live invites                                                 |
+| `auth/oidc/invite/delete`          | Yes   | Revoke invites                                                    |
+| `auth/oidc/invite/redeem`          | No    | Link a provider account with an invite, and log in                |
+| `auth/oidc/invite/redeem-password` | No    | Set a first password with an invite, and log in                   |
 
 These replace `auth/login`, `auth/change-password`, and `user/change-username`. Changing
 your own password needs the current one. Setting another user's needs permission.
 
-A client takes one proof when it is built. Giving both is a validation error.
+A client takes one proof when it is built. Giving both is a validation error, except in
+C++, where the key wins.
 
 ```ts
 new Synnax({ host: "core.example.com", port: 9090, username: "jane", password: "..." });
@@ -403,30 +498,35 @@ Both make the same login call on the first request:
 The response holds the token and the subject. A client exposes the subject, and a user
 record only when the subject is a user.
 
-- **Client libraries** hold the proof in memory, log in again when a session ends, and
-  delete their session when the client closes.
+- **Client libraries** hold the proof in memory, log in again when a session ends as
+  §4.4 allows, and delete their session when the client closes.
 - **The desktop Console** keeps the token in the keychain and sends it in the
   `Authorization` header.
 - **The browser Console** never sees the token. The Core sets it in a cookie that
   scripts cannot read, and the middleware accepts the header or the cookie, which also
-  takes the token out of the WebSocket URL.
+  takes the token out of the WebSocket URL. The Core ignores a token in any URL.
 - **Both Consoles** go to the login page when a session is dead, and gain a credentials
   list on user and rack pages.
+- **Removing a Core** from the desktop Console deletes the saved token and ends its
+  session on the Core. A Core that does not answer does not stop the removal.
 
 ### 4.11 What each component saves
 
-| Component        | Saves                                                                    | Where                                            |
-| ---------------- | ------------------------------------------------------------------------ | ------------------------------------------------ |
-| Core             | Hashes of passwords, keys, and tokens                                    | Database                                         |
-| Core             | Root password, plain text                                                | Start flag, environment variable, or config file |
-| Core             | Provider client secret, plain text, when required                        | Config file                                      |
-| Core             | API key of the embedded Driver                                           | Owner-only file in the Core data directory       |
-| Driver           | API key of its rack                                                      | Owner-only state file                            |
-| Console, desktop | Session token                                                            | Operating system keychain                        |
-| Console, browser | Session token                                                            | A cookie scripts cannot read                     |
-| Python CLI       | API key                                                                  | Operating system keyring                         |
-| Client libraries | Nothing                                                                  |                                                  |
-| Synnax Desktop   | Nothing. The launch password goes to the Core in an environment variable |                                                  |
+| Component        | Saves                                                               | Where                                            |
+| ---------------- | ------------------------------------------------------------------- | ------------------------------------------------ |
+| Core             | Hashes of passwords, keys, and tokens                               | Database                                         |
+| Core             | Root password, plain text                                           | Start flag, environment variable, or config file |
+| Core             | First root password, plain text, when the settings give none        | Owner-only file in the Core data directory       |
+| Core             | Provider client secret, plain text, when required                   | Config file                                      |
+| Core             | API key of the embedded Driver                                      | Owner-only file in the Core data directory       |
+| Driver           | API key of its rack                                                 | Owner-only state file                            |
+| Console, desktop | Session token                                                       | Operating system keychain                        |
+| Console, browser | Session token                                                       | A cookie scripts cannot read                     |
+| Python CLI       | API key                                                             | Operating system keyring                         |
+| Client libraries | Nothing                                                             |                                                  |
+| Synnax Desktop   | API key for scripts (RFC 0097), and the login of the Synnax account | Operating system keychain                        |
+
+The launch password of Synnax Desktop goes to its Core in an environment variable.
 
 A root password given as a flag shows in the process list. The docs recommend the
 environment variable or a config file only the Core's user can read.
@@ -435,13 +535,15 @@ environment variable or a config file only the Core's user can read.
 
 **Core**
 
-| Setting                | Change                                             |
-| ---------------------- | -------------------------------------------------- |
-| `username`, `password` | Unchanged, with the `synnax` and `seldon` defaults |
-| `auth-methods`         | New. Default: all                                  |
-| `fips`                 | New. Default: false                                |
-| `session-idle-timeout` | New. Default: 7 days                               |
-| `oidc-providers`       | New. Config file only                              |
+| Setting                | Change                                    |
+| ---------------------- | ----------------------------------------- |
+| `username`             | Unchanged. Default: `synnax`              |
+| `password`             | No default. A new Core makes a random one |
+| `auth-methods`         | New. Default: all                         |
+| `fips`                 | New. Default: false                       |
+| `session-idle-timeout` | New. Default: 7 days                      |
+| `api-key-max-lifetime` | New. No limit unless set                  |
+| `oidc-providers`       | New. Config file only                     |
 
 **Driver** (config file, `SYNNAX_DRIVER_` environment variables, and state file)
 
@@ -456,13 +558,13 @@ The config file the Core writes for the embedded Driver changes the same way.
 
 **Client libraries**
 
-| Library                            | Change                                                                             |
-| ---------------------------------- | ---------------------------------------------------------------------------------- |
-| TypeScript `synnaxParamsZ`         | Adds `apiKey`. `username` and `password` become optional                           |
-| Python `Synnax(...)` and `Options` | Adds `api_key`                                                                     |
-| Python `sy login`                  | Creates an API key and saves it to the keyring, in place of the password           |
-| C++ `synnax::Config`               | Adds `api_key`. The `synnax` and `seldon` defaults apply only when no key is given |
-| C interface `synnax_client_open`   | Gains an API key parameter, for LabVIEW                                            |
+| Library                            | Change                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| TypeScript `synnaxParamsZ`         | Adds `apiKey`. `username` and `password` become optional                       |
+| Python `Synnax(...)` and `Options` | Adds `api_key`                                                                 |
+| Python `sy login`                  | Creates an API key and saves it to the keyring, in place of the password       |
+| C++ `synnax::Config`               | Adds `api_key`. `username` keeps its `synnax` default, and `password` has none |
+| C interface `synnax_client_open`   | Gains an API key parameter, for LabVIEW                                        |
 
 **Console**
 
@@ -475,11 +577,11 @@ The config file the Core writes for the embedded Driver changes the same way.
 
 ### 4.13 Does it extend?
 
-- **A service account**: One row in the subject map and a `DeleteFor` call on delete.
-  The authentication service does not change.
-- **A certificate**: A smart card without a provider, or a Core node calling a peer,
-  adds one package with a table and an authenticator, and one `Proof` variant. It also
-  needs the Core to request client certificates, which RFC 0045 §4.6 deferred.
+- **A service account**: One row in the subject map. The authentication service does not
+  change.
+- **A certificate**: A smart card without a provider adds one package with a table and
+  an authenticator, and one `Proof` variant. It also needs the Core to request client
+  certificates, which RFC 0045 §4.6 deferred.
 - **Back-channel logout**: Keycloak can
   [call an endpoint](https://www.keycloak.org/docs/latest/server_admin/index.html) when
   a user is logged out or disabled. One endpoint validates the signed logout token and
@@ -490,19 +592,20 @@ The config file the Core writes for the embedded Driver changes the same way.
 - Roles, policies, and scoped API keys.
 - Mapping a provider's `groups` claim to roles.
 - The audit log.
-- Authentication between Core nodes.
 - Smart cards without a provider, SAML, and LDAP.
-- Second factors.
-- A limit on failed logins.
+- Second factors. One-time codes can be phished, and passkeys do not work on a Core
+  reached by IP address or with an untrusted certificate. A site with strict rules
+  requires the factor at its OpenID Connect provider and leaves `password` out of
+  `auth-methods` (§4.6). API keys, those of users included, have no second factor.
 - A Console screen lock after a person is inactive.
-- FIPS mode beyond password hashing.
+- FIPS mode beyond password hashing, which RFC 0133 covers.
 
 ## 6 Implementation phases
 
 Each phase is one pull request into `main`.
 
 - **Phase 1: Passwords.** The `Authenticator` interface, the password package, the
-  migration from `SecureCredentials`, tagged hashes with Argon2id, and `fips`.
+  migration from `SecureCredentials`, tagged hashes, and `fips`.
 - **Phase 2: Sessions.** The session table, `Login`, `Authenticate`, `Logout`, the idle
   sweep, and the middleware. Deletes the `token` package.
 - **Phase 3: Streams.** Close when their session ends, and count as activity.

@@ -21,11 +21,7 @@ import { Channel } from "@/feature/ni/task/channel";
 import { checkDevices } from "@/feature/ni/task/checkDevices";
 import { analogWriteHardwareZ } from "@/feature/ni/task/checks";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
-import {
-  ANALOG_OUTPUT,
-  analogOutputStateName,
-  holdState,
-} from "@/feature/ni/task/ports";
+import { ANALOG_OUTPUT, holdState } from "@/feature/ni/task/ports";
 import { PortsView } from "@/feature/ni/task/PortsView";
 import {
   ANALOG_WRITE_SCHEMAS,
@@ -53,24 +49,12 @@ const Properties = () => (
   <Flex.Box x>
     <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
-    <Task.FolderField />
   </Flex.Box>
 );
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const entry = root.config.channels[props.itemKey];
   const item = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
-  const commanded = deep.variant(entry, "type", "ao_voltage");
-  const named = item == null || isGenerated(item) || device == null ? null : item;
-  const defaultName = Task.usePlannedChannelName(
-    commanded.cmdChannel,
-    named == null || device == null ? undefined : ANALOG_OUTPUT.name(named, device),
-  );
-  const stateDefaultName = Task.usePlannedChannelName(
-    commanded.stateChannel,
-    named == null || device == null ? undefined : analogOutputStateName(named, device),
-  );
   if (item == null) return null;
   const Icon = AO_CHANNEL_TYPE_ICONS[item.type];
   return (
@@ -78,9 +62,7 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       {...props}
       {...(!isGenerated(item) && {
         channel: item.cmdChannel,
-        defaultName,
         stateChannel: item.stateChannel,
-        stateDefaultName,
       })}
       port={item.port}
       skipped={item.disabled}
@@ -103,10 +85,6 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AOChannel>) => {
   const channels = PForm.useFieldValue(root.config.channels);
   const device = useChannelDevice(path);
   const own = channels.filter((c) => c.device === value.device);
-  const defaultName = Task.usePlannedChannelName(
-    deep.variant(path, "type", "ao_voltage").cmdChannel,
-    device == null ? undefined : ANALOG_OUTPUT.name(value, device),
-  );
   const Icon = AO_CHANNEL_TYPE_ICONS[value.type];
   return (
     <Title
@@ -121,8 +99,8 @@ const DetailsTitle = ({ path }: Task.Views.DetailsProps<AOChannel>) => {
           ? undefined
           : {
               channel: value.cmdChannel,
-              path: deep.variant(path, "type", value.type).cmdChannelName,
-              defaultName,
+              path: deep.variant(path, "type", value.type).cmdChannel,
+              namePath: deep.variant(path, "type", value.type).cmdChannelName,
             }
       }
       skipped={value.disabled}
@@ -164,7 +142,6 @@ const Form: FC = () => {
         Channel.createNextAO(channels, { copy }, devices)
       }
       contextMenuItems={contextMenuItems}
-      resolve={null}
       ports={ports}
     />
   );

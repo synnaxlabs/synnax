@@ -66,7 +66,7 @@ type ingestionConfig struct {
 	flows map[string]*ingestionconfigsv2.FlowConfig
 }
 
-type channelKey struct{ asset, channel string }
+type channelKey struct{ asset, channel, unit string }
 
 // Server is an in-process Sift server. Its methods are safe for concurrent use.
 type Server struct {
@@ -152,11 +152,19 @@ func (s *Server) Close() error {
 	return nil
 }
 
-// Points returns the values Sift stores for the channel of the asset, in time order.
+// Points returns the values Sift stores for the channel of the asset with no unit, in
+// time order.
 func (s *Server) Points(asset, channel string) []Point {
+	return s.PointsIn(asset, channel, "")
+}
+
+// PointsIn returns the values Sift stores for the channel of the asset with the unit,
+// in time order. The Server keeps the samples of one name apart by unit, since Sift
+// documents one channel only for an equal name, data type, and unit.
+func (s *Server) PointsIn(asset, channel, unit string) []Point {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored := s.points[channelKey{asset: asset, channel: channel}]
+	stored := s.points[channelKey{asset: asset, channel: channel, unit: unit}]
 	points := make([]Point, 0, len(stored))
 	for t, v := range stored {
 		points = append(points, Point{Time: t, Value: v})
@@ -546,7 +554,8 @@ func (s *Server) store(req *ingestv1.IngestWithConfigDataStreamRequest) {
 		if v == nil {
 			continue
 		}
-		key := channelKey{asset: cfg.asset, channel: flow.Channels[i].Name}
+		ch := flow.Channels[i]
+		key := channelKey{asset: cfg.asset, channel: ch.Name, unit: ch.Unit}
 		if s.points[key] == nil {
 			s.points[key] = make(map[time.Time]any)
 		}

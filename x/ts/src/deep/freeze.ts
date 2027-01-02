@@ -13,7 +13,7 @@ const freezeAll = (value: unknown, visited: WeakSet<object>): void => {
   // A typed array with elements throws on freeze.
   if (ArrayBuffer.isView(value)) return;
   Object.freeze(value);
-  Object.values(value).forEach((v) => freezeAll(v, visited));
+  for (const v of Object.values(value)) freezeAll(v, visited);
 };
 
 /**

@@ -20,7 +20,14 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Flux } from "@synnaxlabs/pluto";
 import { destructor, type record, strings } from "@synnaxlabs/x";
-import { Fragment, type MouseEvent, type ReactElement, useRef, useState } from "react";
+import {
+  Fragment,
+  type MouseEvent,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/platform/css";
 import { Stale } from "@/platform/palette/stale";
@@ -130,14 +137,20 @@ export const BaseList = <E extends record.Keyed<string>>({
   // The search field keeps the focus while the palette is open, so the palette's
   // commands beat the ones of the workspace behind it.
   const inputRef = useRef<HTMLInputElement>(null);
-  // The last term this list searched, which a palette that opens with text has not.
   const [searched, setSearched] = useState<string>();
-  const handleSearch = (v: string) => {
+  const runSearch = (v: string) => {
     const next = strings.trimPrefix(v, prefix);
-    onChange(v);
     setSearched(next);
     search(next);
   };
+  const handleChange = (v: string) => {
+    onChange(v);
+    runSearch(v);
+  };
+  // A list can mount with text, as when a person pastes ">theme" into the search.
+  useEffect(() => {
+    if (value !== prefix) runSearch(value);
+  }, []);
   let searchVariant: Select.SearchVariant = "success";
   if (answered != null && searched != null)
     searchVariant = Flux.searchVariant({ answered, settledTerm }, searched);
@@ -165,7 +178,7 @@ export const BaseList = <E extends record.Keyed<string>>({
             size="huge"
             flush
             bordered={false}
-            onChange={handleSearch}
+            onChange={handleChange}
             value={value}
             autoComplete="off"
             full="x"

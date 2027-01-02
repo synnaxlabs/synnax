@@ -106,7 +106,8 @@ protected:
     synnax::channel::Channel cmd_ch_2 = synnax::channel::Channel{
         .name = make_unique_channel_name("cmd_ch_2"),
         .data_type = x::telem::FLOAT64_T,
-        .is_virtual = true
+        .is_virtual = true,
+        .unit = "psi"
     };
 
     void parse_config() {
@@ -164,7 +165,7 @@ protected:
     }
 
     std::shared_ptr<hardware::mock::Writer<double>> mock_hw;
-    std::size_t make_hw_calls = 0;
+    std::atomic<std::size_t> make_hw_calls = 0;
 
     std::unique_ptr<common::WriteTask>
     create_task(std::unique_ptr<hardware::mock::Writer<double>> hw) {
@@ -207,20 +208,20 @@ TEST_F(SingleChannelAnalogWriteTest, testStartClaimsFreshHardware) {
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    EXPECT_EQ(make_hw_calls, 1);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    EXPECT_EQ(make_hw_calls.load(), 1);
     // The fixture and the running sink both hold the mock.
     EXPECT_EQ(mock_hw.use_count(), 2);
 
     wt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     // The stop released the sink's claim on the hardware.
     EXPECT_EQ(mock_hw.use_count(), 1);
 
     wt->start("start_cmd_2", this->cancel);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 3);
-    EXPECT_EQ(make_hw_calls, 2);
-    EXPECT_EQ(ctx->statuses[2].variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 3);
+    EXPECT_EQ(make_hw_calls.load(), 2);
+    EXPECT_EQ(ctx->snapshot()[2].variant, synnax::status::VARIANT_SUCCESS);
     wt->stop("stop_cmd_2", true);
 }
 
@@ -293,8 +294,8 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
 
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -310,8 +311,8 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     ASSERT_EVENTUALLY_GE(mock_writer_factory->writes->size(), 6);
 
     wt->stop("stop_cmd", true);
-    ASSERT_EQ(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EQ(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -358,7 +359,7 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
-    ASSERT_EVENTUALLY_GE(written_data->size(), 1);
+    ASSERT_EVENTUALLY_GE(mock_hw->write_call_count.load(), 1);
 
     auto last_write = written_data->back();
     ASSERT_EQ(last_write.size(), 2);
@@ -1000,8 +1001,8 @@ std::unique_ptr<WriteTaskSink<T>> create_sink(
 }
 }
 
-/// @brief it should give each output its command channel, the name of the channel, and
-/// the data type that the hardware takes.
+/// @brief it should give each output its command channel, the name and the unit of the
+/// channel, and the data type that the hardware takes.
 TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
     parse_config();
     const auto outs = cfg->output_channels(x::telem::FLOAT64_T);
@@ -1012,6 +1013,8 @@ TEST_F(SingleChannelAnalogWriteTest, testOutputsNameTheirCommandChannels) {
         });
         ASSERT_NE(out, outs.end());
         EXPECT_EQ(out->name, cmd.name);
+        EXPECT_EQ(out->unit.text, cmd.unit);
+        EXPECT_EQ(out->unit.key, cmd.unit_key);
         EXPECT_EQ(out->data_type, x::telem::FLOAT64_T);
     }
 }
@@ -1835,7 +1838,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     common::OutputClaims outputs;
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     auto held = ASSERT_NIL_P(
-        outputs.claim(press, device, "rig", {{location, location}})
+        outputs.claim(press, {{device, "rig", location, location}})
     );
     const auto &free = *cfg.channels.at(1);
     const auto free_device = free.dev_key.value().to_string();
@@ -1852,7 +1855,7 @@ TEST(WriteTaskSinkTest, testSinkRefusesAnOutputOfAnotherTask) {
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(err.data(), expected);
     ASSERT_NIL_P(
-        outputs.claim(press, free_device, "rig", {{free_location, free_location}})
+        outputs.claim(press, {{free_device, "rig", free_location, free_location}})
     );
     held.clear();
     ASSERT_NIL(s.start("", cancel));
@@ -1869,7 +1872,7 @@ TEST(WriteTaskSinkTest, testSinkHoldsItsOutputsUntilItStops) {
     const synnax::task::Task oven{.key = x::uuid::create(), .name = "oven"};
     const synnax::task::Task press{.key = x::uuid::create(), .name = "press"};
     const auto claim = [&](const synnax::task::Task &task) {
-        return outputs.claim(task, device, "rig", {{location, location}});
+        return outputs.claim(task, {{device, "rig", location, location}});
     };
     const auto sink = create_sink(
         std::move(cfg),

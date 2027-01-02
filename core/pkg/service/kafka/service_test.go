@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -146,10 +146,11 @@ var _ = Describe("Service", func() {
 			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-			DB:     db,
-			Status: statuses,
-			Rack:   racks,
-			Stores: svc.Stores(),
+			DB:      db,
+			Status:  statuses,
+			Rack:    racks,
+			Channel: channels,
+			Stores:  svc.Stores(),
 		}))
 	})
 
@@ -220,7 +221,7 @@ var _ = Describe("Service", func() {
 			"Should import a config at versions 0 and 1 and reject a later version",
 			func(ctx SpecContext, store func(*kafka.Service) config.Store) {
 				s := store(svc)
-				Expect(s.Version()).To(BeEquivalentTo(1))
+				Expect(s.Format().Version).To(BeEquivalentTo(1))
 				MustSucceed(
 					MustSucceed(
 						s.Decode(ctx, 0, msgpack.EncodedJSON{}),
@@ -231,9 +232,9 @@ var _ = Describe("Service", func() {
 						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
 					).Normalize(ctx, db),
 				)
-				newer := " version 2 is newer than this Core supports (latest: 1)"
+				newer := "this Core supports %q up to version 1, and the file has version 2"
 				Expect(s.Decode(ctx, 2, msgpack.EncodedJSON{})).Error().
-					To(MatchError(ContainSubstring(s.Type() + newer)))
+					To(MatchError(ContainSubstring(newer, s.Type())))
 			},
 			Entry("read", func(s *kafka.Service) config.Store { return s.Read }),
 			Entry("write", func(s *kafka.Service) config.Store { return s.Write }),
@@ -904,6 +905,7 @@ var _ = Describe("Service", func() {
 						Bindings: []icd.ReadBinding{
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
+						DisabledBindings: []icd.ReadBinding{},
 					}}))
 				},
 			)
@@ -1184,6 +1186,7 @@ var _ = Describe("Service", func() {
 								},
 							}},
 						},
+						DisabledBindings: []icd.WriteBinding{},
 					}))
 				},
 			)
@@ -1415,22 +1418,7 @@ var _ = Describe("Service", func() {
 	It("Should bound an imported scan rate above 1 GHz by its version", func(
 		ctx SpecContext,
 	) {
-		in := msgpack.EncodedJSON{"rate": 1e10}
-		By("Refusing an import at the current version as a save refuses it")
-		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
-		Expect(saveErr).To(MatchError(ContainSubstring(
-			"rate: must be less than or equal to 1e+09",
-		)))
-		current := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version(), in,
-		)).Normalize(ctx, db))
-		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
-			Error().To(MatchError(saveErr.Error()))
-		By("Lowering the rate of an older import to 1 GHz")
-		older := MustSucceed(MustSucceed(svc.Scan.Decode(
-			ctx, svc.Scan.Version()-1, in,
-		)).Normalize(ctx, db))
-		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+		tasktestutil.ExpectRateBounded(ctx, db, svc.Scan)
 	})
 
 	Describe("Points", func() {
@@ -1476,6 +1464,33 @@ var _ = Describe("Service", func() {
 				return svc.Clusters.NewWriter(tx).Create(ctx, &cl)
 			})).To(Succeed())
 		})
+
+		It("Should name a new channel after the cluster, the topic, and the record key",
+			func(ctx SpecContext) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"device": cl.Key,
+					"topics": []any{map[string]any{
+						"name": "press.line",
+						"records": []any{map[string]any{
+							"record_key": "left",
+							"icd":        ic.Key,
+							"messages": []any{
+								map[string]any{
+									"message": m.Key,
+									"bindings": []any{
+										map[string]any{"field": fieldKey(m, 0)},
+									},
+								},
+							},
+						}},
+					}},
+				}))
+				Expect(svc.Read.Slots(ctx, db, key)).To(
+					HaveExactElements(
+						HaveField("Default", "Plant_press_line_left_level"),
+					),
+				)
+			})
 
 		It("Should return the topic that a read task reads each channel from", func(
 			ctx SpecContext,

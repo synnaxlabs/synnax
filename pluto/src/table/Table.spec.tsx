@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import { color as clientColor, DataType, table } from "@synnaxlabs/client";
-import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  dispatchesTo,
+  holdChanges,
+  spyOnSend,
+  trackRequests,
+  waitForCacheCurrent,
+} from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
@@ -27,17 +34,21 @@ import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { Color } from "@/color";
 import { Table } from "@/table";
 import { table as aetherTable } from "@/table/aether";
 import { Borders } from "@/table/borders";
 import { Cell } from "@/table/cells";
 import { Indicator } from "@/table/indicator";
 import { ValueFactory } from "@/table/testutil";
+import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, renderResolved } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { button } from "@/vis/button/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
-import { value } from "@/vis/value/aether";
+import { stateIndicator } from "@/vis/stateIndicator/aether";
 
 const client = createTestClient();
 
@@ -45,10 +56,10 @@ const SURFACE_WIDTH = 1000;
 const SURFACE_HEIGHT = 600;
 const COL_SIZE = 72;
 const ROW_SIZE = 36;
-// A value cell that draws its text in a fixed color.
+// A readout cell that draws its text in a fixed color.
 const VALUE_CONFIG = {
   variant: "readout",
-  level: "h5",
+  textStyle: { type: "fixed", size: 14, weight: 400 },
   textColor: { type: "fixed", value: "#000000" },
 } as const;
 
@@ -67,6 +78,12 @@ const offsetOf = (transform: string | undefined): xy.XY => {
   const m = TRANSLATE.exec(transform ?? "");
   return m == null ? xy.ZERO : { x: Number(m[1]), y: Number(m[2] ?? 0) };
 };
+
+/** Where a table starts in its container. */
+const startOf = ({ style }: HTMLElement): xy.XY => ({
+  x: parseFloat(style.marginLeft) || 0,
+  y: parseFloat(style.marginTop) || 0,
+});
 
 const THEME = Theming.themeZ.parse(Theming.SYNNAX_THEMES.synnaxLight);
 const RADIUS = THEME.sizes.border.radius.small * THEME.sizes.base;
@@ -95,26 +112,31 @@ describe("Table", () => {
   let key: table.Key;
   let recorder: canvasTest.Recorder;
 
-  beforeEach(async () => {
-    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    recorder = canvasTest.record();
-    wrapper = await createAsyncSynnaxWrapper({
-      client,
+  const createWrapper = async (viewer = client) =>
+    await createAsyncSynnaxWrapper({
+      client: viewer,
       additionalRegistry: {
         ...aetherTable.REGISTRY,
-        ...value.REGISTRY,
+        ...readout.REGISTRY,
         ...bandStrip.REGISTRY,
         ...setpoint.REGISTRY,
+        ...button.REGISTRY,
+        ...stateIndicator.REGISTRY,
       },
       renderContext: recorder,
       telemFactories: [new ValueFactory()],
       controlled: true,
     });
+
+  beforeEach(async () => {
+    vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
+    recorder = canvasTest.record();
+    wrapper = await createWrapper();
     const project = await client.projects.create({ name: `center ${id.create()}` });
-    // A value cell, not a text cell: value is the variant that draws on the
+    // A readout cell, not a text cell: readout is the variant that draws on the
     // canvas, so its recorded draw calls pin the centering offset into the
-    // canvas path alongside the DOM transform.
+    // canvas path alongside the DOM margin.
     const created = await client.tables.create({
       project: project.key,
       name: "center_table",
@@ -144,7 +166,6 @@ describe("Table", () => {
     return {
       frame: query(".pluto-table-frame"),
       scroller: query(".pluto-table-surface__scroll"),
-      probe: query(".pluto-table-surface__canvas"),
     };
   };
 
@@ -176,7 +197,7 @@ describe("Table", () => {
     return scissor;
   };
 
-  // The value cell clips its canvas draw to its own box, so the latest scissor
+  // The readout cell clips its canvas draw to its own box, so the latest scissor
   // call on the upper2d canvas carries the box the cell last drew at.
   const lastCellBox = (): box.Box => lastScissor().args[0] as box.Box;
 
@@ -195,7 +216,7 @@ describe("Table", () => {
     rowSize: number = ROW_SIZE,
   ) =>
     await waitFor(() => {
-      expect(offsetOf(frame().style.transform)).toEqual(offset);
+      expect(startOf(frame())).toEqual(offset);
       pumpRender();
       const b = lastCellBox();
       const origin = { x: Indicator.SIZE, y: Indicator.SIZE };
@@ -241,7 +262,7 @@ describe("Table", () => {
       await expectPlacement(frame, settled);
       fireEvent.pointerDown(frame());
       await resizeRow(200);
-      expect(offsetOf(frame().style.transform)).toEqual(settled);
+      expect(startOf(frame())).toEqual(settled);
       // The cell grew but its origin must stay held with the frame.
       await expectPlacement(frame, settled, 200);
       fireEvent.pointerUp(window);
@@ -273,11 +294,6 @@ describe("Table", () => {
         pumpRender();
         expect(drawnAt()).toEqual(expected);
       });
-
-    it("measures the region from outside the scroll container", () => {
-      const { scroller, probe } = renderTable(false);
-      expect(scroller().contains(probe())).toBe(false);
-    });
 
     it("shifts drawn values by the scroll offset", async () => {
       const { scroller } = renderTable(false);
@@ -693,7 +709,7 @@ describe("Table", () => {
       [name]: RADIUS,
     });
 
-    // Renders a fresh grid of value cells and returns the clip radius each one drew
+    // Renders a fresh grid of readout cells and returns the clip radius each one drew
     // with, in row-major order.
     const renderGrid = async (
       name: string,
@@ -769,7 +785,8 @@ describe("Table", () => {
     // keys of the cells whose content renders for each new set of props.
     const renderCounted = async (
       props: Partial<Table.TableProps>,
-      variant: "text" | "readout" = "text",
+      variant: Cell.Variant = "text",
+      fillColor?: clientColor.Ref,
     ) => {
       const project = await client.projects.create({ name: `renders ${id.create()}` });
       const { key: tableKey } = await client.tables.create({
@@ -777,10 +794,20 @@ describe("Table", () => {
         name: "renders_table",
         rows: INDICES.map((y) => ({
           size: ROW_SIZE,
-          cells: INDICES.map((x) => ({ key: `${y}${x}`, config: { variant } })),
+          cells: INDICES.map((x) => ({
+            key: `${y}${x}`,
+            config: { variant },
+            fillColor,
+          })),
         })),
         columns: INDICES.map(() => ({ size: COL_SIZE })),
       });
+      // A color that another spec file saves in the Core renders every text cell. The
+      // table hears of no change once it is loaded, so no such render counts.
+      const viewer = createTestClient();
+      const changes = holdChanges(viewer);
+      const requests = trackRequests(viewer);
+      const wrapper = await createWrapper(viewer);
       await loadTable(wrapper, tableKey);
       const cell = vi.spyOn(Cell.REGISTRY[variant], "Content");
       const rendered = (): string[] => cell.mock.calls.map(([{ cellKey }]) => cellKey);
@@ -794,6 +821,14 @@ describe("Table", () => {
       );
       const { rerender } = render(element(props), { wrapper });
       await waitFor(() => expect(new Set(rendered()).size).toBe(9));
+      await waitForCacheCurrent(viewer);
+      changes.engage();
+      // The last change can still start a request, so one idle look is not enough.
+      let idle = 0;
+      await waitFor(() => {
+        idle = requests.idle() ? idle + 1 : 0;
+        expect(idle).toBeGreaterThan(1);
+      });
       const rerenderWith = (next: Partial<Table.TableProps>): string[] => {
         cell.mockClear();
         rerender(element(next));
@@ -804,7 +839,7 @@ describe("Table", () => {
         const config = { ...Cell.defaultConfig("text"), value: "edited" };
         await act(
           async () =>
-            await client.tables.dispatch(
+            await viewer.tables.dispatch(
               tableKey,
               table.setCell({ cell: { key, config } }),
             ),
@@ -812,7 +847,12 @@ describe("Table", () => {
         expect(await screen.findByText("edited")).toBeTruthy();
         return [...new Set(rendered())];
       };
-      return { rerender: rerenderWith, edit };
+      const renderedFor = (change: () => void): string[] => {
+        cell.mockClear();
+        act(change);
+        return [...new Set(rendered())];
+      };
+      return { rerender: rerenderWith, edit, renderedFor };
     };
 
     it.each([false, true])(
@@ -846,6 +886,35 @@ describe("Table", () => {
       async (key) => {
         const { edit } = await renderCounted({});
         expect(await edit(key)).toEqual([key]);
+      },
+    );
+
+    it.each(Cell.variantZ.options)(
+      "should render no %s cell when a color that no cell uses changes",
+      async (variant) => {
+        const { key } = await client.colors.create({
+          name: id.create(),
+          light: "#123456",
+        });
+        const fill = { type: "fixed", value: color.construct("#ff0000") } as const;
+        const { rerender, renderedFor } = await renderCounted({}, variant, fill);
+        const { result } = renderHook(() => Color.useResultList({}), { wrapper });
+        const light = () => result.current.data?.find((c) => c.key === key)?.light;
+        await waitFor(() => expect(light()).toBeDefined());
+        const next = color.construct("#654321");
+        let sent: Promise<boolean> | undefined;
+        // A control renders again when its state arrives. This flushes such a render,
+        // so the next one comes from the color alone.
+        rerender({});
+        const rendered = renderedFor(() => {
+          sent = client.colors.dispatch(
+            key,
+            clientColor.set({ path: ["light"], value: next }),
+          );
+        });
+        expect(light()).toEqual(next);
+        expect(rendered).toEqual([]);
+        await sent;
       },
     );
 
@@ -914,14 +983,121 @@ describe("Table", () => {
     });
   });
 
+  describe("copying text", () => {
+    const PERIOD = 500;
+
+    // Only the interval that reads the values is under the control of the spec.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    // Renders one selected number, whose channel reads 12.5.
+    const renderNumber = async (props: Partial<Table.TableProps> = {}) => {
+      const channel = await client.channels.create({
+        name: `copied_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const { factory, sources } = TelemTest.createChannels({ [channel.key]: 12.5 });
+      const Wrapper = await createAsyncSynnaxWrapper({
+        client,
+        additionalRegistry: {
+          ...aetherTable.REGISTRY,
+          ...readout.REGISTRY,
+          ...bandStrip.REGISTRY,
+        },
+        renderContext: recorder,
+        telemFactories: [factory],
+      });
+      const project = await client.projects.create({ name: `copied ${id.create()}` });
+      const config = { ...VALUE_CONFIG, channel: channel.key };
+      const { key: tableKey } = await client.tables.create({
+        project: project.key,
+        name: "copied_table",
+        rows: [{ key: "r0", size: ROW_SIZE, cells: [{ key: "a", config }] }],
+        columns: [{ size: COL_SIZE }],
+      });
+      await loadTable(Wrapper, tableKey);
+      const content = vi.spyOn(Cell.REGISTRY.readout, "Content");
+      const texts = vi.spyOn(aetherTable.Table.prototype, "texts");
+      const createElement = (selected: string[]) => (
+        <Table.Suspended tableKey={tableKey}>
+          <Table.Table editable visible selected={selected} {...props} />
+        </Table.Suspended>
+      );
+      const { container, rerender } = render(createElement(["a"]), {
+        wrapper: Wrapper,
+      });
+      const copy = (): string | undefined => {
+        const data: Record<string, string> = {};
+        const el = container.querySelector(".pluto-table");
+        if (el == null) return undefined;
+        const setData = (type: string, text: string) => (data[type] = text);
+        fireEvent.copy(el, { clipboardData: { setData } });
+        return data["text/plain"];
+      };
+      return {
+        content,
+        texts,
+        copy,
+        select: (selected: string[]) => rerender(createElement(selected)),
+        copyLater: (): string | undefined => {
+          vi.advanceTimersByTime(PERIOD);
+          return copy();
+        },
+        send: async (sample: number) =>
+          await act(async () => sources.get(channel.key)?.setValue(sample)),
+      };
+    };
+
+    // A table can stop to be editable while the caller still holds a selection.
+    it.each([true, false])(
+      "should give the live number, and render no cell for it, with editable %s",
+      async (editable) => {
+        const { content, copyLater, send } = await renderNumber({ editable });
+        await expect.poll(copyLater).toBe("12.50");
+        content.mockClear();
+        await send(13);
+        await expect.poll(copyLater).toBe("13.00");
+        expect(content).not.toHaveBeenCalled();
+      },
+    );
+
+    it("should give no old number for a cell that comes back in the selection", async () => {
+      const { copy, copyLater, select, send } = await renderNumber();
+      await expect.poll(copyLater).toBe("12.50");
+      select([]);
+      await send(13);
+      select(["a"]);
+      expect(copy()).toBe("");
+      await expect.poll(copyLater).toBe("13.00");
+    });
+
+    it("should read no value while the page or the table is hidden", async () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      const { texts, copyLater } = await renderNumber();
+      await expect.poll(copyLater).toBe("");
+      vi.advanceTimersByTime(10 * PERIOD);
+      expect(texts).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      await expect.poll(copyLater).toBe("12.50");
+    });
+  });
+
   describe("moving rows and columns", () => {
     const translation = (el: HTMLElement | null): xy.XY =>
       el == null
         ? xy.ZERO
-        : xy.translate(offsetOf(el.style.transform), translation(el.parentElement));
+        : xy.translate(
+            offsetOf(el.style.transform),
+            startOf(el),
+            translation(el.parentElement),
+          );
 
-    // Every element measures at the surface's top left, moved by the translate
-    // transforms on it and its ancestors, as a browser measures it.
+    // Every element measures at the surface's top left, moved by the margins and the
+    // translate transforms on it and its ancestors, as a browser measures it.
     beforeEach(() => {
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
         function (this: HTMLElement) {
@@ -1216,7 +1392,7 @@ describe("Table", () => {
       await expectStored(tableKey, CELLS);
     });
 
-    it("should blank the value cells a move displaces until it ends", async () => {
+    it("should blank the readout cells a move displaces until it ends", async () => {
       const keys = ["a", "b", "c"];
       const band = { key: "low", threshold: 0, color: "#ff0000" };
       const redline = { bands: [band], smooth: false };
@@ -1268,8 +1444,7 @@ describe("Table", () => {
     });
 
     it("should blank the state of a setpoint cell that a move displaces", async () => {
-      // Wide enough for a setpoint to show its state.
-      const size = 160;
+      const size = Table.Cell.minWidthOf(Table.Cell.defaultConfig("setpoint"));
       const keys = ["a", "b", "c"];
       const [command, state] = await client.channels.create(
         ["command", "state"].map((name) => ({
@@ -1723,16 +1898,11 @@ describe("Table", () => {
         const c = await renderSizes([]);
         const handle = c.getByLabelText(`Resize ${name}`);
         await press(handle, 20);
-        // Spec files share one Core, so a named color from another file can render all
-        // cells once. A later move shows what the drag alone renders.
-        let position = 320;
-        await waitFor(async () => {
-          content.mockClear();
-          fireEvent.pointerMove(window, at(++position));
-          await act(scheduler.nextFrame);
-          const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
-          expect(new Set(rendered)).toEqual(new Set(of));
-        });
+        content.mockClear();
+        fireEvent.pointerMove(window, at(321));
+        await act(scheduler.nextFrame);
+        const rendered = content.mock.calls.map(([{ cellKey }]) => cellKey);
+        expect(new Set(rendered)).toEqual(new Set(of));
       },
     );
 
@@ -1819,9 +1989,9 @@ describe("Table", () => {
   });
 
   describe("sparse cell configs", () => {
-    // A value cell stored with only its variant takes every other field from the
+    // A readout cell stored with only its variant takes every other field from the
     // schema defaults, so it renders instead of crashing on missing fields.
-    it("renders a value cell carrying only its variant", async () => {
+    it("renders a readout cell carrying only its variant", async () => {
       const project = await client.projects.create({ name: `sparse ${id.create()}` });
       const created = await client.tables.create({
         project: project.key,

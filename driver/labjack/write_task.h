@@ -29,6 +29,7 @@
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/labjack.h"
+#include "driver/labjack/registers.h"
 
 namespace driver::labjack {
 /// @returns the range in volts of the analog outputs of the device model.
@@ -46,6 +47,8 @@ struct OutputChan {
     synnax::channel::Channel state_ch;
     /// @brief the name of the command channel.
     std::string cmd_ch_name;
+    /// @brief the unit of the command channel.
+    synnax::channel::Unit cmd_ch_unit;
     /// @brief the key of the scale that turns the volts of the output into the unit of
     /// its commands, or nullopt when a command is the value of the port.
     std::optional<synnax::scale::Key> scale;
@@ -102,6 +105,14 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 this->channels[i]
             );
             if (!ch->enabled) continue;
+            const auto path = "channels." + std::to_string(i);
+            const auto &port = ch->cfg.port;
+            if (changes_device(port))
+                parser.field_err(
+                    path + ".port",
+                    register_name(port) +
+                        " changes the device itself. Select an output port."
+                );
             if (ch->cfg.cmd_channel == 0 || ch->cfg.state_channel == 0) {
                 parser.field_err(
                     "channels",
@@ -111,8 +122,6 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             }
             const auto cmd = ch->cfg.cmd_channel;
             const auto state = ch->cfg.state_channel;
-            const auto path = "channels." + std::to_string(i);
-            const auto &port = ch->cfg.port;
             if (!states.claim(
                     client->channels,
                     parser,
@@ -161,6 +170,7 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
             const auto it = this->outputs.find(c.key);
             if (it == this->outputs.end()) continue;
             it->second->cmd_ch_name = c.name;
+            it->second->cmd_ch_unit = common::unit_of(c);
             if (const auto &scale = it->second->scale; scale.has_value())
                 scaled.push_back({c, *scale, output_range(dev.model)});
         }
@@ -190,7 +200,8 @@ struct WriteTaskConfig : ::synnax::labjack::WriteConfig {
                 {ch->cfg.cmd_channel,
                  ch->state_ch,
                  x::telem::FLOAT64_T,
-                 ch->cmd_ch_name}
+                 ch->cmd_ch_name,
+                 ch->cmd_ch_unit}
             );
         return outs;
     }
@@ -242,13 +253,13 @@ class WriteSink final : public common::Sink {
         std::vector<common::OutputClaims::Output> outs;
         outs.reserve(ports.size());
         for (std::size_t i = 0; i < ports.size(); i++)
-            outs.push_back({.key = std::to_string(addrs[i]), .name = ports[i]});
-        auto [taken, err] = this->outputs.claim(
-            this->task,
-            this->cfg.serial,
-            this->cfg.device_name,
-            outs
-        );
+            outs.push_back({
+                .serial = this->cfg.serial,
+                .device = this->cfg.device_name,
+                .key = std::to_string(addrs[i]),
+                .name = ports[i],
+            });
+        auto [taken, err] = this->outputs.claim(this->task, outs);
         this->claims = std::move(taken);
         return err;
     }

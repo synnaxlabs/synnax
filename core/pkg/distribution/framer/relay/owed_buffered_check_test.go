@@ -36,7 +36,7 @@ var _ = Describe("Check: the owed stamps of buffered frames", func() {
 	)
 	BeforeEach(func() {
 		writes = confluence.NewStream[relay.Response](10)
-		r = MustSucceed(relay.Open(relay.Config{Writes: writes}))
+		r = openRelay(relay.Config{Writes: writes})
 		StartRun(r.Run)
 	})
 

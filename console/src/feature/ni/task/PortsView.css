@@ -14,8 +14,8 @@
     flex: 1 1 0;
     gap: 2.5rem;
     min-height: 0;
-    padding: 2rem 3rem 3rem;
-    overflow-y: auto;
+    padding: 2rem calc(3rem - var(--pluto-scrollbar-width)) 3rem 3rem;
+    overflow-y: var(--pluto-scrollbar-overflow);
 
     > :where(:not(:first-child)):not(.console-ni-ports__add) {
         padding-top: 2.5rem;
@@ -27,11 +27,12 @@
     flex: none;
 }
 
-/* The trigger reads as a small create item, as "Add channel" does. An empty select dims
-   its trigger as a placeholder, but "Add device" is an action, so it takes the color of
-   "Add channel". */
+/* The trigger reads as a create item under a list, as "Add channel" does. An empty
+   select dims its trigger as a placeholder, but "Add device" is an action, so it takes
+   the color of "Add channel". */
 .console-ni-ports__add > .console-ni-ports__trigger {
     width: auto;
+    min-height: 5.5rem;
     margin: 0 1rem 1rem;
     border-radius: var(--pluto-border-radius-small);
     color: var(--pluto-gray-l9);

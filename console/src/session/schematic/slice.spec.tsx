@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import type { UnknownAction } from "@reduxjs/toolkit";
 import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
-import { color, type sticky } from "@synnaxlabs/x";
+import { color, type sticky, uuid } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { Provider } from "react-redux";
@@ -416,27 +416,32 @@ describe("Schematic Slice", () => {
       expect(result.current).toBeNull();
     });
 
-    it("should keep the copied config for every window and document", () => {
+    it("should keep the copied properties for every window and document", () => {
       const config = createValve();
-      store.dispatch(Schematic.copyProperties({ config }));
+      const inlines = {
+        [uuid.create()]: { type: "fixed" as const, size: 31, weight: 650 },
+      };
+      store.dispatch(Schematic.copyProperties({ config, inlines }));
       const { result } = renderHook(Schematic.useSelectCopied, { wrapper });
-      expect(result.current).toEqual(config);
+      expect(result.current).toEqual({ config, inlines });
       expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
     });
 
-    it("should replace the config copied before", () => {
-      store.dispatch(Schematic.copyProperties({ config: createValve() }));
+    it("should replace the properties copied before", () => {
+      store.dispatch(Schematic.copyProperties({ config: createValve(), inlines: {} }));
       const pipe = schematic.elementConfigZ.parse({ variant: "pipe" });
-      store.dispatch(Schematic.copyProperties({ config: pipe }));
-      expect(store.getState()[Schematic.SLICE_NAME].copied?.variant).toBe("pipe");
+      store.dispatch(Schematic.copyProperties({ config: pipe, inlines: {} }));
+      expect(store.getState()[Schematic.SLICE_NAME].copied?.config.variant).toBe(
+        "pipe",
+      );
     });
   });
 
   describe("recordSymbolUse", () => {
-    const record = (...symbols: string[]) =>
-      symbols.forEach((symbol) =>
-        store.dispatch(Schematic.recordSymbolUse({ symbol })),
-      );
+    const record = (...symbols: string[]) => {
+      for (const symbol of symbols)
+        store.dispatch(Schematic.recordSymbolUse({ symbol }));
+    };
 
     it("should list the symbols placed last, newest first, for every window", () => {
       record("tank", "ball_valve");
@@ -492,11 +497,14 @@ describe("persistence", () => {
       [Schematic.SLICE_NAME]: {
         version: 1 as const,
         windows: inWindow(structuredClone(documents)),
-        copied: schematic.elementConfigZ.parse({ variant: "pipe" }),
+        copied: {
+          config: schematic.elementConfigZ.parse({ variant: "pipe" }),
+          inlines: {},
+        },
         recentSymbols: ["tank", "ball_valve"],
       },
     };
-    Schematic.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
+    for (const exclude of Schematic.PERSIST_EXCLUDE) exclude(stored);
     const purged = (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
     const { copied, recentSymbols } = stored[Schematic.SLICE_NAME];
     return Object.assign(purged, { copied, recentSymbols });
@@ -630,18 +638,22 @@ describe("sliceStateZ", () => {
     expect(parsed.windows.main.s1.legend.colors).toEqual({ a: [255, 0, 0, 1] });
   });
 
-  // A Console reads a newer session through its own schema, so a properties tab that
-  // only the newer Console has fails the parse, and the session drops the slice.
+  // A v0.62 Console stored "fill" for a tank, a tab that the form no longer has.
   it.each([
-    { tab: "arrange", verdict: "accept", success: true },
-    { tab: "future", verdict: "refuse", success: false },
-  ])("should $verdict a stored $tab properties tab", ({ tab, success }) => {
-    const stored = {
-      version: 1,
-      windows: { main: { s1: { toolbar: { propertiesTab: tab } } } },
-    };
-    expect(Schematic.sliceStateZ.safeParse(stored).success).toBe(success);
-  });
+    { stored: "arrange", loaded: "arrange" },
+    { stored: "fill", loaded: undefined },
+  ])(
+    "should load a stored $stored properties tab as $loaded and keep the rest",
+    ({ stored, loaded }) => {
+      const toolbar = { selectedTab: "properties", propertiesTab: stored };
+      const parsed = Schematic.sliceStateZ.parse({
+        version: 1,
+        windows: { main: { s1: { toolbar } } },
+      });
+      expect(parsed.windows.main.s1.toolbar.propertiesTab).toBe(loaded);
+      expect(parsed.windows.main.s1.toolbar.selectedTab).toBe("properties");
+    },
+  );
 
   it("should parse an empty slice as version 1", () => {
     expect(Schematic.sliceStateZ.parse({})).toEqual({

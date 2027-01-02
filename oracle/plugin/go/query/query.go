@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,6 @@
 package query
 
 import (
-	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -81,7 +80,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	entries := make(map[string]*outputEntry)
 	searched := make(set.Set[fieldDecl])
 	referenced := make(set.Set[fieldDecl])
-	rt := newResourceTypes(table)
+	targets := refdomain.NewTargets(table)
 	if err := checkNamespacedRetrieves(table); err != nil {
 		return nil, err
 	}
@@ -121,7 +120,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 
 	for _, e := range entries {
-		file, err := p.generateOutput(e, req, rt)
+		file, err := p.generateOutput(e, req, targets)
 		if err != nil {
 			return nil, err
 		}
@@ -135,7 +134,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 func (p *Plugin) generateOutput(
 	e *outputEntry,
 	req *plugin.Request,
-	rt resourceTypes,
+	targets refdomain.Targets,
 ) (plugin.File, error) {
 	// Every entry emits the same Retrieve, Filter, and MatchKeys names.
 	if len(e.structs) > 1 {
@@ -150,7 +149,7 @@ func (p *Plugin) generateOutput(
 		e.structs,
 		e.roots,
 		req.Resolutions,
-		rt,
+		targets,
 		req.RepoRoot,
 	)
 	if err != nil {
@@ -366,6 +365,9 @@ type retrieveInfo struct {
 	Sibling *siblingInfo
 	// Place is the sibling index of a record whose name is @index sibling, or nil.
 	Place *siblingPlace
+	// HandlePlace is the sibling index of a record whose handle is @index sibling, or
+	// nil.
+	HandlePlace *siblingPlace
 }
 
 // entryForm renders the entry type that a table of records of a Go type holds: a
@@ -415,7 +417,7 @@ func (r retrieveInfo) HasSearch() bool { return len(r.Search) > 0 }
 // Used by the template to gate the indexes struct.
 func (r retrieveInfo) HasIndexes() bool {
 	return len(r.Indexes) > 0 || len(r.Refs) > 0 || len(r.NestedRefs) > 0 ||
-		r.HasSearch() || r.Sibling != nil || r.Place != nil
+		r.HasSearch() || r.Sibling != nil || r.Place != nil || r.HandlePlace != nil
 }
 
 // HasRefs reports whether the type holds any reference.
@@ -513,33 +515,17 @@ func generateRetrieveFile(
 	structs []resolution.Type,
 	roots []resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	repoRoot string,
 ) ([]byte, error) {
-	content, conflicts, err := renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, nil,
+	return types.RenderResolved(
+		outputPath, repoRoot,
+		func(aliasOverrides map[string]string) ([]byte, map[string][]string, error) {
+			return renderRetrieveFile(
+				outputPath, structs, roots, table, targets, repoRoot, aliasOverrides,
+			)
+		},
 	)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
-	}
-	// Two packages with one name derive the same alias. Rebind them and render again.
-	var conflicted []string
-	for _, paths := range conflicts {
-		conflicted = append(conflicted, paths...)
-	}
-	overrides := naming.ImportAliases(
-		conflicted,
-		gomod.ResolveImportPath(outputPath, repoRoot, gomod.DefaultModulePrefix),
-	)
-	content, conflicts, err = renderRetrieveFile(
-		outputPath, structs, roots, table, rt, repoRoot, overrides,
-	)
-	if err == nil && len(conflicts) > 0 {
-		return nil, errors.Newf(
-			"unresolvable import alias conflicts in %s: %v", outputPath, conflicts,
-		)
-	}
-	return content, err
 }
 
 // renderRetrieveFile renders the retrieve file of outputPath, binding each import path
@@ -549,7 +535,7 @@ func renderRetrieveFile(
 	structs []resolution.Type,
 	roots []resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	repoRoot string,
 	aliasOverrides map[string]string,
 ) ([]byte, map[string][]string, error) {
@@ -574,7 +560,7 @@ func renderRetrieveFile(
 		PrimitiveMapper: goprimitives.Mapper(),
 	}
 	infos, refRoots, err := extractInfos(
-		structs, roots, table, rt, r, ctx, imps, aliasOverrides,
+		structs, roots, table, targets, r, ctx, imps, aliasOverrides,
 	)
 	if err != nil || (len(infos) == 0 && len(refRoots) == 0) {
 		return nil, nil, err
@@ -586,11 +572,11 @@ func renderRetrieveFile(
 		References: refRoots,
 		Manager:    imps,
 	}
-	var buf bytes.Buffer
-	if err := retrieveTemplate.Execute(&buf, data); err != nil {
+	content, err := plugin.Render(retrieveTemplate, data)
+	if err != nil {
 		return nil, nil, err
 	}
-	return buf.Bytes(), imps.Conflicts(), nil
+	return content, imps.Conflicts(), nil
 }
 
 // extractInfos returns the retrieves of structs and the references of roots.
@@ -598,7 +584,7 @@ func extractInfos(
 	structs []resolution.Type,
 	roots []resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 	imps *imports.Manager,
@@ -610,7 +596,7 @@ func extractInfos(
 	}
 	var infos []retrieveInfo
 	for _, typ := range structs {
-		info, err := extractRetrieveInfo(typ, table, rt, r, ctx)
+		info, err := extractRetrieveInfo(typ, table, targets, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -624,15 +610,23 @@ func extractInfos(
 				imps,
 				aliasOverrides,
 			)
-			if info.Place, err = placeOf(
-				typ,
-				info.TableName,
-				groups,
-				ctx,
-				table,
-				imps,
-				aliasOverrides,
-			); err != nil {
+			place := func(field string) (*siblingPlace, error) {
+				return placeOf(
+					typ,
+					field,
+					info.TableName,
+					groups,
+					r,
+					ctx,
+					table,
+					imps,
+					aliasOverrides,
+				)
+			}
+			if info.Place, err = place(nameField); err != nil {
+				return nil, nil, err
+			}
+			if info.HandlePlace, err = place(handleField); err != nil {
 				return nil, nil, err
 			}
 			infos = append(infos, *info)
@@ -640,7 +634,7 @@ func extractInfos(
 	}
 	var refRoots []referencesInfo
 	for _, typ := range roots {
-		info, err := extractReferencesInfo(typ, table, rt, r, ctx)
+		info, err := extractReferencesInfo(typ, table, targets, r, ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -815,7 +809,7 @@ func isDistinct(ref resolution.TypeRef, table *resolution.Table) bool {
 func extractRetrieveInfo(
 	typ resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (*retrieveInfo, error) {
@@ -824,7 +818,7 @@ func extractRetrieveInfo(
 		return nil, nil
 	}
 	indexesOnly := plugindomain.HasExprFromType(typ, "retrieve", "indexes")
-	c, err := newFieldCollector(typ, table, rt, r, ctx, indexesOnly)
+	c, err := newFieldCollector(typ, table, targets, r, ctx, indexesOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -883,7 +877,7 @@ func retrieveNoun(typ resolution.Type, name string) string {
 func newFieldCollector(
 	typ resolution.Type,
 	table *resolution.Table,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 	indexesOnly bool,
@@ -895,11 +889,11 @@ func newFieldCollector(
 	return &fieldCollector{
 		typ:         typ,
 		table:       table,
-		rt:          rt,
+		targets:     targets,
 		r:           r,
 		ctx:         ctx,
 		indexesOnly: indexesOnly,
-		ownTable:    plugindomain.GetStringFromType(typ, resourceDomain, "type"),
+		ownTable:    plugindomain.GetStringFromType(typ, "resource", "type"),
 		byField: lo.KeyBy(
 			matchers,
 			func(m matcher.Matcher) string { return m.Field.Name },
@@ -968,7 +962,7 @@ func retrieveTypeArgs(
 type fieldCollector struct {
 	typ         resolution.Type
 	table       *resolution.Table
-	rt          resourceTypes
+	targets     refdomain.Targets
 	r           *resolver.Resolver
 	ctx         *resolver.Context
 	indexesOnly bool
@@ -1003,7 +997,7 @@ func (c *fieldCollector) collect(
 		return err
 	}
 	nested, err := retrieveNestedRefs(
-		c.typ, c.ownTable, keyType, entry, c.rt, c.table, c.r, c.ctx,
+		c.typ, c.ownTable, keyType, entry, c.targets, c.table, c.r, c.ctx,
 	)
 	if err != nil {
 		return err
@@ -1199,7 +1193,16 @@ func (c *fieldCollector) addRef(field resolution.Field, hasIndex bool) error {
 			field.Name,
 		)
 	}
-	info, err := extractRef(c.typ, field, c.ownTable, false, c.rt, c.table, c.r, c.ctx)
+	info, err := extractRef(
+		c.typ,
+		field,
+		c.ownTable,
+		false,
+		c.targets,
+		c.table,
+		c.r,
+		c.ctx,
+	)
 	if err != nil {
 		return err
 	}
@@ -1377,7 +1380,7 @@ func retrieveNestedRefs(
 	typ resolution.Type,
 	ownTable, keyType string,
 	entry entryForm,
-	rt resourceTypes,
+	targets refdomain.Targets,
 	table *resolution.Table,
 	r *resolver.Resolver,
 	ctx *resolver.Context,
@@ -1391,7 +1394,17 @@ func retrieveNestedRefs(
 			return strings.Contains(ref.path, ".")
 		})
 	}
-	return renderNestedRefs(typ, walked, ownTable, keyType, entry, rt, table, r, ctx)
+	return renderNestedRefs(
+		typ,
+		walked,
+		ownTable,
+		keyType,
+		entry,
+		targets,
+		table,
+		r,
+		ctx,
+	)
 }
 
 // checkSearchCollisions errors when an index or reference takes the name of the search
@@ -1540,6 +1553,9 @@ type indexes struct {
 {{- end}}
 {{- with $ret.Place}}
 	sibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.Entry}}, {{.Group}}Sibling]
+{{- end}}
+{{- with $ret.HandlePlace}}
+	handleSibling *gorp.UniqueIndex[{{$ret.KeyType}}, {{$ret.Entry}}, {{.Group}}Sibling]
 {{- end}}
 }
 
@@ -1724,6 +1740,9 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- with $ret.Place}}
 		sibling: {{.Group}}NewNameIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, siblingOf),
 {{- end}}
+{{- with $ret.HandlePlace}}
+		handleSibling: {{.Group}}NewHandleIndex({{if .Space}}{{printf "%q" .Space}}{{else}}tableName{{end}}, handleSiblingOf),
+{{- end}}
 	}
 }
 {{- with $ret.Place}}
@@ -1732,23 +1751,7 @@ func newIndexes({{refParams $ret.Inputs}}) indexes {
 {{- if .Exempt}}, and false when e can
 // share its name{{end}}.
 func siblingOf({{$ret.Param}}) ({{.Group}}Sibling, bool) {
-{{- if .Exempt}}
-	if {{.Exempt}} {
-		return {{.Group}}Sibling{}, false
-	}
-{{- end}}
-	s := {{.Group}}Sibling{Name: e.{{.Name}}}
-{{- if .Parent}}
-	if e.{{.Parent}} != nil {
-		s.Parent = *e.{{.Parent}}
-	}
-{{- end}}
-{{- if .Project}}
-	if {{if .Parent}}e.{{.Parent}} == nil && {{end}}e.{{.Project}} != nil {
-		s.Project = *e.{{.Project}}
-	}
-{{- end}}
-	return s, true
+{{- template "place" .}}
 }
 
 // named returns table with the rule that keeps the names of its records unique.
@@ -1772,6 +1775,38 @@ func (i indexes) named(
 	}
 }
 {{- end}}
+{{- with $ret.HandlePlace}}
+
+// handleSiblingOf returns the place of the handle of e among the {{$ret.GoName}}
+// records
+{{- if .Exempt}}, and false
+// when e can share its handle{{end}}.
+func handleSiblingOf({{$ret.Param}}) ({{.Group}}Sibling, bool) {
+{{- template "place" .}}
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[{{$ret.KeyType}}, {{$ret.Entry}}],
+) {{.Group}}HandledTable[{{$ret.KeyType}}, {{$ret.Entry}}] {
+	return {{.Group}}HandledTable[{{$ret.KeyType}}, {{$ret.Entry}}]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func({{$ret.Param}}) string { return e.{{.Name}} },
+{{- if .IsUnion}}
+		SetHandle: func({{$ret.Param}}, handle {{.HandleType}}) {
+			base := e.Base()
+			base.Handle = handle
+			e.SetBase(base)
+		},
+{{- else}}
+		SetHandle: func({{$ret.Param}}, handle {{.HandleType}}) { e.{{.Handle}} = handle },
+{{- end}}
+	}
+}
+{{- end}}
 
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
@@ -1785,6 +1820,9 @@ func (i indexes) all() []gorp.Index[{{$ret.KeyType}}, {{$ret.Entry}}] {
 {{- end}}
 {{- if or $ret.Sibling $ret.Place}}
 		i.sibling,
+{{- end}}
+{{- if $ret.HandlePlace}}
+		i.handleSibling,
 {{- end}}
 	}
 }
@@ -2209,5 +2247,25 @@ func {{$root.FuncName}}({{refParams $root.Inputs}}) []gorp.Reference[{{$root.Key
 				{{.CheckBody -}}
 			},
 {{- end}}
-		}){{end}}`),
+		}){{end}}{{- define "place"}}
+
+{{- if .Exempt}}
+	if {{.Exempt}} {
+		return {{.Group}}Sibling{}, false
+	}
+{{- end}}
+	s := {{.Group}}Sibling{Name: {{if .Handle}}string(e.{{.Handle}}){{else}}e.{{.Name}}{{end}}}
+{{- if .Parent}}
+	if e.{{.Parent}} != nil {
+		s.Parent = *e.{{.Parent}}
+	}
+{{- end}}
+{{- if .Project}}
+	if {{if .Parent}}e.{{.Parent}} == nil && {{end}}e.{{.Project}} != nil {
+		s.Project = *e.{{.Project}}
+	}
+{{- end}}
+	return s, true
+{{- end}}
+`),
 )

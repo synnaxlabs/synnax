@@ -8,12 +8,14 @@
 // included in the file licenses/APL.txt.
 
 import type { scale } from "@synnaxlabs/client";
+import { unit } from "@synnaxlabs/x";
 
 /**
- * @returns whether the scale takes a raw reading in the unit. An empty unit is one that
- * nobody stated, so it fits every scale.
+ * @returns whether the scale takes a raw reading in the unit. A unit that nobody
+ * stated, or that Synnax does not know, fits every scale. The Core checks the same at
+ * deploy.
  */
 export const fits = (
   { rawUnit }: Pick<scale.Scale, "rawUnit">,
-  unit: string,
-): boolean => unit === "" || rawUnit === "" || rawUnit === unit;
+  inputUnit: string,
+): boolean => !unit.differ(rawUnit, inputUnit);

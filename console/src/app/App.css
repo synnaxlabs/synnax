@@ -51,12 +51,26 @@ body {
     }
 }
 
-::-webkit-scrollbar {
-    width: 1rem;
-    height: 1rem;
+/* A box that scrolls up and down always keeps the room of its bar, so a bar that shows
+   moves nothing. Firefox ignores the bar styles below, and there a bar takes room only
+   while it shows. */
+:root {
+    --pluto-scrollbar-width: 0px;
+    --pluto-scrollbar-overflow: auto;
+
+    @supports selector(::-webkit-scrollbar) {
+        --pluto-scrollbar-width: 1rem;
+        --pluto-scrollbar-overflow: scroll;
+    }
 }
 
-::-webkit-scrollbar-track {
+::-webkit-scrollbar {
+    width: var(--pluto-scrollbar-width);
+    height: var(--pluto-scrollbar-width);
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
     background: transparent;
 }
 

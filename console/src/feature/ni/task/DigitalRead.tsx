@@ -29,7 +29,6 @@ import {
   type digitalReadConfigZ,
   type DigitalReadSchemas,
 } from "@/feature/ni/task/types";
-import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<DigitalReadSchemas>>();
@@ -38,25 +37,18 @@ const Properties = () => (
   <Flex.Box x wrap>
     <Task.Fields.SampleRate />
     <Task.Fields.StreamRate />
-    <Task.FolderField />
   </Flex.Box>
 );
 
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = root.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
-  const defaultName = Task.usePlannedChannelName(
-    entry.channel,
-    device == null ? undefined : digitalInputName(ch, device),
-  );
   return (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.channel}
-      defaultName={defaultName}
       skipped={ch.disabled}
       selectable
     >
@@ -94,7 +86,6 @@ const Form: FC = () => {
       columns={LINE_COLUMNS}
       checkable
       contextMenuItems={Task.readChannelContextMenuItem}
-      resolve={null}
       map={map}
     />
   );
@@ -108,6 +99,7 @@ export const DigitalRead = Task.wrapForm({
   Form,
   schemas: DIGITAL_READ_SCHEMAS,
   deployConfigZ: deployDigitalReadConfigZ,
+  saveRule: Task.READ_RATES,
   checkDevice,
   type: "ni_digital_read",
   useRedeployTooltip: Task.useDeviceRedeployTooltip,

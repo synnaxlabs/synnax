@@ -9,6 +9,7 @@
 
 //! Downloads the source of OpenSSL and builds the static libraries that openssl-sys
 //! links. It has the part of the API of the openssl-src crate that openssl-sys calls.
+//! The library also holds the code of `openssl fipsinstall`, as `openssl_main`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +23,35 @@ const SHA256: &str = "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c4
 /// Where Strawberry Perl installs. Git Bash puts its own Perl first on the PATH, and
 /// that one cannot build for Visual C++.
 const STRAWBERRY_PERL: &str = r"C:\Strawberry\perl\bin\perl.exe";
+
+/// What `openssl fipsinstall` needs from the folder `apps`: its own file, and each command
+/// that the rest of the code calls by name.
+const COMMANDS: &[&str] = &[
+    "dgst",
+    "enc",
+    "fipsinstall",
+    "genpkey",
+    "list",
+    "openssl",
+    "version",
+];
+
+/// Takes the place of `apps/progs.c`, which names every command of `openssl`.
+const PROGS: &str = r#"
+#include "apps.h"
+#include "progs.h"
+
+extern const OPTIONS help_options[];
+int help_main(int argc, char *argv[]);
+
+FUNCTION functions[] = {
+    { FT_general, "fipsinstall", fipsinstall_main, fipsinstall_options, NULL, NULL },
+    { FT_general, "help", help_main, help_options, NULL, NULL },
+    { FT_general, "list", list_main, list_options, NULL, NULL },
+    { FT_general, "version", version_main, version_options, NULL, NULL },
+    { 0, NULL, NULL, NULL, NULL, NULL }
+};
+"#;
 
 pub struct Build(());
 
@@ -60,16 +90,22 @@ impl Build {
         let src = out.join(format!("openssl-{VERSION}"));
         remove(&root);
         remove(&src);
-        unpack(&download(), &out);
+        let url = format!(
+            "https://github.com/openssl/openssl/releases/download/openssl-{VERSION}/openssl-{VERSION}.tar.gz"
+        );
+        unpack(&fetch(&url, SHA256), &out);
 
         let msvc = target.contains("msvc");
         run(&mut configure(&target, &src, &root));
-        if msvc {
+        let progs = if msvc {
             // install_dev copies this file, and /Z7 makes none.
             let pdb = src.join("ossl_static.pdb");
             fs::write(&pdb, "").unwrap_or_else(|e| panic!("cannot write {pdb:?}: {e}"));
-        }
-        for goal in ["build_libs", "install_dev"] {
+            r"apps\progs.h"
+        } else {
+            "apps/progs.h"
+        };
+        for goal in ["build_libs", "install_dev", progs] {
             let mut make = if msvc {
                 cc::windows_registry::find(&target, "nmake.exe")
                     .expect("Visual Studio has no nmake.exe")
@@ -82,9 +118,52 @@ impl Build {
             }
             run(make.arg(goal).current_dir(&src));
         }
+        compile_fipsinstall(&src, msvc);
         remove(&src);
         Artifacts { root }
     }
+}
+
+/// Compiles the unchanged code of `openssl fipsinstall`, with main under another name.
+fn compile_fipsinstall(src: &Path, msvc: bool) {
+    let apps = src.join("apps");
+    let progs = apps.join("progs_fipsinstall.c");
+    fs::write(&progs, PROGS).unwrap_or_else(|e| panic!("cannot write {progs:?}: {e}"));
+    let lib = fs::read_dir(apps.join("lib"))
+        .expect("the OpenSSL source has apps/lib")
+        .map(|file| file.expect("apps/lib is readable").path())
+        .filter(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.ends_with(".c")
+                && !name.starts_with("vms_")
+                && !name.starts_with("cmp_")
+                && (msvc || name != "win32_init.c")
+        });
+    let mut build = cc::Build::new();
+    if msvc {
+        // The settings of VC-common in OpenSSL's Configurations/10-main.conf.
+        for name in [
+            "OPENSSL_SYS_WIN32",
+            "WIN32_LEAN_AND_MEAN",
+            "UNICODE",
+            "_UNICODE",
+            "_CRT_SECURE_NO_DEPRECATE",
+            "_WINSOCK_DEPRECATED_NO_WARNINGS",
+        ] {
+            build.define(name, None);
+        }
+        build.flag("/wd4090");
+    }
+    build
+        .files(COMMANDS.iter().map(|name| apps.join(format!("{name}.c"))))
+        .files(lib)
+        .file(progs)
+        .includes([src, &src.join("include"), &apps, &apps.join("include")])
+        .define("NDEBUG", None)
+        .define("main", "openssl_main")
+        .opt_level(2)
+        .warnings(false)
+        .compile("fipsinstall");
 }
 
 fn configure(target: &str, src: &Path, root: &Path) -> Command {
@@ -134,9 +213,10 @@ fn perl() -> PathBuf {
     "perl".into()
 }
 
-/// Returns the path of the source archive. It is downloaded once into Cargo's home, so
-/// later builds need no network.
-fn download() -> PathBuf {
+/// Returns the path of the file at url, which must have the SHA-256. It is downloaded
+/// once into Cargo's home, so later builds need no network. Ends the build script when
+/// the download fails.
+pub fn fetch(url: &str, sha256: &str) -> PathBuf {
     let home = env::var_os("CARGO_HOME").map_or_else(
         || {
             env::home_dir()
@@ -146,39 +226,37 @@ fn download() -> PathBuf {
         PathBuf::from,
     );
     let dir = home.join("synnax-downloads");
-    let path = dir.join(SHA256);
-    if matches(&path) {
+    let path = dir.join(sha256);
+    if matches(&path, sha256) {
         return path;
     }
-    let url = format!(
-        "https://github.com/openssl/openssl/releases/download/openssl-{VERSION}/openssl-{VERSION}.tar.gz"
-    );
     fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("cannot create {dir:?}: {e}"));
     // Two builds can download at once.
-    let tmp = dir.join(format!("{SHA256}.{}", std::process::id()));
+    let tmp = dir.join(format!("{sha256}.{}", std::process::id()));
     run(Command::new("curl")
         .args(["-fsSL", "--retry", "5", "--retry-all-errors", "-o"])
         .arg(&tmp)
-        .arg(&url));
-    if !matches(&tmp) {
+        .arg(url));
+    if !matches(&tmp, sha256) {
         let _ = fs::remove_file(&tmp);
-        panic!("{url} does not have the SHA-256 {SHA256}");
+        panic!("{url} does not have the SHA-256 {sha256}");
     }
     fs::rename(&tmp, &path).unwrap_or_else(|e| panic!("cannot create {path:?}: {e}"));
     path
 }
 
-fn matches(path: &Path) -> bool {
+fn matches(path: &Path, sha256: &str) -> bool {
     fs::read(path).is_ok_and(|bytes| {
         let hash: String = Sha256::digest(bytes)
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        hash == SHA256
+        hash == sha256
     })
 }
 
-fn unpack(archive: &Path, dir: &Path) {
+/// Unpacks the tar.gz archive into dir. Ends the build script when that fails.
+pub fn unpack(archive: &Path, dir: &Path) {
     let file = fs::File::open(archive).unwrap_or_else(|e| panic!("cannot open {archive:?}: {e}"));
     // The tar of Git Bash reads the colon in a Windows path as a host, so tar gets no
     // path.

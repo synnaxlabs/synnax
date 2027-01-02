@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,13 +45,14 @@ describe("Symbol form", () => {
   });
 
   const render = async (
-    tab: "telemetry" | "style" = "telemetry",
+    tab: "telemetry" | "control" | "style" = "telemetry",
     spec: schematic.symbol.Ref = VALVE,
     states: Partial<schematic.StateBinding>[] = [],
+    commands: schematic.CommandBinding[] = [],
   ) =>
     await renderFormSuspended(
       <Form tab={tab} onTabChange={vi.fn()} />,
-      schematic.symbolNodeConfigZ.parse({ variant: "symbol", spec, states }),
+      schematic.symbolNodeConfigZ.parse({ variant: "symbol", spec, states, commands }),
       schematic.symbolNodeConfigZ,
       wrapper,
     );
@@ -230,7 +231,9 @@ describe("Symbol form", () => {
       prompt.mockResolvedValueOnce(created.key);
       const { findByRole, value } = await render();
       fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
-      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      fireEvent.click(
+        await screen.findByRole("option", { name: "Create enumeration" }),
+      );
       await waitFor(() =>
         expect(value(path.states)).toEqual([
           schematic.stateBindingZ.parse({
@@ -302,6 +305,57 @@ describe("Symbol form", () => {
     });
   });
 
+  describe("the unit of a command with no state", () => {
+    const setup = async (units?: string) => {
+      const [psi, bar] = await client.channels.create(
+        ["psi", "bar"].map((unit) => ({
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          virtual: true,
+          unit,
+        })),
+      );
+      const symbol = await client.schematics.symbols.create({
+        name: `Vent ${id.create()}`,
+        data: schematic.symbol.specZ.parse({
+          drawing: { type: "svg", markup: "<svg/>" },
+          commands: [
+            { key: "vent", name: "Vent", value: { type: "fixed", value: 50 } },
+          ],
+        }),
+      });
+      const { findByRole, value } = await render(
+        "control",
+        { type: "custom", key: symbol.key },
+        [],
+        [{ key: "vent", channel: psi.key, units }],
+      );
+      return { psi, bar, findByRole, stored: () => value(path.commands) };
+    };
+
+    it.each([
+      ["store a unit that a person picks", undefined, /^kPa/, "kPa"],
+      ["store the unit of its channel on a pick of it", "kPa", /^psi.*Pounds/, "psi"],
+      ["drop the unit on a pick of Auto", "kPa", /^psi.*Auto/, undefined],
+    ])("should %s", async (_, before, option, units) => {
+      const { psi, findByRole, stored } = await setup(before);
+      fireEvent.click(await findByRole("button", { name: /^Unit / }));
+      fireEvent.click(await screen.findByRole("option", { name: option }));
+      await waitFor(() =>
+        expect(stored()).toEqual([{ key: "vent", channel: psi.key, units }]),
+      );
+    });
+
+    it("should drop the unit on a pick of another channel", async () => {
+      const { psi, bar, stored } = await setup("kPa");
+      fireEvent.click(await screen.findByText(psi.name));
+      await pickOption(bar.name, "Search channels...");
+      await waitFor(() =>
+        expect(stored()).toEqual([{ key: "vent", channel: bar.key }]),
+      );
+    });
+  });
+
   it("should pick the default from the entries of the enumeration", async () => {
     const { findByRole, value } = await render();
     fireEvent.click(await findByRole("button", { name: "Default" }));
@@ -348,7 +402,7 @@ describe("Symbol form", () => {
     );
     const { findByRole, findByText, value } = await render();
     fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
-    fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Create enumeration" }));
     fireEvent.click(await findByText("Local"));
     const created = await client.enumerations.create({ name: `Valve ${id.create()}` });
     link(created.key);
@@ -370,7 +424,7 @@ describe("Symbol form", () => {
     ]);
     await findByText("Closed");
     fireEvent.click(await findByRole("button", { name: /^Enumeration/ }));
-    fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Create enumeration" }));
     const [state] = Node.BUILTINS.get("valve")?.states ?? [];
     if (state?.type !== "enumeration" || state.enumeration == null)
       throw new Error("expected the valve to draw an enumeration");

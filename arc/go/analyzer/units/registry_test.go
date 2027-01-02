@@ -16,8 +16,15 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/unit"
 )
+
+// ambiguous holds the names that the shared list leaves out, because people use each
+// for two units: ton for 1,000 kg and for 2,000 lb, the others for powers of 1,000 and
+// of 1,024 bytes.
+var ambiguous = []string{"ton", "KB", "MB", "GB"}
 
 var _ = Describe("Registry", func() {
 	Describe("Resolve", func() {
@@ -85,6 +92,79 @@ var _ = Describe("Registry", func() {
 		)
 	})
 
+	Describe("In", func() {
+		DescribeTable(
+			"Should return the unit that means the same",
+			func(text, name string) {
+				want := MustBeOK(units.Resolve(name))
+				Expect(units.In(types.F64(), text)).
+					To(Equal(types.WithUnit(types.F64(), want)))
+			},
+			Entry("its own symbol", "psi", "psi"),
+			Entry("another symbol", "%", "pct"),
+			Entry("a symbol with a sign", "µs", "us"),
+			Entry("an alias", "PSI", "psi"),
+			Entry("an absolute temperature", "K", "K"),
+		)
+		DescribeTable("Should convert a unit that has no name in Arc",
+			func(text, to string, expected float64) {
+				found := units.In(types.F64(), text).Unit
+				Expect(found.Name).To(Equal(text))
+				Expect(units.ScaleFactor(found, MustBeOK(units.Resolve(to)))).
+					To(BeNumerically("~", expected, 1e-3))
+			},
+			Entry("a pressure", "inHg", "Pa", 3386.389),
+			Entry("a temperature that starts at absolute zero", "°R", "K", 5.0/9),
+		)
+		DescribeTable(
+			"Should give no size to a unit that Arc cannot convert",
+			func(text string) {
+				Expect(units.In(types.F64(), text).Unit).
+					To(Equal(&types.Unit{Name: text}))
+			},
+			Entry("a temperature with an offset", "°C"),
+			Entry("a temperature with an offset and another size", "°F"),
+			Entry("a gauge pressure", "psig"),
+			Entry("an absolute pressure", "psia"),
+			Entry("a unit of a quantity that Arc has no name for", "kg/s"),
+		)
+		DescribeTable(
+			"Should give no unit for text that names none",
+			func(text string) {
+				Expect(units.In(types.F64(), text)).To(Equal(types.F64()))
+			},
+			Entry("a unit that means two sizes", "ton"),
+			Entry("text that is no unit", "of max"),
+			Entry("no text", ""),
+		)
+		It("Should keep a whole number in ns from being a timestamp", func() {
+			t := units.In(types.I64(), "ns")
+			Expect(MustBeOK(t.ToTelem())).To(Equal(telem.Int64T))
+			Expect(units.ScaleFactor(MustBeOK(units.Resolve("ms")), t.Unit)).
+				To(Equal(1e6))
+		})
+		It("Should keep a timestamp", func() {
+			Expect(units.In(types.TimeStamp(), "psi")).To(Equal(types.TimeStamp()))
+			Expect(units.In(types.TimeStamp(), "")).To(Equal(types.TimeStamp()))
+		})
+	})
+
+	DescribeTable("InUnitOf",
+		func(t, of, expected types.Type) {
+			Expect(units.InUnitOf(t, of)).To(Equal(expected))
+		},
+		Entry("a unit", types.I64(), units.In(types.F64(), "psi"),
+			units.In(types.I64(), "psi")),
+		Entry("no unit", units.In(types.F64(), "psi"), types.F64(), types.F64()),
+		Entry("ns for a whole number", types.I64(), units.In(types.F64(), "ns"),
+			units.In(types.I64(), "ns")),
+		Entry("ns of a whole number", types.F64(), units.In(types.I64(), "ns"),
+			units.In(types.F64(), "ns")),
+		Entry("a unit for a timestamp", types.TimeStamp(),
+			units.In(types.F64(), "psi"), types.TimeStamp()),
+		Entry("the ns of a timestamp", types.I64(), types.TimeStamp(), types.I64()),
+	)
+
 	DescribeTable(
 		"Exact conversion factors",
 		func(from, to string, expected float64) {
@@ -102,6 +182,14 @@ var _ = Describe("Registry", func() {
 		Entry("psi to Pa", "psi", "Pa", 0.45359237*9.80665/(0.0254*0.0254)),
 		Entry("torr to Pa", "torr", "Pa", 101325.0/760),
 	)
+
+	It("Should hold each name that the shared list leaves out", func() {
+		for _, name := range ambiguous {
+			MustBeOK(units.Resolve(name))
+			_, ok := unit.Find(name)
+			Expect(ok).To(BeFalse(), name)
+		}
+	})
 
 	Specify("Mutating a Unit Entry Should not Modify Value in Registry", func() {
 		u := MustBeOK(units.Resolve("m"))

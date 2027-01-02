@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
@@ -194,9 +195,15 @@ func writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: config.NewTextPlacement(
+			"node_id",
+			func(c *WriteConfig) []WriteChannel { return c.Channels },
+			func(ch WriteChannel) (string, string) { return ch.Key, ch.NodeID },
+			config.NotShared,
+		),
 		Slots:           writeSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_write",
@@ -222,9 +229,15 @@ func readServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: config.NewTextPlacement(
+			"node_id",
+			func(c *ReadConfig) []ReadChannel { return c.Channels },
+			func(ch ReadChannel) (string, string) { return ch.Key, ch.NodeID },
+			config.Shared,
+		),
 		Slots:           readSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            "opc_read",
@@ -273,12 +286,28 @@ func readServiceConfig(
 				return nil
 			}
 			warning, ok, err := importTimes(ctx, tx, name, c)
-			if err != nil || !ok {
+			if err != nil {
 				return err
 			}
-			return opts.Report(ctx, tx, cfg.Status, cfg.Instrumentation, warning)
+			held, err := heldTypes(ctx, tx, cfg.Channel, c)
+			if err != nil {
+				return err
+			}
+			f := nodeFiller{held: held}
+			for i, ch := range c.Channels {
+				if ch.DataType != nil && f.clearType(ch.DataType, ch.Channel) {
+					c.Channels[i].DataType = nil
+				}
+			}
+			if !ok {
+				return nil
+			}
+			return report.Write(
+				ctx, tx, opts, cfg.Status, cfg.Instrumentation, warning,
+			)
 		},
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  validateSavedRead,
 	}
 }
 
@@ -300,6 +329,15 @@ func validateReadConfig(c *ReadConfig) error {
 		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 	}
 	return v.Error()
+}
+
+// validateSavedRead checks no rate pair under array sampling, where the stream rate has
+// no use and the Console hides it.
+func validateSavedRead(c *ReadConfig) error {
+	if _, array := c.Sampling.Variant.(ArraySampling); array {
+		return nil
+	}
+	return c.ValidateSave()
 }
 
 // scalesOf returns the scale of each enabled channel of c that uses one.

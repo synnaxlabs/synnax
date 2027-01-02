@@ -23,6 +23,7 @@ import { ChannelName } from "@/platform/task/ChannelName";
 import { ChannelSelectButton } from "@/platform/task/ChannelSelectButton";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
+import type { NamedEntry } from "@/platform/task/nameFields";
 import { Port } from "@/platform/task/port";
 import { TareButton } from "@/platform/task/TareButton";
 import type { Channel } from "@/platform/task/types";
@@ -38,14 +39,8 @@ export const LIST_WRITE_CHANNEL_COLUMNS: List.Column[] = [
   { name: "State", width: "minmax(24rem, 1fr)" },
 ];
 
-interface ItemChannel extends Channel {
-  name?: string;
-  channel?: channel.Key;
+interface ItemChannel extends Channel, Omit<NamedEntry, "key"> {
   raw?: scale.RawReadings;
-  cmdChannel?: channel.Key;
-  stateChannel?: channel.Key;
-  cmdChannelName?: string;
-  stateChannelName?: string;
 }
 
 export interface ListChannelItemProps extends List.ItemProps<string> {
@@ -58,12 +53,8 @@ export interface ListChannelItemProps extends List.ItemProps<string> {
   cmdPath?: deep.Target<channel.Key>;
   /** The bound channel, or 0 when none exists yet. A write task's command channel. */
   channel: channel.Key;
-  /** The name deploying the task gives a new channel. */
-  defaultName?: string;
   /** A write task's state channel, or 0 when none exists yet. */
   stateChannel?: channel.Key;
-  /** The name deploying the task gives a new state channel. */
-  stateDefaultName?: string;
   /** Deploying the task skips the channel. */
   skipped?: boolean;
   /** Shows a select beside each name, which picks its channel. */
@@ -110,9 +101,7 @@ export const ListChannelItem = ({
   path,
   cmdPath,
   channel,
-  defaultName,
   stateChannel,
-  stateDefaultName,
   skipped,
   selectable = false,
   tareable = false,
@@ -133,8 +122,8 @@ export const ListChannelItem = ({
         <NameCell>
           <ChannelName
             channel={channel}
+            path={cmdPath ?? deep.present(item.channel)}
             namePath={item.name}
-            defaultName={defaultName}
             skipped={skipped}
             id={getChannelNameID(rest.itemKey)}
             icon={flow}
@@ -158,8 +147,8 @@ export const ListChannelItem = ({
     const cmd = (
       <ChannelName
         channel={channel}
+        path={deep.present(item.cmdChannel)}
         namePath={item.cmdChannelName}
-        defaultName={defaultName}
         skipped={skipped}
         id={getChannelNameID(rest.itemKey, "cmd")}
         icon={flow}
@@ -168,8 +157,8 @@ export const ListChannelItem = ({
     const state = (
       <ChannelName
         channel={stateChannel}
+        path={deep.present(item.stateChannel)}
         namePath={item.stateChannelName}
-        defaultName={stateDefaultName}
         skipped={skipped}
         id={getChannelNameID(rest.itemKey, "state")}
         icon={flow}

@@ -16,7 +16,9 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -64,15 +66,12 @@ func (s *Service) Export(
 			"no config store registered for task type %q", t.Type,
 		)
 	}
-	body, err := store.Export(ctx, snap, t.Key)
+	env := imex.Envelope{Version: store.Format().Version, Type: t.Type, Name: t.Name}
+	err = store.Export(ctx, snap, t.Key, &env)
 	if errors.Is(err, query.ErrNotFound) {
-		body, err = map[string]any{}, nil
+		err = env.Encode(map[string]any{})
 	}
 	if err != nil {
-		return imex.Envelope{}, err
-	}
-	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -93,42 +92,33 @@ func (*Service) Match(map[string]any) bool { return false }
 // configures.
 func (*Service) RequiresLinks() bool { return true }
 
+// Format implements imex.Importer. It returns only the resource type for a task type
+// that has no config store, which Decode refuses.
+func (s *Service) Format(typ string) imex.Format {
+	if store, ok := s.cfg.Configs.Store(typ); ok {
+		return store.Format()
+	}
+	return imex.Format{Type: resource.TypeTask}
+}
+
 // Decode decodes env as a task file — the flat body is the task's config with the type,
 // name, and version headers stamped on top — that its Write creates as a draft on the
 // rack of the devices that its config uses, or on no rack when it uses none. The
 // version dispatches through the type's config store: legacy versions upgrade through
 // the same rewrites as the boot migration, and a version newer than the store's returns
 // a validation error. A file with no version header is a legacy Console export at
-// version zero.
+// version zero. With opts.Record, the Write replaces only the name and the config of
+// that task.
 //
-// The Write takes no parent and no group from its options: a task always parents under
-// its config record and the task group.
+// The Write creates the task in the project of a tree file (project.SharedOwner), and
+// as a global task from any other file. It takes no group from its options, because a
+// task has none.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
-	store, ok := s.cfg.Configs.Store(env.Type)
-	if !ok {
-		if retiredTypes.Contains(env.Type) {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"task type %q was removed and can no longer be imported", env.Type,
-			)
-		}
-		return nil, errors.Wrapf(
-			validate.ErrValidation, "unknown task type %q", env.Type,
-		)
-	}
-	body, err := env.Decode[map[string]any]()
+	store, body, err := s.openFile(env)
 	if err != nil {
 		return nil, err
 	}
-	delete(body, "version")
-	delete(body, "type")
-	delete(body, "name")
-	decoded, err := store.Decode(
-		ctx,
-		env.Version,
-		msgpack.EncodedJSON(body),
-		env.DecodeOptions()...,
-	)
+	decoded, err := store.Decode(ctx, env.Version, body, env.DecodeOptions()...)
 	if err != nil {
 		return nil, err
 	}
@@ -141,13 +131,80 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, err
 		}
-		t := Task{Name: env.Name, Type: env.Type, Config: config}
+		if opts.Record != nil {
+			key, err := resource.ParseUUIDKey(*opts.Record)
+			if err != nil {
+				return resource.ID{}, err
+			}
+			if _, err = s.NewWriter(tx).Apply(
+				ctx,
+				key,
+				NewSetAction(SetPayload{Path: []string{"name"}, Value: env.Name}),
+				NewSetAction(SetPayload{Path: []string{"config"}, Value: config}),
+			); err != nil {
+				return resource.ID{}, fileError(err)
+			}
+			return *opts.Record, nil
+		}
+		owner, err := project.SharedOwner(opts.Parent, opts.Tree)
+		if err != nil {
+			return resource.ID{}, err
+		}
+		t := Task{Name: env.Name, Type: env.Type, Config: config, Project: owner}
 		w := s.NewWriter(tx).WithRenameIfTaken(opts.RenameIfTaken)
 		if err := w.Create(ctx, &t); err != nil {
 			return resource.ID{}, fileError(err)
 		}
 		return ResourceID(t.Key), nil
 	}, nil
+}
+
+// Lift implements imex.Importer.
+func (s *Service) Lift(
+	ctx context.Context,
+	env imex.Envelope,
+) (imex.Envelope, error) {
+	store, body, err := s.openFile(env)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	decoded, err := store.Decode(ctx, env.Version, body, env.DecodeOptions()...)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	lifted := imex.Envelope{
+		Version: store.Format().Version, Type: env.Type, Name: env.Name,
+	}
+	if err = decoded.Encode(&lifted); err != nil {
+		return imex.Envelope{}, err
+	}
+	return lifted, nil
+}
+
+// openFile returns the config of the task of env, and the store of its type.
+func (s *Service) openFile(
+	env imex.Envelope,
+) (config.Store, msgpack.EncodedJSON, error) {
+	store, ok := s.cfg.Configs.Store(env.Type)
+	if !ok {
+		if retiredTypes.Contains(env.Type) {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"task type %q was removed and can no longer be imported", env.Type,
+			)
+		}
+		return nil, nil, errors.Wrapf(
+			validate.ErrValidation, "unknown task type %q", env.Type,
+		)
+	}
+	body, err := env.Decode[map[string]any]()
+	if err != nil {
+		return nil, nil, err
+	}
+	delete(body, "version")
+	delete(body, "type")
+	delete(body, "name")
+	return store, body, nil
 }
 
 // fileError roots each path error of a task created from a file at the file, which

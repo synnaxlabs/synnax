@@ -123,20 +123,15 @@ func (r readResolver) resolve(
 }
 
 // hash writes to h the payload of each ICD message that an enabled plain entry of cfg
-// reads, the data type of each channel that it binds, and what each scale of a
-// Sparkplug B entry does to a reading, so an edit to any of them changes the config
-// hash of the task.
+// reads, and what each scale of a Sparkplug B entry does to a reading, so an edit to
+// any of them changes the config hash of the task.
 func (r readResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	reads := readsOf(cfg)
-	if err := r.reads.Hash(ctx, snap, h, reads); err != nil {
-		return err
-	}
-	if err := r.reads.HashChannels(ctx, snap, h, reads); err != nil {
+	if err := r.reads.Hash(ctx, snap, h, readsOf(cfg)); err != nil {
 		return err
 	}
 	return r.icds.Scales().Hash(ctx, snap, h, tagScalesOf(cfg)...)
@@ -144,8 +139,7 @@ func (r readResolver) hash(
 
 // checkReferences checks each enabled entry of cfg against its ICD and its channels,
 // read through snap, as resolve does for a config that lifts nothing. It also checks
-// that each message of the entry binds a field, and that each scale takes the unit of
-// its field.
+// that each message of the entry binds a field.
 func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -155,6 +149,16 @@ func (r readResolver) checkReferences(
 		return err
 	}
 	return r.reads.CheckStart(ctx, snap, readsOf(cfg))
+}
+
+// checkUnits checks that each scale of cfg, read through snap, takes the unit of its
+// field.
+func (r readResolver) checkUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	return r.reads.CheckUnits(ctx, snap, readsOf(cfg))
 }
 
 // detachReferences removes from the plain entries of cfg each binding of a field that

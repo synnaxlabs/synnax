@@ -8,8 +8,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
-import { Note } from "@/components/note";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Note } from "@synnaxlabs/site-common/note";
 import { Problem } from "@/components/problem";
 export const components = mdxOverrides;
 
@@ -69,7 +69,7 @@ others. A file can have a heading on its first line, and its points can be in an
 
 1. Open the read task and select the input. In a Modbus, OPC UA, or Allen-Bradley task,
    click **No scale** next to the input.
-2. In **Scaling**, open **Library scale**. Select a scale, or select **New scale**.
+2. In **Scaling**, open **Library scale**. Select a scale, or select **Create scale**.
 3. For a new scale, select the kind of curve in **Scale by** and enter the unit of the
    scaled value, such as `psi`. If the form also asks for the raw unit, enter the unit
    of the raw reading, such as `V`. It asks when Synnax does not know the unit of the
@@ -137,16 +137,37 @@ const channel = {
 
 ### Units
 
+When you deploy the task, each channel takes the unit of its values: the scaled unit, or
+with no scale, the unit of the input, such as `V`. The channel of the raw readings takes
+the unit of the input. When neither says a unit, the channel keeps the one that it has.
+
+If a channel has another unit already, the Console asks before it deploys:
+
+- **New samples are in bar**: The sensor is another one. Stored samples keep their unit.
+- **It was always bar**: The old unit was wrong. Stored samples become bar too, and
+  their numbers stay the same.
+
+For each answer, the Console lists the automations, calculations, and tasks that need
+attention. A deploy from code gives only new samples the unit. See
+[change the unit of a channel](/reference/channels#can-i-change-the-unit-of-a-channel).
+
+When you remove the scale of an input that has no unit of its own, such as a Modbus
+register, the channel keeps the scaled unit. To take it off, click **Remove unit** in
+**Scaling**, or clear the unit on the page of the channel. In code, set an empty unit.
+
 When Synnax knows the unit of an input or output and the unit that its scale takes, and
-the two are different, the task does not start. A unit that Synnax does not know, or no
-unit, passes the check.
+the two are different, the task does not start. Two ways to write one unit, such as
+`degC` and `°C`, pass the check. So does a unit that Synnax does not know, or no unit.
 
 ### Data types
 
 The task calculates each value as a `float64`, then converts it to the data type of the
 channel. A new channel of a scaled input is a `float64`. When you deploy a task that has
 a scaled input on an integer channel, the Core changes the channel to `float64`, so each
-value keeps its fraction. Samples that are already stored keep their data type.
+value keeps its fraction. Samples that are already stored keep their data type. The
+Console asks first when an automation or calculation
+[will not start again](/reference/channels#can-i-change-the-data-type-of-a-channel) with
+the new type.
 
 <Divider.Divider x />
 
@@ -172,36 +193,31 @@ channel gets after a redeploy.
   </Fragment>
   <Fragment slot="python">
 
-Create a channel for the raw readings, then give its key to the input as `raw`:
+Give the input a `raw`. When you configure the task, the Core creates the raw channel
+and names it after the channel of the input, such as `tank_pressure_raw`:
 
 ```python
-raw = client.channels.create(name="tank_pressure_raw", data_type="float64")
-
 channel = sy.labjack.AnalogReadChannel(
     port="AIN0",
     channel=pressure.key,
     scale=scale.key,
-    raw=sy.scale.RawReadings(channel=raw.key),
+    raw=sy.scale.RawReadings(),
 )
 ```
 
   </Fragment>
   <Fragment slot="typescript">
 
-Create a channel for the raw readings, then give its key to the input as `raw`:
+Give the input a `raw`. When you configure the task, the Core creates the raw channel
+and names it after the channel of the input, such as `tank_pressure_raw`:
 
 ```typescript
-const raw = await client.channels.create({
-  name: "tank_pressure_raw",
-  dataType: "float64",
-});
-
 const channel = {
   type: "analog",
   port: "AIN0",
   channel: pressure.key,
   scale: scale.key,
-  raw: { channel: raw.key },
+  raw: { channel: 0 },
 };
 ```
 
@@ -214,8 +230,9 @@ a register, or the value of an ICD field. It does not hold the counts of a conve
 readings too.
 
 The new raw channel goes in the folder of the input's channel. It has the same data
-type, or `float64` when that type is an integer. In code, use a `float64` channel. If
-the channel of the input is virtual, its raw channel must be virtual too.
+type, or `float64` when that type is an integer. In code, you can give your own
+`float64` channel instead. If the channel of the input is virtual, its raw channel must
+be virtual too.
 
 ### Correct old data
 
@@ -223,7 +240,7 @@ When you find that a calibration was wrong, make a
 [calculated channel](/reference/channels/calculated) from the raw channel, with the
 correct numbers:
 
-```arc
+```arc fragment
 return (tank_pressure_raw - 0.52) * 125.0
 ```
 
@@ -305,6 +322,10 @@ An output takes the same scale, used backwards. Make the scale as for an input: 
 the signal of the port, such as volts, and scaled is the command, such as psi. Then
 select it in **Scaling** of the output. In a LabJack write task, click **No scale** next
 to the output. In code, set `scale` on the channel, as for an input.
+
+The task converts each command from the unit of its channel to the scaled unit. For
+example, a command of 100 on a channel in psi becomes 6.89 on an output in bar. A deploy
+gives the scaled unit to a command channel that has none, and never changes one.
 
 The state channel holds the command, in the scaled unit. A new command or state channel
 is a `float64`. A channel that exists keeps its data type, and an integer channel holds
@@ -442,6 +463,23 @@ of a client names one. Pick another scale in each task, then delete the scale.
 
 <Problem.List>
 
+<Problem.Item message={["channel ... is in ..., but ... takes ...", "The unit of the last command on ... does not convert to ..."]}>
+<Problem.Cause>
+
+The unit of the command channel does not convert to the unit of the output. For example,
+the channel is in psi, but the output has no scale and takes volts. The task does not
+deploy. If someone changes the unit while the task runs, the task skips the commands.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Select a command channel in a unit that converts, or add a scale from volts to psi. If
+the unit of the channel is wrong,
+[correct it](/reference/channels#can-i-change-the-unit-of-a-channel).
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"... is in ..., but its scale ... takes ..."}>
 <Problem.Cause>
 
@@ -515,13 +553,14 @@ Use a channel with a number type, or select **No scale** for the input.
 <Problem.Item message={"... saves its raw readings, but has no channel for them"}>
 <Problem.Cause>
 
-The `raw` of the input has no `channel`. The Console makes the channel when you deploy
-the task, but a script must set it.
+The `raw` of the input has no `channel`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set `channel` to the key of a `float64` channel, or leave out `raw`.
+Deploy the task in the Console, or call `configure` in code. The Core then makes the
+channel. You can also set `channel` to the key of a `float64` channel, or leave out
+`raw`.
 
 </Problem.Fix>
 </Problem.Item>

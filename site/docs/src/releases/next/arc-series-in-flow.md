@@ -1,9 +1,9 @@
 ---
-section: breaking
-topic: Arc
+section: minor
 ---
 
-- A function or an expression that gives a series, such as `tank_pt -> window()`, is a
-  compile error in a flow (`E5004`). Before, it compiled, and then the task failed to
-  start on the Core. On a Driver, the next function read wrong data or stopped with an
-  error. Use the series in the body of a function, and return one value.
+- An Arc flow can carry a series from one function to the next, as in
+  `tank_pt -> window() -> peak() -> tank_pt_peak`. The next function takes a series, and
+  runs one time for each series. A channel at the end of the flow gets each item of a
+  series, 1 ns apart. Before, the program compiled, and then the task failed to start on
+  the Core. On a Driver, the next function read wrong data or stopped with an error.

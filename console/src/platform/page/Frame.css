@@ -12,9 +12,9 @@
 .console-page__nav {
     flex-shrink: 0;
     width: 40rem;
-    padding: 4rem 2rem;
+    padding: 4rem calc(2rem - var(--pluto-scrollbar-width)) 4rem 2rem;
     margin: 2rem 0 2rem 2rem;
-    overflow: hidden auto;
+    overflow: hidden var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
 
     /* Shows only the icons. The toggle and each icon keep their place in both modes. */
@@ -108,35 +108,37 @@
     }
 }
 
-/* Keeps the scroll bar's space in every section, so a section long enough to scroll
-   has the same width and place as the others. */
 .console-page__section {
     container: settings-page / inline-size;
     flex-grow: 1;
     min-width: 0;
-    overflow-y: auto;
+    overflow-y: var(--pluto-scrollbar-overflow);
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
+
+    /* Firefox shows a bar only while the section scrolls, so it keeps the room here. */
+    @supports not selector(::-webkit-scrollbar) {
+        scrollbar-gutter: stable;
+    }
 }
 
 .console-page__content {
     gap: 6rem;
     width: 100%;
-    max-width: 170rem;
-    padding: 8rem 6rem;
+    max-width: calc(170rem - var(--pluto-scrollbar-width));
+    padding: 8rem calc(6rem - var(--pluto-scrollbar-width)) 8rem 6rem;
     margin: 0 auto;
 }
 
 @container settings-page (width < 100rem) {
     .console-page__content {
         gap: 5rem;
-        padding: 5rem 4rem;
+        padding: 5rem calc(4rem - var(--pluto-scrollbar-width)) 5rem 4rem;
     }
 }
 
 @container settings-page (width < 72rem) {
     .console-page__content {
         gap: 4rem;
-        padding: 3rem 2rem;
+        padding: 3rem calc(2rem - var(--pluto-scrollbar-width)) 3rem 2rem;
     }
 }

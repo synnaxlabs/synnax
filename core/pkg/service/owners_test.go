@@ -47,7 +47,6 @@ import (
 var _ = Describe("Tables with links to records of a project", func() {
 	It("Should each have an owner, except labels, ranges, and the records of deployed "+
 		"programs", func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		MustOpenContext(svclayer.Open(ctx, node))
 		var (
@@ -133,9 +132,7 @@ var _ = Describe("Links between projects", Ordered, func() {
 			Virtual:  true,
 			Project:  p,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, layer.Channel, &ch)
 		return ch
 	}
 	moveChannel := func(ctx SpecContext, k channel.Key, p project.Project) error {

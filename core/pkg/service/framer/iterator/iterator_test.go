@@ -2753,6 +2753,87 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		)
 
 		It(
+			"Should reduce each side of a change of unit in its own groups when the read "+
+				"also runs a calculation",
+			func(ctx SpecContext) {
+				relabeled := &channel.Channel{
+					Name:     "unit_change",
+					DataType: telem.Float32T,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, relabeled)
+				other := &channel.Channel{Name: "unit_other", DataType: telem.Float32T}
+				channeltestutil.Create(ctx, node.DB, channelSvc, other)
+				keys := []cesium.ChannelKey{
+					uint32(relabeled.Key()), uint32(other.Key()),
+				}
+				write := func(unit uint16, stamps, samples telem.Series) {
+					GinkgoHelper()
+					w := MustSucceed(
+						node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+							Groups: []cesium.Group{{Keys: keys}},
+							Start:  stamps.ValueAt[telem.TimeStamp](0),
+							Types: map[cesium.ChannelKey]telem.DataType{
+								keys[0]: telem.Float32T,
+								keys[1]: telem.Float32T,
+							},
+							Units: map[cesium.ChannelKey]uint16{keys[0]: unit},
+						}),
+					)
+					MustSucceed2(w.Write(ctx, telem.MultiFrame(
+						append([]cesium.ChannelKey{w.Clocks()[0]}, keys...),
+						[]telem.Series{stamps, samples, samples},
+					), nil))
+					MustSucceed2(w.Commit(ctx, nil))
+					Expect(w.Close(ctx)).To(Succeed())
+				}
+				write(
+					0,
+					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
+					telem.NewSeriesV[float32](1, 2, 3, 4, 5, 7),
+				)
+				write(
+					1,
+					telem.NewSeriesSecondsTSV(7, 8),
+					telem.NewSeriesV[float32](10, 20),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "unit_output",
+					DataType:   telem.Float32T,
+					Expression: "return unit_other",
+				}))
+				// The 8 stamps give 2 groups of 4. The change is inside the second
+				// group.
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   []channel.Key{relabeled.Key(), calc.Key()},
+					Bounds: telem.SecondTS.Range(9 * telem.SecondTS),
+					Reduction: telem.Reduction{Variant: telem.LimitReduction{
+						Aggregation: telem.AggregationAverage,
+						PointLimit:  2,
+					}},
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+				got := iter.Value()
+				Expect(iter.Error()).To(Succeed())
+				Expect(got.Get(relabeled.Key()).Series).To(HaveExactElements(
+					SatisfyAll(
+						MatchSeriesDataV[float32](2.5, 6), HaveField("Unit", BeZero()),
+					),
+					SatisfyAll(
+						MatchSeriesDataV[float32](
+							15,
+						),
+						HaveField("Unit", Equal(uint16(1))),
+					),
+				))
+				// A channel with one unit keeps the group that the sessions share.
+				Expect(merged(got.Get(calc.Key()).Series)).
+					To(MatchSeriesDataV[float32](2.5, 10.5))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
+
+		It(
 			"Should correctly combine downsampling with calculations",
 			func(ctx SpecContext) {
 				dataCh1 := &channel.Channel{
@@ -3222,6 +3303,54 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(values[len(values)-1]).To(BeEquivalentTo(100))
 				Expect(len(values)).To(BeNumerically("<", 20))
 				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(12)))
+			},
+		)
+
+		It(
+			"Should size the groups of a constant by the busiest of its reset channels",
+			func(ctx SpecContext) {
+				createReset := func(name string, count int) channel.Key {
+					GinkgoHelper()
+					reset := &channel.Channel{Name: name, DataType: telem.BooleanT}
+					channeltestutil.Create(ctx, node.DB, channelSvc, reset)
+					stamps := make([]telem.TimeStamp, count)
+					for i := range stamps {
+						stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					}
+					writeSamples(
+						ctx,
+						node,
+						channel.Keys{reset.Key()},
+						telem.NewSeries(stamps),
+						telem.NewSeriesV(make([]bool, count)...),
+					)
+					return reset.Key()
+				}
+				busy := calculation.Window{
+					Reset: new(createReset("aggregate_reset_busy", 100)),
+				}
+				quiet := calculation.Window{
+					Reset: new(createReset("aggregate_reset_quiet", 20)),
+				}
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "aggregate_constant",
+					Expression: "return 5.0",
+					Operations: []calculation.Operation{
+						{Variant: calculation.MaxOperation{Window: busy}},
+						{Variant: calculation.MinOperation{Window: quiet}},
+					},
+				}))
+				cfg := aggregated(calc.Key())
+				cfg.Reduction = telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationAverage,
+					PointLimit:  10,
+				}}
+				v := read(ctx, iteratorSvc, cfg).Get(calc.Key())
+				Expect(v.Series).To(HaveLen(1))
+				Expect(v.Series[0]).To(MatchSeriesDataV(5.0))
+				// A group holds 10 for the 100 samples of one reset channel, and would
+				// hold 2 for the 20 of the other.
+				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
 			},
 		)
 

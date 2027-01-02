@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,6 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -332,6 +331,45 @@ var _ = Describe("Packed", func() {
 				Entry("with no samples", 0, int64(math.MaxInt64), false),
 			)
 
+			DescribeTable("NewClockPacker should fit only stamps that rise",
+				func(edit func(stamps []int64), want bool) {
+					stamps := irregular(3*segment.BlockSize/segment.StampSize-1, 9)
+					edit(stamps)
+					h := MustOpen(MustSucceed(segment.NewBudget(4, 4, goExec)).
+						Create(makeFS(), "9.seg"))
+					w := MustSucceed(segment.NewWriter(h, packedCfg(telem.TimestampT)))
+					p := MustSucceed(segment.NewClockPacker(w, math.MaxInt64))
+					Expect(p.Add(stampBytes(stamps))).To(Succeed())
+					Expect(p.Close()).To(Equal(want))
+					Expect(p.Fits()).To(Equal(want))
+				},
+				Entry("that rise", func([]int64) {}, true),
+				Entry("the first of which is the least", func(stamps []int64) {
+					stamps[0] = math.MinInt64
+				}, true),
+				Entry("that repeat in a block", func(stamps []int64) {
+					stamps[10] = stamps[9]
+				}, false),
+				Entry("that repeat across blocks", func(stamps []int64) {
+					first := segment.BlockSize / segment.StampSize
+					stamps[first] = stamps[first-1]
+				}, false),
+				Entry("that repeat in the last block", func(stamps []int64) {
+					stamps[len(stamps)-1] = stamps[len(stamps)-2]
+				}, false),
+				Entry("that fall", func(stamps []int64) {
+					stamps[10] = stamps[8]
+				}, false),
+			)
+
+			It("NewClockPacker should refuse a type that no method packs", func() {
+				h := MustOpen(MustSucceed(segment.NewBudget(4, 4, goExec)).
+					Create(makeFS(), "9.seg"))
+				w := MustSucceed(segment.NewWriter(h, packedCfg(telem.UUIDT)))
+				Expect(segment.NewClockPacker(w, math.MaxInt64)).Error().
+					To(MatchError(validate.ErrValidation))
+			})
+
 			DescribeTable("NewPacker should refuse a type that no method packs",
 				func(dt telem.DataType) {
 					Expect(segment.Packable(uint8(telem.CodeOf(dt)))).To(BeFalse())
@@ -479,9 +517,9 @@ var _ = Describe("Packed", func() {
 					got, off := make([]byte, 80), block*segment.BlockSize
 					Expect(rd.Unpack(h, s, got, off)).To(Succeed())
 					var err error
-					Expect(testing.AllocsPerRun(10, func() {
+					ExpectNoAllocs(func() {
 						err = errors.Join(err, rd.Unpack(h, s, got, off))
-					})).To(BeZero())
+					})
 					Expect(err).ToNot(HaveOccurred())
 				},
 				Entry("of runs", int64(0)),

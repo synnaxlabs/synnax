@@ -1070,12 +1070,13 @@ false by default (§4.5).
 ### 4.9 Tasks and devices
 
 **The rule**: A hardware task config holds ports, hardware facts, and scales. It holds
-no channel name, no channel data type, no index key, and no clock key. The typed device
-holds the link from a hardware address to a channel key. Each task writer derives its
-groups from its config at open and stores none, and it finds its clock again through
-continuation. A partial group from a task fails loud, as a partial index group does on
-`main`. Every Driver integration and both ICD readers change in a phase of their own
-(§5), and the Driver updates with the Core.
+no channel name, no channel data type, no index key, and no clock key. From Phase 54,
+its entries hold the link from a hardware address to a channel key, which the typed
+device holds until then. Each task writer derives its groups from its config at open and
+stores none, and it finds its clock again through continuation. A partial group from a
+task fails loud, as a partial index group does on `main`. Every Driver integration and
+both ICD readers change in a phase of their own (§5), and the Driver updates with the
+Core.
 
 | Producer                                                   | Groups                                                                                                                                                                                                                        |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1199,8 +1200,8 @@ field of its typed device in a new schema version:
 
 **Amendments to RFC 0081:**
 
-1. **§4.1**: No typed device stores an index key. Until Phase 54 takes the port maps
-   away, a channel appears once across the port maps of a device.
+1. **§4.1**: No typed device stores an index key or, from Phase 54 of this RFC, a
+   channel.
 2. **Task configs** (RFC 0081 Phase 22): A config holds the typed device key, ports,
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
@@ -1217,8 +1218,9 @@ field of its typed device in a new schema version:
    - A new entry gets a new channel. A port never brings an old channel back.
    - A blank name becomes the device name and the port, such as `daq_left_ai_0`. A taken
      name gets a number, such as `daq_left_ai_0_2`.
-   - A task has one folder for its new channels. With none, they go to the top level.
-     There is no automatic folder for a device.
+   - The name of a new channel holds its folder, such as `engine.fuel.level`. A deploy
+     makes the folders that do not exist, in the project of the task. A name with no
+     folder goes to the top level. There is no automatic folder for a device.
 4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
    unique across device types within a project's path space: the project's own devices
    and the Core-wide ones. Two projects may each hold a device named `mod1`, and a
@@ -1453,7 +1455,7 @@ Each rule closes a way to pair data with the wrong stamps and give no error.
 | Join policy and the primary                                   | the calculation service                                                                              | `arc/go`                                           | Arc flows                                                   |
 | Widening of mixed types                                       | client series libraries                                                                              | -                                                  | the Core                                                    |
 | Name proposers                                                | each integration, injected into the task service                                                     | channel and group services                         | load-time registration                                      |
-| Port to channel link                                          | the typed device (RFC 0081)                                                                          | the channel key type                               | the task config                                             |
+| Port to channel link                                          | the config entry of the task (§4.9)                                                                  | the channel key type                               | the typed device                                            |
 | Device path resolver                                          | each integration, injected at the API layer                                                          | its device package, channel paths                  | the channel service                                         |
 | Device name uniqueness                                        | a Gorp unique space over the typed device tables (RFC 0119 §4.1), then a scoped unique check in Gorp | Gorp                                               | a check across tables in a service                          |
 | The retired index table (Phase 50)                            | `core/pkg/service/channel`, written by the last composition migration                                | Gorp, Cesium's `Keys`                              | show in an API or search                                    |

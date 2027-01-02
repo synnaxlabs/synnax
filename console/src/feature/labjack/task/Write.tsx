@@ -22,6 +22,7 @@ import {
   convertPortTypeToWriteChannelType,
   convertWriteChannelTypeToPortType,
 } from "@/feature/labjack/task/convertChannelTypeToPortType";
+import { createWriteChannelOn } from "@/feature/labjack/task/createChannelOn";
 import { Port } from "@/feature/labjack/task/port";
 import { PortPicker } from "@/feature/labjack/task/PortPicker";
 import { PortsView } from "@/feature/labjack/task/PortsView";
@@ -47,7 +48,6 @@ const Properties = () => (
     <Device.Select />
     <Flex.Box x>
       <Task.Fields.StateUpdateRate />
-      <Task.FolderField />
     </Flex.Box>
   </>
 );
@@ -57,12 +57,6 @@ const commandName = (c: WriteChannel, identifier: string): string =>
   primitive.isNonZero(c.cmdChannelName)
     ? c.cmdChannelName
     : `${identifier}_${c.port}_cmd`;
-
-/** The name a channel's state channel shows by. */
-const stateName = (c: WriteChannel, identifier: string): string =>
-  primitive.isNonZero(c.stateChannelName)
-    ? c.stateChannelName
-    : `${identifier}_${c.port}_state`;
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
   device: Device.View;
@@ -84,22 +78,12 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const [scaling, setScaling] = useState(false);
   const scalePath =
     type === "analog" ? deep.variant(entry, "type", type).scale : undefined;
-  const defaultName = Task.usePlannedChannelName(
-    entry.cmdChannel,
-    commandName(item, identifier),
-  );
-  const stateDefaultName = Task.usePlannedChannelName(
-    entry.stateChannel,
-    stateName(item, identifier),
-  );
   const listItem = (
     <Task.Views.ListChannelItem
       {...rest}
       path={entry}
       channel={cmdChannel}
-      defaultName={defaultName}
       stateChannel={stateChannel}
-      stateDefaultName={stateDefaultName}
       skipped={disabled}
       selectable
     >
@@ -161,9 +145,8 @@ const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
       {scaling && scalePath != null && (
         <Scale.Drawer
           path={scalePath}
-          channel={cmdChannel}
+          channelPath={entry.cmdChannel}
           stateChannel={stateChannel}
-          defaultName={defaultName}
           channels={path.config.channels}
           unit="V"
           range={Device.DAC_RANGES[model]}
@@ -189,13 +172,6 @@ const moveTo = (
   port,
 });
 
-/** Creates a channel on the port, of the type the port takes. */
-const createChannelOn = (port: Device.AOPort | Device.DOPort): WriteChannel => ({
-  ...createWriteChannel(convertPortTypeToWriteChannelType(port.type)),
-  key: id.create(),
-  port: port.key,
-});
-
 /**
  * Creates a copy of the channel with the key, else of the last channel, on the lowest
  * free port of its type, then of the other type. Null when every port is taken.
@@ -214,7 +190,7 @@ const createNextChannel = (
     preferred === Device.DO_PORT_TYPE ? Device.AO_PORT_TYPE : Device.DO_PORT_TYPE;
   const port = Port.getOpen(channels, model, [preferred, backup]);
   if (port == null) return null;
-  if (template == null) return createChannelOn(port);
+  if (template == null) return createWriteChannelOn(port);
   return {
     ...moveTo(template, convertPortTypeToWriteChannelType(port.type), port.key),
     ...Task.WRITE_CHANNEL_OVERRIDE,
@@ -243,7 +219,7 @@ const ChannelList = ({ device }: ChannelListProps) => {
         ...Device.PORTS[model][Device.AO_PORT_TYPE],
         ...Device.PORTS[model][Device.DO_PORT_TYPE],
       ]}
-      create={(_, port) => createChannelOn(port)}
+      create={(_, port) => createWriteChannelOn(port)}
       name={(c) => commandName(c, identifier)}
       compact
     />
@@ -257,7 +233,6 @@ const ChannelList = ({ device }: ChannelListProps) => {
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
-      resolve={null}
       map={map}
     />
   );

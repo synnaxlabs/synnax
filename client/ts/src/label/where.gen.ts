@@ -19,8 +19,13 @@ import {
   type Where,
 } from "@/label/types.gen";
 
-const matcher = /* @__PURE__ */ filter.createMatcher<Label, Where, "key" | "name">({
+const matcher = /* @__PURE__ */ filter.createMatcher<
+  Label,
+  Where,
+  "key" | "handle" | "name"
+>({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
 });
 
@@ -40,6 +45,8 @@ export const serverComputed = (where?: Where): boolean =>
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
 };
@@ -77,11 +84,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "name"],
+    ["and", "or", "not", "key", "handle", "name"],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name"];
+export const LIST_FIELDS: readonly string[] = ["key", "handle", "name"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Label): Cursor => ({ key: record.key }),

@@ -19,38 +19,28 @@ import (
 	"strconv"
 	"uuid"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	auth "github.com/synnaxlabs/synnax/pkg/service/http/auth/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("[^[:space:]]")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
 
-var validatePattern1 = regexp.MustCompile("^[^?#[:space:]]*$")
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern2 = regexp.MustCompile("^[^?#[:space:]]*$")
 
 // Key uniquely identifies a WebSocket server.
 type Key = uuid.UUID
-
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels struct {
-	// Channels maps the pointer of each JSON field, and the key of each other field, to
-	// the channel that holds it.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
-}
-
-// WriteChannel holds the command channel that a deploy made for one bound field.
-type WriteChannel struct {
-	// Channel is the command channel of the bound field.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
-}
 
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
@@ -69,10 +59,13 @@ type Status = status.Status[StatusDetails]
 type Server struct {
 	// Key uniquely identifies the server.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the server in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack whose Driver connects to the server.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Transport is how the Driver connects to the server: over TLS with wss://, or in
 	// plain text with ws://.
 	Transport tls.Transport `json:"transport" msgpack:"transport"`
@@ -92,14 +85,6 @@ type Server struct {
 	// server. It also bounds the messages that wait to be read. The Driver drops a
 	// larger message and warns.
 	MaxMessageSize uint32 `json:"max_message_size" msgpack:"max_message_size"`
-	// Reads holds the channels that deploying read tasks made for each message, keyed
-	// by the key of the read entry and the key of the message joined as
-	// <entry>#<message>. The next deploy reuses them.
-	Reads map[string]ReadChannels `json:"reads" msgpack:"reads"`
-	// Writes holds the command channel that deploying write tasks made for each bound
-	// field, keyed by the key of the write target and the key of the field joined as
-	// <target>#<field>. The next deploy reuses them.
-	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 	// Group is the group the server sits in, if any.
@@ -142,12 +127,14 @@ func (s *Server) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Server) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
 	if s.Name != "" {
-		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
 	}
-	v.Ternary("path", !validatePattern1.MatchString(string(s.Path)), "Path must not hold a query, a fragment, or whitespace")
+	v.Ternary("path", !validatePattern2.MatchString(string(s.Path)), "Path must not hold a query, a fragment, or whitespace")
 	v.GreaterThanEq("max_message_size", s.MaxMessageSize, 1)
 	v.LessThanEq("max_message_size", s.MaxMessageSize, 268435456)
 	v.Exec(func() error { return validate.PathedError(s.Transport.Validate(), "transport") })

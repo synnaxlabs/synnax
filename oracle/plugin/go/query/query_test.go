@@ -29,19 +29,12 @@ var _ = Describe("Go Query Plugin", func() {
 		p = query.New(query.DefaultOptions())
 	})
 
-	Describe("Plugin Interface", func() {
-		It("Should have correct name", func() {
-			Expect(p.Name()).To(Equal("go/query"))
-		})
-
-		It("Should filter on go domain", func() {
-			Expect(p.Domains()).To(Equal([]string{"go"}))
-		})
-
-		It("Should require go/types", func() {
-			Expect(p.Requires()).To(Equal([]string{"go/types"}))
-		})
-	})
+	DescribePlugin(
+		query.New(query.DefaultOptions()),
+		"go/query",
+		[]string{"go"},
+		[]string{"go/types"},
+	)
 
 	Describe("Generate", func() {
 		Context("minimal struct with no filters or search", func() {

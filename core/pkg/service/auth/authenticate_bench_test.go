@@ -96,7 +96,7 @@ func createBenchCredentials(
 ) string {
 	b.Helper()
 	ctx := b.Context()
-	h, err := pw.Hash("synnax-password")
+	h, err := pw.Hash(ctx, "synnax-password")
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/synnax/scale"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/http"
 import "schemas/x/json"
 import "schemas/x/patch"
@@ -710,14 +711,18 @@ ICD struct {
         @doc value "is the unique identifier for the ICD."
         @key
     }
-    name     string         {
+    handle   handle.Handle = "" {
+        @doc value     """
+            names the ICD in files, links, and scripts. It is unique in its project.
+        """
+        @index sibling project
+        @search
+    }
+    name     resource.Name  {
         @doc value     "is a human-readable name for the ICD."
         @index sibling project
         @index sorted
         @search
-    }
-    messages Message[] = [] {
-        @doc value "are the messages the ICD holds."
     }
     framing  Framing?       {
         @doc value """
@@ -741,6 +746,9 @@ ICD struct {
         @ref kind      place
         @ref on_delete cascade
         @ref owner
+    }
+    messages Message[] = [] {
+        @doc value "are the messages the ICD holds."
     }
 
     action Create {
@@ -783,6 +791,7 @@ ICD struct {
 
 Where filter ICD {
     key
+    handle
     projects project.Key[] {
         @cpp omit
         @doc value "matches the ICDs in any of the given projects."
@@ -822,6 +831,13 @@ ReadBinding struct {
     raw       scale.RawReadings? {
         @doc value "says where the task saves the readings, if it does."
     }
+    name      string = "" {
+        @doc value """
+            is the path of the channel that a deploy creates for the field, such as
+            engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
+            in a dot, gives the channel its default name.
+        """
+    }
 
     @doc value  "writes the value of one message field to a channel."
     @go marshal
@@ -829,17 +845,23 @@ ReadBinding struct {
 }
 
 ReadMessage struct {
-    message  MessageKey    {
+    message           MessageKey    {
         @doc value "is the key of the ICD message to read."
     }
-    time     FieldKey?     {
+    time              FieldKey?     {
         @doc value """
             is the key of the field that gives the time of the message. Absent when the
             task stamps samples on arrival, or with the timestamp of the Kafka record.
         """
     }
-    bindings ReadBinding[] = [] {
+    bindings          ReadBinding[] = [] {
         @doc value "are the fields the task reads. A field with no binding is not read."
+    }
+    disabled_bindings ReadBinding[] = [] {
+        @doc value """
+            are the fields that a person switched off. The task does not read them. Each
+            keeps its channel and its other settings for when it is switched on.
+        """
     }
 
     @doc value  "reads one message of an ICD."
@@ -949,6 +971,13 @@ WriteBinding union on type extends WriteBaseBinding {
             """
             @ts type   "string"
         }
+        name      string = "" {
+            @doc value """
+                is the path of the command channel that a deploy creates for the field,
+                such as engine.fuel.valve_cmd: its folders, then its name. Empty, or a
+                path that ends in a dot, gives the channel its default name.
+            """
+        }
 
         @doc value "fills a field with the values of a command channel."
     }
@@ -966,13 +995,19 @@ WriteBinding union on type extends WriteBaseBinding {
 }
 
 WriteMessage struct {
-    message  MessageKey     {
+    message           MessageKey     {
         @doc value "is the key of the ICD message to send."
     }
-    bindings WriteBinding[] = [] {
+    bindings          WriteBinding[] = [] {
         @doc value """
             are the fields that command channels or fixed values fill. Each other field
             sends its default.
+        """
+    }
+    disabled_bindings WriteBinding[] = [] {
+        @doc value """
+            are the fields that a person switched off. Each sends its default, and keeps
+            its channel or fixed value for when it is switched on.
         """
     }
 

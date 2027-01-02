@@ -138,7 +138,8 @@ to 400.
 - **Loading**: The provider that loads the named colors also loads the styles, at
   connect. Until they are in, and for a role that cannot read them, text on a style
   draws at 14 px and 400, so a value is never hidden. The picker and Cmd+B are off for
-  that text, so an edit never stores the stand-in size.
+  that text, so an edit never stores the stand-in size. Every role can read and use the
+  five built-ins, because a new document points at them.
 
 The React side resolves a reference to a size, a weight, and a color, and passes them to
 the canvas in the state that holds the level today. Nothing changes for each sample.
@@ -189,8 +190,9 @@ clipboard, and the Core refuses a write of it. A refused undo also stays on top 
 history and blocks the steps below it. So an undo or a redo writes the last size and
 weight of the style, which the client keeps after a delete
 (`client/ts/src/query/deleted.ts`). An edit still on its way when the style goes is
-refused and taken back, as today. Named colors take the same path, so phase 2 first
-reproduces the problem on them, and fixes both.
+refused and taken back, as today. A named color had the same problem, and the client
+cache fixes both in one place (`inlineDeleted` in `client/ts/src/query/cache.ts`): the
+undo writes the last light value of the color, as the Core does on the delete.
 
 The clipboard carries the size and the weight of each style. A paste takes them when the
 document cannot use the style: after a delete, in another project, or on another Core.

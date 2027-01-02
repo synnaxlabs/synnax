@@ -9,10 +9,10 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { Rule } from "@/components/rule";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Rule } from "@synnaxlabs/site-common/rule";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An MQTT read task subscribes to topics on a broker and records the values in their
@@ -87,23 +87,24 @@ message. To change the message, select one in the list under the topic. Each oth
 gets a new message, named after the topic. The first new message makes an ICD named
 after the broker. Click **Open in editor** to see the ICD in the ICD editor.
 
-The Console creates a channel for each field that the task reads. It names them after
-the broker, the topic, and the field. To change the name of a new channel, rename its
-field. After the task creates the channel, select the field and type a new name in
-**Channel** to rename the channel.
+The Core creates a channel for each field that the task reads. It names them after the
+broker, the topic, and the field. To change the name of a new channel, rename its field.
+After the task creates the channel, select the field and type a new name in **Name**.
 
-A message stores all of its fields when it reads a number, boolean, timestamp, or UUID
-field, or when one of its fields reads into an existing channel that stores data. A
-field that reads into an existing virtual channel does not count. A message with none of
-these fields reads its fields into
-[virtual channels](/reference/channels#virtual-channels), which store no data.
+A new channel stores its values when the message reads a number, boolean, timestamp, or
+UUID field, or when another field of the message reads into a channel that stores data.
+In any other message, a new channel is a
+[virtual channel](/reference/channels#virtual-channels), which stores no data. A field
+keeps the channel that it has, also when the message changes. To store the values of a
+field on a virtual channel, select it and set its **Channel** to **Create channel**.
 
 <Video id="hardware/mqtt/read-task" label="Create and start an MQTT read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -157,7 +158,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, mqtt } from "@synnaxlabs/client";
@@ -566,15 +568,15 @@ task.
    its ICD.
 
 The task reads each field of the message. A field keeps the channel that the topic wrote
-for the same pointer when the channel's data type fits the field, so plots and ranges
-keep their data. Otherwise, the field gets a new channel when you deploy. When the
-message has only one timestamp field, and that field has no constant default, the topic
-reads its time from that field. If the message that the topic read before is a message
-the task made, has no fields, and no other topic reads it, the Console deletes it from
-its ICD. Otherwise, it stays in its ICD. The Console knows which messages the task made
-only while the task is open. After you reload the Console or open the task again, an
-empty message stays, like one that you made in the ICD editor. **Message format** shows
-only on a topic that reads one message.
+for the same pointer, so plots and ranges keep their data. A field at another pointer,
+or one that changes between text and a number, gets a new channel when you deploy. When
+the message has only one timestamp field, and that field has no constant default, the
+topic reads its time from that field. If the message that the topic read before is a
+message the task made, has no fields, and no other topic reads it, the Console deletes
+it from its ICD. Otherwise, it stays in its ICD. The Console knows which messages the
+task made only while the task is open. After you reload the Console or open the task
+again, an empty message stays, like one that you made in the ICD editor. **Message
+format** shows only on a topic that reads one message.
 
 In code, set the `icd` of the topic, and the `message` of each item in its `messages`.
 
@@ -588,11 +590,14 @@ with, and its task tab shows **Redeploy**. To read with the new format,
 [redeploy the task](/reference/hardware/start-and-stop-tasks#apply-edits-to-a-running-task).
 In Python and TypeScript, call `task.start()` again.
 
-An edit can give a field a type that its channel cannot hold. On **Redeploy** in the
-task tab, the Console gives the field a new channel. In code, bind the field to a
-channel that fits. Until then, a start fails with **Failed to configure task**. In
-Python, `task.start()` raises that error. In TypeScript, `task.start()` does not wait
-for the result, so read the error from the status of the task. See
+An edit can give a field a type that its channel cannot hold. When the field and its
+channel both hold numbers, **Redeploy** in the task tab keeps the channel and changes
+its data type. Any other change, such as a number that becomes text, makes **Redeploy**
+fail. Set the **Channel** of the field to another channel or to **Create channel**, then
+redeploy. In code, configure the task again, with another channel or none for such a
+field. Until then, a start fails with **Failed to configure task**. In Python,
+`task.start()` raises that error. In TypeScript, `task.start()` does not wait for the
+result, so read the error from the status of the task. See
 [troubleshooting](#troubleshooting).
 
 <Divider.Divider x />
@@ -621,18 +626,19 @@ The task has no sample rate. It writes each payload when it arrives.
 
 A topic has these settings:
 
-| Field              | Default          | Notes                                                                                                    |
-| ------------------ | ---------------- | -------------------------------------------------------------------------------------------------------- |
-| `topic`            |                  | The topic to subscribe to, such as `plant/line1/sensors`.                                                |
-| `qos`              | `"at_most_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2).         |
-| `retained_ignored` | `false`          | Skips the retained message of the topic.                                                                 |
-| `time`             |                  | **Source** in the Console. The key of the timestamp field, on each message. Unset uses the arrival time. |
-| `icd`              |                  | The key of the ICD that holds the messages of the topic.                                                 |
+| Field              | Default          | Notes                                                                                            |
+| ------------------ | ---------------- | ------------------------------------------------------------------------------------------------ |
+| `topic`            |                  | The topic to subscribe to, such as `plant/line1/sensors`.                                        |
+| `qos`              | `"at_most_once"` | **Quality of service** in the Console. At most once (0), at least once (1), or exactly once (2). |
+| `retained_ignored` | `false`          | Skips the retained message of the topic.                                                         |
+| `icd`              |                  | The key of the ICD that holds the messages of the topic.                                         |
+| `messages`         | `[]`             | The messages that the topic carries. A payload is read as the message whose match rule it meets. |
 
 The `qos` values are `"at_most_once"`, `"at_least_once"`, and `"exactly_once"`. Each of
-its `messages` has the key of the `message`, its `time`, and its `bindings`. A binding
-gives the key of a `field` and the `channel` that records it. A binding of a number
-field can also give the key of a [scale](/reference/hardware/scales), and
+its `messages` has the key of the `message`, its `time`, and its `bindings`. The `time`
+(**Source** in the Console) is the key of the timestamp field. Unset uses the arrival
+time. A binding gives the key of a `field` and the `channel` that records it. A binding
+of a number field can also give the key of a [scale](/reference/hardware/scales), and
 [save its raw readings](/reference/hardware/scales#save-raw-readings).
 
 In Python, these are `PlainReadEntry`, `sy.icd.ReadMessage`, and `sy.icd.ReadBinding`.
@@ -730,8 +736,9 @@ or an **Offset** needs a float channel.
 <Problem.Fix>
 
 Change the **Type** of the field, or read it into a channel of a data type that fits.
-See [types](/reference/hardware/icds/reference#types). After an edit of the type,
-**Redeploy** in the Console gives the field a new channel.
+See [types](/reference/hardware/icds/reference#types). When the field and its channel
+both hold numbers, **Redeploy** in the Console keeps the channel and changes its data
+type.
 
 </Problem.Fix>
 </Problem.Item>

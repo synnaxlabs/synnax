@@ -23,14 +23,14 @@ export interface Lost {
   unmatched: channel.Key[];
   /** The channels that the client could not load. */
   unreadable: channel.Key[];
+  /** The channels that the Core deleted. */
+  deleted: channel.Key[];
 }
 
 /** Report is what is wrong with one part, such as a symbol, a line, or a cell. */
 export interface Report extends Lost {
   /** The name that shows for the part, or empty when none does. */
   name: string;
-  /** Whether a channel of the part no longer exists. */
-  deleted: boolean;
   /** Whether the part needs a channel and has none. */
   unset?: boolean;
   /** Parts that count as one share it, as the lines of a pipe do. */
@@ -43,10 +43,13 @@ export interface Store {
   subscribe: (onChange: () => void) => () => void;
   /** has returns whether a part with a name reports the problem of the channel. */
   has: (problem: keyof Lost, ch: channel.Key) => boolean;
-  /** all returns the live reports. Copy them to keep them. */
+  /** all returns the reports as they are now, in a map that never changes. */
   all: () => ReadonlyMap<string, Report>;
-  /** report holds what is wrong with the part until a call of the returned function. */
-  report: (key: string, report: Report) => () => void;
+  /**
+   * report holds what is wrong with one or more parts until a call of the returned
+   * function. The last report of a part wins.
+   */
+  report: (keys: string | readonly string[], report: Report) => () => void;
   /** wait marks the reports as not complete until a call of the returned function. */
   wait: () => () => void;
   /** isWaiting returns whether the reports are not complete yet. */
@@ -60,13 +63,24 @@ export interface Store {
 
 /** createStore creates an empty store. */
 export const createStore = (): Store => {
-  const reports = new Map<string, Report>();
+  // Parts that report together share an entry, so a large table costs one per group.
+  const entries = new Set<{ keys: readonly string[]; report: Report }>();
+  let reports: ReadonlyMap<string, Report> | null = null;
+  const all = (): ReadonlyMap<string, Report> => {
+    if (reports != null) return reports;
+    const next = new Map<string, Report>();
+    for (const { keys, report } of entries)
+      for (const key of keys) next.set(key, report);
+    reports = next;
+    return next;
+  };
   // How many parts with a name report each problem of each channel.
   const counts: Record<keyof Lost, Map<channel.Key, number>> = {
     stale: new Map(),
     missing: new Map(),
     unmatched: new Map(),
     unreadable: new Map(),
+    deleted: new Map(),
   };
   const waits = new Set<symbol>();
   const listeners = new observe.Observer<void>();
@@ -82,24 +96,27 @@ export const createStore = (): Store => {
     }
   };
   const changeAll = (report: Report, by: number): void => {
+    reports = null;
     if (report.name !== "") {
       change("stale", report.stale, by);
       change("missing", report.missing, by);
       change("unmatched", report.unmatched, by);
       change("unreadable", report.unreadable, by);
+      change("deleted", report.deleted, by);
     }
     notify();
   };
   return {
     subscribe: (onChange) => listeners.onChange(onChange),
     has: (problem, ch) => counts[problem].has(ch),
-    all: () => reports,
-    report: (key, report) => {
-      reports.set(key, report);
-      changeAll(report, 1);
+    all,
+    report: (keys, report) => {
+      const entry = { keys: typeof keys === "string" ? [keys] : keys, report };
+      if (entry.keys.length === 0) return () => {};
+      entries.add(entry);
+      changeAll(report, entry.keys.length);
       return () => {
-        if (reports.get(key) === report) reports.delete(key);
-        changeAll(report, -1);
+        if (entries.delete(entry)) changeAll(report, -entry.keys.length);
       };
     },
     wait: () => {

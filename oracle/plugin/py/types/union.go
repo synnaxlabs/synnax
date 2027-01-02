@@ -116,26 +116,7 @@ func processVariant(
 			)
 		}
 	}
-	if payload, ok := v.Type.Resolve(table); ok {
-		if v.Inline {
-			pform := resolution.MustForm[resolution.StructForm](payload)
-			parents := resolution.InheritedFields(
-				append(slices.Clone(form.Extends), pform.Extends...), table,
-			)
-			for _, f := range append(slices.Clone(declared), pform.Fields...) {
-				if pf, ok := parents[f.Name]; ok {
-					f = resolution.MergeOverrideField(pf, f)
-				}
-				vd.Fields = append(vd.Fields,
-					processField(f, table, data, nil))
-			}
-		} else {
-			vd.Parents = append(
-				vd.Parents,
-				buildExtendsExpr(v.Type, payload, table, data),
-			)
-		}
-	}
+	addPayload(&vd, form, v, declared, table, data)
 	hasAlias := ud.DiscAlias != "" || lo.SomeBy(
 		vd.Fields,
 		func(f fieldData) bool { return f.Alias != "" },
@@ -155,4 +136,37 @@ func processVariant(
 		vd.Parents = append(vd.Parents, "BaseModel")
 	}
 	return vd
+}
+
+// addPayload adds the payload of the variant v of form to vd: the fields of an inline
+// payload after declared, or else the payload struct as a parent.
+func addPayload(
+	vd *unionVariantData,
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	declared []resolution.Field,
+	table *resolution.Table,
+	data *templateData,
+) {
+	payload, ok := v.Type.Resolve(table)
+	if !ok {
+		return
+	}
+	if !v.Inline {
+		vd.Parents = append(
+			vd.Parents,
+			buildExtendsExpr(v.Type, payload, table, data),
+		)
+		return
+	}
+	pform := resolution.MustForm[resolution.StructForm](payload)
+	bases := resolution.InheritedFields(
+		slices.Concat(form.Extends, pform.Extends), table,
+	)
+	for _, f := range slices.Concat(declared, pform.Fields) {
+		if pf, ok := bases[f.Name]; ok {
+			f = resolution.MergeOverrideField(pf, f)
+		}
+		vd.Fields = append(vd.Fields, processField(f, table, data, nil))
+	}
 }

@@ -131,7 +131,7 @@ var _ = Describe("Server", func() {
 		),
 		Entry(
 			"a read node timeout of zero",
-			func(s *v0.Server) { s.Connection.ReadNodeTimeout = new(telem.TimeSpan(0)) },
+			func(s *v0.Server) { s.Connection.ReadNodeTimeout = 0 },
 			"read_node_timeout",
 		),
 		Entry(

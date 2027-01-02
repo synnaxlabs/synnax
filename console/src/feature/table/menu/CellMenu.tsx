@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 import { AlignItems } from "@/feature/table/menu/AlignItems";
 import { ArrangeItems } from "@/feature/table/menu/ArrangeItems";
 import { ChangeVariantItem } from "@/feature/table/menu/ChangeVariantItem";
+import { MergeItems } from "@/feature/table/menu/MergeItems";
 import { OpenLinePlotItem } from "@/feature/table/menu/OpenLinePlotItem";
 import { PropertiesItems } from "@/feature/table/menu/PropertiesItems";
 import { ViewItems } from "@/feature/table/menu/ViewItems";
@@ -36,11 +37,14 @@ export const CellMenu = (): ReactElement => {
       <Table.Menu.SelectAllItem />
       <Menu.Divider />
       <Table.Menu.InsertItems />
+      <Table.Menu.FreezeItems />
       <Menu.Divider />
       <AlignItems />
       <ArrangeItems />
+      <MergeItems />
       <Table.Menu.EditTextItem />
       <ChangeVariantItem />
+      <Table.Menu.UnitsItem />
       <Table.Menu.SelectSameTypeItem />
       <Menu.Divider />
       <Table.Menu.HistoryItems />

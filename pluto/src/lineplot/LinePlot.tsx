@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,6 +9,7 @@
 
 import {
   type channel,
+  type color as clientColor,
   DataType,
   DisconnectedError,
   lineplot,
@@ -48,7 +49,7 @@ import {
   Legend as BaseLegend,
   type LegendProps as BaseLegendProps,
 } from "@/lineplot/Legend";
-import { Line as BaseLine } from "@/lineplot/Line";
+import { Line as BaseLine, type LineProps as BaseLineProps } from "@/lineplot/Line";
 import { Measure } from "@/lineplot/measure";
 import type { measure } from "@/lineplot/measure/aether";
 import {
@@ -59,6 +60,7 @@ import {
   useLine,
   useLineCount,
   useName,
+  useProject,
   useRanges,
   useRedo,
   useRename,
@@ -77,7 +79,9 @@ import { useKey } from "@/lineplot/Suspended";
 import { Title as BaseTitle } from "@/lineplot/Title";
 import { Tooltip } from "@/lineplot/tooltip";
 import type { tooltip } from "@/lineplot/tooltip/aether";
+import { pinAxisUnits, useAxisUnits, useLineUnits } from "@/lineplot/units";
 import { Viewport as BaseViewport, type ViewportProps } from "@/lineplot/Viewport";
+import { Project } from "@/project";
 import { Ranger } from "@/ranger";
 import { Synnax } from "@/synnax";
 import { telem } from "@/telem/aether";
@@ -208,6 +212,8 @@ export interface RangeSpec {
    * ranges. Otherwise, and with no color, each line keeps its own color.
    */
   color?: color.Crude;
+  /** The stored reference that color comes from, for the legend. */
+  pickedColor?: clientColor.Ref;
   /**
    * The time that a relative x axis draws at zero. A range with no zero does not draw
    * on a relative axis.
@@ -251,6 +257,9 @@ const DIMMED_OPACITY = 0.25;
 interface LineProps {
   pKey: lineplot.Key;
   lineKey: string;
+  /** The unit of each axis of the line. */
+  xUnits: string;
+  yUnits: string;
   ranges?: RangeSpec[];
   relative: boolean;
   visible?: boolean;
@@ -299,12 +308,18 @@ const createTelemetry = (
 const Line = ({
   pKey,
   lineKey,
+  xUnits,
+  yUnits,
   ranges = [],
   relative,
   visible = true,
 }: LineProps): ReactElement => {
   const line = useLine({ key: pKey, lineKey });
   const xChannel = useXAxisChannel({ key: pKey, axisKey: "x1" });
+  const units = {
+    x: useLineUnits(xChannel, xUnits),
+    y: useLineUnits(line.yChannel, yUnits),
+  };
   const { hover, byChannel, hiddenRanges, hiddenTraces, focused } = use(HoverContext);
   const faded = focused != null && !focused.has(line.key);
   if (!relative) {
@@ -316,6 +331,7 @@ const Line = ({
             key={i}
             line={line}
             xChannel={xChannel}
+            units={units}
             window={range.window}
             aetherKey={i === 0 ? line.key : `${line.key}/${i}`}
             group={line.key}
@@ -350,6 +366,7 @@ const Line = ({
             key={key}
             line={line}
             xChannel={xChannel}
+            units={units}
             window={range.window}
             aetherKey={key}
             legend
@@ -371,6 +388,7 @@ const Line = ({
 interface TraceProps {
   line: DerivedLine;
   xChannel: channel.Key | undefined;
+  units: BaseLineProps["units"];
   window: Window;
   aetherKey: string;
   legend: boolean;
@@ -388,6 +406,7 @@ interface TraceProps {
 const Trace = ({
   line,
   xChannel,
+  units,
   window,
   aetherKey,
   legend,
@@ -413,6 +432,7 @@ const Trace = ({
       y={telemetry.y}
       spacing={telemetry.spacing}
       xChannel={xChannel}
+      units={units}
       problemGroup={key}
       visible={visible}
       legend={legend}
@@ -441,18 +461,13 @@ interface TitleProps {
 }
 
 const Title = ({ pKey: key, editable }: TitleProps): ReactElement | null => {
-  const { visible, level } = useTitle({ key });
+  const { visible, ...rest } = useTitle({ key });
   const name = useName({ key });
   const { update: rn } = useRename({});
   const handleChange = (name: string) => rn({ key, name });
   if (!visible) return null;
   return (
-    <BaseTitle
-      value={name}
-      onChange={handleChange}
-      disabled={!editable}
-      level={level}
-    />
+    <BaseTitle value={name} onChange={handleChange} disabled={!editable} {...rest} />
   );
 };
 
@@ -496,6 +511,7 @@ const Legend = ({
 }: LegendProps): ReactElement | null => {
   const { dispatch } = useDispatch();
   const legend = useLegend({ key });
+  const project = useProject({ key });
   const handlePositionChange = (next: sticky.XY) => {
     if (!editable) return;
     // The stored default means that no one moved the legend, so a drag never stores it.
@@ -506,19 +522,14 @@ const Legend = ({
   // are the line's.
   const parseLine = (entryKey: string): string | undefined =>
     ranges == null ? entryKey : parseTraceKey(entryKey, ranges)?.line;
-  const handleLineColorChange = (entryKey: string, color: color.Color) => {
+  const handleLineColorChange = (entryKey: string, color?: clientColor.Ref) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
-    dispatch({
-      key,
-      actions: [
-        lineplot.setLineColor({ key: line, color: { type: "fixed", value: color } }),
-      ],
-    });
+    if (line == null) return;
+    dispatch({ key, actions: [lineplot.setLineColor({ key: line, color })] });
   };
   const handleLineLabelChange = (entryKey: string, label: string) => {
     const line = parseLine(entryKey);
-    if (!editable || line == null) return;
+    if (line == null) return;
     dispatch({ key, actions: [lineplot.setLineLabel({ key: line, label })] });
   };
   const isFaded = (entryKey: string): boolean => {
@@ -528,17 +539,19 @@ const Legend = ({
   if (legend.hidden) return null;
   const moved = !isDefaultPosition(legend.position);
   return (
-    <BaseLegend
-      isFaded={isFaded}
-      onLineColorChange={handleLineColorChange}
-      onLineLabelChange={handleLineLabelChange}
-      onLineVisibleChange={onLineVisibleChange}
-      position={moved ? legend.position : LEGEND_START}
-      style={moved ? undefined : PLOT_AREA_STYLE}
-      onPositionChange={handlePositionChange}
-      ranges={ranges}
-      {...rest}
-    />
+    <Project.DocumentProvider value={project}>
+      <BaseLegend
+        isFaded={isFaded}
+        onLineColorChange={editable ? handleLineColorChange : undefined}
+        onLineLabelChange={editable ? handleLineLabelChange : undefined}
+        onLineVisibleChange={onLineVisibleChange}
+        position={moved ? legend.position : LEGEND_START}
+        style={moved ? undefined : PLOT_AREA_STYLE}
+        onPositionChange={handlePositionChange}
+        ranges={ranges}
+        {...rest}
+      />
+    </Project.DocumentProvider>
   );
 };
 
@@ -553,6 +566,8 @@ interface AxisChildrenProps {
 interface RuleProps {
   pKey: lineplot.Key;
   ruleKey: string;
+  /** The unit of the axis, which the position is in. Empty shows the typed units. */
+  axisUnits: string;
   editable: boolean;
   onSelectRule?: (key: string) => void;
 }
@@ -560,10 +575,11 @@ interface RuleProps {
 const Rule = ({
   pKey,
   ruleKey,
+  axisUnits,
   editable,
   onSelectRule,
 }: RuleProps): ReactElement | null => {
-  const { label, position, color, lineWidth, lineDash, units } = useRule({
+  const { axis, label, position, color, lineWidth, lineDash, units } = useRule({
     key: pKey,
     ruleKey,
   });
@@ -574,7 +590,10 @@ const Rule = ({
   const handleLabelChange = (label: string) =>
     apply(lineplot.setRuleLabel({ key: ruleKey, label }));
   const handlePositionChange = (position: number) =>
-    apply(lineplot.setRulePosition({ key: ruleKey, position }));
+    edit([
+      ...pinAxisUnits(axis, axisUnits),
+      lineplot.setRulePosition({ key: ruleKey, position }),
+    ]);
   const handleUnitsChange = (units: string) =>
     apply(lineplot.setRuleUnits({ key: ruleKey, units }));
   const handleClick = () => onSelectRule?.(ruleKey);
@@ -586,10 +605,10 @@ const Rule = ({
       color={color}
       lineWidth={lineWidth}
       lineDash={lineDash}
-      units={units}
+      units={axisUnits === "" ? units : axisUnits}
       onLabelChange={editable ? handleLabelChange : undefined}
       onPositionChange={editable ? handlePositionChange : undefined}
-      onUnitsChange={editable ? handleUnitsChange : undefined}
+      onUnitsChange={editable && axisUnits === "" ? handleUnitsChange : undefined}
       onClick={handleClick}
     />
   );
@@ -599,10 +618,17 @@ interface RulesProps {
   pKey: lineplot.Key;
   axisKey: lineplot.AxisKey;
   editable: boolean;
+  units: string;
   onSelectRule?: (key: string) => void;
 }
 
-const Rules = ({ pKey, axisKey, editable, onSelectRule }: RulesProps): ReactElement => {
+const Rules = ({
+  pKey,
+  axisKey,
+  editable,
+  units,
+  onSelectRule,
+}: RulesProps): ReactElement => {
   const ruleKeys = useAxisRuleKeys({ key: pKey, axisKey });
   return (
     <>
@@ -611,6 +637,7 @@ const Rules = ({ pKey, axisKey, editable, onSelectRule }: RulesProps): ReactElem
           key={ruleKey}
           pKey={pKey}
           ruleKey={ruleKey}
+          axisUnits={units}
           editable={editable}
           onSelectRule={onSelectRule}
         />
@@ -621,12 +648,14 @@ const Rules = ({ pKey, axisKey, editable, onSelectRule }: RulesProps): ReactElem
 
 interface YAxisProps extends AxisChildrenProps {
   axisKey: lineplot.YAxisKey;
+  xUnits: string;
   relative: boolean;
 }
 
 const YAxis = ({
   pKey: key,
   axisKey,
+  xUnits,
   editable,
   ranges,
   relative,
@@ -634,6 +663,7 @@ const YAxis = ({
   onSelectRule,
 }: YAxisProps): ReactElement => {
   const { axis, lineKeys, channels: existing } = useYAxis({ key, axisKey });
+  const units = useAxisUnits({ key, axisKey });
   const edit = useEdit(key, editable);
   const { filter, canDrop } = useChannelDrop();
   const dropProps = Haul.useDropTarget({
@@ -651,6 +681,8 @@ const YAxis = ({
     <BaseYAxis
       {...axisConfig}
       {...dropProps}
+      units={units}
+      unitsSelect={editable ? units.select : undefined}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
       showGrid={axisKey === "y1"}
@@ -661,6 +693,8 @@ const YAxis = ({
           key={lineKey}
           pKey={key}
           lineKey={lineKey}
+          xUnits={xUnits}
+          yUnits={units.units}
           ranges={ranges}
           relative={relative}
           visible={hiddenLines == null || !hiddenLines.has(lineKey)}
@@ -670,6 +704,7 @@ const YAxis = ({
         pKey={key}
         axisKey={axisKey}
         editable={editable}
+        units={units.units}
         onSelectRule={onSelectRule}
       />
     </BaseYAxis>
@@ -697,6 +732,7 @@ const XAxis = ({
   const canDrop = orRange(channelDrop.canDrop);
   const plotRanges = useRanges({ key });
   const axis = useXAxis({ key, axisKey });
+  const units = useAxisUnits({ key, axisKey });
   const dropProps = Haul.useDropTarget({
     type: "lineplot_x_axis",
     canDrop,
@@ -733,6 +769,8 @@ const XAxis = ({
     <BaseXAxis
       {...axisConfig}
       {...dropProps}
+      units={units}
+      unitsSelect={editable ? units.select : undefined}
       type={relative ? "relative" : axis.kind.type === "time" ? "time" : "linear"}
       location={AXIS_LOCATIONS[axisKey]}
       axisKey={axisKey}
@@ -744,6 +782,7 @@ const XAxis = ({
           key={yAxisKey}
           pKey={key}
           axisKey={yAxisKey}
+          xUnits={units.units}
           editable={editable}
           ranges={ranges}
           relative={relative}
@@ -755,6 +794,7 @@ const XAxis = ({
         pKey={key}
         axisKey={axisKey}
         editable={editable}
+        units={units.units}
         onSelectRule={onSelectRule}
       />
       {!relative && (
@@ -849,7 +889,7 @@ export interface LinePlotProps extends FrameProps {
    */
   onLineVisibleChange?: (key: string, visible: boolean, isolated: boolean) => void;
   onRangeVisibleChange?: (key: string, visible: boolean, isolated: boolean) => void;
-  onRangeColorChange?: (key: string, color: color.Color) => void;
+  onRangeColorChange?: BaseLegendProps["onRangeColorChange"];
   /** Called with the line under the pointer on a relative x axis, or null. */
   onHoveredChange?: (hovered: Hovered | null) => void;
 }
@@ -911,6 +951,7 @@ const legendRanges = (ranges: RangeSpec[]): BaseLegendProps["ranges"] =>
     key: r.key,
     name: r.label ?? r.key,
     color: r.color,
+    pickedColor: r.pickedColor,
     zero: r.zero,
     start:
       r.customZero === true && r.window.variant === "static"

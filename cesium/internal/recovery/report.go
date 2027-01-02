@@ -61,6 +61,10 @@ type Report struct {
 	// Unrecovered holds each segment file that the repair cannot place, which it
 	// renames <S>.seg.unrecovered unless an earlier repair did.
 	Unrecovered []RepairFile
+	// LostUnits holds, in order of key, each channel with samples in a segment that the
+	// repair places by its checksums, which do not cover its unit. Those samples get
+	// telem.UnknownUnit, also when they had no unit.
+	LostUnits []channel.Key
 	// Unnamed lists the old data files that no segment names after repair, by key
 	// and file number. Their paths are relative to the root. Each file stays in place.
 	Unnamed []string

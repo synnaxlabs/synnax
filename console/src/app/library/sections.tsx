@@ -17,12 +17,14 @@ import {
   useICDsVisible,
   useLabelsVisible,
   useScalesVisible,
+  useTextStylesVisible,
 } from "@/app/library/visible";
 import { Color } from "@/feature/color";
 import { Enumeration } from "@/feature/enumeration";
 import { ICD } from "@/feature/icd";
 import { Label } from "@/feature/label";
 import { Scale } from "@/feature/scale";
+import { Text } from "@/feature/text";
 import type { Page } from "@/platform/page";
 import { Scale as PlatformScale } from "@/platform/scale";
 import { Session } from "@/session";
@@ -62,6 +64,13 @@ export const GROUPS: Page.Group[] = [
         icon: <Icon.Swatches />,
         Content: Color.Settings,
         useVisible: useColorsVisible,
+      },
+      {
+        key: "text-styles",
+        name: "Text styles",
+        icon: <Icon.TextStyle />,
+        Content: Text.Settings,
+        useVisible: useTextStylesVisible,
       },
       {
         key: "enumerations",

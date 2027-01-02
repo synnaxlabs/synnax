@@ -119,7 +119,8 @@ var _ = Describe("Service", func() {
 	)
 	set := func(ctx SpecContext, subject resource.ID, name, plaintext string) {
 		GinkgoHelper()
-		hash := MustSucceed(passwords.Hash(plaintext))
+		// Watch can hold the one hash slot at the same time.
+		hash := MustSucceed(passwords.HashQueued(ctx, plaintext))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return passwords.NewWriter(tx).Set(ctx, subject, name, hash)
 		})).To(Succeed())

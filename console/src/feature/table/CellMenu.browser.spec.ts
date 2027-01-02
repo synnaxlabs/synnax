@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,8 +13,9 @@ import {
   panel,
   project as clientProject,
   table,
+  type text,
 } from "@synnaxlabs/client";
-import { createPanelProject } from "@synnaxlabs/client/testutil";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { clickInPage } from "@synnaxlabs/lyra/testutil";
@@ -22,8 +23,8 @@ import { Table as PTable } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { createElement, type ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { createElement, Fragment, type ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Table } from "@/feature/table";
@@ -37,6 +38,7 @@ import {
   STUB_REGISTRY,
 } from "@/feature/table/testutil";
 import { Command } from "@/platform/command";
+import { findLastButton } from "@/platform/modals/testutil";
 import {
   createControlRegistry,
   inPointer,
@@ -45,6 +47,8 @@ import {
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
+  CaptureStatuses,
+  type CaptureStatusesProps,
   createTestClientWithGrants,
   openContextMenu,
   openSubmenu,
@@ -108,7 +112,15 @@ describe("Table cell menu", () => {
     body: Partial<table.New> = createGrid(),
     { editable = true, as = client }: { editable?: boolean; as?: typeof client } = {},
   ) => {
-    const { key, store } = await renderTable(inPointer(Tab), {
+    const statuses = vi.fn<CaptureStatusesProps["onStatuses"]>();
+    const Captured = () =>
+      createElement(
+        Fragment,
+        null,
+        createElement(Tab),
+        createElement(CaptureStatuses, { onStatuses: statuses }),
+      );
+    const { key, store } = await renderTable(inPointer(Captured), {
       as,
       table: body,
       preloadedState: (key) =>
@@ -150,7 +162,7 @@ describe("Table cell menu", () => {
         return cell;
       });
     };
-    return { key, store, open, choose, select, state, retrieve, cells, elOf };
+    return { key, store, open, choose, select, state, retrieve, cells, elOf, statuses };
   };
 
   it("should offer the edits of a cell in the order of a schematic", async () => {
@@ -407,10 +419,122 @@ describe("Table cell menu", () => {
     });
   });
 
+  describe("Merge", () => {
+    const TITLE = ["a", "b", "c"];
+
+    const renderTitle = async (cells: Record<string, Cell>, selected = TITLE) => {
+      const handle = await renderMenu(selected, createGrid(cells));
+      const marks = async () =>
+        (await handle.cells(...TITLE)).map(({ merge }) => merge);
+      return { ...handle, marks };
+    };
+
+    it("should merge a title across the columns, in one step", async () => {
+      const { open, choose, marks, cells } = await renderTitle({
+        a: { config: { value: "Fuel" } },
+      });
+      await open("a");
+      await choose("Merge cells");
+      await waitFor(async () => {
+        const [first, ...others] = await marks();
+        expect(first).toBeDefined();
+        expect(others).toEqual([first, first]);
+      });
+      expect((await cells("a"))[0].config).toMatchObject({ value: "Fuel" });
+      await open("a");
+      await choose("Undo");
+      await waitFor(async () =>
+        expect(await marks()).toEqual([undefined, undefined, undefined]),
+      );
+    });
+
+    it("should ask before cells lose their content, and undo gives it back", async () => {
+      const { open, choose, marks, cells } = await renderTitle({
+        a: { config: { value: "Fuel" } },
+        c: { config: { value: "Ox" } },
+      });
+      const valueOfC = async () => (await cells("c"))[0].config;
+      await open("a");
+      await choose("Merge cells");
+      expect(await screen.findByText("Cell C1 loses its text.")).toBeDefined();
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText("Merge cells?")).toBeNull());
+      expect(await marks()).toEqual([undefined, undefined, undefined]);
+      await open("a");
+      await choose("Merge cells");
+      await screen.findByText("Merge cells?");
+      fireEvent.click(findLastButton("Merge"));
+      await waitFor(async () => expect(await valueOfC()).toMatchObject({ value: "" }));
+      expect((await marks())[2]).toBeDefined();
+      await open("a");
+      await choose("Undo");
+      await waitFor(async () =>
+        expect(await valueOfC()).toMatchObject({ value: "Ox" }),
+      );
+      expect(await marks()).toEqual([undefined, undefined, undefined]);
+    });
+
+    it("should unmerge a merged cell and keep its text in the first cell", async () => {
+      const merge = "title";
+      const { open, choose, marks, cells } = await renderTitle({
+        a: { config: { value: "Fuel" }, merge },
+        b: { merge },
+        c: { merge },
+      });
+      await open("a");
+      expect(await screen.findByText("Unmerge cells")).toBeDefined();
+      expect(screen.queryByText("Merge cells")).toBeNull();
+      await choose("Unmerge cells");
+      await waitFor(async () =>
+        expect(await marks()).toEqual([undefined, undefined, undefined]),
+      );
+      expect((await cells("a"))[0].config).toMatchObject({ value: "Fuel" });
+    });
+
+    it.each([
+      ["one cell", ["a"]],
+      ["cells that fill no block", ["a", "e"]],
+    ])("should not be there for %s", async (_, selected) => {
+      const { open } = await renderTitle({}, selected);
+      await open("a");
+      expect(await screen.findByText("Arrange")).toBeDefined();
+      expect(screen.queryByText("Merge cells")).toBeNull();
+      expect(screen.queryByText("Unmerge cells")).toBeNull();
+    });
+  });
+
+  describe("Freeze", () => {
+    it("should freeze up to a whole column, after the items that insert", async () => {
+      const { open, choose, retrieve } = await renderMenu(["a", "d"]);
+      await open("a");
+      const name = "Freeze up to column A";
+      const items = await waitFor(() => {
+        const group = readMenuLabels().find((labels) => labels.includes(name));
+        assertDefined(group);
+        return group;
+      });
+      expect(items.at(-1)).toBe(name);
+      expect(items.length).toBeGreaterThan(1);
+      await choose(name);
+      await waitFor(async () => {
+        const { frozenColumn, frozenRow, columns } = await retrieve();
+        expect(frozenColumn).toBe(columns[0].key);
+        expect(frozenRow).toBeUndefined();
+      });
+      await open("a");
+      await choose("Unfreeze columns");
+      await waitFor(async () =>
+        expect((await retrieve()).frozenColumn).toBeUndefined(),
+      );
+    });
+  });
+
   describe("properties", () => {
+    const LARGE: text.Ref = { type: "fixed", size: 27, weight: 400 };
+    const BOLD: text.Ref = { type: "fixed", size: 14, weight: 700 };
     const STYLED = {
-      a: { fillColor: RED, config: { value: "A", textColor: RED, level: "h2" } },
-      b: { borders: { bottom: LINE }, config: { value: "B", weight: 700 } },
+      a: { fillColor: RED, config: { value: "A", textColor: RED, textStyle: LARGE } },
+      b: { borders: { bottom: LINE }, config: { value: "B", textStyle: BOLD } },
     } as const satisfies Record<string, Cell>;
 
     const copyFrom = async (
@@ -437,17 +561,47 @@ describe("Table cell menu", () => {
         const [d] = await menu.cells("d");
         expect(d).toMatchObject({
           fillColor: RED,
-          config: { value: "D", textColor: RED, level: "h2" },
+          config: { value: "D", textColor: RED, textStyle: LARGE },
         });
       });
     });
 
-    it("should paste the alignment with the style, but none from a control", async () => {
-      const align = { x: "right", y: "top" } as const;
+    it("should copy the lines round a merged cell to a cell and to another one", async () => {
+      const box = { top: LINE, bottom: LINE };
+      const menu = await renderMenu(
+        ["a", "b"],
+        createGrid({
+          a: { merge: "title", borders: { ...box, left: LINE } },
+          b: { merge: "title", borders: { ...box, right: LINE } },
+          e: { merge: "label" },
+          f: { merge: "label" },
+        }),
+      );
+      await copyFrom(menu, "a", ["d", "e", "f"]);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const { rows } = await menu.retrieve();
+        const { Borders, Merge } = PTable;
+        const merges = Merge.mergesOf({ rows });
+        const drawn = (cells: string[]) =>
+          Borders.summarize(rows, merges, cells).has("outside");
+        expect([drawn(["d"]), drawn(["e", "f"])]).toEqual([true, true]);
+      });
+    });
+
+    it("should paste the whole look with the style, but no alignment from a control", async () => {
+      // The type asks for each field, so a field that a cell gains is in this spec.
+      const look: Required<ReturnType<typeof PTable.lookOf>> = {
+        fillColor: RED,
+        align: { x: "right", y: "top" },
+      };
+      const { align } = look;
       const button = { config: PTable.Cell.defaultConfig("button") };
       const menu = await renderMenu(
         ["a"],
-        createGrid({ a: { align, fillColor: RED }, b: button, e: { align } }),
+        createGrid({ a: look, b: button, e: { align } }),
       );
       const pasteStyle = async (from: string, onto: string[]) => {
         await copyFrom(menu, from, onto);
@@ -457,7 +611,7 @@ describe("Table cell menu", () => {
       };
       await pasteStyle("a", ["d", "f"]);
       await waitFor(async () =>
-        expect(await menu.cells("d", "f")).toMatchObject([{ align }, { align }]),
+        expect(await menu.cells("d", "f")).toMatchObject([look, look]),
       );
       menu.select(["b"]);
       await pasteStyle("b", ["d", "e"]);
@@ -499,10 +653,10 @@ describe("Table cell menu", () => {
       await menu.choose("All");
       await waitFor(async () => {
         const [d, e, f] = await menu.cells("d", "e", "f");
-        expect(d).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(d).toMatchObject({ fillColor: RED, config: { textStyle: LARGE } });
         expect(e).toMatchObject({
           borders: { bottom: LINE },
-          config: { value: "", weight: 700 },
+          config: { value: "", textStyle: BOLD },
         });
         expect(f.fillColor).toBeUndefined();
         expect(f.borders).toEqual({});
@@ -517,7 +671,7 @@ describe("Table cell menu", () => {
       await menu.choose("All");
       await waitFor(async () => {
         const [f] = await menu.cells("f");
-        expect(f).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(f).toMatchObject({ fillColor: RED, config: { textStyle: LARGE } });
       });
       const { rows, columns } = await menu.retrieve();
       expect([rows.length, columns.length]).toEqual([2, 3]);
@@ -548,6 +702,151 @@ describe("Table cell menu", () => {
       expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste", "Select all"]);
     });
 
+    it("should paste the size and weight of a copied style that is deleted", async () => {
+      const style = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 31,
+        weight: 650,
+      });
+      const textStyle: text.Ref = { type: "named", key: style.key };
+      const menu = await renderMenu(
+        ["a"],
+        createGrid({ a: { config: { textStyle } } }),
+      );
+      await copyFrom(menu, "a", ["d"]);
+      const { copied } = menu.store.getState()[Session.Table.SLICE_NAME];
+      expect(copied?.inlines).toMatchObject({
+        [style.key]: { type: "fixed", size: 31, weight: 650 },
+      });
+      await client.textStyles.delete(style.key);
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({
+          config: { textStyle: { type: "fixed", size: 31, weight: 650 } },
+        });
+      });
+    });
+
+    // Each window has its own client, and the windows share what was copied.
+    it("should keep a style that was copied in another window", async () => {
+      const { key, size, weight } = await client.textStyles.create({
+        name: uniqueName("style"),
+        size: 31,
+        weight: 650,
+      });
+      const textStyle: text.Ref = { type: "named", key };
+      const config = table.cellConfigZ.parse({ variant: "text", textStyle });
+      const other = createTestClient();
+      const menu = await renderMenu(["d"], createGrid(), { as: other });
+      act(() => {
+        menu.store.dispatch(
+          Session.Table.copyProperties({
+            cells: [[{ config, borders: {} }]],
+            inlines: { [key]: { type: "fixed", size, weight } },
+          }),
+        );
+      });
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({ config: { textStyle } });
+      });
+    });
+
+    describe("a copied redline", () => {
+      const createReadout = async (unit: string, threshold: number) => {
+        const { key } = await client.channels.create({
+          name: uniqueName("channel"),
+          dataType: DataType.FLOAT32,
+          virtual: true,
+          unit,
+        });
+        return table.cellConfigZ.parse({
+          variant: "readout",
+          channel: key,
+          redline: { bands: [{ key: "high", threshold, color: "#FF0000" }] },
+        });
+      };
+      const pasteRedline = async (config: table.CellConfig) => {
+        const d = { config: await createReadout("bar", 1) };
+        const as = createTestClient();
+        const menu = await renderMenu(["d"], createGrid({ d }), { as });
+        act(() => {
+          menu.store.dispatch(
+            Session.Table.copyProperties({
+              cells: [[{ config, borders: {} }]],
+              inlines: {},
+            }),
+          );
+        });
+        await menu.open("d");
+        await openSubmenu("Paste properties");
+        await menu.choose("Redline");
+        return {
+          statuses: menu.statuses,
+          cell: async () => (await menu.cells("d"))[0],
+        };
+      };
+
+      it("should convert when it comes from another window", async () => {
+        const { cell } = await pasteRedline(await createReadout("psi", 800));
+        await waitFor(async () => {
+          const bands = [{ threshold: expect.closeTo(55.158, 3) }];
+          expect(await cell()).toMatchObject({ config: { redline: { bands } } });
+        });
+      });
+
+      it("should refuse when its channel is deleted", async () => {
+        const config = await createReadout("psi", 800);
+        if (config.variant !== "readout") throw new Error("not a readout");
+        await client.channels.delete(config.channel);
+        const { statuses, cell } = await pasteRedline(config);
+        await waitFor(() =>
+          expect(statuses).toHaveBeenLastCalledWith([
+            expect.objectContaining({
+              message: "Failed to paste properties",
+              description: expect.stringContaining("a copied cell is deleted"),
+            }),
+          ]),
+        );
+        const bands = [{ threshold: 1 }];
+        expect(await cell()).toMatchObject({ config: { redline: { bands } } });
+      });
+    });
+
+    it("should paste the value of a copied color of another project", async () => {
+      const other = await client.projects.create({ name: uniqueName("project") });
+      const { key, light } = await client.colors.create({
+        name: uniqueName("color"),
+        light: "#00FF00",
+        project: other.key,
+      });
+      const owned: clientColor.Ref = { type: "named", key };
+      const config = table.cellConfigZ.parse({ variant: "text", textColor: owned });
+      const menu = await renderMenu(["d"]);
+      act(() => {
+        menu.store.dispatch(
+          Session.Table.copyProperties({
+            cells: [[{ config, fillColor: owned, borders: {} }]],
+            inlines: {},
+          }),
+        );
+      });
+      await menu.open("d");
+      await openSubmenu("Paste properties");
+      await menu.choose("Style");
+      const fixed = { type: "fixed", value: light };
+      await waitFor(async () => {
+        const [d] = await menu.cells("d");
+        expect(d).toMatchObject({ fillColor: fixed, config: { textColor: fixed } });
+      });
+    });
+
     it("should copy and paste them with the keys", async () => {
       const menu = await renderMenu(["b"], createGrid(STYLED));
       await clickInPage(menu.elOf("a"));
@@ -556,7 +855,7 @@ describe("Table cell menu", () => {
       await userEvent.keyboard("{Control>}{Alt>}v{/Alt}{/Control}");
       await waitFor(async () => {
         const [f] = await menu.cells("f");
-        expect(f).toMatchObject({ fillColor: RED, config: { level: "h2" } });
+        expect(f).toMatchObject({ fillColor: RED, config: { textStyle: LARGE } });
       });
     });
   });

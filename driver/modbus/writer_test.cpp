@@ -297,7 +297,10 @@ TEST(RegisterWriter, IllegalAddressNamesChannel) {
     fr.emplace(1, x::telem::Series(static_cast<uint16_t>(1)));
     const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
-    EXPECT_EQ(err.data(), "setpoint (holding registers 500): Illegal data address");
+    EXPECT_EQ(
+        err.data(),
+        "Channel setpoint (holding registers 500): Illegal data address"
+    );
 }
 
 /// @brief it should write the other registers when the unit refuses one, and name the
@@ -327,7 +330,7 @@ TEST(RegisterWriter, RefusedRegisterKeepsOthers) {
     const auto refused = ASSERT_NIL_P(write_refusable(writer, dev, fr));
     EXPECT_EQ(
         refused.text,
-        "speed (holding registers 0): Slave device or server failure."
+        "Channel speed (holding registers 0): Slave device or server failure."
     );
     EXPECT_EQ(refused.channels, std::vector<synnax::channel::Key>{1});
     EXPECT_EQ(slave.get_holding_register(5), 2);
@@ -402,7 +405,7 @@ TEST(RegisterBitWriter, RefusedMaskWriteKeepsOthers) {
     const auto refused = ASSERT_NIL_P(write_refusable(writer, dev, fr));
     EXPECT_EQ(
         refused.text,
-        "pump (holding registers 2): Slave device or server failure."
+        "Channel pump (holding registers 2): Slave device or server failure."
     );
     EXPECT_EQ(refused.channels, std::vector<synnax::channel::Key>{1});
     EXPECT_EQ(slave.get_holding_register(9), 0b1'0000);
@@ -449,7 +452,10 @@ TEST(RegisterBitWriter, IllegalAddressNamesChannel) {
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(1)));
     const auto err = write_frame(writer, dev, fr);
     ASSERT_OCCURRED_AS(err, device::CRITICAL_ERROR);
-    EXPECT_EQ(err.data(), "alarm (holding registers 500): Illegal data address");
+    EXPECT_EQ(
+        err.data(),
+        "Channel alarm (holding registers 500): Illegal data address"
+    );
 }
 
 /// @brief it should find a register value that covers the register of a bit.

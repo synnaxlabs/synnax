@@ -34,7 +34,7 @@ export const Measure = ({
   mode = "one",
   onModeChange,
   relative = false,
-}: MeasureProps): ReactElement => {
+}: MeasureProps): ReactElement | null => {
   const cKey = useUniqueKey(aetherKey);
   // A lifecycle with no React state: main writes every field, and the pointer reaches
   // the worker on its own.
@@ -51,33 +51,29 @@ export const Measure = ({
   const measureModeRef = useSyncedRef(mode);
 
   const handleClick: Viewport.UseHandler = ({ mode, cursor }): void => {
+    if (mode !== "click") return;
     const measureMode = measureModeRef.current;
-    if (mode === "click") {
-      const { one, two } = getSnapshot();
-      const moveToTwo = measureMode === "one" && two == null;
-      const moveToOne = measureMode === "two" && one == null;
-      const point = toCanvas(cursor);
-      setState((p) => ({ ...p, [measureMode]: point }));
-      if (moveToTwo || moveToOne) onModeChange?.(moveToTwo ? "two" : "one");
-    }
+    const { one, two } = getSnapshot();
+    const moveToTwo = measureMode === "one" && two == null;
+    const moveToOne = measureMode === "two" && one == null;
+    const point = toCanvas(cursor);
+    setState((p) => ({ ...p, [measureMode]: point }));
+    if (moveToTwo || moveToOne) onModeChange?.(moveToTwo ? "two" : "one");
   };
 
   useViewport(handleClick, "Measure.Measure");
 
+  if (onModeChange == null) return null;
   return (
     <>
-      {onModeChange != null && (
-        <>
-          <Shortcut.Handler
-            command={FIRST_POINT_COMMAND}
-            onRun={() => onModeChange("one")}
-          />
-          <Shortcut.Handler
-            command={SECOND_POINT_COMMAND}
-            onRun={() => onModeChange("two")}
-          />
-        </>
-      )}
+      <Shortcut.Handler
+        command={FIRST_POINT_COMMAND}
+        onRun={() => onModeChange("one")}
+      />
+      <Shortcut.Handler
+        command={SECOND_POINT_COMMAND}
+        onRun={() => onModeChange("two")}
+      />
     </>
   );
 };

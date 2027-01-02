@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { DataType, NotFoundError, ValidationError } from "@/index";
+import { DataType, NotFoundError, PathError, ValidationError } from "@/index";
 import type { query } from "@/query";
 import { status } from "@/status";
 import {
@@ -1254,7 +1254,7 @@ describe("fromException", () => {
     expect(s.variant).toBe("error");
     expect(s.name).toBe("");
     expect(s.message).toBe(HEADING);
-    expect(s.description).toBe("boom");
+    expect(s.description).toBe("Boom");
     expect(typeof s.details.stack).toBe("string");
     expect(s.details.error).toBeInstanceOf(Error);
   });
@@ -1266,7 +1266,7 @@ describe("fromException", () => {
     });
     expect(s.name).toBe("Main schematic");
     expect(s.message).toBe("Failed to export");
-    expect(s.description).toBe("boom");
+    expect(s.description).toBe("Boom");
   });
 
   it("should append the cause chain to the error message", () => {
@@ -1276,8 +1276,41 @@ describe("fromException", () => {
     const s = status.fromException(err, "Failed to load projects");
     expect(s.message).toBe("Failed to load projects");
     expect(s.description).toBe(
-      "failed to reconcile projects cache: projects not found: query",
+      "Failed to reconcile projects cache: projects not found: query",
     );
+  });
+
+  it("should keep the case of a quoted value at the start of the error", () => {
+    const s = status.fromException(new Error('"pump" is taken'), HEADING);
+    expect(s.description).toBe('"pump" is taken');
+  });
+
+  it.each([
+    [["name"], "Name: required"],
+    [["data_type"], 'Field "data_type": required'],
+    [["records", "0", "name"], 'Field "records.0.name": required'],
+  ])("should start the text of an error at the path %j with a word", (path, text) => {
+    const err = new PathError(path, new Error("required"));
+    expect(status.fromException(err, HEADING).description).toBe(text);
+  });
+
+  it("should not call the file before a path a field", () => {
+    const err = new PathError(["channels", "0"], new Error("required"), {
+      prefix: "events.json",
+    });
+    expect(status.fromException(err, HEADING).description).toBe(
+      "events.json: channels.0: required",
+    );
+  });
+
+  it("should keep the text of a status that a person or a script wrote", () => {
+    const written = status.create({
+      variant: "error",
+      message: "abort",
+      description: "pressure over limit",
+    });
+    const s = status.fromException(status.toError(written), HEADING);
+    expect(s.description).toBe("abort. pressure over limit");
   });
 
   it("should put the heading's description before the error", () => {
@@ -1340,7 +1373,7 @@ describe("fromException", () => {
     const err = new MessageOnlyError("outer", { cause: new Error("inner") });
     const s = status.fromException(err, HEADING);
     expect(s.message).toBe(HEADING);
-    expect(s.description).toBe("Failed to parse task config. outer: inner");
+    expect(s.description).toBe("Failed to parse task config. Outer: inner");
   });
 
   it("should leave out an empty toStatus() description", () => {
@@ -1358,7 +1391,7 @@ describe("fromException", () => {
       new Error("", { cause: new Error("inner") }),
       HEADING,
     );
-    expect(s.description).toBe("inner");
+    expect(s.description).toBe("Inner");
   });
 
   it("should merge custom toStatus() details with the stack and original error", () => {

@@ -5,9 +5,10 @@ description: "Create, open, rename, and delete projects in the Console."
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Video } from "@/components/media/Media";
-import { Hero } from "@/components/hero";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { Hero } from "@synnaxlabs/site-common/hero";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 <Hero.Hero
@@ -29,7 +30,7 @@ stand, campaign, or operator station. To arrange the visualizations in a project
 
 1. At the top of the left bar, click the project selector. It shows the initials of the
    open project.
-2. Click **New project**.
+2. Click **Create project**.
 3. Enter a name, then click **Create**.
 
 The Console opens the new project. It has one panel, **New panel**, with a **Create
@@ -52,7 +53,7 @@ create a project from a Python or TypeScript script, see
 The Console shows the panels of the selected project.
 
 When no project is open, the Console shows the **Projects** list. Select a project, or
-click **New project**.
+click **Create project**.
 
 <Video id="console/workspaces/load" label="Open a project from the projects list" />
 
@@ -60,15 +61,16 @@ click **New project**.
 
 ## Find a visualization
 
-Press **W**, or click **Visualizations** in the left bar, to open the visualizations
-toolbar. It lists the groups of the open project, then the line plots, schematics,
-tables, logs, and video views in no group. Double-click a visualization to open it in a
-tab. The toolbar shows only the open project. To see another project's visualizations,
-open that project. When you select a visualization of another project in the
-[search palette](/reference/get-started/ui-overview#search-and-command-palette), the
-Console opens that project, then the visualization.
+Press <Keys keys="Alt+W" />, or click **Visualizations** in the left bar, to open the
+visualizations toolbar. It lists the folders of the open project, then the line plots,
+schematics, tables, logs, and video views in no folder. Double-click a visualization to
+open it in a tab. The toolbar shows only the open project. To see another project's
+visualizations, open that project. When you select a visualization of another project in
+the [search palette](/reference/get-started/ui-overview#search-and-command-palette), the
+Console opens that project, then the visualization. Open a global visualization, which
+is in no project, from the same search.
 
-To take a visualization out of its group, drag it to the empty space below the list.
+To take a visualization out of its folder, drag it to the empty space below the list.
 
 <Divider.Divider x />
 
@@ -77,9 +79,9 @@ To take a visualization out of its group, drag it to the empty space below the l
 1. Right-click the visualization in the visualizations toolbar.
 2. Select **Move to project**, then the project.
 
-The visualization leaves its group and goes to the top of the other project. The project
-that holds it now shows checked. The item shows only when the Core has two or more
-projects.
+The visualization leaves its folder and goes to the top of the other project. The
+project that holds it now shows checked. The item shows only when the Core has two or
+more projects.
 
 A visualization can use the records of its own project and global records, which are in
 no project. So a visualization that uses a channel, color, or symbol of its project
@@ -91,7 +93,7 @@ cannot move to another project. The error names the records in the way.
 
 1. Right-click the project in the project selector.
 2. Select **Rename**.
-3. Type the new name, then press **Enter**.
+3. Type the new name, then press <Keys keys="Enter" />.
 
 <Divider.Divider x />
 

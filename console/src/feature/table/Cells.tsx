@@ -37,7 +37,9 @@ const CellItem = (props: List.ItemProps<string>): ReactElement | null => {
   const item = List.useItem<string, Item>(props.itemKey);
   const selected = Session.Table.useSelectSelectedCellKeys();
   const changing = useChanging();
-  const cells = Table.useCells({ cellKeys: selected });
+  const cells = Table.useCells({
+    cellKeys: Table.Merge.useShown({ cellKeys: selected }),
+  });
   const changeVariant = useChangeVariant();
   const dispatch = Session.useDispatch();
   const { startDrag, onDragEnd } = Haul.useDrag(HAUL_DRAG_PROPS);

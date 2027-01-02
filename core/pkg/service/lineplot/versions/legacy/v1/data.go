@@ -74,6 +74,6 @@ type Data struct {
 	Axes v0.AxesContainer `json:"axes"`
 	// Lines are the per-line styling configurations.
 	Lines []v0.Line `json:"lines"`
-	// Rules are the annotation-line configurations.
+	// Rules are the configurations of the rules.
 	Rules []v0.Rule `json:"rules"`
 }

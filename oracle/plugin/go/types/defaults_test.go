@@ -10,6 +10,7 @@
 package types_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -638,6 +639,51 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"func (h *Holder) SetDefaults() {\n\th.X.P = 5\n\th.X.C = 3\n}",
 			)
+		})
+
+		It("Should allocate an optional component before setting it", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Inner struct {
+					v int32
+				}
+
+				Axis struct {
+					tick  int32?
+					inner Inner?
+				}
+
+				Axes struct {
+					x1 Axis = { tick = 5, inner = { v = 3 } }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (a *Axes) SetDefaults() {\n" +
+					"\t{\n\t\tvar v0 *int32\n\t\tv0 = new(int32(5))\n" +
+					"\t\ta.X1.Tick = v0\n\t}\n" +
+					"\t{\n\t\tvar v0 *Inner\n\t\tv0 = &Inner{}\n\t\tv0.V = 3\n" +
+					"\t\ta.X1.Inner = v0\n\t}\n}",
+			)
+		})
+
+		It("Should allocate an optional fixed-size array component", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Axis struct {
+					pts int32[2]?
+				}
+
+				Axes struct {
+					x1 Axis = { pts = [1, 2] }
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"var v0 *[2]int32\n\t\tv0 = &[2]int32{1, 2}\n\t\ta.X1.Pts = v0",
+			).ToBeValidGoSource()
 		})
 
 		It("Should ignore an all-zero struct default", func() {
@@ -2184,6 +2230,65 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		Describe("lte", func() {
+			It("Should fit absent defaults after the decode and check a save", func() {
+				source := `
+					@go output "core/pkg/service/x"
+
+					Base struct {
+						sample_rate float64 = 10 {
+							@validate gt  0
+							@validate max 1000
+						}
+						stream_rate float64 = 5 {
+							@validate lte sample_rate
+							@validate min 0
+							@validate max 1000
+						}
+					}
+
+					Child struct extends Base {
+						sample_rate float64 = 50
+						stream_rate float64 = 25
+						name        string
+					}
+				`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				const decode = `
+	var pair0 defaults.AtMost[float64]
+	if fresh {
+		pair0 = defaults.UnsetAtMost(&c.StreamRate, &c.SampleRate)
+	}
+	if err := %s; err != nil {
+		return err
+	}
+	pair0.Fill(func(v float64) bool {
+		return v >= 0 && v <= 1000 && v > 0
+	})
+	return nil`
+				ExpectContent(resp, "types.gen.go").ToContain(
+					`	fresh := reflect.ValueOf(*c).IsZero()
+	if fresh {
+		c.SetDefaults()
+	}`+fmt.Sprintf(decode, "json.UnmarshalDecode(dec, (*plain)(c))"),
+					fmt.Sprintf(decode, "dec.Decode((*plain)(c))"),
+					`func (b Base) ValidateSave() error {
+	v := validate.New()
+	v.TernaryLinked(
+		"stream_rate",
+		b.StreamRate > b.SampleRate,
+		"must be less than or equal to the sample rate",
+		"sample_rate",
+	)
+	return v.Error()
+}`,
+				).ToNotContain(
+					`func (b *Base) UnmarshalJSONFrom`,
+					`func (c Child) ValidateSave`,
+				)
+			})
+		})
+
 		Describe("max_samples_per_read", func() {
 			It("Should check the samples of the struct items that count", func() {
 				source := `
@@ -2687,6 +2792,49 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 				"v0 := ConstValCJC{}",
 				"v0.Val = 5",
 				"i.CJC.Variant = v0",
+			)
+		})
+
+		It("Should parse a uuid key that a union literal sets", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/x"
+
+				Key = uuid
+
+				Ref union on type {
+					named {
+						key Key
+					}
+					fixed {
+						size uint8
+					}
+				}
+
+				Title struct {
+					style Ref = {
+						type = "named",
+						key = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+					}
+				}
+			`, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`"uuid"`,
+				"v0 := NamedRef{}",
+				`v0.Key = Key(uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"))`,
+				"t.Style.Variant = v0",
+			)
+		})
+
+		It("Should parse the default of a uuid field", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/x"
+
+				Holder struct {
+					id uuid = "7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01"
+				}
+			`, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`h.ID = uuid.MustParse("7b0b5b0e-6f0a-4f0e-9a53-0d8a3a1c9f01")`,
 			)
 		})
 

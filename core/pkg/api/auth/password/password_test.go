@@ -11,21 +11,29 @@ package password_test
 
 import (
 	"context"
+	"crypto/cipher"
 	"strings"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
+	authtestutil "github.com/synnaxlabs/synnax/pkg/api/auth/testutil"
+	"github.com/synnaxlabs/synnax/pkg/api/auth/throttle"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	. "github.com/synnaxlabs/synnax/pkg/service/auth/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -40,6 +48,7 @@ var _ = Describe("ServiceConfig", func() {
 			Password: &password.Service{},
 			User:     &user.Service{},
 			RBAC:     &rbac.Service{},
+			Throttle: &throttle.Throttle{},
 		}
 	}
 
@@ -76,6 +85,11 @@ var _ = Describe("ServiceConfig", func() {
 				"user: must be non-nil",
 			),
 			Entry(
+				"throttle",
+				func(c *apipassword.ServiceConfig) { c.Throttle = nil },
+				"throttle: must be non-nil",
+			),
+			Entry(
 				"rbac",
 				func(c *apipassword.ServiceConfig) { c.RBAC = nil },
 				"rbac: must be non-nil",
@@ -91,6 +105,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(apipassword.ServiceConfig{}.Override(apipassword.ServiceConfig{
 				RootUsername: "root",
@@ -104,6 +119,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.Throttle).To(BeIdenticalTo(cfg.Throttle))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 		})
 	})
@@ -134,7 +150,7 @@ var _ = Describe("Disabled password method", func() {
 			Authenticators: auth.Authenticators{
 				APIKey: apiKeySvc,
 			},
-		})))
+		})), newClock())
 	})
 	It("Should refuse to set a password and keep the old one", func(ctx SpecContext) {
 		Expect(disabled.PrepareSet(
@@ -201,10 +217,13 @@ var _ = Describe("Set", func() {
 		Expect(res.Session).ToNot(BeNil())
 		Expect(res.Session.Subject).To(Equal(bob.ResourceID()))
 		Expect(authSvc.Authenticate(ctx, res.Token)).To(Equal(*res.Session))
-		for _, token := range []string{bobToken, other} {
-			Expect(authSvc.Authenticate(ctx, token)).Error().
-				To(MatchError(auth.ErrInvalidToken))
-		}
+		Expect(authSvc.Authenticate(ctx, other)).Error().
+			To(HaveWireType("sy.auth.invalid_token.password_changed"))
+		By("Letting the caller's requests in flight log in again")
+		Expect(authSvc.Authenticate(ctx, bobToken)).Error().To(SatisfyAll(
+			MatchError(auth.ErrInvalidToken),
+			Not(HaveWireType("sy.auth.invalid_token.password_changed")),
+		))
 		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 	})
 	It("Should put the caller's new token in a cookie when asked", func(
@@ -243,6 +262,32 @@ var _ = Describe("Set", func() {
 			CurrentPassword: "wrong",
 		})).Error().To(MatchError(auth.ErrInvalidCredentials))
 		logIn(ctx, passwordProof(bob.Name, "the-old-password"))
+	})
+	It("Should hold the answer to the fourth wrong current password", func(
+		ctx SpecContext,
+	) {
+		clock := newClock()
+		svc := newService(authSvc, clock)
+		attempt := func() error {
+			GinkgoHelper()
+			hash, err := svc.PrepareSet(authed(ctx, bobToken), apipassword.SetRequest{
+				Password:        "the-new-password",
+				CurrentPassword: "wrong",
+			})
+			Expect(hash).To(BeZero())
+			return err
+		}
+		for range 3 {
+			Expect(attempt()).To(MatchError(auth.ErrInvalidCredentials))
+		}
+		result := make(chan error, 1)
+		go func() {
+			defer GinkgoRecover()
+			result <- attempt()
+		}()
+		Eventually(clock.Pending).Should(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(result).Should(Receive(MatchError(auth.ErrInvalidCredentials)))
 	})
 	It("Should refuse a short new password of the caller", func(ctx SpecContext) {
 		Expect(set(ctx, bobToken, apipassword.SetRequest{
@@ -312,7 +357,7 @@ var _ = Describe("Set", func() {
 		MustSucceed(authSvc.Authenticate(ctx, rootToken))
 		logIn(ctx, passwordProof(bob.Name, "the-new-password"))
 		Expect(authSvc.Authenticate(ctx, bobToken)).Error().
-			To(MatchError(auth.ErrInvalidToken))
+			To(HaveWireType("sy.auth.invalid_token.password_changed"))
 	})
 	It(
 		"Should let a caller that may update a signed-out user set its password",
@@ -460,6 +505,17 @@ var _ = Describe("Create", func() {
 			Username: "other", Password: "the-new-password",
 		})).Error().To(MatchError(auth.ErrPasswordExists))
 	})
+	It("Should refuse a user that already has a password before the hash", func(
+		ctx SpecContext,
+	) {
+		Expect(apiSvc.PrepareCreate(
+			authed(ctx, rootToken),
+			apipassword.CreateRequest{
+				Subject:  bob.ResourceID(),
+				Username: "other", Password: "the-new-password",
+			},
+		)).Error().To(MatchError(auth.ErrPasswordExists))
+	})
 	It("Should refuse a username another user holds", func(ctx SpecContext) {
 		Expect(create(ctx, rootToken, apipassword.CreateRequest{
 			Subject:  nopass.ResourceID(),
@@ -533,6 +589,98 @@ var _ = Describe("Create", func() {
 			Subject:  nopass.ResourceID(),
 			Password: "synnax-password",
 		})).Error().To(MatchError(ContainSubstring("username: required")))
+	})
+})
+
+// heldAEAD reports an Open to entered, then holds it until release closes.
+type heldAEAD struct {
+	cipher.AEAD
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (a heldAEAD) Open([]byte, []byte, []byte, []byte) ([]byte, error) {
+	close(a.entered)
+	<-a.release
+	return nil, errors.New("held")
+}
+
+var _ = Describe("A Core with no free hash slot", func() {
+	It("Should refuse the own password of a user, and hash those of an owner", func(
+		ctx SpecContext,
+	) {
+		held := heldAEAD{
+			AEAD:    secrettestutil.NewCipher(),
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		}
+		core := authtestutil.Open(ctx, creds, password.ServiceConfig{
+			Cipher:              held,
+			MaxConcurrentHashes: 1,
+			HashWait:            time.Millisecond,
+		})
+		logins := core.OpenAuth(ctx, nil)
+		svc := MustSucceed(apipassword.NewService(apipassword.ServiceConfig{
+			DB:       core.DB,
+			Auth:     logins,
+			Password: core.Password,
+			User:     core.User,
+			RBAC:     core.RBAC,
+			Throttle: MustSucceed(throttle.New()),
+		}))
+		bob := core.CreateUser(ctx, "bob", "the-old-password")
+		alice := MustSucceed(rbactestutil.CreateUser(
+			ctx,
+			core.DB,
+			core.RBAC,
+			core.User,
+			user.User{Name: "alice"},
+		))
+		as := func(u user.User) freighter.Context {
+			GinkgoHelper()
+			_, token := MustSucceed2(
+				logins.LogIn(ctx, keyProof(core.CreateKey(ctx, u.ResourceID()))),
+			)
+			return authtestutil.Authed(ctx, logins, token)
+		}
+		owner, asBob, asAlice := as(core.Root), as(bob), as(alice)
+		By("holding the slot with a login")
+		login, hashes := make(chan error, 1), make(chan error, 2)
+		go func() {
+			defer GinkgoRecover()
+			_, err := core.Password.Authenticate(
+				ctx,
+				passwordProof("bob", "the-old-password"),
+			)
+			login <- err
+		}()
+		Eventually(held.entered).Should(BeClosed())
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareCreate(owner, apipassword.CreateRequest{
+				Subject:  alice.ResourceID(),
+				Username: "alice", Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		go func() {
+			defer GinkgoRecover()
+			_, err := svc.PrepareSet(owner, apipassword.SetRequest{
+				Subject: bob.ResourceID(), Password: "the-new-password",
+			})
+			hashes <- err
+		}()
+		Expect(svc.PrepareCreate(asAlice, apipassword.CreateRequest{
+			Username: "alice", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		Expect(svc.PrepareSet(asBob, apipassword.SetRequest{
+			CurrentPassword: "the-old-password", Password: "the-new-password",
+		})).Error().To(MatchError(auth.ErrBusy))
+		close(held.release)
+		Eventually(login).Should(Receive(MatchError(ContainSubstring("held"))))
+		for range cap(hashes) {
+			Eventually(hashes).Should(Receive(BeNil()))
+		}
 	})
 })
 

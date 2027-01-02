@@ -839,7 +839,6 @@ const rangeOf = (c: AIChannel) => ("range" in c ? c.range : undefined);
 const TypeFields = createTypeFields<AIChannel>(CHANNEL_FORMS);
 
 export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) => {
-  const value = Form.useFieldValue(path);
   const device = useChannelDevice(path);
   const port = useAnalogInputPort(path);
   const types = allowedTypes(AI_CHANNEL_TYPES, type, port, PORTLESS_TYPES);
@@ -871,9 +870,6 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
           path={path.channel}
           namePath={path.name}
           rawPath={path.raw}
-          defaultName={
-            device == null ? "" : ANALOG_INPUT.name({ ...value, name: "" }, device)
-          }
         />
       </Form.Section>
       <InputScaling
@@ -881,8 +877,6 @@ export const AIChannelForm = ({ type, path, channelsPath }: AIChannelFormProps) 
         scalePath={path.scale}
         rawPath={path.raw}
         channelsPath={channelsPath}
-        device={device}
-        kind={ANALOG_INPUT}
         unitOf={unitOf}
         rangeOf={rangeOf}
       />

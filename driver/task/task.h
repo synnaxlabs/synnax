@@ -215,14 +215,15 @@ public:
 
 /// @brief a mock context that can be used for testing tasks.
 class MockContext final : public Context {
+    /// @brief guards statuses and device_statuses.
     std::mutex mu;
     std::vector<synnax::status::Status<x::json::json>> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
     std::shared_ptr<control::States> states;
+    std::vector<synnax::task::Status> statuses;
 
 public:
-    std::vector<synnax::task::Status> statuses;
     /// @brief what core_warning_delay returns.
     x::telem::TimeSpan warning_delay = DEFAULT_CORE_WARNING_DELAY;
     /// @brief runs at the start of each set_status, such as to block it like a slow
@@ -600,6 +601,12 @@ public:
     }
 };
 
+/// @brief returns true when series, which came from a stream of the built-in channel
+/// ch, has the data type of ch, and logs a warning when it has not. The data type of a
+/// built-in channel never changes, so the caller skips such a series.
+[[nodiscard]] bool
+holds_type_of(const synnax::channel::Channel &ch, const x::telem::Series &series);
+
 /// @brief configuration for the task manager.
 struct ManagerConfig {
     /// @brief how long a step of a command may run before the task manager warns, for
@@ -838,6 +845,8 @@ private:
         synnax::channel::Channel control_state;
         synnax::channel::Channel rack_set;
     } channels;
+    /// @brief applies a series that the streamer read from one of channels.
+    void process_series(synnax::channel::Key key, const x::telem::Series &series);
 
     /// @brief configures the tasks and applies the events of the Core until the
     /// streamer stops.

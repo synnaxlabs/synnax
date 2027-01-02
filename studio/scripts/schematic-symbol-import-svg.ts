@@ -17,9 +17,9 @@ import { setup } from "./common/symbol-group";
 const SVG = path.join(import.meta.dirname, "files", "tank.svg");
 
 /**
- * Docs `console/schematics/symbol-import-svg`: with a custom group selected, open the
+ * Docs `console/schematics/symbol-import-svg`: with a custom folder selected, open the
  * create symbol dialog, import an SVG, make it an actuator, recolor one part in its
- * Active state, and create it; the symbol joins the group.
+ * Active state, and create it; the symbol joins the folder.
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
@@ -27,7 +27,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await capture.startShot(session, { hold: 1800 });
 
   await session.click(
-    page.getByRole("button", { name: "New symbol", exact: true }).first(),
+    page.getByRole("button", { name: "Create symbol", exact: true }).first(),
     { zoom: false },
   );
   const modal = page.locator(capture.MODAL).first();

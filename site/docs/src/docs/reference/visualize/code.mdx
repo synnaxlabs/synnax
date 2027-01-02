@@ -8,7 +8,7 @@ description:
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 The Python and TypeScript clients create and change the same
@@ -23,7 +23,10 @@ The examples use a client that is connected to a Synnax Core. See
 
 ## Create a project
 
-Each visualization that a script creates belongs to a project.
+Give each visualization that a script creates a project. One with no project is global.
+Its name must differ from that of each other global visualization of its type, and of
+each one in a project that is not in a folder. The toolbar lists only the open project,
+so open a global visualization from search.
 
 <Client.Tabs
   unavailable={{
@@ -107,6 +110,70 @@ Put channels with a different unit on `y2`. The plot shows in the visualizations
 when its project is open. To show live data, open the plot and select a span in the
 **Live** row. See
 [choose a time range](/reference/visualize/line-plots#choose-a-time-range).
+
+### Set the text of the plot
+
+The title and the label of each axis point at a text style of the Library, or hold a
+size in pixels and a weight of their own. A new title takes **Heading**, and a new label
+takes **Note**. When you edit a style, each text that points at it changes.
+
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
+
+  <Fragment slot="python">
+
+```python
+style = client.text_styles.create(name="Report title", size=24, weight=600)
+
+plot = client.line_plots.create(
+    sy.LinePlot(
+        name="Burn 2 report",
+        project=project.key,
+        title=sy.lineplot.Title(
+            visible=True, text_style=sy.text.NamedRef(key=style.key)
+        ),
+        axes=sy.lineplot.Axes(
+            y1=sy.lineplot.YAxis(
+                key="y1",
+                label="Pressure (psi)",
+                label_style=sy.text.FixedRef(size=14, weight=500),
+            )
+        ),
+    )
+)
+```
+
+  </Fragment>
+
+  <Fragment slot="typescript">
+
+```typescript
+const style = await client.textStyles.create({
+  name: "Report title",
+  size: 24,
+  weight: 600,
+});
+
+const plot = await client.linePlots.create({
+  name: "Burn 2 report",
+  project: project.key,
+  title: { visible: true, textStyle: { type: "named", key: style.key } },
+  axes: {
+    y1: {
+      key: "y1",
+      label: "Pressure (psi)",
+      labelStyle: { type: "fixed", size: 14, weight: 500 },
+    },
+  },
+});
+```
+
+  </Fragment>
+
+</Client.Tabs>
 
 <Divider.Divider x />
 

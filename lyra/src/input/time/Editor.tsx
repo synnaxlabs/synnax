@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,9 +155,10 @@ export const Editor = <V,>({
   const readings = useMemo(() => (text == null ? [] : suggest(text)), [suggest, text]);
   const suggestions =
     check == null ? readings : readings.filter((r) => check(r.value) == null);
+  const [first] = readings;
   const problem =
-    check != null && suggestions.length === 0 && readings.length > 0
-      ? check(readings[0].value)
+    check != null && suggestions.length === 0 && first != null
+      ? check(first.value)
       : null;
   const selected = draft?.selected ?? 0;
   const chosen = suggestions[Math.min(selected, suggestions.length - 1)];
@@ -237,13 +238,16 @@ export const Editor = <V,>({
     if (check?.(value) == null) commit(value);
   };
 
-  const itemStatus = useItemStatus({
-    status,
-    tooltip,
-    hideTooltip,
-    "aria-invalid": rest["aria-invalid"],
-    "aria-describedby": rest["aria-describedby"],
-  });
+  const itemStatus = useItemStatus(
+    {
+      status,
+      tooltip,
+      hideTooltip,
+      "aria-invalid": rest["aria-invalid"],
+      "aria-describedby": rest["aria-describedby"],
+    },
+    variant === "outlined" && rest.preview !== true,
+  );
 
   const action = actions?.find((a) => a.key === draft?.hoveredAction);
   const actionValue = action?.value();
@@ -269,6 +273,7 @@ export const Editor = <V,>({
           variant={variant}
           value={text ?? initialText}
           onChange={open}
+          selectOnFocus
           onFocus={(e) => {
             // The field takes the focus back from its open dialog with the edit kept.
             if (draftRef.current == null) open(initialText);
@@ -298,6 +303,7 @@ export const Editor = <V,>({
         </Text>
       ) : (
         <Dialog.Trigger
+          field
           hideCaret
           variant={variant === "outlined" ? "outlined" : "text"}
           // Below the field, the tooltip would cover the help text of its item.
@@ -316,6 +322,7 @@ export const Editor = <V,>({
         </Dialog.Trigger>
       )}
       <Dialog.Dialog
+        aria-label="Edit time"
         className={CSS.cls(DIALOG_CLASS, inline && CSS.M("inline"))}
         bordered={false}
       >
@@ -331,6 +338,7 @@ export const Editor = <V,>({
               value={text ?? ""}
               onChange={setText}
               onKeyDown={handleKeyDown}
+              selectOnFocus
               onFocus={(e) => e.currentTarget.select()}
               placeholder={fieldPlaceholder}
               spellCheck={false}

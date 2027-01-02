@@ -41,10 +41,8 @@ func (s *Service) readSlots(
 	snap gorp.Snapshot,
 	c *ReadConfig,
 ) ([]config.Slot, error) {
-	if c.Device == nil {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "choose a camera"), "device",
-		)
+	if err := config.CheckChosen(c.Device, "camera"); err != nil {
+		return nil, err
 	}
 	var cam camera.Camera
 	if err := s.Cameras.NewRetrieve().
@@ -53,22 +51,26 @@ func (s *Service) readSlots(
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	if c.Path == "" {
-		return nil, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
-		)
-	}
 	// Accepts cannot say that the slot needs a channel that stores its samples.
 	if err := s.checkReferences(ctx, snap, c); err != nil {
 		return nil, err
 	}
+	var notReady error
+	if c.Path == "" {
+		notReady = validate.PathedError(
+			errors.Wrap(validate.ErrValidation, "enter the path of a stream"), "path",
+		)
+	}
 	return []config.Slot{{
-		Name:     channel.EscapeName(cam.Name) + "_video",
-		DataType: telem.VideoT,
-		Accepts:  []telem.DataType{telem.VideoT},
-		Path:     []string{"channel"},
-		Position: []string{"channel"},
-		Channel:  c.Channel,
+		Name:         c.ChannelName,
+		Default:      channel.EscapeName(cam.Name) + "_video",
+		NotReady:     notReady,
+		DataType:     telem.VideoT,
+		Accepts:      []telem.DataType{telem.VideoT},
+		Path:         []string{"channel"},
+		Position:     []string{"channel"},
+		NamePosition: []string{"channel_name"},
+		Channel:      c.Channel,
 	}}, nil
 }
 

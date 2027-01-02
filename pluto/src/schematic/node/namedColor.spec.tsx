@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -40,12 +40,11 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
-import { scale } from "@/vis/scale/aether";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -60,18 +59,13 @@ const REGISTRY = {
   ...stalenessTest.createRegistry(gauge.Gauge.TYPE, gauge.Gauge.z, (s) =>
     drawn.set("gauge", s.color),
   ),
-  ...stalenessTest.createRegistry(
-    stringValue.StringValue.TYPE,
-    stringValue.StringValue.z,
+  ...stalenessTest.createRegistry(readout.Text.TYPE, readout.Text.z),
+  ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z, (s) =>
+    drawn.set("value text", s.look.color),
   ),
-  ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z, (s) =>
-    drawn.set("value text", s.color),
+  ...stalenessTest.createRegistry(level.Level.TYPE, level.Level.z, (s) =>
+    drawn.set("tank level", s.color),
   ),
-  ...stalenessTest.createRegistry(scale.Scale.TYPE, scale.Scale.z, (s) => {
-    drawn.set("scale level", s.color);
-    drawn.set("scale axis", s.axisColor);
-    drawn.set("scale text", s.textColor);
-  }),
 };
 
 const NODE = {
@@ -103,13 +97,12 @@ const drew =
 const tankFill: Painted = (root) =>
   root.querySelector(".pluto-tank__body")?.getAttribute("fill");
 
-// A fill that has not resolved is a theme variable, not a hex color.
+// A color that has not resolved is a theme variable.
 const svgFill: Painted = (root) =>
-  root.querySelector('[fill^="#"]')?.getAttribute("fill");
+  root.querySelector('[fill^="#"], [fill^="rgba"]')?.getAttribute("fill");
 
-// The axis paints a theme variable until the color resolves.
-const axisStroke: Painted = (root) =>
-  root.querySelector('[stroke^="#"]')?.getAttribute("stroke");
+const svgStroke: Painted = (root) =>
+  root.querySelector('[stroke^="#"], [stroke^="rgba"]')?.getAttribute("stroke");
 
 const textColor: Painted = (root) =>
   Array.from(root.querySelectorAll<HTMLElement>("*")).find(
@@ -181,7 +174,7 @@ const symbolEntries = <C extends object>(
 
 const ENTRIES: Array<[string, Entry]> = [
   ...symbolEntries(Gauge.spec, schematic.gaugeNodeConfigZ, [
-    ["stroke", "strokeColor", drew("gauge"), symbolColor],
+    ["color", "barColor", drew("gauge"), svgStroke],
   ]),
   ...symbolEntries(Input.spec, schematic.inputNodeConfigZ, [
     ["fill", "fillColor", symbolColor, symbolColor],
@@ -195,9 +188,7 @@ const ENTRIES: Array<[string, Entry]> = [
     ["fill", "fillColor", readoutFill, readoutFill],
   ]),
   ...symbolEntries(Scale.spec, schematic.scaleNodeConfigZ, [
-    ["level", "levelColor", drew("scale level"), symbolColor],
-    ["axis", "axisColor", drew("scale axis"), axisStroke],
-    ["text", "textColor", drew("scale text"), null],
+    ["color", "barColor", drew("gauge"), svgFill],
   ]),
   ...symbolEntries(Tank.spec, schematic.tankNodeConfigZ, [
     ["stroke", "strokeColor", symbolColor, symbolColor],
@@ -260,7 +251,7 @@ const ENTRIES: Array<[string, Entry]> = [
           />
         </svg>
       ),
-      painted: axisStroke,
+      painted: svgStroke,
     },
   ],
 ];

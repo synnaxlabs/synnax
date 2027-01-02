@@ -80,8 +80,8 @@ const noneWriteCommandZSchema = z.object({
 type NoneWriteCommandZSchema = typeof noneWriteCommandZSchema;
 export interface NoneWriteCommandZ extends NoneWriteCommandZSchema {}
 /**
- * NoneWriteCommand has no command channel. The Console creates one with a default name
- * at configure. The Core sends no command for the target.
+ * NoneWriteCommand has no command channel. A deploy creates one with a default name and
+ * stores its key in a channel command.
  */
 export const noneWriteCommandZ: NoneWriteCommandZ = noneWriteCommandZSchema;
 export interface NoneWriteCommand extends z.infer<typeof noneWriteCommandZ> {}
@@ -99,15 +99,18 @@ export interface ChannelWriteCommand extends z.infer<typeof channelWriteCommandZ
 
 const createWriteCommandZSchema = z.object({
   type: z.literal("create"),
-  /** name is the name of the command channel to create. */
+  /**
+   * name is the path of the command channel that a deploy creates, such as
+   * engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives
+   * the channel its default name.
+   */
   name: z.string().min(1, "Name is required"),
 });
 type CreateWriteCommandZSchema = typeof createWriteCommandZSchema;
 export interface CreateWriteCommandZ extends CreateWriteCommandZSchema {}
 /**
- * CreateWriteCommand names a command channel that does not exist yet. The Console
- * creates it at configure and stores its key in a channel command. The Core refuses to
- * configure a target that still holds this command.
+ * CreateWriteCommand names a command channel that does not exist yet. A deploy creates
+ * it and stores its key in a channel command.
  */
 export const createWriteCommandZ: CreateWriteCommandZ = createWriteCommandZSchema;
 export interface CreateWriteCommand extends z.infer<typeof createWriteCommandZ> {}
@@ -160,15 +163,18 @@ export interface ChannelEdgeCommand extends z.infer<typeof channelEdgeCommandZ> 
 
 const createEdgeCommandZSchema = z.object({
   type: z.literal("create"),
-  /** name is the name of the command channel to create. */
+  /**
+   * name is the path of the command channel that a deploy creates, such as
+   * engine.fuel.valve_cmd: its folders, then its name. A path that ends in a dot gives
+   * the channel its default name.
+   */
   name: z.string().min(1, "Name is required"),
 });
 type CreateEdgeCommandZSchema = typeof createEdgeCommandZSchema;
 export interface CreateEdgeCommandZ extends CreateEdgeCommandZSchema {}
 /**
- * CreateEdgeCommand names a command channel that does not exist yet. The Console
- * creates it at configure and stores its key in a channel command. The Core refuses to
- * configure a tag that still holds this command.
+ * CreateEdgeCommand names a command channel that does not exist yet. A deploy creates
+ * it and stores its key in a channel command.
  */
 export const createEdgeCommandZ: CreateEdgeCommandZ = createEdgeCommandZSchema;
 export interface CreateEdgeCommand extends z.infer<typeof createEdgeCommandZ> {}
@@ -238,8 +244,12 @@ const sparkplugReadEntryZSchema = baseReadEntryZ.extend({
   channel: channel.keyZ.default(0),
   /** name is the human-readable name of the channel. */
   name: z.string().default(""),
-  /** dataType is the data type of the channel. */
-  dataType: z.string().default("float64"),
+  /**
+   * dataType is the data type of the values of the tag. Absent takes the type of the
+   * channel that the entry holds, or float64 for a new channel. With a scale, a new
+   * channel is a float64.
+   */
+  dataType: zod.nullToUndefined(z.string()),
   /**
    * scale is the key of the scale that turns the reading into the value of the channel,
    * if any.

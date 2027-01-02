@@ -6,7 +6,8 @@ description: "Watch a camera live in a Console tab, and play back what it record
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 A video view shows the picture of one camera, live or recorded. Put it in a tab beside
@@ -20,21 +21,21 @@ task, the Core also stores the video, and the view can play it back.
 
 ## Create a video view
 
-1. Click <Icon.Add /> in the tab bar, or press **Ctrl+T** (**Cmd+T** on macOS).
+1. Click <Icon.Add /> in the tab bar, or press <Keys keys="Mod+T" />.
 2. Select **Video**.
 3. Click **Select channel**, then select the video channel in the component toolbar.
 
-You can also double-click a video channel in the channels toolbar, or run the "Create
-video" command from the
+You can also right-click a video channel in the channels toolbar and select **Video**,
+or run the "Create video" command from the
 [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 
 <Divider.Divider x />
 
 ## Pause
 
-Click <Icon.Pause /> (**Pause video**) or press **H** to hold the picture. To play on
-from there, click <Icon.Play /> or press **H** again. When the channel stores no video,
-the view returns to live instead.
+Click <Icon.Pause /> (**Pause video**) or press <Keys keys="H" /> to hold the picture.
+To play on from there, click <Icon.Play /> or press <Keys keys="H" /> again. When the
+channel stores no video, the view returns to live instead.
 
 Pause and playback apply only to your screen, and the view does not save them. Other
 people keep the live picture. A view opens live, unless it has a
@@ -51,8 +52,8 @@ do on a line plot.
 - **Go to a time**: Click the strip, or drag along it.
 - **Zoom**: Scroll on the strip. It shows from 5 seconds to 12 hours.
 - **See older video**: Scroll sideways on the strip.
-- **Step one frame**: Press the left or right arrow key, or click <Icon.StepBack /> or
-  <Icon.StepForward />. Hold the key to keep going.
+- **Step one frame**: Press <Keys keys="ArrowLeft" /> or <Keys keys="ArrowRight" />, or
+  click <Icon.StepBack /> or <Icon.StepForward />. Hold the key to keep going.
 - **Change the speed**: Click **1×** to go through 0.25, 0.5, 1, 2, 4, and 8 times.
 - **Return to live**: Click **Live**, or the right end of the strip.
 
@@ -69,7 +70,7 @@ reaches a camera that still records goes on live.
 Give the view a [range](/reference/ranges) to open it at a recorded operation, not at
 the live picture.
 
-1. Press **V** to open the component toolbar.
+1. Press <Keys keys="Alt+B" /> to open the component toolbar.
 2. In the **Range** field, select a range.
 
 The view opens paused at the start of the range, and the time strip shows all of it. The

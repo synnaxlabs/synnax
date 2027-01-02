@@ -26,7 +26,7 @@ const KEY = "plot-1";
 const HELD: LinePlot.ViewportState["view"] = {
   variant: "time",
   timeRange: { start: 100, end: 200 },
-  y: { y1: { lower: -5, upper: 5, lines: ["l1"] } },
+  y: { y1: { lower: -5, upper: 5, lines: ["l1"], units: "psi" } },
 };
 const POSITION: LinePlot.ViewportState["view"] = {
   variant: "position",
@@ -125,14 +125,6 @@ describe("LinePlot Slice", () => {
         store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
       });
       expect(docOf()?.control.clickMode).toBeNull();
-    });
-
-    it("should switch to the new mode when a different mode is active", () => {
-      act(() => {
-        store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "measure" }));
-        store.dispatch(LinePlot.toggleControlClickMode({ key: KEY, mode: "annotate" }));
-      });
-      expect(docOf()?.control.clickMode).toBe("annotate");
     });
   });
 
@@ -253,12 +245,12 @@ describe("LinePlot Slice", () => {
   });
 
   describe("setSelectedRule", () => {
-    it("should set the selected rules and switch to the annotations tab", () => {
+    it("should set the selected rules and switch to the rules tab", () => {
       act(() => {
         store.dispatch(LinePlot.setSelectedRule({ key: KEY, ruleKey: ["r1", "r2"] }));
       });
       expect(docOf()?.selectedRules).toEqual(["r1", "r2"]);
-      expect(docOf()?.toolbar.activeTab).toBe("annotations");
+      expect(docOf()?.toolbar.activeTab).toBe("rules");
     });
 
     it("should accept a single rule key", () => {
@@ -396,6 +388,18 @@ describe("persistence", () => {
 
   it("should parse a stored slice that has no plots of tasks", () => {
     expect(LinePlot.sliceStateZ.parse({ version: 0, windows: {} }).tasks).toEqual({});
+  });
+
+  it("should open the rules tab of a plot stored under its old name", () => {
+    const stored = {
+      version: 0,
+      windows: inWindow({
+        [KEY]: { toolbar: { activeTab: "annotations" }, hiddenLines: ["l1"] },
+      }),
+    };
+    const doc = documentIn(LinePlot.sliceStateZ.parse(stored), KEY);
+    expect(doc?.toolbar.activeTab).toBe("rules");
+    expect(doc?.hiddenLines).toEqual(["l1"]);
   });
 
   it("should leave the rest of the document alone", () => {

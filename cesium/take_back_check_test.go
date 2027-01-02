@@ -69,14 +69,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 	Describe("History", func() {
 		// frame holds the samples at seconds, each with its second as its value.
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
-			values := make([]int64, len(seconds))
-			for i, s := range seconds {
-				values[i] = int64(s)
-			}
-			return telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(seconds...),
-				telem.NewSeries(values),
-			})
+			return secondsFrame(keys, seconds...)
 		}
 		values := func(ctx context.Context) []int64 {
 			GinkgoHelper()
@@ -267,16 +260,6 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			Expect(wrong).To(Equal(-1))
 			Expect(n).To(Equal(sealed))
 		}
-		segments := func(fs xfs.FS) int {
-			GinkgoHelper()
-			n := 0
-			for _, info := range MustSucceed(fs.List(strconv.Itoa(int(data)))) {
-				if strings.HasSuffix(info.Name(), ".seg") {
-					n++
-				}
-			}
-			return n
-		}
 
 		It("Should keep in view only the samples that the log holds after a failed "+
 			"sync that follows a full seal, and read each sample of the sealed "+
@@ -302,7 +285,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 			// the full segment before that write. The commit that seals asks for a
 			// Sync before it returns, and the Sync makes the full segment durable.
 			sealed, synced := 0, 0
-			for n := 0; segments(fs) < 2; n++ {
+			for n := 0; len(segments(fs, data)) < 2; n++ {
 				Expect(n).To(BeNumerically("<", 32))
 				sealed = n * per
 				for i := range stamps {
@@ -320,7 +303,7 @@ var _ = Describe("Check: a writer that takes back samples after a failed sync", 
 				default:
 				}
 			}
-			Expect(segments(fs)).To(Equal(2))
+			Expect(segments(fs, data)).To(HaveLen(2))
 			Expect(synced).To(BeNumerically(">=", 1))
 			Expect(read(ctx, stamp(sealed).Range(stamp(sealed+5)))).
 				To(Equal(values(sealed, sealed+5)))

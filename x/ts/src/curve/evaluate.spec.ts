@@ -30,11 +30,11 @@ describe("evaluate", () => {
   it.each(cases)("should give the shared values of a $name", (c) => {
     const parsed = curve.curveZ.parse(c.curve);
     expect(c.readings).toHaveLength(c.values.length);
-    c.readings.forEach((reading, i) => {
+    for (const [i, reading] of c.readings.entries()) {
       const value = curve.evaluate(parsed, reading ?? NaN);
       const want = c.values[i];
       if (want == null) expect(value, `reading ${i}`).toBeNaN();
       else expect(value, `reading ${i}`).toBeCloseTo(want, 9);
-    });
+    }
   });
 });

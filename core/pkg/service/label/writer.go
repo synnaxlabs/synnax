@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 // Writer wraps a transaction to create, update, and delete labels.
@@ -23,6 +24,7 @@ type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, *Label]
 	named      group.NamedTable[Key, *Label]
+	handled    group.HandledTable[Key, *Label]
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -47,10 +49,39 @@ func (w Writer) Create(ctx context.Context, l *Label) error {
 	if l.Key == uuid.Nil() {
 		l.Key = uuid.New()
 	}
+	if err := w.handled.Take(ctx, w.tx, l, w.named.RenameIfTaken); err != nil {
+		return err
+	}
+	return w.write(ctx, l, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, l)
+	})
+}
+
+// replace gives l the key of the stored label id and writes l in its place, by the
+// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, l *Label) (err error) {
+	if l.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, l, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Label](l.Key)).
+		Change(func(_ gorp.Context, stored *Label) *Label {
+			l.Handle = stored.Handle
+			return l
+		}).
+		Exec))
+}
+
+// write checks l, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	l *Label,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, l); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -82,6 +113,9 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 		ChangeErr(func(_ gorp.Context, l *Label) (*Label, error) {
 			next, err := Reduce(*l, acts...)
 			if err != nil {
+				return nil, err
+			}
+			if err := w.handled.CheckChange(l, &next); err != nil {
 				return nil, err
 			}
 			if err := next.Validate(); err != nil {

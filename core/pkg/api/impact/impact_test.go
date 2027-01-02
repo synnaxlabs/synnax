@@ -212,6 +212,7 @@ var _ = Describe("Routes", Ordered, func() {
 			Channel:  layer.Channel,
 			Resource: layer.Resource,
 			ImEx:     layer.ImEx,
+			Applier:  layer.Applier,
 		}))
 		planned := make(chan error, 1)
 		armed.Store(true)
@@ -424,7 +425,7 @@ var _ = Describe("Routes", Ordered, func() {
 		}
 		refused := And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("a is not a record")),
+			MatchError(ContainSubstring(`"a" is not a record`)),
 		)
 		for range 32 {
 			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{

@@ -94,12 +94,12 @@ describe("Exchangers", () => {
     const paths = wall.getAttribute("d")!.split("M").slice(1);
     expect(paths).toHaveLength(widths.length);
     // The drawing visits each pair from left to right, top first.
-    paths.forEach((path, i) => {
+    for (const [i, path] of paths.entries()) {
       const index = Math.floor(i / 2) + (i % 2) * 3;
       const start = parseFloat(path);
       const end = parseFloat(path.split("L").at(-1)!);
       expect(Math.abs(start - end) * scale + Tube.WALL).toBeCloseTo(widths[index], 1);
-    });
+    }
   });
 
   it.each(Tube.WIDTHS)("should wind an independent coil with %i px tubing", (width) => {
@@ -282,7 +282,7 @@ describe("Exchangers", () => {
         const walls = svg.querySelector("path.pluto--solid:not([fill-opacity])");
         const ends = walls?.getAttribute("d")?.split("Z").filter(Boolean) ?? [];
         expect(ends).toHaveLength(count);
-        ends.forEach((end, i) => {
+        for (const [i, end] of ends.entries()) {
           const points = [...end.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(
             ([, x, y]) => [+x, +y],
           );
@@ -291,7 +291,7 @@ describe("Exchangers", () => {
             Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]);
           expect(width(0, 1)).toBeCloseTo(size, 1);
           expect(width(3, 6)).toBeCloseTo(widths[i], 1);
-        });
+        }
       },
     );
   });

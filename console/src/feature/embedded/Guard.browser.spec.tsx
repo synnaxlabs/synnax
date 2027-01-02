@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -89,7 +89,7 @@ describe("Embedded.Guard", () => {
     mockSupervisor(() => live);
     const { store } = await renderGuard();
     await waitFor(() =>
-      expect(Session.Core.selectSelectedKey(store.getState())).toBe(
+      expect(Session.Core.selectSelected(store.getState())?.key).toBe(
         Session.Core.EMBEDDED_KEY,
       ),
     );
@@ -320,6 +320,31 @@ describe("Embedded.Guard API key for scripts", () => {
     await waitFor(() => {
       if (file.apiKey === first) throw new Error("key not renewed on wake");
     });
+  });
+
+  it("should check the key once when a wake and the renewal timer come together", async () => {
+    await deleteKeysCreatedByTest(client);
+    const { token: first } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.hours(1) },
+    });
+    const { file, handlers } = createDiscoveryFile(first);
+    const { commands } = mockSupervisor(() => live, handlers);
+    const { start, timers } = createManualTimer();
+    let slept = TimeSpan.ZERO;
+    await renderGuard({ clock: () => TimeStamp.now().add(slept), timer: start });
+    await waitFor(() => expect(timers).toHaveLength(1));
+    const reads = (): number =>
+      commands.mock.calls.filter(([cmd]) => cmd === "supervisor_legacy_api_key").length;
+    const before = reads();
+    // A computer that slept past the renewal fires the timer as the window gets focus.
+    slept = TimeSpan.minutes(55);
+    act(() => timers[0].expire());
+    fireEvent.focus(window);
+    await waitFor(() => {
+      if (file.apiKey === first) throw new Error("key not renewed");
+    });
+    expect(reads() - before).toBe(1);
   });
 
   it("should delete the expired keys for scripts", async () => {

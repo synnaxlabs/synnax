@@ -183,6 +183,54 @@ TEST_F(TypesTest, testReportsTypeThatDoesNotBuild) {
     );
 }
 
+/// @returns why a field of data_type fails on a server with the config.
+std::string field_failure(
+    connection::Pool &pool,
+    const testutil::ServerConfig &cfg,
+    const UA_NodeId &data_type
+) {
+    testutil::Server server(cfg);
+    EXPECT_TRUE(server.start_and_wait());
+    connection::Config conn_cfg;
+    conn_cfg.endpoint = server.endpoint();
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    const auto types = ASSERT_NIL_P(Types::read(conn, {data_type}));
+    EXPECT_EQ(types.find(data_type), nullptr);
+    const auto err = types.field(data_type, {"Member"}).second;
+    EXPECT_TRUE(err.matches(x::errors::VALIDATION));
+    return err.data();
+}
+
+/// @brief it should reject a type that has two members with the same name.
+TEST_F(TypesTest, testRejectsRepeatedMemberName) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.motor_running_name = "Speed";
+    EXPECT_EQ(
+        field_failure(*this->pool, cfg, this->motor_type),
+        "cannot decode Motor: it has two members named Speed"
+    );
+}
+
+/// @brief it should give a type the reason that the type of a member fails, at each
+/// depth and through types that hold each other.
+TEST_F(TypesTest, testReportsMemberTypeThatDoesNotBuild) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.point_y_name = "X";
+    const std::string cause = "cannot decode Point: it has two members named X";
+    EXPECT_EQ(
+        field_failure(*this->pool, cfg, this->motor_type),
+        "cannot decode Motor: " + cause
+    );
+    EXPECT_EQ(
+        field_failure(*this->pool, cfg, type_id(testutil::MACHINE_TYPE_ID)),
+        "cannot decode Machine: " + cause
+    );
+    EXPECT_EQ(
+        field_failure(*this->pool, cfg, type_id(testutil::LINE_TYPE_ID)),
+        "cannot decode Line: " + cause
+    );
+}
+
 /// @brief it should reject a field of a type that the server gives no definition of.
 TEST_F(TypesTest, testRejectsUndefinedType) {
     const auto opaque = type_id(testutil::OPAQUE_TYPE_ID);

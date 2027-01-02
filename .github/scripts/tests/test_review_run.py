@@ -355,6 +355,11 @@ class TestPrompt:
         assert numbered in stdin
         assert "    13  tail" in stdin
 
+    def test_should_count_a_line_with_a_form_feed_once(self) -> None:
+        diff = "diff --git a/a b/a\n@@ -1 +1,2 @@\n+one\f two\u2028 three\n+four\n"
+        stdin = review(pr=pull(diff=diff)).system
+        assert "     1 +one\f two\u2028 three\n     2 +four\n" in stdin
+
     def test_should_name_the_pull_request_and_its_checkout(self) -> None:
         stdin = review().system
         assert stdin.startswith("Review the pull request.\n\nThe title, description")
@@ -675,6 +680,17 @@ class TestLenses:
             "P2 at 10",
             "P2 at 3",
         ]
+
+    def test_should_keep_every_finding_when_one_has_reversed_lines(self) -> None:
+        races = FakeClaude(5, [at("P1", 66, start=89), at("P2", 10)])
+        edges = FakeClaude(5, [at("P2", 20)])
+        _, (got, _) = self.lenses(races, edges)
+        assert [(f.title, f.start_line, f.line) for f in got.findings] == [
+            ("P1 at 66", 66, 89),
+            ("P2 at 10", None, 10),
+            ("P2 at 20", None, 20),
+        ]
+        assert got.score == config().caps["P1"]
 
     def test_should_keep_the_more_severe_of_two_passes_on_one_line(self) -> None:
         races = FakeClaude(5, [at("P2", 12, start=10)])
@@ -1014,8 +1030,10 @@ class TestMain:
         executable(
             bindir / "claude",
             "i = sys.argv.index('--append-system-prompt-file')\n"
-            "system = open(sys.argv[i + 1]).read()\n"
-            f"open({str(prompt)!r}, 'w').write(system + '\\n\\n' + sys.stdin.read())\n"
+            "system = open(sys.argv[i + 1], newline='').read()\n"
+            f"out = open({str(prompt)!r}, 'w', newline='')\n"
+            "out.write(system + '\\n\\n' + sys.stdin.read())\n"
+            "out.close()\n"
             "print(json.dumps({'type': 'result', 'is_error': False,"
             " 'total_cost_usd': 0.5, 'duration_ms': 1, 'num_turns': 2,"
             " 'usage': {'input_tokens': 3,"
@@ -1271,6 +1289,47 @@ class TestMain:
         monkeypatch.setenv("HEAD_SHA", git(head, "rev-parse", "HEAD"))
         new = self.prompt_after_reviews_of(tmp_path, dropped)
         assert "diff --git a/c.bin b/c.bin" in new
+        assert "a.go" not in new
+
+    @staticmethod
+    def commit_key(env: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+        """Commits a.pub, whose bytes are not UTF-8, as the head. It has no NUL byte, so
+        Git shows it as text."""
+        head = Path(env["HEAD_DIR"])
+        (head / "a.pub").write_bytes(b"\xc2\t\x0b \x89\r \r\nend \xc3\xa9\n")
+        git(head, "add", ".")
+        git(head, "commit", "-qm", "key")
+        monkeypatch.setenv("HEAD_SHA", git(head, "rev-parse", "HEAD"))
+
+    def test_should_show_the_bytes_that_are_not_utf_8(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.commit_key(env, monkeypatch)
+        main(["run", str(tmp_path / "review.json")])
+        text = (tmp_path / "prompt.txt").read_text(newline="")
+        assert "     1 +\\xc2\t\x0b \\x89\r \r\n" in text
+        assert "     2 +end é\n" in text
+
+    def test_should_show_a_new_commit_with_bytes_that_are_not_utf_8(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.commit_key(env, monkeypatch)
+        new = self.prompt_after_reviews_of(tmp_path, env["HEAD_SHA"])
+        assert "+\\xc2\t" in new
+
+    def test_should_show_a_change_of_a_byte_that_is_not_utf_8(
+        self, tmp_path: Path, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        head = Path(env["HEAD_DIR"])
+        git(head, "checkout", "-qb", "old")
+        (head / "a.pub").write_bytes(b"\xc3\t\x0b \x89\r \r\nend \xc3\xa9\n")
+        git(head, "add", ".")
+        git(head, "commit", "-qm", "old key")
+        dropped = git(head, "rev-parse", "HEAD")
+        git(head, "checkout", "-q", "-")
+        self.commit_key(env, monkeypatch)
+        new = self.prompt_after_reviews_of(tmp_path, dropped)
+        assert "+\\xc2\t" in new
         assert "a.go" not in new
 
     def test_should_show_the_whole_diff_when_a_force_push_lost_the_commit(

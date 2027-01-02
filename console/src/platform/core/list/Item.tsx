@@ -72,8 +72,8 @@ const Base = ({ item, loading, ...rest }: ListItemProps): ReactElement | null =>
     dispatch(Session.Core.rename({ key: item.key, name: value }));
     return true;
   };
-  const reason = Session.Core.proxyReasonOf(item);
-  const stopped = Session.Core.proxyStatusOf(item);
+  const reason = Session.Core.useProxyReason(item);
+  const stopped = Session.Core.useProxyStatus(item);
   const checked = Synnax.useCheckConnection(
     stopped == null ? Session.Core.reachParamsOf(item) : null,
   );

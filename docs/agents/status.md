@@ -13,6 +13,9 @@ The text of every status. Where the Console shows one, and when it toasts, is in
     A status that reports a state names the state: "Driver not running".
   - `description`: why, and what to do now, in full sentences. Raw error text goes here.
     Put a command, flag, path, or variable in backticks; the Console shows it as code.
+    It starts with a capital, or with a name in quotes. An error text starts with a word
+    of ours or a quoted value, never a bare value, so that `fromException` can add the
+    capital.
 
   If the message alone does not tell the outcome, or it says "because", split it. A
   status that repeats reuses its key, and a local status keeps changing numbers out of

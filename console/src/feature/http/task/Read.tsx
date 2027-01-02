@@ -9,13 +9,7 @@
 
 import "@/feature/http/task/Form.css";
 
-import {
-  channel,
-  DisconnectedError,
-  type enumeration,
-  http,
-  icd,
-} from "@synnaxlabs/client";
+import { DisconnectedError, type enumeration, http, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -30,7 +24,6 @@ import {
   type Dispatch,
   type FC,
   type PropsWithChildren,
-  type ReactElement,
   type ReactNode,
   type RefObject,
   type SetStateAction,
@@ -42,13 +35,7 @@ import { Server } from "@/feature/http/server";
 import { type Additions, type Source, useAddData } from "@/feature/http/task/AddData";
 import { DEFAULT_READ_NAME } from "@/feature/http/task/create";
 import { EndpointItem, EndpointLabel } from "@/feature/http/task/EndpointLabel";
-import {
-  createRequest,
-  endpointName,
-  heldOf,
-  httpOf,
-  replyName,
-} from "@/feature/http/task/request";
+import { createRequest, heldOf, httpOf, replyName } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
 import {
   deployReadConfigZ,
@@ -63,17 +50,13 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<ReadSchemas>>();
 
-const RATE_INPUT_PROPS = {
-  endContent: "Hz",
-  unit: "Hz",
-  className: CSS.B("rate-input"),
-} as const;
+const RATE_INPUT_PROPS = { className: CSS.B("rate-input") } as const;
 
 const Properties = () => (
   <>
     <Server.Select />
     <Flex.Box x grow wrap>
-      <PForm.NumericField
+      <Task.Fields.Rate
         path={root.config.rate}
         label="Rate"
         inputProps={RATE_INPUT_PROPS}
@@ -82,10 +65,6 @@ const Properties = () => (
     </Flex.Box>
   </>
 );
-
-/** @returns the prefix of the channel names that deploying creates for a path. */
-const endpointPrefix = (deviceName: string, path: string): string =>
-  channel.escapeInvalidName(deviceName) + channel.escapeInvalidName(path);
 
 const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
 
@@ -136,92 +115,6 @@ const requestMessage = (
   ep: ReadEndpoint,
 ): icd.Message | undefined => heldOf(messages, ep.icd, ep.request);
 
-/** @returns the request that an endpoint sends, as the server keys its channels. */
-const sentOf = (messages: ICD.Messages, ep: ReadEndpoint): Server.Request =>
-  Server.requestOf(requestMessage(messages, ep), ep.request?.bindings);
-
-/** Gives the key of the request that each endpoint sends. */
-type RequestKeyOf = (ep: ReadEndpoint) => string;
-
-/** @returns a function that keys the request of an endpoint, from messages. */
-const requestKeyOf =
-  (messages: ICD.Messages): RequestKeyOf =>
-  (ep) =>
-    Server.requestKey(sentOf(messages, ep));
-
-/** @returns where the server stores the channels of the messages of an endpoint. */
-const storedSource = (
-  requestKey: RequestKeyOf,
-  ep: ICDEndpoint,
-): ICD.Stored.Source => ({
-  key: requestKey(ep),
-  messages: ep.messages,
-});
-
-/** @returns each endpoint with the request that it sends, for Server.storedOf. */
-const storedEndpoints = (
-  messages: ICD.Messages,
-  endpoints: ReadEndpoint[],
-): Server.StoredEndpoint[] =>
-  endpoints.map((ep) => ({ request: sentOf(messages, ep), messages: ep.messages }));
-
-/**
- * @returns whether ep stores and reuses the channels of message: no endpoint before it
- * in endpoints reads message with the request of ep.
- */
-const ownsStored = (
-  requestKey: RequestKeyOf,
-  endpoints: ReadEndpoint[],
-  ep: ICDEndpoint,
-  message: icd.MessageKey,
-): boolean =>
-  endpoints.find(
-    (other) =>
-      requestKey(other) === requestKey(ep) &&
-      other.messages.some((read) => read.message === message),
-  )?.key === ep.key;
-
-/**
- * @returns stored without the channels of messages that other endpoints with the
- * request of ep read, which the server stores beside the channels of ep. It keeps a
- * message that ep reads only when ep owns its channels.
- */
-const storedFor = (
-  requestKey: RequestKeyOf,
-  stored: Record<string, Task.ReadChannelProps>,
-  endpoints: ReadEndpoint[],
-  ep: ICDEndpoint,
-): Record<string, Task.ReadChannelProps> => {
-  const request = requestKey(ep);
-  const owned = new Set(
-    ep.messages
-      .filter(({ message }) => ownsStored(requestKey, endpoints, ep, message))
-      .map(({ message }) => ICD.Stored.key(request, message)),
-  );
-  const others = new Set(
-    endpoints
-      .filter((other) => other.key !== ep.key && requestKey(other) === request)
-      .flatMap(({ messages }) =>
-        messages.map(({ message }) => ICD.Stored.key(request, message)),
-      )
-      .filter((at) => !owned.has(at)),
-  );
-  return Object.fromEntries(Object.entries(stored).filter(([at]) => !others.has(at)));
-};
-
-/** @returns the name of the ICD of a task named name. */
-const icdName = (name: string): string =>
-  name.trim() === "" ? DEFAULT_READ_NAME : name;
-
-/** @returns the prefix of the channel names of the messages of an endpoint. */
-const usePrefix = (deviceName: string, path: deep.Path<ICDEndpoint>): string => {
-  const icdKey = PForm.useFieldValue(path.icd);
-  const write = PForm.useFieldValue(path.request, { optional: true });
-  const message = ICD.useMessage(icdKey, write?.message ?? "");
-  const { path: sent } = Server.requestOf(message ?? undefined, write?.bindings);
-  return endpointPrefix(deviceName, sent);
-};
-
 const MessageMark = ({ itemKey }: { itemKey: string }) => {
   const path = icdPath(itemKey);
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
@@ -251,74 +144,11 @@ const SourceItem = (props: Tree.ItemRenderProps<string>) => {
   );
 };
 
-/** @returns the props that the panels of a message of an endpoint share. */
-const useMessageProps = (
-  device: http.server.Server,
-  path: deep.Path<ICDEndpoint>,
-  read: number,
-): Omit<ICD.MessageSectionsProps, "format"> => {
-  const prefix = usePrefix(device.name, path);
-  return {
-    path,
-    read,
-    prefix,
-    sourceLabel: "Poll time",
-  };
-};
-
-interface MessagePanelProps {
-  path: deep.Path<ICDEndpoint>;
-  /** The index of the message in the endpoint's reads. */
-  read: number;
-  format: ICD.FormatForm;
-  device: http.server.Server;
-}
-
-const MessageSections = ({ device, path, read, format }: MessagePanelProps) => {
-  const props = useMessageProps(device, path, read);
-  return <ICD.MessageSections {...props} format={format} />;
-};
-
-interface MessageDetailsProps extends MessagePanelProps {
-  onAddField: () => void;
-  bindDisabled: boolean;
-}
-
-const MessageDetails = ({
-  device,
-  path,
-  read,
-  format,
-  onAddField,
-  bindDisabled,
-}: MessageDetailsProps) => {
-  const props = useMessageProps(device, path, read);
-  return (
-    <ICD.MessageDetails
-      {...props}
-      format={format}
-      matchTitle="Responses"
-      anyLabel="Any response"
-      onAddField={onAddField}
-      addFieldDisabled={bindDisabled}
-    />
-  );
-};
-
-interface FieldDetailsProps
-  extends MessagePanelProps, Pick<ICD.FieldDetailsProps, "field" | "scales"> {}
-
-const FieldDetails = ({ device, ...rest }: FieldDetailsProps) => {
-  const prefix = usePrefix(device.name, rest.path);
-  return <ICD.FieldDetails {...rest} prefix={prefix} tareable />;
-};
-
 interface EndpointDetailsProps {
   /** The key of the endpoint. */
   endpoint: string;
   /** The open form of the ICD of the endpoint. Absent when the endpoint reads none. */
   format?: ICD.FormatForm;
-  device: http.server.Server;
   /** Adds a field to the message of an endpoint that reads one. */
   onAddField: () => void;
   /** Adds a message to the endpoint, for responses that its messages do not cover. */
@@ -331,7 +161,6 @@ interface EndpointDetailsProps {
   onFormatChange: (icdKey: icd.Key, message: icd.Message) => void;
   /** Makes the endpoint read a new message of the format with no fields. */
   onFormatCreate: (format: payload.Format) => void;
-  bindDisabled: boolean;
 }
 
 /**
@@ -341,14 +170,12 @@ interface EndpointDetailsProps {
 const EndpointDetails: FC<EndpointDetailsProps> = ({
   endpoint,
   format,
-  device,
   onAddField,
   onAddMessage,
   onAddRequest,
   onAddData,
   onFormatChange,
   onFormatCreate,
-  bindDisabled,
 }) => {
   const isPreview = Task.useIsPreview();
   const path = root.config.endpoints[endpoint];
@@ -367,9 +194,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && (
-                  <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
-                )}
+                {encoding != null && <ICD.AddField onClick={onAddField} />}
                 {icdKey != null && request == null && (
                   <Button.Button variant="text" size="small" onClick={onAddRequest}>
                     <Icon.Add />
@@ -381,12 +206,7 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
                   Add message
                 </Button.Button>
                 {icdKey != null && (
-                  <Button.Button
-                    variant="text"
-                    size="small"
-                    onClick={onAddData}
-                    disabled={bindDisabled}
-                  >
+                  <Button.Button variant="text" size="small" onClick={onAddData}>
                     <Icon.Add />
                     Add data
                   </Button.Button>
@@ -403,16 +223,15 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
               formats={payload.FORMATS}
               onCreate={onFormatCreate}
               within={request == null ? undefined : icdKey}
-              disabled={bindDisabled}
             />
           )}
         </RequestSection>
         {format != null && reads.length === 1 && (
-          <MessageSections
+          <ICD.MessageSections
             path={icdPath(endpoint)}
             read={0}
+            sourceLabel="Poll time"
             format={format}
-            device={device}
           />
         )}
       </PForm.Sections>
@@ -444,32 +263,9 @@ const Endpoints: FC<EndpointsProps> = ({
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = ICD.useFormats();
-  const messages = ICD.useMessages();
-  const requestKey = requestKeyOf(messages);
   const { push } = PForm.useFieldList(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
-  const stored = Server.storedOf(device, storedEndpoints(messages, endpoints));
-  const { dataTypes, bindDisabled } = ICD.Stored.useChannels(stored);
   const treeRef = useRef<HTMLDivElement>(null);
-
-  /**
-   * @returns the bindings of fields that a read of an endpoint starts to read. Each
-   * field reuses the channel that the server stores for its pointer, unless an endpoint
-   * reads it, another endpoint owns its message, or it no longer exists or fits the
-   * field. An endpoint that reads one message also reuses the channels of its earlier
-   * messages, so a new message format keeps its channels.
-   */
-  const bindingsOf = (key: string, read: number, fields: ICD.Field[]) => {
-    const ep = ctx.get(icdPath(key)).value;
-    const all = ctx.get(root.config.endpoints).value;
-    const held = storedFor(requestKey, stored, all, ep);
-    const source = storedSource(requestKey, ep);
-    const channels =
-      ep.messages.length === 1
-        ? ICD.Stored.channels(held, source, ep.messages[0].message)
-        : (ICD.Stored.of(held, source, read)?.channels ?? {});
-    return ICD.Stored.bindingsOf(channels, fields, ICD.writtenChannels(all), dataTypes);
-  };
 
   const {
     tree,
@@ -481,14 +277,13 @@ const Endpoints: FC<EndpointsProps> = ({
     addMessage,
     setMessage,
     setNewMessage,
+    readFields,
   } = ICD.Tree.use({
     sources: root.config.endpoints,
     sourceOf: (ep) => (readsICD(ep) ? ep : null),
     pathOf: icdPath,
     SourceItem,
     tareable: true,
-    bindDisabled,
-    bindingOf: (key, read, field) => bindingsOf(key, read, [field])[0],
     messageName: (key, held) => {
       const { request } = ctx.get(root.config.endpoints[key]).value;
       const sent = held.find((m) => m.key === request?.message);
@@ -523,7 +318,7 @@ const Endpoints: FC<EndpointsProps> = ({
     const request = createRequest(line, [...held, reply], [reply.key]);
     let icdKey: icd.Key;
     if (format == null) {
-      const name = icdName(ctx.get(root.name).value);
+      const name = ICD.nameOfTask(ctx.get(root.name).value, DEFAULT_READ_NAME);
       const created = await client.icds.create(
         { name, messages: [request, reply] },
         { renameIfTaken: true },
@@ -540,7 +335,7 @@ const Endpoints: FC<EndpointsProps> = ({
     return {
       ...ep,
       icd: icdKey,
-      request: { message: request.key, bindings: [] },
+      request: icd.writeMessageZ.parse({ message: request.key }),
       messages: [icd.readMessageZ.parse({ message: reply.key })],
     };
   };
@@ -610,7 +405,7 @@ const Endpoints: FC<EndpointsProps> = ({
     // An absent key puts the request first.
     const after = first < 0 ? held.at(-1)?.key : held[first - 1]?.key;
     format.insert(PICD.formPath.messages, request, after);
-    ctx.set(path.request, { message: request.key, bindings: [] });
+    ctx.set(path.request, icd.writeMessageZ.parse({ message: request.key }));
   };
 
   const addData = useAddData();
@@ -700,11 +495,12 @@ const Endpoints: FC<EndpointsProps> = ({
           prior.bindings.length > 0
             ? added.filter((f) => f.key !== time)
             : ICD.fieldsToBind(added, time);
-        ctx.set(path, {
-          ...prior,
+        readFields(
+          key,
+          read,
+          toBind.map((f) => f.key),
           time,
-          bindings: [...prior.bindings, ...bindingsOf(key, read, toBind)],
-        });
+        );
         tree.expand(key);
       }
     });
@@ -738,28 +534,29 @@ const Endpoints: FC<EndpointsProps> = ({
       </Text.Text>
     );
     details = (
-      <FieldDetails
+      <ICD.FieldDetails
         key={selected[0]}
         path={icdPath(ep.key)}
         read={current.read}
         field={current.field}
         format={format}
-        device={device}
         scales={ICD.scalesOf(endpoints)}
+        tareable
       />
     );
   } else if (ep != null && format != null && current?.kind === "message") {
     detailsPath = icdPath(ep.key).messages[current.read];
     title = <ICD.MessageLabel path={icdPath(ep.key)} read={current.read} />;
     details = (
-      <MessageDetails
+      <ICD.MessageDetails
         key={selected[0]}
         path={icdPath(ep.key)}
         read={current.read}
         format={format}
-        device={device}
+        sourceLabel="Poll time"
+        matchTitle="Responses"
+        anyLabel="Any response"
         onAddField={() => addField(ep.key, current.read)}
-        bindDisabled={bindDisabled}
       />
     );
   } else if (ep != null) {
@@ -770,7 +567,6 @@ const Endpoints: FC<EndpointsProps> = ({
         key={ep.key}
         endpoint={ep.key}
         format={format}
-        device={device}
         onAddField={() => addField(ep.key, 0)}
         onAddMessage={() => handleAddMessage(ep.key)}
         onAddRequest={() => handleAddRequest(ep.key)}
@@ -783,7 +579,6 @@ const Endpoints: FC<EndpointsProps> = ({
           setNewMessage(ep.key, format);
           joinReplies(ep.key);
         }}
-        bindDisabled={bindDisabled}
       />
     );
   }
@@ -818,89 +613,6 @@ const Endpoints: FC<EndpointsProps> = ({
   );
 };
 
-/** A message that an endpoint reads. */
-type BoundMessage = ICD.BoundMessage<ICDEndpoint>;
-
-/**
- * @returns the channels that stored holds for b, or undefined when an earlier endpoint
- * of endpoints owns them.
- */
-const storedPropsOf = (
-  requestKey: RequestKeyOf,
-  stored: Record<string, Task.ReadChannelProps>,
-  endpoints: ReadEndpoint[],
-  b: BoundMessage,
-): Task.ReadChannelProps | undefined =>
-  ownsStored(requestKey, endpoints, b.source, b.source.messages[b.read].message)
-    ? ICD.Stored.of(stored, storedSource(requestKey, b.source), b.read)
-    : undefined;
-
-/**
- * Plans the channels of each message of endpoints in bound, in deploy order with one
- * planner. A message plans with the channels that earlier ones keep, so it leaves a
- * stored channel that another binding writes.
- */
-const planMessages = (
-  planner: Task.Planner,
-  server: http.server.Server,
-  endpoints: ReadEndpoint[],
-  bound: BoundMessage[],
-  messages: ICD.Messages,
-): ICD.MessagePlan[] => {
-  const stored = Server.storedOf(server, storedEndpoints(messages, endpoints));
-  const requestKey = requestKeyOf(messages);
-  return ICD.planMessages(
-    planner,
-    bound,
-    ICD.writtenChannels(endpoints),
-    (b) => endpointPrefix(server.name, sentOf(messages, b.source).path),
-    (b) => storedPropsOf(requestKey, stored, endpoints, b),
-  );
-};
-
-interface MessagePlansProps extends PropsWithChildren {
-  device: http.server.Server;
-}
-
-/**
- * Plans the channels of every message that the task reads, together and as deploying
- * plans them, for the tree and the panes.
- */
-const MessagePlans = ({ device, children }: MessagePlansProps): ReactElement => {
-  const endpoints = PForm.useFieldValue(root.config.endpoints);
-  const messages = ICD.useMessages();
-  const bound = endpoints
-    .filter(readsICD)
-    .filter(({ disabled }) => !disabled)
-    .flatMap((source) =>
-      source.messages.flatMap((read, r): BoundMessage[] => {
-        const message = ICD.messageOf(messages, source, r);
-        if (message == null) return [];
-        const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
-        return [{ source, read: r, message, fields }];
-      }),
-    );
-  const stored = Server.storedOf(device, storedEndpoints(messages, endpoints));
-  const requestKey = requestKeyOf(messages);
-  const sources = bound.map((b) => ({
-    key: b.source.key,
-    position: b.read,
-    read: b.source.messages[b.read],
-    message: b.message,
-    prefix: endpointPrefix(device.name, sentOf(messages, b.source).path),
-    props: storedPropsOf(requestKey, stored, endpoints, b),
-  }));
-  const plans = Task.useChannelPlans(sources, (planner) =>
-    planMessages(planner, device, endpoints, bound, messages),
-  );
-  const reads = bound.map(({ source, read }, i): ICD.PlannedRead => ({
-    path: icdPath(source.key),
-    read,
-    plan: plans[i],
-  }));
-  return <ICD.Plans plans={reads}>{children}</ICD.Plans>;
-};
-
 const Content = ({ device }: { device: http.server.Server }) => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const [selected, setSelected] = useState<string[]>([]);
@@ -910,16 +622,14 @@ const Content = ({ device }: { device: http.server.Server }) => {
   const made = useRef(new Set<string>());
   const reading = endpoints.filter(readsICD);
   const body = (
-    <MessagePlans device={device}>
-      <Endpoints
-        device={device}
-        selected={selected}
-        onSelect={setSelected}
-        expanded={expanded}
-        onExpand={setExpanded}
-        made={made}
-      />
-    </MessagePlans>
+    <Endpoints
+      device={device}
+      selected={selected}
+      onSelect={setSelected}
+      expanded={expanded}
+      onExpand={setExpanded}
+      made={made}
+    />
   );
   return (
     <ICD.WithFormats icdKeys={reading.map((ep) => ep.icd)}>{body}</ICD.WithFormats>
@@ -928,54 +638,6 @@ const Content = ({ device }: { device: http.server.Server }) => {
 
 /** The endpoints of the task, each with the messages of its ICD that it reads. */
 const Form = Server.wrapTaskForm(Content);
-
-/** @returns the channel of each field with a pointer that a message binds. */
-const readBindings = (
-  messages: ICD.Messages,
-  { source, read, fields }: BoundMessage,
-): Server.ReadBinding[] =>
-  source.messages[read].bindings.flatMap(({ field, channel }) => {
-    const f = fields.find(({ key }) => key === field);
-    if (channel === 0 || f == null || !("pointer" in f)) return [];
-    return [{ request: sentOf(messages, source), pointer: f.pointer, channel }];
-  });
-
-/**
- * Gives each field that an enabled endpoint reads a channel, binds it, and stores the
- * bindings on the server.
- */
-const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  if (config.device == null) throw new Error("Select a server for the task");
-  const server = await client.http.servers.retrieve({ key: config.device });
-  const reading = config.endpoints.filter(readsICD);
-  const enabled = reading.filter(({ disabled }) => !disabled);
-  // A disabled endpoint keys the channels it owns by its request too.
-  const messages = await ICD.retrieveMessages(
-    client,
-    reading.map((ep) => ep.icd),
-  );
-  // Every format is checked before any channel is created.
-  const bound = enabled.flatMap((ep) =>
-    ep.messages.map((_, read) =>
-      ICD.boundMessage(messages, ep, read, endpointName(sentOf(messages, ep))),
-    ),
-  );
-  // A deploy that fails partway keeps the channels it made for the next one.
-  try {
-    const plans = await Task.planChannels(client, (planner) =>
-      planMessages(planner, server, config.endpoints, bound, messages),
-    );
-    for (const [i, b] of bound.entries()) await ICD.applyMessage(client, b, plans[i]);
-  } finally {
-    await Server.bind(
-      client,
-      server,
-      bound.flatMap((b) => readBindings(messages, b)),
-      [],
-    );
-  }
-  return [config, server.rack];
-};
 
 const useRedeployTooltip = () => {
   const endpoints = PForm.useFieldValue(root.config.endpoints);
@@ -991,7 +653,5 @@ export const Read = Task.wrapForm({
   schemas: READ_SCHEMAS,
   deployConfigZ: deployReadConfigZ,
   type: "http_read",
-  onConfigure,
-  inputs: ({ endpoints }) => ICD.readInputs(endpoints.filter(readsICD)),
   useRedeployTooltip,
 });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Table } from "@/table";
 import { Fill } from "@/table/fill";
+import { createTable, LOOK } from "@/table/testutil";
 
 const RED = { type: "fixed", value: [255, 0, 0, 1] };
 const THICK = table.lineZ.parse({ width: 3 });
@@ -44,18 +45,7 @@ const readout = (
   ...rest,
 });
 
-// Cells are named by their column letter and row number, such as b2.
-const tableOf = (rows: Content[][]): table.Table =>
-  table.tableZ.parse({
-    key: "00000000-0000-4000-8000-000000000001",
-    name: "t",
-    columns: rows[0].map((_, x) => ({ key: `c${x}`, size: WIDTH })),
-    rows: rows.map((cells, y) => ({
-      key: `r${y}`,
-      size: 40,
-      cells: cells.map((cell, x) => ({ key: `${"abcdef"[x]}${y + 1}`, ...cell })),
-    })),
-  });
+const tableOf = (rows: Content[][]): table.Table => createTable(rows, WIDTH);
 
 const byName = (channels: channel.Payload[]) =>
   new Map(Map.groupBy(channels, ({ name }) => name));
@@ -248,17 +238,9 @@ describe("a fill of a table", () => {
   });
 
   describe("the format", () => {
-    it("should copy the fill, the lines, the alignment, and the settings", () => {
-      const format = {
-        fillColor: RED,
-        borders: { left: THICK, bottom: THIN },
-        align: { x: "right", y: "center" },
-      };
-      const t = tableOf([
-        [readout(HT_1, format as Partial<table.Cell>)],
-        [text()],
-        [text()],
-      ]);
+    it("should copy the look, the lines, and the settings", () => {
+      const format = { ...LOOK, borders: { left: THICK, bottom: THIN } };
+      const t = tableOf([[readout(HT_1, format)], [text()], [text()]]);
       const { next } = fill(t, ["a1"], 1);
       const [{ config, ...source }] = t.rows[0].cells;
       expect(next.rows[1].cells[0]).toEqual({
@@ -283,16 +265,57 @@ describe("a fill of a table", () => {
     });
 
     it("should clear the format of a cell that it covers", () => {
-      const format = {
-        fillColor: RED,
-        borders: { left: THICK },
-        align: { x: "right", y: "center" },
-      } as Partial<table.Cell>;
+      const format = { ...LOOK, borders: { left: THICK } };
       const t = tableOf([[text("1")], [text("9", format)]]);
       const [, { cells }] = fill(t, ["a1"], 1).next.rows;
       expect(cells[0]).toMatchObject({ config: { value: "1" }, borders: {} });
-      expect(cells[0].fillColor).toBeUndefined();
-      expect(cells[0].align).toBeUndefined();
+      expect(Table.lookOf(cells[0])).toEqual({});
+    });
+  });
+
+  describe("a merged cell", () => {
+    it("should repeat with its color", () => {
+      const look = { fillColor: table.cellZ.shape.fillColor.parse(RED), merge: "m" };
+      const t = tableOf([
+        [text("Tank 1", look), text("", { merge: "m" })],
+        [text(), text()],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1"], 1);
+      const [first, second] = next.rows[1].cells;
+      expect(first).toMatchObject({
+        config: { value: "Tank 2" },
+        fillColor: look.fillColor,
+      });
+      expect(first.merge).toBeDefined();
+      expect(second.merge).toBe(first.merge);
+      expect(first.merge).not.toBe("m");
+      expect(merges.get("a2")).toMatchObject({ end: { x: 1, y: 1 } });
+    });
+
+    it("should not repeat in part", () => {
+      const merge = "m";
+      const t = tableOf([
+        [text("Tank", { merge }), text("", { merge })],
+        [text("", { merge }), text("", { merge })],
+        [text(), text()],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1", "a2", "b2"], 1);
+      expect(next.rows[2].cells.map((cell) => cell.merge)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect([...merges.keys()]).toEqual(["a1", "b1", "a2", "b2"]);
+    });
+
+    it("should come apart under a fill, and show its lines", () => {
+      const merge = "m";
+      const t = tableOf([
+        [text("Tank", { borders: { right: THICK } }), text()],
+        [text("", { merge }), text("", { merge })],
+      ]);
+      const { next, merges } = fill(t, ["a1", "b1"], 1);
+      expect(merges.size).toBe(0);
+      expect(next.rows[1].cells[0].borders).toEqual({ right: THICK });
     });
   });
 
@@ -355,7 +378,7 @@ describe("a fill of a table", () => {
 
   describe("the width of a column", () => {
     const button = (): Content => ({ config: { variant: "button", label: "Vent" } });
-    const { minWidth = 0 } = Table.Cell.REGISTRY.button;
+    const minWidth = Table.Cell.minWidthOf(Table.Cell.defaultConfig("button"));
     const widths = (t: table.Table, direction: "x" | "y"): number[] =>
       fill(t, ["a1"], 1, { direction }).next.columns.map(({ size }) => size);
 
@@ -364,6 +387,22 @@ describe("a fill of a table", () => {
       t.columns[0].size = minWidth + 50;
       t.columns[1].size = minWidth - 20;
       expect(widths(t, "x")).toEqual([minWidth + 50, minWidth]);
+    });
+
+    it("should grow with the text size of a setpoint", () => {
+      const config = table.cellConfigZ.parse({ variant: "setpoint", level: "h2" });
+      const t = tableOf([[{ config }, text()]]);
+      const { state: width } = Table.Cell.SETPOINT_WIDTHS.h2;
+      t.columns[0].size = width + 50;
+      expect(widths(t, "x")).toEqual([width + 50, width]);
+    });
+
+    it("should be enough for a cell that takes a part of a merged one", () => {
+      const merge = "m";
+      const t = tableOf([[button(), text("", { merge }), text("", { merge })]]);
+      t.columns[0].size = minWidth + 50;
+      t.columns[1].size = minWidth - 20;
+      expect(widths(t, "x")).toEqual([minWidth + 50, minWidth, WIDTH]);
     });
 
     it("should stay as a person set it for the same control", () => {

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -253,7 +253,7 @@ describe("Symbol form", () => {
       spec: VALVE,
       states: [schematic.stateBindingZ.parse({ key: "active", default: 5 })],
     });
-    expect(await findByText("No entry has the value 5.")).toBeDefined();
+    expect(await findByText("No entry has the value 5")).toBeDefined();
   });
 
   it.each(["Telemetry", "Control"] as const)(
@@ -305,6 +305,31 @@ describe("Symbol form", () => {
       );
       fireEvent.click(await findByLabelText(`Clear ${ch.name}`));
       await waitFor(() => expect(value(path.commands)).toEqual([]));
+    });
+
+    it("should show the units of a command whose channel has a unit", async () => {
+      const psi = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        unit: "psi",
+      });
+      const { findByRole } = await render(
+        { spec: heater, commands: [{ key: "reset", channel: psi.key }] },
+        "control",
+      );
+      expect(await findByRole("button", { name: /^Unit / })).toBeDefined();
+    });
+
+    it("should hide the units of a command when it and its channel have none", async () => {
+      const reset = { key: "reset", channel: ch.key };
+      const { findByLabelText, queryByLabelText, value } = await render(
+        { spec: heater, commands: [{ ...reset, units: "psi" }] },
+        "control",
+      );
+      fireEvent.change(await findByLabelText("Units"), { target: { value: "" } });
+      expect(value(path.commands)).toEqual([reset]);
+      await waitFor(() => expect(queryByLabelText("Units")).toBeNull());
     });
   });
 

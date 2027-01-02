@@ -8,8 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Reruns the failed jobs of a merge group CI run one time, so a flaky job does not send
-# its pull request out of the queue and build every group behind it again. Fail fast in
-# CI dispatches this on the first attempt. rerun_merge_group.py holds the rules.
+# its pull request out of the queue and build every group behind it again. The runner
+# fleet controller (scripts/runners/fail_fast.py) dispatches this on the first attempt.
+# rerun_merge_group.py holds the rules.
 
 name: Merge - Rerun
 run-name: Rerun merge group run ${{ inputs.run }}

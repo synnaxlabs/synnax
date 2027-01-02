@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,7 @@ import {
   Schematic,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, narrow, sticky } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, record, sticky } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -45,8 +45,9 @@ const toolbarStateZ = z.object({
   selectedSymbolGroup: z.string().default("general"),
   /** The set of built-in symbols that the symbols tab offers. */
   symbolSet: Schematic.Node.symbolSetZ.default("full"),
-  /** The last tab selected in a symbol's properties form. */
-  propertiesTab: Properties.tabKeyZ.optional(),
+  /** The last tab selected in a symbol's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
+  propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   /** Whether a click in the symbols tab changes the selected symbols. */
   changing: z.boolean().default(false),
 });
@@ -124,14 +125,21 @@ const migrateV0 = (raw: unknown): unknown => {
   return { ...raw, version: 1, windows };
 };
 
+const copiedZ = z.object({
+  config: schematic.elementConfigZ,
+  /** What replaces each named reference in the config that a paste cannot keep. */
+  inlines: z.record(z.string(), record.unknownZ()),
+});
+export interface Copied extends z.infer<typeof copiedZ> {}
+
 export const sliceStateZ = z.preprocess(
   migrateV0,
   z.object({
     version: z.literal(1).default(1),
     /** A window is a viewport, so each holds its own view of every document. */
     windows: z.record(z.string(), windowStateZ).default({}),
-    /** The config of the element whose properties were copied last, for a paste. */
-    copied: schematic.elementConfigZ.nullable().default(null),
+    /** The properties copied last, for a paste. */
+    copied: copiedZ.nullable().default(null),
     /** The symbols placed last, in any schematic, newest first. */
     recentSymbols: z.string().array().default([]),
   }),
@@ -228,9 +236,7 @@ export interface RemovePayload {
   keys: string[];
 }
 
-export interface CopyPropertiesPayload {
-  config: schematic.ElementConfig;
-}
+export interface CopyPropertiesPayload extends Copied {}
 
 export interface RecordSymbolUsePayload {
   /** The key of the symbol in the symbols tab. */
@@ -264,9 +270,9 @@ export const { actions, reducer } = createSlice({
       },
     ),
     setControlStatus: withSelectedState<SetControlStatusPayload, SliceState>(
-      (state, { payload: { status: control } }) => {
-        state.control.status = control;
-        if (control !== "acquired") return;
+      (state, { payload: { status } }) => {
+        state.control.status = status;
+        if (status !== "acquired") return;
         clearSelection(state);
         state.editable = false;
       },
@@ -360,7 +366,7 @@ export const { actions, reducer } = createSlice({
       Window.removeDocuments(state, payload.keys);
     },
     copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
-      state.copied = payload.config;
+      state.copied = payload;
     },
     recordSymbolUse: (
       state,

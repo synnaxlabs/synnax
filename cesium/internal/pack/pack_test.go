@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/pack"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/set"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/unsafe"
 )
 
@@ -352,6 +353,18 @@ var _ = Describe("Encode", func() {
 			Expect(d.Decode(dst, blockOf(out, h, density, 5000), 0)).To(Succeed())
 			Expect(dst).To(Equal(raw))
 		}
+	})
+
+	It("should keep its memory between blocks", func() {
+		var (
+			r   = rand.New(rand.NewPCG(5, 6))
+			raw = bytesOf(8, pack.MaxBytes/8, func(int) uint64 { return r.Uint64() })
+			e   pack.Encoder
+			out = make([]byte, 0, 2*pack.MaxBytes)
+		)
+		ExpectNoAllocs(func() {
+			out, _ = e.Encode(out[:0], raw, 8)
+		})
 	})
 
 	It("should store samples of another density raw", func() {

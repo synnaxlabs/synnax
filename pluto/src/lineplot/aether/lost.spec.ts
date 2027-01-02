@@ -259,15 +259,17 @@ describe("lines that lost data", () => {
   });
 
   const FAST = TimeSpan.milliseconds(20);
-  const SLOW = TimeSpan.seconds(10);
+  const SLOW = TimeSpan.seconds(40);
+  // Longer than a fast channel can stay quiet.
+  const STOP = TimeSpan.seconds(31);
 
   describe("the pace of a channel", () => {
-    it("should lose a fast channel after 5 seconds, until its next sample", async () => {
+    it("should lose a fast channel after 30 seconds, until its next sample", async () => {
       const core = createCore(FAST);
       const { key: y } = core.data[0];
       const m = mount(core, [{ y }]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(4.9));
+      core.pause([y], TimeSpan.seconds(29.9));
       await m.ticks(20);
       expect(m.lost()).toEqual([NONE]);
       expect(m.spacingReads).toEqual([]);
@@ -282,10 +284,10 @@ describe("lines that lost data", () => {
       const { key: y } = core.data[0];
       const m = mount(core, [{ y }]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(9));
+      core.pause([y], TimeSpan.seconds(39));
       await m.answered();
       expect(m.lost()).toEqual([NONE]);
-      core.pause([y], TimeSpan.seconds(20));
+      core.pause([y], TimeSpan.seconds(80));
       await m.ticks(10);
       expect(m.lost()).toEqual([NONE]);
       core.pause([y], TimeSpan.seconds(2));
@@ -330,7 +332,7 @@ describe("lines that lost data", () => {
         variant: "time",
         y: { [Y_AXIS]: { lines: ["l0"] } },
       });
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE);
       expect(m.plot.getPersistedView(ZOOM)).toEqual(held);
       core.advance(FAST);
@@ -346,7 +348,7 @@ describe("lines that lost data", () => {
           start: Number(NOW.sub(TimeSpan.seconds(90)).valueOf()),
           end: Number(NOW.sub(TimeSpan.seconds(80)).valueOf()),
         },
-        y: { [Y_AXIS]: { lower: 2, upper: 4, lines: ["l0"] } },
+        y: { [Y_AXIS]: { lower: 2, upper: 4, lines: ["l0"], units: "" } },
       };
       const m = mount(core, [{ y: core.data[0].key }], {
         xAxis,
@@ -377,7 +379,7 @@ describe("lines that lost data", () => {
     });
 
     describe("a plot that opens again", () => {
-      // Streams a line for a minute, closes it for 6 seconds, and opens it again. It
+      // Streams a line for a minute, closes it for 31 seconds, and opens it again. It
       // then serves an old block while the read of its newest sample waits.
       const reopen = async (stops: boolean) => {
         const core = createCore(FAST);
@@ -398,16 +400,21 @@ describe("lines that lost data", () => {
           await m.tick();
         }
         m.removeLine(0);
-        if (stops) core.pause([y], TimeSpan.seconds(6));
-        else core.advance(TimeSpan.seconds(6));
+        if (stops) core.pause([y], STOP);
+        else core.advance(STOP);
         const { promise, resolve } = Promise.withResolvers<void>();
         gate = promise;
         onTestFinished(() => resolve());
         m.setLine(0, options);
-        for (let i = 0; i < 3; i++) {
-          vi.advanceTimersByTime(2 * SWEEP.milliseconds);
-          await m.tick();
-        }
+        // The line starts its wait at the first check that sees the old block, so the
+        // clock must not move before the block lands.
+        await expect
+          .poll(async () => {
+            vi.advanceTimersByTime(2 * SWEEP.milliseconds);
+            await m.tick();
+            return m.lines[0].fetching;
+          }, POLL)
+          .toBe(true);
         return { core, y, m, resolve };
       };
 
@@ -445,7 +452,7 @@ describe("lines that lost data", () => {
       });
       onTestFinished(async () => resolve(await core.readLatestTimed([y], 1)));
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.answered();
       core.pause([y], TimeSpan.seconds(4.9));
       await m.ticks(5);
@@ -468,7 +475,7 @@ describe("lines that lost data", () => {
         },
       });
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(9));
+      core.pause([y], TimeSpan.seconds(39));
       await m.becomes(STALE);
       isDown = false;
       await m.becomes(NONE);
@@ -489,7 +496,7 @@ describe("lines that lost data", () => {
       expect(m.spacingReads).toEqual([]);
       const streams = m.streams.mock.calls.length;
       // The device stops, so its time channel stops too.
-      core.pause([core.index.key, ...keys], TimeSpan.seconds(6));
+      core.pause([core.index.key, ...keys], STOP);
       await m.becomes(...keys.map(() => STALE));
       expect(m.spacingReads.map((r) => r.length)).toEqual([200]);
       expect([...m.spacingReads[0]].sort()).toEqual([...keys].sort());
@@ -511,11 +518,11 @@ describe("lines that lost data", () => {
       const { key: y } = core.data[0];
       const m = mount(core, [{ y }]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(9));
+      core.pause([y], TimeSpan.seconds(39));
       await m.answered();
       core.advance(TimeSpan.seconds(1));
       await m.ticks(10);
-      core.pause([y], TimeSpan.seconds(9));
+      core.pause([y], TimeSpan.seconds(39));
       await m.ticks(10);
       expect(m.lost()).toEqual([NONE]);
       expect(m.spacingReads).toHaveLength(1);
@@ -527,12 +534,12 @@ describe("lines that lost data", () => {
     it("should lose a range while it runs, and not after its end", async () => {
       const core = createCore(FAST);
       const { key: y } = core.data[0];
-      const window = running(TimeSpan.seconds(30), TimeSpan.seconds(20));
+      const window = running(TimeSpan.minutes(1), TimeSpan.minutes(1));
       const m = mount(core, [{ y, window }]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE);
-      core.pause([y], TimeSpan.seconds(20));
+      core.pause([y], TimeSpan.seconds(30));
       await m.becomes(NONE);
       expect(m.open.size).toBe(0);
     });
@@ -596,7 +603,7 @@ describe("lines that lost data", () => {
         { y, group: "l" },
       ]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE, STALE);
     });
 
@@ -608,7 +615,7 @@ describe("lines that lost data", () => {
         { y, group: "l" },
       ]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE, STALE);
       // The first line now takes samples too, so it answers before the second.
       m.setLine(0, { y, group: "l" });
@@ -626,7 +633,7 @@ describe("lines that lost data", () => {
       const { key: y } = core.data[0];
       const m = mount(core, [{ y, window: PAST }, { y }]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(NONE, STALE);
     });
   });
@@ -637,7 +644,7 @@ describe("lines that lost data", () => {
       const [y, x] = core.data.map(({ key }) => key);
       const m = mount(core, [{ y, x }]);
       await m.loaded();
-      core.pause([x], TimeSpan.seconds(6));
+      core.pause([x], STOP);
       await m.becomes({ x: "stale", y: null });
     });
   });
@@ -648,7 +655,7 @@ describe("lines that lost data", () => {
       const [y] = core.data.map(({ key }) => key);
       const m = mount(core, [{ y }]);
       await m.loaded();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE);
       return { core, m, y };
     };
@@ -698,7 +705,10 @@ describe("lines that lost data", () => {
     ])("should draw a %s view the same after the checks", async (_, hold) => {
       const core = createCore(TimeSpan.milliseconds(1));
       const { key: y } = core.data[0];
-      const m = mount(core, [{ y, window: dynamicWindow(TimeSpan.minutes(1)) }]);
+      // A window that moves drops the samples it leaves a moment later, which changes
+      // the draws.
+      const window = running(TimeSpan.minutes(1), TimeSpan.minutes(1));
+      const m = mount(core, [{ y, window }]);
       await m.loaded();
       if (hold) m.setPlot({ hold: true });
       await m.ticks(5);
@@ -706,7 +716,7 @@ describe("lines that lost data", () => {
       m.stats();
       m.frame();
       const before = m.stats().requests[KEY];
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE);
       m.stats();
       vi.advanceTimersByTime(SWEEP.mult(4).milliseconds);
@@ -728,7 +738,7 @@ describe("lines that lost data", () => {
       m.setPlot({ hold: true });
       await m.ticks(5);
       m.stats();
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.becomes(STALE);
       expect(m.stats().frames).toHaveLength(0);
     });
@@ -741,7 +751,7 @@ describe("lines that lost data", () => {
       const m = mount(core, [{ y }]);
       await m.loaded();
       m.setPlot({ visible: false });
-      core.pause([y], TimeSpan.seconds(6));
+      core.pause([y], STOP);
       await m.ticks(20);
       expect(m.lost()).toEqual([NONE]);
       expect(m.spacingReads).toEqual([]);

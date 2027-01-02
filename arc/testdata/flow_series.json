@@ -1,0 +1,463 @@
+{
+  "prelude": [
+    "func pair() {v f64} series f64 {",
+    "    return [v, v + 0.5]",
+    "}",
+    "func repeat() {v f64} series f64 {",
+    "    if v == 0.0 {",
+    "        s := [v]",
+    "        return s[0:0]",
+    "    }",
+    "    return [v, v]",
+    "}",
+    "func show() {s series f64} str {",
+    "    r := \"<\"",
+    "    for e := s {",
+    "        r = r + f\"{e};\"",
+    "    }",
+    "    return r + \">\"",
+    "}",
+    "func negate() {s series f64} series f64 {",
+    "    return -s",
+    "}",
+    "func spoil() {s series f64} str {",
+    "    s[0] = 99.0",
+    "    return f\"spoilt {s[0]}\"",
+    "}",
+    "func named() {v f64} (small series f64, big series f64) {",
+    "    small = [v]",
+    "    if v > 1.0 {",
+    "        big = [v, v]",
+    "    }",
+    "}"
+  ],
+  "programs": [
+    {
+      "name": "a function in the middle",
+      "source": ["%x% -> pair() -> show() -> %out%"],
+      "inputs": [[1, 2]],
+      "expected": [["<1;1.5;>", "<2;2.5;>"]]
+    },
+    {
+      "name": "a function that takes and gives a series",
+      "source": ["%x% -> pair() -> negate() -> show() -> %out%"],
+      "inputs": [[1, 2]],
+      "expected": [["<-1;-1.5;>", "<-2;-2.5;>"]]
+    },
+    {
+      "name": "an expression at the start",
+      "source": ["%x% * [1.0, 2.0, 3.0] -> show() -> %out%"],
+      "inputs": [[1, 2]],
+      "expected": [["<2;4;6;>"]]
+    },
+    {
+      "name": "an expression that reads a variable",
+      "source": ["k := 10.0", "%x% * [k] -> show() -> %out%"],
+      "inputs": [[1, 2]],
+      "expected": [["<20;>"]]
+    },
+    {
+      "name": "a variable that an expression computes",
+      "source": ["y := %x% * [1.0, 2.0]", "y -> show() -> %out%"],
+      "inputs": [[1, 2]],
+      "expected": [["<2;4;>"]]
+    },
+    {
+      "name": "a named output",
+      "source": ["%x% -> named() -> {", "    small: show() -> %out%", "}"],
+      "inputs": [[1, 2]],
+      "expected": [["<1;>", "<2;>"]]
+    },
+    {
+      "name": "a named output that a run does not set",
+      "source": ["%x% -> named() -> {", "    big: show() -> %out%", "}"],
+      "inputs": [[1, 2]],
+      "expected": [["<2;2;>"]]
+    },
+    {
+      "name": "a node inside a routing entry",
+      "source": [
+        "func text() {b u8} series str {",
+        "    return [\"a\", \"b\"]",
+        "}",
+        "func join() {s series str} str {",
+        "    return s[0] + s[1]",
+        "}",
+        "%x% > 1.0 -> select() -> {",
+        "    true: text() -> join() -> %out%",
+        "}"
+      ],
+      "inputs": [[2]],
+      "expected": [["ab"]]
+    },
+    {
+      "name": "an empty series",
+      "source": ["%x% -> repeat() -> show() -> %out%"],
+      "inputs": [[0, 1, 0], [0]],
+      "expected": [["<>", "<1;1;>", "<>"], ["<>"]]
+    },
+    {
+      "name": "more and then fewer values",
+      "source": ["%x% -> pair() -> show() -> %out%"],
+      "inputs": [[1, 2, 3], [4], [0]],
+      "expected": [["<1;1.5;>", "<2;2.5;>", "<3;3.5;>"], ["<4;4.5;>"], ["<0;0.5;>"]]
+    },
+    {
+      "name": "a reader that writes to its series",
+      "source": [
+        "y := %x% * [1.0, 2.0]",
+        "y -> spoil() -> %out%",
+        "y -> show() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["spoilt 99", "<1;2;>"]]
+    },
+    {
+      "name": "a stateful series",
+      "source": [
+        "func window() {v f64} series f64 {",
+        "    s series f64 $= [0.0, 0.0]",
+        "    s[0] = s[1]",
+        "    s[1] = v",
+        "    return s",
+        "}",
+        "%x% -> window() -> show() -> %out%"
+      ],
+      "inputs": [[1, 2, 3], [4]],
+      "expected": [["<0;1;>", "<1;2;>", "<2;3;>"], ["<3;4;>"]]
+    },
+    {
+      "name": "a step and a stage of a sequence",
+      "source": [
+        "func ready() {s series f64} bool {",
+        "    return s[0] > 1.0",
+        "}",
+        "sequence main() {",
+        "    %x% -> pair() -> ready()",
+        "    stage last {",
+        "        %x% -> pair() -> show() -> %out%",
+        "    }",
+        "}",
+        "%x% > 0.0 => main()"
+      ],
+      "inputs": [[1], [2], [3], [4]],
+      "expected": [[], [], ["<3;3.5;>"], ["<4;4.5;>"]]
+    },
+    {
+      "name": "an argument that a function computes",
+      "source": [
+        "func gen() series f64 {",
+        "    return [1.0, 2.0]",
+        "}",
+        "func pick(s series f64) {v f64} str {",
+        "    s[0] = s[0] + v",
+        "    return f\"{s[0]} {s[1]}\"",
+        "}",
+        "%x% -> pick(gen()) -> %out%"
+      ],
+      "inputs": [[1], [3]],
+      "expected": [["2 2"], ["4 2"]]
+    },
+    {
+      "name": "an argument that an expression computes",
+      "source": [
+        "func pick(s series f64) {v f64} str {",
+        "    s[0] = s[0] + v",
+        "    return f\"{s[0]} {s[1]}\"",
+        "}",
+        "%x% -> pick(s=[1.0, 2.0] * 2.0) -> %out%"
+      ],
+      "inputs": [[1, 2], [3]],
+      "expected": [["3 4", "4 4"], ["5 4"]]
+    },
+    {
+      "name": "a series i8",
+      "source": [
+        "func make() {v f64} series i8 {",
+        "    return [-1, -128]",
+        "}",
+        "func take() {s series i8} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 -128"]]
+    },
+    {
+      "name": "a series i16",
+      "source": [
+        "func make() {v f64} series i16 {",
+        "    return [-1, -32768]",
+        "}",
+        "func take() {s series i16} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 -32768"]]
+    },
+    {
+      "name": "a series i32",
+      "source": [
+        "func make() {v f64} series i32 {",
+        "    return [-1, -2]",
+        "}",
+        "func take() {s series i32} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 -2"]]
+    },
+    {
+      "name": "a series i64",
+      "source": [
+        "func make() {v f64} series i64 {",
+        "    return [-1, 9007199254740993]",
+        "}",
+        "func take() {s series i64} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 9007199254740993"]]
+    },
+    {
+      "name": "a series u8",
+      "source": [
+        "func make() {v f64} series u8 {",
+        "    return [1, 255]",
+        "}",
+        "func take() {s series u8} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 255"]]
+    },
+    {
+      "name": "a series u16",
+      "source": [
+        "func make() {v f64} series u16 {",
+        "    return [1, 65535]",
+        "}",
+        "func take() {s series u16} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 65535"]]
+    },
+    {
+      "name": "a series u32",
+      "source": [
+        "func make() {v f64} series u32 {",
+        "    return [1, 4294967295]",
+        "}",
+        "func take() {s series u32} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 4294967295"]]
+    },
+    {
+      "name": "a series u64",
+      "source": [
+        "func make() {v f64} series u64 {",
+        "    return [1, 9007199254740993]",
+        "}",
+        "func take() {s series u64} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 9007199254740993"]]
+    },
+    {
+      "name": "a series f32",
+      "source": [
+        "func make() {v f64} series f32 {",
+        "    return [1.5, 2.5]",
+        "}",
+        "func take() {s series f32} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 2.5"]]
+    },
+    {
+      "name": "a series f64",
+      "source": [
+        "func make() {v f64} series f64 {",
+        "    return [1.5, 2.5]",
+        "}",
+        "func take() {s series f64} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 2.5"]]
+    },
+    {
+      "name": "a series bool",
+      "source": [
+        "func make() {v f64} series bool {",
+        "    return [false, true, false]",
+        "}",
+        "func take() {s series bool} str {",
+        "    e := s[1]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["3 true"]]
+    },
+    {
+      "name": "a series str",
+      "source": [
+        "func make() {v f64} series str {",
+        "    return [\"a\", \"\", \"日本\"]",
+        "}",
+        "func take() {s series str} str {",
+        "    e := s[2]",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["3 日本"]]
+    },
+    {
+      "name": "a series f64 psi",
+      "source": [
+        "func make() {v f64} series f64 psi {",
+        "    return [1psi, 2psi]",
+        "}",
+        "func take() {s series f64 psi} str {",
+        "    e := s[1] / 1psi",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 2"]]
+    },
+    {
+      "name": "a series i64 ns",
+      "source": [
+        "func make() {v f64} series i64 ns {",
+        "    return [1ns, 2ns]",
+        "}",
+        "func take() {s series i64 ns} str {",
+        "    e := s[1] / 1ns",
+        "    return f\"{len(s)} {e}\"",
+        "}",
+        "%x% -> make() -> take() -> %out%"
+      ],
+      "inputs": [[1]],
+      "expected": [["2 2"]]
+    },
+    {
+      "name": "a cycle that gives more bytes than the limit",
+      "source": [
+        "func hold() {v f64} series str {",
+        "    held series str $= [\"\"]",
+        "    if held[0] == \"\" {",
+        "        out := \"a\"",
+        "        for i := range(20) {",
+        "            out = out + out",
+        "        }",
+        "        held = [out]",
+        "    }",
+        "    return held",
+        "}",
+        "func size() {s series str} str {",
+        "    return f\"{len(s[0])}\"",
+        "}",
+        "%x% -> hold() -> size() -> %out%"
+      ],
+      "inputs": [
+        [1, 2],
+        [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        [3]
+      ],
+      "expected": [["1048576", "1048576"], [], ["1048576"]]
+    },
+    {
+      "name": "a series that a channel takes",
+      "source": [
+        "func labels() {v f64} series str {",
+        "    if v == 0.0 {",
+        "        s := [\"none\"]",
+        "        return s[0:0]",
+        "    }",
+        "    return [f\"a{v}\", f\"b{v}\"]",
+        "}",
+        "%x% -> labels() -> %out%"
+      ],
+      "inputs": [[1, 2], [0], [3]],
+      "expected": [["a1", "b1", "a2", "b2"], [], ["a3", "b3"]]
+    },
+    {
+      "name": "a series of a named output that a channel takes",
+      "source": [
+        "func tagged() {v f64} (tags series str) {",
+        "    tags = [f\"a{v}\", \"b\"]",
+        "}",
+        "%x% -> tagged() -> {",
+        "    tags: %out%",
+        "}"
+      ],
+      "inputs": [[1, 2]],
+      "expected": [["a1", "b", "a2", "b"]]
+    },
+    {
+      "name": "a step that ends with the write of an empty series",
+      "source": [
+        "func labels() {v f64} series str {",
+        "    if v == 0.0 {",
+        "        s := [\"none\"]",
+        "        return s[0:0]",
+        "    }",
+        "    return [f\"a{v}\", f\"b{v}\"]",
+        "}",
+        "sequence main() {",
+        "    %x% -> labels() -> %out%",
+        "    stage last {",
+        "        \"done\" -> %out%",
+        "    }",
+        "}",
+        "%x% > 0.0 => main()"
+      ],
+      "inputs": [[1], [0]],
+      "expected": [[], ["done"]]
+    }
+  ]
+}

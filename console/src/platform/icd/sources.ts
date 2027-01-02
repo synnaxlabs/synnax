@@ -9,7 +9,7 @@
 
 import type { icd, Synnax } from "@synnaxlabs/client";
 import { ICD } from "@synnaxlabs/pluto";
-import { type record, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 
 import {
   type FormatForm,
@@ -18,17 +18,6 @@ import {
   removeReplies,
 } from "@/platform/icd/Formats";
 import { mostRead } from "@/platform/icd/read";
-
-/**
- * @param device - The escaped name of the device.
- * @returns the start of the channel names of the entry or target with key, such as
- * `port_2`: the device and the position of the source in sources, from 1.
- */
-export const sourcePrefix = (
-  device: string,
-  sources: record.Keyed<string>[],
-  key: string,
-): string => `${device}_${sources.findIndex((s) => s.key === key) + 1}`;
 
 /** @returns a name like "Message 2" that no message in held has. */
 export const numberedName = (held: icd.Message[]): string => {
@@ -60,6 +49,10 @@ export interface AddHomeMessagesParams {
   /** @returns the messages to add, given the messages that the ICD holds. */
   create: (held: icd.Message[]) => icd.Message[];
 }
+
+/** @returns the name of the ICD of a task named name, or fallback for a blank name. */
+export const nameOfTask = (name: string, fallback: string): string =>
+  name.trim() || fallback;
 
 export interface AddHomeMessagesResult {
   icd: icd.Key;

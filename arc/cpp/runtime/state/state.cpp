@@ -21,12 +21,14 @@
 namespace arc::runtime::state {
 namespace {
 /// @brief returns the data type of the series that a value slot of type t holds, or
-/// nullopt for a type that holds no samples. A channel slot holds channel keys, and a
-/// series slot holds samples of its element.
+/// nullopt for a type that holds no samples. A channel slot holds channel keys. Each
+/// sample of a series slot holds one whole series, as the bytes of its elements.
 std::optional<x::telem::DataType> slot_data_type(const types::Type &t) {
     if (t.kind == types::Kind::Chan) return x::telem::UINT32_T;
-    if (t.kind == types::Kind::Series && t.elem.has_value())
-        return slot_data_type(*t.elem);
+    if (t.kind == types::Kind::Series && t.elem.has_value()) {
+        if (!t.elem->telem().has_value()) return std::nullopt;
+        return x::telem::BYTES_T;
+    }
     return t.telem();
 }
 }
@@ -161,10 +163,14 @@ bool State::has_edge(const std::string &source, const std::string &target) const
     });
 }
 
+bool State::is_variable(const std::string &key) const {
+    const auto *n = ir::find_node(this->prog, key);
+    return n != nullptr && (n->type == "variable" || n->type == "stateful_variable");
+}
+
 Node::Rearm State::rearm_rule(const std::string &key, const std::string &source) const {
+    if (!this->is_variable(source)) return Node::Rearm::Always;
     const auto *src = ir::find_node(this->prog, source);
-    if (src == nullptr || (src->type != "variable" && src->type != "stateful_variable"))
-        return Node::Rearm::Always;
     if (this->has_edge(key, src->key)) return Node::Rearm::OnReset;
     if (!src->inputs.empty() && src->inputs[0].value.is_null())
         return Node::Rearm::OnArrival;
@@ -179,6 +185,8 @@ Node::Input State::bind_input(const std::string &key, const types::Param &param)
         // output slot directly: no edge, never gates or wakes.
         in.reference = true;
         in.source = this->source_of({param.type.name, ir::default_output_param});
+        in.computed = in.source != Node::NO_SOURCE &&
+                      !this->is_variable(param.type.name);
         in.rearm = this->rearm_rule(key, param.type.name);
         return in;
     }
@@ -350,6 +358,19 @@ bool Node::refresh_inputs() {
     return true;
 }
 
+Arguments Node::computed_arguments() const {
+    std::vector<size_t> sources;
+    for (const auto &in: this->inputs)
+        if (in.computed) sources.push_back(in.source);
+    return {this->state, std::move(sources)};
+}
+
+bool Arguments::ready() const {
+    return std::ranges::all_of(this->sources, [&](const size_t source) {
+        return !this->state.values[source].data->empty();
+    });
+}
+
 bool Node::ref_sourced(const size_t param_index) const {
     return param_index < this->inputs.size() && this->inputs[param_index].reference &&
            this->inputs[param_index].source != NO_SOURCE;
@@ -407,16 +428,12 @@ bool Node::input_fresh(const size_t i) const {
 
 std::pair<Series, bool> Node::last_changed() {
     Input *best = nullptr;
-    uint64_t best_rev = 0;
     for (auto &in: this->inputs) {
         if (!this->pending(in)) continue;
-        const auto rev = this->state.values[in.source].rev;
-        if (best != nullptr && rev <= best_rev) continue;
-        best = &in;
-        best_rev = rev;
+        this->consume(in);
+        if (best == nullptr || in.taken.rev > best->taken.rev) best = &in;
     }
     if (best == nullptr) return {Series(), false};
-    this->consume(*best);
     return {best->taken.data, true};
 }
 

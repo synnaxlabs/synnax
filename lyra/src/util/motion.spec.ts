@@ -9,16 +9,28 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { scrollBehavior } from "@/util";
+import { prefersReducedMotion, scrollBehavior } from "@/util";
 
 const matchMedia = (matches: boolean) => (media: string) =>
   ({
     matches: matches && media === "(prefers-reduced-motion: reduce)",
   }) as MediaQueryList;
 
-describe("scrollBehavior", () => {
-  afterEach(() => vi.unstubAllGlobals());
+afterEach(() => vi.unstubAllGlobals());
 
+describe("prefersReducedMotion", () => {
+  it.each([true, false])("should follow the system setting: %s", (reduced) => {
+    vi.stubGlobal("matchMedia", matchMedia(reduced));
+    expect(prefersReducedMotion()).toBe(reduced);
+  });
+
+  it("should be false when the window cannot match media", () => {
+    vi.stubGlobal("matchMedia", undefined);
+    expect(prefersReducedMotion()).toBe(false);
+  });
+});
+
+describe("scrollBehavior", () => {
   it("should scroll smoothly when the user does not reduce motion", () => {
     vi.stubGlobal("matchMedia", matchMedia(false));
     expect(scrollBehavior()).toBe("smooth");

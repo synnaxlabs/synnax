@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { table } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { type Control, control, Properties } from "@synnaxlabs/pluto";
+import { record } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { Window } from "@/session/window";
@@ -30,8 +31,9 @@ const stateZ = z.object({
   position: positionZ.default("center"),
   /** The tab that the toolbar shows. */
   toolbarTab: toolbarTabZ.default("cells"),
-  /** The last tab selected in a cell's properties form. */
-  propertiesTab: Properties.tabKeyZ.optional(),
+  /** The last tab selected in a cell's properties form. A tab that this Console does
+   * not have reads as none, so the rest of the slice still loads. */
+  propertiesTab: Properties.tabKeyZ.optional().catch(undefined),
   controlStatus: control.statusZ.default("released"),
 });
 export interface State extends z.infer<typeof stateZ> {}
@@ -43,14 +45,22 @@ const copiedCellZ = table.cellZ.omit({ key: true });
 /** A cell whose properties were copied. */
 export interface CopiedCell extends z.infer<typeof copiedCellZ> {}
 
+const copiedZ = z.object({
+  /** The block of cells, by row. */
+  cells: copiedCellZ.array().array(),
+  /** What replaces each named reference in the cells, by the key of the record. */
+  inlines: z.record(z.string(), record.unknownZ()),
+});
+export interface Copied extends z.infer<typeof copiedZ> {}
+
 const windowStateZ = z.record(z.string(), stateZ).default({});
 
 export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
   /** A window is a viewport, so each holds its own view of every table it shows. */
   windows: z.record(z.string(), windowStateZ).default({}),
-  /** The block of cells whose properties were copied last, by row, for a paste. */
-  copied: copiedCellZ.array().array().nullable().default(null),
+  /** The properties copied last, for a paste. */
+  copied: copiedZ.nullable().default(null),
 });
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
@@ -100,9 +110,7 @@ export interface RemovePayload {
   keys: string[];
 }
 
-export interface CopyPropertiesPayload {
-  cells: CopiedCell[][];
-}
+export interface CopyPropertiesPayload extends Copied {}
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
 const initializeDocument = Window.createDocumentInitializer(stateZ);
@@ -158,7 +166,7 @@ export const { actions, reducer } = createSlice({
       Window.removeDocuments(state, payload.keys);
     },
     copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
-      state.copied = payload.cells;
+      state.copied = payload;
     },
   },
   extraReducers: Window.handleRemoved,

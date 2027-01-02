@@ -32,11 +32,8 @@ import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   createWriteChannel,
   deployWriteConfigZ,
-  entryAt,
-  hasEntry,
   WRITE_SCHEMAS,
   type WriteChannel,
-  writeChannelNames,
   type WriteSchemas,
 } from "@/feature/ethercat/task/types";
 import { Task } from "@/platform/task";
@@ -44,13 +41,10 @@ import { Task } from "@/platform/task";
 const path = deep.path<Task.Values<WriteSchemas>>();
 
 const Properties = () => (
-  <>
-    <Flex.Box x grow wrap>
-      <Task.Fields.ExecutionRate />
-      <Task.Fields.StateUpdateRate />
-    </Flex.Box>
-    <Task.FolderField />
-  </>
+  <Flex.Box x grow wrap>
+    <Task.Fields.ExecutionRate />
+    <Task.Fields.StateUpdateRate />
+  </Flex.Box>
 );
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
@@ -58,24 +52,13 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
   const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
-  const names =
-    slave != null &&
-    Device.isConfigured(slave) &&
-    hasEntry(ch) &&
-    entryAt(slave.pdos.outputs, ch) != null
-      ? writeChannelNames(slave, ch)
-      : undefined;
-  const defaultName = Task.usePlannedChannelName(entry.cmdChannel, names?.cmd);
-  const stateDefaultName = Task.usePlannedChannelName(entry.stateChannel, names?.state);
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
       port={<PortLabel ch={ch} entries={slave?.pdos.outputs ?? []} />}
       path={entry}
       channel={ch.cmdChannel}
-      defaultName={defaultName}
       stateChannel={ch.stateChannel}
-      stateDefaultName={stateDefaultName}
       skipped={ch.disabled}
       warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       nameDirection="y"
@@ -119,7 +102,6 @@ const Form: FC = () => {
         detailsTitle={detailsTitle}
         createChannel={createWriteChannel}
         contextMenuItems={contextMenuItems}
-        resolve={null}
       />
       <ChannelUsage path={path.config.channels} />
     </Flex.Box>

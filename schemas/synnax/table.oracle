@@ -11,8 +11,11 @@ import "schemas/synnax/channel"
 import "schemas/synnax/color"
 import "schemas/synnax/group"
 import "schemas/synnax/project"
+import "schemas/synnax/resource"
+import "schemas/synnax/text"
 import "schemas/synnax/vis"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/patch"
 import "schemas/x/spatial"
 import "schemas/x/telem"
@@ -31,26 +34,29 @@ CellConfig union on variant {
         value      string = "" {
             @doc value "is the text content of the cell."
         }
-        level      text.Level = text.LevelH5 {
-            @doc value "is the typography level of the cell text."
-        }
-        weight     float64 = 400 {
-            @doc value "is the font weight of the cell text."
-        }
         text_color color.Ref? {
             @doc value """
-                is the color of the cell text, a named color or a fixed color. When
-                absent the theme picks the color.
+                is the color of the cell text, a named color or a fixed color. Absent
+                uses the color of the text style, or else the text color of the theme.
             """
+        }
+        text_style text.Ref = {
+            type = "named",
+            key = "53b88f4a-efdf-4134-8473-fe70bbf77182"
+        } {
+            @doc value "is the size and weight of the cell text."
         }
 
         @doc value "is the configuration for static text cells."
     }
     readout extends vis.ReadoutConfig {
-        level     text.Level = text.LevelH5 {
-            @doc value "is the typography level of the displayed content."
+        text_style text.Ref = {
+            type = "named",
+            key = "6872c917-96da-4ec1-9353-f997de10c101"
+        } {
+            @doc value "is the size and weight of the displayed content."
         }
-        sparkline Sparkline = {} {
+        sparkline  Sparkline = {} {
             @doc value "is the plot of recent samples that the cell draws."
         }
 
@@ -111,6 +117,15 @@ Cell struct {
         """
         @patch
     }
+    merge      string?             {
+        @doc value """
+            is the same for each cell of a merged cell. The cells that share it show as
+            one cell when they fill a rectangle and only the first one has content. Else
+            each one shows on its own. A cell added among them needs the same value to
+            join them.
+        """
+        @patch
+    }
 
     @doc value  "is one cell of a row, with its key and config."
     @go marshal
@@ -145,42 +160,64 @@ Column struct {
 }
 
 Table struct {
-    key       Key = create {
+    key           Key = create {
         @doc value "is the unique identifier for this table."
         @key
     }
-    name      string       {
-        @doc value         "is a human-readable name for the table."
-        @index sibling     group project
+    handle        handle.Handle = "" {
+        @doc value     """
+            names the table in files, links, and scripts. It is unique in its folder.
+        """
+        @index sibling group project
+        @patch
+        @search
+    }
+    name          resource.Name {
+        @doc value     "is a human-readable name for the table."
+        @index sibling group project
         @index sorted
         @patch
         @search
-        @validate required
     }
-    rows      Row[] = [] {
+    gridlines     Gridlines = GridlinesAlways {
+        @doc value "is when the table shows the thin lines between its cells."
+        @patch
+    }
+    frozen_row    string?       {
+        @doc value """
+            is the key of the last row that stays in view while the other rows scroll.
+            The rows above it stay too. Absent, or the key of no row, keeps none.
+        """
+        @patch
+    }
+    frozen_column string?       {
+        @doc value """
+            is the key of the last column that stays in view while the other columns
+            scroll. The columns to the left of it stay too. Absent, or the key of no
+            column, keeps none.
+        """
+        @patch
+    }
+    rows          Row[] = [] {
         @doc value "are the table rows in display order, top to bottom."
         @patch
     }
-    columns   Column[] = [] {
+    columns       Column[] = [] {
         @doc value "are the table columns in display order, left to right."
     }
-    group     group.Key?   {
+    group         group.Key?    {
         @doc value     "is the group the table sits in, if any."
         @group scope   project
         @patch
         @ref kind      place
         @ref on_delete detach
     }
-    project   project.Key? {
+    project       project.Key?  {
         @doc value     "is the project that holds the table."
         @patch
         @ref kind      place
         @ref on_delete cascade
         @ref owner
-    }
-    gridlines Gridlines = GridlinesAlways {
-        @doc value "is when the table shows the thin lines between its cells."
-        @patch
     }
 
     action Create {
@@ -216,8 +253,8 @@ Table struct {
         key string
 
         @doc value """
-            removes the row with the given key and its cells. No-op if no row has the
-            key.
+            removes the row with the given key and its cells. When it is the last frozen
+            row, the row above it becomes the last one. No-op if no row has the key.
         """
     }
 
@@ -245,8 +282,9 @@ Table struct {
         key string
 
         @doc value """
-            removes the column with the given key and its cell in every row. No-op if no
-            column has the key.
+            removes the column with the given key and its cell in every row. When it is
+            the last frozen column, the one to its left becomes the last one. No-op if
+            no column has the key.
         """
     }
 
@@ -272,8 +310,9 @@ Table struct {
 
         @doc value """
             moves the row with the given key so that it ends up at index to, shifting
-            the rows in between by one. The row keeps its size and cells. No-op if no
-            row has the key; to clamps to the last row.
+            the rows in between by one. The row keeps its size and cells. A row that
+            moves in among the frozen rows is frozen too, and one that moves out is not.
+            No-op if no row has the key; to clamps to the last row.
         """
     }
 
@@ -284,7 +323,9 @@ Table struct {
         @doc value """
             moves the column with the given key so that it ends up at index to, shifting
             the columns in between by one. The column keeps its size and its cell in
-            every row. No-op if no column has the key; to clamps to the last column.
+            every row. A column that moves in among the frozen columns is frozen too,
+            and one that moves out is not. No-op if no column has the key; to clamps to
+            the last column.
         """
     }
 
@@ -311,17 +352,17 @@ Table struct {
 
     action Set = patch.Set {
         @doc value """
-            replaces the value at a path in the table's name, group, project, or
-            gridlines, or in the config, fill, borders, or alignment of a cell. No-op
-            when no row holds the cell.
+            replaces the value at a path in the table's name, group, project, gridlines,
+            or frozen row or column, or in the config, fill, borders, alignment, or
+            merge of a cell. No-op when no row holds the cell.
         """
     }
 
     action Remove = patch.Remove {
         @doc value """
-            removes the table's group, project, or gridlines, or an entry or field in
-            the config, fill, borders, or alignment of a cell. No-op when no row holds
-            the cell.
+            removes the table's group, project, gridlines, or frozen row or column, or
+            an entry or field in the config, fill, borders, alignment, or merge of a
+            cell. No-op when no row holds the cell.
         """
     }
 
@@ -346,7 +387,7 @@ Table struct {
         formatting options.
     """
     @go entry
-    @go imex
+    @go imex       prepare
     @go marshal
     @go migrate
     @resource type "table"
@@ -355,6 +396,7 @@ Table struct {
 
 Where filter Table {
     key
+    handle
     groups   group.Key[]   {
         @doc value "matches the tables in any of the given groups."
     }

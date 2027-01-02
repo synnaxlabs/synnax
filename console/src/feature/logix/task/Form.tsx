@@ -17,11 +17,11 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Access, Channel as PChannel, Synnax, Telem } from "@synnaxlabs/pluto";
-import { DataType, deep, primitive } from "@synnaxlabs/x";
+import { DataType, deep } from "@synnaxlabs/x";
 import { type FC, type ReactElement, useState } from "react";
 
 import { Controller } from "@/feature/logix/controller";
-import { newChannelName, type Side } from "@/feature/logix/task/side";
+import type { Side } from "@/feature/logix/task/side";
 import { type Channel, tagKey } from "@/feature/logix/task/types";
 import { Device } from "@/platform/device";
 import { Empty } from "@/platform/empty";
@@ -147,11 +147,6 @@ export const createForm = <C extends Channel>({
     const channel = Form.useFieldValue<C>(entry);
     const key = side.get(channel);
     const { scale }: Scale.TypedInput = channel;
-    const tagName = channel.tag === "" ? undefined : newChannelName(channel.tag, side);
-    const defaultName = Task.usePlannedChannelName(
-      side.path(entry),
-      primitive.isNonZero(channel.name) ? channel.name : tagName,
-    );
     const [open, setOpen] = useState(false);
     const paths = Scale.shows(channel) ? getScaling?.(entry) : undefined;
     const item = (
@@ -161,7 +156,6 @@ export const createForm = <C extends Channel>({
         path={entry}
         cmdPath={side.commands ? side.path(entry) : undefined}
         channel={key}
-        defaultName={defaultName}
         skipped={channel.disabled}
         selectable
       >
@@ -187,8 +181,7 @@ export const createForm = <C extends Channel>({
           <Scale.Drawer
             {...paths}
             channels={path}
-            channel={key}
-            defaultName={defaultName ?? ""}
+            channelPath={side.path(entry)}
             tareable={tareable}
             skipped={channel.disabled}
             dataTypePath={key === 0 ? fields.dataType : undefined}
@@ -204,7 +197,7 @@ export const createForm = <C extends Channel>({
   }: Device.TaskFormContentProps<logix.controller.Controller>): ReactElement => {
     const ctx = Form.useContext();
     const client = Synnax.use();
-    const { push } = Form.useFieldList(path);
+    const addChannels = Task.useAddChannels(path);
     // Another task's browser can still drag here in preview, so the list takes no drop.
     const isPreview = Task.useIsPreview();
     const newChannels = (tags: Controller.TagNode[]): C[] => {
@@ -238,7 +231,7 @@ export const createForm = <C extends Channel>({
     const handleDrop = ({ items }: Haul.OnDropProps): Haul.Item[] => {
       const dropped = items.filter(isOwnTag);
       const nodes = dropped.map(({ data }) => data);
-      push(newChannels(nodes.filter(Controller.isReadable)));
+      addChannels(newChannels(nodes.filter(Controller.isReadable)));
       const containers = nodes.filter(Controller.isContainer);
       if (containers.length > 0)
         addFound({
@@ -262,7 +255,6 @@ export const createForm = <C extends Channel>({
           contextMenuItems={Task.readChannelContextMenuItem}
           tareable={tareable}
           listItem={listItem}
-          resolve={null}
           columns={getScaling == null ? COLUMNS : SCALED_COLUMNS}
           checkable
           emptyContent={isPreview ? undefined : EMPTY_CONTENT}

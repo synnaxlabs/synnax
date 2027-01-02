@@ -5,8 +5,8 @@ description:
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 An operator starts a sequence with a button on a schematic. The button writes `1` to a
@@ -91,8 +91,8 @@ If your sequence has an abort stage, write a number for it too, such as
    **Staleness**, set **Timeout** to a value longer than your longest stage, such as
    `60` seconds. The readout shows a clock indicator when no new value arrives for that
    time.
-3. Under **Enumeration**, click **New enumeration**. Add an entry for each stage, with a
-   name and a value, then click **Create**:
+3. Under **Enumeration**, click **Create enumeration**. Add an entry for each stage,
+   with a name and a value, then click **Create**:
 
    | Name         | Value |
    | ------------ | ----- |

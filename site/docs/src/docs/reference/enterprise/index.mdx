@@ -6,15 +6,16 @@ platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
-import { Note } from "@/components/note";
+import { Note } from "@synnaxlabs/site-common/note";
 
 import { Platform } from "@/components/platform";
 import DownloadURL from "@/components/core/DownloadURL.astro";
 import InstallerButton from "@/components/core/InstallerButton.astro";
 import MoveCommand from "@/components/core/MoveCommand.astro";
 import VersionOutput from "@/components/core/VersionOutput.astro";
-import Step from "@/components/text/Step.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Step from "@synnaxlabs/site-common/text/Step.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 
 export const components = mdxOverrides;
 
@@ -111,7 +112,7 @@ open the settings in Synnax Core Manager. Their connections are encrypted.
 
 ### Without the installer
 
-To start a Core by hand in a terminal, download the binary instead:
+To start a Core in a terminal, download the binary instead:
 
 <DownloadURL os="macos" />
 
@@ -266,8 +267,8 @@ command, and writes its logs to the terminal. It listens on port 9090 of every n
 interface of the computer, so other computers on your network can reach it. Your
 firewall can ask you to allow the connection.
 
-To stop the Core, press **Ctrl+C** in the terminal. For other flags, see the
-[CLI reference](/reference/enterprise/cli-reference). Before your team relies on the
+To stop the Core, press <Keys keys="Control+C" /> in the terminal. For other flags, see
+the [CLI reference](/reference/enterprise/cli-reference). Before your team relies on the
 Core, work through the
 [production checklist](/reference/enterprise/production-checklist).
 
@@ -317,8 +318,8 @@ For more methods, see [Activate a license](/reference/enterprise/license).
 
 ## <Step step={5} level="h2">Create a project</Step>
 
-In the Console, click **New project**. The project opens, and you can create channels,
-plots, and schematics in it.
+In the Console, click **Create project**. The project opens, and you can create
+channels, plots, and schematics in it.
 
 <Divider.Divider x />
 

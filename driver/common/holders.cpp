@@ -67,13 +67,11 @@ ReadClaims::claim(const std::string &device, const synnax::task::Task &task) {
 std::pair<std::vector<std::unique_ptr<Holders::Claim>>, x::errors::Error>
 OutputClaims::claim(
     const synnax::task::Task &task,
-    const std::string &serial,
-    const std::string &device,
     const std::vector<Output> &outputs
 ) {
     std::vector<std::unique_ptr<Holders::Claim>> claims;
     claims.reserve(outputs.size());
-    for (const auto &[key, name]: outputs) {
+    for (const auto &[serial, device, key, name]: outputs) {
         auto [claim, holder] = Holders::take(
             this->holders,
             serial + "/" + key,

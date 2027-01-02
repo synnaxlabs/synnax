@@ -18,7 +18,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Color, Flux, Label } from "@synnaxlabs/pluto";
+import { Access, Color, Flux, Label, Project } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -109,7 +109,7 @@ const CreateLabel = (): ReactElement => {
             <Form.Field path={path.name} showLabel={false} padHelpText={false} grow>
               {(p) => (
                 <Input.Text
-                  placeholder="Label name"
+                  placeholder="Name"
                   aria-label="Label name"
                   autoFocus
                   full="x"
@@ -168,15 +168,18 @@ export const Settings = (): ReactElement => {
   });
   const canCreate = Access.useCreateGranted(label.TYPE_RESOURCE_ID);
   return (
-    <Collection.Table<label.Key, label.Label>
-      list={list}
-      columns={COLUMNS}
-      noun="labels"
-      menu={menu}
-      createLabel={canCreate ? "Create label" : undefined}
-      create={<CreateLabel />}
-    >
-      {({ key, ...p }) => <Item key={key} {...p} />}
-    </Collection.Table>
+    // Every label is global.
+    <Project.DocumentProvider value={undefined}>
+      <Collection.Table<label.Key, label.Label>
+        list={list}
+        columns={COLUMNS}
+        noun="labels"
+        menu={menu}
+        createLabel={canCreate ? "Create label" : undefined}
+        create={<CreateLabel />}
+      >
+        {({ key, ...p }) => <Item key={key} {...p} />}
+      </Collection.Table>
+    </Project.DocumentProvider>
   );
 };

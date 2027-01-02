@@ -51,9 +51,9 @@
 
     /* A task whose channel table needs more room sets a larger maximum. */
     > div {
-        padding: 5rem;
+        padding: 5rem calc(5rem - var(--pluto-scrollbar-width)) 5rem 5rem;
         max-width: var(--console-task-form-max-width, 1000px);
-        overflow-y: auto;
+        overflow-y: var(--pluto-scrollbar-overflow);
         width: 100%;
 
         .console-task-properties {
@@ -79,7 +79,10 @@
 
         .console-details__form {
             padding: var(--console-details-padding);
-            overflow: auto;
+            padding-right: calc(
+                var(--console-details-padding) - var(--pluto-scrollbar-width)
+            );
+            overflow: auto var(--pluto-scrollbar-overflow);
             height: 100%;
         }
     }
@@ -93,7 +96,7 @@
 @container (max-width: 600px) {
     .console-task-configure {
         > div {
-            padding: 3rem 2rem;
+            padding: 3rem calc(2rem - var(--pluto-scrollbar-width)) 3rem 2rem;
         }
 
         /* The name takes a line of its own under the rack and the buttons. */

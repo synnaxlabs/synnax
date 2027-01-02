@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/http_auth"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/http"
 import "schemas/x/net"
 import "schemas/x/patch"
@@ -27,38 +28,6 @@ import "schemas/x/patch"
 
 Key = uuid {
     @doc value "uniquely identifies a WebSocket server."
-}
-
-ReadChannels struct {
-    channels map<string, channel.Key> = {} {
-        @doc value        """
-            maps the pointer of each JSON field, and the key of each other field, to the
-            channel that holds it.
-        """
-        @ref direction    write
-        @ref kind         use
-        @ref on_delete    detach
-        @ts preserve_keys
-    }
-
-    @cpp omit
-    @doc value  "holds the channels that a deploy made for one message."
-    @go marshal
-    @pb omit
-}
-
-WriteChannel struct {
-    channel channel.Key = 0 {
-        @doc value     "is the command channel of the bound field."
-        @ref direction read
-        @ref kind      use
-        @ref on_delete detach
-    }
-
-    @cpp omit
-    @doc value  "holds the command channel that a deploy made for one bound field."
-    @go marshal
-    @pb omit
 }
 
 StatusDetails struct {
@@ -84,23 +53,31 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack             rack.Key                  {
+    handle           handle.Handle = "" {
+        @doc value     """
+            names the server in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
+    rack             rack.Key          {
         @doc value         "is the key of the rack whose Driver connects to the server."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name             string                    {
-        @doc value         "is a human-readable name for the server."
+    name             resource.Name     {
+        @doc value     "is a human-readable name for the server."
         @filter
-        @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     transport        tls.Transport = tls {
         @doc value """
@@ -109,7 +86,7 @@ Server struct {
         """
         @patch
     }
-    address          net.Address               {
+    address          net.Address       {
         @doc value """
             is the address of the server. An absent port takes 443 over TLS and 80 in
             plain text.
@@ -147,34 +124,12 @@ Server struct {
         @validate max 268435456
         @validate min 1
     }
-    reads            map<string, ReadChannels> = {} {
-        @cpp omit
-        @doc value        """
-            holds the channels that deploying read tasks made for each message, keyed by
-            the key of the read entry and the key of the message joined as
-            <entry>#<message>. The next deploy reuses them.
-        """
-        @patch
-        @pb omit
-        @ts preserve_keys
-    }
-    writes           map<string, WriteChannel> = {} {
-        @cpp omit
-        @doc value        """
-            holds the command channel that deploying write tasks made for each bound
-            field, keyed by the key of the write target and the key of the field joined
-            as <target>#<field>. The next deploy reuses them.
-        """
-        @patch
-        @pb omit
-        @ts preserve_keys
-    }
-    status           Status?                   {
+    status           Status?           {
         @doc value  "is the current connection status of the server."
         @go marshal omit
         @include
     }
-    group            group.Key?                {
+    group            group.Key?        {
         @cpp omit
         @doc value     "is the group the server sits in, if any."
         @group pinned
@@ -183,7 +138,7 @@ Server struct {
         @ref kind      place
         @ref on_delete detach
     }
-    project          project.Key?              {
+    project          project.Key?      {
         @cpp omit
         @doc value     """
             is the project that holds the server. Absent when the server is global.
@@ -215,6 +170,7 @@ Server struct {
     @create
     @doc value     "is a WebSocket server that a rack's Driver connects to."
     @go entry      "websocket_server"
+    @go imex
     @go marshal
     @go migrate
     @resource type "websocket_server"
@@ -223,6 +179,7 @@ Server struct {
 
 Where filter Server {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

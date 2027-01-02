@@ -653,7 +653,7 @@ class TestTime:
     def expect_untimed(frame: sy.Frame, series: sy.Series) -> None:
         reason = (
             r"\. The read marked it untimed, or its stamps are in another frame of the "
-            r"read$"
+            r"read\.$"
         )
         with pytest.raises(
             sy.NotFoundError, match=rf"^The frame holds no time for d{reason}"

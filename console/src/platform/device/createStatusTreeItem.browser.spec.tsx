@@ -193,6 +193,6 @@ describe("Device.createStatusTreeItem", () => {
       rootID: Device.SCOPE_RESOURCE_ID,
       parentID: rack.resourceID(1),
     });
-    expect(await screen.findByText("Group selection")).toBeTruthy();
+    expect(await screen.findByText("Move to new folder")).toBeTruthy();
   });
 });

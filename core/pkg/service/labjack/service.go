@@ -196,9 +196,9 @@ func (s *Service) openTasks(
 	return nil
 }
 
-func (s *Service) readServiceConfig(
-	cfg ServiceConfig,
-) config.ServiceConfig[ReadConfig, *ReadConfig] {
+// readLadder returns the ladder of the read configs, which defers the fit of each
+// config that it decodes.
+func readLadder() imex.Ladder[ReadConfig] {
 	ladder := versions.ReadConfigLadder
 	ladder.Decode = func(
 		ctx context.Context,
@@ -209,16 +209,27 @@ func (s *Service) readServiceConfig(
 		ctx = v4.WithFitDeferred(ctx)
 		return versions.ReadConfigLadder.Decode(ctx, version, data, opts...)
 	}
+	return ladder
+}
+
+func (s *Service) readServiceConfig(
+	cfg ServiceConfig,
+) config.ServiceConfig[ReadConfig, *ReadConfig] {
 	return config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: &config.Placement[*ReadConfig]{
+			Place:        placer{svc: s}.read,
+			Sharing:      config.SharedAcrossTasks,
+			SameTerminal: placer{svc: s}.sameTerminal,
+		},
 		Slots:           s.readSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_read",
 		Rates:           readRates,
 		LegacyVersion:   legacy.LastVersion,
-		Ladder:          ladder,
+		Ladder:          readLadder(),
 		Legacy:          &legacy.Read,
 		Migrations: []gorp.Migration{
 			v3.ReadMigration,
@@ -230,12 +241,15 @@ func (s *Service) readServiceConfig(
 			gorp.DanglingMigration("v63_labjack_read_dangling_devices"),
 			readSamplesMigration,
 		},
-		SetEntryKey:     (*ReadConfig).SetKey,
-		PatchEntry:      (*ReadConfig).Patch,
-		HashEntry:       (*ReadConfig).HashContent,
-		HashReferences:  s.scales.HashReferences(scaledInputs),
-		CheckReferences: s.scales.CheckReferences(scaledInputs),
-		HashedTables:    scale.HashedTables(),
+		SetEntryKey: (*ReadConfig).SetKey,
+		PatchEntry:  (*ReadConfig).Patch,
+		HashEntry:   (*ReadConfig).HashContent,
+		HashReferences: s.hashReferences(
+			func(c *ReadConfig) *device.Key { return c.Device },
+			scaledInputs,
+		),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledInputs),
+		HashedTables: hashedTables(),
 		ResolveEntry: func(
 			ctx context.Context,
 			snap gorp.Snapshot,
@@ -249,6 +263,7 @@ func (s *Service) readServiceConfig(
 			return s.reconcileRead(ctx, tx, cfg.Instrumentation, c)
 		},
 		ValidateEntry: validateRead,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	}
 }
 
@@ -334,9 +349,14 @@ func (s *Service) writeServiceConfig(
 	cfg ServiceConfig,
 ) config.ServiceConfig[WriteConfig, *WriteConfig] {
 	return config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: &config.Placement[*WriteConfig]{
+			Place:        placer{svc: s}.write,
+			Sharing:      config.NotShared,
+			SameTerminal: placer{svc: s}.sameTerminal,
+		},
 		Slots:           s.writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            "labjack_write",
@@ -348,12 +368,15 @@ func (s *Service) writeServiceConfig(
 			v4.WriteMigration,
 			gorp.DanglingMigration("v63_labjack_write_dangling_devices"),
 		},
-		SetEntryKey:     (*WriteConfig).SetKey,
-		PatchEntry:      (*WriteConfig).Patch,
-		HashEntry:       (*WriteConfig).HashContent,
-		HashReferences:  s.scales.HashReferences(scaledOutputs),
-		CheckReferences: s.scales.CheckReferences(scaledOutputs),
-		HashedTables:    scale.HashedTables(),
+		SetEntryKey: (*WriteConfig).SetKey,
+		PatchEntry:  (*WriteConfig).Patch,
+		HashEntry:   (*WriteConfig).HashContent,
+		HashReferences: s.hashReferences(
+			func(c *WriteConfig) *device.Key { return c.Device },
+			scaledOutputs,
+		),
+		CheckUnits:   s.scales.CheckUnitsOf(scaledOutputs),
+		HashedTables: hashedTables(),
 		ImportEntry: taskversions.ImportReplaced(
 			cfg.Status, cfg.Instrumentation,
 			func(c *WriteConfig) []taskversions.Output { return outputsOf(c.Channels) },

@@ -26,12 +26,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // envelope unmarshals the wire-format envelope in raw.
@@ -69,6 +72,12 @@ var _ = Describe("ImEx", func() {
 
 	It("Should not require its channel links", func() {
 		Expect(svc.RequiresLinks()).To(BeFalse())
+	})
+
+	It("Should name the channel of each entry as a link", func() {
+		Expect(svc.Format("log").Links).To(ContainElement(imex.Link{
+			Path: "channels.*.channel", Type: resource.TypeChannel,
+		}))
 	})
 
 	Describe("Export", func() {
@@ -325,6 +334,21 @@ var _ = Describe("ImEx", func() {
 			))
 		})
 
+		It("Should reject a file of no tree with no project", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := imexSvc.Import(
+					ctx,
+					tx,
+					LoadEnvelope(v2Fixture),
+					imex.ImportOptions{},
+				)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("parent: must be a project")),
+			))
+		})
+
 		It("Should reject a parent that is not a project", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				_, err := imexSvc.Import(ctx, tx, LoadEnvelope(v2Fixture),
@@ -452,11 +476,13 @@ var _ = Describe("ImEx", func() {
 						Exec(ctx, db),
 				).
 					To(Succeed())
-				// Import mints a fresh key and numbers the taken name. All else must
-				// round-trip intact.
+				// Import mints a fresh key and numbers the taken name and handle. All
+				// else must round-trip intact.
 				Expect(res.Key).ToNot(Equal(original.Key))
 				Expect(res.Name).To(Equal("round-trip (1)"))
+				Expect(res.Handle).To(Equal("round_trip_2"))
 				original.Key, original.Name = res.Key, res.Name
+				original.Handle = res.Handle
 				Expect(res).To(Equal(original))
 			},
 		)
@@ -502,6 +528,46 @@ var _ = Describe("ImEx", func() {
 				} else {
 					Expect(res.Channels[0].Color).To(BeNil())
 				}
+			},
+			Entry("held", true),
+			Entry("missing", false),
+		)
+
+		DescribeTable(
+			"Should keep a text style only when the Core holds it",
+			func(ctx SpecContext, held bool) {
+				style := texttestutil.Create(ctx, db, textSvc, text.Style{
+					Name: "Alarm", Size: 20, Weight: 700, Project: &proj.Key,
+				})
+				original := createLog(ctx, defaults.Fill(log.Log{
+					Name:      "styled",
+					TextStyle: texttestutil.Ref(style),
+				}))
+				env := MustSucceed(imexSvc.Export(ctx, db, original.ResourceID()))
+				if !held {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return textSvc.NewWriter(tx).Delete(ctx, style.Key)
+					})).To(Succeed())
+				}
+				var id resource.ID
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					id, err = imexSvc.Import(ctx, tx, WireRoundTrip(env),
+						imex.ImportOptions{
+							Parent:        proj.ResourceID(),
+							RenameIfTaken: true,
+						})
+					return err
+				})).To(Succeed())
+				var res log.Log
+				Expect(svc.NewRetrieve().
+					Where(log.MatchKeys(MustSucceed(uuid.Parse(id.Key)))).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				want := texttestutil.Builtin("Label")
+				if held {
+					want = texttestutil.Ref(style)
+				}
+				Expect(res.TextStyle).To(Equal(want))
 			},
 			Entry("held", true),
 			Entry("missing", false),

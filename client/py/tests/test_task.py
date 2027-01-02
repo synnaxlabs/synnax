@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -10,14 +10,13 @@
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any, assert_type, override
+from typing import Any, assert_type
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, Field
 
 import synnax as sy
-from freighter import UnaryClient
 from synnax import task
 from tests.channel import create_stored
 from tests.conftest import HOST, PORT
@@ -205,6 +204,15 @@ class TestTaskClient:
         assert len(tasks) == 2
         assert tasks[0].name == t1.name
         assert tasks[1].name == t2.name
+
+    def test_create_with_handle(self, client: sy.Synnax) -> None:
+        """Should create a task with the given handle, and retrieve it by it."""
+        handle = f"t_{uuid4().hex}"
+        task = client.tasks.create(
+            sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", handle=handle)
+        )
+        assert task.handle == handle
+        assert client.tasks.retrieve(handle=handle).key == task.key
 
     def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep the internal flag of a passed task."""
@@ -1154,6 +1162,36 @@ class TestTaskClient:
         assert sent[filled]["args"] == {"a": 1}
         assert sent[kept]["config_hash"] == "old"
 
+    def test_execute_command_sends_without_read_access_to_statuses(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should send the command of a caller that cannot read the status of the
+        rack."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        restricted = _commanding_client(client, sy.task.TYPE_RESOURCE_ID)
+        assert tsk.rack is not None
+        owner = sy.rack.resource_id(tsk.rack)
+        assert restricted.statuses.retrieve(owners=[owner]) == []
+        sent = restricted.tasks.retrieve(key=tsk.key)
+        with client.open_streamer("sy_task_cmd") as s:
+            key = sent.execute_command("test")
+            assert _sent_command(s, key)["task"] == str(tsk.key)
+
+    @pytest.mark.parametrize("config_hash", [None, "hash"])
+    def test_execute_commands_without_read_access(
+        self, client: sy.Synnax, config_hash: str | None
+    ) -> None:
+        """Should send the commands when the caller cannot retrieve the tasks, with
+        the config hash of the command or none."""
+        tsk = client.tasks.create(name=f"test {uuid4()}", type="pagerduty_alert")
+        user_client = _commanding_client(client)
+        with pytest.raises(sy.AccessDenied):
+            user_client.tasks.retrieve(keys=[tsk.key])
+        cmd = sy.task.NewCommand(task=tsk.key, type="test", config_hash=config_hash)
+        with client.open_streamer("sy_task_cmd") as s:
+            [key] = user_client.tasks.execute_commands([cmd])
+            assert _sent_command(s, key)["config_hash"] == (config_hash or "")
+
     def test_execute_command_without_args_sends_empty_object(
         self, client: sy.Synnax
     ) -> None:
@@ -1250,87 +1288,55 @@ class TestTaskClient:
         assert tsk.config_hash == res.config_hash
 
     @pytest.mark.parametrize("typed", [False, True])
-    @pytest.mark.parametrize("deleted", [False, True])
-    def test_configure_keeps_a_folder_set_elsewhere(
-        self,
-        client: sy.Synnax,
-        create_routing_key: Callable[[], UUID],
-        typed: bool,
-        deleted: bool,
+    def test_configure_changes_the_handle(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
     ) -> None:
-        """Should leave the channel folder as another user moved or deleted it, when the
-        script did not change it."""
-        first, second = (
-            client.groups.create(f"Folder {uuid4()}", scope="channel") for _ in range(2)
-        )
+        """Should set the handle that the script changed, and keep one that another user
+        set when the script did not."""
         tsk = sy.Task(
             name=f"test {uuid4()}",
             type="pagerduty_alert",
-            channel_group=first.key,
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(tsk)
         held = sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
-        if deleted:
-            client.groups.delete(first.key)
-        else:
-            other = client.tasks.retrieve(key=tsk.key)
-            other.channel_group = second.key
-            client.tasks.configure(other)
+        first, second = (f"t_{uuid4().hex}" for _ in range(2))
+        tsk.handle = first
         client.tasks.configure(held)
-        stored = client.tasks.retrieve(key=tsk.key)
-        assert stored.channel_group == (None if deleted else second.key)
+        assert client.tasks.retrieve(key=tsk.key).handle == first
+        other = client.tasks.retrieve(key=tsk.key)
+        other.handle = second
+        client.tasks.configure(other)
+        client.tasks.configure(held)
+        assert client.tasks.retrieve(key=tsk.key).handle == second
 
-    @pytest.mark.parametrize("typed", [False, True])
-    def test_configure_changes_the_folder(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID], typed: bool
-    ) -> None:
-        """Should set the channel folder that the script changed, and clear it when the
-        script sets none."""
-        first, second = (
-            client.groups.create(f"Folder {uuid4()}", scope="channel") for _ in range(2)
-        )
-        tsk = sy.Task(
-            name=f"test {uuid4()}",
-            type="pagerduty_alert",
-            config={"routing_key": str(create_routing_key())},
-        )
-        client.tasks.configure(tsk)
-        for want in (first.key, second.key, None):
-            tsk.channel_group = want
-            client.tasks.configure(
-                sy.pagerduty.AlertTask(internal=tsk) if typed else tsk
-            )
-            tsk = client.tasks.retrieve(key=tsk.key)
-            assert tsk.channel_group == want
-
-    def test_configure_sends_the_folder_again_after_a_failure(
+    def test_configure_sends_the_handle_again_after_a_failure(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
-        """Should set the channel folder at the retry of a configure that failed."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        """Should set the handle at the retry of a configure that failed."""
+        handle = f"t_{uuid4().hex}"
         config: dict[str, object] = {"routing_key": str(create_routing_key())}
         tsk = sy.Task(name=f"test {uuid4()}", type="pagerduty_alert", config=config)
         client.tasks.configure(tsk)
-        tsk.channel_group = folder.key
+        tsk.handle = handle
         tsk.config = {**config, "not_a_field": 1}
         with pytest.raises(sy.ValidationError, match="not_a_field"):
             client.tasks.configure(tsk)
-        assert client.tasks.retrieve(key=tsk.key).channel_group is None
+        assert client.tasks.retrieve(key=tsk.key).handle != handle
         tsk.config = config
         client.tasks.configure(tsk)
-        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
 
-    def test_configure_with_no_folder_keeps_the_stored_one(
+    def test_configure_with_no_handle_keeps_the_stored_one(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
-        """Should leave the channel folder of a stored task when a new task object with
-        its key names none."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        """Should leave the handle of a stored task when a new task object with its key
+        gives none."""
+        handle = f"t_{uuid4().hex}"
         stored = sy.Task(
             name=f"test {uuid4()}",
             type="pagerduty_alert",
-            channel_group=folder.key,
+            handle=handle,
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(stored)
@@ -1338,38 +1344,36 @@ class TestTaskClient:
             key=stored.key, name=stored.name, type=stored.type, config=stored.config
         )
         client.tasks.configure(tsk)
-        assert tsk.channel_group == folder.key
-        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+        assert tsk.handle == handle
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
 
-    def test_configure_restores_a_deleted_task_in_its_folder(
+    def test_configure_restores_a_deleted_task(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
     ) -> None:
-        """Should create a task that was deleted since the read, with the folder that
+        """Should create a task that was deleted since the read, with the handle that
         the script holds."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        handle = f"t_{uuid4().hex}"
         tsk = sy.Task(
             name=f"test {uuid4()}",
             type="pagerduty_alert",
-            channel_group=folder.key,
             config={"routing_key": str(create_routing_key())},
         )
+        tsk.handle = handle
         client.tasks.configure(tsk)
         client.tasks.delete(tsk.key)
         client.tasks.configure(tsk)
-        assert client.tasks.retrieve(key=tsk.key).channel_group == folder.key
+        assert client.tasks.retrieve(key=tsk.key).handle == handle
 
     @pytest.mark.labjack
     def test_configure_makes_missing_channels(
         self, client: sy.Synnax, rack: sy.Rack
     ) -> None:
-        """Should make a channel in the folder of the task for an enabled entry that has
-        none, and keep it when the task is configured again."""
-        folder = client.groups.create(f"Folder {uuid4()}", scope="channel")
+        """Should make a channel for an enabled entry that has none, and keep it when
+        the task is configured again."""
         name = f"ain_{uuid4().hex}"
         tsk = sy.Task(
             name=f"test {uuid4()}",
             type="labjack_read",
-            channel_group=folder.key,
             config=sy.labjack.ReadConfig(
                 device=_labjack(client, rack),
                 channels=[
@@ -1381,9 +1385,7 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         made, skipped = _read_channels(tsk)
         assert skipped == 0
-        ch = client.channels.retrieve(made)
-        assert (ch.name, ch.group) == (name, folder.key)
-        assert tsk.channel_group == folder.key
+        assert client.channels.retrieve(made).name == name
         client.tasks.configure(tsk)
         assert _read_channels(tsk) == [made, 0]
 
@@ -1564,7 +1566,7 @@ class TestTaskClient:
             config={"routing_key": str(create_routing_key())},
         )
         client.tasks.configure(tsk)
-        assert tsk.rack == client.racks.retrieve_embedded_rack("pagerduty").key
+        assert tsk.rack == client.racks.retrieve_embedded("pagerduty").key
 
     def test_configure_rejects_task_no_embedded_rack_runs(
         self, client: sy.Synnax
@@ -1624,7 +1626,7 @@ class TestTaskClient:
         created = client.tasks.create(
             name=f"test {uuid4()}",
             type="tcp_read",
-            rack=client.racks.retrieve_embedded_rack().key,
+            rack=client.racks.retrieve_embedded().key,
             config={"device": str(server.key)},
         )
         tsk = client.tasks.retrieve(key=created.key)
@@ -1664,26 +1666,24 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 
-    def test_configure_writes_bindings_before_save(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
-    ) -> None:
-        """Should run the binding hook of the task before it saves the config, on create
-        and on update."""
-        routing_keys = [str(create_routing_key()), str(create_routing_key())]
-
-        class _Bound(sy.Task):
-            @override
-            def write_bindings(self, client: UnaryClient) -> None:
-                self.config = {"routing_key": routing_keys.pop(0)}
-
-        tsk = _Bound(name="test", type="pagerduty_alert")
-        client.tasks.configure(tsk)
-        res = client.tasks.retrieve(key=tsk.key)
-        assert res.config["routing_key"] == tsk.config["routing_key"]
-        client.tasks.configure(tsk)
-        assert not routing_keys
-        res = client.tasks.retrieve(key=tsk.key)
-        assert res.config["routing_key"] == tsk.config["routing_key"]
+    @pytest.mark.labjack
+    def test_configure_corrects_units(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should correct the unit of the stored samples of a channel when asked."""
+        ch = client.channels.create(
+            name=random_name(), data_type="float64", virtual=True, unit="psi"
+        )
+        analog = sy.labjack.AnalogReadChannel(key="a", port="AIN0", channel=ch.key)
+        tsk = client.tasks.create(
+            name=f"test {uuid4()}",
+            type="labjack_read",
+            rack=rack.key,
+            config=sy.labjack.ReadConfig(
+                device=_labjack(client, rack), channels=[analog]
+            ),
+        )
+        client.tasks.configure(tsk, correct_units=True)
+        corrected = client.channels.retrieve(ch.key)
+        assert list((corrected.units or {}).values()) == ["V"]
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""

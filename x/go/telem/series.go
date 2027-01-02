@@ -13,10 +13,10 @@
 package telem
 
 import (
-	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xslices "github.com/synnaxlabs/x/slices"
 	"github.com/synnaxlabs/x/stringer"
+	"github.com/synnaxlabs/x/types"
 	xunsafe "github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -50,7 +51,19 @@ type Series struct {
 	AlignmentMultiple uint32 `json:"alignment_multiple,omitempty"`
 	// Clock is the key of the clock that timed the samples. Zero means no clock.
 	Clock uint32 `json:"clock,omitzero"`
+	// Unit is the key of the unit of the samples. Zero means no unit, and UnknownUnit
+	// a unit that nobody knows any more.
+	Unit uint16 `json:"unit_key,omitzero"`
 }
+
+// UnknownUnit is the Series.Unit of samples whose unit is lost, as after a repair of
+// damaged storage. No unit has this key.
+const UnknownUnit uint16 = math.MaxUint16
+
+// NamedUnit is the Series.Unit of samples that the Core converted into a unit that
+// their channel never had, because the reader named it by text. No unit has this key,
+// and storage never holds it.
+const NamedUnit uint16 = math.MaxUint16 - 1
 
 // Multiple returns the number of alignment steps between consecutive samples.
 func (s Series) Multiple() uint32 { return max(s.AlignmentMultiple, 1) }
@@ -261,6 +274,7 @@ func (s Series) Last() Series {
 		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
 		TimeRange: s.TimeRange,
 		Clock:     s.Clock,
+		Unit:      s.Unit,
 	}
 }
 
@@ -322,6 +336,7 @@ func (s Series) Downsample(factor uint32) Series {
 			Alignment:         s.Alignment.AddSamples(uint32(skip)),
 			AlignmentMultiple: factor,
 			Clock:             s.Clock,
+			Unit:              s.Unit,
 		}
 	)
 	if s.DataType.IsVariable() {
@@ -333,12 +348,35 @@ func (s Series) Downsample(factor uint32) Series {
 		out.Data = marshalVariable(kept)
 		return out
 	}
-	density := int64(s.DataType.Density())
-	out.Data = make([]byte, 0, (s.Len()/f+1)*density)
-	for i := skip; i < s.Len(); i += f {
-		out.Data = append(out.Data, s.Data[i*density:(i+1)*density]...)
+	// Bytes need no alignment, so these casts never copy the series.
+	switch s.DataType.Density() {
+	case Bit8:
+		out.Data = downsampleFixed[uint8](s, skip, f)
+	case Bit16:
+		out.Data = downsampleFixed[[2]byte](s, skip, f)
+	case Bit32:
+		out.Data = downsampleFixed[[4]byte](s, skip, f)
+	case Bit64:
+		out.Data = downsampleFixed[[8]byte](s, skip, f)
+	case Bit128:
+		out.Data = downsampleFixed[[16]byte](s, skip, f)
+	case UnknownDensity:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("telem: cannot downsample data type %q", s.DataType))
 	}
 	return out
+}
+
+// downsampleFixed copies the sample at index skip and each factor-th sample after it.
+// It drops a partial sample at the end, which the cast would panic on.
+func downsampleFixed[T types.Sized](s Series, skip, factor int64) []byte {
+	in := xunsafe.CastSlice[byte, T](s.Data[:s.DataType.Density().Size(s.Len())])
+	out := make([]T, 0, int64(len(in))/factor+1)
+	for i := skip; i < int64(len(in)); i += factor {
+		out = append(out, in[i])
+	}
+	return xunsafe.CastSlice[T, byte](out)
 }
 
 const maxDisplayValues = 12
@@ -356,6 +394,7 @@ func (s Series) DeepCopy() Series {
 		DataType:          s.DataType,
 		Data:              slices.Clone(s.Data),
 		Clock:             s.Clock,
+		Unit:              s.Unit,
 	}
 }
 
@@ -439,24 +478,6 @@ var AlignmentBoundsZero = AlignmentBounds{}
 
 // MultiSeries is a collection of ordered Series, which can hold different data types.
 type MultiSeries struct{ Series []Series }
-
-func sortSeriesByAlignment(s1, s2 Series) int {
-	return cmp.Compare(s1.Alignment, s2.Alignment)
-}
-
-// NewMultiSeries constructs a new MultiSeries from the given set of Series, sorted by
-// their alignment.
-func NewMultiSeries(series []Series) MultiSeries {
-	if len(series) == 0 {
-		return MultiSeries{}
-	}
-	slices.SortFunc(series, sortSeriesByAlignment)
-	return MultiSeries{Series: series}
-}
-
-// NewMultiSeriesV constructs a new MultiSeries from the given variadic Series, sorted
-// by their alignment.
-func NewMultiSeriesV(series ...Series) MultiSeries { return NewMultiSeries(series) }
 
 // AlignmentBounds returns the alignment bounds of the MultiSeries.
 func (m MultiSeries) AlignmentBounds() AlignmentBounds {

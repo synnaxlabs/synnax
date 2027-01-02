@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -95,8 +95,6 @@ export interface Placeable {
   itemKey: string;
   /** location is the side of the screen that the item starts on. */
   location: location.Location;
-  /** fixed keeps the item in its location, after every other item there. */
-  fixed?: boolean;
   /** floating keeps the item off the sides until a person places it, so it takes no
    * room there and moves no other item. */
   floating?: boolean;
@@ -120,29 +118,36 @@ export interface Side<I extends Placeable = Placeable> {
 
 export type Sides<I extends Placeable = Placeable> = Record<location.Location, Side<I>>;
 
-/** @returns whether an item can sit on a side of its body. Only a label sits inside. */
+/** Inside lists the items that a body can hold inside its drawing. */
+export type Inside = readonly schematic.ItemKind[];
+
+/** @returns whether an item can sit on a side of its body. */
 export const canHold = (
   itemKey: string,
   side: location.Location,
-  allowCenter: boolean,
-): boolean => side !== "center" || (allowCenter && itemKey === "label");
+  inside: Inside,
+): boolean => side !== "center" || inside.some((item) => item === itemKey);
+
+/** @returns the direction of a side that nobody laid out. Items stack above, below, and
+ * in the center, and sit side by side beside the body. */
+export const startDirection = (side: location.Location): direction.Direction =>
+  side === "center" ? "y" : location.direction(side);
 
 /** @returns whether a person laid out the side, so it no longer draws as a default. */
 export const isLaidOut = ({ side, direction, align }: Side): boolean =>
-  direction !== location.direction(side) || align !== "center";
+  direction !== startDirection(side) || align !== "center";
 
 /**
  * arrange returns the items on each side of the screen. An item that the places do not
  * list sits at its own location, before the first listed item that comes later in the
  * order of items. A floating item that the places do not list is on no side.
  * @param items - The items of the body, in their default order.
- * @param allowCenter - Whether the body can hold its label.
  */
 export const arrange = <I extends Placeable>(
   items: I[],
   places: schematic.Places,
   frame: Frame,
-  allowCenter: boolean,
+  inside: Inside,
 ): Sides<I> => {
   const side = (stored: location.Location): Side<I> => {
     const loc = turn(stored, frame);
@@ -150,31 +155,27 @@ export const arrange = <I extends Placeable>(
     const align = layout?.align ?? "center";
     return {
       side: loc,
-      direction: layout?.direction ?? location.direction(loc),
+      direction: layout?.direction ?? startDirection(loc),
       align: loc === "center" ? "center" : turnAlign(align, stored, frame),
       items: [],
     };
   };
   const all = [...OUTER, "center" as const].map(side);
   const sides = Object.fromEntries(all.map((s) => [s.side, s])) as Sides<I>;
-  const movable = items.filter((i) => !i.fixed);
   const listed = new Set<I>();
   for (const { item: key, side: stored, nudge } of places.items) {
-    const item = movable.find((i) => i.itemKey === key);
+    const item = items.find((i) => i.itemKey === key);
     const loc = turn(stored, frame);
-    if (item == null || !canHold(key, loc, allowCenter)) continue;
+    if (item == null || !canHold(key, loc, inside)) continue;
     listed.add(item);
     sides[loc].items.push({ item, nudge: turnNudge(nudge, frame) });
   }
-  movable.forEach((item, i) => {
-    if (listed.has(item) || item.floating === true) return;
+  for (const [i, item] of items.entries()) {
+    if (listed.has(item) || item.floating === true) continue;
     const on = sides[item.location].items;
-    const next = on.findIndex((o) => listed.has(o.item) && movable.indexOf(o.item) > i);
+    const next = on.findIndex((o) => listed.has(o.item) && items.indexOf(o.item) > i);
     on.splice(next === -1 ? on.length : next, 0, { item, nudge: xy.ZERO });
-  });
-  items.forEach((item) => {
-    if (item.fixed) sides[item.location].items.push({ item, nudge: xy.ZERO });
-  });
+  }
   return sides;
 };
 
@@ -204,12 +205,12 @@ export const sideOf = (
   config: Placed,
   item: schematic.ItemKind,
   start: location.Location,
-  allowCenter: boolean = false,
+  inside: Inside = [],
 ): location.Location => {
   const placed = config.places.items.find((i) => i.item === item);
   if (placed == null) return start;
   const side = turn(placed.side, frameOf(config));
-  return canHold(item, side, allowCenter) ? side : start;
+  return canHold(item, side, inside) ? side : start;
 };
 
 /**
@@ -220,10 +221,10 @@ export const sideOf = (
 export const isLabelInside = (
   { items }: schematic.Places,
   start: location.Location,
-  allowCenter: boolean = false,
+  inside: Inside = [],
 ): boolean => {
   const side = items.find((i) => i.item === "label")?.side ?? start;
-  return side === "center" && (allowCenter || start === "center");
+  return side === "center" && (start === "center" || canHold("label", side, inside));
 };
 
 /**
@@ -258,21 +259,21 @@ export const write = (
   const drawn = new Set<string>(
     sides.flatMap((s) => s.items.map(({ item }) => item.itemKey)),
   );
-  sides.forEach((s) => {
+  for (const s of sides) {
     const side = unturn(s.side, frame);
     const next = s.items.flatMap(({ item, nudge }): schematic.PlacedItem[] => {
       const kind = schematic.itemKindZ.safeParse(item.itemKey);
-      if (item.fixed === true || !kind.success) return [];
+      if (!kind.success) return [];
       return [{ item: kind.data, side, nudge: turnNudge(nudge, invert(frame)) }];
     });
     // An item with no drawing goes after the closest item before it that stays.
     let after = -1;
-    items.forEach((item) => {
-      if (item.side !== side) return;
+    for (const item of items) {
+      if (item.side !== side) continue;
       const at = next.findIndex((n) => n.item === item.item);
       if (at !== -1) after = at;
       else if (!drawn.has(item.item)) next.splice(++after, 0, item);
-    });
+    }
     items = [
       ...items.filter((i) => i.side !== side && !next.some((n) => n.item === i.item)),
       ...next,
@@ -282,7 +283,7 @@ export const write = (
       const { direction, align } = s;
       layouts = [...layouts, { side, direction, align: turnAlign(align, side, frame) }];
     }
-  });
+  }
   return { items, sides: layouts };
 };
 

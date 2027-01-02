@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,10 +18,10 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -81,6 +81,7 @@ func analyze(
 		c.output(),
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		nil,
 	)
 }
 
@@ -106,9 +107,7 @@ var _ = Describe("Kept channels", func() {
 			g := MustSucceed(groups.CreateOrRetrieve(ctx, place, resource.TypeChannel))
 			ch.Group = &g.Key
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, db, channelSvc, &ch)
 		return ch.Key()
 	}
 	// newAnalyzer returns an analyzer that reads the channels of the suite.
@@ -128,7 +127,7 @@ var _ = Describe("Kept channels", func() {
 		kept ...channel.Key,
 	) (compiler.AnalysisResult, error) {
 		out := formula{Name: "doubled", RawKey: distchannel.NewKey(1, 9)}
-		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
+		return a.AnalyzeExpression(ctx, out.output(), expression, false, nil, kept...)
 	}
 
 	DescribeTable("Should refuse a bare name of a kept channel in a folder, and "+
@@ -260,6 +259,20 @@ var _ = Describe("Analyze", func() {
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})
 
+	It("Should give a whole number in ns a whole number output", func(ctx SpecContext) {
+		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
+			Name: "latency",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(units.In(types.I64(), "ns")),
+			ID:   1,
+		}}), nil)
+		res := MustSucceed(analyze(ctx, a, formula{
+			Name:       "calc",
+			Expression: "return latency * 2",
+		}))
+		Expect(res.ChanDataType).To(Equal(telem.Int64T))
+	})
+
 	DescribeTable(
 		"Should place an error at its position in the expression",
 		func(ctx SpecContext, expression, message string) {
@@ -273,12 +286,12 @@ var _ = Describe("Analyze", func() {
 		Entry(
 			"for a parse error at the end of the text",
 			"return 1 +",
-			"1:10 error [E1000]: syntax error: mismatched input '}'",
+			"1:10 error [E1000]: syntax error: the expression ends after '+'",
 		),
 		Entry(
 			"for a parse error at the end of a second line",
 			"x := 1\nreturn x +",
-			"2:10 error [E1000]: syntax error: mismatched input '}'",
+			"2:10 error [E1000]: syntax error: the expression ends after '+'",
 		),
 	)
 
@@ -619,6 +632,66 @@ var _ = Describe("Analyze", func() {
 		)
 
 		It(
+			"Should resolve an analyzed derivative as a float64 channel",
+			func(ctx SpecContext) {
+				deriv := formula{
+					Name:       "deriv",
+					Expression: "return sensor",
+					RawKey:     distchannel.NewKey(1, 2),
+					Operations: []calculation.Operation{
+						{Variant: calculation.DerivativeOperation{}},
+					},
+				}
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{
+					{
+						Name: "sensor",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I32()),
+						ID:   1,
+					},
+					{
+						Name: "deriv",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F64()),
+						ID:   int(deriv.Key()),
+					},
+				}), nil)
+				MustSucceed(analyze(ctx, a, deriv))
+				res := MustSucceed(analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "return deriv",
+					RawKey:     distchannel.NewKey(1, 3),
+				}))
+				Expect(res.ChanDataType).To(Equal(telem.Float64T))
+			},
+		)
+
+		It(
+			"Should resolve an analyzed derivative that is not stored yet as a "+
+				"float64 channel",
+			func(ctx SpecContext) {
+				a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I32()),
+					ID:   1,
+				}}), nil)
+				MustSucceed(analyze(ctx, a, formula{
+					Name:       "deriv",
+					Expression: "return sensor",
+					Operations: []calculation.Operation{
+						{Variant: calculation.DerivativeOperation{}},
+					},
+				}))
+				res := MustSucceed(analyze(ctx, a, formula{
+					Name:       "calc",
+					Expression: "return deriv",
+				}))
+				Expect(res.ChanDataType).To(Equal(telem.Float64T))
+			},
+		)
+
+		It(
 			"Should resolve a name to a stored channel before an unstored one",
 			func(ctx SpecContext) {
 				r := StaticResolver{
@@ -669,6 +742,7 @@ var _ = Describe("Analyze", func() {
 					channel.Channel{Name: "calc", Group: new(uuid.New())},
 					"return 1.0",
 					false,
+					nil,
 				)).Error().To(MatchError(
 					`cannot analyze channel "calc": it is in a folder and not stored ` +
 						"yet",
@@ -973,7 +1047,7 @@ var _ = Describe("Scopes", func() {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{sensor}), nil)
 		res, err := analyze(ctx, a, formula{
 			Name:       "calc",
-			Expression: "sensor := 1.0\nsensor + 1",
+			Expression: "sensor := 1.0\nx := sensor + 1",
 		})
 		Expect(err).To(MatchError(ContainSubstring("returns no value")))
 		Expect(res.ChanDataType).To(BeZero())
@@ -1014,7 +1088,10 @@ var _ = Describe("Projects", func() {
 	It("Should read the channel of the project of each output", func(ctx SpecContext) {
 		at3 := symbolOf("pt_01", 3, types.F32())
 		at4 := symbolOf("pt_01", 4, types.I64())
-		a := compiler.NewAnalyzer(func(reader *project.Key) arc.SymbolResolver {
+		a := compiler.NewAnalyzer(func(
+			reader *project.Key,
+			_ ...channel.UnitUse,
+		) arc.SymbolResolver {
 			switch lo.FromPtr(reader) {
 			case stand3:
 				return StaticResolver{at3}
@@ -1029,7 +1106,7 @@ var _ = Describe("Projects", func() {
 			key channel.Key,
 		) (compiler.AnalysisResult, error) {
 			output := channel.Channel{Name: "doubled", Project: reader, RawKey: key}
-			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false)
+			return a.AnalyzeExpression(ctx, output, "return pt_01 * 2", false, nil)
 		}
 		Expect(MustSucceed(analyzeIn(&stand3, distchannel.NewKey(1, 9))).Deps).
 			To(ConsistOf(channel.Key(at3.ID)))
@@ -1049,7 +1126,7 @@ var _ = Describe("Projects", func() {
 			name, expression string,
 		) (compiler.AnalysisResult, error) {
 			output := channel.Channel{Name: name, Project: reader}
-			return a.AnalyzeExpression(ctx, output, expression, false)
+			return a.AnalyzeExpression(ctx, output, expression, false, nil)
 		}
 		MustSucceed(analyzeIn(&stand3, "total", "return 1.0"))
 		MustSucceed(analyzeIn(&stand4, "total", "return 1"))
@@ -1067,10 +1144,10 @@ var _ = Describe("Projects", func() {
 	) {
 		a := compiler.NewAnalyzer(resolver.ForEvery(StaticResolver{}), nil)
 		MustSucceed(a.AnalyzeExpression(
-			ctx, channel.Channel{Name: "total"}, "return 1", false,
+			ctx, channel.Channel{Name: "total"}, "return 1", false, nil,
 		))
 		copied := channel.Channel{Name: "copy", Project: &stand3}
-		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false))
+		res := MustSucceed(a.AnalyzeExpression(ctx, copied, "return total", false, nil))
 		Expect(res.ChanDataType).To(Equal(telem.Int64T))
 	})
 })

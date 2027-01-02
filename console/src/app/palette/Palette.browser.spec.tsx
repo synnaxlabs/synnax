@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,7 +9,7 @@
 
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { canvas, latestSample, value } from "@synnaxlabs/pluto/ether";
+import { canvas, latestSample, readout } from "@synnaxlabs/pluto/ether";
 import { scheduler } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -28,6 +28,7 @@ import { Palette } from "@/app/palette";
 import { Tree } from "@/app/tree";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
+import { createTestRange } from "@/platform/range/testutil";
 import {
   createConsoleWrapper,
   getBySelector,
@@ -46,7 +47,7 @@ const renderAppPalette = async () => {
     additionalRegistry: {
       ...canvas.REGISTRY,
       ...latestSample.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
     },
     telemetry: true,
   });
@@ -132,7 +133,30 @@ describe("Palette", () => {
   it("should open in search mode from its keyboard trigger", async () => {
     await renderAppPalette();
     const input = await pressChord("p");
+    expect(screen.getByRole("dialog", { name: "Command palette" })).toContainElement(
+      input,
+    );
     expect(input.value).toBe("");
+  });
+
+  it("should search for the text of a command pasted into the search", async () => {
+    await renderAppPalette();
+    fireEvent.change(await pressChord("p"), { target: { value: ">color theme" } });
+    await waitFor(() =>
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Change color theme",
+      ]),
+    );
+  });
+
+  it("should search for the text that stays when the prefix goes", async () => {
+    const { client } = await renderAppPalette();
+    const name = uniqueName("palette_prefix");
+    await createTestRange(client, { name });
+    fireEvent.change(await pressChord("P", true), { target: { value: `>${name}` } });
+    fireEvent.change(await paletteInput(), { target: { value: name } });
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(screen.getByRole("option").textContent).toContain(name);
   });
 
   it(
@@ -368,10 +392,11 @@ describe("Palette", () => {
     await findResult(name);
     const { height, width } = list().getBoundingClientRect();
     await setSize(800, 900);
-    await waitFor(() =>
-      expect(list().getBoundingClientRect().width).toBeGreaterThan(width),
-    );
-    expect(list().getBoundingClientRect().height).toBeCloseTo(height, 0);
+    await waitFor(() => {
+      const narrow = list().getBoundingClientRect();
+      expect(narrow.width).toBeGreaterThan(width);
+      expect(narrow.height).toBeCloseTo(height, 0);
+    });
   });
 
   it("should be as tall for every command as for results, and fit fewer", async () => {

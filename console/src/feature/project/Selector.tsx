@@ -124,6 +124,7 @@ export const Selector = (): ReactElement | null => {
             <TriggerAvatar itemKey={activeKey} />
           </Dialog.Trigger>
           <Select.Dialog
+            aria-label="Projects"
             className={CSS.B("project-selector-dialog")}
             onContextMenu={menuProps.open}
           >
@@ -133,7 +134,7 @@ export const Selector = (): ReactElement | null => {
               footer={
                 hasCreatePermission && (
                   <Button.CreateListItem size="small" onClick={handleCreate}>
-                    New project
+                    Create project
                   </Button.CreateListItem>
                 )
               }

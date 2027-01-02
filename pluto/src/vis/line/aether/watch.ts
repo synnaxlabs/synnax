@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { aether } from "@/aether/aether";
@@ -20,6 +20,9 @@ import { staleness } from "@/vis/staleness/aether";
  */
 export const lossZ = z.enum(["stale", "missing", "unreadable", "deleted"]);
 export type Loss = z.infer<typeof lossZ>;
+
+// The network can hold a read for a minute, and the answer cannot wait for that.
+const LONGEST_WAIT = TimeSpan.seconds(5).nanoseconds;
 
 const isQuiet = (end: TimeStamp, now: TimeStamp, timeout: number): boolean =>
   now.valueOf() - end.valueOf() >= BigInt(Math.round(timeout));
@@ -81,11 +84,9 @@ export class Watch {
     return isQuiet(last, now, staleness.timeoutOf(data)) ? "stale" : null;
   }
 
-  // Whether to wait at now for what loads. The network can hold a read for a minute,
-  // and the answer cannot wait for that.
   private waits(now: TimeStamp): boolean {
     this.waiting ??= now;
-    return !isQuiet(this.waiting, now, staleness.DEFAULT_TIMEOUT);
+    return !isQuiet(this.waiting, now, LONGEST_WAIT);
   }
 
   // Stops reading the stamps of a channel that sends again, unless it sends so rarely

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1115,16 +1115,11 @@ var _ = Describe("Compiler", func() {
 			Expect(MustBeOK(mem.ReadUint64Le(0x1010))).To(Equal(uint64(14)))
 		})
 
-		It("Should reject a named output that holds a series", func(ctx SpecContext) {
-			prog := MustSucceed(text.Parse(text.Text{
-				Raw: "func f() (out series i64) {\n\tout = [1, 2]\n}",
-			}))
-			inter, diag := text.Analyze(ctx, prog, NewRoot(nil))
-			Expect(diag).To(HaveNoDiagnostics())
-			Expect(compiler.Compile(ctx, inter)).Error().To(MatchError(ContainSubstring(
-				`function f has output "out" of type series i64, which a named output ` +
-					"cannot hold",
-			)))
+		It("Should compile a named output that holds a series", func(ctx SpecContext) {
+			output := MustSucceed(compile(
+				ctx, "func f() (out series i64) {\n\tout = [1, 2]\n}",
+			))
+			Expect(output.OutputMemoryBases).To(HaveKey("f"))
 		})
 
 		It("Should route a compound assignment to a named output", func(
@@ -1143,6 +1138,27 @@ var _ = Describe("Compiler", func() {
 			Expect(dirtyFlags).To(Equal(uint64(1)))
 			outValue := MustBeOK(mem.ReadUint64Le(0x1008))
 			Expect(outValue).To(Equal(uint64(13)))
+		})
+
+		It("Should route a compound assignment to a named series output", func(
+			ctx SpecContext,
+		) {
+			output := MustSucceed(compile(ctx, `
+			func scaled() {x i64} (out series i64) {
+				out = [1, 2]
+				out *= x
+			}
+			`))
+			seriesState := series.NewProgramState()
+			MustSucceed(
+				series.NewHost(ctx, r, seriesState, stlstrings.NewProgramState()),
+			)
+			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+			MustSucceed(mod.ExportedFunction("scaled").Call(ctx, 3))
+			mem := mod.Memory()
+			Expect(MustBeOK(mem.ReadUint64Le(0x1000))).To(Equal(uint64(1)))
+			out := MustBeOK(seriesState.Get(MustBeOK(mem.ReadUint32Le(0x1008))))
+			Expect(out.Unmarshal[int64]()).To(Equal([]int64{3, 6}))
 		})
 
 		It("Should read a named output that the function assigned", func(
@@ -4019,6 +4035,31 @@ var _ = Describe("Compiler", func() {
 			Entry("in a smaller unit", "f64 ns", "300ms", 300e6),
 			Entry("in a larger unit", "f64 km", "5000m", 5.0),
 			Entry("a pressure", "f64 psi", "100psi", 100.0),
+		)
+	})
+
+	Describe("Units of Generic Results", func() {
+		DescribeTable(
+			"Should convert the result of a generic function to the unit of its target",
+			func(ctx SpecContext, body string) {
+				output := MustSucceed(compile(ctx, `
+				import math
+				func g(x f64 ms) f64 ms { return x }
+				func get() f64 ms {
+					a f64 s := -2s
+					`+body+`
+				}
+				`))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				results := MustSucceed(mod.ExportedFunction("get").Call(ctx))
+				Expect(results).To(HaveLen(1))
+				Expect(math.Float64frombits(results[0])).To(Equal(2000.0))
+			},
+			Entry("in a return", "return math.abs(a)"),
+			Entry("in a declaration", "b f64 ms := math.abs(a)\nreturn b"),
+			Entry("in an assignment", "b f64 ms := 0ms\nb = math.abs(a)\nreturn b"),
+			Entry("in an argument", "return g(math.abs(a))"),
+			Entry("in a sum", "return math.abs(a) + 0ms"),
 		)
 	})
 

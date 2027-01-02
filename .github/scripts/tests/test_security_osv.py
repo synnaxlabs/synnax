@@ -11,6 +11,7 @@ import json
 import subprocess
 import threading
 from collections.abc import Iterator
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 from security_osv import (
+    ACCEPTED,
     CONSOLE_OPENSSL,
     FIPS,
     OPEN62541,
@@ -52,6 +54,9 @@ CONSOLE = 'const VERSION: &str = "3.5.10";'
 GITLINKS = """100644 aaaa 0\tMODULE.bazel
 160000 b1e4008bc4611a422a86704a60c29d390fa486a5 0\tvendor/open62541/open62541
 """
+
+
+TODAY = date(2027, 1, 1)
 
 
 class OSV:
@@ -187,24 +192,42 @@ class TestAffecting:
     def test_should_leave_out_only_the_listed_ones(self) -> None:
         """Should keep one that nobody has checked yet."""
         kept = [{"id": "X-1"}]
-        assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept]) == kept
+        assert affecting(FIPS, [{"id": "CVE-2026-124709"}, *kept], TODAY) == kept
 
     def test_should_keep_them_for_other_dependencies(self) -> None:
         """Should report a listed one for the OpenSSL that the Driver links."""
         vulns = [{"id": "CVE-2026-124709"}]
-        assert affecting("MODULE.bazel", vulns) == vulns
+        assert affecting("MODULE.bazel", vulns, TODAY) == vulns
 
     def test_should_leave_out_the_listed_ones_of_a_submodule(self) -> None:
         """Should match the path that the submodule query reports."""
         path = queries(MODULE, FIPS_BZL, CONSOLE, GITLINKS)[-1][0]
         assert path == OPEN62541
         kept = [{"id": "X-1"}]
-        assert affecting(path, [{"id": "CVE-2026-155822"}, *kept]) == kept
+        assert affecting(path, [{"id": "CVE-2026-155822"}, *kept], TODAY) == kept
 
     def test_should_not_share_a_list_between_dependencies(self) -> None:
         """Should report an OpenSSL one that is listed for the FIPS module only."""
         vulns = [{"id": "CVE-2026-124709"}]
-        assert affecting(OPEN62541, vulns) == vulns
+        assert affecting(OPEN62541, vulns, TODAY) == vulns
+
+    @pytest.mark.parametrize(
+        ("path", "vuln"), [(p, v) for p, vulns in ACCEPTED.items() for v in vulns]
+    )
+    def test_should_report_an_accepted_one_after_its_date(
+        self, path: str, vuln: str
+    ) -> None:
+        """Should leave it out up to the last day, and only for its dependency."""
+        until = ACCEPTED[path][vuln].until
+        vulns = [{"id": vuln}]
+        assert affecting(path, vulns, until) == []
+        assert affecting(path, vulns, until + timedelta(days=1)) == vulns
+        assert affecting(OPEN62541, vulns, until) == vulns
+
+    def test_should_accept_only_what_the_scan_checks(self) -> None:
+        """Should fail on an entry whose location no query reports."""
+        checked = {path for path, _, _ in queries(MODULE, FIPS_BZL, CONSOLE, GITLINKS)}
+        assert ACCEPTED.keys() <= checked
 
 
 class TestSarif:

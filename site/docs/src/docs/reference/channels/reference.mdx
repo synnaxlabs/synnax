@@ -6,7 +6,7 @@ description: "Channel properties, data types, name rules, and error messages."
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 This page lists the properties of a [channel](/reference/channels) and of a calculation,
@@ -49,6 +49,29 @@ return.
   type](/reference/channels#can-i-change-the-data-type-of-a-channel), stored samples
   keep their type. You cannot set the type of a calculated channel directly. Synnax
   infers it from the expression. A derivative gives `float64`.
+</Field.Item>
+
+<Field.Item label="Unit" field="unit" type="string" default='""' changeable>
+  The unit of new samples, such as `psi`. Empty means no unit. Synnax stores the usual
+  symbol of a unit that it knows, so `degC` becomes `°C`. It keeps other text as you
+  typed it, in one line of at most 128 characters. You can [set or correct
+  it](/reference/channels#can-i-change-the-unit-of-a-channel) later.
+</Field.Item>
+
+<Field.Item label="Units" field="units" type="object" changeable={false}>
+  Each unit that the channel has had, by its key. Key `0` is for the samples from before
+  the channel had a unit. Samples whose unit a repair of the Core's data lost have key
+  `65535`, which is never in this list.
+</Field.Item>
+
+<Field.Item
+  label="Unit key"
+  field={{ py: "unit_key", ts: "unitKey" }}
+  type="number"
+  default="0"
+  changeable={false}
+>
+  The key in `units` of the unit of new samples.
 </Field.Item>
 
 <Field.Item
@@ -186,10 +209,10 @@ A channel of any data type can store its samples or be virtual.
 ## Name rules
 
 - A name can hold any visible text, such as `PT-01` or `Tank pressure`.
-- A name cannot hold a `.`, which separates the groups of a channel path.
+- A name cannot hold a `.`, which separates the folders of a channel path.
 - A name cannot hold an invisible character, such as a tab, a line break, or a
   zero-width space.
-- Each name is unique in its group. Two channels in different groups can have the same
+- Each name is unique in its folder. Two channels in different folders can have the same
   name. Names are case-sensitive, so `tank_pressure` and `Tank_pressure` are two
   different names.
 - A name at the top level of a project cannot be at the top level of Global. Two
@@ -224,7 +247,7 @@ such as `next`. For example, `'PT-01'`.
     one group.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the group in another group.
+    Select a different name, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
@@ -241,7 +264,7 @@ such as `next`. For example, `'PT-01'`.
     which one has the name.
   </Problem.Cause>
   <Problem.Fix>
-    Select a different name, or put the channel or the group in another group.
+    Select a different name, or put the channel or the folder in another folder.
   </Problem.Fix>
 </Problem.Item>
 
@@ -249,12 +272,106 @@ such as `next`. For example, `'PT-01'`.
   message={"'<name>' must hold a visible character, and no '.' or invisible character"}
 >
   <Problem.Cause>
-    You created or renamed a channel or a group, and its name does not follow the [name
+    You created or renamed a channel or a folder, and its name does not follow the [name
     rules](#name-rules). The name is only spaces, or holds a `.`, an invisible character
     such as a tab or a zero-width space, or text that is not valid UTF-8.
   </Problem.Cause>
   <Problem.Fix>
-    Give the channel or the group a name without these characters.
+    Give the channel or the folder a name without these characters.
+  </Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+### Units
+
+<Problem.List>
+
+<Problem.Item
+  message={
+    "Change the unit in the scale or the input of each task that sets it, then deploy the task: <tasks>."
+  }
+>
+  <Problem.Cause>
+    Each deploy of a task in the message sets the unit of the channel, so the next one
+    would undo your change.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the unit in the [scale or the input](/reference/hardware/scales#units), then
+    deploy the task. If the old unit was wrong, pick **It was always** when the Console
+    asks.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Stop each running task that writes the channel, change the unit, and start it again: <tasks>."
+  }
+>
+  <Problem.Cause>
+    A running task that does not say the unit of its values, such as a Modbus read with
+    no scale, sends its samples in the unit that the channel had when the task started.
+  </Problem.Cause>
+  <Problem.Fix>
+    Stop each task in the message, change the unit, and start the tasks again. A
+    [correction](/reference/channels#can-i-change-the-unit-of-a-channel) of a wrong unit
+    works while a task runs.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    "Remove the channel from each task that sends it out, since the task cannot use the new unit: <tasks>."
+  }
+>
+  <Problem.Cause>
+    A write task that does not say the unit of its output, such as a Modbus write, sends
+    the numbers of the channel as they are. After the change, the device would get bar
+    where it takes psi. The message also names a task whose output takes a unit that the
+    new one does not convert to, such as an output in V when you give the channel psi.
+  </Problem.Cause>
+  <Problem.Fix>
+    Remove the channel from each task in the message, or create a channel in the new
+    unit for the other uses.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    'the calculation of channel "<name>" gives its results in <unit>, which does not convert to <unit>'
+  }
+>
+  <Problem.Cause>
+    You gave a calculated channel a unit of another kind than its results have, such as
+    V for a pressure.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the calculation first, or correct the unit with **It was always**.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={
+    'the calculation of channel "<name>" gives whole numbers in <unit>, and in <unit> they have a fraction'
+  }
+>
+  <Problem.Cause>
+    The channel holds whole numbers, and a converted result such as 3.45 bar is not one.
+  </Problem.Cause>
+  <Problem.Fix>
+    Make the expression give an `f64`, such as `return f64(p_psi)`, then change the
+    unit.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'cannot change the unit while "<name>" has the channel open'}>
+  <Problem.Cause>
+    A task or a script writes to the channel. Synnax would store its next samples with
+    no unit.
+  </Problem.Cause>
+  <Problem.Fix>
+    Stop the task or the script, set the unit, and start it again. If the stored samples
+    are in the unit too, label them instead, which works while a task writes.
   </Problem.Fix>
 </Problem.Item>
 
@@ -269,7 +386,7 @@ such as `next`. For example, `'PT-01'`.
   <Problem.Fix>Correct the name, or create the channel.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"<path> does not exist"}>
+<Problem.Item message={"channel <path> does not exist"}>
   <Problem.Cause>An expression uses a channel path that does not exist.</Problem.Cause>
   <Problem.Fix>Correct the path, or create the channel.</Problem.Fix>
 </Problem.Item>

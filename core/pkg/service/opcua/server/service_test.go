@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
@@ -26,9 +27,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -116,6 +119,48 @@ var _ = Describe("Service", func() {
 		return s.Base().Key
 	}
 
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[server.Key, *server.Server] {
+		return svctestutil.Handles[server.Key, *server.Server]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *server.Server {
+				r := newServer()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *server.Server) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *server.Server, rename bool) error {
+				return e.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *server.Server) error {
+				return e.svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key server.Key,
+				h handle.Handle,
+			) error {
+				return e.svc.NewWriter(tx).Apply(ctx, key, server.NewSetAction(
+					server.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*server.Server, error) {
+				match, err := server.MatchWhere(server.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []server.Server
+				err = e.svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: e.svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*server.ServiceConfig)) {
@@ -199,7 +244,7 @@ var _ = Describe("Service", func() {
 			Entry("no name", func(s *server.Server) { s.Name = "" }),
 			Entry("no endpoint", func(s *server.Server) { s.Connection.Endpoint = "" }),
 			Entry("a read node timeout of zero", func(s *server.Server) {
-				s.Connection.ReadNodeTimeout = new(telem.TimeSpan(0))
+				s.Connection.ReadNodeTimeout = 0
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
 			Entry("a missing password", func(s *server.Server) {
@@ -540,6 +585,34 @@ var _ = Describe("Service", func() {
 			},
 		),
 	)
+
+	It("Should make a certificate that only pins use internal", func(ctx SpecContext) {
+		pin, shared, unused := createCertificate(ctx, false),
+			createCertificate(ctx, true),
+			createCertificate(ctx, false)
+		pinner := newServer()
+		pinner.Connection.Security = signed(pinned(pin))
+		both := newServer()
+		both.Name = "Both"
+		both.Connection.Security = signed(pinned(shared))
+		both.Connection.Auth = server.Auth{
+			Variant: server.CertificateAuth{Certificate: shared},
+		}
+		for _, s := range []*server.Server{&pinner, &both} {
+			Expect(e.svc.NewWriter(tx).Create(ctx, s)).To(Succeed())
+		}
+		Expect(e.certs.Resources().Placed(ctx, tx)).To(ConsistOf(
+			SatisfyAll(
+				HaveField("ID.Key", pin.String()), HaveField("Internal", true),
+			),
+			SatisfyAll(
+				HaveField("ID.Key", shared.String()), HaveField("Internal", false),
+			),
+			SatisfyAll(
+				HaveField("ID.Key", unused.String()), HaveField("Internal", false),
+			),
+		))
+	})
 
 	It("Should reject a password file of another rack", func(ctx SpecContext) {
 		other := rack.Rack{Name: "Other"}

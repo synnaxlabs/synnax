@@ -1237,6 +1237,15 @@ func (c *logCursor) DataType() telem.DataType {
 	return telem.DataTypeCode(c.cur.Segment.DataType).DataType()
 }
 
+// Unit implements domain.Cursor.
+func (c *logCursor) Unit() uint16 {
+	c.live()
+	if c.cur.Segment == nil {
+		return 0
+	}
+	return c.cur.Segment.Unit
+}
+
 // Samples implements domain.Cursor.
 func (c *logCursor) Samples() int64 {
 	c.live()

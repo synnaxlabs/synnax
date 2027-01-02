@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -51,20 +50,7 @@ var _ = Describe("Pointer log read shutdown", func() {
 				Expect(runErr).NotTo(HaveOccurred())
 				Expect(db.Close(ctx)).To(Succeed())
 			})
-			keys := []cesium.ChannelKey{1, 2}
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Clock: 1, Channels: keys, Start: 10 * telem.SecondTS,
-				Types: testutil.Types(withIndex(1, 2, telem.Int64T)...),
-			}))
-			frame := telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				telem.NewSeriesV[int64](101, 202, 303, 404),
-			})
-			_, skipped := MustSucceed2(w.Write(ctx, frame, nil))
-			Expect(skipped).To(BeFalse())
-			_, skipped = MustSucceed2(w.Commit(ctx, nil))
-			Expect(skipped).To(BeFalse())
-			Expect(w.Close(ctx)).To(Succeed())
+			Expect(writeShutdownPair(ctx, db)).To(Succeed())
 			it := MustOpen(db.OpenIterator(cesium.IteratorConfig{
 				Channels: []cesium.ChannelKey{2},
 				Bounds:   (10 * telem.SecondTS).SpanRange(4 * telem.Second),
@@ -253,7 +239,7 @@ func duringShutdown(
 			g.Expect(db.Close(ctx)).To(Succeed())
 			g.Expect(reads.closed.Load()).To(Equal(reads.opened.Load()))
 		}()
-		writeShutdownPair(t, db)
+		g.Expect(writeShutdownPair(ctx, db)).To(Succeed())
 		it, err := db.OpenIterator(cesium.IteratorConfig{
 			Channels: []cesium.ChannelKey{2, 1}, Bounds: telem.TimeRangeMax,
 		})
@@ -403,29 +389,14 @@ func TestShutdownFinishesAllChunks(t *testing.T) {
 	}
 }
 
-func writeShutdownPair(t *testing.T, db *cesium.DB) {
-	t.Helper()
-	g := NewWithT(t)
-	ctx := t.Context()
-	keys := []cesium.ChannelKey{1, 2}
-	w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-		Clock:    1,
-		Channels: keys,
-		Start:    10 * telem.SecondTS,
-		Types:    testutil.Types(withIndex(1, 2, telem.Int64T)...),
-	})
-	g.Expect(err).NotTo(HaveOccurred())
-	stamps := telem.NewSeriesSecondsTSV(10, 11, 12, 13)
-	values := telem.NewSeriesV[int64](101, 202, 303, 404)
-	_, skipped, err := w.Write(
-		ctx,
-		telem.MultiFrame(keys, []telem.Series{stamps, values}),
-		nil,
-	)
-	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(skipped).To(BeFalse())
-	_, skipped, err = w.Commit(ctx, nil)
-	g.Expect(err).NotTo(HaveOccurred())
-	g.Expect(skipped).To(BeFalse())
-	g.Expect(w.Close(ctx)).To(Succeed())
+// writeShutdownPair writes the stamps 10 to 13 seconds to channel 1, and a sample at
+// each to channel 2.
+func writeShutdownPair(ctx context.Context, db *cesium.DB) error {
+	return write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
+		[]cesium.ChannelKey{1, 2},
+		[]telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			telem.NewSeriesV[int64](101, 202, 303, 404),
+		},
+	), withIndex(1, 2, telem.Int64T)...)
 }

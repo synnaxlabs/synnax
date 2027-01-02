@@ -163,9 +163,15 @@ func (s *Service) openRead(
 	cfg ServiceConfig,
 ) (*config.Service[ReadConfig, *ReadConfig], error) {
 	return config.OpenService(ctx, config.ServiceConfig[ReadConfig, *ReadConfig]{
-		DB:              cfg.DB,
-		References:      readConfigReferences(),
-		Points:          readPoints,
+		DB:         cfg.DB,
+		References: readConfigReferences(),
+		Points:     readPoints,
+		Placement: config.NewTextPlacement(
+			"tag",
+			func(c *ReadConfig) []ReadChannel { return c.Channels },
+			func(ch ReadChannel) (string, string) { return ch.Key, ch.Tag },
+			config.Shared,
+		),
 		Slots:           readSlots(cfg.Channel),
 		Instrumentation: cfg.Instrumentation,
 		Type:            ReadTaskType,
@@ -187,6 +193,7 @@ func (s *Service) openRead(
 		},
 		HashedTables:  append(controller.HashedTables(), scale.HashedTables()...),
 		ValidateEntry: validateReadConfig,
+		ValidateSave:  (*ReadConfig).ValidateSave,
 	})
 }
 
@@ -195,9 +202,15 @@ func (s *Service) openWrite(
 	cfg ServiceConfig,
 ) (*config.Service[WriteConfig, *WriteConfig], error) {
 	return config.OpenService(ctx, config.ServiceConfig[WriteConfig, *WriteConfig]{
-		DB:              cfg.DB,
-		References:      writeConfigReferences(),
-		Points:          writePoints,
+		DB:         cfg.DB,
+		References: writeConfigReferences(),
+		Points:     writePoints,
+		Placement: config.NewTextPlacement(
+			"tag",
+			func(c *WriteConfig) []WriteChannel { return c.Channels },
+			func(ch WriteChannel) (string, string) { return ch.Key, ch.Tag },
+			config.NotShared,
+		),
 		Slots:           writeSlots,
 		Instrumentation: cfg.Instrumentation,
 		Type:            WriteTaskType,

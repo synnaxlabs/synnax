@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,15 +27,15 @@ import { Node } from "@/schematic/node";
 import { Places } from "@/schematic/node/common/places";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Readout } from "@/vis/readout";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { Value } from "@/vis/value";
-import { value } from "@/vis/value/aether";
 
 // The readout calls the real hook once in each of its renders, so its calls count them.
-vi.mock("@/vis/value/use", { spy: true });
+vi.mock("@/vis/readout/useNumeric", { spy: true });
 
-const renders = (): number => vi.mocked(Value.use).mock.calls.length;
+const renders = (): number => vi.mocked(Readout.useNumeric).mock.calls.length;
 
 // The Core holds the names of the states of a built-in valve.
 const client = createTestClient();
@@ -49,12 +49,12 @@ const createChannel = async (): Promise<channel.Key> =>
     })
   ).key;
 
-// A symbol shows a deleted badge once the Core answers that it does not hold a channel,
-// which moves the readout in the middle of a spec. So these channels exist.
+// A symbol whose channel the Core does not hold shows a badge in the middle of a spec,
+// so these channels exist.
 const READING = await createChannel();
 const COMMAND = await createChannel();
 
-const LAYOUT: Parameters<value.Value["layout"]>[0] = {
+const LAYOUT: Parameters<readout.Numeric["layout"]>[0] = {
   region: box.ZERO,
   canvases: ["upper2d"],
   pointer: null,
@@ -85,10 +85,10 @@ interface SymbolProps {
 // readout, region the box that it draws in, and slot the box that the text must sit in,
 // all in diagram units.
 const setup = async (initial: SymbolProps, readings: Record<number, number> = {}) => {
-  let drawn = (): ReturnType<value.Value["layout"]> => null;
+  let drawn = (): ReturnType<readout.Numeric["layout"]> => null;
   let region = (): box.Box => box.ZERO;
   let updates = 0;
-  class Probe extends value.Value {
+  class Probe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       if (!this.key.endsWith("-readout")) return;
@@ -102,7 +102,7 @@ const setup = async (initial: SymbolProps, readings: Record<number, number> = {}
     client,
     additionalRegistry: {
       ...symbolNode.REGISTRY,
-      [value.Value.TYPE]: Probe,
+      [readout.Numeric.TYPE]: Probe,
     },
     telemFactories: [factory],
     renderContext: canvasTest.record(),

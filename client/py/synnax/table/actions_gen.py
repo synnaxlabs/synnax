@@ -46,7 +46,9 @@ class AddRowPayload(BaseModel):
 
 
 class RemoveRowPayload(BaseModel):
-    """Removes the row with the given key and its cells. No-op if no row has the key."""
+    """Removes the row with the given key and its cells. When it is the last frozen row,
+    the row above it becomes the last one. No-op if no row has the key.
+    """
 
     key: str
 
@@ -69,8 +71,9 @@ class AddColPayload(BaseModel):
 
 
 class RemoveColPayload(BaseModel):
-    """Removes the column with the given key and its cell in every row. No-op if no
-    column has the key.
+    """Removes the column with the given key and its cell in every row. When it is the
+    last frozen column, the one to its left becomes the last one. No-op if no column has
+    the key.
     """
 
     key: str
@@ -92,8 +95,9 @@ class ResizeColPayload(BaseModel):
 
 class MoveRowPayload(BaseModel):
     """Moves the row with the given key so that it ends up at index to, shifting the
-    rows in between by one. The row keeps its size and cells. No-op if no row has the
-    key; to clamps to the last row.
+    rows in between by one. The row keeps its size and cells. A row that moves in among
+    the frozen rows is frozen too, and one that moves out is not. No-op if no row has
+    the key; to clamps to the last row.
     """
 
     key: str
@@ -102,8 +106,9 @@ class MoveRowPayload(BaseModel):
 
 class MoveColPayload(BaseModel):
     """Moves the column with the given key so that it ends up at index to, shifting the
-    columns in between by one. The column keeps its size and its cell in every row.
-    No-op if no column has the key; to clamps to the last column.
+    columns in between by one. The column keeps its size and its cell in every row. A
+    column that moves in among the frozen columns is frozen too, and one that moves out
+    is not. No-op if no column has the key; to clamps to the last column.
     """
 
     key: str
@@ -129,15 +134,15 @@ class EraseCellsPayload(BaseModel):
     template: CellConfig
 
 
-# Replaces the value at a path in the table's name, group, project, or
-# gridlines, or in the config, fill, borders, or alignment of a cell. No-op
-# when no row holds the cell.
+# Replaces the value at a path in the table's name, group, project, gridlines,
+# or frozen row or column, or in the config, fill, borders, alignment, or
+# merge of a cell. No-op when no row holds the cell.
 SetPayload = patch.Set
 
 
-# Removes the table's group, project, or gridlines, or an entry or field in
-# the config, fill, borders, or alignment of a cell. No-op when no row holds
-# the cell.
+# Removes the table's group, project, gridlines, or frozen row or column, or
+# an entry or field in the config, fill, borders, alignment, or merge of a
+# cell. No-op when no row holds the cell.
 RemovePayload = patch.Remove
 
 

@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
-import { deep, type record } from "@synnaxlabs/x";
+import type { task } from "@synnaxlabs/client";
+import type { record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import * as z from "zod";
 
-import type { DeviceModule, Holder } from "@/platform/bus/device";
+import type { DeviceModule } from "@/platform/bus/device";
 import { Device } from "@/platform/device";
 import { Task } from "@/platform/task";
 
@@ -47,29 +47,15 @@ interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
   device: DeviceModule<D>;
   schemas: ReturnType<typeof createSchemas<string, C>>;
   Content: FC<Device.TaskFormContentProps<D>>;
-  /** Gives the task its channels, and keeps them in the channels of holder. */
-  configure: (
-    client: Synnax,
-    config: z.infer<C>,
-    holder: Holder,
-    task: task.Key,
-  ) => Promise<void>;
-  /** Returns the inputs of a config, for a task that reads. */
-  inputs?: Task.WrapFormParams<ReturnType<typeof createSchemas<string, C>>>["inputs"];
   /** Returns the tooltip of Redeploy. Runs under the form. */
   useRedeployTooltip: () => string | undefined;
 }
 
-/**
- * Returns the form of a task on one device. A deploy needs a device, and stores the
- * channels that configure keeps on it, so the next deploy reuses them.
- */
+/** Returns the form of a task on one device, which a deploy needs. */
 export const createForm = <D extends FormDevice, C extends ConfigZ>({
-  device: { channels, use, resourceID, useConnectModal, useNoneSelected, Select },
+  device: { use, resourceID, useConnectModal, useNoneSelected, Select },
   schemas,
   Content,
-  configure,
-  inputs,
   useRedeployTooltip,
 }: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
@@ -79,27 +65,12 @@ export const createForm = <D extends FormDevice, C extends ConfigZ>({
     useNoneSelected,
     Content,
   });
-  const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
-    if (config.device == null) throw new Error("Device is required");
-    const stored = await channels.retrieve(client, config.device);
-    // The client can freeze its record, and configure writes new channels into holder.
-    const holder = deep.copy(stored);
-    try {
-      await configure(client, config, holder, key);
-    } finally {
-      // A deploy that fails partway keeps the channels it made for the next one.
-      await channels.store(client, holder, stored);
-    }
-    return [config, holder.rack];
-  };
   return Task.wrapForm({
     Properties: Select,
     Form,
     schemas,
     deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),
     type: schemas.type.value,
-    onConfigure,
-    inputs,
     useRedeployTooltip,
   });
 };

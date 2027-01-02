@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import type { FC, ReactElement, ReactNode } from "react";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Export } from "@/platform/export";
+import { Handle } from "@/platform/handle";
 import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
@@ -23,7 +24,7 @@ import { MoveToProject } from "@/platform/vis/MoveToProject";
 import { useMove } from "@/platform/vis/useMove";
 import { Session } from "@/session";
 
-/** A visualization, which belongs to a project. */
+/** A visualization, which belongs to a project or is global. */
 type Visualization<K extends string> = record.KeyedNamed<K> & project.Member;
 
 export interface ContextMenuProps<K extends string, R extends Visualization<K>> {
@@ -33,7 +34,7 @@ export interface ContextMenuProps<K extends string, R extends Visualization<K>> 
   primaryMenuItems?: ReactNode;
   /** Edits the name of the visualization. Without it, Rename is absent. */
   onRename?: (record: R) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
+  /** Items the surface adds after Rename, such as Move to new folder in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
   extraMenuItems?: ReactNode;
@@ -111,7 +112,10 @@ export const createContextMenu = <K extends string, R extends Visualization<K>>(
         {canUpdate && (
           <>
             {single != null && onRename != null && (
-              <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+              <>
+                <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
+                <Handle.ChangeMenuItem id={resourceID(single.key)} />
+              </>
             )}
             {editMenuItems}
             <MoveToProject current={current} onMove={handleMove} />

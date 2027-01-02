@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -36,16 +36,16 @@ import type { telem } from "@/telem/aether";
 import type { TestControl } from "@/telem/control/parts/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
+import { button } from "@/vis/button/aether";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 export const client = createTestClient();
 
@@ -377,13 +377,8 @@ export const viewOf = (): string =>
 // React Flow zooms ten times as far for the same pinch step on macOS.
 const PINCH = navigator.userAgent.includes("Mac") ? 1 : 10;
 
-/**
- * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
- * a fit after it moves the view.
- * @returns the transform of the view after the zoom.
- */
-export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
-  const before = viewOf();
+/** pinchOut sends one step of a pinch that zooms the view out around a point. */
+export const pinchOut = async (at: xy.XY, deltaY = 100): Promise<void> =>
   await act(async () => {
     (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
       new WheelEvent("wheel", {
@@ -396,6 +391,15 @@ export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
       }),
     );
   });
+
+/**
+ * zoomOut zooms the view out around a point, as a pinch does. The view opens fitted, so
+ * a fit after it moves the view.
+ * @returns the transform of the view after the zoom.
+ */
+export const zoomOut = async (at: xy.XY, deltaY = 100): Promise<string> => {
+  const before = viewOf();
+  await pinchOut(at, deltaY);
   await waitFor(() => expect(viewOf()).not.toEqual(before));
   return viewOf();
 };
@@ -547,11 +551,11 @@ export const renderSchematic = async (
       ...diagram.REGISTRY,
       ...backdrop.REGISTRY,
       ...symbolNode.REGISTRY,
-      ...value.REGISTRY,
-      ...scale.REGISTRY,
+      ...readout.REGISTRY,
+      ...level.REGISTRY,
       ...stateIndicator.REGISTRY,
-      ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
+      ...button.REGISTRY,
       ...control?.registry,
       ...registry,
     },

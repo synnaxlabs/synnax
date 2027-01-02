@@ -26,6 +26,7 @@ import {
   removeRow,
   resizeCol,
   resizeRow,
+  set,
   setCell,
 } from "@/table/actions.gen";
 import {
@@ -78,7 +79,7 @@ const blankCell = (): Cell =>
 const ROWS_FIELD = "rows";
 const CELLS_FIELD = "cells";
 const CONFIG_FIELD = "config";
-const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align"]);
+const CELL_FIELDS = new Set([CONFIG_FIELD, "fill_color", "borders", "align", "merge"]);
 
 // A path into the rows goes into the config or format of one cell. The result targets
 // the cell.
@@ -95,6 +96,32 @@ const applyPath = (state: Draft<Table>, action: patch.Action): HandlerResult => 
 };
 
 const keysOf = (items: Array<{ key: string }>): string[] => items.map((i) => i.key);
+
+// frozenAfterMove returns the key of the last frozen row or column once the one at
+// index from has moved to index to, or undefined when none is left. The frozen ones are
+// the first of items, up to the one with the key frozen. One that moves in among them
+// joins them, and one that moves out leaves them. A key that no item has stays.
+const frozenAfterMove = (
+  items: Array<{ key: string }>,
+  frozen: string | undefined,
+  from: number,
+  to: number,
+): string | undefined => {
+  if (frozen == null) return undefined;
+  let count = record.indexOfKey(items, frozen) + 1;
+  if (count === 0) return frozen;
+  const wasFrozen = from < count;
+  const isFrozen = to < count;
+  if (wasFrozen && !isFrozen) count--;
+  else if (isFrozen && !wasFrozen) count++;
+  const keys = keysOf(items);
+  move(keys, from, to);
+  return count === 0 ? undefined : keys[count - 1];
+};
+
+const freezeRow = (key: string): Action => set({ path: ["frozen_row"], value: key });
+
+const freezeCol = (key: string): Action => set({ path: ["frozen_column"], value: key });
 
 interface CellPosition {
   row: number;
@@ -154,6 +181,9 @@ const setConfig = (
 // removeRowAt removes the row at index, and returns the action that adds it back.
 const removeRowAt = (state: Draft<Table>, index: number): AddRowPayload => {
   SEARCHES.delete(state);
+  const { rows, frozenRow } = state;
+  // A removed row leaves the frozen rows as one that moves past the last row does.
+  state.frozenRow = frozenAfterMove(rows, frozenRow, index, rows.length);
   const { key, size, cells } = actions.snapshotDraft(state.rows[index]);
   state.rows.splice(index, 1);
   return {
@@ -169,7 +199,9 @@ const removeRowAt = (state: Draft<Table>, index: number): AddRowPayload => {
 // action that adds it back.
 const removeColAt = (state: Draft<Table>, index: number): AddColPayload => {
   SEARCHES.delete(state);
-  const [{ key, size }] = state.columns.splice(index, 1);
+  const { columns, frozenColumn } = state;
+  state.frozenColumn = frozenAfterMove(columns, frozenColumn, index, columns.length);
+  const [{ key, size }] = columns.splice(index, 1);
   const cells = Object.fromEntries(
     state.rows.map((row) => {
       const cell = actions.snapshotDraft(row.cells[index]);
@@ -178,6 +210,20 @@ const removeColAt = (state: Draft<Table>, index: number): AddColPayload => {
     }),
   );
   return { index, key, size, cells, cellTemplate: blankCell() };
+};
+
+// refreeze returns the actions that bring back the frozen row and column of a table
+// that a removal changed.
+const refreeze = (
+  state: Draft<Table>,
+  { frozenRow, frozenColumn }: Pick<Table, "frozenRow" | "frozenColumn">,
+): Action[] => {
+  const inverse: Action[] = [];
+  if (frozenRow != null && frozenRow !== state.frozenRow)
+    inverse.push(freezeRow(frozenRow));
+  if (frozenColumn != null && frozenColumn !== state.frozenColumn)
+    inverse.push(freezeCol(frozenColumn));
+  return inverse;
 };
 
 const handlers: Handlers = {
@@ -202,9 +248,10 @@ const handlers: Handlers = {
   removeRow: (state, { key }) => {
     const index = record.indexOfKey(state.rows, key);
     if (index === -1) return actions.NO_OP_RESULT;
+    const { frozenRow, frozenColumn } = state;
     const removed = removeRowAt(state, index);
     return {
-      inverse: [addRow(removed)],
+      inverse: [addRow(removed), ...refreeze(state, { frozenRow, frozenColumn })],
       targets: [key, ...keysOf(Object.values(removed.cells))],
     };
   },
@@ -215,7 +262,7 @@ const handlers: Handlers = {
     const index = Math.min(payload.index, state.columns.length);
     SEARCHES.delete(state);
     state.columns.splice(index, 0, { key, size: Math.max(size, MIN_CELL_DIM) });
-    state.rows.forEach((row, i) => row.cells.splice(index, 0, cells[i]));
+    for (const [i, row] of state.rows.entries()) row.cells.splice(index, 0, cells[i]);
     return {
       inverse: [removeCol({ key })],
       targets: [key, ...keysOf(cells), ...keysOf(state.rows)],
@@ -225,9 +272,10 @@ const handlers: Handlers = {
   removeCol: (state, { key }) => {
     const index = record.indexOfKey(state.columns, key);
     if (index === -1) return actions.NO_OP_RESULT;
+    const { frozenRow, frozenColumn } = state;
     const removed = removeColAt(state, index);
     return {
-      inverse: [addCol(removed)],
+      inverse: [addCol(removed), ...refreeze(state, { frozenRow, frozenColumn })],
       targets: [key, ...keysOf(Object.values(removed.cells))],
     };
   },
@@ -251,19 +299,33 @@ const handlers: Handlers = {
   moveRow: (state, { key, to }) => {
     const from = record.indexOfKey(state.rows, key);
     if (from === -1) return actions.NO_OP_RESULT;
+    const { rows, frozenRow } = state;
+    const clamped = Math.min(to, rows.length - 1);
     SEARCHES.delete(state);
-    move(state.rows, from, Math.min(to, state.rows.length - 1));
-    return { inverse: [moveRow({ key, to: from })], targets: [key] };
+    state.frozenRow = frozenAfterMove(rows, frozenRow, from, clamped);
+    move(rows, from, clamped);
+    const inverse = [moveRow({ key, to: from })];
+    // The undo sets the edge only when the move back leaves another one, so it keeps a
+    // freeze that someone else made after this move.
+    const restored = frozenAfterMove(rows, state.frozenRow, clamped, from);
+    if (frozenRow != null && restored !== frozenRow) inverse.push(freezeRow(frozenRow));
+    return { inverse, targets: [key] };
   },
 
   moveCol: (state, { key, to }) => {
     const from = record.indexOfKey(state.columns, key);
     if (from === -1) return actions.NO_OP_RESULT;
-    const clamped = Math.min(to, state.columns.length - 1);
+    const { columns, frozenColumn } = state;
+    const clamped = Math.min(to, columns.length - 1);
     SEARCHES.delete(state);
-    move(state.columns, from, clamped);
+    state.frozenColumn = frozenAfterMove(columns, frozenColumn, from, clamped);
+    move(columns, from, clamped);
     for (const row of state.rows) move(row.cells, from, clamped);
-    return { inverse: [moveCol({ key, to: from })], targets: [key] };
+    const inverse = [moveCol({ key, to: from })];
+    const restored = frozenAfterMove(columns, state.frozenColumn, clamped, from);
+    if (frozenColumn != null && restored !== frozenColumn)
+      inverse.push(freezeCol(frozenColumn));
+    return { inverse, targets: [key] };
   },
 
   setCell: (state, { cell: { key, config } }) => {
@@ -277,6 +339,7 @@ const handlers: Handlers = {
 
   eraseCells: (state, payload) => {
     if (payload.cells.length === 0) return actions.NO_OP_RESULT;
+    const { frozenRow, frozenColumn } = state;
     const selected = new Set(payload.cells);
     const rowPosOf = new Map<string, { row: number; col: number }>();
     for (let r = 0; r < state.rows.length; r++) {
@@ -295,21 +358,21 @@ const handlers: Handlers = {
     const fullRowIdx: number[] = [];
     for (const [rowIdx, tally] of rowTally)
       if (tally === state.rows[rowIdx].cells.length) fullRowIdx.push(rowIdx);
-    fullRowIdx.sort((a, b) => a - b);
+    fullRowIdx.sort((a, b) => b - a);
     const fullColIdx: number[] = [];
     for (const [colIdx, tally] of colTally)
       if (tally === state.rows.length) fullColIdx.push(colIdx);
-    fullColIdx.sort((a, b) => a - b);
+    fullColIdx.sort((a, b) => b - a);
     const inverse: Action[] = [];
     const targets: string[] = [];
     // Iterate highest-first so earlier removals don't shift later indices;
     // unshift the inverse so undo replays it in ascending order.
-    for (const index of fullRowIdx.reverse()) {
+    for (const index of fullRowIdx) {
       const removed = removeRowAt(state, index);
       inverse.unshift(addRow(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
     }
-    for (const index of fullColIdx.reverse()) {
+    for (const index of fullColIdx) {
       const removed = removeColAt(state, index);
       inverse.unshift(addCol(removed));
       targets.push(removed.key, ...keysOf(Object.values(removed.cells)));
@@ -320,6 +383,7 @@ const handlers: Handlers = {
       inverse.push(setCell({ cell: { key, config: oldConfig } }));
       targets.push(key);
     }
+    inverse.push(...refreeze(state, { frozenRow, frozenColumn }));
     return { inverse, targets };
   },
   ...actions.createPathHandlers(applyPath),

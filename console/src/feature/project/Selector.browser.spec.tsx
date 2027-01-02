@@ -117,6 +117,12 @@ describe("Project.Selector", () => {
     );
   });
 
+  it("names its dialog and its list", async () => {
+    await openSelectorAt(`proj-named-${id.create()}`);
+    expect(screen.getByRole("dialog", { name: "Projects" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "Projects" })).toBeTruthy();
+  });
+
   it("gives numbered siblings different avatar initials", async () => {
     const active: project.Project = await client.projects.create({
       name: `proj-active-${id.create()}`,
@@ -165,6 +171,7 @@ describe("Project.Selector", () => {
     fireEvent.contextMenu(await screen.findByText(target.name));
     expect(await screen.findByText("Rename")).toBeTruthy();
     for (const item of [
+      "Change handle",
       "Create line plot",
       "Create log",
       "Create table",
@@ -217,7 +224,7 @@ describe("Project.Selector", () => {
     // The zip takes the clicked project's name and carries its members.
     expect(downloads.anchors[0].download).toBe(`${target.name}.zip`);
     const archive = new TextDecoder().decode(await downloads.blobs[0].arrayBuffer());
-    expect(archive).toContain(`${logName}.json`);
+    expect(archive).toContain(`${logName.toLowerCase()}.json`);
   });
 
   it("closes the open project when it is deleted", async () => {
@@ -238,7 +245,7 @@ describe("Project.Selector", () => {
 
   it("offers a menu when the create row is right-clicked", async () => {
     await openSelectorAt(uniqueName("proj"));
-    fireEvent.contextMenu(await screen.findByText("New project"));
+    fireEvent.contextMenu(await screen.findByText("Create project"));
     expect(await screen.findByText("Reload Console")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
   });
@@ -253,6 +260,7 @@ describe("Project.Selector", () => {
     await act(async () => {});
     for (const item of [
       "Rename",
+      "Change handle",
       "Create line plot",
       "Create schematic",
       "Import components",

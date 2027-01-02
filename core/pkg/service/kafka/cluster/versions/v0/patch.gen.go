@@ -16,6 +16,8 @@ import "github.com/synnaxlabs/x/patch"
 // Patch applies the path action at c, which is not done, to the value.
 func (cv *Cluster) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "handle":
+		return patch.Value(&cv.Handle, c.Next())
 	case "rack":
 		return patch.Value(&cv.Rack, c.Next())
 	case "name":
@@ -36,8 +38,6 @@ func (cv *Cluster) Patch(c patch.Cursor) error {
 			})
 		}
 		return cv.Auth.Patch(c)
-	case "reads":
-		return patch.Value(&cv.Reads, c.Next())
 	case "group":
 		return patch.OptionalValue(&cv.Group, c.Next())
 	case "project":

@@ -37,9 +37,9 @@ const (
 	// deviceMake is the make of the legacy devices that the Driver reached on a CAN
 	// bus.
 	deviceMake = "can"
-	// scanTaskType is the type of the task that lists the CAN interfaces of the host
-	// of a Driver.
-	scanTaskType = "can_scan"
+	// ScanTaskType is the type of the task that lists and tests the CAN interfaces of
+	// the host of a Driver.
+	ScanTaskType = "can_scan"
 )
 
 // ServiceConfig is the configuration for opening the CAN service.
@@ -153,7 +153,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            scanTaskType,
+			Type:            ScanTaskType,
 			Ladder:          versions.ScanConfigLadder,
 			SetEntryKey:     (*ScanConfig).SetKey,
 			PatchEntry:      (*ScanConfig).Patch,
@@ -185,6 +185,18 @@ func busConfig(
 		ReadDevice:      func(c *ReadConfig) *canbus.Key { return c.Device },
 		WriteDevice:     func(c *WriteConfig) *canbus.Key { return c.Device },
 		DeviceID:        canbus.ResourceID,
+		DeviceName: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			key canbus.Key,
+		) (string, error) {
+			var d canbus.Bus
+			err := buses.NewRetrieve().
+				Where(canbus.MatchKeys(key)).
+				Entry(&d).
+				Exec(ctx, snap)
+			return d.Name, err
+		},
 		HashDevice:      buses.Hash,
 		DeviceTables:    canbus.HashedTables(),
 		CheckRead:       c.read,

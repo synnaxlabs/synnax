@@ -11,6 +11,7 @@ package oidc_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -122,9 +124,10 @@ var _ = Describe("Service", func() {
 		cfg := oidc.ServiceConfig{
 			DB: DeferClose(gorp.Wrap(memkv.New())),
 			Providers: []oidc.Provider{{
-				Name:     "idp",
-				Issuer:   provider.Issuer(),
-				ClientID: testutil.ClientID,
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
 			}},
 		}
 		cfg.User, cfg.NewUserRole = openUsers(ctx, cfg.DB)
@@ -134,15 +137,15 @@ var _ = Describe("Service", func() {
 		svc = open(
 			ctx,
 			oidc.Provider{
-				Name:     "idp",
-				Issuer:   provider.Issuer(),
-				ClientID: testutil.ClientID,
+				Name:                "idp",
+				Issuer:              provider.Issuer(),
+				ClientID:            testutil.ClientID,
+				UserCreationEnabled: true,
 			},
 			oidc.Provider{
-				Name:                 "closed",
-				Issuer:               provider.Issuer(),
-				ClientID:             testutil.ClientID,
-				UserCreationDisabled: true,
+				Name:     "closed",
+				Issuer:   provider.Issuer(),
+				ClientID: testutil.ClientID,
 			},
 		)
 	})
@@ -466,6 +469,51 @@ var _ = Describe("Service", func() {
 				return requests()
 			}, 200*time.Millisecond).Should(BeEquivalentTo(1))
 		})
+		It("Should read a failed provider again after 30 seconds", func(
+			ctx SpecContext,
+		) {
+			var (
+				requests atomic.Int32
+				up       atomic.Bool
+				recovers *httptest.Server
+			)
+			recovers = httptest.NewServer(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) {
+					defer GinkgoRecover()
+					requests.Add(1)
+					if !up.Load() {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					Expect(json.NewEncoder(w).Encode(map[string]string{
+						"issuer":                 recovers.URL,
+						"authorization_endpoint": recovers.URL + "/authorize",
+						"token_endpoint":         recovers.URL + "/token",
+						"jwks_uri":               recovers.URL + "/keys",
+					})).To(Succeed())
+				},
+			))
+			DeferCleanup(recovers.Close)
+			clock := timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+			svc := openFresh(ctx, oidc.ServiceConfig{
+				Clock: clock,
+				Providers: []oidc.Provider{
+					{Name: "recovers", Issuer: recovers.URL, ClientID: "r"},
+				},
+			})
+			failure := MatchError(ContainSubstring(`discover provider "recovers"`))
+			creds := credentials("recovers", "c", "v")
+			Expect(svc.Verify(ctx, creds)).Error().To(failure)
+			up.Store(true)
+			clock.Advance(30*time.Second - time.Nanosecond)
+			Expect(svc.Logins()).To(BeEmpty())
+			Expect(svc.Verify(ctx, creds)).Error().To(failure)
+			Expect(requests.Load()).To(BeEquivalentTo(1))
+			clock.Advance(time.Nanosecond)
+			Eventually(svc.Logins).Should(ConsistOf(HaveField("Provider", "recovers")))
+			Expect(requests.Load()).To(BeEquivalentTo(2))
+		})
 		It("Should not wait on a login stalled in discovery", func(ctx SpecContext) {
 			stalled, requests := stall()
 			svc := withStalled(ctx, 5*time.Second, stalled)
@@ -578,7 +626,7 @@ var _ = Describe("Service", func() {
 			first := MustSucceed(logIn(svc, ctx, "idp", sub))
 			Expect(logIn(svc, ctx, "idp", sub)).To(Equal(first))
 		})
-		It("Should log in a linked account when user creation is off", func(
+		It("Should log in a linked account by default", func(
 			ctx SpecContext,
 		) {
 			subject := createUser(ctx)
@@ -591,12 +639,12 @@ var _ = Describe("Service", func() {
 				Credential: l.Key,
 			}))
 		})
-		It("Should refuse an unlinked account when user creation is off", func(
+		It("Should refuse an unlinked account by default", func(
 			ctx SpecContext,
 		) {
 			sub := uuid.New().String()
 			Expect(logIn(svc, ctx, "closed", sub)).Error().
-				To(MatchError(auth.ErrInvalidCredentials))
+				To(MatchError(auth.ErrAccountUnlinked))
 			Expect(svc.NewRetrieve().Where(oidc.MatchAccounts(sub)).Exists(ctx, db)).
 				To(BeFalse())
 		})

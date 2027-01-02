@@ -134,9 +134,9 @@ describe("Read", () => {
       expect(config.channels[0]).toMatchObject({ scale: s.key });
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
   });
 
   it("should create a channel that keeps the fraction of a scaled register", async () => {
@@ -258,7 +258,7 @@ describe("Read", () => {
     const item = getBySelector(container, ".console-list-channel-item");
     expect(left(item)).toBeLessThan(left(list));
     fireEvent.click(toggle);
-    const drawer = await screen.findByRole("region", { name: /^Scaling of/ });
+    const drawer = await screen.findByRole("region", { name: "Scaling" });
     await waitFor(() => expect(left(drawer)).toBeGreaterThanOrEqual(left(list)));
   });
 
@@ -886,6 +886,23 @@ describe("Read", () => {
         "false",
         "true",
       ]);
+    });
+
+    it("should put the channel of a free address in the folder of the selected one", async () => {
+      const { container } = await renderChannels([
+        { ...holding(0, "uint16"), name: "engine.speed" },
+        { ...holding(3, "uint16"), name: "tank.level" },
+      ]);
+      fireEvent.click(within(getItems()[0]).getAllByRole("checkbox")[0]);
+      const track = container.querySelector<HTMLElement>(".console-modbus__track");
+      if (track == null) throw new Error("no track");
+      vi.spyOn(track, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 400, 8),
+      );
+      fireEvent.pointerMove(track, { clientX: 150 });
+      fireEvent.click(track);
+      await waitFor(() => expect(getItems()).toHaveLength(3));
+      expect(within(getItems()[2]).getByText("engine")).toBeTruthy();
     });
 
     it("should not add a channel from the map of a read-only task", async () => {

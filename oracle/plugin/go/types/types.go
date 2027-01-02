@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	refdomain "github.com/synnaxlabs/oracle/domain/ref"
+	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -513,20 +514,23 @@ func (f *goFile) addDecl(t resolution.Type) {
 
 // generateGoFile generates the Go types file that f describes.
 func generateGoFile(f goFile) ([]byte, error) {
-	return renderResolved(f.outputPath, f.repoRoot, f.render)
+	return RenderResolved(f.outputPath, f.repoRoot, f.render)
 }
 
-// renderResolved returns the content of the file at outputPath from render, which also
+// RenderResolved returns the content of the file at outputPath from render, which also
 // returns the import alias conflicts of the content. Two versions of one dependency, or
 // two packages with one name, derive the same alias. On a conflict, it renders again
 // with aliases that differ, and it returns an error when a conflict remains.
-func renderResolved(
+func RenderResolved(
 	outputPath, repoRoot string,
 	render func(aliasOverrides map[string]string) ([]byte, map[string][]string, error),
 ) ([]byte, error) {
 	content, conflicts, err := render(nil)
-	if err != nil || len(conflicts) == 0 {
-		return content, err
+	if err != nil {
+		return nil, err
+	}
+	if len(conflicts) == 0 {
+		return content, nil
 	}
 	var conflicted []string
 	for _, paths := range conflicts {
@@ -600,6 +604,8 @@ func (f *goFile) render(
 		}
 		data.Decls = append(data.Decls, decl)
 	}
+	// A direct Execute lets the exports check see that the template calls the import
+	// methods, which plugin.Render hides behind any.
 	var buf bytes.Buffer
 	if err := fileTemplate.Execute(&buf, data); err != nil {
 		return nil, nil, err
@@ -889,25 +895,50 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		}
 	}
 	if genMethods {
-		sd.SamplesPerRead = goSamplesPerRead(entry, data)
-		sd.DefaultGroups = goDefaultGroups(fields, data)
-		sd.SetSteps = setDefaultsSteps(embeds, fields, data)
+		addStructMethods(&sd, entry, embeds, fields, data)
 	}
 	sd.DecodeHooks = sd.SetDefaultsView().Sets() &&
 		!data.embedded.Contains(embedKey(data.OutputPath, naming.GetGoName(entry)))
-	addMethodImports(&sd, data)
-	if len(sd.Name) > 0 {
-		indexes := loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks)
-		if sd.SamplesPerRead != nil {
-			indexes = append(indexes, "i")
-		}
-		sd.Receiver = receiverName(sd.Name, indexes)
+	if sd.DecodeHooks {
+		sd.AtMosts = goAtMosts(entry, validation.AtMosts(entry, data.table), data)
 	}
-
+	addMethodImports(&sd, data)
+	if sd.Name != "" {
+		setReceiver(&sd)
+	}
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
 		return structData{}, err
 	}
 	return sd, nil
+}
+
+// addStructMethods adds to sd what its generated methods need from entry as a whole,
+// not from one field: the samples per read, the save checks, and the defaults.
+func addStructMethods(
+	sd *structData,
+	entry resolution.Type,
+	embeds []embeddedType,
+	fields []resolution.Field,
+	data *templateData,
+) {
+	sd.SamplesPerRead = goSamplesPerRead(entry, data)
+	saved := validation.AtMosts(entry, data.table)
+	if len(embeds) > 0 {
+		saved = validation.OwnAtMosts(entry, data.table)
+	}
+	sd.SaveChecks = goAtMosts(entry, saved, data)
+	sd.DefaultGroups = goDefaultGroups(fields, data)
+	sd.SetSteps = setDefaultsSteps(embeds, fields, data)
+}
+
+// setReceiver sets the receiver name of the methods of sd to one that no loop index in
+// their bodies uses.
+func setReceiver(sd *structData) {
+	indexes := loopIndexes(sd.ValidateRecurse, sd.ConstraintChecks)
+	if sd.SamplesPerRead != nil {
+		indexes = append(indexes, "i")
+	}
+	sd.Receiver = receiverName(sd.Name, indexes)
 }
 
 // structMembers returns the fields a struct declares, the parents it embeds, and the
@@ -1042,11 +1073,15 @@ func addMethodImports(sd *structData, data *templateData) {
 		data.AddExternal("encoding/json/v2")
 		data.AddExternal("encoding/json/jsontext")
 		data.AddExternal("reflect")
+		if len(sd.AtMosts) > 0 {
+			data.AddExternal(defaultsImportPath)
+		}
 		// The alias keeps clear of x's msgpack package and of a v5 version package.
 		data.AddInternal("vmsgpack", msgpackImportPath)
 	}
 	if len(sd.EnumChecks) > 0 || len(sd.ConstraintChecks) > 0 ||
-		len(sd.ValidateRecurse) > 0 || sd.SamplesPerRead != nil {
+		len(sd.ValidateRecurse) > 0 || sd.SamplesPerRead != nil ||
+		len(sd.SaveChecks) > 0 {
 		data.AddExternal(validateImportPath)
 	}
 	addRecurseImports(sd.ValidateRecurse, data)
@@ -1337,7 +1372,13 @@ type structData struct {
 	EnumChecks       []enumCheckData
 	ConstraintChecks []constraintCheckData
 	// SamplesPerRead is the struct's max_samples_per_read check, or nil.
-	SamplesPerRead  *samplesPerReadData
+	SamplesPerRead *samplesPerReadData
+	// AtMosts are the lte rules on the struct's fields, inherited fields included,
+	// which its decode hooks fit the defaults of absent fields to.
+	AtMosts []atMostData
+	// SaveChecks are the lte rules that the struct's ValidateSave method checks. An
+	// embedded parent checks its own.
+	SaveChecks      []atMostData
 	ValidateRecurse []recurseStepData
 	IsGeneric       bool
 	IsAlias         bool
@@ -1694,6 +1735,10 @@ type {{.Name}}{{if .IsGeneric}}[{{range $i, $tp := .TypeParams}}{{if $i}}, {{end
 // UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
 // schema defaults, so an omitted member takes its default and a zero stays.
 {{- end}}
+{{- if .AtMosts}}
+// When the input sets one of two fields where one bounds the other, the default of the
+// absent one moves to the given value if the pair would break the bound.
+{{- end}}
 func ({{$s.Receiver}} *{{$s.Name}}) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain {{$s.Name}}
 {{- if .SetDefaultsView.HasGroups}}
@@ -1701,12 +1746,25 @@ func ({{$s.Receiver}} *{{$s.Name}}) UnmarshalJSONFrom(dec *jsontext.Decoder) err
 	if fresh {
 		{{$s.Receiver}}.SetUngroupedDefaults()
 	}
+{{- template "unsetAtMosts" $s}}
 	if err := json.UnmarshalDecode(dec, (*plain)({{$s.Receiver}})); err != nil {
 		return err
 	}
 	if fresh {
 		{{$s.Receiver}}.DefaultGroups()
 	}
+{{- template "fillAtMosts" $s}}
+	return nil
+{{- else if .AtMosts}}
+	fresh := reflect.ValueOf(*{{$s.Receiver}}).IsZero()
+	if fresh {
+		{{$s.Receiver}}.SetDefaults()
+	}
+{{- template "unsetAtMosts" $s}}
+	if err := json.UnmarshalDecode(dec, (*plain)({{$s.Receiver}})); err != nil {
+		return err
+	}
+{{- template "fillAtMosts" $s}}
 	return nil
 {{- else}}
 	if reflect.ValueOf(*{{$s.Receiver}}).IsZero() {
@@ -1724,12 +1782,25 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if fresh {
 		{{$s.Receiver}}.SetUngroupedDefaults()
 	}
+{{- template "unsetAtMosts" $s}}
 	if err := dec.Decode((*plain)({{$s.Receiver}})); err != nil {
 		return err
 	}
 	if fresh {
 		{{$s.Receiver}}.DefaultGroups()
 	}
+{{- template "fillAtMosts" $s}}
+	return nil
+{{- else if .AtMosts}}
+	fresh := reflect.ValueOf(*{{$s.Receiver}}).IsZero()
+	if fresh {
+		{{$s.Receiver}}.SetDefaults()
+	}
+{{- template "unsetAtMosts" $s}}
+	if err := dec.Decode((*plain)({{$s.Receiver}})); err != nil {
+		return err
+	}
+{{- template "fillAtMosts" $s}}
 	return nil
 {{- else}}
 	if reflect.ValueOf(*{{$s.Receiver}}).IsZero() {
@@ -1737,6 +1808,23 @@ func ({{$s.Receiver}} *{{$s.Name}}) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	}
 	return dec.Decode((*plain)({{$s.Receiver}}))
 {{- end}}
+}
+{{- end}}
+{{- if .SaveChecks}}
+
+// ValidateSave returns an error wrapping validate.ErrValidation if a field is above the
+// field that bounds it. Validate does not check it, since a stored value can break it.
+func ({{$s.Receiver}} {{$s.Name}}) ValidateSave() error {
+	v := validate.New()
+{{- range .SaveChecks}}
+	v.TernaryLinked(
+		"{{.JSONName}}",
+		{{$s.Receiver}}.{{.Field}} > {{$s.Receiver}}.{{.Max}},
+		"{{.Message}}",
+		"{{.JSONMax}}",
+	)
+{{- end}}
+	return v.Error()
 }
 {{- end}}
 {{- if or .EnumChecks .ConstraintChecks .ValidateRecurse .SamplesPerRead}}
@@ -2197,6 +2285,22 @@ func (u *{{.Name}}) SetBase(base {{.Base}}) {
 	}
 }
 {{- end}}
+{{- end}}
+{{- end}}
+{{- define "unsetAtMosts"}}
+{{- $r := .Receiver}}
+{{- range $i, $a := .AtMosts}}
+	var pair{{$i}} defaults.AtMost[{{.Type}}]
+	if fresh {
+		pair{{$i}} = defaults.UnsetAtMost(&{{$r}}.{{.Field}}, &{{$r}}.{{.Max}})
+	}
+{{- end}}
+{{- end}}
+{{- define "fillAtMosts"}}
+{{- range $i, $a := .AtMosts}}
+	pair{{$i}}.Fill(func({{if .Bounds}}v{{else}}_{{end}} {{.Type}}) bool {
+		return {{range $j, $b := .Bounds}}{{if $j}} && {{end}}v {{.Op}} {{.Value}}{{else}}true{{end}}
+	})
 {{- end}}
 {{- end}}
 {{- define "setFills"}}

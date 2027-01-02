@@ -454,8 +454,8 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     auto wt = create_task();
     wt->start("start_cmd", this->cancel);
     x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
-    const auto first_state = ctx->statuses[0];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
+    const auto first_state = ctx->snapshot()[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(first_state.details.cmd, "start_cmd");
     EXPECT_EQ(first_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -466,8 +466,8 @@ TEST_F(TestWriteTask, testBasicWriteTask) {
     );
 
     wt->stop("stop_cmd", true);
-    ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 2);
-    const auto second_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
+    const auto second_state = ctx->snapshot()[1];
     EXPECT_EQ(second_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(second_state.details.cmd, "stop_cmd");
     EXPECT_EQ(second_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -686,7 +686,7 @@ TEST_F(TestWriteTask, testRejectedNodeWritesOthers) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        bad_cmd.name +
+        "Channel " + bad_cmd.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
     );
@@ -756,7 +756,7 @@ TEST_F(TestWriteTask, testRejectedNodeDelaysNoCommand) {
     EXPECT_EQ(warning->message, "Failed to write commands");
     EXPECT_EQ(
         warning->description,
-        this->float_cmd_channel.name +
+        "Channel " + this->float_cmd_channel.name +
             " returned BadNodeIdUnknown. The node id refers to a node that does not "
             "exist in the server address space."
     );
@@ -791,7 +791,8 @@ TEST_F(TestWriteTask, testUnknownNamespaceRejectsValue) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        this->uint32_cmd_channel.name + ": the server has no namespace urn:missing."
+        "Channel " + this->uint32_cmd_channel.name +
+            ": the server has no namespace urn:missing."
     );
     ASSERT_NIL(sink->stop());
 }
@@ -822,7 +823,7 @@ TEST_F(TestWriteTask, testRejectsCommandOutOfRange) {
     ASSERT_NIL(sink->write(fr));
     EXPECT_EQ(
         sink->take_warning().description,
-        cmd.name + ": -1 is out of range for a UInt32 node."
+        "Channel " + cmd.name + ": -1 is out of range for a UInt32 node."
     );
     ASSERT_NIL(sink->stop());
 }

@@ -214,17 +214,17 @@ describe("Sift.Range.useUploadModal", () => {
     expect(screen.queryByText("stand")).toBeNull();
   });
 
-  it("should name a new asset only through New asset", async () => {
+  it("should name a new asset only through Create asset", async () => {
     const { rack, scan } = await createScanTask(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
     const rng = await createRange();
     await openModal(rng.name, rng.key);
     await pickDevice(scan, dev.name, listAssets([]));
-    fireEvent.click(screen.getByRole("button", { name: /New asset/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create asset/ }));
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
       target: { value: " Rig 2 " },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
     const trigger = await findDialogTriggerByText("Rig 2");
     expect(trigger.textContent).not.toContain(" Rig 2 ");
   });
@@ -236,7 +236,7 @@ describe("Sift.Range.useUploadModal", () => {
     const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
     await openModal("Hotfire plot", tr.numeric);
     expect(await screen.findByText("Upload Hotfire plot to Sift")).toBeTruthy();
-    const start = tr.start.toString("dateTime", "local");
+    const start = tr.start.toString("dateTime", "local", TimeStamp.now());
     expect(screen.getByText(start, { exact: false })).toBeTruthy();
     const cmd = await (await fillAndUpload(scan, dev, data)).answered;
     expect(cmd.args).toEqual({
@@ -257,12 +257,12 @@ describe("Sift.Range.useUploadModal", () => {
     await openModal(rng.name, rng.key);
     await pickDevice(scan, dev.name, listAssets(["stand"]));
     await findDialogTriggerByText("stand");
-    fireEvent.click(screen.getByRole("button", { name: /New asset/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Create asset/ }));
     fireEvent.change(await screen.findByPlaceholderText("Asset name"), {
       target: { value: "   " },
     });
-    const save = screen.getByRole("button", { name: /Save/ });
-    expect(save.getAttribute("aria-disabled")).toBe("true");
+    const create = screen.getByRole("button", { name: "Create" });
+    expect(create.getAttribute("aria-disabled")).toBe("true");
     // The prompt opens over the dialog, so its close button comes last.
     fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1)!);
     await waitFor(() => expect(screen.queryByPlaceholderText("Asset name")).toBeNull());

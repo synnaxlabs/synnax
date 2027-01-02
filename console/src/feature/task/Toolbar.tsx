@@ -69,7 +69,7 @@ const Content = () => {
 
   const { update: rename } = Task.useRename();
   const sendCommand = useCommand();
-  const { update: setDataSaving } = DataSaving.useSet();
+  const setDataSaving = DataSaving.useSet();
   const handleEdit = (key: task.Key) => openResource({ id: task.resourceID(key) });
   const { update: renameArc } = Arc.useRename();
   const handleEditArc = (key: arc.Key) => openResource({ id: arc.resourceID(key) });
@@ -118,7 +118,7 @@ const Content = () => {
                     key={key}
                     {...p}
                     onStopStart={handleListItemStopStart}
-                    onSetDataSaving={setDataSaving}
+                    onSetDataSaving={(params) => void setDataSaving(params)}
                     onRename={rename}
                     onEdit={handleEdit}
                     onRenameArc={renameArc}
@@ -138,7 +138,7 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "task",
   icon: <Icon.Task />,
   content: <Content />,
-  keys: ["T"],
+  keys: ["Alt+T"],
   tooltip: "Tasks",
   name: "tasks",
   initialSize: 300,
@@ -215,7 +215,7 @@ const TaskListItem = ({
   if (!isRunning && variant === "success") variant = "info";
   const handleStartStopClick = () => onStopStart(isRunning ? "stop" : "start", itemKey);
   const handleDataSavingClick = () =>
-    onSetDataSaving({ key: itemKey, dataSaving: dataSaving !== true });
+    onSetDataSaving({ keys: [itemKey], dataSaving: dataSaving !== true });
   const handleRename = (name: string) => onRename({ key: itemKey, name });
   const handleDoubleClick = () => onEdit(itemKey);
   return (

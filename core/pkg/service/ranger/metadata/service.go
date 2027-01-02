@@ -62,7 +62,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service is the main entry point for managing key-value pairs on ranges.
 type Service struct {
 	closer  xio.MultiCloser
-	cfg     ServiceConfig
 	table   *gorp.Table[string, *Pair]
 	indexes indexes
 	state   *actions.State[string, Action]
@@ -75,7 +74,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		indexes: newIndexes(),
 		state:   actions.NewState[string, Action](cfg.DB),
 	}
@@ -92,10 +90,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if cfg.Signals != nil {
 		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[string, *Pair]{
 			Changes:    s.table.Changes,
-			Resource:   RangeOf,
+			Resource:   rangeOf,
 			SetKey:     signals.UnmarshalEntryKey[string, *Pair],
 			SetName:    setChannelName,
 			DeleteName: deleteChannelName,
+		}); !ok(err, nil) {
+			return nil, err
+		}
+		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[string, Action]{
+			Name:     actionChannelName,
+			Actions:  s.state,
+			Resource: rangeOf,
 		}); !ok(err, nil) {
 			return nil, err
 		}
@@ -106,13 +111,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // Close closes the service and releases any resources.
 func (s *Service) Close() error { return s.closer.Close() }
 
-// RangeOf returns the range that owns the pair with the given Gorp key.
-func RangeOf(key string) resource.ID {
+// rangeOf returns the range that owns the pair with the given Gorp key.
+func rangeOf(key string) resource.ID {
 	return resource.ID{Type: resource.TypeRange, Key: Pair{}.GorpKeyRange(key)}
 }
-
-// Actions returns the action batches that Writer attaches to its transactions.
-func (s *Service) Actions() *actions.State[string, Action] { return s.state }
 
 // NewWriter opens a new Writer to create, change, and delete key-value pairs.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {

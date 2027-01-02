@@ -95,6 +95,7 @@ export const formSchema = project.projectZ.partial({ key: true });
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
 const INITIAL_VALUES: z.infer<typeof formSchema> = {
+  handle: "",
   name: "",
 };
 
@@ -242,7 +243,9 @@ export const { useResult: useResultContents } = Flux.createRetrieve<
   onChange: ({ client, query: { key } }, handler) => {
     const lists = contentLists(client, key);
     const stops = lists.map((list) => list.onChange(() => handler(countCached(lists))));
-    return () => stops.forEach((stop) => stop());
+    return () => {
+      for (const stop of stops) stop();
+    };
   },
   getCached: ({ client, query: { key } }) => countCached(contentLists(client, key)),
   equal: (prev, next) => VISUALIZATION_TYPES.every((type) => prev[type] === next[type]),

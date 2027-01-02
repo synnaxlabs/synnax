@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, lineplot } from "@synnaxlabs/client";
+import type { channel, color, lineplot } from "@synnaxlabs/client";
 import { useUniqueKey } from "@synnaxlabs/lyra/hooks";
-import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { useEffect } from "react";
 
 import { useContext } from "@/lineplot/Frame";
@@ -23,6 +22,8 @@ export interface LineProps extends Base.UseProps {
   legend?: boolean;
   /** The y axis of the line, for its legend entry. */
   axis?: lineplot.AxisKey;
+  /** The stored color of the line, for its legend entry. */
+  pickedColor?: color.Ref;
   /** The channel of the x axis. Undefined when x is the time of the y channel. */
   xChannel?: channel.Key;
   yChannel?: channel.Key;
@@ -33,6 +34,7 @@ export interface LineProps extends Base.UseProps {
 export const Line = ({
   aetherKey,
   color,
+  pickedColor,
   label = "",
   legendGroup,
   visible = true,
@@ -47,9 +49,9 @@ export const Line = ({
   const { setLine, removeLine } = useContext("Line");
   useEffect(() => {
     if (!legend) return;
-    setLine({ key: cKey, color, label, visible, legendGroup, axis });
+    setLine({ key: cKey, color, pickedColor, label, visible, legendGroup, axis });
     return () => removeLine(cKey);
-  }, [label, color, visible, legendGroup, legend, axis]);
+  }, [label, color, pickedColor, visible, legendGroup, legend, axis]);
   const reported = Base.use({ aetherKey: cKey, color, label, visible, ...rest });
   const lost = legend ? reported : line.NOT_LOST;
   const lostBy = (loss: Base.Loss): channel.Key[] => [
@@ -57,15 +59,14 @@ export const Line = ({
     ...(lost.y === loss && yChannel != null ? [yChannel] : []),
   ];
   const missing = Problem.useMissing(lostBy("missing"));
-  const report = useMemoDeepEqual<Problem.Report>({
+  Problem.useReport(cKey, {
     name: label,
     stale: lostBy("stale"),
     missing,
     unmatched: [],
     unreadable: lostBy("unreadable"),
-    deleted: lost.x === "deleted" || lost.y === "deleted",
+    deleted: lostBy("deleted"),
     group: problemGroup,
   });
-  Problem.useReport(cKey, Problem.isShown(report) || report.deleted ? report : null);
   return null;
 };

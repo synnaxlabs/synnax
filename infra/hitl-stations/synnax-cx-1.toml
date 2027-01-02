@@ -1,0 +1,26 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# The Beckhoff CX5140. It runs the Linux Driver on an EtherCAT bus, with the master that
+# is built into the Driver. `.github/scripts/check_station.py` describes the fields.
+
+system = "linux"
+
+[items.os]
+read = "os"
+minimum = "24.04.5"
+
+[items.openssh]
+read = "dpkg"
+name = "openssh-server"
+minimum = "1:9.6p1-3ubuntu13.20"
+
+[items.chrony]
+read = "dpkg"
+name = "chrony"

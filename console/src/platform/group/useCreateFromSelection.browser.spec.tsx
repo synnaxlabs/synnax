@@ -141,8 +141,9 @@ const createProgram = async (...names: string[]): Promise<arc.Arc> =>
   });
 
 /**
- * Renders the channels of container, each of which offers Group selection. A selection
- * of groups and channels offers the Console's menu for a selection of mixed types.
+ * Renders the channels of container, each of which offers Move to new folder. A
+ * selection of groups and channels offers the Console's menu for a selection of mixed
+ * types.
  */
 const renderChannels = async (container: group.Group): Promise<void> => {
   const { items, listRoot } = createScopeTree(container.key, {
@@ -419,7 +420,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     const dialog = await findModalWithText(
       "Failed to list the records that this move touches",
     );
-    within(dialog).getByText("the plan failed");
+    within(dialog).getByText("The plan failed");
     const created = await findGroup(name);
     fireEvent.click(findLastButton("Cancel"));
     await expectGroupGone(created.key);
@@ -445,7 +446,7 @@ describe("useCreateFromSelection in the channel tree", () => {
     const chRow = await findTreeRow(ch.name);
     fireEvent.click(chRow, { ctrlKey: true });
     fireEvent.contextMenu(chRow);
-    fireEvent.click(await screen.findByText("Group selection"));
+    fireEvent.click(await screen.findByText("Move to new folder"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("grp");
     await act(async () => {
@@ -456,7 +457,7 @@ describe("useCreateFromSelection in the channel tree", () => {
 
   it("should not ask about the channels when the user cancels the move of the groups", async () => {
     const { container, sub, ch, name } = await groupMixedSelection();
-    await screen.findByText(`Move group ${sub.name} to ${name}`);
+    await screen.findByText(`Move folder ${sub.name} to ${name}`);
     const created = await findGroup(name);
     fireEvent.click(findLastButton("Cancel"));
     await expectGroupGone(created.key);
@@ -469,7 +470,7 @@ describe("useCreateFromSelection in the channel tree", () => {
 
   it("should keep the moved groups when the user cancels the move of the channels", async () => {
     const { container, sub, ch, name } = await groupMixedSelection();
-    await screen.findByText(`Move group ${sub.name} to ${name}`);
+    await screen.findByText(`Move folder ${sub.name} to ${name}`);
     await waitFor(() =>
       expect(findLastButton("Move").getAttribute("aria-disabled")).toBeNull(),
     );

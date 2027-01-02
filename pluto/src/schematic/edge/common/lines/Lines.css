@@ -52,7 +52,6 @@
 .pluto-lines__label,
 .pluto-diagram-edge__label {
     font-family: var(--pluto-font-family);
-    font-weight: 600;
     letter-spacing: 0.04em;
     text-anchor: middle;
 }

@@ -42,6 +42,9 @@ type Range interface {
 	// DataType returns the data type of the samples of the current range, or the empty
 	// type when the cursor is at no range.
 	DataType() telem.DataType
+	// Unit returns the key of the unit of the samples of the current range, or 0 when
+	// they have none or the cursor is at no range.
+	Unit() uint16
 	// Location returns the location of the current range. The cursor must be at a
 	// range.
 	Location() Location

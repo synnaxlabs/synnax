@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import Image from "@/components/media/Image.astro";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import Image from "@synnaxlabs/site-common/media/Image.astro";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Create an [ICD](/reference/hardware/icds) to describe the messages that a device sends.
@@ -147,7 +147,7 @@ label becomes the word of its entry. Labels that all spell numbers, such as `"1"
 
 1. Open the ICD and select the message.
 2. In the **Options** column, click the cell of the field.
-3. Under **Enumeration**, select an enumeration. To create one, click **New
+3. Under **Enumeration**, select an enumeration. To create one, click **Create
    enumeration**, enter its name and its entries, and click **Create**.
 
    <Image

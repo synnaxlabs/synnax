@@ -41,22 +41,22 @@ const openSelect = async (
 };
 
 describe("ICD.Reuse.MessageSelect", () => {
-  it("should pin New message below the list of messages", async () => {
+  it("should pin Create message below the list of messages", async () => {
     await openSelect({ value: READING.fit.message.key, onChange: vi.fn() });
     const names = screen.getAllByRole("option").map((o) => o.textContent);
-    expect(names).toEqual(["reading of Oven", "command of Oven", "New message"]);
+    expect(names).toEqual(["reading of Oven", "command of Oven", "Create message"]);
     const listed = within(screen.getByRole("listbox")).getAllByRole("option");
     expect(listed).toHaveLength(2);
   });
 
-  it("should choose a new message when the user picks New message", async () => {
+  it("should choose a new message when the user picks Create message", async () => {
     const onChange = vi.fn();
     await openSelect({ value: READING.fit.message.key, onChange });
-    fireEvent.click(screen.getByRole("option", { name: "New message" }));
+    fireEvent.click(screen.getByRole("option", { name: "Create message" }));
     expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
   });
 
-  it("should choose a message when the user picks it over New message", async () => {
+  it("should choose a message when the user picks it over Create message", async () => {
     const onChange = vi.fn();
     await openSelect({ onChange });
     fireEvent.click(screen.getByRole("option", { name: "reading of Oven" }));

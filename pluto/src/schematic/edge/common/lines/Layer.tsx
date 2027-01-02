@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -9,11 +9,11 @@
 
 import "@/schematic/edge/common/lines/Lines.css";
 
-import type { schematic } from "@synnaxlabs/client";
+import type { color, schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import type { color, xy } from "@synnaxlabs/x";
+import type { color as xcolor, xy } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
-import { type ReactElement, useId, useSyncExternalStore } from "react";
+import { Fragment, type ReactElement, useId, useSyncExternalStore } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
@@ -29,7 +29,7 @@ import {
 } from "@/schematic/edge/common/lines/layout";
 import {
   clearOf,
-  INK,
+  inkOf,
   penWidth,
   Signal,
   TEXT,
@@ -65,8 +65,8 @@ const selectSelected = (s: EdgesStore): string =>
     .join(",");
 
 interface Look {
-  /** fill is the medium's color, if the line has one. */
-  fill: color.Color | undefined;
+  /** tinted is whether the bore of a tube shows its medium, in its walls' color. */
+  tinted: boolean;
   stroke: string;
   /** label is the color of the line's label. */
   label: string;
@@ -87,6 +87,10 @@ type Passes = {
   /** over holds what draws over every line, such as the fittings at their ends. */
   over: ReactElement[];
 };
+
+/** COVERED are the strokes of a tube that another covers the middle of, from the lowest
+ * up. The cores cover the walls. */
+const COVERED = ["jackets", "linings", "walls"] as const;
 
 const newPasses = (): Passes => ({
   wet: [],
@@ -225,7 +229,7 @@ interface Drawn extends Input {
   labels: ReactElement[];
   /** cuts are the patches the line's bridges cut out of the lines below. */
   cuts: xy.XY[][];
-  clip: ReactElement | null;
+  clips: ReactElement[];
   bridge: ReactElement | null;
 }
 
@@ -241,19 +245,22 @@ const sameInput = (a: Input, b: Input): boolean =>
   a.look.stroke === b.look.stroke &&
   a.look.label === b.look.label &&
   a.look.faded === b.look.faded &&
-  (a.look.fill == null) === (b.look.fill == null);
+  a.look.tinted === b.look.tinted;
 
 /**
  * Drawing draws lines into an SVG. It draws tubes in passes, so walls and tints never
  * double where tubes meet, and draws every other variant with its own path. Where lines
  * cross, the line on top bridges a gap in the line below.
  */
-export const Drawing = (props: DrawingProps): ReactElement => (
-  <Paths {...props} resolve={Color.useResolve()} />
-);
+export const Drawing = (props: DrawingProps): ReactElement => {
+  const refs = props.lines.map((ln) => ln.color);
+  const values = Color.useValues(refs);
+  const colors = new Map(refs.map((ref, i) => [ref, values[i]]));
+  return <Paths {...props} resolve={(ref) => colors.get(ref)} />;
+};
 
 interface PathsProps extends DrawingProps {
-  resolve?: ReturnType<typeof Color.useResolve>;
+  resolve?: (ref?: color.Ref) => xcolor.Color | undefined;
 }
 
 // Drag previews draw in the default ink outside the color library.
@@ -267,30 +274,32 @@ export const Paths = ({
 }: PathsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
   const lookOf = (ln: Line): Look => {
+    // Every copy of a label draws alike.
+    const ink = ln.labels.at(0)?.look.color;
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
-      return { fill: undefined, stroke: error, label: error, faded: false };
+      return { tinted: false, stroke: error, label: error, faded: false };
     }
     const isFaded = faded.has(ln.key);
     if (ln.draw === "vacuum")
       return {
-        fill: undefined,
+        tinted: false,
         stroke: Lens.ink("var(--pluto-gray-l7)", isFaded),
-        label: Lens.ink(TEXT, isFaded),
+        label: Lens.ink(ink ?? TEXT, isFaded),
         faded: isFaded,
       };
     const fill = resolve?.(ln.color);
     return {
-      fill,
-      stroke: Lens.ink(fill ?? INK, isFaded),
-      label: Lens.ink(fill ?? TEXT, isFaded),
+      tinted: true,
+      stroke: Lens.ink(fill ?? inkOf(ln.draw), isFaded),
+      label: Lens.ink(ink ?? fill ?? TEXT, isFaded),
       faded: isFaded,
     };
   };
   const drawInto = (
     into: Passes,
     ln: Line,
-    { fill, stroke }: Look,
+    { tinted, stroke }: Look,
     d: string,
     radius: number,
     key: string,
@@ -338,7 +347,6 @@ export const Paths = ({
     into.cores.push(
       <path key={key} {...base} className={core} strokeWidth={tube - 2 * WALL} />,
     );
-    const tinted = fill != null || (stroke === "currentColor" && draw !== "vacuum");
     if (tinted) {
       const tint = joints.centerline(
         ln.drawn ?? ln.points,
@@ -494,7 +502,11 @@ export const Paths = ({
             ? undefined
             : `rotate(${label.angle} ${label.at.x} ${label.at.y})`
         }
-        style={{ fill: look.label, fontSize: label.size }}
+        style={{
+          fill: look.label,
+          fontSize: label.look.size,
+          fontWeight: label.look.weight,
+        }}
         className={CSS.BE("lines", "label")}
       >
         {label.text}
@@ -515,21 +527,36 @@ export const Paths = ({
       highlight,
       labels,
       cuts: [],
-      clip: null,
+      clips: [],
       bridge: null,
     };
     if (top == null) return drawn;
     drawn.cuts = ln.bridges.map((b) => joints.bridge(ln, b));
-    const clipID = `${id}-clip-${ln.key}`;
-    drawn.clip = (
-      <clipPath key={ln.key} id={clipID} clipPathUnits="userSpaceOnUse">
-        <path d={joints.cover(drawn.cuts)} shapeRendering="crispEdges" />
+    const covered = COVERED.filter((name) => top[name].length > 0);
+    const rest = { ...top };
+    for (const name of covered) rest[name] = [];
+    const layers = [...covered.map((name) => top[name]), render(rest)];
+    // Each stroke of a tube covers the middle of the one below it, so its patch reaches
+    // 1 unit further. An edge of equal patches would show the stroke below, as it still
+    // does faintly when a unit is less than a screen pixel. The lowest fits the cut, as
+    // its soft edges would darken where it draws twice.
+    const clipID = (i: number): string => `${id}-clip-${ln.key}-${i}`;
+    drawn.clips = layers.map((_, i) => (
+      <clipPath key={clipID(i)} id={clipID(i)} clipPathUnits="userSpaceOnUse">
+        <path
+          d={joints.cover(ln.bridges.map((b) => joints.bridge(ln, b, i)))}
+          shapeRendering="crispEdges"
+        />
       </clipPath>
-    );
+    ));
     drawn.bridge = (
-      <g key={ln.key} clipPath={`url(#${clipID})`}>
-        {render(top)}
-      </g>
+      <Fragment key={ln.key}>
+        {layers.map((layer, i) => (
+          <g key={i} clipPath={`url(#${clipID(i)})`}>
+            {layer}
+          </g>
+        ))}
+      </Fragment>
     );
     return drawn;
   };
@@ -572,7 +599,7 @@ export const Paths = ({
     main.over.push(...dr.passes.over);
     labels.push(...dr.labels);
     if (dr.highlight != null) highlights.push(dr.highlight);
-    if (dr.clip != null) clips.push(dr.clip);
+    clips.push(...dr.clips);
     if (dr.bridge != null) bridges.push(dr.bridge);
     cuts.push(...dr.cuts);
   }

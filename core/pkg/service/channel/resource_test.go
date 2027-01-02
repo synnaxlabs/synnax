@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -111,6 +112,31 @@ var _ = Describe("Resources", func() {
 		},
 	)
 
+	It("Should mark a channel that the Core keeps, and list it", func(
+		ctx SpecContext,
+	) {
+		node := testutil.NewNode(ctx)
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		cfg.Internal = func(ch channel.Channel) bool { return ch.Name == "cpu" }
+		kept := MustOpen(channel.OpenService(ctx, cfg))
+		channels := []channel.Channel{
+			{Name: "cpu", DataType: telem.Float32T, Virtual: true},
+			{Name: "pt_01", DataType: telem.Float32T, Virtual: true},
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return kept.NewWriter(tx).CreateMany(ctx, &channels)
+		})).To(Succeed())
+		cpu, pt := channels[0], channels[1]
+		Expect(kept.IsInternal(cpu)).To(BeTrue())
+		Expect(kept.IsInternal(pt)).To(BeFalse())
+		Expect(svc.IsInternal(cpu)).To(BeFalse())
+		Expect(kept.Resources().List(ctx, node.DB, 10, nil)).To(HaveLen(2))
+		Expect(kept.Resources().Placed(ctx, node.DB)).To(ConsistOf(
+			resource.Placed{ID: cpu.ResourceID(), Name: "cpu", Internal: true},
+			resource.Placed{ID: pt.ResourceID(), Name: "pt_01"},
+		))
+	})
+
 	It("Should return a validation error for a malformed key", func(ctx SpecContext) {
 		Expect(svc.Resources().Retrieve(
 			ctx,
@@ -118,7 +144,7 @@ var _ = Describe("Resources", func() {
 			[]resource.ID{{Type: resource.TypeChannel, Key: "pump"}},
 		)).Error().To(And(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("pump is not a valid channel key")),
+			MatchError(ContainSubstring("\"pump\" is not a valid channel key")),
 		))
 	})
 
@@ -172,7 +198,7 @@ var _ = Describe("Resource helpers", func() {
 			}
 			Expect(channel.KeysFromResourceIDs(ids)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("a is not a valid channel key")),
+				MatchError(ContainSubstring("\"a\" is not a valid channel key")),
 			))
 		})
 	})
@@ -242,12 +268,8 @@ var _ = Describe("Resource", Ordered, func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &inlet)
-				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &outlet)
-				})).To(Succeed())
+				Create(ctx, db, svc, &inlet)
+				Create(ctx, db, svc, &outlet)
 				q := search.Query[resource.ID]{Term: "turbopump inlet", Limit: 10}
 				Expect(
 					MustSucceed(svc.Resources().Search(ctx, db, q)).Keys,

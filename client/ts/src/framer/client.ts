@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,6 +30,8 @@ import {
   type ChannelRetriever,
   channelsOfWrite,
   type CrudeSamples,
+  type ReadUnitOptions,
+  type UnitParams,
 } from "@/framer/adapter";
 import { type Channels, type DeleteOptions, Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
@@ -64,7 +66,17 @@ export interface WriteOptions extends channel.ProjectOptions {
    * the current time.
    */
   arrivalTimed?: boolean;
+  /**
+   * The unit that the samples are in, such as "psi": see {@link UnitParams}. It wins
+   * over the unit of a series. A channel that it does not name takes samples in its own
+   * unit, and a write of a series in another unit fails. The unit does not change that
+   * of the channel: a read converts the samples.
+   */
+  unit?: UnitParams;
 }
+
+/** Options for a read of the latest samples. */
+export interface ReadLatestOptions extends channel.ProjectOptions, ReadUnitOptions {}
 
 /** Options for a write of one channel. */
 export interface WriteChannelOptions extends WriteOptions {
@@ -220,11 +232,13 @@ export class Client {
    * @param dataOrOpts - The data of the channels. After a record, the options.
    * @param opts - see {@link WriteChannelOptions}.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {UnauthorizedError} if another writer holds control of a channel.
+   * @throws {UnauthorizedError} if another writer holds the time of `start` on a
+   * channel. Control of a channel at another time does not refuse the write.
    * @throws {ValidationError} if the data type does not match the channel's, or if
    * the `time` option is given for a write of more than one channel, or if `time` in
    * the data is the time of no channel in the write, or if a property of a record
-   * reads as a key and is also the name of a top-level channel with another key.
+   * reads as a key and is also the name of a top-level channel with another key, or
+   * if samples after `start` reach a time that another writer holds.
    * @throws {DiskFullError} if the disk of the Core is full. Write the samples again
    * later.
    */
@@ -235,7 +249,7 @@ export class Client {
     opts?: WriteChannelOptions,
   ): Promise<void> {
     const isRecord = !z.validate(channel.paramsZ, channels);
-    const { time, arrivalTimed, project }: WriteChannelOptions =
+    const { time, arrivalTimed, project, unit }: WriteChannelOptions =
       (isRecord ? (dataOrOpts as WriteChannelOptions | undefined) : opts) ?? {};
     const data = dataOrOpts as CrudeSamples | CrudeSamples[] | undefined;
     if (time != null && (isRecord || Array.isArray(channels)))
@@ -250,6 +264,7 @@ export class Client {
       ),
       arrivalTimed,
       project,
+      unit,
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
@@ -376,13 +391,13 @@ export class Client {
   async readLatest(
     channel: channel.Lookup | channel.Payload,
     n: number,
-    opts?: channel.ProjectOptions,
+    opts?: ReadLatestOptions,
   ): Promise<MultiSeries>;
 
   async readLatest(
     channels: channel.Params,
     n: number,
-    opts?: channel.ProjectOptions,
+    opts?: ReadLatestOptions,
   ): Promise<Frame>;
 
   /**
@@ -390,17 +405,17 @@ export class Client {
    * available, returns only the samples that exist.
    * @param channels - A channel, a key, a name, or a list of them.
    * @param n - The maximum number of samples to read. Defaults to 1.
-   * @param opts - see {@link channel.ProjectOptions}.
+   * @param opts - see {@link ReadLatestOptions}.
    * @returns A MultiSeries for one channel, or a Frame for a list, even a list of one.
    */
   async readLatest(
     channels: channel.Params,
     n: number = 1,
-    { project }: channel.ProjectOptions = {},
+    opts: ReadLatestOptions = {},
   ): Promise<MultiSeries | Frame> {
     const single = !Array.isArray(channels);
     const shape = { untimed: single, contiguous: true };
-    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, shape, project);
+    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, shape, opts);
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
@@ -435,10 +450,10 @@ export class Client {
     n: number,
     tr: TimeRange,
     shape?: ReadShape,
-    project?: project.Lookup,
+    opts?: ReadLatestOptions,
   ): Promise<Frame> {
     if (n <= 0) return new Frame();
-    return await this.reader.read(tr, channels, { latest: n, project }, shape);
+    return await this.reader.read(tr, channels, { ...opts, latest: n }, shape);
   }
 
   /**

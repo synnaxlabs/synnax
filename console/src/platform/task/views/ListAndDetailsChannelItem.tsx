@@ -23,16 +23,12 @@ import { CSS } from "@/platform/css";
 import { ChannelName, type ChannelNameProps } from "@/platform/task/ChannelName";
 import { EnabledCheckbox } from "@/platform/task/EnabledCheckbox";
 import { getChannelNameID } from "@/platform/task/getChannelNameID";
+import type { NamedEntry } from "@/platform/task/nameFields";
 import { TareButton } from "@/platform/task/TareButton";
 import type { Channel } from "@/platform/task/types";
 import { WriteChannelNames } from "@/platform/task/WriteChannelNames";
 
-/** A read channel carries a name. A write channel carries two names. */
-interface ItemChannel extends Channel {
-  name?: string;
-  cmdChannelName?: string;
-  stateChannelName?: string;
-}
+interface ItemChannel extends Channel, Omit<NamedEntry, "key"> {}
 
 export interface ListAndDetailsIconProps {
   icon: JSX.Element;
@@ -47,11 +43,7 @@ export interface ListAndDetailsChannelItemProps<
   icon?: ListAndDetailsIconProps;
   /** The Synnax channel the item names. Absent when the channel type has none. */
   channel?: channel.Key;
-  /** The name deploying the task gives the channel, shown while it has none. */
-  defaultName?: string;
   stateChannel?: channel.Key;
-  /** The name deploying the task gives the state channel. */
-  stateDefaultName?: string;
   /** Deploying the task does not create the channels, because they are disabled. */
   skipped?: boolean;
   /** Marks the channel with a warning, which its details explain. */
@@ -64,7 +56,7 @@ export interface ListAndDetailsChannelItemProps<
 
 const getChannelNameProps = (
   hasIcon: boolean,
-): Omit<ChannelNameProps, "channel" | "namePath"> => ({
+): Omit<ChannelNameProps, "channel" | "namePath" | "path"> => ({
   level: "p",
   color: 9,
   weight: 450,
@@ -81,10 +73,8 @@ export const ListAndDetailsChannelItem = <K extends string>({
   path,
   tareable = false,
   channel,
-  defaultName,
   icon,
   stateChannel,
-  stateDefaultName,
   skipped,
   warned = false,
   nameDirection = "x",
@@ -142,9 +132,9 @@ export const ListAndDetailsChannelItem = <K extends string>({
               stateNamePath={item.stateChannelName}
               cmdNamePath={item.cmdChannelName}
               cmdChannel={channel}
-              cmdDefaultName={defaultName}
+              cmdPath={deep.present(item.cmdChannel)}
               stateChannel={stateChannel}
-              stateDefaultName={stateDefaultName}
+              statePath={deep.present(item.stateChannel)}
               skipped={skipped}
               itemKey={itemKey}
             />
@@ -153,7 +143,7 @@ export const ListAndDetailsChannelItem = <K extends string>({
           <ChannelName
             {...channelNameProps}
             channel={channel}
-            defaultName={defaultName}
+            path={deep.present(item.channel)}
             skipped={skipped}
             namePath={item.name}
             id={getChannelNameID(itemKey)}

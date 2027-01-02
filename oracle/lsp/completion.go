@@ -44,6 +44,11 @@ var (
 			),
 		},
 		{
+			Label:  "const",
+			Kind:   protocol.CompletionItemKindKeyword,
+			Detail: protocol.NewOptional("Declare a list of constant values"),
+		},
+		{
 			Label:  "import",
 			Kind:   protocol.CompletionItemKindKeyword,
 			Detail: protocol.NewOptional("Import another schema file"),
@@ -285,6 +290,13 @@ var (
 			Detail: protocol.NewOptional("Most samples in one read of a read config"),
 		},
 		{
+			Label: "lte",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Refuse a number field above another field on a save",
+			),
+		},
+		{
 			Label:  "max_bytes",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Maximum UTF-8 byte length of a string"),
@@ -357,6 +369,13 @@ var (
 			Label:  "wire",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Omit a field from JSON and msgpack"),
+		},
+		protocol.CompletionItem{
+			Label: "imex",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Export a type, or omit a field from its file",
+			),
 		},
 		protocol.CompletionItem{
 			Label:  "to_any",

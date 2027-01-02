@@ -7,8 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { Video } from "@synnaxlabs/site-common/media/Media";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 Synnax sends channel data to [Sift](https://www.siftstack.com) in two ways:
@@ -37,14 +37,14 @@ never in plain text.
 1. In the [devices toolbar](/reference/hardware/devices#devices-toolbar), click
    <Icon.Add /> (**Connect device**), then select **Sift**. You can also run the
    "Connect Sift" command.
-2. Enter a **Name**, and the host and port of the Sift gRPC API.
-3. Under **API key**, select the secret that holds the key. To add one, select **New
+2. Enter a **Name**, and leave **Connect from** set to the Core.
+3. Enter the host and port of the Sift gRPC API.
+4. Under **API key**, select the secret that holds the key. To add one, select **Create
    secret** and paste the key.
-4. Leave **Connect from** set to the Core.
-5. Under **Security**, keep the **TLS** transport, or select **Plaintext** for a Sift
-   API with no TLS.
-6. Click **Connect**. The Core then checks the connection, and the status of the
-   environment shows the result.
+5. In **Encryption**, keep **TLS**, or select **None** for a Sift API with no TLS.
+6. Click **Connect**. The Core tests the address and the API key, and the Console saves
+   the environment when Sift answers. To save it without an answer, click **Save
+   anyway**.
 
 <Video id="ranges/sift/connect" label="Connect Sift from the devices toolbar" />
 
@@ -58,7 +58,7 @@ from x import net
 client = sy.Synnax()
 
 api_key = client.secrets.create(name="Sift API key", value="<your-sift-api-key>")
-rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
+rack = client.racks.retrieve_embedded(sy.sift.INTEGRATION)
 sift = client.sift.environments.create(
     sy.sift.environment.Environment(
         rack=rack.key,
@@ -85,7 +85,7 @@ const apiKey = await client.secrets.create({
   source: "stored",
   value: "<your-sift-api-key>",
 });
-const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
+const rack = await client.racks.retrieveEmbedded("sift");
 const environment = await client.sift.environments.create({
   name: "Sift",
   rack: rack.key,
@@ -122,7 +122,7 @@ Then:
 
 1. Select the **Sift environment** to upload to.
 2. Select the **Asset**. The list holds the assets that Sift has, and starts at the
-   asset of the last upload to the environment. To make an asset, click **New asset**
+   asset of the last upload to the environment. To make an asset, click **Create asset**
    and enter its name.
 3. Select the channels to upload. Select a folder to upload all of its channels.
 4. Click **Upload**.
@@ -269,7 +269,8 @@ How the stream task sends data:
   starts to send it to Sift within about 10 seconds, or at its next start. A long span
   goes out in parts, so that live data does not wait for it. For example, a Driver that
   loses its connection to the Core stores the samples of the outage once it connects
-  again. The task sends no late data from before its first start. The task can send some
+  again. The task also sends data that you write after you delete the newest data of a
+  channel. It sends no late data from before its first start. The task can send some
   late samples twice. Sift keeps one of them, but the sample count of the task can then
   be a little high.
 - **Runs** -> when a range with one of the task labels ends and Sift has its data, the
@@ -283,7 +284,6 @@ How the stream task sends data:
 
 The stream task does not send this late data. Upload the range to send it:
 
-- Data that you write again after you delete the newest data of a channel.
 - Data that Synnax stores less than about one second before the Core crashes.
 - Data that Synnax stores behind a client writer that streams with auto-commit off and
   has not committed yet.
@@ -306,6 +306,9 @@ Synnax sends the samples of each channel that you select with their timestamps.
 - **Video channels** -> cannot be sent, because Sift does not store video.
 - **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
   sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
+- **Units** -> Synnax sends the samples in the unit of the channel. When the channel
+  changes from one unit to another, the next stream starts a new Sift config with that
+  unit. Samples in a unit that does not convert are left out.
 
 <Divider.Divider x />
 

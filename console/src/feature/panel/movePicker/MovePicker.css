@@ -12,6 +12,7 @@
 /* The list brings its own inset, so the body adds none. */
 .console-panel-move-picker .lyra-modal__body {
     padding: 0;
+    overflow-y: auto;
 }
 
 /* The list scrolls inside the body rather than growing the modal, so a project with
@@ -20,7 +21,7 @@
     max-height: 40vh;
 }
 
-/* New panel stays in view under the list, spaced as the footer of a select. */
+/* Create panel stays in view under the list, spaced as the footer of a select. */
 .console-panel-move-picker__divider {
     margin: 0.5rem 1rem;
 }

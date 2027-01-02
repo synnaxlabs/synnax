@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -48,7 +49,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/text"
+	texttestutil "github.com/synnaxlabs/synnax/pkg/service/text/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
@@ -59,12 +63,12 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// copyRequest is a request that copies its sources.
-type copyRequest struct{ sources []resource.ID }
+// readsRequest is a request that reads its sources.
+type readsRequest struct{ sources []resource.ID }
 
-var _ bind.Copy = copyRequest{}
+var _ bind.Reads = readsRequest{}
 
-func (r copyRequest) Sources() []resource.ID { return r.sources }
+func (r readsRequest) Sources() []resource.ID { return r.sources }
 
 // namedRequest is a write request that names records.
 type namedRequest struct{ records []resource.ID }
@@ -199,10 +203,10 @@ func writeAs(
 ) error {
 	_, err := bind.Write(
 		binder,
-		func(ctx context.Context, tx gorp.Tx, _ copyRequest) (struct{}, error) {
+		func(ctx context.Context, tx gorp.Tx, _ readsRequest) (struct{}, error) {
 			return struct{}{}, f(ctx, tx)
 		},
-	)(SubjectCtx(ctx, subject), copyRequest{sources: sources})
+	)(SubjectCtx(ctx, subject), readsRequest{sources: sources})
 	return err
 }
 
@@ -606,7 +610,7 @@ var _ = Describe("Write", func() {
 		),
 		Entry("create on the user of a new password", func(ctx context.Context) rule {
 			other := newUser(ctx)
-			h := MustSucceed(svc.Password.Hash("synnax-password"))
+			h := MustSucceed(svc.Password.Hash(ctx, "synnax-password"))
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
@@ -620,12 +624,12 @@ var _ = Describe("Write", func() {
 			"update on the user of a changed password",
 			func(ctx context.Context) rule {
 				other := newUser(ctx)
-				stored := MustSucceed(svc.Password.Hash("stored-password-1"))
+				stored := MustSucceed(svc.Password.Hash(ctx, "stored-password-1"))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, stored)
 				})).To(Succeed())
-				changed := MustSucceed(svc.Password.Hash("changed-password"))
+				changed := MustSucceed(svc.Password.Hash(ctx, "changed-password"))
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Password.NewWriter(tx).SetHash(
@@ -859,7 +863,7 @@ var _ = Describe("Write", func() {
 			Expect(write(ctx, u, f)).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(fmt.Sprintf(
-					"%s cannot %s a record that it cannot retrieve: %s",
+					"subject %s cannot %s a record that it cannot retrieve: %s",
 					u.ResourceID(),
 					action,
 					access.ErrDenied,
@@ -918,7 +922,7 @@ var _ = Describe("Write", func() {
 			u := newUser(ctx)
 			grant(ctx, u, access.ActionDelete, calculation.ResourceID(calc.Key))
 			Expect(write(ctx, u, deleteCalc)).To(MatchError(fmt.Sprintf(
-				"%s cannot update a record that it cannot retrieve: %s",
+				"subject %s cannot update a record that it cannot retrieve: %s",
 				u.ResourceID(),
 				access.ErrDenied,
 			)))
@@ -1570,7 +1574,7 @@ var _ = Describe("Carried records", func() {
 				chassis.SetPayload{Path: []string{"project"}, Value: stand3.Key},
 			))
 		})).To(MatchError(fmt.Sprintf(
-			"%s cannot update a record that it cannot retrieve: %s",
+			"subject %s cannot update a record that it cannot retrieve: %s",
 			u.ResourceID(),
 			access.ErrDenied,
 		)))
@@ -1727,7 +1731,7 @@ var _ = Describe("Vouched records", func() {
 		Expect(writeAs(ctx, rck.ResourceID(), createEnvironment(&e))).To(SatisfyAll(
 			MatchError(access.ErrDenied),
 			MatchError(ContainSubstring(
-				"%s cannot make a record use %s",
+				"subject %s cannot make a record use %s",
 				rck.ResourceID(),
 				secret.ResourceID(key),
 			)),
@@ -1803,7 +1807,7 @@ var _ = Describe("Vouched records", func() {
 			Expect(writeAs(ctx, rck.ResourceID(), createServer(&s))).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
-					"%s cannot make a record use %s",
+					"subject %s cannot make a record use %s",
 					rck.ResourceID(),
 					certificate.ResourceID(client),
 				)),
@@ -1875,7 +1879,7 @@ var _ = Describe("Vouched records", func() {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(ContainSubstring(
-					"%s cannot move a record that uses %s onto a rack",
+					"subject %s cannot move a record that uses %s onto a rack",
 					other.ResourceID(),
 					secret.ResourceID(key),
 				)),
@@ -1978,7 +1982,7 @@ var _ = Describe("Vouched records", func() {
 					To(SatisfyAll(
 						MatchError(access.ErrDenied),
 						MatchError(ContainSubstring(
-							"%s cannot move a record that uses %s onto a rack",
+							"subject %s cannot move a record that uses %s onto a rack",
 							other.ResourceID(),
 							certificate.ResourceID(client),
 						)),
@@ -1996,6 +2000,75 @@ var _ = Describe("Vouched records", func() {
 					writeAs(ctx, other.ResourceID(), moveServer(s.Key)),
 				).To(Succeed())
 			},
+		)
+	})
+})
+
+var _ = Describe("Shipped records", func() {
+	var (
+		u    user.User
+		proj project.Project
+	)
+	BeforeEach(func(ctx SpecContext) {
+		u = newUser(ctx)
+		proj = project.Project{Name: uuid.New().String()}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLog})
+		grant(ctx, u, access.ActionUpdate, proj.ResourceID())
+	})
+	createLog := func(style text.Ref) apply {
+		return func(ctx context.Context, tx gorp.Tx) error {
+			l := defaults.Fill(log.Log{
+				Project:   &proj.Key,
+				Name:      "log",
+				TextStyle: style,
+			})
+			return svc.Log.NewWriter(tx).Create(ctx, &l)
+		}
+	}
+
+	It("Should let a user with no policy on one use it", func(ctx SpecContext) {
+		Expect(write(ctx, u, createLog(texttestutil.Builtin("Heading")))).To(Succeed())
+	})
+
+	It("Should let a user with no policy on one retrieve it", func(ctx SpecContext) {
+		heading := text.Builtins()[1].ResourceID()
+		other := text.ResourceID(uuid.New())
+		var allowed []bool
+		MustSucceed(bind.Read(binder, func(
+			_ context.Context,
+			snap bind.Snapshot,
+			_ struct{},
+		) (struct{}, error) {
+			allowed = []bool{snap.Allowed(heading), snap.Allowed(other)}
+			return struct{}{}, snap.Enforce(heading)
+		})(AuthedCtx(ctx, u), struct{}{}))
+		Expect(allowed).To(Equal([]bool{true, false}))
+	})
+
+	It("Should require update to change one", func(ctx SpecContext) {
+		heading := text.Builtins()[1]
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return svc.Text.NewWriter(tx).Apply(
+				ctx,
+				heading.Key,
+				text.NewSetAction(text.SetPayload{Path: []string{"size"}, Value: 20}),
+			)
+		})).To(denied(u, access.ActionUpdate, heading.ResourceID()))
+	})
+
+	It("Should require retrieve to use another record of the same type", func(
+		ctx SpecContext,
+	) {
+		style := texttestutil.Create(ctx, db, svc.Text, text.Style{
+			Name:   uuid.New().String(),
+			Size:   20,
+			Weight: 700,
+		})
+		Expect(write(ctx, u, createLog(texttestutil.Ref(style)))).To(
+			denied(u, access.ActionRetrieve, text.ResourceID(style.Key)),
 		)
 	})
 })
@@ -2076,6 +2149,57 @@ var _ = Describe("WriteRights", func() {
 	})
 })
 
+// rehearsal is a request that rehearses when it is true.
+type rehearsal bool
+
+func (r rehearsal) Rehearses() bool { return bool(r) }
+
+var _ = Describe("Rehearsal", func() {
+	createLabelIn := func(l label.Label) func(
+		context.Context, gorp.Tx, rehearsal,
+	) (label.Label, error) {
+		return func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ rehearsal,
+		) (label.Label, error) {
+			err := svc.Label.NewWriter(tx).Create(ctx, &l)
+			return l, err
+		}
+	}
+	exists := func(ctx SpecContext, l label.Label) bool {
+		GinkgoHelper()
+		return MustSucceed(svc.Label.NewRetrieve().
+			Where(label.MatchKeys(l.Key)).
+			Exists(ctx, db))
+	}
+
+	DescribeTable("Should return the response, and store it unless it rehearses",
+		func(ctx SpecContext, rehearse rehearsal, stored bool) {
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLabel})
+			key := uuid.New()
+			l := label.Label{Key: key, Name: key.String(), Color: labelColor}
+			res := MustSucceed(bind.Write(binder, createLabelIn(l))(
+				AuthedCtx(ctx, u), rehearse,
+			))
+			Expect(res.Key).To(Equal(l.Key))
+			Expect(exists(ctx, l)).To(Equal(stored))
+		},
+		Entry("a write", rehearsal(false), true),
+		Entry("a rehearsal", rehearsal(true), false),
+	)
+
+	It("Should deny a rehearsal of a write that the user cannot make", func(
+		ctx SpecContext,
+	) {
+		l := label.Label{Key: uuid.New(), Name: "denied", Color: labelColor}
+		Expect(bind.Write(binder, createLabelIn(l))(
+			AuthedCtx(ctx, newUser(ctx)), rehearsal(true),
+		)).Error().To(MatchError(access.ErrDenied))
+	})
+})
+
 var _ = Describe("RehearseRetrievable", func() {
 	createLabelAs := func(
 		ctx context.Context,
@@ -2109,6 +2233,62 @@ var _ = Describe("RehearseRetrievable", func() {
 	})
 })
 
+var _ = Describe("RehearseRights", func() {
+	createLabelAs := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		rights rbac.Rights,
+		l label.Label,
+	) (label.Label, error) {
+		GinkgoHelper()
+		Expect(rights.Allows(access.ActionCreate, l.ResourceID())).To(
+			Equal(l.Name == "allowed"),
+		)
+		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+	}
+
+	It("Should return the error that the write fails with, or roll back", func(
+		ctx SpecContext,
+	) {
+		u := newUser(ctx)
+		rehearse := bind.RehearseRights(binder, createLabelAs)
+		Expect(rehearse(AuthedCtx(ctx, u), label.Label{
+			Key: uuid.New(), Name: "denied", Color: labelColor,
+		})).To(MatchError(access.ErrDenied))
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLabel})
+		l := label.Label{Key: uuid.New(), Name: "allowed", Color: labelColor}
+		Expect(rehearse(AuthedCtx(ctx, u), l)).To(Succeed())
+		Expect(labelExists(ctx, l.Key)).To(BeFalse())
+	})
+})
+
+var _ = Describe("DryRun", func() {
+	It("Should return what a write returns, store nothing, and need no right", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(bind.DryRun(binder, func(
+			ctx context.Context,
+			tx gorp.Tx,
+			_ rbac.Rights,
+			l label.Label,
+		) (label.Label, error) {
+			err := svc.Label.NewWriter(tx).Create(ctx, &l)
+			return l, err
+		})(AuthedCtx(ctx, newUser(ctx)), label.Label{Name: "dry", Color: labelColor}))
+		Expect(l.Key).ToNot(BeZero())
+		Expect(labelExists(ctx, l.Key)).To(BeFalse())
+	})
+
+	It("Should return the error of the write", func(ctx SpecContext) {
+		failed := errors.New("failed")
+		Expect(bind.DryRun(binder, func(
+			context.Context, gorp.Tx, rbac.Rights, label.Label,
+		) (label.Label, error) {
+			return label.Label{Name: "partial"}, failed
+		})(AuthedCtx(ctx, newUser(ctx)), label.Label{})).Error().To(MatchError(failed))
+	})
+})
+
 var _ = Describe("Redact", func() {
 	var (
 		subject = user.ResourceID(uuid.New())
@@ -2136,7 +2316,7 @@ var _ = Describe("Redact", func() {
 		denied := access.Denied(subject, access.ActionUpdate, hidden)
 		redacted := bind.Redact(denied, visible)
 		Expect(redacted).To(MatchError(fmt.Sprintf(
-			"%s cannot update a record that it cannot retrieve: %s",
+			"subject %s cannot update a record that it cannot retrieve: %s",
 			subject,
 			access.ErrDenied,
 		)))

@@ -305,6 +305,15 @@ describe("Logix read task form", () => {
     });
   });
 
+  it("should name the new channel of a program tag after the program", async () => {
+    const controller = await createController(client);
+    const tag = uniqueName("Rate");
+    const channels = [createChannel(`Program:Main.${tag}`)];
+    const draft = await createDraft(client, controller.key, channels);
+    await renderRead(draft.key);
+    expect(await screen.findByText(`Main_${tag}`)).toBeTruthy();
+  });
+
   it("should not start with an enabled channel that has no tag", async () => {
     const controller = await createController(client);
     const draft = await createDraft(client, controller.key, [createChannel("")]);
@@ -333,9 +342,9 @@ describe("Logix read task form", () => {
       expect(config.channels[0].scale).toBe(s.key);
     });
     expect(toggle.getAttribute("aria-label")).toBe(`Scaling: ${s.name}`);
-    expect(screen.getAllByRole("region", { name: /^Scaling of/ })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "Scaling" })).toHaveLength(1);
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: /^Scaling of/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Scaling" })).toBeNull();
   });
 
   it("should show the type and the scaling of an entry that names no type", async () => {
@@ -498,6 +507,27 @@ describe("Logix read task form", () => {
           { tag: "", dataType: "int32" },
         ]),
       );
+    });
+
+    it("should put the channel of a dropped tag in the folder of the last one", async () => {
+      const { controller } = await createBrowsedController(client, {
+        tags: [createItem("Rate")],
+      });
+      const draft = await createDraft(client, controller.key, [
+        createChannel("Speed", { name: "engine.speed" }),
+      ]);
+      await renderRead(draft.key);
+      dragOnto(await screen.findByText("Rate"), await screen.findByLabelText("Tag"));
+      await waitFor(async () => {
+        const { config } = await client.tasks.retrieve({
+          key: draft.key,
+          schemas: Logix.Task.READ_SCHEMAS,
+        });
+        expect(config.channels.map(({ name }) => name)).toEqual([
+          "engine.speed",
+          "engine.",
+        ]);
+      });
     });
 
     it("should take nothing from the browser of another controller", async () => {

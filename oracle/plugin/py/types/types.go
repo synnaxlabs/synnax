@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@
 package types
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"slices"
@@ -220,14 +219,14 @@ func addSortedDecls(
 
 // render executes the file template over d.
 func (d *templateData) render() ([]byte, error) {
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, d); err != nil {
+	content, err := plugin.Render(fileTemplate, d)
+	if err != nil {
 		return nil, err
 	}
 	if err := d.missingIncludesErr(); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return content, nil
 }
 
 // setResource sets the resource of data from the structs and unions in its output path.
@@ -336,6 +335,7 @@ func processStructDecl(
 	}
 	if !sd.Skip && !sd.IsAlias {
 		setBase(typ, &sd, table, data)
+		addAtMostValidators(typ, &sd, table, data)
 		addLessThanValidators(typ, &sd, table, data)
 		addSamplesPerReadValidator(typ, &sd, data)
 	}
@@ -706,6 +706,55 @@ func constraintToPython(
 // only a required key yields a __hash__.
 func hashableKey(field resolution.Field) bool {
 	return key.HasKey(field) && !field.Optional
+}
+
+// addAtMostValidators appends to sd the methods of the lte rules on the fields of typ:
+// a
+// Pydantic validator that fits the default of an absent field to each rule, and a
+// validate_save method that checks them. When typ has a parent class, that class holds
+// the methods of its own rules, which see the defaults of typ.
+func addAtMostValidators(
+	typ resolution.Type,
+	sd *structData,
+	table *resolution.Table,
+	data *templateData,
+) {
+	rules := validation.AtMosts(typ, table)
+	if sd.HasExtends {
+		rules = validation.OwnAtMosts(typ, table)
+	}
+	if len(rules) == 0 {
+		return
+	}
+	data.imports.addPydantic("model_validator")
+	data.imports.addTyping("Self")
+	invalid := data.imports.addModuleImport("synnax.exceptions", "ValidationError")
+	if sd.Validators != "" {
+		sd.Validators += "\n\n"
+	}
+	var checks strings.Builder
+	for _, a := range rules {
+		name, bound := fieldName(a.Field), fieldName(a.Max)
+		sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
+    def _fit_%[1]s(self) -> Self:
+        if self.%[1]s > self.%[2]s:
+            if "%[1]s" not in self.model_fields_set:
+                self.%[1]s = self.%[2]s
+            elif "%[2]s" not in self.model_fields_set:
+                self.%[2]s = self.%[1]s
+        return self
+
+`, name, bound)
+		fmt.Fprintf(&checks, `
+        if self.%s > self.%s:
+            raise %s(%s)`,
+			name, bound, invalid, strconv.Quote(a.Field+": "+a.Message()))
+	}
+	sd.Validators += `    def validate_save(self) -> None:
+        """Checks the rules that a stored value can break.
+
+        :raises ValidationError: If a field is above the field that bounds it.
+        """` + checks.String()
 }
 
 // addLessThanValidators appends to sd a Pydantic validator for each `@py validate lt`
@@ -1533,12 +1582,12 @@ func scalarDefault(
 	table *resolution.Table,
 	data *templateData,
 ) string {
+	if lit, ok := uuidLiteral(typeRef, defaultVal, table); ok {
+		data.imports.addUUID("UUID")
+		return "default=" + lit
+	}
 	switch defaultVal.Kind {
 	case resolution.ValueKindInt:
-		if isUUIDZero(typeRef, defaultVal, table) {
-			data.imports.addUUID("UUID")
-			return "default=UUID(int=0)"
-		}
 		// Wrap int defaults in the distinct type constructor (e.g., TimeSpan(0)).
 		return distinctDefault("%d", defaultVal.IntValue, typeRef, table, data)
 	case resolution.ValueKindFloat:
@@ -1701,15 +1750,24 @@ func appendIdentDefault(
 	return constraints
 }
 
-// isUUIDZero reports whether val is the int 0 given as the default of a uuid-backed
-// type, which renders as UUID(int=0).
-func isUUIDZero(
+// uuidLiteral returns the Python UUID that val, the default of a value of type typeRef,
+// stands for, and false when typeRef is not over a uuid. The default is the int 0 or
+// the text of a UUID.
+func uuidLiteral(
 	typeRef resolution.TypeRef,
 	val resolution.ExpressionValue,
 	table *resolution.Table,
-) bool {
-	return val.Kind == resolution.ValueKindInt && val.IntValue == 0 &&
-		resolution.PrimitiveBase(typeRef, table) == "uuid"
+) (string, bool) {
+	if resolution.PrimitiveBase(typeRef, table) != "uuid" {
+		return "", false
+	}
+	if val.Kind == resolution.ValueKindInt && val.IntValue == 0 {
+		return "UUID(int=0)", true
+	}
+	if val.Kind == resolution.ValueKindString {
+		return fmt.Sprintf("UUID(%q)", val.StringValue), true
+	}
+	return "", false
 }
 
 // pyDefaultLiteral renders a default value as a Python literal. typeRef is the
@@ -1721,6 +1779,10 @@ func pyDefaultLiteral(
 	table *resolution.Table,
 	data *templateData,
 ) string {
+	if lit, ok := uuidLiteral(typeRef, val, table); ok {
+		data.imports.addUUID("UUID")
+		return lit
+	}
 	switch val.Kind {
 	case resolution.ValueKindString:
 		if resolution.PrimitiveBase(typeRef, table) == "bytes" {
@@ -1728,10 +1790,6 @@ func pyDefaultLiteral(
 		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
-		if isUUIDZero(typeRef, val, table) {
-			data.imports.addUUID("UUID")
-			return "UUID(int=0)"
-		}
 		return strconv.FormatInt(val.IntValue, 10)
 	case resolution.ValueKindFloat:
 		return literal.Float(val.FloatValue)
@@ -2718,24 +2776,13 @@ func googleDocstring(docText string, fields []fieldData) string {
 	return doc.FormatPyDocstringGoogle(docText, fds)
 }
 
-func hasFieldOrTypeDoc(docText string, fields []fieldData) bool {
-	if docText != "" {
-		return true
-	}
-	for _, f := range fields {
-		if f.Doc != "" {
-			return true
-		}
-	}
-	return false
-}
-
 func formatGoogleDocstring(s structData) string {
 	return googleDocstring(s.Doc, s.Fields)
 }
 
 func hasDocumentation(s structData) bool {
-	return hasFieldOrTypeDoc(s.Doc, s.Fields)
+	return s.Doc != "" ||
+		lo.ContainsBy(s.Fields, func(f fieldData) bool { return f.Doc != "" })
 }
 
 // formatVariantDocstring renders a union variant's summary docstring. A variant
@@ -2982,7 +3029,7 @@ from {{ .Parent }} import {{ .Module }} as {{ .Alias }}
 )
 
 // isWrappedScalar reports whether the array element el takes the distinct type
-// constructor of elem: a non-zero-UUID integer, float, or string.
+// constructor of elem: an integer, a float, or a string, but not a UUID.
 func isWrappedScalar(
 	elem resolution.TypeRef,
 	el resolution.ExpressionValue,
@@ -2991,5 +3038,6 @@ func isWrappedScalar(
 	scalar := el.Kind == resolution.ValueKindInt ||
 		el.Kind == resolution.ValueKindFloat ||
 		el.Kind == resolution.ValueKindString
-	return scalar && !isUUIDZero(elem, el, table)
+	_, isUUID := uuidLiteral(elem, el, table)
+	return scalar && !isUUID
 }

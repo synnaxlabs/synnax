@@ -40,9 +40,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	unique := channeltestutil.UniqueChannelName
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		channeltestutil.Create(ctx, node.DB, channels, &ch)
 		return ch
 	}
 	// stored creates a channel that holds 17 samples a second apart.

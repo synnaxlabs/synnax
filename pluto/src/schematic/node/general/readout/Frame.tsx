@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,12 +12,15 @@ import { type ReactElement, type ReactNode, useRef } from "react";
 
 import { Keepout } from "@/schematic/keepout";
 import { Grid } from "@/schematic/node/common/grid";
+import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Shell } from "@/schematic/node/common/shell";
-import { Primitive } from "@/schematic/node/general/readout/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
+import type { text } from "@/text/aether";
 
 /** The props of each kind of content: a number, text, and the name of an entry. */
 export interface KindProps extends NodeProps<schematic.ReadoutNodeConfig> {
+  /** How the content draws. Its color is absent when the theme picks it. */
+  look: text.Look;
   /** Set while the data type of the channel loads, which leaves the box empty. */
   loading: boolean;
   /** Set when the data type of the channel cannot be read. */
@@ -30,9 +33,15 @@ export interface FrameProps
   extends
     Pick<
       KindProps,
-      "nodeKey" | "name" | "onNameChange" | "onConfigChange" | "selected" | "config"
+      | "nodeKey"
+      | "name"
+      | "onNameChange"
+      | "onConfigChange"
+      | "selected"
+      | "config"
+      | "look"
+      | "deleted"
     >,
-    Pick<Shell.ShellProps, "deleted">,
     Pick<
       Primitive.BoxProps,
       | "width"
@@ -57,6 +66,7 @@ export interface FrameProps
 
 /** Frame is what every kind of content shares: the label, the badges, and the box. */
 export const Frame = ({
+  look,
   width,
   minWidth,
   names,
@@ -70,13 +80,13 @@ export const Frame = ({
   missing,
   unmatched = false,
   unreadable = false,
+  deleted,
   ...rest
 }: FrameProps): ReactElement => {
   const {
     nodeKey,
     onConfigChange,
-    config: { channel, level, inlineSize, orientation },
-    deleted = false,
+    config: { channel, inlineSize, orientation },
   } = rest;
   const reading = useRef<HTMLDivElement>(null);
   // The default width of a number and the names of an entry load after the box mounts.
@@ -92,13 +102,13 @@ export const Frame = ({
       {...rest}
       grid={{ allowRotate: false, ...resize }}
       stale={stale ? [channel] : []}
-      // A deleted channel has its own badge.
-      missing={missing && !deleted ? [channel] : []}
-      unmatched={unmatched && !deleted ? [channel] : []}
-      unreadable={unreadable && !deleted ? [channel] : []}
+      missing={missing ? [channel] : []}
+      unmatched={unmatched ? [channel] : []}
+      unreadable={unreadable ? [channel] : []}
+      deleted={deleted ? [channel] : []}
     >
       <Primitive.Readout
-        level={level}
+        look={look}
         orientation={orientation}
         width={width}
         minWidth={minWidth}

@@ -45,10 +45,10 @@ export const cells = (session: capture.CaptureSession, columns: number): Cells =
   const { page } = session;
   const toolbar = drawer(page);
   const change = toolbar.locator("[aria-label='Change cell type']").first();
-  // Clicking a cell does not reopen a closed toolbar, and V toggles it.
+  // Clicking a cell does not reopen a closed toolbar, and Alt+B toggles it.
   const showToolbar = async (): Promise<void> => {
     await session.settle(200);
-    if (!(await change.isVisible())) await session.press("v");
+    if (!(await change.isVisible())) await session.press("Alt+KeyB");
     await session.waitFor(change);
   };
   const cell = (row: number, column: number): Locator =>

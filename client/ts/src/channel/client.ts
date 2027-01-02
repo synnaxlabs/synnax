@@ -45,6 +45,8 @@ import {
 import { createOf, reduceAll } from "@/channel/reduce";
 import {
   countLimitedResponseZ,
+  countWithinRequestZ,
+  countWithinResponseZ,
   type Key,
   keyZ,
   type Name,
@@ -55,9 +57,11 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   TYPE_RESOURCE_ID,
+  type UnitKey,
   type Use,
   type Where,
 } from "@/channel/types.gen";
+import { UNLABELED_UNIT } from "@/channel/unit";
 import { checksUses, createLines } from "@/channel/where";
 import {
   compareCursors,
@@ -147,6 +151,15 @@ export class Channel {
   readonly description: string;
   /** The project that holds the channel, if any. A global channel has none. */
   readonly project?: project.Key;
+  /** The unit of new samples and of reads, such as psi. Empty when it has none. */
+  readonly unit: string;
+  /**
+   * The text of each unit that the channel has had. {@link UNLABELED_UNIT} is for the
+   * samples from before it had one.
+   */
+  readonly units?: Record<UnitKey, string>;
+  /** The entry of {@link units} that new samples are in. */
+  readonly unitKey: UnitKey;
 
   constructor({
     dataType,
@@ -165,6 +178,9 @@ export class Channel {
     path,
     description = "",
     project: projectKey,
+    unit = "",
+    units,
+    unitKey = UNLABELED_UNIT,
   }: Omit<z.input<typeof payloadZ>, "uses"> & {
     frameClient?: framer.Client;
     channelClient?: Client;
@@ -184,6 +200,9 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.project = projectKey;
+    this.unit = unit;
+    this.units = units ?? undefined;
+    this.unitKey = unitKey;
     this.frameClient = frameClient ?? null;
     this.channelClient = channelClient ?? null;
   }
@@ -216,6 +235,9 @@ export class Channel {
         uses: this.uses,
         description: this.description,
         project: this.project,
+        unit: this.unit,
+        units: this.units,
+        unitKey: this.unitKey,
       },
       { label: "channel payload" },
     );
@@ -267,6 +289,8 @@ export interface RetrieveOptions extends ProjectOptions, query.FetchOptions {}
 export interface LookUpOptions extends ProjectOptions {
   /** Asks for the path of each channel. */
   includePath?: boolean;
+  /** Reads the channels from the Core and not from the cache. */
+  refresh?: boolean;
 }
 
 /** Options for {@link Client.delete}. */
@@ -395,6 +419,19 @@ export class Client extends query.Retriever<
   readonly setGroup: group.SetGroup<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
+  /** Counts the channels of each group that one tick asks for in one request. */
+  private readonly counts = new scheduler.Batcher<group.Key, number>({
+    interval: TimeSpan.ZERO,
+    exec: async (entries) => {
+      const { counts } = await this.cfg.unary.send(
+        "/channel/count-within",
+        { within: entries.map(({ req }) => req) },
+        countWithinRequestZ,
+        countWithinResponseZ,
+      );
+      entries.forEach(({ resolve }, i) => resolve(counts[i]));
+    },
+  });
   /** Reads the paths of the single queries of one window in one request. */
   private readonly pathReads = new scheduler.Batcher<Key>({
     interval: PATH_READ_WINDOW,
@@ -719,11 +756,12 @@ export class Client extends query.Retriever<
    */
   async lookUp(
     lookups: Lookup[],
-    { includePath = false, project }: LookUpOptions = {},
+    { includePath = false, project, refresh = false }: LookUpOptions = {},
   ): Promise<Channel[]> {
     if (lookups.length === 0) return [];
     const keys = lookups.filter((l): l is Key => typeof l === "number");
     if (keys.length === lookups.length) {
+      if (refresh) await this.store.retrieve(keys, { refresh });
       const retrieved = await this.retrieve(
         includePath ? { where: { key: { in: keys } }, includePath } : keys,
       );
@@ -742,7 +780,7 @@ export class Client extends query.Retriever<
       return found;
     }
     const unit = await this.projectKey(project);
-    const cached = this.lookUpCached(lookups, includePath, unit);
+    const cached = refresh ? null : this.lookUpCached(lookups, includePath, unit);
     if (cached != null) return cached;
     const payloads = await this.fetchWithPaths({
       where: lookupWhere(lookups),
@@ -844,6 +882,17 @@ export class Client extends query.Retriever<
       countLimitedResponseZ,
     );
     return count;
+  }
+
+  /**
+   * Retrieves how many channels a group holds, with the channels of every group under
+   * it. It counts only what the caller can retrieve, and a group that is missing or
+   * that the caller cannot retrieve counts zero. Calls in the same tick share one
+   * request.
+   * @internal
+   */
+  async countWithin(within: group.Key): Promise<number> {
+    return await this.counts.enqueue(within);
   }
 
   /** Renames the channels in one transaction, giving each key the name at its index. */

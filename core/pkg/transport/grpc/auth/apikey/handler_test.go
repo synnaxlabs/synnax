@@ -69,6 +69,7 @@ func matchAPIKey(k apikey.APIKey) types.GomegaMatcher {
 		"Name":    Equal(k.Name),
 		"Created": Equal(int64(k.Created)),
 		"Expires": Equal(int64(k.Expires)),
+		"Rotated": Equal(int64(k.Rotated)),
 	}))
 }
 
@@ -80,6 +81,7 @@ var (
 		Name:    "ci",
 		Created: telem.TimeStamp(9),
 		Expires: telem.TimeStampMax,
+		Rotated: telem.TimeStamp(11),
 	}
 )
 
@@ -159,6 +161,31 @@ var _ = Describe("APIKey", func() {
 			))
 			Expect(pb.Token).To(Equal("syk_secret"))
 			Expect(pb.Key).To(matchAPIKey(apiKey))
+		})
+	})
+
+	Describe("APIKey", func() {
+		It("Should leave out the last use and creator of a key with none", func(
+			ctx SpecContext,
+		) {
+			pb := MustSucceed(keyCreate.ResponseTranslator.Forward(
+				ctx,
+				apikey.CreateResponse{Key: apiKey},
+			))
+			Expect(pb.Key.LastUsed).To(BeNil())
+			Expect(pb.Key.CreatedBy).To(BeNil())
+		})
+		It("Should translate the last use and creator", func(ctx SpecContext) {
+			used := apiKey
+			used.LastUsed = new(telem.TimeStamp(12))
+			used.CreatedBy = new(bob.ResourceID())
+			pb := MustSucceed(keyCreate.ResponseTranslator.Forward(
+				ctx,
+				apikey.CreateResponse{Key: used},
+			))
+			Expect(pb.Key.LastUsed).To(HaveValue(Equal(int64(12))))
+			Expect(pb.Key.CreatedBy.Type).To(Equal("user"))
+			Expect(pb.Key.CreatedBy.Key).To(Equal(bob.ResourceID().Key))
 		})
 	})
 

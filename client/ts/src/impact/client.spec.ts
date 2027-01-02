@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { REQUEST_SIZE_LIMIT, RequestTooLarge } from "@synnaxlabs/freighter";
-import { DataType, id } from "@synnaxlabs/x";
+import { DataType, id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +17,7 @@ import { group } from "@/group";
 import { impact } from "@/impact";
 import {
   AccessDeniedError,
+  GlobalLinkError,
   NotFoundError,
   PlanChangedError,
   TooLargeError,
@@ -24,6 +25,7 @@ import {
 } from "@/index";
 import { project } from "@/project";
 import type { query } from "@/query";
+import { status } from "@/status";
 import { task } from "@/task";
 import {
   createTestClient,
@@ -32,7 +34,6 @@ import {
   newStoredChannel,
   waitForCacheCurrent,
 } from "@/testutil";
-import { udp } from "@/udp";
 
 const client = createTestClient();
 
@@ -44,15 +45,16 @@ const createChannel = async (): Promise<channel.Channel> =>
     dataType: DataType.FLOAT32,
   });
 
-const createSocket = async (ch: channel.Key): Promise<udp.socket.Socket> => {
-  const rack = await client.racks.create({ name: id.create() });
-  return await client.udp.sockets.create({
-    rack: rack.key,
-    name: id.create(),
-    local: { port: 5020 },
-    reads: { "entry#message": { channels: { "/lat": ch } } },
+/** Creates a status that ch owns, which goes with ch. */
+const createStatus = async (ch: channel.Key): Promise<status.Status> =>
+  await client.statuses.set({
+    key: id.create(),
+    name: uniqueName("alarm"),
+    variant: "warning",
+    message: "Near its limit",
+    time: TimeStamp.now(),
+    owner: channel.resourceID(ch),
   });
-};
 
 const createReadTask = async (ch: channel.Key): Promise<task.Task> => {
   const rack = await client.racks.create({ name: id.create() });
@@ -76,12 +78,12 @@ const deleteOf = (...keys: channel.Key[]): impact.Change => impact.deleteChannel
 describe("impact", () => {
   it("should plan a delete and apply it with the plan's token", async () => {
     const ch = await createChannel();
-    const socket = await createSocket(ch.key);
+    const owned = await createStatus(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
       {
-        record: udp.socket.resourceID(socket.key),
-        effect: "detach",
+        record: status.resourceID(owned.key),
+        effect: "cascade",
         choices: [],
         notes: [],
       },
@@ -95,7 +97,7 @@ describe("impact", () => {
 
   it("should apply a delete with no token and return its records", async () => {
     const ch = await createChannel();
-    await createSocket(ch.key);
+    await createStatus(ch.key);
     const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
@@ -105,7 +107,7 @@ describe("impact", () => {
   it("should refuse a stale token with the plan as it is now", async () => {
     const ch = await createChannel();
     const stale = await client.impact.plan(deleteOf(ch.key));
-    const socket = await createSocket(ch.key);
+    const owned = await createStatus(ch.key);
     const err = await client.impact
       .apply(deleteOf(ch.key), { token: stale.token })
       .catch((e: unknown) => e);
@@ -113,8 +115,8 @@ describe("impact", () => {
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
       {
-        record: udp.socket.resourceID(socket.key),
-        effect: "detach",
+        record: status.resourceID(owned.key),
+        effect: "cascade",
         choices: [],
         notes: [],
       },
@@ -321,6 +323,49 @@ describe("impact", () => {
       await expect
         .poll(async () => (await client.groups.retrieve({ key: g.key })).parent)
         .toEqual(group.resourceID(parent.key));
+    });
+
+    it("should move a channel and a folder to a project and back to Global", async () => {
+      const { key: proj } = await client.projects.create({ name: id.create() });
+      const g = await createFolder();
+      const top = await createChannel();
+      for (const to of [proj, undefined]) {
+        const change = impact.moveToTier({
+          channels: [top.key],
+          groups: [g.key],
+          project: to,
+        });
+        const planned = await client.impact.plan(change);
+        expect(planned.records).toEqual([
+          channel.resourceID(top.key),
+          group.resourceID(g.key),
+        ]);
+        expect(planned.entries).toEqual([]);
+        await expect(
+          client.impact.apply(change, { token: planned.token }),
+        ).resolves.toEqual(planned);
+        const read = createTestClient();
+        expect((await read.channels.retrieve(top.key)).project).toEqual(to);
+        expect((await read.groups.retrieve({ key: g.key })).parent).toEqual(
+          to == null ? undefined : project.resourceID(to),
+        );
+      }
+    });
+
+    it("should refuse a move that takes a channel away from its calculation", async () => {
+      const source = await createChannel();
+      await client.calculations.create({
+        name: id.create(),
+        expression: `return ${source.name} * 2`,
+      });
+      const { key: proj } = await client.projects.create({ name: id.create() });
+      const err = await client.impact
+        .apply(impact.moveToTier({ channels: [source.key], project: proj }))
+        .catch((e: unknown) => e);
+      expect(GlobalLinkError.matches(err)).toBe(true);
+      expect((err as Error).message).toContain(source.name);
+      const read = await createTestClient().channels.retrieve(source.key);
+      expect(read.project).toBeUndefined();
     });
 
     it("should refuse the token of a folder rename to another name", async () => {

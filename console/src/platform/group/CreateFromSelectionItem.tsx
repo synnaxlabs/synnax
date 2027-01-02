@@ -15,8 +15,8 @@ import { useCreateFromSelection } from "@/platform/group/useCreateFromSelection"
 import type { Tree } from "@/platform/tree";
 
 /**
- * The Group selection item of a tree menu, which moves the selection into a new group.
- * It is absent where the selection cannot be grouped.
+ * The Move to new folder item of a tree menu. It is absent where the selection cannot
+ * be grouped.
  */
 export const CreateFromSelectionItem = (
   props: Tree.ContextMenuProps,

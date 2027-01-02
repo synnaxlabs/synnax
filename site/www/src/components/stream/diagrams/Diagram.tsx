@@ -64,6 +64,17 @@ const Svg = ({ def, state, direction }: SvgProps): ReactElement => {
   const hasStartTab = new Set(def.edges.map((e) => e.to));
 
   const NodeComp = isPill ? PillNode : Node;
+  const TabComp = isPill ? MiniTab : Tab;
+  const pad = isPill ? MINI_TAB_EXTEND : TAB_EXTEND;
+  const styled = def.nodes.map((node) => {
+    const nodeState = deriveNodeState(
+      node.id,
+      state.activeNodes,
+      state.excludedNodes,
+      state.alarmNodes,
+    );
+    return { node, nodeState, colors: resolveNodeColors(nodeState) };
+  });
 
   const pillGlowId = `${uid}-pill-glow`;
 
@@ -95,7 +106,6 @@ const Svg = ({ def, state, direction }: SvgProps): ReactElement => {
         const toActive = state.activeNodes.includes(edge.to);
         const flowing = fromActive || toActive;
         const excluded = state.excludedNodes.includes(edge.from);
-        const pad = isPill ? MINI_TAB_EXTEND : TAB_EXTEND;
         const start = down
           ? { x1: from.x, y1: from.y + from.h / 2 + pad }
           : { x1: from.x + from.w / 2 + pad, y1: from.y };
@@ -116,17 +126,9 @@ const Svg = ({ def, state, direction }: SvgProps): ReactElement => {
       })}
 
       {/* Tabs (behind nodes) */}
-      {def.nodes.map((node) => {
-        const nodeState = deriveNodeState(
-          node.id,
-          state.activeNodes,
-          state.excludedNodes,
-          state.alarmNodes,
-        );
-        const colors = resolveNodeColors(nodeState);
+      {styled.map(({ node, colors }) => {
         const dx = down ? 0 : node.w / 2;
         const dy = down ? node.h / 2 : 0;
-        const TabComp = isPill ? MiniTab : Tab;
         const tabColors = isPill ? { ...colors, ...BLUE_TAB_COLORS } : colors;
         return (
           <g key={`tabs-${node.id}`}>
@@ -153,31 +155,22 @@ const Svg = ({ def, state, direction }: SvgProps): ReactElement => {
       })}
 
       {/* Node bodies (on top) */}
-      {def.nodes.map((node) => {
-        const nodeState = deriveNodeState(
-          node.id,
-          state.activeNodes,
-          state.excludedNodes,
-          state.alarmNodes,
-        );
-        const colors = resolveNodeColors(nodeState);
-        return (
-          <NodeComp
-            key={node.id}
-            x={node.x}
-            y={node.y}
-            w={node.w}
-            h={node.h}
-            label={node.label}
-            icon={node.icon}
-            value={state.nodeValues[node.id]}
-            colors={colors}
-            state={nodeState}
-            direction={direction}
-            filterId={isPill ? pillGlowId : undefined}
-          />
-        );
-      })}
+      {styled.map(({ node, nodeState, colors }) => (
+        <NodeComp
+          key={node.id}
+          x={node.x}
+          y={node.y}
+          w={node.w}
+          h={node.h}
+          label={node.label}
+          icon={node.icon}
+          value={state.nodeValues[node.id]}
+          colors={colors}
+          state={nodeState}
+          direction={direction}
+          filterId={isPill ? pillGlowId : undefined}
+        />
+      ))}
     </svg>
   );
 };

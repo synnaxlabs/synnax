@@ -21,11 +21,12 @@ from synnax import (
     group as group_,
     project as project_,
     rack as rack_,
+    resource,
     secret,
     status as status_,
 )
 from synnax.resource import ID
-from x import filter, telem, validate
+from x import filter, handle as handle_, telem, validate
 from x.filter import shorthand
 
 SECURITY_POLICY_BASIC128_RSA15: Literal["Basic128Rsa15"] = "Basic128Rsa15"
@@ -150,6 +151,7 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
+        handle: Selects by handle.
         name: Selects by name.
         rack: Selects by rack.
         groups: Matches the servers in any of the given groups.
@@ -163,6 +165,7 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
+    handle: filter.String | None = None
     name: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     groups: list[group_.Key] | None = None
@@ -184,6 +187,7 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
+        "handle": filter.StringInput,
         "name": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "groups": group_.Key | list[group_.Key],
@@ -203,7 +207,7 @@ class Cursor(BaseModel):
     """
 
     key: Key
-    name: str | None = None
+    name: resource.Name | None = None
 
 
 class SecuredChannel(BaseModel):
@@ -282,7 +286,7 @@ class Connection(BaseModel):
         secure_channel_lifetime: Is the lifetime of the secure channel.
         session_timeout: Is the timeout of the session.
         read_node_timeout: Is the longest time that reading the details of one node may
-            take. Absent for the Driver default of 20 seconds.
+            take.
     """
 
     endpoint: str = Field(min_length=1)
@@ -299,8 +303,8 @@ class Connection(BaseModel):
     session_timeout: telem.TimeSpan = Field(
         default=telem.TimeSpan(1200000000000), ge=1000000000, le=9223372036854775807
     )
-    read_node_timeout: telem.TimeSpan | None = Field(
-        default=None, gt=0, le=9223372036854775807
+    read_node_timeout: telem.TimeSpan = Field(
+        default=telem.TimeSpan(20000000000), gt=0, le=9223372036854775807
     )
 
 
@@ -309,6 +313,8 @@ class Server(BaseModel):
 
     Attributes:
         key: Uniquely identifies the server.
+        handle: Names the server in files, links, and scripts. It is unique among the
+            devices of its project.
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         connection: Holds the settings that the Driver connects with.
@@ -318,8 +324,11 @@ class Server(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
+    handle: handle_.Handle = Field(
+        max_length=63, pattern="^([a-z_][a-z0-9_]*)?$", default=""
+    )
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
+    name: resource.Name = Field(min_length=1)
     connection: Connection
     status: Status | None = None
     group: group_.Key | None = None

@@ -9,9 +9,9 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
-import { Video } from "@/components/media/Media";
+import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Problem } from "@/components/problem";
-import { mdxOverrides } from "@/components/mdxOverrides";
+import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
 export const components = mdxOverrides;
 
 A TCP read task reads the messages that a device sends on a TCP connection and records
@@ -63,7 +63,8 @@ one device behind a gateway.
 2. Click **Add entry**. The entry reads a new message with no fields. The message goes
    into the ICD that most entries read, or into a new ICD named after the device.
 3. Select the entry. In **Message format**, select the message that the device sends, or
-   select **New JSON message**, **New text message**, or **New binary message**.
+   select **Create JSON message**, **Create text message**, or **Create binary
+   message**.
 4. Click **Open in editor** next to **Message format**. In the ICD editor, set the
    **Framing** at the top. See [framing](/reference/hardware/icds/reference#framing).
 5. Back in the task, click **Add field** for each value of the message. Select a field
@@ -73,9 +74,9 @@ one device behind a gateway.
    crossed out.
 8. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel for each field that the task reads. It names the channel
+The Core creates a channel for each field that the task reads. It names the channel
 after the device, the position of the entry, and the field, such as `Analyzer_1_o2`.
-After the task creates the channel, you can rename it in the **Channel** field.
+After the task creates the channel, you can rename it in **Name**.
 
 To read more than one message in an entry, select the entry and click **Add message**.
 
@@ -84,7 +85,8 @@ To read more than one message in an entry, select the entry and click **Add mess
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```python
 import synnax as sy
@@ -126,7 +128,8 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the channels and the ICD first.
+Create the ICD first. When you configure the task, the Core creates each channel that a
+binding leaves out. To choose the name of a channel, create it first.
 
 ```typescript
 import { icd, tcp } from "@synnaxlabs/client";
@@ -290,13 +293,13 @@ the channel. See [tares](/reference/hardware/scales#tare-an-input).
 
 An entry has these settings:
 
-| Field           | Default | Notes                                                                                                     |
-| --------------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                       |
-| `messages`      | `[]`    | The messages that the entry reads, and the channel and [scale](/reference/hardware/scales) of each field. |
-| `start_request` |         | The message that the task sends each time the connection opens. Absent when the device needs none.        |
-| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.           |
-| `disabled`      | `false` | The task does not read a disabled entry.                                                                  |
+| Field           | Default | Notes                                                                                                                                                                    |
+| --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `icd`           |         | The ICD that holds the messages. **Message format** in the Console.                                                                                                      |
+| `messages`      | `[]`    | The messages that the entry reads, and the channel, [scale](/reference/hardware/scales), and [raw readings](/reference/hardware/scales#save-raw-readings) of each field. |
+| `start_request` |         | The message that the task sends each time the connection opens. Absent when the device needs none.                                                                       |
+| `requests`      | `[]`    | The messages that the task sends, each with the values of its open fields and its `rate` in Hz.                                                                          |
+| `disabled`      | `false` | The task does not read a disabled entry.                                                                                                                                 |
 
 <Divider.Divider x />
 

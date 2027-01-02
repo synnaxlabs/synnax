@@ -14,12 +14,12 @@ import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { type border, box, color, location } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { MouseEvent, ReactElement } from "react";
 
-import { Color } from "@/color";
 import { Content } from "@/table/cells/Cell";
 import { useEditable } from "@/table/cells/editable";
 import { FLEX, middleOf } from "@/table/cells/place";
+import { Text as PText } from "@/text";
 
 /** What the table gives the content of a cell, beside its config. */
 export type VariantProps<C extends table.CellConfig = table.CellConfig> = C & {
@@ -49,43 +49,58 @@ export const Text = ({
   cellKey,
   onChange,
   value,
-  level,
-  weight,
+  textStyle,
   box: b,
   align: place = location.CENTER,
   fill,
   textColor,
 }: VariantProps<table.TextCellConfig>): ReactElement => {
   const editable = useEditable();
-  const resolve = Color.useResolve();
   const t = Theming.use();
-  const text = resolve(textColor) ?? theme.textOn(t, t.colors.text, fill);
+  const look = PText.useLook(textStyle, textColor);
+  const text = look.color ?? theme.textOn(t, t.colors.text, fill);
   const handleValueChange = (value: string) =>
-    onChange({ variant: "text", value, level, weight, textColor });
-  const { size, lineHeight } = t.typography[level];
-  const { base } = t.sizes;
+    onChange({ variant: "text", value, textStyle, textColor });
   const height = box.height(b);
-  const middle = middleOf(t, { place, height, size: size * base });
+  const middle = middleOf(t, { place, height, size: look.size });
+  // A line taller than the cell takes the height of the cell, so its text stays in the
+  // middle.
+  const line = Math.min(theme.lineHeight(t, look.size), height);
   // The first line of text at the top, or the last one at the bottom, is level with a
   // number there.
-  const inset = Math.min(middle, height - middle) - (lineHeight * base) / 2;
-  const editableStyle = {
-    justifyContent: FLEX[place.x],
-    alignItems: FLEX[place.y],
-    textAlign: place.x,
-    paddingBlock: place.y === "center" ? 0 : Math.max(0, inset),
+  const inset =
+    place.y === "center"
+      ? 0
+      : Math.max(0, Math.min(middle, height - middle) - line / 2);
+  const lines = Math.floor((height - inset) / line);
+  const cut = lines > 1 ? { lineClamp: lines } : { overflow: "fade" as const };
+  const handleDoubleClick = ({ currentTarget }: MouseEvent): void => {
+    if (editable) BaseText.edit(textID(cellKey), currentTarget);
   };
   return (
-    <Content kind="text">
+    <Content
+      kind="text"
+      style={{ alignItems: FLEX[place.y] }}
+      onDoubleClick={handleDoubleClick}
+    >
       <BaseText.Editable
         id={textID(cellKey)}
-        level={level}
         value={value}
-        weight={weight}
+        weight={look.weight}
         color={color.cssString(text)}
         onChange={handleValueChange}
-        style={editableStyle}
-        allowDoubleClick={editable}
+        style={{
+          // Cut text shows its start, wherever it is.
+          justifyContent: `safe ${FLEX[place.x]}`,
+          textAlign: place.x,
+          fontSize: `${look.size}px`,
+          lineHeight: `${line}px`,
+          minHeight: line,
+          marginTop: place.y === "top" ? inset : 0,
+          marginBottom: place.y === "bottom" ? inset : 0,
+        }}
+        {...cut}
+        allowDoubleClick={false}
         allowEmpty
         outline={false}
       />

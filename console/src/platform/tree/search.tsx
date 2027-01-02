@@ -9,7 +9,7 @@
 
 import "@/platform/tree/search.css";
 
-import { resource } from "@synnaxlabs/client";
+import type { resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -62,13 +62,16 @@ export interface UseMatches<F = never> {
   (query: SearchQuery<F> | null): Matches[];
 }
 
-/** Converts a Flux result into the matches of one source. */
+/** Converts a Flux result into the matches of one source, each item to its hits. */
 export const toMatches = <T extends state.State>(
   result: Flux.Result<T[]>,
-  convert: (item: T) => Hit,
+  convert: (item: T) => Hit | Hit[],
 ): Matches => {
   if (result.variant === "success")
-    return { variant: "success", resources: result.data.map(convert) };
+    return {
+      variant: "success",
+      resources: result.data.flatMap((item) => convert(item)),
+    };
   if (result.variant === "error")
     return { variant: "error", description: result.status.description };
   return { variant: "loading" };
@@ -95,6 +98,8 @@ export type PlacementResult =
 export interface PlacementQuery {
   matches: Hit[];
   root: resource.ID;
+  /** A record whose folders also show at the top, such as the open project. */
+  top?: resource.ID;
 }
 
 /** Places the matches under the root. A null query places nothing. */
@@ -234,7 +239,7 @@ export const SearchField = ({ search }: SearchFieldProps): ReactElement => {
         <Toolbar.ToggleAction
           value={layout === "groups"}
           onChange={(groups) => setLayout(groups ? "groups" : "flat")}
-          tooltip="Show in groups"
+          tooltip="Show in folders"
         >
           <Icon.TreeView />
         </Toolbar.ToggleAction>
@@ -269,12 +274,12 @@ export const MatchProvider = ({ value, children }: MatchProviderProps) => (
 export const useHighlight = (): string | undefined => use(MatchContext)?.term;
 
 export interface MatchGroupProps {
-  id: resource.ID;
+  itemKey: string;
 }
 
 /** Shows the group of a match in the flat layout. Renders nothing elsewhere. */
-export const MatchGroup = ({ id }: MatchGroupProps): ReactElement | null => {
-  const name = use(MatchContext)?.groups.get(resource.idToString(id));
+export const MatchGroup = ({ itemKey }: MatchGroupProps): ReactElement | null => {
+  const name = use(MatchContext)?.groups.get(itemKey);
   if (name == null) return null;
   return (
     <Text.Text

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/analyzer/units"
 	"github.com/synnaxlabs/arc/compiler/context"
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	"github.com/synnaxlabs/arc/compiler/statement"
@@ -152,6 +153,33 @@ var _ = Describe("Statement Compiler", func() {
 				OpI64Const, int64(42),
 				OpReturn,
 			))
+		})
+
+		It("Should compile a series literal in the unit of the output", func(
+			bCtx SpecContext,
+		) {
+			ms := MustBeOK(units.Resolve("ms"))
+			Expect(compileInFunction(
+				bCtx, "return [2s]", types.Series(types.WithUnit(types.I64(), ms)),
+			)).To(ContainSubstring(string([]byte{byte(OpI64Const), 0xd0, 0x0f})))
+		})
+
+		It("Should return the error of an expression that does not compile", func(
+			bCtx SpecContext,
+		) {
+			block := MustSucceed(parser.ParseBlock("{ return missing }"))
+			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
+			aCtx.Scope = MustSucceed(aCtx.Scope.Add(aCtx, symbol.Symbol{
+				Name: "testFunc",
+				Kind: symbol.KindFunction,
+			}))
+			analyzer.AnalyzeBlock(aCtx)
+			ctx := context.NewRoot(
+				bCtx, aCtx.Scope, aCtx.TypeMap, resolve.NewResolver(),
+			)
+			Expect(statement.CompileBlock(ctx.Child(block))).Error().To(
+				MatchError(ContainSubstring("failed to compile return expression")),
+			)
 		})
 	})
 
@@ -907,6 +935,37 @@ var _ = Describe("Statement Compiler", func() {
 		),
 	)
 
+	DescribeTable(
+		"Compound assignment between units",
+		func(bCtx SpecContext, op, t string, instructions ...any) {
+			source := "a " + t + " s := 2\nb " + t + " ms := 7\nb " + op + " a"
+			Expect(compileBlock(bCtx, source)).To(MatchOpcodes(instructions...))
+		},
+		Entry("a quotient of a narrow integer in i64", "/=", "i32",
+			OpI32Const, int32(2), OpLocalSet, 0,
+			OpI32Const, int32(7), OpLocalSet, 1,
+			OpLocalGet, 1, OpI64ExtendI32S,
+			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
+			OpI64TruncSatF64S,
+			OpI64DivS, OpI32WrapI64, OpLocalSet, 1,
+		),
+		Entry("a remainder of a narrow integer in i64", "%=", "i32",
+			OpI32Const, int32(2), OpLocalSet, 0,
+			OpI32Const, int32(7), OpLocalSet, 1,
+			OpLocalGet, 1, OpI64ExtendI32S,
+			OpLocalGet, 0, OpF64ConvertI32S, OpF64Const, float64(1000), OpF64Mul,
+			OpI64TruncSatF64S,
+			OpI64RemS, OpI32WrapI64, OpLocalSet, 1,
+		),
+		Entry("a sum in the unit of the variable", "+=", "i64",
+			OpI64Const, int64(2), OpLocalSet, 0,
+			OpI64Const, int64(7), OpLocalSet, 1,
+			OpLocalGet, 1,
+			OpLocalGet, 0, OpI64Const, int64(1000), OpI64Mul,
+			OpI64Add, OpLocalSet, 1,
+		),
+	)
+
 	Describe("Compound string concatenation", func() {
 		var sLit, sConcat uint64
 		compileStr := func(bCtx SpecContext, source string) []byte {
@@ -1121,31 +1180,45 @@ var _ = Describe("Statement Compiler", func() {
 		})
 	})
 
+	// importsOf compiles the statements of source and returns the host functions that
+	// they import.
+	importsOf := func(bCtx SpecContext, source string) []string {
+		GinkgoHelper()
+		block := MustSucceed(parser.ParseBlock("{\n" + source + "\n}"))
+		aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
+		MustSucceed(aCtx.Scope.Add(aCtx, symbol.Symbol{
+			Name: "testFunc",
+			Kind: symbol.KindFunction,
+		}))
+		aCtx.Scope = MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
+		analyzer.AnalyzeBlock(aCtx)
+		Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
+		Expect(aCtx.Constraints.Unify()).To(Succeed())
+		for node, t := range aCtx.TypeMap {
+			aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(t)
+		}
+		ctx := context.NewRoot(
+			bCtx,
+			aCtx.Scope,
+			aCtx.TypeMap,
+			resolve.NewResolver(),
+		)
+		Expect(statement.CompileBlock(ctx.Child(block))).To(BeFalse())
+		FinalizeContext(ctx)
+		return ImportNames(bCtx, ctx.Module)
+	}
+
+	It("Should convert a series that a compound assignment adds", func(
+		bCtx SpecContext,
+	) {
+		Expect(importsOf(bCtx, "a := [1s, 2s]\nm := [1ms, 2ms]\nm += a")).To(
+			ContainElement("element_mul_i64"),
+		)
+	})
+
 	DescribeTable("Should set an element of a stateful series in its state",
 		func(bCtx SpecContext, write string) {
-			block := MustSucceed(parser.ParseBlock("{\ns series i64 $= [1, 2]\n" +
-				write + "\n}"))
-			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
-			MustSucceed(aCtx.Scope.Add(aCtx, symbol.Symbol{
-				Name: "testFunc",
-				Kind: symbol.KindFunction,
-			}))
-			aCtx.Scope = MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
-			analyzer.AnalyzeBlock(aCtx)
-			Expect(aCtx.Diagnostics).To(HaveNoDiagnostics())
-			Expect(aCtx.Constraints.Unify()).To(Succeed())
-			for node, t := range aCtx.TypeMap {
-				aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(t)
-			}
-			ctx := context.NewRoot(
-				bCtx,
-				aCtx.Scope,
-				aCtx.TypeMap,
-				resolve.NewResolver(),
-			)
-			Expect(statement.CompileBlock(ctx.Child(block))).To(BeFalse())
-			FinalizeContext(ctx)
-			names := ImportNames(bCtx, ctx.Module)
+			names := importsOf(bCtx, "s series i64 $= [1, 2]\n"+write)
 			Expect(names).To(ContainElement("set_series_element_i64"))
 			Expect(names).ToNot(ContainElement("store_series_i64"))
 		},

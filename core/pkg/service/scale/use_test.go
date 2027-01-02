@@ -63,7 +63,7 @@ var _ = Describe("Use", func() {
 			Entry("the slope", 125, true, "curve", "slope"),
 			Entry("the raw unit", "mV", true, "raw_unit"),
 			Entry("the name", "PT-105", false, "name"),
-			Entry("the scaled unit", "bar", false, "scaled_unit"),
+			Entry("the scaled unit", "bar", true, "scaled_unit"),
 			Entry("the serial number", "88213", false, "serial_number"),
 		)
 
@@ -105,7 +105,7 @@ var _ = Describe("Use", func() {
 		It("Should refuse a config that uses a scale on a port in another unit", func(
 			ctx SpecContext,
 		) {
-			check := svc.CheckReferences(usesOf)
+			check := svc.CheckUnitsOf(usesOf)
 			use := scale.Use{Name: "port AIN0", Unit: "V", Scale: pt104.Key}
 			Expect(check(ctx, tx, &config{uses: []scale.Use{use}})).To(Succeed())
 			use.Unit = "K"
@@ -142,7 +142,7 @@ var _ = Describe("Use", func() {
 			Entry("of another kind", "K"),
 		)
 
-		DescribeTable("Should compare the units that only a port reads in",
+		DescribeTable("Should compare the units that a port reads in",
 			func(ctx SpecContext, port, raw string, same bool) {
 				sc := scale.Scale{Name: "LC-203", RawUnit: raw, Curve: line}
 				Expect(createOne(ctx, w, &sc)).To(Succeed())
@@ -163,7 +163,11 @@ var _ = Describe("Use", func() {
 			Entry("a resistance and a voltage", "Ω", "V", false),
 			Entry("two names of a degree", "°", "deg", true),
 			Entry("a degree and a radian", "°", "rad", false),
-			Entry("a unit and text that names no unit", "mV/V", "counts", true),
+			Entry("a unit and text that names no unit", "mV/V", "divisions", true),
+			Entry("two ways to write one unit", "°C", "degC", true),
+			Entry("strain and a millionth of it", "strain", "µε", false),
+			Entry("a force that NI calls pounds", "lb", "lbf", true),
+			Entry("an acceleration that NI calls g", "g", "g₀", true),
 		)
 
 		It("Should pass a scale that does not say its raw unit", func(

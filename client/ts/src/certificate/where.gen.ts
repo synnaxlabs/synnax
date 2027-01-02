@@ -30,10 +30,11 @@ export type Lines = filter.Lines<Certificate, Where, "racks" | "keyed">;
 const matcher = /* @__PURE__ */ filter.createMatcher<
   Certificate,
   Where,
-  "key" | "name" | "source",
+  "key" | "handle" | "name" | "source",
   keyof Lines
 >({
   key: filter.matchesSet,
+  handle: filter.matchesString,
   name: filter.matchesString,
   source: filter.matchesSet,
 });
@@ -55,6 +56,8 @@ export const serverComputed: (lines: Lines, where?: Where) => boolean =
 const inputsShape = {
   /** key selects by key. */
   key: filter.setInputZ(keyZ).exactOptional(),
+  /** handle selects by handle. */
+  handle: filter.stringInputZ.exactOptional(),
   /** name selects by name. */
   name: filter.stringInputZ.exactOptional(),
   /** source selects by source. */
@@ -98,11 +101,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(
 ): RetrieveInputZ<O> =>
   filter.fieldsInputZ(
     { ...filter.treeInputShape(whereInputZ), ...inputs, ...options },
-    ["and", "or", "not", "key", "name", "source", "racks", "keyed"],
+    ["and", "or", "not", "key", "handle", "name", "source", "racks", "keyed"],
   );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
-export const LIST_FIELDS: readonly string[] = ["key", "name", "source"];
+export const LIST_FIELDS: readonly string[] = ["key", "handle", "name", "source"];
 
 const orderer = /* @__PURE__ */ filter.createOrderer(
   (record: Certificate): Cursor => ({ key: record.key }),

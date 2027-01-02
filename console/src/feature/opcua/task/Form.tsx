@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/task/Task.css";
 
-import { channel, opcua, type Synnax } from "@synnaxlabs/client";
+import { type channel, opcua, type Synnax } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -21,7 +21,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { deep, primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import { deep, strings, TimeSpan } from "@synnaxlabs/x";
 import { type FC, useState } from "react";
 
 import { Device } from "@/feature/opcua/device";
@@ -46,14 +46,6 @@ export interface ChannelGetter<C extends Channel> {
   ): { path: deep.Target<channel.Key>; label: string; id: string };
 }
 
-/**
- * @returns the name that deploying gives a new channel of an entry, or undefined when
- * the entry and its node have no name.
- */
-export interface ChannelNamer {
-  (entry: Pick<Channel, "name" | "nodeName">): string | undefined;
-}
-
 /** @returns where a channel keeps its scale and saves its raw readings. */
 export interface ScalingGetter<C extends Channel> {
   (channel: deep.Path<C>): Scale.Paths;
@@ -65,7 +57,6 @@ interface ChannelListItemProps<C extends Channel> extends Omit<
 > {
   children: Component.RenderProp<ExtraItemProps<C>>;
   getChannel: ChannelGetter<C>;
-  channelName: ChannelNamer;
   getScaling?: ScalingGetter<C>;
   path: deep.Path<C>;
   /** Every channel of the task. */
@@ -75,7 +66,6 @@ interface ChannelListItemProps<C extends Channel> extends Omit<
 const ChannelListItem = <C extends Channel>({
   children,
   getChannel,
-  channelName,
   getScaling,
   path,
   channels,
@@ -89,10 +79,6 @@ const ChannelListItem = <C extends Channel>({
   const [scaling, setScaling] = useState(false);
   const { path: channelPath, label, id } = getChannel(path, rest.itemKey);
   const channelKey = Form.useFieldValue(channelPath, { optional: true }) ?? 0;
-  const defaultName = Task.usePlannedChannelName(
-    channelPath,
-    item == null ? "" : channelName(item),
-  );
   if (item == null) return null;
   const { nodeName, nodeId } = item;
   const opcNode = nodeId.length > 0 ? nodeId : "No node selected";
@@ -116,8 +102,9 @@ const ChannelListItem = <C extends Channel>({
           level="p"
           channel={channelKey}
           id={id}
+          path={channelPath}
           namePath={fields.name}
-          defaultName={defaultName}
+          skipped={item.disabled}
         />
         <Flex.Box x align="center" gap="tiny">
           <Icon.Variable color={9} />
@@ -161,8 +148,7 @@ const ChannelListItem = <C extends Channel>({
         <Scale.Drawer
           {...paths}
           channels={channels}
-          channel={channelKey}
-          defaultName={defaultName ?? ""}
+          channelPath={channelPath}
           tareable={tareable}
           skipped={item.disabled}
         />
@@ -303,39 +289,24 @@ const findVariables = async (
   folders: Device.ScannedNode[],
 ): Promise<Search> => {
   const search: Search = { nodes: [], truncated: false, skipped: [] };
-  const args = Device.targetArgs(target);
   // The Driver runs one scan command at a time, so a search sent before the last one
   // ends would spend its timeout in the queue.
   for (const folder of folders) {
-    const { channels, truncated, skipped } = await Device.executeScanCommand(
-      client,
-      target.rack,
-      {
-        type: Device.BROWSE_VARIABLES_COMMAND_TYPE,
-        args: { ...args, node_id: folder.nodeId },
-        schema: Device.browseVariablesResponseZ,
+    const { variables, truncated, skipped } =
+      await client.opcua.servers.browseVariables(target, {
+        nodeID: folder.nodeId,
         timeout: SEARCH_TIMEOUT,
-      },
-    );
-    channels.forEach(({ path, ...node }) =>
-      search.nodes.push({ ...node, name: [folder.name, ...path].join("_") }),
+      });
+    variables.forEach(({ path, ...node }) =>
+      search.nodes.push({
+        ...Device.toScannedNode(node),
+        name: [folder.name, ...path].join("_"),
+      }),
     );
     search.truncated ||= truncated;
     search.skipped.push(...skipped);
   }
   return search;
-};
-
-const deployName = ({ name, nodeName }: Channel): string =>
-  channel.escapeInvalidName(primitive.isNonZero(name) ? name : nodeName, true);
-
-// The Core accepts two channels with one name, so a new channel gets a number at the
-// end of its node name when the task already has the name.
-const withFreeName = <C extends Channel>(ch: C, names: Set<string>): C => {
-  let free = ch;
-  for (let i = 2; names.has(deployName(free)); i++)
-    free = { ...ch, nodeName: `${ch.nodeName}_${i}` };
-  return free;
 };
 
 /** @returns why the found variables are not every variable, if they are not. */
@@ -345,7 +316,9 @@ const describeMissing = ({ truncated, skipped }: Search): string | undefined => 
   const count = skipped.length;
   if (count > 0)
     notes.push(
-      `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
+      strings.completeSentence(
+        `Some variables are missing from ${strings.count(count, "object")}. First reason: ${skipped[0]}`,
+      ),
     );
   return notes.length === 0 ? undefined : notes.join(" ");
 };
@@ -359,7 +332,6 @@ interface ChannelListProps<C extends Channel> extends Pick<
   /** @returns the channel of a node, or null if the task cannot hold it. */
   convertNodeToChannel: (node: Device.ScannedNode) => C | null;
   getChannel: ChannelGetter<C>;
-  channelName: ChannelNamer;
   /** Absent for a task that takes no scales. */
   getScaling?: ScalingGetter<C>;
   /** True when the task can have a time node, which adds a CSV time column. */
@@ -371,7 +343,6 @@ const ChannelList = <C extends Channel>({
   children,
   convertNodeToChannel,
   getChannel,
-  channelName,
   getScaling,
   timed,
   ...rest
@@ -380,16 +351,14 @@ const ChannelList = <C extends Channel>({
   const { path } = rest;
   const fieldListReturn = Form.useFieldList(path);
   const { data, push } = fieldListReturn;
+  const addChannels = Task.useAddChannels(path);
   const newChannels = (nodes: Device.ScannedNode[]): C[] => {
     const channels = ctx.get(path).value;
     const held = new Set(channels.map(Device.nodeIdentity));
-    const names = new Set(channels.map(deployName));
     return nodes.map(convertNodeToChannel).flatMap((ch) => {
       if (ch == null || held.has(Device.nodeIdentity(ch))) return [];
       held.add(Device.nodeIdentity(ch));
-      const free = withFreeName(ch, names);
-      names.add(deployName(free));
-      return [free];
+      return [ch];
     });
   };
   const addFound = PlatformDevice.useAddFound({
@@ -415,7 +384,7 @@ const ChannelList = <C extends Channel>({
     const dropped = items.filter(isOwnNode);
     const variables = dropped.filter(isVariable);
     const folders = dropped.filter(isFolder);
-    push(newChannels(variables.map(({ data }) => data)));
+    addChannels(newChannels(variables.map(({ data }) => data)));
     if (folders.length > 0) addFolders(folders.map(({ data }) => data));
     return [...variables, ...folders];
   };
@@ -436,7 +405,6 @@ const ChannelList = <C extends Channel>({
       key={key}
       {...p}
       getChannel={getChannel}
-      channelName={channelName}
       getScaling={getScaling}
       path={path[p.itemKey]}
       channels={path}
@@ -458,7 +426,6 @@ const ChannelList = <C extends Channel>({
       }
       selected={selected}
       listItem={listItem}
-      resolve={null}
       grow
       {...rest}
       {...(isPreview ? {} : haulProps)}
@@ -475,7 +442,6 @@ export interface FormProps<C extends Channel>
     Pick<ChannelListProps<C>, "timed" | "tareable" | "getScaling"> {
   children?: Component.RenderProp<ExtraItemProps<C>>;
   getChannel: ChannelGetter<C>;
-  channelName: ChannelNamer;
 }
 
 interface BodyProps<C extends Channel>
@@ -486,7 +452,6 @@ const Body = <C extends Channel>({
   convertNodeToChannel,
   children = () => null,
   getChannel,
-  channelName,
   getScaling,
   contextMenuItems,
   path,
@@ -501,7 +466,6 @@ const Body = <C extends Channel>({
         target={target}
         convertNodeToChannel={convertNodeToChannel}
         getChannel={getChannel}
-        channelName={channelName}
         getScaling={getScaling}
         contextMenuItems={contextMenuItems}
         path={path}

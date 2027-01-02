@@ -31,8 +31,20 @@ const Latest = v4.Version
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ReadConfigLadder = imex.Ladder[ReadConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "modbus.ReadConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "modbus_server"},
+		{Path: "channels.*.channel", Type: "channel"},
+		{
+			Path:     "channels.*.scale",
+			Type:     "scale",
+			Union:    "channels.*.type",
+			Variants: []string{"holding_register", "input_register"},
+		},
+		{Path: "channels.*.raw.channel", Type: "channel"},
+	},
 	Decode: decodeReadConfig,
 }
 
@@ -94,8 +106,13 @@ func decodeReadConfig(
 // WriteConfigLadder decodes WriteConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var WriteConfigLadder = imex.Ladder[WriteConfig]{
-	First:  v1.Version,
-	Latest: Latest,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "modbus.WriteConfig",
+	Links: []imex.Link{
+		{Path: "device", Type: "modbus_server"},
+		{Path: "channels.*.channel", Type: "channel"},
+	},
 	Decode: decodeWriteConfig,
 }
 
@@ -157,9 +174,10 @@ func decodeWriteConfig(
 // ScanConfigLadder decodes ScanConfig bodies stamped at any exported version and
 // migrates them to the current shape.
 var ScanConfigLadder = imex.Ladder[ScanConfig]{
-	First:  v1.Version,
-	Latest: Latest,
-	Decode: decodeScanConfig,
+	First:      v1.Version,
+	Latest:     Latest,
+	Definition: "modbus.ScanConfig",
+	Decode:     decodeScanConfig,
 }
 
 func decodeScanConfig(

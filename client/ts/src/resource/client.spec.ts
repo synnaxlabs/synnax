@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, Series, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { channel } from "@/channel";
@@ -278,6 +279,32 @@ describe("Resource", () => {
       await waitForStreamLive(client.connection);
       await client.linePlots.rename(plot.key, "renamed");
       await expect.poll(() => latest?.name).toEqual("renamed");
+    });
+
+    it("should read only the key of a change", () => {
+      const { cache } = createStreamedCache();
+      const createTable = vi.spyOn(cache, "createTable");
+      new resource.Client({
+        unary: { send: vi.fn(), use: vi.fn() },
+        cache,
+        channels: { table: { set: "table_set", delete: "table_delete" } } as Record<
+          resource.Type,
+          resource.Channels | null
+        >,
+      });
+      const [{ listen }] = mustAt(createTable.mock.calls, 0);
+      const listener = listen
+        ?.map((spec) => spec.bind(mustAt(createTable.mock.results, 0).value))
+        .find(({ channel }) => channel === "table_set");
+      const readActions = vi.fn(() => []);
+      const sample = {
+        key: "k",
+        get actions() {
+          return readActions();
+        },
+      };
+      expect(listener?.skim?.(sample)).toEqual({ key: "k" });
+      expect(readActions).not.toHaveBeenCalled();
     });
 
     it("should show a rename that arrives during the first read", async () => {

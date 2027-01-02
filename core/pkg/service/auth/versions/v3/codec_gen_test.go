@@ -26,6 +26,35 @@ import (
 )
 
 var _ = Describe("Codec", func() {
+	Describe("EndedSession", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v3.EndedSession) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v3.EndedSession
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v3.EndedSession{
+				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Hash:   []byte{2, 3, 4},
+				Reason: v3.EndReason("revoked"),
+				Time:   telem.TimeStamp(5),
+			}),
+			Entry("zero values", v3.EndedSession{
+				Key:    uuid.Nil(),
+				Hash:   nil,
+				Reason: v3.EndReason(""),
+				Time:   telem.TimeStamp(0),
+			}),
+		)
+		It("should keep the stored name", func() {
+			Expect(types.Name[v3.EndedSession]()).To(Equal("EndedSession"))
+			Expect(types.Name[*v3.EndedSession]()).To(Equal("EndedSession"))
+		})
+	})
 	Describe("Session", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v3.Session) {
@@ -61,6 +90,28 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeEndedSession(b *testing.B) {
+	seed := v3.EndedSession{
+		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Hash:   []byte{2, 3, 4},
+		Reason: v3.EndReason("revoked"),
+		Time:   telem.TimeStamp(5),
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v3.EndedSession
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeSession(b *testing.B) {
 	seed := v3.Session{
 		Key:               uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -83,6 +134,55 @@ func BenchmarkEncodeDecodeSession(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzDecodeEndedSession(f *testing.F) {
+	{
+		seed := v3.EndedSession{
+			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Hash:   []byte{2, 3, 4},
+			Reason: v3.EndReason("revoked"),
+			Time:   telem.TimeStamp(5),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v3.EndedSession{
+			Key:    uuid.Nil(),
+			Hash:   nil,
+			Reason: v3.EndReason(""),
+			Time:   telem.TimeStamp(0),
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v3.EndedSession
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v3.EndedSession
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
 }
 
 func FuzzDecodeSession(f *testing.F) {

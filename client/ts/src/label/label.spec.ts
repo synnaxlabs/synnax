@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, id, uuid } from "@synnaxlabs/x";
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -58,6 +59,13 @@ describe("Label", () => {
       });
       expect(await client.labels.retrieve(v.name)).toEqual(v);
     });
+    it("should retrieve a label by its handle", async () => {
+      const v = await client.labels.create({
+        name: `Abort ${id.create()}`,
+        color: { type: "fixed", value: "#E774D0" },
+      });
+      expect(await client.labels.retrieve({ handle: v.handle })).toEqual([v]);
+    });
     it("should retrieve labels by a list of names", async () => {
       const prefix = `named-labels-${id.create()}`;
       const created = await client.labels.create([
@@ -90,10 +98,12 @@ describe("Label", () => {
     });
     it("should retrieve labels by where", async () => {
       const prefix = `where-label-${id.create()}`;
-      const [item, attached] = await client.labels.create([
+      const created = await client.labels.create([
         { name: `${prefix}-item`, color: { type: "fixed", value: "#E774D0" } },
         { name: `${prefix}-attached`, color: { type: "fixed", value: "#E774D0" } },
       ]);
+      const item = mustAt(created, 0);
+      const attached = mustAt(created, 1);
       const labels = await client.labels.retrieve({
         where: {
           name: { regex: `^${prefix}` },
@@ -104,10 +114,12 @@ describe("Label", () => {
     });
     it("should retrieve labels by a flat filter", async () => {
       const prefix = `flat-label-${id.create()}`;
-      const [item, attached] = await client.labels.create([
+      const created = await client.labels.create([
         { name: `${prefix}-item`, color: { type: "fixed", value: "#E774D0" } },
         { name: `${prefix}-attached`, color: { type: "fixed", value: "#E774D0" } },
       ]);
+      const item = mustAt(created, 0);
+      const attached = mustAt(created, 1);
       const params: label.RetrieveMultipleParams = {
         name: { regex: `^${prefix}` },
         not: { key: { eq: attached.key } },
@@ -125,10 +137,12 @@ describe("Label", () => {
     });
     it("should return one label for a plain name beside other fields", async () => {
       const prefix = `one-label-${id.create()}`;
-      const [item, attached] = await client.labels.create([
+      const created = await client.labels.create([
         { name: `${prefix}-item`, color: { type: "fixed", value: "#E774D0" } },
         { name: `${prefix}-attached`, color: { type: "fixed", value: "#E774D0" } },
       ]);
+      const item = mustAt(created, 0);
+      const attached = mustAt(created, 1);
       const retrieved: label.Label = await client.labels.retrieve({
         name: attached.name,
         key: [item.key, attached.key],
@@ -235,10 +249,12 @@ describe("Label", () => {
 
   describe("delete", () => {
     it("should detach a deleted label from the statuses that hold it", async () => {
-      const [kept, deleted] = await client.labels.create([
+      const created = await client.labels.create([
         { name: `Kept ${id.create()}`, color: { type: "fixed", value: "#E774D0" } },
         { name: `Deleted ${id.create()}`, color: { type: "fixed", value: "#E774D0" } },
       ]);
+      const kept = mustAt(created, 0);
+      const deleted = mustAt(created, 1);
       const st = await client.statuses.set({
         variant: "info",
         message: `st-${id.create()}`,

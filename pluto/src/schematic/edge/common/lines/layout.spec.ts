@@ -16,6 +16,7 @@ import { Route } from "@/schematic/edge/common/route";
 import { GroupBox } from "@/schematic/node/groupBox";
 
 const SIZE = { width: 40, height: 40 };
+const LOOK = { size: 10, weight: 400 };
 
 const body = (
   key: string,
@@ -237,7 +238,7 @@ describe("Lines.layout", () => {
   });
 
   it("should write a pipe's label above its line", () => {
-    const labeled = { ...A_TO_B, label: { text: "N2", size: 10, positions: [] } };
+    const labeled = { ...A_TO_B, label: { text: "N2", look: LOOK, positions: [] } };
     const ln = layout([A, B], [labeled]).get("ab")!;
     expect(ln.labels.map(({ text, at }) => ({ text, at }))).toEqual([
       { text: "N2", at: { x: 220, y: 8 } },
@@ -246,7 +247,7 @@ describe("Lines.layout", () => {
   });
 
   it("should write no label for a pipe whose label text is blank", () => {
-    const blank = { ...A_TO_B, label: { text: "  ", size: 10, positions: [] } };
+    const blank = { ...A_TO_B, label: { text: "  ", look: LOOK, positions: [] } };
     const ln = layout([A, B], [blank]).get("ab")!;
     expect(ln.labels).toEqual([]);
     expect(ln.labelGroup).toBeUndefined();
@@ -255,7 +256,7 @@ describe("Lines.layout", () => {
   it("should write a label over a symbol that lines route through", () => {
     const frame = box.construct({ x: 120, y: -40 }, { width: 140, height: 120 });
     const group = { ...body("group", box.topLeft(frame), "through"), box: frame };
-    const labeled = { ...A_TO_B, label: { text: "N2", size: 10, positions: [] } };
+    const labeled = { ...A_TO_B, label: { text: "N2", look: LOOK, positions: [] } };
     const ln = layout([A, B, group], [labeled]).get("ab")!;
     expect(ln.labels.map(({ at }) => at)).toEqual([{ x: 220, y: 8 }]);
   });
@@ -605,13 +606,13 @@ describe("Lines.layout", () => {
     expect(lines.get("ab")!.points).toContainEqual({ x: 300, y: 225 });
     const routed = lines.get("cd")!.points;
     const clear = Lines.tubeWidth(2) + Route.DEFAULT_OPTIONS.gap;
-    routed.slice(1).forEach((q, i) => {
+    for (const [i, q] of routed.slice(1).entries()) {
       const p = routed[i];
-      if (Math.abs(p.y - q.y) > 0.01) return;
+      if (Math.abs(p.y - q.y) > 0.01) continue;
       if (Math.max(p.x, q.x) <= 100 - clear || Math.min(p.x, q.x) >= 300 + clear)
-        return;
+        continue;
       expect(Math.abs(p.y - 225)).toBeGreaterThanOrEqual(clear);
-    });
+    }
   });
 
   it("should meet lines at the center of a junction as one straight tee", () => {

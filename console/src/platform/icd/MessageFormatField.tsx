@@ -43,9 +43,9 @@ const NONE = "none";
 const JSON_ONLY: readonly payload.Format[] = ["json"];
 
 const CREATE_TEXTS: Record<payload.Format, string> = {
-  json: "New JSON message",
-  text: "New text message",
-  binary: "New binary message",
+  json: "Create JSON message",
+  text: "Create text message",
+  binary: "Create binary message",
 };
 
 const createKey = (format: payload.Format): string => `new/${format}`;
@@ -135,7 +135,7 @@ export interface MessageFormatFieldProps extends Pick<
   formats?: readonly payload.Format[];
   /**
    * Creates an empty message of the format in the ICD of icdKey. When given, the field
-   * offers a pinned create item, such as "New text message", for each format that it
+   * offers a pinned create item, such as "Create text message", for each format that it
    * lists, unless the ICD's form is in preview.
    */
   onCreate?: (format: payload.Format) => void;

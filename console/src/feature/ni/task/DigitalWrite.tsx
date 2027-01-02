@@ -20,7 +20,7 @@ import { Channel } from "@/feature/ni/task/channel";
 import { checkDevices } from "@/feature/ni/task/checkDevices";
 import { digitalHardwareZ } from "@/feature/ni/task/checks";
 import { LINE_COLUMNS, LineCells } from "@/feature/ni/task/PortLine";
-import { digitalOutputName, digitalOutputStateName } from "@/feature/ni/task/ports";
+import { digitalOutputName } from "@/feature/ni/task/ports";
 import { LinesView } from "@/feature/ni/task/PortsView";
 import {
   deployDigitalWriteConfigZ,
@@ -29,7 +29,6 @@ import {
   type DigitalWriteSchemas,
   type DOChannel,
 } from "@/feature/ni/task/types";
-import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<DigitalWriteSchemas>>();
@@ -38,31 +37,19 @@ const Properties = () => (
   <Flex.Box x>
     <Task.Fields.ExecutionRate />
     <Task.Fields.StateUpdateRate />
-    <Task.FolderField />
   </Flex.Box>
 );
 
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = root.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const device = useChannelDevice(entry);
-  const defaultName = Task.usePlannedChannelName(
-    entry.cmdChannel,
-    device == null ? undefined : digitalOutputName(ch, device),
-  );
-  const stateDefaultName = Task.usePlannedChannelName(
-    entry.stateChannel,
-    device == null ? undefined : digitalOutputStateName(ch, device),
-  );
   return (
     <Task.Views.ListChannelItem
       {...rest}
       itemKey={itemKey}
       path={entry}
       channel={ch.cmdChannel}
-      defaultName={defaultName}
       stateChannel={ch.stateChannel}
-      stateDefaultName={stateDefaultName}
       skipped={ch.disabled}
       selectable
     >
@@ -101,7 +88,6 @@ const Form: FC = () => {
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
-      resolve={null}
       map={map}
     />
   );

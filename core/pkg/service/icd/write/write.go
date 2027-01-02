@@ -26,20 +26,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// defaultDataTypes holds the data type of the command channel that a client creates for
-// an unscaled field of each kind, when the binding of the field names none.
-var defaultDataTypes = map[payload.Kind]telem.DataType{
-	payload.KindFloat:     telem.Float64T,
-	payload.KindInteger:   telem.Int64T,
-	payload.KindUnsigned:  telem.Uint64T,
-	payload.KindBoolean:   telem.Uint8T,
-	payload.KindString:    telem.StringT,
-	payload.KindTimestamp: telem.TimestampT,
-	payload.KindJSON:      telem.JSONT,
-	payload.KindUUID:      telem.UUIDT,
-	payload.KindBytes:     telem.BytesT,
-}
-
 // encoder encodes the payloads of one message, in any format.
 type encoder interface {
 	Encode(dst []byte, samples [][]byte) ([]byte, error)
@@ -126,6 +112,9 @@ func check(
 		return pass([]string{"message"}, noMessage(ic, w.Name))
 	}
 	if err := checkParameters(w, msg, pass); err != nil {
+		return err
+	}
+	if err := checkDisabled(w.Message, msg, pass); err != nil {
 		return err
 	}
 	if w.Request {
@@ -235,6 +224,33 @@ func unvalued(msg icd.Message, key icd.FieldKey) error {
 	)
 }
 
+// checkDisabled passes to report a validation error for each disabled binding of wm, a
+// write of msg, whose field another binding fills.
+func checkDisabled(wm icd.WriteMessage, msg icd.Message, report report) error {
+	for j, b := range wm.DisabledBindings {
+		key := b.Base().Field
+		if !lo.ContainsBy(wm.Bindings, func(on icd.WriteBinding) bool {
+			return on.Base().Field == key
+		}) {
+			continue
+		}
+		f, _ := lo.Find(msg.Payload.FieldBases(), func(f icd.BaseField) bool {
+			return f.Key == key
+		})
+		err := report(
+			[]string{"disabled_bindings", strconv.Itoa(j), "field"},
+			validate.Errorf(
+				"field %s is enabled and disabled at the same time",
+				f.Name,
+			),
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // refuseChannels passes to report, at the binding, a validation error for each channel
 // binding of a field of wm, a request of msg, which a read task sends with no command
 // channels. checkParameters reports a channel binding of an HTTP parameter.
@@ -331,7 +347,8 @@ func bind(
 			dt, found := dataTypes[v.Channel]
 			// The encoder refuses a binding to a field that does not exist.
 			if !found && ok {
-				dt = lo.FromPtrOr(v.DataType, fields[i].dataType())
+				f := fields[i]
+				dt = lo.FromPtrOr(v.DataType, codec.DefaultType(f.kind, f.scaled))
 			}
 			bindings = append(bindings, codec.Binding{Field: key, DataType: dt})
 		case icd.ValueWriteBinding:
@@ -381,6 +398,8 @@ type field struct {
 	name   string
 	kind   payload.Kind
 	scaled bool
+	// unit is the unit of the value on the channel, or empty.
+	unit string
 	// identifier is true when the field holds the identifier of its message.
 	identifier bool
 }
@@ -391,17 +410,8 @@ func newField(b icd.BaseField, k payload.Kind) field {
 		name:   b.Name,
 		kind:   k,
 		scaled: b.Scale != 1 || b.Offset != 0,
+		unit:   b.Units,
 	}
-}
-
-// dataType returns the data type of the command channel that a client creates for f
-// when its binding names none. A scaled field takes float64, because the codec writes a
-// scaled field only from a float channel.
-func (f field) dataType() telem.DataType {
-	if f.scaled {
-		return telem.Float64T
-	}
-	return defaultDataTypes[f.kind]
 }
 
 // unsent returns the validation error of a write of msg that puts no field on a

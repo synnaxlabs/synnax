@@ -11,6 +11,7 @@ import type { table } from "@synnaxlabs/client";
 import type { direction, location } from "@synnaxlabs/x";
 
 import { type CellFormat, type RowFormat, setCellLine } from "@/table/format";
+import type { Merge } from "@/table/merge";
 
 interface Place {
   row: string;
@@ -37,6 +38,23 @@ const placeAt = (rows: RowFormat[], y: number, x: number): Place | undefined => 
   return cell == null ? undefined : { row: row.key, cell };
 };
 
+/**
+ * @returns the edge at a place, with the cells on its sides. It has none of them when
+ * the table does not reach there.
+ */
+export const edgeAt = (
+  rows: RowFormat[],
+  direction: direction.Direction,
+  index: number,
+  span: number,
+): Edge => {
+  const [before, after] =
+    direction === "x"
+      ? [placeAt(rows, index - 1, span), placeAt(rows, index, span)]
+      : [placeAt(rows, span, index - 1), placeAt(rows, span, index)];
+  return { direction, index, span, before, after };
+};
+
 /** @returns every edge of the table, in order along each line of edges. */
 export const edges = (rows: RowFormat[]): Edge[] => {
   const height = rows.length;
@@ -45,24 +63,17 @@ export const edges = (rows: RowFormat[]): Edge[] => {
   // Rows stay when a table loses its last column, with no cell to draw an edge on.
   if (width === 0) return all;
   for (let index = 0; index <= height; index++)
-    for (let span = 0; span < width; span++)
-      all.push({
-        direction: "x",
-        index,
-        span,
-        before: placeAt(rows, index - 1, span),
-        after: placeAt(rows, index, span),
-      });
+    for (let span = 0; span < width; span++) all.push(edgeAt(rows, "x", index, span));
   for (let index = 0; index <= width; index++)
-    for (let span = 0; span < height; span++)
-      all.push({
-        direction: "y",
-        index,
-        span,
-        before: placeAt(rows, span, index - 1),
-        after: placeAt(rows, span, index),
-      });
+    for (let span = 0; span < height; span++) all.push(edgeAt(rows, "y", index, span));
   return all;
+};
+
+/** @returns whether an edge is inside a merged cell, so it draws nothing. */
+export const isInside = (merges: Merge.Merges, { before, after }: Edge): boolean => {
+  if (merges.size === 0 || before == null || after == null) return false;
+  const merged = merges.get(before.cell.key);
+  return merged != null && merged === merges.get(after.cell.key);
 };
 
 // The side of each cell that an edge is.
@@ -99,7 +110,7 @@ export type Group =
   "all" | "outside" | "between_rows" | "between_columns" | location.Outer;
 
 const inGroup =
-  (group: Group, keys: Set<string>) =>
+  (group: Group, keys: ReadonlySet<string>) =>
   ({ direction, before, after }: Edge): boolean => {
     const first = before != null && keys.has(before.cell.key);
     const second = after != null && keys.has(after.cell.key);
@@ -120,6 +131,18 @@ const inGroup =
         return first && !second && SIDES[direction].before === group;
     }
   };
+
+// edgesAt returns the edges of the selected cells. The ones inside a merged cell show
+// nothing, so they are not among them.
+const edgesAt = (
+  rows: RowFormat[],
+  merges: Merge.Merges,
+  keys: ReadonlySet<string>,
+  group: Group,
+): Edge[] =>
+  edges(rows)
+    .filter(inGroup(group, keys))
+    .filter((edge) => !isInside(merges, edge));
 
 const idOf = ({ direction, index, span }: Edge): string =>
   `${direction}-${index}-${span}`;
@@ -148,14 +171,15 @@ const setLine = (edge: Edge, holder: Holder, line?: table.Line): table.Action[] 
  */
 export const set = (
   rows: RowFormat[],
+  merges: Merge.Merges,
   selected: string[],
   group: Group,
   line?: table.Line,
 ): table.Action[] => {
   const keys = new Set(selected);
-  return edges(rows)
-    .filter(inGroup(group, keys))
-    .flatMap((edge) => setLine(edge, holderOf(edge, keys), line));
+  return edgesAt(rows, merges, keys, group).flatMap((edge) =>
+    setLine(edge, holderOf(edge, keys), line),
+  );
 };
 
 /**
@@ -164,20 +188,19 @@ export const set = (
  */
 export const restyle = (
   rows: RowFormat[],
+  merges: Merge.Merges,
   selected: string[],
   change: Partial<table.Line>,
   only?: ReadonlySet<string>,
 ): table.Action[] => {
   const keys = new Set(selected);
-  return edges(rows)
-    .filter(inGroup("all", keys))
-    .flatMap((edge) => {
-      const line = lineOf(edge);
-      if (!isDrawn(line) || only?.has(idOf(edge)) === false) return [];
-      const next = { ...line, ...change };
-      if (next.color == null) delete next.color;
-      return setLine(edge, holderOf(edge, keys), next);
-    });
+  return edgesAt(rows, merges, keys, "all").flatMap((edge) => {
+    const line = lineOf(edge);
+    if (!isDrawn(line) || only?.has(idOf(edge)) === false) return [];
+    const next = { ...line, ...change };
+    if (next.color == null) delete next.color;
+    return setLine(edge, holderOf(edge, keys), next);
+  });
 };
 
 /**
@@ -199,14 +222,32 @@ export const shown = (rows: RowFormat[]): Map<string, table.Borders> => {
 };
 
 /**
+ * @returns the lines that a cell shows round it. A merged cell keeps the ones on its
+ * right and at its bottom on its last cell.
+ */
+export const around = (
+  rows: RowFormat[],
+  merges: Merge.Merges,
+  cellKey: string,
+): table.Borders => {
+  const all = shown(rows);
+  const { cells } = merges.get(cellKey) ?? { cells: [cellKey] };
+  const { top, left } = all.get(cells[0]) ?? {};
+  const { right, bottom } = all.get(cells[cells.length - 1]) ?? {};
+  return { top, right, bottom, left };
+};
+
+/**
  * @returns the actions that replace the lines of cells, by cell key. Where a cell gets
  * no line, the one that the cell beside it holds stays.
  */
 export const replace = (
   rows: RowFormat[],
+  merges: Merge.Merges,
   borders: ReadonlyMap<string, table.Borders>,
 ): table.Action[] =>
   edges(rows).flatMap((edge) => {
+    if (isInside(merges, edge)) return [];
     const sides = SIDES[edge.direction];
     const before = borders.get(edge.before?.cell.key ?? "");
     const after = borders.get(edge.after?.cell.key ?? "");
@@ -238,9 +279,13 @@ export interface Summary {
   lines: DrawnLine[];
 }
 
-export const summarize = (rows: RowFormat[], selected: string[]): Summary => {
+export const summarize = (
+  rows: RowFormat[],
+  merges: Merge.Merges,
+  selected: string[],
+): Summary => {
   const keys = new Set(selected);
-  const all = edges(rows).filter(inGroup("all", keys));
+  const all = edgesAt(rows, merges, keys, "all");
   return {
     has: (group) => {
       const mine = all.filter(inGroup(group, keys));

@@ -99,6 +99,7 @@ cc_library(
         "status.h",
         "sync.h",
         "tare.h",
+        "units.h",
         "write_task.h",
     ],
     visibility = ["//visibility:public"],
@@ -147,6 +148,20 @@ cc_binary(
 )
 
 cc_binary(
+    name = "read_task_bench",
+    srcs = ["read_task_bench.cpp"],
+    deps = [
+        ":input",
+        "//client/cpp/task",
+        "//driver/common",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "@google_benchmark//:benchmark_main",
+    ],
+)
+
+cc_binary(
     name = "write_task_bench",
     srcs = ["write_task_bench.cpp"],
     deps = [
@@ -174,6 +189,7 @@ cc_test(
         "status_test.cpp",
         "sync_test.cpp",
         "tare_test.cpp",
+        "units_test.cpp",
         "write_task_check_test.cpp",
         "write_task_test.cpp",
     ],
@@ -191,6 +207,7 @@ cc_test(
         "//driver/common",
         "//driver/errors",
         "//driver/outbox/testutil",
+        "//driver/pipeline",
         "//driver/pipeline/testutil",
         "//freighter/cpp:freighter",
         "//x/cpp/curve",
@@ -201,6 +218,7 @@ cc_test(
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/synchronization",
         "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",
     ],

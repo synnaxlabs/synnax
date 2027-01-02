@@ -20,15 +20,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	modbus "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -40,8 +38,6 @@ import (
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	xhttp "github.com/synnaxlabs/x/http"
-	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
@@ -80,9 +76,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			dev = modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
@@ -121,9 +115,7 @@ var _ = Describe("References", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return layer.Channel.NewWriter(tx).Create(ctx, &named)
-				})).To(Succeed())
+				Create(ctx, db, layer.Channel, &named)
 				entry["key"], entry[field] = "ch", named.Key()
 				holder := createTask(ctx, typ, msgpack.EncodedJSON{
 					"channels": []any{entry},
@@ -165,6 +157,146 @@ var _ = Describe("References", Ordered, func() {
 				map[string]any{"type": "entry"}),
 		)
 
+		Describe("MQTT", func() {
+			var (
+				message icd.Message
+				field   icd.JSONField
+				ic      icd.ICD
+			)
+			BeforeEach(func(ctx SpecContext) {
+				field = icd.JSONField{Variant: icd.FloatJSONField{}}
+				field.SetBase(icd.JSONBaseField{
+					Key: uuid.New(), Name: "level", Scale: 1, Pointer: "/level",
+				})
+				message = icd.Message{
+					Key:  uuid.New(),
+					Name: "Tank",
+					Payload: icd.Payload{Variant: icd.JSONPayload{
+						Fields: []icd.JSONField{field},
+					}},
+				}
+				ic = icd.ICD{
+					Name: uuid.New().String(), Messages: []icd.Message{message},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.ICD.NewWriter(tx).Create(ctx, &ic)
+				})).To(Succeed())
+			})
+
+			// plain returns the config of a topic whose message binds the field.
+			plain := func(binding map[string]any) map[string]any {
+				binding["field"] = field.Base().Key
+				return map[string]any{
+					"type": "plain", "topic": "plant/tank", "icd": ic.Key,
+					"messages": []any{map[string]any{
+						"message": message.Key, "bindings": []any{binding},
+					}},
+				}
+			}
+			// command returns the command that takes its values from ch.
+			command := func(ch channel.Key) map[string]any {
+				return map[string]any{"type": "channel", "channel": ch}
+			}
+
+			DescribeTable("Should make a task the only use of its channel and refuse "+
+				"deleting the channel",
+				func(
+					ctx SpecContext,
+					typ, list, reference string,
+					direction channel.Direction,
+					entry func(ch channel.Key) map[string]any,
+				) {
+					holder := gorp.NewTarget(typ+"_config", createTask(
+						ctx, typ, msgpack.EncodedJSON{list: []any{entry(ch.Key())}},
+					).Key)
+					// The Modbus task of the group holds the channel until it goes.
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return layer.Task.NewWriter(tx).Delete(ctx, tsk.Key, false)
+					})).To(Succeed())
+					Expect(layer.Channel.Uses(ctx, db, []channel.Key{ch.Key()})).
+						To(HaveExactElements(HaveExactElements(channel.Use{
+							Holder: holder, Direction: direction,
+						})))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+					})).To(MatchError(gorp.RestrictError{
+						Target:    gorp.NewTarget("channel", ch.Key()),
+						Holder:    holder,
+						Reference: reference,
+					}))
+				},
+				Entry("a read field", "mqtt_read", "entries",
+					"entries.messages.bindings.channel", channel.DirectionWrite,
+					func(ch channel.Key) map[string]any {
+						return plain(map[string]any{"channel": ch})
+					},
+				),
+				Entry("a Sparkplug read", "mqtt_read", "entries",
+					"entries.channel", channel.DirectionWrite,
+					func(ch channel.Key) map[string]any {
+						return map[string]any{"type": "sparkplug", "channel": ch}
+					},
+				),
+				Entry("a write field", "mqtt_write", "targets",
+					"targets.message.bindings.channel", channel.DirectionRead,
+					func(ch channel.Key) map[string]any {
+						target := plain(command(ch))
+						messages, ok := target["messages"].([]any)
+						Expect(ok).To(BeTrue())
+						target["message"] = messages[0]
+						delete(target, "messages")
+						return target
+					},
+				),
+				Entry("a write command", "mqtt_write", "targets",
+					"targets.command.channel", channel.DirectionRead,
+					func(ch channel.Key) map[string]any {
+						return map[string]any{
+							"type": "sparkplug", "command": command(ch),
+						}
+					},
+				),
+				Entry("an edge tag", "mqtt_sparkplug_edge", "tags",
+					"tags.channel", channel.DirectionRead,
+					func(ch channel.Key) map[string]any {
+						return map[string]any{"key": "a", "channel": ch}
+					},
+				),
+				Entry("an edge command", "mqtt_sparkplug_edge", "tags",
+					"tags.command.channel", channel.DirectionWrite,
+					func(ch channel.Key) map[string]any {
+						return map[string]any{"key": "a", "command": command(ch)}
+					},
+				),
+			)
+
+			It("Should list one use for each direction of a channel that an edge task "+
+				"reads and writes", func(ctx SpecContext) {
+				both := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &both)
+				})).To(Succeed())
+				holder := gorp.NewTarget("mqtt_sparkplug_edge_config", createTask(
+					ctx,
+					"mqtt_sparkplug_edge",
+					msgpack.EncodedJSON{"tags": []any{map[string]any{
+						"key":     "a",
+						"channel": both.Key(),
+						"command": command(both.Key()),
+					}}},
+				).Key)
+				Expect(layer.Channel.Uses(ctx, db, []channel.Key{both.Key()})).
+					To(HaveExactElements(ConsistOf(
+						channel.Use{Holder: holder, Direction: channel.DirectionRead},
+						channel.Use{Holder: holder, Direction: channel.DirectionWrite},
+					)))
+			})
+		})
+
 		It("Should refuse deleting the channel that an RTSP task writes", func(
 			ctx SpecContext,
 		) {
@@ -173,9 +305,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.VideoT,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &video)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &video)
 			holder := createTask(ctx, "rtsp_read", msgpack.EncodedJSON{
 				"path": "/stream", "channel": video.Key(),
 			})
@@ -256,9 +386,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev)
@@ -313,41 +441,16 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		// createBindingChannels creates a timestamp channel, a data channel, and a
-		// virtual command channel.
-		createBindingChannels := func(
-			ctx SpecContext,
-		) (idx, state, cmd channel.Channel) {
-			GinkgoHelper()
-			idx = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			state = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-			}
-			cmd = channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := layer.Channel.NewWriter(tx)
-				if err := w.Create(ctx, &state); err != nil {
-					return err
-				}
-				return w.Create(ctx, &cmd)
-			})).To(Succeed())
-			return idx, state, cmd
-		}
-
 		DescribeTable("Should give the command channel of a write task a read use",
 			func(ctx SpecContext, typ, field string, entry map[string]any) {
-				_, _, cmd := createBindingChannels(ctx)
+				cmd := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Create(ctx, &cmd)
+				})).To(Succeed())
 				entry["key"], entry[field] = "ch", cmd.Key()
 				holder := createTask(ctx, typ, msgpack.EncodedJSON{
 					"channels": []any{entry},
@@ -367,180 +470,6 @@ var _ = Describe("References", Ordered, func() {
 			Entry("NI digital", "ni_digital_write", "cmd_channel", map[string]any{}),
 			Entry("OPC UA", "opc_write", "cmd_channel", map[string]any{}),
 		)
-
-		// bindings is the index, read, and command channel of a record.
-		type bindings struct{ idx, state, cmd channel.Key }
-
-		DescribeTable("Should give a record's read channels and any index it holds a "+
-			"write use and its command channel a read use",
-			func(
-				ctx SpecContext,
-				create func(ctx SpecContext, tx gorp.Tx, b bindings) (string, error),
-				holdsIndex, commands bool,
-			) {
-				idx, state, cmd := createBindingChannels(ctx)
-				b := bindings{idx: idx.Key(), state: state.Key(), cmd: cmd.Key()}
-				var key string
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					key, err = create(ctx, tx, b)
-					return err
-				})).To(Succeed())
-				use := func(d channel.Direction) any {
-					return SatisfyAll(
-						HaveField("Holder.Key", key),
-						HaveField("Direction", d),
-					)
-				}
-				keys := []channel.Key{b.idx, b.state}
-				var idxUses []any
-				if holdsIndex {
-					idxUses = append(idxUses, use(channel.DirectionWrite))
-				}
-				expected := []any{
-					ConsistOf(idxUses...),
-					HaveExactElements(use(channel.DirectionWrite)),
-				}
-				if commands {
-					keys = append(keys, b.cmd)
-					expected = append(
-						expected,
-						HaveExactElements(use(channel.DirectionRead)),
-					)
-				}
-				Expect(layer.Channel.Uses(ctx, db, keys)).
-					To(HaveExactElements(expected...))
-			},
-			Entry("HTTP server", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				var s httpserver.Server
-				s.SetDefaults()
-				s.Key = uuid.New()
-				s.Rack = layer.Rack.EmbeddedKey
-				s.Name = "Weather API"
-				s.Address.Host = "weather.example.com"
-				s.Reads = []httpserver.Read{{
-					Key: "temp",
-					Request: httpserver.ReadRequest{
-						Method: xhttp.MethodGet,
-						Path:   "/temp",
-						Query:  []xhttp.QueryParam{},
-					},
-					Pointer: "/value",
-					Channel: b.state,
-				}}
-				s.Writes = []httpserver.Write{{
-					Key: "valve",
-					Request: httpserver.Request{
-						Method: xhttp.MethodPost,
-						Path:   "/valve",
-						Query:  []xhttp.QueryParam{},
-					},
-					Channel: b.cmd,
-				}}
-				err := gorp.NewCreate[httpserver.Key, *httpserver.Server]().
-					Entry(&s).
-					Exec(ctx, tx)
-				return gorp.FormatKey(s.Key), err
-			}, false, true),
-			Entry("Kafka cluster", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				c := cluster.Cluster{
-					Key:       uuid.New(),
-					Rack:      layer.Rack.EmbeddedKey,
-					Name:      "Plant Cluster",
-					Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-					Brokers:   []net.Address{{Host: "kafka.example.com"}},
-					Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-					Reads: []cluster.Read{{
-						Topic:   "plant/temp",
-						Message: uuid.New(),
-						Channel: b.state,
-					}},
-				}
-				err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
-					Entry(&c).
-					Exec(ctx, tx)
-				return gorp.FormatKey(c.Key), err
-			}, false, false),
-			Entry("MQTT broker", func(
-				ctx SpecContext,
-				tx gorp.Tx,
-				b bindings,
-			) (string, error) {
-				var br broker.Broker
-				br.SetDefaults()
-				br.Key = uuid.New()
-				br.Rack = layer.Rack.EmbeddedKey
-				br.Name = "Plant Broker"
-				br.Address.Host = "mqtt.example.com"
-				br.Reads = []broker.Read{{Variant: broker.SparkplugRead{
-					Group:    "Plant",
-					EdgeNode: "Line1",
-					Tag:      "Pressure",
-					Channel:  b.state,
-				}}}
-				br.Writes = []broker.Write{{Variant: broker.SparkplugWrite{
-					Group:    "Plant",
-					EdgeNode: "Line1",
-					Tag:      "Valve",
-					Channel:  b.cmd,
-				}}}
-				// An edge command writes its channel, as a read does.
-				br.EdgeCommands = []broker.EdgeCommand{{
-					Group:    "Plant",
-					EdgeNode: "Synnax",
-					Tag:      "Setpoint",
-					Channel:  b.state,
-				}}
-				err := gorp.NewCreate[broker.Key, *broker.Broker]().
-					Entry(&br).
-					Exec(ctx, tx)
-				return gorp.FormatKey(br.Key), err
-			}, false, true),
-		)
-
-		It("Should drop the read of a deleted channel from a Kafka cluster", func(
-			ctx SpecContext,
-		) {
-			_, state, cmd := createBindingChannels(ctx)
-			read := func(key channel.Key) cluster.Read {
-				return cluster.Read{
-					Topic:   "plant/temp",
-					Message: uuid.New(),
-					Channel: key,
-				}
-			}
-			kept := read(cmd.Key())
-			c := cluster.Cluster{
-				Key:       uuid.New(),
-				Rack:      layer.Rack.EmbeddedKey,
-				Name:      "Plant Cluster",
-				Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
-				Brokers:   []net.Address{{Host: "kafka.example.com"}},
-				Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
-				Reads:     []cluster.Read{read(state.Key()), kept},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := gorp.NewCreate[cluster.Key, *cluster.Cluster]().
-					Entry(&c).
-					Exec(ctx, tx); err != nil {
-					return err
-				}
-				return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
-			})).To(Succeed())
-			var got *cluster.Cluster
-			Expect(gorp.NewRetrieve[cluster.Key, *cluster.Cluster]().
-				Where(gorp.MatchKeys[cluster.Key, *cluster.Cluster](c.Key)).
-				Entry(&got).
-				Exec(ctx, db)).To(Succeed())
-			Expect(got.Reads).To(Equal([]cluster.Read{kept}))
-		})
 	})
 
 	Describe("Schematic and table channels", func() {
@@ -558,9 +487,7 @@ var _ = Describe("References", Ordered, func() {
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			Create(ctx, db, layer.Channel, &ch)
 		})
 
 		deleteChannel := func(ctx SpecContext) {

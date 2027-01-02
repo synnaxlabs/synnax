@@ -42,6 +42,8 @@ export const forest = (ranges: ranger.Range[]): Forest => {
   return { roots, children };
 };
 
+type RangeList = ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>;
+
 export interface Groups {
   running: ranger.Range[];
   recent: ranger.Range[];
@@ -54,14 +56,12 @@ export interface Groups {
   reading: boolean;
   /** Why running or recent has no answer. Null while both have one or still read. */
   error: Status.Status | null;
-  getItem: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>["getItem"];
-  subscribe: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>["subscribe"];
+  getItem: RangeList["getItem"];
+  subscribe: RangeList["subscribe"];
 }
 
 /** Returns the error of a list that failed to read, or null once it has an answer. */
-const errorOf = (
-  list: ReturnType<typeof Flux.useList<ranger.Key, ranger.Range>>,
-): Status.Status | null =>
+const errorOf = (list: RangeList): Status.Status | null =>
   list.variant === "error" && !list.answered ? list.status : null;
 
 export const useGroups = (): Groups => {

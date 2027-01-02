@@ -93,6 +93,8 @@ type Create struct {
 	Version uint16
 	// DataType is the data type code of the samples.
 	DataType uint8
+	// Unit is the key of the unit of the samples, or 0 for no unit.
+	Unit uint16
 }
 
 // Slot is the range that one segment gains in a Commit.
@@ -257,7 +259,8 @@ func (r *Create) append(dst []byte) []byte {
 	dst = le64(appendHeader(dst, typeCreate, createSize), r.Segment)
 	dst = le32(dst, r.Key, r.Clock)
 	dst = binary.LittleEndian.AppendUint16(dst, r.Version)
-	return append(dst, r.DataType, 0, 0, 0, 0, 0)
+	dst = binary.LittleEndian.AppendUint16(append(dst, r.DataType), r.Unit)
+	return append(dst, 0, 0, 0)
 }
 
 func (r *Create) decode(b []byte) error {
@@ -269,7 +272,8 @@ func (r *Create) decode(b []byte) error {
 	r.Clock = binary.LittleEndian.Uint32(b[12:])
 	r.Version = binary.LittleEndian.Uint16(b[16:])
 	r.DataType = b[18]
-	return zeros("create", b[19:])
+	r.Unit = binary.LittleEndian.Uint16(b[19:])
+	return zeros("create", b[21:])
 }
 
 func (r *Commit) append(dst []byte) []byte {

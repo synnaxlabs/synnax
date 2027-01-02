@@ -12,7 +12,9 @@ package calculation
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // StatusFromError builds the error status for the calculation with key, whose output is
@@ -23,7 +25,7 @@ func StatusFromError(key Key, name string, err error) *Status {
 		Name:        name,
 		Variant:     status.VariantError,
 		Message:     "Failed to compile calculation",
-		Description: err.Error(),
+		Description: errors.MessageWithout(err, validate.ErrValidation),
 		Time:        telem.Now(),
 	}
 }

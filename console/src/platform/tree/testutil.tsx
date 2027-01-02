@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -13,6 +13,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { array, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -32,6 +33,7 @@ import {
 import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
+import { Channel } from "@/platform/channel";
 import { Device } from "@/platform/device";
 import { Errors } from "@/platform/errors";
 import type { Group } from "@/platform/group";
@@ -426,20 +428,25 @@ export const renderLiveTree = async ({
     store.dispatch(Session.Project.select(root.key));
   else await selectTestProject(store, projectClient);
   const SearchableTree = search == null ? null : createSearchableTree(search);
+  // The Console renders every tree under the tooltip config of Pluto.Provider, which
+  // keeps one tooltip open at a time.
   const rendered = render(
-    <>
+    <Tooltip.Config>
       <Haul.Provider>
         <Tree.Provider items={items} rootItems={rootItems} contextMenus={contextMenus}>
-          {SearchableTree == null ? (
-            <Tree.Tree root={root} listRoot={listRoot} />
-          ) : (
-            <SearchableTree root={root} listRoot={listRoot} />
-          )}
+          {/* Each toolbar that lists channels reads their values for its lines. */}
+          <Channel.Readouts visible>
+            {SearchableTree == null ? (
+              <Tree.Tree root={root} listRoot={listRoot} />
+            ) : (
+              <SearchableTree root={root} listRoot={listRoot} />
+            )}
+          </Channel.Readouts>
           <Modals.Stack />
         </Tree.Provider>
       </Haul.Provider>
       {extra}
-    </>,
+    </Tooltip.Config>,
     { wrapper, onCaughtError },
   );
   return { ...rendered, store };
@@ -464,8 +471,8 @@ const QUERY_OPTIONS = { ignore: "script, style, .console-tree--hidden *" };
 
 const SWEEP_INTERVAL = TimeSpan.milliseconds(50);
 
-const rowsHeight = (): number => {
-  const rows = document.querySelector<HTMLElement>(
+const rowsHeight = (container: HTMLElement): number => {
+  const rows = container.querySelector<HTMLElement>(
     `${VISIBLE_TREE} .lyra-list__virtualizer`,
   );
   return rows == null ? 0 : parseInt(rows.style.minHeight, 10);
@@ -481,21 +488,23 @@ interface Sweep {
 // Sweeps from the top by default: a previous lookup can leave the tree scrolled past
 // the row. Rows can land during the sweep, so it reads the height at each step.
 const sweepTree = async (
+  container: HTMLElement,
   text: Matcher,
   from = 0,
   sweep?: Sweep,
 ): Promise<HTMLElement | null> => {
-  const tree = document.querySelector<HTMLElement>(VISIBLE_TREE);
+  const tree = container.querySelector<HTMLElement>(VISIBLE_TREE);
   if (tree == null) return null;
-  for (let offset = from; offset <= rowsHeight(); offset += SCROLL_STEP) {
+  for (let offset = from; offset <= rowsHeight(container); offset += SCROLL_STEP) {
     await act(async () => {
       tree.scrollTop = offset;
       fireEvent.scroll(tree);
     });
-    const label = screen.queryByText(text, QUERY_OPTIONS);
+    const label = within(container).queryByText(text, QUERY_OPTIONS);
     if (label != null) return label;
     if (sweep != null && !sweep.more)
-      sweep.more = screen.queryAllByText(SHOW_MORE, QUERY_OPTIONS).length > 0;
+      sweep.more =
+        within(container).queryAllByText(SHOW_MORE, QUERY_OPTIONS).length > 0;
   }
   return null;
 };
@@ -503,29 +512,34 @@ const sweepTree = async (
 const MAX_PAGES = 20;
 const BOTTOM_SPAN = 5 * SCROLL_STEP;
 
-const bottomOffset = (): number => Math.max(0, rowsHeight() - BOTTOM_SPAN);
+const bottomOffset = (container: HTMLElement): number =>
+  Math.max(0, rowsHeight(container) - BOTTOM_SPAN);
 
 // Loads the next page of a folder, as a user does, until the label shows. A page that
 // lands where the show more node was, so the label sweep starts there. The last folder
 // pages near the bottom, so the node sweep starts there. A tree with no rows has no
 // page to load. Rows that land during its node sweeps would only pass under them and
 // use up the timeout, so the next label sweep looks for them instead.
-const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
-  if (rowsHeight() === 0) return null;
+const pageTo = async (
+  container: HTMLElement,
+  text: Matcher,
+): Promise<HTMLElement | null> => {
+  if (rowsHeight(container) === 0) return null;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const height = rowsHeight();
+    const height = rowsHeight(container);
     const more =
-      (await sweepTree(SHOW_MORE, bottomOffset())) ?? (await sweepTree(SHOW_MORE));
+      (await sweepTree(container, SHOW_MORE, bottomOffset(container))) ??
+      (await sweepTree(container, SHOW_MORE));
     if (more == null) return null;
-    const at = document.querySelector<HTMLElement>(VISIBLE_TREE)?.scrollTop ?? 0;
+    const at = container.querySelector<HTMLElement>(VISIBLE_TREE)?.scrollTop ?? 0;
     await act(async () => {
       fireEvent.click(more);
     });
     await waitFor(() => {
-      if (more.isConnected && rowsHeight() === height)
+      if (more.isConnected && rowsHeight(container) === height)
         throw new Error("the next page has not landed");
     });
-    const found = await sweepTree(text, at);
+    const found = await sweepTree(container, text, at);
     if (found != null) return found;
   }
   return null;
@@ -539,30 +553,33 @@ const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
  * util timeout ends with the tree at the same height. Leaves the tree scrolled where
  * the label was found.
  */
-const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
+const findTreeLabel = async (
+  text: Matcher,
+  container: HTMLElement,
+): Promise<HTMLElement> => {
   const deadline = performance.now() + getConfig().asyncUtilTimeout;
   // A sweep from the top reaches the end of a full page only after a hundred steps. A
   // tree that mounted no show more node during the sweeps has no page to load.
   const attempt = async () => {
     const sweep: Sweep = { more: false };
     return (
-      (await sweepTree(text, bottomOffset(), sweep)) ??
-      (await sweepTree(text, 0, sweep)) ??
-      (sweep.more ? await pageTo(text) : null)
+      (await sweepTree(container, text, bottomOffset(container), sweep)) ??
+      (await sweepTree(container, text, 0, sweep)) ??
+      (sweep.more ? await pageTo(container, text) : null)
     );
   };
-  let label = screen.queryByText(text, QUERY_OPTIONS);
+  let label = within(container).queryByText(text, QUERY_OPTIONS);
   // One attempt on a tall tree can outlast the timeout, and a row that lands above the
   // sweep waits for the next attempt. So the last attempt starts after the deadline,
   // and no row lands during it.
   while (label == null) {
     const late = performance.now() >= deadline;
-    const height = rowsHeight();
+    const height = rowsHeight(container);
     label = await attempt();
-    if (label != null || (late && rowsHeight() === height)) break;
+    if (label != null || (late && rowsHeight(container) === height)) break;
     await act(async () => await sleep.sleep(SWEEP_INTERVAL));
   }
-  return label ?? screen.getByText(text, QUERY_OPTIONS);
+  return label ?? within(container).getByText(text, QUERY_OPTIONS);
 };
 
 /**
@@ -574,9 +591,16 @@ export const itemName =
   (_, el) =>
     el?.matches(".lyra-text:not(.lyra-tree__item)") === true && el.textContent === name;
 
-/** Finds the rendered tree row containing the given text. */
-export const findTreeRow = async (text: Matcher): Promise<HTMLElement> => {
-  const row = (await findTreeLabel(text)).closest<HTMLElement>(".lyra-tree__item");
+/**
+ * Finds the rendered tree row containing the given text. A page with several trees
+ * passes the element that holds the one to look in.
+ */
+export const findTreeRow = async (
+  text: Matcher,
+  container: HTMLElement = document.body,
+): Promise<HTMLElement> => {
+  const label = await findTreeLabel(text, container);
+  const row = label.closest<HTMLElement>(".lyra-tree__item");
   if (row == null) throw new Error(`tree row for ${String(text)} not found`);
   return row;
 };
@@ -584,8 +608,11 @@ export const findTreeRow = async (text: Matcher): Promise<HTMLElement> => {
 /** Right-clicks the tree row containing text, opening its service context menu. A
  * menu that suspends must mount inside an async act: a suspension mounted under
  * sync act never retries when its promise resolves, so the menu stays empty. */
-export const openTreeRowContextMenu = async (text: Matcher): Promise<void> => {
-  const row = await findTreeRow(text);
+export const openTreeRowContextMenu = async (
+  text: Matcher,
+  container?: HTMLElement,
+): Promise<void> => {
+  const row = await findTreeRow(text, container);
   await act(async () => {
     fireEvent.contextMenu(row);
   });
@@ -696,24 +723,22 @@ export interface ExpectCopiesLinkOptions {
 }
 
 /**
- * Renders the context menu on the resource, clicks "Copy link", and expects the deep
- * link to the resource on the clipboard.
+ * Renders the context menu on the resource, clicks "Copy link", and expects the link
+ * to the resource on the clipboard.
  */
 export const expectCopiesLink = async (
   TreeContextMenu: Tree.ContextMenu,
   { client, id, name }: ExpectCopiesLinkOptions,
 ): Promise<void> => {
   const writeText = stubClipboardWriteText();
-  const core = createCore("Alpha", { clusterKey: "cluster-1" });
+  const core = createCore("Alpha");
   await renderTreeContextMenu(TreeContextMenu, {
     client,
     resources: [createResource(id, name)],
     store: await createTestStore({ preloadedState: createCoreState([core], core.key) }),
   });
   fireEvent.click(await screen.findByText("Copy link"));
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith(Link.create("cluster-1", id)),
-  );
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create(core, id)));
 };
 
 export interface RenderResourceMenuOptions {
@@ -749,6 +774,8 @@ export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError
    * Real tree items keyed by resource type; other types fall back to Tree.DefaultItem.
    */
   items?: Tree.Items;
+  /** The menus of the tree's root and of a selection of more than one type. */
+  contextMenus?: Tree.ContextMenus;
 }
 
 export interface ToolbarHandle {
@@ -762,7 +789,7 @@ export interface ToolbarHandle {
  */
 export const renderToolbar = async (
   content: ReactNode,
-  { client, items, onCaughtError, preloadedState }: RenderToolbarOptions,
+  { client, items, contextMenus, onCaughtError, preloadedState }: RenderToolbarOptions,
 ): Promise<ToolbarHandle> => {
   const { wrapper: Console, store } = await createConsoleWrapper({
     client,
@@ -771,7 +798,9 @@ export const renderToolbar = async (
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <Haul.Provider>
-        <Tree.Provider items={items ?? {}}>{children}</Tree.Provider>
+        <Tree.Provider items={items ?? {}} contextMenus={contextMenus}>
+          {children}
+        </Tree.Provider>
       </Haul.Provider>
     </Console>
   );
@@ -918,7 +947,7 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
         parentID: rack.resourceID(rackKey),
         items: cfg.items,
       });
-      expect(await screen.findByText("Group selection")).toBeTruthy();
+      expect(await screen.findByText("Move to new folder")).toBeTruthy();
     });
 
     const grouping = cfg.group;

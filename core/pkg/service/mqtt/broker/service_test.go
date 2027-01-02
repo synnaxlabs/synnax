@@ -19,8 +19,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -31,6 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -41,18 +41,15 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat       *status.Service
-		rackSvc    *rack.Service
-		secrets    *secret.Service
-		certs      *certificate.Service
-		channelSvc *channel.Service
-		svc        *broker.Service
-		tx         gorp.Tx
-		ch         channel.Keys
+		stat    *status.Service
+		rackSvc *rack.Service
+		secrets *secret.Service
+		certs   *certificate.Service
+		svc     *broker.Service
+		tx      gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
 		env := racktestutil.OpenServicesOn(ctx, db, 1)
-		groups := env.Group
 		stat = env.Status
 		rackSvc = env.Rack
 		secrets = secrettestutil.OpenService(
@@ -74,18 +71,7 @@ var _ = Describe("Service", func() {
 			Certificate: certs,
 			Rack:        rackSvc,
 		}))
-		channelSvc = channeltestutil.OpenService(ctx, node, stat, groups)
 		tx = DeferClose(db.OpenTx())
-		channels := make([]channel.Channel, 4)
-		for i := range channels {
-			channels[i] = channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.Float64T,
-				Virtual:  true,
-			}
-		}
-		Expect(channelSvc.NewWriter(tx).CreateMany(ctx, &channels)).To(Succeed())
-		ch = channel.KeysFromChannels(channels)
 		Expect(rackSvc.NewWriter(tx).Apply(
 			ctx,
 			rackSvc.EmbeddedKey,
@@ -109,49 +95,6 @@ var _ = Describe("Service", func() {
 		b.Name = "Plant Broker"
 		b.Address = net.Address{Host: "mqtt.example.com"}
 		return b
-	}
-	plainRead := func(topic, pointer string, message uuid.UUID) broker.Read {
-		return broker.Read{Variant: broker.PlainRead{
-			Topic:   topic,
-			Message: message,
-			Pointer: pointer,
-			Channel: ch[1],
-		}}
-	}
-	sparkplugRead := func(device string) broker.Read {
-		return broker.Read{Variant: broker.SparkplugRead{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Device:   device,
-			Tag:      "Pressure",
-			Channel:  ch[1],
-		}}
-	}
-	plainWrite := func(topic string, field uuid.UUID) broker.Write {
-		return broker.Write{Variant: broker.PlainWrite{
-			Topic:   topic,
-			Field:   field,
-			Channel: ch[2],
-		}}
-	}
-	messageWrite := func(topic string) broker.Write {
-		return broker.Write{Variant: broker.MessageWrite{Topic: topic, Channel: ch[2]}}
-	}
-	sparkplugWrite := func(tag string) broker.Write {
-		return broker.Write{Variant: broker.SparkplugWrite{
-			Group:    "Plant",
-			EdgeNode: "Line1",
-			Tag:      tag,
-			Channel:  ch[2],
-		}}
-	}
-	edgeCommand := func(tag string) broker.EdgeCommand {
-		return broker.EdgeCommand{
-			Group:    "Plant",
-			EdgeNode: "Synnax",
-			Tag:      tag,
-			Channel:  ch[3],
-		}
 	}
 	createSecret := func(ctx context.Context) secret.Key {
 		GinkgoHelper()
@@ -231,6 +174,48 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
+	svctestutil.DescribeHandles(func(
+		_ SpecContext,
+	) svctestutil.Handles[broker.Key, *broker.Broker] {
+		return svctestutil.Handles[broker.Key, *broker.Broker]{
+			Tx: tx,
+			New: func(name string, h handle.Handle) *broker.Broker {
+				r := newBroker()
+				r.Key, r.Name, r.Handle = uuid.New(), name, h
+				return &r
+			},
+			Handle: func(r *broker.Broker) handle.Handle { return r.Handle },
+			Create: func(ctx context.Context, r *broker.Broker, rename bool) error {
+				return svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, r)
+			},
+			CreateLater: func(ctx context.Context, r *broker.Broker) error {
+				return svc.NewWriter(tx).WithHandlesLater().Create(ctx, r)
+			},
+			SetHandle: func(
+				ctx context.Context,
+				key broker.Key,
+				h handle.Handle,
+			) error {
+				return svc.NewWriter(tx).Apply(ctx, key, broker.NewSetAction(
+					broker.SetPayload{Path: []string{"handle"}, Value: h},
+				))
+			},
+			Matched: func(
+				ctx context.Context,
+				where filter.String,
+			) ([]*broker.Broker, error) {
+				match, err := broker.MatchWhere(broker.Where{Handle: &where})
+				if err != nil {
+					return nil, err
+				}
+				var es []broker.Broker
+				err = svc.NewRetrieve().Where(match).Entries(&es).Exec(ctx, tx)
+				return lo.ToSlicePtr(es), err
+			},
+			FillHandles: svc.FillHandles,
+		}
+	})
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*broker.ServiceConfig)) {
@@ -278,56 +263,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Channels", func() {
-		It("Should reject a binding to a missing channel", func(ctx SpecContext) {
-			b := newBroker()
-			b.Writes = []broker.Write{{Variant: broker.PlainWrite{
-				Topic:   "plant/valve",
-				Field:   uuid.New(),
-				Channel: 99999,
-			}}}
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).
-				To(MatchError(ContainSubstring("channel 99999 does not exist")))
-		})
-
-		DescribeTable("Should drop the binding of a deleted channel",
-			func(ctx SpecContext, bind func(b *broker.Broker) channel.Key) {
-				b := newBroker()
-				key := bind(&b)
-				Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-				Expect(channelSvc.NewWriter(tx).Delete(ctx, key, false)).To(Succeed())
-				got := retrieve(ctx, b.Key)
-				Expect(got.Reads).To(BeEmpty())
-				Expect(got.Writes).To(BeEmpty())
-				Expect(got.EdgeCommands).To(BeEmpty())
-			},
-			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
-				return ch[1]
-			}),
-			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{sparkplugRead("")}
-				return ch[1]
-			}),
-			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
-				b.Writes = []broker.Write{plainWrite("plant/valve", uuid.New())}
-				return ch[2]
-			}),
-			Entry("a whole message write channel", func(b *broker.Broker) channel.Key {
-				b.Writes = []broker.Write{messageWrite("plant/valve")}
-				return ch[2]
-			}),
-			Entry("a Sparkplug write channel", func(b *broker.Broker) channel.Key {
-				b.Writes = []broker.Write{sparkplugWrite("Speed")}
-				return ch[2]
-			}),
-			Entry("an edge command channel", func(b *broker.Broker) channel.Key {
-				b.EdgeCommands = []broker.EdgeCommand{edgeCommand("Setpoint")}
-				return ch[3]
-			}),
-		)
-	})
-
 	Describe("Create", func() {
 		It("Should mint a key, store the broker, and write a pending status", func(
 			ctx SpecContext,
@@ -361,7 +296,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Name).To(Equal(b.Name))
 		})
 
-		It("Should store every kind of binding", func(ctx SpecContext) {
+		It("Should store the Sparkplug role and groups", func(ctx SpecContext) {
 			b := newBroker()
 			b.Sparkplug = broker.Sparkplug{
 				Mode: broker.SparkplugMode{
@@ -369,45 +304,8 @@ var _ = Describe("Service", func() {
 				},
 				Groups: []string{"Plant"},
 			}
-			b.Reads = []broker.Read{
-				plainRead("plant/temp", "/t", uuid.New()),
-				sparkplugRead(""),
-			}
-			b.Writes = []broker.Write{
-				plainWrite("plant/valve", uuid.New()),
-				sparkplugWrite("Speed"),
-			}
-			b.EdgeCommands = []broker.EdgeCommand{edgeCommand("Setpoint")}
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(retrieve(ctx, b.Key)).To(Equal(b))
-		})
-
-		It("Should accept bindings that differ in one part of their key", func(
-			ctx SpecContext,
-		) {
-			b := newBroker()
-			message := uuid.New()
-			b.Reads = []broker.Read{
-				plainRead("plant/temp", "/t", message),
-				plainRead("plant/temp", "/p", message),
-				plainRead("plant/temp", "/t", uuid.New()),
-				plainRead("plant/other", "/t", message),
-				sparkplugRead(""),
-				sparkplugRead("Pump"),
-			}
-			field := uuid.New()
-			b.Writes = []broker.Write{
-				plainWrite("plant/valve", field),
-				plainWrite("plant/valve", uuid.New()),
-				plainWrite("plant/pump", field),
-				sparkplugWrite("Speed"),
-				sparkplugWrite("Mode"),
-			}
-			b.EdgeCommands = []broker.EdgeCommand{
-				edgeCommand("Setpoint"),
-				edgeCommand("Mode"),
-			}
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 		})
 
 		DescribeTable(
@@ -434,38 +332,6 @@ var _ = Describe("Service", func() {
 			Entry("an empty Sparkplug group", func(b *broker.Broker) {
 				b.Sparkplug.Groups = []string{""}
 			}, "groups"),
-			Entry("a duplicate plain read", func(b *broker.Broker) {
-				m := uuid.New()
-				b.Reads = []broker.Read{
-					plainRead("plant/temp", "/t", m),
-					plainRead("plant/temp", "/t", m),
-				}
-			}, "reads.1"),
-			Entry("a duplicate Sparkplug read", func(b *broker.Broker) {
-				b.Reads = []broker.Read{
-					sparkplugRead("Pump"),
-					sparkplugRead("Pump"),
-				}
-			}, "reads.1"),
-			Entry("a duplicate plain write", func(b *broker.Broker) {
-				f := uuid.New()
-				b.Writes = []broker.Write{
-					plainWrite("plant/valve", f),
-					plainWrite("plant/valve", f),
-				}
-			}, "writes.1"),
-			Entry("a duplicate Sparkplug write", func(b *broker.Broker) {
-				b.Writes = []broker.Write{
-					sparkplugWrite("Speed"),
-					sparkplugWrite("Speed"),
-				}
-			}, "writes.1"),
-			Entry("a duplicate edge command", func(b *broker.Broker) {
-				b.EdgeCommands = []broker.EdgeCommand{
-					edgeCommand("Setpoint"),
-					edgeCommand("Setpoint"),
-				}
-			}, "edge_commands.1"),
 		)
 
 		It("Should reject a rack that does not run MQTT", func(ctx SpecContext) {
@@ -661,12 +527,10 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Address.Port).To(BeNil())
 		})
 
-		It("Should write the connection and keep the bindings", func(
+		It("Should write the client ID and the keep alive interval", func(
 			ctx SpecContext,
 		) {
-			b := newBroker()
-			b.Reads = []broker.Read{sparkplugRead("")}
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			b := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				b.Key,
@@ -676,28 +540,6 @@ var _ = Describe("Service", func() {
 			got := retrieve(ctx, b.Key)
 			Expect(got.ClientID).To(HaveValue(Equal("plant-core")))
 			Expect(got.KeepAlive).To(Equal(60 * telem.Second))
-			Expect(got.Reads).To(Equal(b.Reads))
-		})
-
-		It("Should write the bindings and keep the connection", func(
-			ctx SpecContext,
-		) {
-			b := create(ctx)
-			reads := []broker.Read{sparkplugRead("")}
-			writes := []broker.Write{sparkplugWrite("Speed")}
-			edgeCommands := []broker.EdgeCommand{edgeCommand("Setpoint")}
-			Expect(svc.NewWriter(tx).Apply(
-				ctx,
-				b.Key,
-				set("reads", reads),
-				set("writes", writes),
-				set("edge_commands", edgeCommands),
-			)).To(Succeed())
-			got := retrieve(ctx, b.Key)
-			Expect(got.Address).To(Equal(b.Address))
-			Expect(got.Reads).To(Equal(reads))
-			Expect(got.Writes).To(Equal(writes))
-			Expect(got.EdgeCommands).To(Equal(edgeCommands))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
@@ -741,25 +583,15 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
 		})
 
-		// Each entry builds its action in the spec, after BeforeEach creates the
-		// channels that an edge command binds.
 		DescribeTable("Should reject an invalid write",
-			func(ctx SpecContext, act func() broker.Action) {
+			func(ctx SpecContext, act broker.Action) {
 				b := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, b.Key, act())).
+				Expect(svc.NewWriter(tx).Apply(ctx, b.Key, act)).
 					To(MatchError(validate.ErrValidation))
 				Expect(retrieve(ctx, b.Key)).To(Equal(b))
 			},
-			Entry("an empty name", func() broker.Action { return set("name", "") }),
-			Entry("a fractional keep alive", func() broker.Action {
-				return set("keep_alive", 2500*telem.Millisecond)
-			}),
-			Entry("a duplicate edge command", func() broker.Action {
-				return set("edge_commands", []broker.EdgeCommand{
-					edgeCommand("Setpoint"),
-					edgeCommand("Setpoint"),
-				})
-			}),
+			Entry("an empty name", set("name", "")),
+			Entry("a fractional keep alive", set("keep_alive", 2500*telem.Millisecond)),
 		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {

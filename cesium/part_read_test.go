@@ -13,28 +13,24 @@ import (
 	"context"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"slices"
-	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
-	. "github.com/synnaxlabs/x/io/fs/testutil"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Part reads", func() {
@@ -49,21 +45,11 @@ var _ = Describe("Part reads", func() {
 	index := testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
 	BeforeEach(func(ctx SpecContext) {
 		mem = fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		clock := timetestutil.NewClock(
+			time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		)
 		watch, taken := watchHeads()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-		))
-		stop := StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
+		db = mustOpenParted(ctx, mem, clock, watch)
 		Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
 			cesium.ChannelKey(1),
 			telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
@@ -230,19 +216,14 @@ var _ = Describe("Part reads", func() {
 		checkFailure(iter.Error())
 	})
 
-	It("Should skip a damaged part on an empty read at its first stamp", func(
-		ctx SpecContext,
-	) {
-		failPart(ctx)
-		empty := sealed.Start.Range(sealed.Start)
-		Expect(MustSucceed(db.Read(ctx, empty, 1)).Count()).To(BeZero())
-	})
-
-	DescribeTable("Should widen an empty seek at the first stamp of a damaged part",
-		func(ctx SpecContext, repaired bool) {
+	DescribeTable(
+		"Should read nothing, with no error, in bounds that need no sample of a "+
+			"damaged part, and read the part once wider bounds need it",
+		func(ctx SpecContext, bounds telem.TimeRange, repaired bool) {
 			failPart(ctx)
+			Expect(MustSucceed(db.Read(ctx, bounds, 1)).Count()).To(BeZero())
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   sealed.Start.Range(sealed.Start),
+				Bounds:   bounds,
 				Channels: []cesium.ChannelKey{1},
 			}))
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
@@ -264,1393 +245,643 @@ var _ = Describe("Part reads", func() {
 			).To(ConsistOf(MatchSeriesDataV(telem.SecondTS)))
 			Expect(iter.Close()).To(Succeed())
 		},
-		Entry("while the part is still damaged", false),
-		Entry("after a repair", true),
+		Entry("empty, at the first stamp of the part, which stays damaged",
+			sealed.Start.Range(sealed.Start), false),
+		Entry("empty, at the first stamp of the part, which a repair heals first",
+			sealed.Start.Range(sealed.Start), true),
+		Entry("all before the part, which stays damaged",
+			telem.TimeRange{End: sealed.Start}, false),
+	)
+})
+
+var _ = Describe("Reads over parts that keep their last load", func() {
+	var (
+		db  *partedDB
+		old cesium.Frame
+	)
+	// The samples of data1 in slot 0 are in part 1 on clock2, and those in slots 1 to 3
+	// on clock1. The read opens on slot 2 alone, so the parts that it reaches do not
+	// name clock2.
+	BeforeEach(func(ctx SpecContext) {
+		db = openPartedDB(ctx, true)
+		r := rand.New(rand.NewPCG(1, 7724))
+		old = slotFrame(r, 0, 20, clock2, data1)
+		Expect(write(ctx, db.DB, slot(0), old, slotChannels(clock2, data1)...)).
+			To(Succeed())
+		db.switchHead()
+		db.reopen(ctx)
+		for i := 1; i < 4; i++ {
+			fr := slotFrame(r, i, 20, clock1, data1)
+			Expect(write(ctx, db.DB, slot(i), fr, slotChannels(clock1, data1)...)).
+				To(Succeed())
+			db.switchHead()
+		}
+		// The switch after a seal moves the sealed records to a part.
+		Expect(write(
+			ctx,
+			db.DB,
+			slot(4),
+			slotFrame(r, 4, 20, clock1, data1),
+			slotChannels(clock1, data1)...,
+		)).To(Succeed())
+		db.switchHead()
+		db.reopen(ctx)
+	})
+	open := func(ctx context.Context) *cesium.Iterator {
+		GinkgoHelper()
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data1},
+			Timed:    []cesium.ChannelKey{data1},
+			Bounds:   slot(2).Range(slot(3)),
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		return iter
+	}
+	// cutSlot deletes the samples of slot i from clock and data1.
+	cutSlot := func(ctx context.Context, clock cesium.ChannelKey, i int) {
+		GinkgoHelper()
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{clock, data1},
+			nil,
+			slot(i).Range(slot(i+1)),
+		)).To(Succeed())
+	}
+	// cutClock cuts clock1, so the next step of a read on it keeps its last load.
+	cutClock := func(ctx context.Context) {
+		GinkgoHelper()
+		cutSlot(ctx, clock1, 3)
+	}
+	// readOld moves the bounds of iter to slot 0, and returns the values of data1 and
+	// their stamps there.
+	readOld := func(
+		ctx context.Context,
+		iter *cesium.Iterator,
+	) ([]int64, []telem.TimeStamp) {
+		GinkgoHelper()
+		iter.SetBounds(slot(0).Range(slot(1)))
+		iter.SeekFirst(ctx)
+		var (
+			values []int64
+			stamps []telem.TimeStamp
+		)
+		for iter.Next(ctx, cesium.AutoSpan) {
+			for _, s := range iter.Value().Get(data1).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			for _, s := range iter.Value().Get(clock2).Series {
+				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+		return values, stamps
+	}
+	expectOld := func(ctx context.Context, iter *cesium.Iterator) {
+		GinkgoHelper()
+		values, stamps := readOld(ctx, iter)
+		Expect(iter.Close()).To(Succeed())
+		Expect(values).To(Equal(old.Get(data1).Series[0].Unmarshal[int64]()))
+		Expect(stamps).To(Equal(old.Get(clock2).Series[0].Unmarshal[telem.TimeStamp]()))
+	}
+	expectNone := func(ctx context.Context, iter *cesium.Iterator) {
+		GinkgoHelper()
+		values, stamps := readOld(ctx, iter)
+		Expect(iter.Error()).To(Succeed())
+		Expect(iter.Close()).To(Succeed())
+		Expect(values).To(BeEmpty())
+		Expect(stamps).To(BeEmpty())
+	}
+
+	It(
+		"Should read an old part on a clock that the bounds did not reach before",
+		func(ctx SpecContext) {
+			expectOld(ctx, open(ctx))
+		},
 	)
 
-	It("Should fail a read once its part fails its checks", func(ctx SpecContext) {
-		failPart(ctx)
-		before := telem.TimeRange{End: sealed.Start}
-		Expect(MustSucceed(db.Read(ctx, before, 1)).Count()).To(BeZero())
-		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   before,
-			Channels: []cesium.ChannelKey{1},
-		}))
+	It("Should read an old part on such a clock after a delete cut the first clock",
+		func(ctx SpecContext) {
+			iter := open(ctx)
+			cutClock(ctx)
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			expectOld(ctx, iter)
+		})
+
+	// switchAway switches the log twice, so the heads after it hold no record that a
+	// delete before it took.
+	switchAway := func(ctx context.Context) {
+		GinkgoHelper()
+		db.switchHead()
+		fr := slotFrame(rand.New(rand.NewPCG(3, 964)), 5, 20, clock1)
+		Expect(write(ctx, db.DB, slot(5), fr, slotChannels(clock1)...)).To(Succeed())
+		db.switchHead()
+	}
+
+	DescribeTable("Should read no sample of an old part that deletes cut from both "+
+		"clocks between the calls of a read", func(ctx SpecContext, away bool) {
+		iter := open(ctx)
+		cutClock(ctx)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		cutSlot(ctx, clock2, 0)
+		if away {
+			switchAway(ctx)
+		}
+		expectNone(ctx, iter)
+	},
+		Entry("before a switch", false),
+		Entry("after two switches", true),
+	)
+
+	It("Should read an old part on such a clock after a range delete between two "+
+		"calls empties the bounds", func(ctx SpecContext) {
+		iter := open(ctx)
+		cutSlot(ctx, clock1, 2)
+		switchAway(ctx)
 		Expect(iter.SeekFirst(ctx)).To(BeFalse())
 		Expect(iter.Error()).To(Succeed())
-		iter.SetBounds(sealed)
-		Expect(iter.SeekFirst(ctx)).To(BeFalse())
-		Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
+		expectOld(ctx, iter)
 	})
-})
 
-var _ = Describe("Clock parts", func() {
-	It("Should reject a missing second part before starting a chunk",
+	It(
+		"Should fail each call after a Delete of its key, also as the bounds move to an "+
+			"old part",
 		func(ctx SpecContext) {
-			mem := fs.NewMem()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			db := MustSucceed(cesium.Open(
-				ctx, "", cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithClock(clock), cesium.WithPartSize(telem.Byte),
-				cesium.WithLogFileSize(minLogFileSize),
-			))
-			stop := StartRun(db.Run)
-			DeferCleanup(func(ctx SpecContext) {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-			})
-			awaitSwitchArmed(clock)
-			chs := withIndex(1, 2, telem.Int64T)
-			switchTo := func(head string) {
-				GinkgoHelper()
-				clock.Advance(25 * time.Hour)
-				Eventually(
-					func() (bool, error) { return mem.Exists(head) },
-				).Should(BeTrue())
-			}
-			heads := []string{"0000000000000002.head", "0000000000000003.head"}
-			for n, head := range heads {
-				first := int64(4*n + 1)
-				stamps := telem.NewSeriesSecondsTSV(
-					telem.TimeStamp(first), telem.TimeStamp(first+1),
-					telem.TimeStamp(first+2), telem.TimeStamp(first+3),
-				)
-				data := telem.NewSeriesV(first, first+1, first+2, first+3)
-				Expect(
-					write(
-						ctx,
-						db,
-						telem.TimeStamp(first)*telem.SecondTS,
-						telem.MultiFrame(
-							[]cesium.ChannelKey{1, 2}, []telem.Series{stamps, data},
-						),
-						chs...,
-					),
-				).To(Succeed())
-				switchTo(head)
-			}
-			switchTo("0000000000000004.head")
-			const part = "0000000000000002.part"
-			Expect(mem.Rename(part, "held")).To(Succeed())
-			Eventually(func() error {
-				_, err := db.Read(ctx, (8 * telem.SecondTS).SpanRange(telem.Second), 1)
-				return err
-			}).Should(MatchError(place.ErrCorrupt))
-			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:        telem.TimeRangeMax,
-				Channels:      []cesium.ChannelKey{2},
-				AutoChunkSize: 2,
-			}))
-			DeferCleanup(iter.Close)
+			iter := open(ctx)
+			deleteKeys(db.DB, data1)
+			switchAway(ctx)
 			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(iter.Valid()).To(BeFalse())
-			Expect(mem.Rename("held", part)).To(Succeed())
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(
-				iter.Value().Get(2).Series,
-			).To(ConsistOf(MatchSeriesDataV[int64](1, 2)))
-			Expect(iter.Error()).To(Succeed())
-		})
-})
+			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
+			values, stamps := readOld(ctx, iter)
+			Expect(values).To(BeEmpty())
+			Expect(stamps).To(BeEmpty())
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
+		},
+	)
 
-// gateFS holds the first open of a file with the armed suffix until release.
-type gateFS struct {
-	fs.FS
-	mu      sync.Mutex
-	suffix  string
-	waiting chan struct{}
-	release chan struct{}
-}
-
-func (f *gateFS) Sub(name string) (fs.FS, error) {
-	if name != "" {
-		return f.FS.Sub(name)
-	}
-	return f, nil
-}
-
-func (f *gateFS) Open(name string, flag int) (fs.File, error) {
-	f.mu.Lock()
-	held := f.suffix != "" && strings.HasSuffix(name, f.suffix)
-	waiting, release := f.waiting, f.release
-	if held {
-		f.suffix = ""
-	}
-	f.mu.Unlock()
-	if held {
-		close(waiting)
-		<-release
-	}
-	return f.FS.Open(name, flag)
-}
-
-func (f *gateFS) arm(suffix string) func() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	release := make(chan struct{})
-	f.suffix, f.waiting, f.release = suffix, make(chan struct{}), release
-	resume := sync.OnceFunc(func() { close(release) })
-	DeferCleanup(resume)
-	return resume
-}
-
-var _ = Describe("Part tags at shutdown", func() {
-	It("Should finish a head after the state closes without reporting a fault",
-		func(ctx SpecContext) {
-			mem := newOpenFS(fs.NewMem())
-			gate := &gateFS{FS: mem}
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			faults := make(chan error, 4)
-			db := DeferCloseContext(openDBOnFS(ctx, gate,
-				cesium.WithClock(clock),
-				cesium.WithErrorHandler(func(err error) { faults <- err }),
-			))
-			runCtx, cancel := context.WithCancel(ctx)
-			defer cancel()
-			stop := GoRun(runCtx, db.Run)
-			DeferCleanup(func() { Expect(stop()).To(Succeed()) })
-			awaitSwitchArmed(clock)
-			chs := withIndex(1, 2, telem.Int64T)
-			Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
-				cesium.ChannelKey(1),
-				telem.NewSeriesV(telem.SecondTS),
-			), chs...)).To(Succeed())
-			release := gate.arm(".head")
-			clock.Advance(25 * time.Hour)
-			Eventually(gate.waiting).Should(BeClosed())
-			const live = "0000000000000002.log"
-			Expect(mem.openUnder(live)).To(Equal(live))
-			cancel()
-			Eventually(mem.openUnder).WithArguments(live).Should(BeEmpty())
-			release()
-			Expect(stop()).To(Succeed())
-			Expect(faults).ToNot(Receive())
-		})
-})
-
-var _ = Describe("Part reopen", func() {
-	It("Should call the clear handler at the first head that commits after an open "+
-		"whose head names a part, and not at the open", func(ctx SpecContext) {
-		mem := fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		watch, taken := watchHeads()
-		cleared := make(chan error, 10)
-		open := func() (*cesium.DB, func()) {
-			GinkgoHelper()
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(mem), heldIdentity(mem),
-				cesium.WithClock(clock), watch,
-				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithPartSize(telem.Byte),
-				cesium.WithClearHandler(func(marker error) { cleared <- marker }),
-			))
-			return db, StartRun(db.Run)
-		}
-		db, stop := open()
-		chs := []testutil.Channel{{Key: 1, IsIndex: true, DataType: telem.TimestampT}}
-		Expect(write(ctx, db, telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(1),
-			telem.NewSeries([]telem.TimeStamp{telem.SecondTS}),
-		), chs...)).To(Succeed())
-		switchTwice(clock, taken)
-		Expect(mem.Exists("0000000000000001.part")).To(BeTrue())
-		Eventually(cleared).Should(Receive(beMarked(cesium.ErrCheckpointFailed)))
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
-		Expect(cleared).ToNot(Receive())
-		db, stop = open()
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		Expect(cleared).ToNot(Receive())
-		Expect(write(ctx, db, 2*telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(1),
-			telem.NewSeries([]telem.TimeStamp{2 * telem.SecondTS}),
-		), chs...)).To(Succeed())
-		Eventually(func() chan error {
-			clock.Advance(25 * time.Hour)
-			return cleared
-		}).Should(Receive(beMarked(cesium.ErrCheckpointFailed)))
+	It("Should read no sample of an old part whose clock got other stamps between two "+
+		"calls", func(ctx SpecContext) {
+		iter := open(ctx)
+		cutSlot(ctx, clock2, 0)
+		other := slotFrame(rand.New(rand.NewPCG(2, 7724)), 0, 20, clock2)
+		Expect(write(ctx, db.DB, slot(0), other, slotChannels(clock2)...)).To(Succeed())
+		cutClock(ctx)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		expectNone(ctx, iter)
 	})
-})
 
-var _ = Describe("Part keep", func() {
-	It("Should read a part that a rewrite and a switch drop during a seek that holds "+
-		"its tags, remove the part once the seek ends while the read stays open, and "+
-		"read on from the part that holds the live record",
-		func(ctx SpecContext) {
-			gate := &gateFS{FS: fs.NewMem()}
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			watch, taken := watchHeads()
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(gate), heldIdentity(gate),
-				cesium.WithClock(clock), watch,
-				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithPartSize(telem.Byte),
-			))
-			stop := StartRun(db.Run)
-			DeferCleanup(func(ctx SpecContext) {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-			})
-			chs := withIndex(1, 2, telem.Int64T)
-			stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
-			Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
-				[]cesium.ChannelKey{1, 2},
-				[]telem.Series{telem.NewSeries(stamps), telem.NewSeriesV[int64](1, 2)},
-			), chs...)).To(Succeed())
-			// Part 1 holds the records of both keys.
-			switchTwice(clock, taken)
-			const part = "0000000000000001.part"
-			Expect(gate.Exists(part)).To(BeTrue())
-			// The state forgets the segments on a step after the head, so wait until a
-			// read needs part 1. The failed open leaves nothing in the part cache.
-			Expect(gate.Rename(part, "held")).To(Succeed())
-			Eventually(func() error {
-				_, err := db.Read(ctx, telem.TimeRangeMax, 1)
-				return err
-			}).Should(MatchError(place.ErrCorrupt))
-			Expect(gate.Rename("held", part)).To(Succeed())
-			type seek struct {
-				iter  *cesium.Iterator
-				found bool
-			}
-			sought := make(chan seek, 1)
-			release := gate.arm(".part")
+	DescribeTable(
+		"Should fail a call when a Delete takes its key during the first load",
+		func(
+			ctx SpecContext,
+			call func(context.Context, *cesium.Iterator) (bool, error),
+		) {
+			disk := fstestutil.Intercept(db.fs)
+			db.fs = disk
+			db.reopen(ctx)
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data1},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			// Part 1 names clock2, which the open did not know, so the load reads the
+			// part and then loads the state again. The gate holds the read of the part
+			// until the Delete is complete.
+			gate := disk.Hold(nth(1, at(db.parts()[0], fstestutil.OpOpen)))
+			ended := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()
-				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-					Bounds:   telem.TimeRangeMax,
-					Channels: []cesium.ChannelKey{1},
-				}))
-				sought <- seek{iter: iter, found: iter.SeekFirst(ctx)}
+				defer close(ended)
+				Expect(call(ctx, iter)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
 			}()
-			Eventually(gate.waiting).Should(BeClosed())
-			// The delete leaves part 1 half dead, so switch 4 writes its live record to
-			// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
-			// only when it holds an entry, so a write to key 3 fills log 4.
-			Expect(db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{2},
-				nil,
-				telem.TimeRangeMax,
-			)).To(Succeed())
-			clock.Advance(25 * time.Hour)
-			taken.await(4)
-			chs = append(chs, testutil.Channel{
-				Key:      3,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})
-			Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
-				cesium.ChannelKey(3),
-				telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-			), chs...)).To(Succeed())
-			clock.Advance(25 * time.Hour)
-			taken.await(5)
-			Expect(gate.Exists("0000000000000002.part")).To(BeTrue())
-			Expect(gate.Exists(part)).To(BeTrue())
-			release()
-			var held seek
-			Eventually(sought).Should(Receive(&held))
-			Expect(held.found).To(BeTrue())
-			iter := held.iter
-			Eventually(func() (bool, error) { return gate.Exists(part) }).
-				Should(BeFalse())
-			var got []telem.Series
-			for iter.Next(ctx, cesium.AutoSpan) {
-				got = append(got, iter.Value().Get(1).Series...)
-			}
-			Expect(iter.Error()).To(Succeed())
-			Expect(got).To(ConsistOf(MatchSeriesDataV(stamps...)))
-			Expect(iter.Close()).To(Succeed())
-		})
-
-	It("Should keep a part while the older head names it, and remove it once a switch "+
-		"leaves it out of both live heads while an idle read stays open", func(
-		ctx SpecContext,
-	) {
-		mem := fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		watch, taken := watchHeads()
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-		))
-		stop := StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		chs := withIndex(1, 2, telem.Int64T)
-		stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
-		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{1, 2},
-			[]telem.Series{telem.NewSeries(stamps), telem.NewSeriesV[int64](1, 2)},
-		), chs...)).To(Succeed())
-		// Part 1 holds the records of both keys.
-		switchTwice(clock, taken)
-		const part = "0000000000000001.part"
-		Expect(mem.Exists(part)).To(BeTrue())
-		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{1},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		// The delete leaves part 1 half dead, so switch 4 writes its live record to
-		// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
-		// only when it holds an entry, so a write to key 3 fills log 4.
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{2},
-			nil,
-			telem.TimeRangeMax,
-		)).To(Succeed())
-		clock.Advance(25 * time.Hour)
-		taken.await(4)
-		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
-		Expect(mem.Exists(part)).To(BeTrue())
-		chs = append(chs, testutil.Channel{
-			Key:      3,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})
-		Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(3),
-			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-		), chs...)).To(Succeed())
-		clock.Advance(25 * time.Hour)
-		taken.await(5)
-		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
-		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-		Expect(iter.Value().Get(1).Series).To(ConsistOf(MatchSeriesDataV(stamps...)))
-		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
-		Expect(frame.Get(1).Series).To(ConsistOf(MatchSeriesDataV(stamps...)))
-	})
-
-	It("Should read every sample of a data key with its stamps after a switch "+
-		"removes the part of its clock between two calls", func(ctx SpecContext) {
-		mem := fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		watch, taken := watchHeads()
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-		))
-		stop := StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		chs := append(
-			withIndex(1, 2, telem.Int64T),
-			testutil.Channel{Key: 4, Index: 1, DataType: telem.Int64T},
-			testutil.Channel{Key: 5, Index: 1, DataType: telem.Int64T},
-		)
-		stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
-		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{1, 2, 4, 5},
-			[]telem.Series{
-				telem.NewSeries(stamps),
-				telem.NewSeriesV[int64](1, 2),
-				telem.NewSeriesV[int64](3, 4),
-				telem.NewSeriesV[int64](5, 6),
-			},
-		), chs...)).To(Succeed())
-		// Part 1 holds the records of the clock and of the three data keys.
-		switchTwice(clock, taken)
-		const part = "0000000000000001.part"
-		Expect(mem.Exists(part)).To(BeTrue())
-		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{2},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-		Expect(iter.Next(ctx, telem.Second)).To(BeTrue())
-		first := iter.Value().Get(2).Series
-		Expect(first).To(ConsistOf(MatchSeriesDataV[int64](1)))
-		Expect(first[0].TimeRange).To(Equal(telem.SecondTS.SpanRange(telem.Second)))
-		// The delete leaves part 1 half dead, so switch 4 writes the live records of
-		// the clock and key 2 to part 2, and switch 5 leaves part 1 out of both live
-		// heads. A log switches only when it holds an entry, so a write to key 3 fills
-		// log 4.
-		Expect(db.DeleteTimeRange(
-			ctx,
-			[]cesium.ChannelKey{4, 5},
-			nil,
-			telem.TimeRangeMax,
-		)).To(Succeed())
-		clock.Advance(25 * time.Hour)
-		taken.await(4)
-		Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
-		chs = append(chs, testutil.Channel{
-			Key:      3,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})
-		Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(3),
-			telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-		), chs...)).To(Succeed())
-		clock.Advance(25 * time.Hour)
-		taken.await(5)
-		Eventually(func() (bool, error) { return mem.Exists(part) }).Should(BeFalse())
-		Expect(iter.Next(ctx, telem.Second)).To(BeTrue())
-		second := iter.Value().Get(2).Series
-		Expect(second).To(ConsistOf(MatchSeriesDataV[int64](2)))
-		Expect(second[0].TimeRange).To(
-			Equal((2 * telem.SecondTS).Range(2*telem.SecondTS + 1)),
-		)
-		Expect(iter.Next(ctx, telem.Second)).To(BeFalse())
-		Expect(iter.Error()).To(Succeed())
-	})
-})
-
-var _ = Describe("Deletes over parts", func() {
-	var (
-		mem   fs.FS
-		clock *timetestutil.Clock
-		watch cesium.Option
-		taken *heads
-		db    *cesium.DB
-		stop  func()
-		want  []int64
-	)
-	open := func(ctx context.Context) {
-		GinkgoHelper()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-		))
-	}
-	read := func(ctx context.Context) []int64 {
-		GinkgoHelper()
-		frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 2))
-		got := make([]int64, 0, len(want))
-		for _, s := range frame.Get(2).Series {
-			got = append(got, s.Unmarshal[int64]()...)
-		}
-		return got
-	}
-	// sizes returns the stored size of the index and of the data channel.
-	sizes := func() [2]telem.Size {
-		GinkgoHelper()
-		keys := MustSucceed(db.Keys())
-		Expect(keys).To(HaveLen(2))
-		return [2]telem.Size{keys[0].Size, keys[1].Size}
-	}
-	// left checks that db holds and counts only what the delete left.
-	left := func(ctx context.Context) {
-		GinkgoHelper()
-		Expect(read(ctx)).To(Equal(want))
-		Expect(sizes()).To(Equal([2]telem.Size{240, 80}))
-	}
-	// reopen closes db, opens it again, and checks it before and after Run.
-	reopen := func(ctx context.Context) {
-		GinkgoHelper()
-		stop()
-		Expect(db.Close(ctx)).To(Succeed())
-		open(ctx)
-		// The open tags the parted segments, so a read needs their part before Run too.
-		left(ctx)
-		stop = StartRun(db.Run)
-		left(ctx)
-	}
-	BeforeEach(func(ctx SpecContext) {
-		mem = fs.NewMem()
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		watch, taken = watchHeads()
-		open(ctx)
-		stop = StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		chs := withIndex(1, 2, telem.Int64T)
-		values := make([]int64, 30)
-		// Write in reverse time order so each writer needs a new segment.
-		for w := 2; w >= 0; w-- {
-			stamps := make([]telem.TimeStamp, 10)
-			vals := make([]int64, 10)
-			for i := range 10 {
-				stamps[i] = telem.TimeStamp(w*10+i+1) * telem.SecondTS
-				vals[i] = int64(w*10 + i)
-			}
-			copy(values[w*10:], vals)
-			Expect(write(ctx, db, stamps[0], telem.MultiFrame(
-				[]cesium.ChannelKey{1, 2},
-				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(vals)},
-			), chs...)).To(Succeed())
-		}
-		Expect(sizes()).To(Equal([2]telem.Size{240, 240}))
-		switchTwice(clock, taken)
-		Expect(mem.Exists("0000000000000001.part")).To(BeTrue())
-		Expect(lo.CountBy(MustSucceed(mem.List("2")), func(info fs.FileInfo) bool {
-			return strings.HasSuffix(info.Name(), ".seg")
-		})).To(Equal(3))
-		Expect(sizes()).To(Equal([2]telem.Size{240, 240}))
-		// Samples 4 to 23 sit at seconds 5 to 24, across all three parted segments.
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, telem.TimeRange{
-			Start: 5 * telem.SecondTS,
-			End:   25 * telem.SecondTS,
-		})).To(Succeed())
-		want = append(slices.Clone(values[:4]), values[24:]...)
-		left(ctx)
-	})
-
-	It("Should read and size what a delete in parts leaves across the switch that "+
-		"folds its kills and a reopen, before and after Run", func(ctx SpecContext) {
-		clock.Advance(25 * time.Hour)
-		taken.await(4)
-		Eventually(read).WithContext(ctx).Should(Equal(want))
-		Expect(sizes()).To(Equal([2]telem.Size{240, 80}))
-		reopen(ctx)
-	})
-
-	It("Should replay a delete over parted segments at a reopen", func(
-		ctx SpecContext,
-	) {
-		reopen(ctx)
-		Expect(mem.Exists("0000000000000004.head")).To(BeFalse())
-	})
-})
-
-var _ = Describe("Channel deletes over parts", func() {
-	DescribeTable("Should write each head after a channel delete kills the records of "+
-		"the channel in a part, and reopen with the samples of the kept channel",
-		func(ctx SpecContext, held bool) {
-			mem := fs.NewMem()
-			clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-			watch, taken := watchHeads()
-			var (
-				mu       sync.Mutex
-				reported []error
-			)
-			open := func() (*cesium.DB, func()) {
-				GinkgoHelper()
-				db := MustSucceed(cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(mem), heldIdentity(mem),
-					cesium.WithClock(clock), watch,
-					cesium.WithLogFileSize(minLogFileSize),
-					cesium.WithPartSize(telem.Byte),
-					cesium.WithErrorHandler(func(err error) {
-						mu.Lock()
-						defer mu.Unlock()
-						reported = append(reported, err)
-					}),
-				))
-				return db, StartRun(db.Run)
-			}
-			failures := func() error {
-				mu.Lock()
-				defer mu.Unlock()
-				return errors.Join(reported...)
-			}
-			// committed reports whether head exists, or each error that the handler
-			// got, so a refused head fails the spec with its cause.
-			committed := func(head string) func() (bool, error) {
-				return func() (bool, error) {
-					if err := failures(); err != nil {
-						return false, err
-					}
-					return mem.Exists(head)
-				}
-			}
-			db, stop := open()
-			chs := []testutil.Channel{
-				{Key: 1, IsIndex: true, DataType: telem.TimestampT},
-				{Key: 2, IsIndex: true, DataType: telem.TimestampT},
-			}
-			stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
-			Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
-				[]cesium.ChannelKey{1, 2},
-				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(stamps)},
-			), chs...)).To(Succeed())
-			// Part 1 holds the records of both keys.
-			switchTwice(clock, taken)
-			const part = "0000000000000001.part"
-			Expect(mem.Exists(part)).To(BeTrue())
-			var iter *cesium.Iterator
-			if held {
-				iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-					Bounds:   telem.TimeRangeMax,
-					Channels: []cesium.ChannelKey{2},
-				}))
-				Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			}
-			Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
-			if held {
-				Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeFalse())
-				Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
-				Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
-			}
-			// Run logs the Drop of key 2 after the delete, and removes the directory of
-			// the key once the log covers the Drop and no read uses its files. Switch 4
-			// then kills the record of key 2 in part 1 and writes the live record of
-			// key 1 to part 2, and switch 5 leaves part 1 out of both live heads. A log
-			// switches only when it holds an entry, so a write to key 1 fills log 4.
-			Eventually(
-				func() (bool, error) { return mem.Exists("2") },
-			).Should(BeFalse())
-			clock.Advance(25 * time.Hour)
-			Eventually(committed("0000000000000004.head")).Should(BeTrue())
-			Expect(mem.Exists("0000000000000002.part")).To(BeTrue())
-			Expect(mem.Exists(part)).To(BeTrue())
-			Expect(write(ctx, db, 3*telem.SecondTS, telem.UnaryFrame(
-				cesium.ChannelKey(1),
-				telem.NewSeries([]telem.TimeStamp{3 * telem.SecondTS}),
-			), chs...)).To(Succeed())
-			clock.Advance(25 * time.Hour)
-			Eventually(committed("0000000000000005.head")).Should(BeTrue())
-			Eventually(func() (bool, error) { return mem.Exists(part) }).
-				Should(BeFalse())
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-			db, stop = open()
-			DeferCleanup(func(ctx SpecContext) {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-			})
-			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
-			Expect(frame.Get(1).Series).To(ConsistOf(
-				MatchSeriesDataV(stamps...),
-				MatchSeriesDataV(3*telem.SecondTS),
-			))
-			Expect(db.Keys()).ToNot(ContainElement(
-				HaveField("Key", cesium.ChannelKey(2)),
-			))
-			Expect(mem.Exists(part)).To(BeFalse())
-			Expect(failures()).To(Succeed())
+			Eventually(gate.Held).Should(BeClosed())
+			deleteKeys(db.DB, data1)
+			gate.Release()
+			Eventually(ended).Should(BeClosed())
+			Expect(iter.Error()).To(MatchError(cesium.ErrChannelNotFound))
+			Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
 		},
-		Entry("with no read open", false),
-		Entry("while a read holds the deleted channel", true),
+		Entry("in a step", func(ctx context.Context, i *cesium.Iterator) (bool, error) {
+			return i.Prev(ctx, cesium.AutoSpan), i.Error()
+		}),
+		Entry("in chunks", func(ctx context.Context, i *cesium.Iterator) (bool, error) {
+			return i.PrevChunks(ctx, telem.TimeSpanMax, func(cesium.Frame) error {
+				return nil
+			})
+		}),
+		Entry("in a seek", func(ctx context.Context, i *cesium.Iterator) (bool, error) {
+			return i.SeekFirst(ctx), i.Error()
+		}),
 	)
 })
 
-var _ = Describe("Frozen part keep", func() {
-	// Part 1 holds the records of keys 1 and 2 until switch 5 drops it.
-	stamps := []telem.TimeStamp{telem.SecondTS, 2 * telem.SecondTS}
-	var (
-		mem    fs.FS
-		clock  *timetestutil.Clock
-		watch  cesium.Option
-		taken  *heads
-		db     *cesium.DB
-		stop   func()
-		iter   *cesium.Iterator
-		faults chan error
-		// removed is false to fail the next removal of partFile.
-		removed *atomic.Bool
-	)
-	writeAt := func(
-		ctx SpecContext,
-		key cesium.ChannelKey,
-		stamps ...telem.TimeStamp,
-	) {
-		GinkgoHelper()
-		Expect(write(ctx, db, stamps[0], telem.UnaryFrame(
-			key,
-			telem.NewSeries(stamps),
-		), testutil.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT})).
-			To(Succeed())
-	}
-	switchTo := func(generation uint64) {
-		GinkgoHelper()
-		clock.Advance(25 * time.Hour)
-		taken.await(generation)
-	}
-	BeforeEach(func(ctx SpecContext) {
-		mem, faults, removed = fs.NewMem(), make(chan error, 4), &atomic.Bool{}
-		removed.Store(true)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		watch, taken = watchHeads()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(failRemoveOnceFS{
-				FS: mem, name: partFile, err: ErrFault, failed: removed,
-			}),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-			cesium.WithChunkSize(2),
-			cesium.WithErrorHandler(func(err error) { faults <- err }),
-		))
-		stop = StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		for _, key := range []cesium.ChannelKey{1, 2} {
-			writeAt(ctx, key, stamps...)
+var _ = Describe("The parts that a read takes", func() {
+	var db *partedDB
+	chs := withIndex(clock1, data1, telem.Uint8T)
+	BeforeEach(func(ctx SpecContext) { db = openPartedDB(ctx, true) })
+	stamp := func(i int) telem.TimeStamp { return telem.TimeStamp(i+1) * telem.SecondTS }
+	// frame returns n samples of clock1 from sample first on, a second apart, and the
+	// samples of data1 there.
+	frame := func(first, n int) cesium.Frame {
+		stamps, values := make([]telem.TimeStamp, n), make([]uint8, n)
+		for i := range n {
+			stamps[i], values[i] = stamp(first+i), uint8(first+i)
 		}
-		switchTwice(clock, taken)
-		// The state gives the keys their part ranges on a step after the head, so wait
-		// until a read needs part 1. The failed open leaves nothing in the part cache.
-		Expect(mem.Rename(partFile, "held")).To(Succeed())
-		Eventually(func() error {
-			_, err := db.Read(ctx, telem.TimeRangeMax, 2)
-			return err
-		}).Should(MatchError(place.ErrCorrupt))
-		Expect(mem.Rename("held", partFile)).To(Succeed())
-		writeAt(ctx, 2, 10*telem.SecondTS)
-		iter = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: []cesium.ChannelKey{2},
-		}))
-		Expect(iter.SeekFirst(ctx)).To(BeTrue())
-	})
-	// drop deletes key 2. The delete leaves part 1 half dead, so switch 4 writes the
-	// record of key 1 to part 2, and switch 5 drops part 1. A log switches only when it
-	// holds an entry, so writes to key 1 fill logs 4 and 5. The step of switch 6 comes
-	// after the drop of switch 5.
-	drop := func(ctx SpecContext) {
+		return telem.MultiFrame(
+			[]cesium.ChannelKey{clock1, data1},
+			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
+		)
+	}
+	// values returns the samples of data1 that iter reads in its bounds.
+	values := func(ctx context.Context, iter *cesium.Iterator) []uint8 {
 		GinkgoHelper()
-		deleteKeys(db, 2)
-		switchTo(4)
-		writeAt(ctx, 1, 5*telem.SecondTS)
-		switchTo(5)
-		writeAt(ctx, 1, 6*telem.SecondTS)
-		switchTo(6)
+		var out []uint8
+		for iter.SeekFirst(ctx); iter.Next(ctx, cesium.AutoSpan); {
+			for _, s := range iter.Value().Get(data1).Series {
+				out = append(out, s.Unmarshal[uint8]()...)
+			}
+		}
+		Expect(iter.Error()).To(Succeed())
+		return out
+	}
+	samples := func(first, n int) []uint8 {
+		return frame(first, n).Get(data1).Series[0].Unmarshal[uint8]()
 	}
 
-	It("Should read every sample of a key that a Delete takes during a call while "+
-		"two switches drop the part that its load names, and remove the part once the "+
-		"call ends", func(ctx SpecContext) {
+	It(
+		"Should read disjoint bounds concurrently on the same key",
+		func(ctx SpecContext) {
+			for i := range 6 {
+				start := 1000 * i
+				Expect(write(ctx, db.DB, stamp(start), frame(start, 20), chs...)).
+					To(Succeed())
+				db.switchHead()
+			}
+			db.reopen(ctx)
+			done := make(chan struct{}, 8)
+			start := make(chan struct{})
+			for i := range 8 {
+				go func() {
+					defer GinkgoRecover()
+					defer func() { done <- struct{}{} }()
+					<-start
+					for j := range 12 {
+						first := 4000 * ((i + j) % 2)
+						iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+							Channels: []cesium.ChannelKey{data1},
+							Bounds:   stamp(first).Range(stamp(first + 20)),
+						}))
+						got := values(ctx, iter)
+						Expect(iter.Close()).To(Succeed())
+						Expect(got).To(Equal(samples(first, 20)))
+					}
+				}()
+			}
+			close(start)
+			for range 8 {
+				Eventually(done).Should(Receive())
+			}
+		},
+	)
+
+	It("Should discard the part records of a dropped key before reusing its number",
+		func(ctx SpecContext) {
+			for _, first := range []int{0, 1000} {
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
+				db.switchHead()
+			}
+			db.reopen(ctx)
+			read := func() []uint8 {
+				GinkgoHelper()
+				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					Channels: []cesium.ChannelKey{data1},
+					Bounds:   stamp(0).Range(stamp(20)),
+				}))
+				got := values(ctx, iter)
+				Expect(iter.Close()).To(Succeed())
+				return got
+			}
+			Expect(read()).To(Equal(samples(0, 20)))
+			deleteKeys(db.DB, data1)
+			Eventually(func() (bool, error) {
+				return db.fs.Exists(channelKeyToPath(data1))
+			}).Should(BeFalse())
+			// The delete ends after it syncs the removal of the directory.
+			Eventually(db.Keys).ShouldNot(ContainElement(HaveField("Key", data1)))
+			Expect(read()).To(BeEmpty())
+			for _, first := range []int{2000, 3000} {
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
+				db.switchHead()
+			}
+			Expect(read()).To(BeEmpty())
+		})
+
+	It("Should stop at the neighbor that starts at the exclusive end of the bounds",
+		func(ctx SpecContext) {
+			for i := range 5 {
+				first := 1000 * i
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
+				db.switchHead()
+			}
+			db.reopen(ctx)
+			Expect(db.fs.Remove(db.parts()[2])).To(Succeed())
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data1},
+				Bounds:   stamp(0).Range(stamp(1000)),
+			}))
+			Expect(values(ctx, iter)).To(Equal(samples(0, 20)))
+			Expect(iter.SeekLast(ctx)).To(BeTrue())
+			iter.SetBounds(stamp(0).Range(stamp(2020)))
+			Expect(iter.SeekFirst(ctx)).To(BeFalse())
+			Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
+		})
+
+	It("Should widen the bounds over a new head after an empty read", func(
+		ctx SpecContext,
+	) {
+		for i := range 4 {
+			first := 1000 * i
+			Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+				To(Succeed())
+			db.switchHead()
+		}
+		db.reopen(ctx)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data1},
+			Bounds:   stamp(0).Range(stamp(1000)),
+		}))
+		Expect(values(ctx, iter)).To(Equal(samples(0, 20)))
+		for _, tr := range []telem.TimeRange{
+			{},
+			stamp(0).Range(telem.TimeStampMin),
+		} {
+			iter.SetBounds(tr)
+			Expect(values(ctx, iter)).To(BeEmpty())
+		}
+		Expect(write(ctx, db.DB, stamp(4000), frame(4000, 20), chs...)).To(Succeed())
+		db.switchHead()
+		iter.SetBounds(stamp(3000).Range(stamp(4020)))
+		Expect(
+			values(ctx, iter),
+		).To(Equal(slices.Concat(samples(3000, 20), samples(4000, 20))))
+	})
+
+	It("Should read no file of a part that the bounds do not reach",
+		func(ctx SpecContext) {
+			for i := range 6 {
+				first := 1000 * i
+				Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+					To(Succeed())
+				db.switchHead()
+			}
+			db.reopen(ctx)
+			Expect(db.fs.Remove(db.parts()[0])).To(Succeed())
+			Expect(db.Read(ctx, telem.TimeRangeMax, data1)).
+				Error().To(MatchError(place.ErrCorrupt))
+			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data1},
+				Bounds:   stamp(3000).Range(stamp(3020)),
+			}))
+			Expect(values(ctx, iter)).To(Equal(samples(3000, 20)))
+		})
+
+	// writeSplit writes a range of 400 samples of data1 that four segments of clock1
+	// time, each in its own part, and then 20 samples of both at 2000 and at 3000.
+	writeSplit := func(ctx context.Context) {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock1},
+			Types:    testutil.Types(chs...),
+			Clock:    clock1,
+			Start:    stamp(0),
+		}))
+		for i := range 4 {
+			fr := frame(100*i, 100).KeepKeys(set.New(clock1))
+			MustSucceed2(w.Write(ctx, fr, nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Sync(ctx)).To(Succeed())
+			db.switchHead()
+		}
+		Expect(w.Close(ctx)).To(Succeed())
+		fr := frame(0, 400).KeepKeys(set.New(data1))
+		Expect(write(ctx, db.DB, stamp(0), fr, chs...)).To(Succeed())
+		for _, first := range []int{2000, 3000} {
+			Expect(write(ctx, db.DB, stamp(first), frame(first, 20), chs...)).
+				To(Succeed())
+			db.switchHead()
+		}
+		db.reopen(ctx)
+	}
+
+	DescribeTable(
+		"Should read ten samples of a range that four parts of its clock time",
+		func(ctx SpecContext, first int) {
+			writeSplit(ctx)
+			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data1},
+				Bounds:   stamp(first).Range(stamp(first + 10)),
+			}))
+			Expect(values(ctx, iter)).To(Equal(samples(first, 10)))
+		},
+		Entry("at its start", 0),
+		Entry("in its middle", 150),
+		Entry("at its end", 390),
+	)
+
+	It("Should read a range that the bounds cut when its key drops during a call, and "+
+		"fail the next call", func(ctx SpecContext) {
+		writeSplit(ctx)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data1},
+			Bounds:   stamp(350).Range(stamp(360)),
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
 		var (
-			got   []telem.Series
-			calls int
+			out     []uint8
+			dropped bool
 		)
-		Expect(iter.NextChunks(ctx, telem.TimeSpanMax, func(fr cesium.Frame) error {
-			got = append(got, fr.Get(2).Series...)
-			if calls++; calls == 1 {
-				drop(ctx)
-				Expect(mem.Exists(partFile)).To(BeTrue())
+		Expect(iter.NextChunks(ctx, cesium.AutoSpan, func(fr cesium.Frame) error {
+			for _, s := range fr.Get(data1).Series {
+				out = append(out, s.Unmarshal[uint8]()...)
+			}
+			if !dropped {
+				dropped = true
+				deleteKeys(db.DB, data1)
 			}
 			return nil
 		})).To(BeTrue())
-		Expect(iter.Error()).To(Succeed())
-		Expect(calls).To(BeNumerically(">", 1))
-		Expect(got).To(ConsistOf(
-			MatchSeriesDataV(stamps...),
-			MatchSeriesDataV(10*telem.SecondTS),
-		))
-		Eventually(func() (bool, error) { return mem.Exists(partFile) }).
-			Should(BeFalse())
+		Expect(out).To(Equal(samples(350, 10)))
 		Expect(iter.SeekFirst(ctx)).To(BeFalse())
 		Expect(iter.Close()).To(MatchError(cesium.ErrChannelNotFound))
-		Expect(faults).ToNot(Receive())
-	})
-
-	It("Should remove a part that a switch drops while an idle read of a deleted key "+
-		"stays open, and read a key without it", func(ctx SpecContext) {
-		drop(ctx)
-		Eventually(func() (bool, error) { return mem.Exists(partFile) }).
-			Should(BeFalse())
-		Expect(iter.Close()).To(Succeed())
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, 1))
-		Expect(fr.Get(1).Series).To(ConsistOf(
-			MatchSeriesDataV(stamps...),
-			MatchSeriesDataV(5*telem.SecondTS),
-			MatchSeriesDataV(6*telem.SecondTS),
-		))
-	})
-
-	Context("when the removal of the part fails", func() {
-		BeforeEach(func() { removed.Store(false) })
-
-		It("Should report the failure, and remove the part at the next Open",
-			func(ctx SpecContext) {
-				drop(ctx)
-				Expect(iter.Close()).To(Succeed())
-				Eventually(faults).Should(Receive(SatisfyAll(
-					MatchError(ErrFault),
-					MatchError(ContainSubstring(
-						"failed to remove a part that a switch dropped",
-					)),
-					beMarked(cesium.ErrCleanFailed),
-				)))
-				Expect(mem.Exists(partFile)).To(BeTrue())
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-				again := DeferCloseContext(
-					openDBOnFS(ctx, mem),
-				)
-				StartRun(again.Run)
-				Eventually(func() (bool, error) { return mem.Exists(partFile) }).
-					Should(BeFalse())
-				fr := MustSucceed(again.Read(ctx, telem.TimeRangeMax, 1))
-				Expect(fr.Get(1).Series).To(ConsistOf(
-					MatchSeriesDataV(stamps...),
-					MatchSeriesDataV(5*telem.SecondTS),
-					MatchSeriesDataV(6*telem.SecondTS),
-				))
-			})
 	})
 })
 
-var _ = Describe("Clock discovery after a failed part read", func() {
-	DescribeTable("Should read the old clock at the call after a failed part read",
-		func(ctx SpecContext, cut, retry bool) {
+// The samples of data1 and data2 in slots 0 and 1 are in old parts on clock2, and those
+// in the later slots on clock1.
+var _ = Describe("Reads of two keys over parts on an old clock", func() {
+	DescribeTable(
+		"Should give a key the stamps of the old clock at the next call after a delete "+
+			"cut the clock and another key on it drops",
+		func(ctx SpecContext, cut int, rewritten, apart bool) {
 			db := openPartedDB(ctx, true)
+			// The other key has the old clock too, or never had it when apart is set.
 			r := rand.New(rand.NewPCG(3, 7724))
 			writeSlot := func(i int, clock cesium.ChannelKey) cesium.Frame {
 				GinkgoHelper()
-				fr := slotFrame(r, i, 20, clock, data1)
-				Expect(write(ctx, db.DB, slot(i), fr, slotChannels(clock, data1)...)).
+				keys := []cesium.ChannelKey{data1, data2}
+				if apart && clock == clock2 {
+					fr := slotFrame(r, i, 20, clock1, data1)
+					chs := slotChannels(clock1, data1)
+					Expect(write(ctx, db.DB, slot(i), fr, chs...)).
+						To(Succeed())
+					keys = keys[1:]
+				}
+				fr := slotFrame(r, i, 20, clock, keys...)
+				Expect(write(ctx, db.DB, slot(i), fr, slotChannels(clock, keys...)...)).
 					To(Succeed())
 				db.switchHead()
 				return fr
 			}
 			old := writeSlot(0, clock2)
 			writeSlot(1, clock2)
+			// The writes after the reopen time both keys on clock1.
 			db.reopen(ctx)
 			for i := 2; i < 6; i++ {
 				writeSlot(i, clock1)
 			}
 			db.reopen(ctx)
-			other := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Channels: []cesium.ChannelKey{clock1},
+
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data2},
+				Timed:    []cesium.ChannelKey{data2},
 				Bounds:   slot(3).Range(slot(4)),
 			}))
-			Expect(other.SeekFirst(ctx)).To(BeTrue())
-			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Channels: []cesium.ChannelKey{data1},
-				Timed:    []cesium.ChannelKey{data1},
-				Bounds:   slot(0).Range(slot(1)),
-			}))
-			part := db.parts()[0]
-			Expect(db.fs.Rename(part, "held")).To(Succeed())
-			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(db.fs.Rename("held", part)).To(Succeed())
-			remove := func(clock cesium.ChannelKey, i int) {
-				GinkgoHelper()
-				Expect(db.DeleteTimeRange(
-					ctx,
-					[]cesium.ChannelKey{clock, data1},
-					nil,
-					slot(i).Range(slot(i+1)),
-				)).To(Succeed())
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{clock2, data1, data2},
+				nil,
+				slot(cut).Range(slot(cut+1)),
+			)).To(Succeed())
+			if rewritten {
+				other := slotFrame(r, cut, 20, clock2)
+				Expect(write(ctx, db.DB, slot(cut), other, slotChannels(clock2)...)).
+					To(Succeed())
 			}
-			remove(clock1, 3)
-			if cut {
-				remove(clock2, 1)
-			}
-			Expect(db.fs.Rename(part, "held")).To(Succeed())
-			Expect(iter.SeekFirst(ctx)).To(BeFalse())
-			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(db.fs.Rename("held", part)).To(Succeed())
-			if !retry {
-				Expect(iter.Close()).To(MatchError(place.ErrCorrupt))
-			} else {
-				iter.SetBounds(slot(0).Range(slot(1)))
-				Expect(iter.SeekFirst(ctx)).To(BeTrue())
-				Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-				Expect(iter.Error()).To(Succeed())
-				for _, key := range []cesium.ChannelKey{clock2, data1} {
-					Expect(iter.Value().Get(key).Series).To(HaveLen(1))
-					Expect(iter.Value().Get(key).Series[0].Data).
-						To(Equal(old.Get(key).Series[0].Data))
+			deleteKeys(db.DB, data1)
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			iter.SetBounds(slot(0).Range(slot(1)))
+			iter.SeekFirst(ctx)
+			var (
+				values []int64
+				stamps []telem.TimeStamp
+			)
+			for iter.Next(ctx, cesium.AutoSpan) {
+				for _, s := range iter.Value().Get(data2).Series {
+					values = append(values, s.Unmarshal[int64]()...)
 				}
-				Expect(iter.Close()).To(Succeed())
+				for _, s := range iter.Value().Get(clock2).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+				}
 			}
-			// The idle read holds nothing, so its next call reads the state after the
-			// delete of its bounds.
-			Expect(other.Next(ctx, cesium.AutoSpan)).To(BeFalse())
-			Expect(other.Error()).To(Succeed())
-			Expect(other.Close()).To(Succeed())
-		},
-		Entry("when the old clock still has every stamp", false, true),
-		Entry("when the old clock lost stamps", true, true),
-		Entry("when the reader closes before a retry", false, false),
-	)
-})
-
-var _ = Describe("Two windows on the same clock", func() {
-	DescribeTable("Should skip only the data key with the failed window",
-		func(ctx SpecContext, keys []cesium.ChannelKey) {
-			db := openPartedDB(ctx, true)
-			chs := slotChannels(clock1, data1, data2)
-			r := rand.New(rand.NewPCG(3, 7724))
-			first := slotFrame(r, 0, 20, clock1, data1)
-			Expect(write(ctx, db.DB, slot(0), first, chs...)).To(Succeed())
-			db.switchHead()
-			second := telem.UnaryFrame(data2, first.Get(data1).Series[0])
-			Expect(write(ctx, db.DB, slot(0), second, chs...)).To(Succeed())
-			db.switchHead()
-			db.switchHead()
-			db.reopen(ctx)
-			parts := db.parts()
-			Expect(parts).To(HaveLen(2))
-			Expect(db.fs.Rename(parts[1], "held")).To(Succeed())
-			iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
-				Channels: keys,
-				Timed:    []cesium.ChannelKey{data1},
-				Bounds:   slot(0).Range(slot(1)),
-			}))
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(MustBeOK(errors.AsType[cesium.ChannelError](iter.Error())).Key).
-				To(Equal(data2))
-			Expect(db.fs.Rename("held", parts[1])).To(Succeed())
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(data2).Series).To(BeEmpty())
-			for _, key := range []cesium.ChannelKey{clock1, data1} {
-				Expect(iter.Value().Get(key).Series).To(HaveLen(1))
-				Expect(iter.Value().Get(key).Series[0].Data).
-					To(Equal(first.Get(key).Series[0].Data))
-			}
-			Expect(iter.Error()).To(MatchError(place.ErrCorrupt))
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(data2).Series).To(HaveLen(1))
-			Expect(iter.Value().Get(data2).Series[0].Data).
-				To(Equal(first.Get(data1).Series[0].Data))
+			Expect(iter.Error()).To(Succeed())
 			Expect(iter.Close()).To(Succeed())
+			if cut == 0 {
+				Expect(values).To(BeEmpty())
+				Expect(stamps).To(BeEmpty())
+				return
+			}
+			Expect(values).To(Equal(old.Get(data2).Series[0].Unmarshal[int64]()))
+			Expect(stamps).
+				To(Equal(old.Get(clock2).Series[0].Unmarshal[telem.TimeStamp]()))
 		},
-		Entry("failed key first", []cesium.ChannelKey{data2, data1}),
-		Entry("failed key last", []cesium.ChannelKey{data1, data2}),
+		Entry("in another old range", 1, false, false),
+		Entry("in another old range that got other stamps", 1, true, false),
+		Entry("in the range itself", 0, false, false),
+		Entry("in the range itself, which got other stamps", 0, true, false),
+		Entry("in another old range, and it never had that clock", 1, false, true),
+		Entry(
+			"in another old range that got other stamps, and it never had that clock",
+			1,
+			true,
+			true,
+		),
 	)
 })
 
-var _ = Describe("Claims over parts", func() {
-	// Part 1 holds the records of keys 1 and 2, whose samples sit at seconds 1 to 3,
-	// and of key 4, whose sample sits at second 100.
-	var (
-		mem   *gateFS
-		clock *timetestutil.Clock
-		watch cesium.Option
-		taken *heads
-		db    *cesium.DB
-		errs  chan error
-		stop  func()
-		// chs are the channels of keys 1 to 4.
-		chs = append(
-			withIndex(1, 2, telem.Int64T),
-			testutil.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
-			testutil.Channel{Key: 4, IsIndex: true, DataType: telem.TimestampT},
-		)
-	)
-	// openAt opens a writer of keys from start on clock 1.
-	openAt := func(
-		ctx context.Context,
-		start telem.TimeStamp,
-		keys ...cesium.ChannelKey,
-	) (*cesium.Writer, error) {
-		return db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: keys,
+var _ = Describe("A frozen key over parts", func() {
+	It("Should hold only the windows that it reads", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
+		// One sample fills a file, so each sample of the history is a segment.
+		const history = 5000
+		db := openSizedPartedDB(ctx, true, 8*telem.Byte)
+		chs := slotChannels(clock1, data1)
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock1, data1},
 			Types:    testutil.Types(chs...),
-			Clock:    1,
-			Start:    start,
-		})
-	}
-	open := func(ctx context.Context) {
-		GinkgoHelper()
-		db = MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock), watch,
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-			cesium.WithErrorHandler(func(err error) { errs <- err }),
-		))
-		stop = StartRun(db.Run)
-	}
-	hide := func() {
-		GinkgoHelper()
-		Expect(mem.Rename(partFile, "held")).To(Succeed())
-	}
-	restore := func() {
-		GinkgoHelper()
-		Expect(mem.Rename("held", partFile)).To(Succeed())
-	}
-	// refusal matches the error of a claim that starts inside the records of the part.
-	refusal := SatisfyAll(
-		MatchError(validate.ErrValidation),
-		MatchError(ContainSubstring(
-			"inside its stored data from "+
-				"1970-01-01T00:00:01Z to 1970-01-01T00:00:03Z",
-		)),
-	)
-	BeforeEach(func(ctx SpecContext) {
-		mem, errs = &gateFS{FS: fs.NewMem()}, make(chan error, 10)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		watch, taken = watchHeads()
-		open(ctx)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-	})
-	JustBeforeEach(func(ctx SpecContext) {
-		Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
-			[]cesium.ChannelKey{1, 2},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-				telem.NewSeriesV[int64](10, 20, 30),
-			},
-		), chs...)).To(Succeed())
-		Expect(write(ctx, db, 100*telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(4),
-			telem.NewSeriesSecondsTSV(100),
-		), chs...)).To(Succeed())
-		switchTwice(clock, taken)
-		// The state gives the keys their part ranges on a step after the head, so wait
-		// until the start of a writer needs part 1. The failed open leaves nothing in
-		// the part cache.
-		hide()
-		Eventually(func() error {
-			_, err := openAt(ctx, 2*telem.SecondTS, 1)
-			return err
-		}).Should(MatchError(place.ErrCorrupt))
-	})
-
-	It("Should check the start of a writer against the records that parts hold, "+
-		"through the part cache", func(ctx SpecContext) {
-		// The stamps of key 1 end before the start, so the open reads no part, although
-		// the stamps of key 4 take those of the part past it.
-		w := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-		Expect(w.Close(ctx)).To(Succeed())
-		restore()
-		Expect(openAt(ctx, 2*telem.SecondTS, 1)).Error().To(refusal)
-		// The part cache holds the records now, so the check reads no part.
-		hide()
-		Expect(openAt(ctx, 2*telem.SecondTS, 1)).Error().To(refusal)
-	})
-
-	It(
-		"Should keep a part that two switches drop while a claim loads it, and load the "+
-			"claim again from the parts of the last head",
-		func(ctx SpecContext) {
-			restore()
-			release := mem.arm(".part")
-			opened := make(chan error, 1)
-			go func() {
-				_, err := openAt(ctx, 2*telem.SecondTS, 1)
-				opened <- err
-			}()
-			Eventually(mem.waiting).Should(BeClosed())
-			// The delete leaves one live record in part 1, so switch 4 writes it to
-			// part 2, and switch 5 leaves part 1 out of both live heads. A log switches
-			// only when it holds an entry, so a write to key 4 fills log 4.
-			Expect(
-				db.DeleteTimeRange(
-					ctx,
-					[]cesium.ChannelKey{2, 4},
-					nil,
-					telem.TimeRangeMax,
-				),
-			).
-				To(Succeed())
-			clock.Advance(25 * time.Hour)
-			taken.await(4)
-			Expect(write(ctx, db, 200*telem.SecondTS, telem.UnaryFrame(
-				cesium.ChannelKey(4),
-				telem.NewSeriesSecondsTSV(200),
-			), chs...)).To(Succeed())
-			clock.Advance(25 * time.Hour)
-			taken.await(5)
-			Consistently(func() (bool, error) { return mem.Exists(partFile) }).
-				WithTimeout(100 * time.Millisecond).
-				Should(BeTrue())
-			release()
-			Eventually(opened).Should(Receive(refusal))
-			Eventually(func() (bool, error) { return mem.Exists(partFile) }).
-				Should(BeFalse())
-		},
-	)
-
-	It("Should check a commit against the records that parts hold", func(
-		ctx SpecContext,
-	) {
-		commitAt := func() error {
-			GinkgoHelper()
-			w := MustSucceed(openAt(ctx, telem.SecondTS/2, 1))
-			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-				cesium.ChannelKey(1),
-				telem.NewSeries(
-					[]telem.TimeStamp{telem.SecondTS / 2, 2 * telem.SecondTS},
-				),
-			), nil))
-			_, _, err := w.Commit(ctx, nil)
-			return errors.Join(err, w.Close(ctx))
-		}
-		Expect(commitAt()).To(MatchError(place.ErrCorrupt))
-		restore()
-		Expect(commitAt()).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"overlaps its stored data from "+
-					"1970-01-01T00:00:01Z to 1970-01-01T00:00:03Z",
-			)),
-		))
-	})
-
-	It("Should check the stamps of a writer of data against the records of its "+
-		"clock that parts hold", func(ctx SpecContext) {
-		commitData := func() error {
-			GinkgoHelper()
-			w := MustSucceed(openAt(ctx, telem.SecondTS, 3))
-			_, _, err := w.Write(ctx, telem.UnaryFrame(
-				cesium.ChannelKey(3),
-				telem.NewSeriesV[int64](1, 2, 3),
-			), nil)
-			if err == nil {
-				_, _, err = w.Commit(ctx, nil)
-			}
-			return errors.Join(err, w.Close(ctx))
-		}
-		Expect(commitData()).To(MatchError(place.ErrCorrupt))
-		restore()
-		Expect(commitData()).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, 3)).Get(3).Series).
-			To(ConsistOf(MatchSeriesDataV[int64](1, 2, 3)))
-	})
-
-	DescribeTable(
-		"Should check the commits of a writer that waited for a close against the "+
-			"stored data of a part that fails to read",
-		func(
-			ctx SpecContext,
-			again bool,
-			at telem.TimeStamp,
-			result types.GomegaMatcher,
-		) {
-			if again {
-				stop()
-				Expect(db.Close(ctx)).To(Succeed())
-				open(ctx)
-			}
-			from := MustSucceed(openAt(ctx, 10*telem.SecondTS, 1))
-			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels:   []cesium.ChannelKey{1},
-				Types:      testutil.Types(chs...),
-				Clock:      1,
-				Start:      2 * telem.SecondTS,
-				Inheriting: true,
-			}))
-			Expect(from.Close(ctx)).To(Succeed())
-			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
-				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
-			), nil))
-			_, _, err := to.Commit(ctx, nil)
-			Expect(errors.Join(err, to.Close(ctx))).To(result)
-		},
-		Entry("at a stamp in the part", false, telem.TimeStamp(2),
-			MatchError(place.ErrCorrupt)),
-		Entry("after the part", false, telem.TimeStamp(4), Succeed()),
-		Entry("at a stamp in the part, after a reopen", true, telem.TimeStamp(2),
-			MatchError(place.ErrCorrupt)),
-		Entry("after the part, after a reopen", true, telem.TimeStamp(4), Succeed()),
-	)
-
-	Describe("Channel deletes", func() {
-		// removed reports whether the directory of key is gone.
-		removed := func(key cesium.ChannelKey) func() (bool, error) {
-			return func() (bool, error) {
-				exists, err := mem.Exists(strconv.Itoa(int(key)))
-				return !exists, err
-			}
-		}
-
-		// expectRefused asserts that key is refused until its delete ends.
-		expectRefused := func(key cesium.ChannelKey) {
-			GinkgoHelper()
-			Expect(db.OpenIterator(cesium.IteratorConfig{
-				Bounds:   telem.TimeRangeMax,
-				Channels: []cesium.ChannelKey{key},
-			})).Error().To(MatchError(cesium.ErrChannelNotFound))
-		}
-
-		It(
-			"Should remove a clock with the data channels that a part holds on it",
-			func() {
-				restore()
-				Expect(db.Delete([]cesium.ChannelKey{1, 2, 3})).To(Succeed())
-				Eventually(removed(2)).Should(BeTrue())
-				Eventually(removed(1)).Should(BeTrue())
-			},
-		)
-
-		It(
-			"Should remove a clock when the key of a deleted user moved to another clock",
-			func(ctx SpecContext) {
-				restore()
-				Expect(db.Delete([]cesium.ChannelKey{2, 3})).To(Succeed())
-				Eventually(removed(2)).Should(BeTrue())
-				moved := testutil.Channel{Key: 2, Index: 4, DataType: telem.Int64T}
-				// The writer refuses key 2 until the delete removes it.
-				Eventually(func() error {
-					return write(ctx, db, 200*telem.SecondTS, telem.MultiFrame(
-						[]cesium.ChannelKey{4, 2},
-						[]telem.Series{
-							telem.NewSeriesSecondsTSV(200),
-							telem.NewSeriesV[int64](40),
-						},
-					), chs[3], moved)
-				}).Should(Succeed())
-				Expect(db.Delete([]cesium.ChannelKey{1})).To(Succeed())
-				Eventually(removed(1)).Should(BeTrue())
-				Expect(removed(2)()).To(BeFalse())
-			},
-		)
-
-		It(
-			"Should keep the files of a data channel while it cannot read from a part "+
-				"whether the channel is a clock, and remove them on the next delete",
-			func() {
-				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
-				Eventually(errs).Should(Receive(SatisfyAll(
-					MatchError(place.ErrCorrupt),
-					beMarked(cesium.ErrRemoveFailed),
-				)))
-				Expect(removed(2)()).To(BeFalse())
-				expectRefused(2)
-				restore()
-				Expect(db.Delete([]cesium.ChannelKey{2})).To(Succeed())
-				Eventually(removed(2)).Should(BeTrue())
-			},
-		)
-
-		It(
-			"Should keep the files of a clock while it cannot read its users from a part, "+
-				"and remove them on the next delete",
-			func() {
-				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
-				Eventually(errs).Should(Receive(SatisfyAll(
-					MatchError(place.ErrCorrupt),
-					beMarked(cesium.ErrRemoveFailed),
-				)))
-				Expect(removed(4)()).To(BeFalse())
-				expectRefused(4)
-				restore()
-				Expect(db.Delete([]cesium.ChannelKey{4})).To(Succeed())
-				Eventually(removed(4)).Should(BeTrue())
-			},
-		)
-	})
-
-	It("Should find the ends of a delete in the records that parts hold", func(
-		ctx SpecContext,
-	) {
-		tr := telem.TimeRange{Start: 2 * telem.SecondTS, End: 3 * telem.SecondTS}
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, tr)).
-			To(MatchError(place.ErrCorrupt))
-		restore()
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{2}, nil, tr)).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, 2)).Get(2).Series).
-			To(ConsistOf(MatchSeriesDataV[int64](10), MatchSeriesDataV[int64](30)))
-	})
-})
-
-var _ = Describe("Claims in a stretch over parts", func() {
-	It("Should refuse a writer that starts in the gap after a parted segment of a "+
-		"stretch", func(ctx SpecContext) {
-		const partFile = "0000000000000001.part"
-		mem := fs.NewMem()
-		clock := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		// A cap of two samples of key 2 seals the segment of each session.
-		db := MustSucceed(cesium.Open(
-			ctx,
-			"",
-			cesium.WithFS(mem), heldIdentity(mem),
-			cesium.WithClock(clock),
-			cesium.WithLogFileSize(minLogFileSize),
-			cesium.WithPartSize(telem.Byte),
-			cesium.WithFileSizeCap(32),
-		))
-		stop := StartRun(db.Run)
-		DeferCleanup(func(ctx SpecContext) {
-			stop()
-			Expect(db.Close(ctx)).To(Succeed())
-		})
-		awaitSwitchArmed(clock)
-		chs := append(
-			withIndex(1, 2, telem.UUIDT),
-			testutil.Channel{Key: 3, IsIndex: true, DataType: telem.TimestampT},
-		)
-		keys := []cesium.ChannelKey{1, 2}
-		// session writes the keys at stamps in one writer, which goes on with the
-		// stretch of the session before it.
-		session := func(stamps ...telem.TimeStamp) {
-			GinkgoHelper()
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    testutil.Types(chs...),
-				Channels: keys,
-				Clock:    1,
-				Start:    stamps[0],
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				{DataType: telem.UUIDT, Data: make([]byte, 16*len(stamps))},
-			}), nil))
+			Clock:    clock1,
+			Start:    slot(0),
+		}))
+		// A write after a full file starts a segment in a new file.
+		old := make([]int64, history)
+		for j := range history {
+			old[j] = int64(j)
+			fr := telem.UnaryFrame(clock1, telem.NewSeriesV(slot(0)+telem.TimeStamp(j)))
+			fr = fr.Append(data1, telem.NewSeriesV(old[j]))
+			MustSucceed2(w.Write(ctx, fr, nil))
 			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-		}
-		session(10*telem.SecondTS, 20*telem.SecondTS)
-		session(34*telem.SecondTS, 44*telem.SecondTS)
-		// A log switches only when it holds an entry, so a write to key 3 fills each.
-		heads := []string{"0000000000000002.head", "0000000000000003.head"}
-		for i, head := range heads {
-			stamp := telem.TimeStamp(100+i) * telem.SecondTS
-			Expect(write(ctx, db, stamp, telem.UnaryFrame(
-				cesium.ChannelKey(3),
-				telem.NewSeries([]telem.TimeStamp{stamp}),
-			), chs...)).To(Succeed())
-			clock.Advance(25 * time.Hour)
-			Eventually(func() (bool, error) { return mem.Exists(head) }).
-				Should(BeTrue())
-		}
-		openAt := func(start telem.TimeStamp) error {
-			GinkgoHelper()
-			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:    testutil.Types(chs...),
-				Channels: []cesium.ChannelKey{2},
-				Clock:    1,
-				Start:    start,
-				Bounded:  true,
-			})
-			if err == nil {
-				Expect(w.Close(ctx)).To(Succeed())
+			select {
+			case <-w.SyncDue():
+				Expect(w.Sync(ctx)).To(Succeed())
+			default:
 			}
-			return err
 		}
-		// Wait until the start of a writer in the first session reads part 1.
-		Expect(mem.Rename(partFile, "held")).To(Succeed())
-		Eventually(func() error { return openAt(15 * telem.SecondTS) }).
-			Should(MatchError(place.ErrCorrupt))
-		Expect(mem.Rename("held", partFile)).To(Succeed())
-		Expect(openAt(27 * telem.SecondTS)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"inside its stored data from "+
-					"1970-01-01T00:00:20.000000001Z to 1970-01-01T00:00:44Z",
-			)),
-		))
+		Expect(w.Close(ctx)).To(Succeed())
+		db.catchUp()
+		db.switchHead()
+		r := rand.New(rand.NewPCG(4, 964))
+		for i := 1; i < 3; i++ {
+			fr := slotFrame(r, i, 4, clock1, data1)
+			Expect(write(ctx, db.DB, slot(i), fr, chs...)).To(Succeed())
+			db.switchHead()
+		}
+		db.reopen(ctx)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{data1},
+			Bounds:   slot(2).Range(slot(3)),
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{clock1, data1},
+			nil,
+			slot(1).Range(slot(2)),
+		)).To(Succeed())
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		runtime.ReadMemStats(&after)
+		// The records of both keys would take about 104 bytes each in memory.
+		Expect(
+			after.TotalAlloc - before.TotalAlloc,
+		).To(BeNumerically("<", 2*history*104))
+		iter.SetBounds(slot(0).Range(slot(1)))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		var values []int64
+		for iter.Next(ctx, cesium.AutoSpan) {
+			for _, s := range iter.Value().Get(data1).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+		}
+		Expect(iter.Error()).To(Succeed())
+		Expect(values).To(Equal(old))
 	})
 })

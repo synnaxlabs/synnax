@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,13 +17,13 @@
 package patch
 
 import (
-	"bytes"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/internal/casing"
@@ -653,6 +653,36 @@ type fieldData struct {
 	// Defaulted reports that a decode may set the field to a value other than its zero
 	// value, so a removal leaves that value.
 	Defaulted bool
+	// Fit is the call that fits the default to an lte rule with another field, such as
+	// "min(%s, rc.SampleRate)", or empty.
+	Fit string
+}
+
+// Default returns the Go expression of the value that a removal leaves in a defaulted
+// field.
+func (f fieldData) Default() string {
+	if f.Fit == "" {
+		return "def." + f.Selector
+	}
+	return fmt.Sprintf(f.Fit, "def."+f.Selector)
+}
+
+// fits returns the Fit of each field of typ that an lte rule relates to another field,
+// by name. selector returns the Go selector of a field from receiver.
+func fits(
+	typ resolution.Type,
+	fields []resolution.Field,
+	receiver string,
+	selector func(resolution.Field) string,
+	table *resolution.Table,
+) map[string]string {
+	byName := lo.KeyBy(fields, func(f resolution.Field) string { return f.Name })
+	out := make(map[string]string)
+	for _, rule := range validation.AtMosts(typ, table) {
+		out[rule.Field] = "min(%s, " + receiver + "." + selector(byName[rule.Max]) + ")"
+		out[rule.Max] = "max(%s, " + receiver + "." + selector(byName[rule.Field]) + ")"
+	}
+	return out
 }
 
 // kind is how a Patch method applies an action to a field.
@@ -684,7 +714,9 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			}
 			data.Unions = append(data.Unions, ud)
 		default:
-			path := func(name string) []string { return embedPath(n.typ, name, table) }
+			path := func(name string) []string {
+				return gotypes.EmbedPath(n.typ, name, table)
+			}
 			sd, err := structView(
 				naming.GetGoName(n.typ),
 				n.fields,
@@ -700,11 +732,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			data.Structs = append(data.Structs, sd)
 		}
 	}
-	var buf bytes.Buffer
-	if err := fileTemplate.Execute(&buf, data); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return plugin.Render(fileTemplate, data)
 }
 
 func structView(
@@ -724,12 +752,14 @@ func structView(
 		Hashed:   n.hashed,
 	}
 	if n.patched {
+		fit := fits(n.typ, fields, sd.Receiver, selector, table)
 		for _, f := range edited {
 			sd.Fields = append(sd.Fields, fieldData{
 				JSONName:  casing.FieldSnake(f.Name),
 				Selector:  selector(f),
 				Kind:      fieldKind(f, table),
 				Defaulted: defaulted(f, table, make(set.Set[string])),
+				Fit:       fit[f.Name],
 			})
 		}
 	}
@@ -772,7 +802,9 @@ func unionView(
 	for _, v := range form.Variants {
 		fields := variantFields(form, v, table)
 		variant := &node{patched: n.patched, hashed: n.hashed}
-		path := func(name string) []string { return variantPath(form, v, name, table) }
+		path := func(name string) []string {
+			return gotypes.VariantPath(form, v, name, table)
+		}
 		sd, err := structView(
 			casing.VariantTypeName(goName, v.Name),
 			fields,
@@ -1049,89 +1081,6 @@ func indent(lines []string) []string {
 	return out
 }
 
-// embedPath returns the names of the embedded parents that a value of t reaches the
-// field named name through, as the Go types plugin lays them out.
-func embedPath(t resolution.Type, name string, table *resolution.Table) []string {
-	form, ok := t.Form.(resolution.StructForm)
-	if !ok || len(form.Extends) == 0 || !gotypes.CanEmbed(form, table) {
-		return nil
-	}
-	if declares(form.Extends, form.Fields, name, table) {
-		return nil
-	}
-	return throughBases(form.Extends, name, table)
-}
-
-// variantPath returns the names of the embedded types that a value of the variant
-// reaches the field named name through, as the Go types plugin lays them out.
-func variantPath(
-	form resolution.UnionForm,
-	v resolution.UnionVariant,
-	name string,
-	table *resolution.Table,
-) []string {
-	payload, ok := v.Type.Resolve(table)
-	if !ok {
-		return throughBases(form.Extends, name, table)
-	}
-	if !v.Inline {
-		if path := throughBases(form.Extends, name, table); path != nil {
-			return path
-		}
-		return append(
-			[]string{naming.GetGoName(payload)},
-			embedPath(payload, name, table)...,
-		)
-	}
-	pform := resolution.MustForm[resolution.StructForm](payload)
-	inherited, flattened := resolver.VariantBases(form, v, "go", table)
-	if declares(inherited, slices.Concat(flattened, pform.Fields), name, table) {
-		return nil
-	}
-	return throughBases(inherited, name, table)
-}
-
-// declares reports whether a struct that embeds bases declares the field named name
-// itself, rather than through a base.
-func declares(
-	bases []resolution.TypeRef,
-	fields []resolution.Field,
-	name string,
-	table *resolution.Table,
-) bool {
-	return !resolver.DefaultOnlyOverrides(bases, fields, table).Contains(name) &&
-		slices.ContainsFunc(fields, named(name))
-}
-
-// throughBases returns the embedded path to the field named name through the first of
-// bases that holds it.
-func throughBases(
-	bases []resolution.TypeRef,
-	name string,
-	table *resolution.Table,
-) []string {
-	for _, ref := range bases {
-		embedded, ok := ref.Resolve(table)
-		if !ok {
-			continue
-		}
-		base, _, ok := resolution.Dealias(ref, table)
-		if !ok ||
-			!slices.ContainsFunc(resolution.UnifiedFields(base, table), named(name)) {
-			continue
-		}
-		return append(
-			[]string{naming.GetGoName(embedded)},
-			embedPath(base, name, table)...,
-		)
-	}
-	return nil
-}
-
-func named(name string) func(resolution.Field) bool {
-	return func(f resolution.Field) bool { return f.Name == name }
-}
-
 // typeParams returns the receiver type parameter list of a generic struct, such as
 // "[Details]", or "" for a type that is not generic.
 func typeParams(typ resolution.Type) string {
@@ -1303,7 +1252,7 @@ func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 		return patch.OptionalValue(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if .Defaulted}}
 		return patch.Defaulted(&{{$r}}.{{.Selector}}, c.Next(), func(def *{{$t}}) {
-			{{$r}}.{{.Selector}} = def.{{.Selector}}
+			{{$r}}.{{.Selector}} = {{.Default}}
 		})
 {{- else}}
 		return patch.Value(&{{$r}}.{{.Selector}}, c.Next())

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,13 +24,12 @@ import { backdrop } from "@/vis/backdrop/aether";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
+import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
-import { scale } from "@/vis/scale/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 type NewNode = NonNullable<schematic.New["nodes"]>[number];
 type NewEdge = NonNullable<schematic.New["edges"]>[number];
@@ -47,8 +46,9 @@ const RELEASED_NAMES = [
   "valve_panel_a",
 ];
 
-// Text is up to 3 px wider on some systems, so it takes no room.
-const NO_TEXT = ".react-flow__node * { font-size: 0; }";
+// Text is up to 3 px wider on some systems, so it takes no room. A text sets its own
+// size, which only an important rule replaces.
+const NO_TEXT = ".react-flow__node * { font-size: 0 !important; }";
 
 // More frames than any part takes to draw after the parts it waits for.
 const FRAMES = 6;
@@ -127,7 +127,15 @@ const JOINTS: Pick<schematic.New, "nodes" | "edges"> = {
     symbol("tee", "cross_junction", 260, 430),
     symbol("drain", "pump", 400, 425),
     symbol("bypass", "valve", 240, 560, { orientation: "top" }),
-    { key: "group", position: { x: 560, y: 300 }, config: { variant: "group_box" } },
+    {
+      key: "group",
+      position: { x: 560, y: 300 },
+      config: {
+        variant: "group_box",
+        label: { hidden: true },
+        padding: { top: 40, right: 20, bottom: 20, left: 20 },
+      },
+    },
     { ...symbol("member a", "ball_valve", 580, 320), parent: "group" },
     { ...symbol("member b", "ball_valve", 700, 400), parent: "group" },
     {
@@ -258,12 +266,11 @@ describe("Schematic places", () => {
         ...diagram.REGISTRY,
         ...backdrop.REGISTRY,
         ...symbolNode.REGISTRY,
-        ...value.REGISTRY,
+        ...readout.REGISTRY,
         ...bandStrip.REGISTRY,
         ...gauge.REGISTRY,
-        ...scale.REGISTRY,
+        ...level.REGISTRY,
         ...stateIndicator.REGISTRY,
-        ...stringValue.REGISTRY,
         ...setpoint.REGISTRY,
       },
       renderContext: canvasTest.record(),

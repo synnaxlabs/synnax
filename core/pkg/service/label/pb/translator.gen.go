@@ -26,9 +26,10 @@ func LabelToPB(r label.Label) (*Label, error) {
 		return nil, err
 	}
 	pb := &Label{
-		Name:  r.Name,
-		Key:   r.Key.String(),
-		Color: colorVal,
+		Handle: r.Handle,
+		Name:   r.Name,
+		Key:    r.Key.String(),
+		Color:  colorVal,
 	}
 	return pb, nil
 }
@@ -54,6 +55,7 @@ func LabelFromPB(pb *Label) (label.Label, error) {
 			return label.Label{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Name = pb.Name
 	defaults.FillGroups(&r)
 	return r, nil

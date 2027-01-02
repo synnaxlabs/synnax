@@ -54,7 +54,7 @@ func readArchive(
 		}
 		header.Name = path.Clean(header.Name)
 		if header.Typeflag != tar.TypeDir && header.Typeflag != tar.TypeReg {
-			return errors.Newf("%s is not a folder or a file", header.Name)
+			return errors.Newf("%q is not a folder or a file", header.Name)
 		}
 		if more, err := visit(header, entries); err != nil || !more {
 			return err

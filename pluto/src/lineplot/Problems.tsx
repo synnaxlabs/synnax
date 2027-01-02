@@ -14,17 +14,16 @@ import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Legend } from "@/vis/legend";
 import { Problem } from "@/vis/problem";
 
-const ENTRY_SELECTOR = `.${CSS.B("legend-entry")}`;
+const ENTRY_SELECTOR = `.${Legend.ENTRY_CLASS}`;
 
 const PREFER: Tooltip.FrameProps["prefer"] = [
   { targetCorner: location.CENTER_RIGHT, dialogCorner: location.CENTER_LEFT },
   { targetCorner: location.CENTER_LEFT, dialogCorner: location.CENTER_RIGHT },
   { targetCorner: location.BOTTOM_LEFT, dialogCorner: location.TOP_LEFT },
 ];
-
-const keyOf = ({ dataset }: HTMLElement): string => dataset.menuKey ?? "";
 
 export interface EntryProblemProps {
   /** The key of the legend entry. */
@@ -33,9 +32,11 @@ export interface EntryProblemProps {
 
 /** Shows in a legend entry that its line lost data. */
 export const EntryProblem = ({ entryKey }: EntryProblemProps): ReactElement | null => {
-  const report = Problem.useReported(entryKey);
+  const reported = Problem.useReported(entryKey);
+  if (reported == null) return null;
   // The label of a line already says that its channel is deleted.
-  if (report == null || !Problem.isShown(report)) return null;
+  const report = { ...reported, deleted: [] };
+  if (!Problem.isShown(report)) return null;
   return (
     <div className={CSS.B("legend-problem")}>
       <Problem.Badges {...Problem.badgesOf(report)} />
@@ -52,7 +53,7 @@ export const EntryReason = ({ legend }: EntryReasonProps): ReactElement => (
   <Problem.HoverReason
     root={legend}
     selector={ENTRY_SELECTOR}
-    keyOf={keyOf}
+    keyOf={Legend.entryKeyOf}
     prefer={PREFER}
   />
 );

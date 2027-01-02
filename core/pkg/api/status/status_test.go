@@ -11,6 +11,7 @@ package status_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -535,6 +536,108 @@ var _ = Describe("Service.SetByKeyOrName", func() {
 				Expect(res.MultipleMatches).To(BeTrue())
 			},
 		)
+	})
+
+	Describe("names", func() {
+		var (
+			name string
+			// keys are the keys of two statuses named name, in key order.
+			keys []string
+			u    user.User
+		)
+		messageOf := func(ctx SpecContext, key string) string {
+			GinkgoHelper()
+			var s status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchKeys[any](key)).
+				Entry(&s).
+				Exec(ctx, db)).To(Succeed())
+			return s.Message
+		}
+		set := func(ctx SpecContext) (apistatus.SetByKeyOrNameResponse, error) {
+			return setByKeyOrName(
+				AuthedCtx(ctx, u),
+				apistatus.SetByKeyOrNameRequest{
+					KeyOrName: name,
+					Message:   "updated",
+					Variant:   status.VariantWarning,
+				},
+			)
+		}
+		BeforeEach(func(ctx SpecContext) {
+			u = freshUser(ctx)
+			name = "api_names_" + uuid.New().String()
+			keys = []string{uuid.New().String(), uuid.New().String()}
+			slices.Sort(keys)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).SetMany(ctx, &[]status.Status[any]{
+					{
+						Key: keys[0], Name: name, Message: "first",
+						Variant: status.VariantInfo, Time: telem.Now(),
+					},
+					{
+						Key: keys[1], Name: name, Message: "second",
+						Variant: status.VariantInfo, Time: telem.Now(),
+					},
+				})
+			})).To(Succeed())
+		})
+
+		It("Should update the status that the subject can retrieve", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, u.ResourceID(),
+				[]access.Action{access.ActionRetrieve, access.ActionUpdate},
+				status.ResourceID(keys[1]))
+			Expect(set(ctx)).To(Equal(apistatus.SetByKeyOrNameResponse{Key: keys[1]}))
+			Expect(messageOf(ctx, keys[0])).To(Equal("first"))
+			Expect(messageOf(ctx, keys[1])).To(Equal("updated"))
+		})
+
+		It("Should update a status that the subject can only update", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, u.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				status.ResourceID(keys[1]))
+			Expect(set(ctx)).To(Equal(apistatus.SetByKeyOrNameResponse{Key: keys[1]}))
+		})
+
+		It(
+			"Should deny a set that matches only statuses the subject cannot retrieve",
+			func(ctx SpecContext) {
+				grantOn(ctx, u.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					statusTypeOnly)
+				Expect(set(ctx)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring(keys[0]))),
+					Not(MatchError(ContainSubstring(keys[1]))),
+				))
+				Expect(messageOf(ctx, keys[0])).To(Equal("first"))
+				Expect(messageOf(ctx, keys[1])).To(Equal("second"))
+			},
+		)
+
+		It("Should create one status for a subject that can only create", func(
+			ctx SpecContext,
+		) {
+			grantOn(ctx, u.ResourceID(),
+				[]access.Action{access.ActionCreate},
+				statusTypeOnly)
+			name = "api_names_" + uuid.New().String()
+			res := MustSucceed(set(ctx))
+			Expect(set(ctx)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				Not(MatchError(ContainSubstring(res.Key))),
+			))
+			var found []status.Status[any]
+			Expect(statusSvc.NewRetrieve[any]().
+				Where(status.MatchNames[any](name)).
+				Entries(&found).
+				Exec(ctx, db)).To(Succeed())
+			Expect(found).To(ConsistOf(HaveField("Key", res.Key)))
+		})
 	})
 
 	Describe("time", func() {

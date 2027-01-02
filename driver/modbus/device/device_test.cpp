@@ -34,6 +34,17 @@ std::uint16_t bound_port(const int fd) {
     getsockname(fd, reinterpret_cast<sockaddr *>(&addr), &len);
     return ntohs(addr.sin_port);
 }
+
+/// @brief starts slave and sets dev to a device of manager on it.
+void open_device(
+    Manager &manager,
+    testutil::Slave &slave,
+    std::shared_ptr<Device> &dev
+) {
+    ASSERT_NIL(slave.start());
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    dev = ASSERT_NIL_P(manager.acquire({"127.0.0.1", slave.port()}));
+}
 }
 
 /// @brief it should share one connection among the devices on an endpoint and route
@@ -157,13 +168,9 @@ TEST(DeviceTest, ReadCoilsWorks) {
     slave_config.coils[1] = 0;
     slave_config.coils[2] = 1;
     testutil::Slave slave(slave_config);
-    ASSERT_NIL(slave.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", slave.port()};
-
-    auto dev = ASSERT_NIL_P(manager.acquire(config));
+    std::shared_ptr<Device> dev;
+    ASSERT_NO_FATAL_FAILURE(open_device(manager, slave, dev));
 
     uint8_t bits[3];
     ASSERT_NIL(dev->read_bits(Coil, 0, 3, bits));
@@ -179,13 +186,9 @@ TEST(DeviceTest, ReadDiscreteInputsWorks) {
     slave_config.discrete_inputs[1] = 1;
     slave_config.discrete_inputs[2] = 0;
     testutil::Slave slave(slave_config);
-    ASSERT_NIL(slave.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", slave.port()};
-
-    auto dev = ASSERT_NIL_P(manager.acquire(config));
+    std::shared_ptr<Device> dev;
+    ASSERT_NO_FATAL_FAILURE(open_device(manager, slave, dev));
 
     uint8_t bits[3];
     ASSERT_NIL(dev->read_bits(DiscreteInput, 0, 3, bits));
@@ -200,13 +203,9 @@ TEST(DeviceTest, ReadHoldingRegistersWorks) {
     slave_config.holding_registers[0] = static_cast<uint16_t>(0x1234);
     slave_config.holding_registers[1] = static_cast<uint16_t>(0x5678);
     testutil::Slave slave(slave_config);
-    ASSERT_NIL(slave.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", slave.port()};
-
-    auto dev = ASSERT_NIL_P(manager.acquire(config));
+    std::shared_ptr<Device> dev;
+    ASSERT_NO_FATAL_FAILURE(open_device(manager, slave, dev));
 
     uint16_t regs[2];
     ASSERT_NIL(dev->read_registers(HoldingRegister, 0, 2, regs));
@@ -220,13 +219,9 @@ TEST(DeviceTest, ReadInputRegistersWorks) {
     slave_config.input_registers[0] = static_cast<uint16_t>(0xAAAA);
     slave_config.input_registers[1] = static_cast<uint16_t>(0xBBBB);
     testutil::Slave slave(slave_config);
-    ASSERT_NIL(slave.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", slave.port()};
-
-    auto dev = ASSERT_NIL_P(manager.acquire(config));
+    std::shared_ptr<Device> dev;
+    ASSERT_NO_FATAL_FAILURE(open_device(manager, slave, dev));
 
     uint16_t regs[2];
     ASSERT_NIL(dev->read_registers(InputRegister, 0, 2, regs));
@@ -240,13 +235,9 @@ TEST(DeviceTest, WriteBitsWorks) {
     slave_config.coils[0] = 0;
     slave_config.coils[1] = 0;
     testutil::Slave slave(slave_config);
-    ASSERT_NIL(slave.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", slave.port()};
-
-    auto dev = ASSERT_NIL_P(manager.acquire(config));
+    std::shared_ptr<Device> dev;
+    ASSERT_NO_FATAL_FAILURE(open_device(manager, slave, dev));
 
     uint8_t bits_to_write[2] = {1, 1};
     ASSERT_NIL(dev->write_bits(0, 2, bits_to_write));
@@ -263,13 +254,9 @@ TEST(DeviceTest, WriteRegistersWorks) {
     slave_config.holding_registers[0] = static_cast<uint16_t>(0);
     slave_config.holding_registers[1] = static_cast<uint16_t>(0);
     testutil::Slave slave(slave_config);
-    ASSERT_NIL(slave.start());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
     Manager manager;
-    ConnectionConfig config{"127.0.0.1", slave.port()};
-
-    auto dev = ASSERT_NIL_P(manager.acquire(config));
+    std::shared_ptr<Device> dev;
+    ASSERT_NO_FATAL_FAILURE(open_device(manager, slave, dev));
 
     uint16_t regs_to_write[2] = {0xABCD, 0xEF01};
     ASSERT_NIL(dev->write_registers(0, 2, regs_to_write));

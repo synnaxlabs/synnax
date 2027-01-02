@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,11 +15,7 @@ import {
   type table,
   task,
 } from "@synnaxlabs/client";
-import {
-  countRequests,
-  createTestClient,
-  RECONCILE_RETRY,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { computed, renderThemed, withMotion } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
@@ -28,7 +24,7 @@ import { act } from "@testing-library/react";
 import { type ReactElement, Suspense } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import type { z } from "zod";
+import * as z from "zod";
 
 import type { aether } from "@/aether/aether";
 import { createEntry, createEnumeration } from "@/enumeration/testutil";
@@ -43,11 +39,10 @@ import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
 import { fade } from "@/vis/fade/aether";
 import { Problem } from "@/vis/problem";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -61,6 +56,10 @@ const TIMEOUT = { timeout: 5000 };
 // Keeps the one sample of a test source fresh, however slow the machine is.
 const NEVER_STALE = TimeSpan.HOUR.nanoseconds;
 const RED = color.construct("#ff0000");
+/** The question of a table about the channels that it lost. */
+const retrieveCalculationsZ = z.object({
+  where: z.object({ output: z.object({ in: z.number().array() }) }),
+});
 
 type CellInput = z.input<typeof table.cellConfigZ>;
 
@@ -88,7 +87,6 @@ interface Options {
   /** What each channel reads. The others send nothing. */
   values?: Record<number, number>;
   fills?: Record<string, color.Color>;
-  editable?: boolean;
   held?: Held[];
   /** The width of each column, in px. */
   size?: number;
@@ -117,7 +115,6 @@ const setup = async (
   {
     values,
     fills = {},
-    editable = false,
     held = [],
     size = 200,
     viewer = client,
@@ -155,11 +152,11 @@ const setup = async (
       return factory.create(spec);
     },
   };
-  const fadedValues = new Map<string, boolean>();
-  class ValueProbe extends value.Value {
+  const fadedReadouts = new Map<string, boolean>();
+  class ReadoutProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
-      fadedValues.set(this.key, this.state.faded);
+      fadedReadouts.set(this.key, this.state.faded);
     }
   }
   const recorder = canvasTest.record();
@@ -168,8 +165,8 @@ const setup = async (
     connectionStatus: CONNECTED,
     additionalRegistry: {
       ...aetherTable.REGISTRY,
-      [value.Value.TYPE]: ValueProbe,
-      ...stringValue.REGISTRY,
+      ...readout.REGISTRY,
+      [readout.Numeric.TYPE]: ReadoutProbe,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
       ...setpoint.REGISTRY,
@@ -188,14 +185,16 @@ const setup = async (
     Problem.useFocus(parts);
     return null;
   };
-  const drawn = (
+  const createTable = (editable: boolean): ReactElement => (
     <div style={{ width: 900, height: 300 }}>
       <Table.Suspended tableKey={tableKey}>
         <Table.Table visible centered={false} editable={editable} />
       </Table.Suspended>
     </div>
   );
-  const view = (focus: ReadonlySet<string> | null): ReactElement => (
+  // The same element each time, so a new focus draws only what reads it.
+  const drawn = createTable(false);
+  const view = (focus: ReadonlySet<string> | null, editable = false): ReactElement => (
     <Wrapper>
       <Tooltip.Config delay={TimeSpan.ZERO}>
         <Tooltip.Overflow />
@@ -203,7 +202,7 @@ const setup = async (
           <Suspense>
             {explains ? (
               <Problem.Provider visible editable={editable}>
-                {drawn}
+                {editable ? createTable(true) : drawn}
                 <Causes />
                 <Focus parts={focus} />
               </Problem.Provider>
@@ -237,6 +236,8 @@ const setup = async (
       await expect.poll(() => causes.length, TIMEOUT).toBe(count),
     focus: async (...keys: string[]) =>
       await rerender(view(keys.length === 0 ? null : new Set(keys))),
+    /** Starts an edit of the table. */
+    edit: async () => await rerender(view(null, true)),
     /** Sends a sample from the given time, or from now. */
     send: async (channel: channel.Key, sample: number, end?: TimeStamp) => {
       await expect.poll(() => sources.has(channel)).toBe(true);
@@ -245,7 +246,7 @@ const setup = async (
       source.end = end;
       await act(async () => source.setValue(sample));
     },
-    fadedValues,
+    fadedReadouts,
     read,
     /** Lays out and draws the cells in view, as a frame of the render loop does. */
     draw: () => recorder.renderLast(aetherTable.Table.TYPE),
@@ -254,9 +255,6 @@ const setup = async (
 
 const reasons = (): string[] =>
   [...document.querySelectorAll(REASON)].map((el) => el.textContent);
-
-const rest = async (ms = 400): Promise<void> =>
-  await new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("problems of a table", () => {
   // The pointer can rest where a table mounts, from the spec before this one.
@@ -325,13 +323,12 @@ describe("problems of a table", () => {
 
     it("should not show while a person edits", async () => {
       const { key: channel } = await createChannel();
-      const s = await setup(
-        { lost: { variant: "readout", channel } },
-        { editable: true },
-      );
+      const s = await setup({ lost: { variant: "readout", channel } });
+      await s.waitForCauses(1);
       await userEvent.hover(s.cell("lost"));
-      await rest(1500);
-      expect(reasons()).toEqual([]);
+      await expect.poll(reasons).toHaveLength(1);
+      await s.edit();
+      await expect.poll(reasons).toEqual([]);
     });
 
     it("should leave the control icon to its own tooltip", async () => {
@@ -344,7 +341,10 @@ describe("problems of a table", () => {
             stateChannel: state.key,
           },
         },
-        { held: [{ channel: command.key, key: "purge", name: "Purge sequence" }] },
+        {
+          held: [{ channel: command.key, key: "purge", name: "Purge sequence" }],
+          size: Cell.minWidthOf(Cell.defaultConfig("setpoint")),
+        },
       );
       await s.waitForCauses(1);
       await userEvent.hover(s.cell("valve"), { position: { x: 5, y: 35 } });
@@ -357,28 +357,42 @@ describe("problems of a table", () => {
     });
 
     it("should stay away after a press, until the pointer comes back", async () => {
-      const [command, state] = [await createChannel(), await createChannel()];
+      const [command, state, lost] = await Promise.all(
+        Array.from({ length: 3 }, async () => await createChannel()),
+      );
+      const writer = await createFailedTask(lost);
       const { key: enumeration } = await createEnumeration(client, [
         createEntry("Slow", 1),
       ]);
-      const s = await setup({
-        mode: {
-          variant: "select",
-          commandChannel: command.key,
-          stateChannel: state.key,
-          enumeration,
+      const s = await setup(
+        {
+          mode: {
+            variant: "select",
+            commandChannel: command.key,
+            stateChannel: state.key,
+            enumeration,
+          },
+          name: { variant: "text", value: "Mode" },
+          lost: { variant: "readout", channel: lost.key },
         },
-        name: { variant: "text", value: "Mode" },
-      });
-      await s.waitForCauses(1);
+        { size: Cell.MIN_WIDTHS.select },
+      );
+      await s.waitForCauses(2);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
       await userEvent.click(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toEqual([]);
+      const seen: string[] = [];
+      const observer = new MutationObserver(() => seen.push(...reasons()));
+      observer.observe(document.body, { childList: true, subtree: true });
+      onTestFinished(() => observer.disconnect());
       await userEvent.hover(s.cell("mode"), { position: { x: 8, y: 30 } });
-      await rest();
-      expect(reasons()).toEqual([]);
+      await userEvent.hover(s.cell("lost"));
+      await expect.poll(reasons).toHaveLength(1);
+      // Only the other cell gave a reason.
+      expect(seen.every((reason) => reason.includes(writer.name))).toBe(true);
       await userEvent.hover(s.cell("name"));
+      await expect.poll(reasons).toEqual([]);
       await userEvent.hover(s.cell("mode"), { position: { x: 5, y: 35 } });
       await expect.poll(reasons).toHaveLength(1);
     });
@@ -409,7 +423,7 @@ describe("problems of a table", () => {
   });
 
   describe("focus", () => {
-    const createCells = async () => {
+    const createCells = async (options: Pick<Options, "viewer"> = {}) => {
       const [a, b, c, command] = await Promise.all(
         Array.from({ length: 4 }, async () => await createChannel()),
       );
@@ -442,6 +456,7 @@ describe("problems of a table", () => {
           values: { [a.key]: 1, [b.key]: 1, [c.key]: 1 },
           fills: { b: RED },
           size: 160,
+          ...options,
         },
       );
     };
@@ -450,7 +465,7 @@ describe("problems of a table", () => {
 
     it("should fade the readings and the controls outside it, and no label", async () => {
       const s = await createCells();
-      await expect.poll(() => s.fadedValues.size).toBe(2);
+      await expect.poll(() => s.fadedReadouts.size).toBe(2);
       const looks = () => KEYS.map((key) => computed(s.content(key), "filter"));
       const fill = computed(s.cell("b"), "background-color");
       expect(looks()).toEqual(["none", "none", "none", "none"]);
@@ -458,13 +473,13 @@ describe("problems of a table", () => {
       // The canvas draws with the same opacity and saturation.
       await expect.poll(looks).toEqual(["none", FADED, FADED, "none"]);
       await expect
-        .poll(() => [...s.fadedValues.values()].sort())
+        .poll(() => [...s.fadedReadouts.values()].sort())
         .toEqual([false, true]);
       expect(computed(s.cell("b"), "opacity")).toBe("1");
       expect(computed(s.cell("b"), "background-color")).toBe(fill);
       await s.focus();
       await expect.poll(looks).toEqual(["none", "none", "none", "none"]);
-      await expect.poll(() => [...s.fadedValues.values()]).toEqual([false, false]);
+      await expect.poll(() => [...s.fadedReadouts.values()]).toEqual([false, false]);
     });
 
     it("should ease both ways", async () => {
@@ -483,15 +498,29 @@ describe("problems of a table", () => {
       const contents = (["readout", "switch", "text"] as const).map((variant) =>
         vi.spyOn(Cell.REGISTRY[variant], "Content"),
       );
-      const s = await createCells();
-      await expect.poll(() => s.fadedValues.size).toBe(2);
-      await rest();
+      const draws = () => contents.flatMap((spy) => spy.mock.calls);
+      // Waits until no cell draws from one poll to the next.
+      const settle = async (): Promise<void> => {
+        let last = -1;
+        const isSettled = (): boolean => {
+          const previous = last;
+          last = draws().length;
+          return last === previous;
+        };
+        await expect.poll(isSettled, TIMEOUT).toBe(true);
+      };
+      const viewer = createTestClient();
+      const s = await createCells({ viewer });
+      await expect.poll(() => s.fadedReadouts.size).toBe(2);
+      // A color that another spec file saves draws each cell that can take its color.
+      // With the client closed, no such change comes from the Core.
+      await viewer.close();
+      await settle();
       const drawnFor = async (...keys: string[]): Promise<string[]> => {
-        contents.forEach((spy) => spy.mockClear());
+        for (const spy of contents) spy.mockClear();
         await s.focus(...keys);
-        await rest(50);
-        const calls = contents.flatMap((spy) => spy.mock.calls);
-        return [...new Set(calls.map(([{ cellKey }]) => cellKey))].sort();
+        await settle();
+        return [...new Set(draws().map(([{ cellKey }]) => cellKey))].sort();
       };
       expect(await drawnFor("a")).toEqual(["b"]);
       expect(await drawnFor("a", "b")).toEqual(["b"]);
@@ -523,8 +552,9 @@ describe("problems of a table", () => {
         enumeration,
       },
     };
-    const plain = await setup(cells, { explains: false, size: 180 });
-    const explained = await setup(cells, { size: 180 });
+    const size = Cell.minWidthOf(Cell.defaultConfig("setpoint"));
+    const plain = await setup(cells, { explains: false, size });
+    const explained = await setup(cells, { size });
     // The causes name a cell only after it started its reads. The plain table mounted
     // before, so its reads are complete too.
     await expect.poll(() => explained.causes()[0]?.parts, TIMEOUT).toHaveLength(5);
@@ -559,29 +589,34 @@ describe("problems of a table", () => {
     await expect.poll(lost, TIMEOUT).toEqual(["silent"]);
   });
 
-  it(
-    "should ask nothing and show nothing while each cell has good data",
-    { retry: RECONCILE_RETRY },
-    async () => {
-      const channels = await Promise.all([createChannel(), createChannel()]);
-      const viewer = createTestClient();
-      await viewer.connect();
-      const requests = await countRequests(viewer);
-      const s = await setup(
-        Object.fromEntries(
-          channels.map(({ key }) => [
-            String(key),
-            { variant: "readout", channel: key, stalenessTimeout: NEVER_STALE },
-          ]),
-        ),
-        { viewer, values: Object.fromEntries(channels.map(({ key }) => [key, 1])) },
-      );
-      await rest(1500);
-      expect(s.causes()).toEqual([]);
-      const asked = ["calculation", "task", "rack"].flatMap((name) =>
-        requests.to(`/${name}/retrieve`),
-      );
-      expect(asked).toEqual([]);
-    },
-  );
+  it("should ask nothing and show nothing while each cell has good data", async () => {
+    const [a, b, silent] = await Promise.all(
+      Array.from({ length: 3 }, async () => await createChannel()),
+    );
+    const viewer = createTestClient();
+    await viewer.connect();
+    const send = spyOnSend(viewer);
+    const good = await setup(
+      Object.fromEntries(
+        [a, b].map(({ key }) => [
+          String(key),
+          { variant: "readout", channel: key, stalenessTimeout: NEVER_STALE },
+        ]),
+      ),
+      { viewer, values: { [a.key]: 1, [b.key]: 1 } },
+    );
+    // The good table mounted first, so its time to ask ended before this one's did.
+    const lost = await setup(
+      { silent: { variant: "readout", channel: silent.key } },
+      { viewer },
+    );
+    await lost.waitForCauses(1);
+    expect(good.causes()).toEqual([]);
+    // A table first asks for the calculations of its lost channels. Task reads do not
+    // count: the client reads each unknown task that another spec file renames.
+    const asked = requestsTo(send, "/calculation/retrieve").flatMap(
+      (req) => retrieveCalculationsZ.safeParse(req).data?.where.output.in ?? [],
+    );
+    expect(new Set(asked)).toEqual(new Set([silent.key]));
+  });
 });

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,14 +41,19 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { Disk } from "@/feature/disk";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createTestSavedData } from "@/platform/saved-data/testutil";
 import {
+  centerOf,
   createConsoleWrapper,
   getBySelector,
+  getCaret,
+  guideLineOf,
+  guideLinesShown,
   openContextMenu,
   queryIcon,
   readMenuLabels,
@@ -322,6 +327,50 @@ describe("Disk.Settings", () => {
     expect(cellsOf(more)).toEqual(["9 more", "720 B"]);
     await press("9 more");
     await waitFor(() => expect(namesOf()).toHaveLength(1 + 21));
+  });
+
+  it("should list channels whose sizes read the same in order of name", async () => {
+    const folder = await createFolder();
+    const channels = await client.channels.create(
+      ["a", "b", "c"].map((name) => ({
+        name: uniqueName(name),
+        dataType: "float64",
+        group: folder.key,
+      })),
+    );
+    const start = TimeStamp.seconds(1e8);
+    await Promise.all(
+      [2_510, 2_550, 2_551].map(async (count, i) => {
+        const samples = Array.from({ length: count }, (_, sample) => sample);
+        await client.write(start, {
+          time: samples.map((sample) => start.add(TimeSpan.milliseconds(sample))),
+          [channels[i].key]: samples,
+        });
+      }),
+    );
+    await renderDisk(await createReader(channels));
+    await findLine(folder.name);
+    await press(folder.name);
+    const [a, b, c] = channels.map(({ name }) => name);
+    const sizes = await Promise.all(
+      [a, b, c].map(async (name) => cellsOf(await findLine(name))[1]),
+    );
+    expect(sizes).toEqual(["20.1 KB", "20.4 KB", "20.4 KB"]);
+    const names = new Set<string | null>([a, b, c]);
+    expect(namesOf().filter((name) => names.has(name))).toEqual([b, c, a]);
+  });
+
+  it("should draw a guide line under the caret of an open folder on hover", async () => {
+    const folder = await createFolder();
+    const [ch] = await createWrittenTogether([[folder.key, 1]]);
+    await renderDisk(await createReader([ch]));
+    const caret = centerOf(getCaret(await findLine(folder.name)));
+    await press(folder.name);
+    const line = await findLine(ch.name);
+    expect(Math.abs(guideLineOf(line) - caret)).toBeLessThan(1);
+    expect(guideLinesShown(line)).toBe(false);
+    await userEvent.hover(line);
+    expect(guideLinesShown(line)).toBe(true);
   });
 
   it("should show the rule that applies, and follow each change to it", async () => {

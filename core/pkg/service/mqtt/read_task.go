@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -200,7 +201,12 @@ type readSource struct {
 	stored map[channel.Key]channel.Keys
 	// subject identifies the task to the writers of its historical values.
 	subject control.Subject
-	ins     alamos.Instrumentation
+	// units holds the unit that the task states for each channel.
+	units map[channel.Key]string
+	// unitKeys holds the key of the unit that each channel had at the start, for a
+	// channel with no entry in units.
+	unitKeys map[channel.Key]uint16
+	ins      alamos.Instrumentation
 	// broker is the key of the broker.
 	broker    broker.Key
 	queueSize int
@@ -504,7 +510,7 @@ func (r *reader) convert(now time.Time, msg message, b *batch) {
 	// reason is why the message lost a group, and the message counts as one skip.
 	var reason string
 	if err != nil {
-		reason = err.Error()
+		reason = task.ErrorText(err)
 	}
 	// Storage takes timestamps in rising order only. A stale stamp marks a repeat of a
 	// message, such as a QoS 1 redelivery, so none of its groups write. A retained

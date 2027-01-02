@@ -122,12 +122,9 @@ func ConnectionToPB(r server.Connection) (*Connection, error) {
 		ClientTimeout:         int64(r.ClientTimeout),
 		SecureChannelLifetime: int64(r.SecureChannelLifetime),
 		SessionTimeout:        int64(r.SessionTimeout),
+		ReadNodeTimeout:       int64(r.ReadNodeTimeout),
 		Auth:                  authVal,
 		Security:              securityVal,
-	}
-	if r.ReadNodeTimeout != nil {
-		v := int64(*r.ReadNodeTimeout)
-		pb.ReadNodeTimeout = &v
 	}
 	return pb, nil
 }
@@ -159,10 +156,7 @@ func ConnectionFromPB(pb *Connection) (server.Connection, error) {
 	r.ClientTimeout = telem.TimeSpan(pb.ClientTimeout)
 	r.SecureChannelLifetime = telem.TimeSpan(pb.SecureChannelLifetime)
 	r.SessionTimeout = telem.TimeSpan(pb.SessionTimeout)
-	if pb.ReadNodeTimeout != nil {
-		v := telem.TimeSpan(*pb.ReadNodeTimeout)
-		r.ReadNodeTimeout = &v
-	}
+	r.ReadNodeTimeout = telem.TimeSpan(pb.ReadNodeTimeout)
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -257,6 +251,7 @@ func ServerToPB(r server.Server) (*Server, error) {
 		return nil, err
 	}
 	pb := &Server{
+		Handle:     r.Handle,
 		Rack:       uint32(r.Rack),
 		Name:       r.Name,
 		Key:        r.Key.String(),
@@ -297,6 +292,7 @@ func ServerFromPB(pb *Server) (server.Server, error) {
 			return server.Server{}, err
 		}
 	}
+	r.Handle = pb.Handle
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
 	if pb.Status != nil {
@@ -501,6 +497,13 @@ func WhereToPB(r server.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Handle != nil {
+		var err error
+		pb.Handle, err = filterpb.StringToPB(*r.Handle)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Name != nil {
 		var err error
 		pb.Name, err = filterpb.StringToPB(*r.Name)
@@ -557,6 +560,13 @@ func WhereFromPB(pb *Where) (server.Where, error) {
 			return server.Where{}, err
 		}
 		r.Key = &val
+	}
+	if pb.Handle != nil {
+		val, err := filterpb.StringFromPB(pb.Handle)
+		if err != nil {
+			return server.Where{}, err
+		}
+		r.Handle = &val
 	}
 	if pb.Name != nil {
 		val, err := filterpb.StringFromPB(pb.Name)

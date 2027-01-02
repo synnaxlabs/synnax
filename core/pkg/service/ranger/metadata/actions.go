@@ -21,9 +21,7 @@ func (CreatePayload) Handle(Pair) (Pair, error) {
 }
 
 // Handle applies the set to the pair's value.
-func (p SetPayload) Handle(
-	pair Pair,
-) (Pair, error) {
+func (p SetPayload) Handle(pair Pair) (Pair, error) {
 	return edit(pair, patch.Set(p))
 }
 

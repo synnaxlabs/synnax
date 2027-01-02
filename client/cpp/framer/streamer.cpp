@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,25 @@
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 
 namespace synnax::framer {
+void select_units(const Units &units, grpc::framer::UnitSelection &selection) {
+    for (const auto &[key, unit]: units)
+        if (unit.named())
+            (*selection.mutable_texts())[key] = unit.text;
+        else
+            (*selection.mutable_keys())[key] = unit.key;
+}
+
+void StreamerConfig::set_channels(
+    const std::vector<channel::Key> &channels,
+    const Units &units
+) {
+    const std::unordered_set keys(channels.begin(), channels.end());
+    std::erase_if(this->units, [&](const auto &u) { return !keys.contains(u.first); });
+    for (const auto &[key, unit]: units)
+        if (keys.contains(key)) this->units.insert_or_assign(key, unit);
+    this->channels = channels;
+}
+
 void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
     f.mutable_keys()->Add(channels.begin(), channels.end());
     f.set_downsample_factor(downsample_factor);
@@ -24,6 +44,7 @@ void StreamerConfig::to_proto(grpc::framer::StreamerRequest &f) const {
         this->exclude_groups.end()
     );
     f.set_missed_requested(static_cast<bool>(this->on_missed));
+    if (!this->units.empty()) select_units(this->units, *f.mutable_units());
 }
 
 std::pair<Streamer, x::errors::Error> Client::open_streamer(
@@ -69,9 +90,10 @@ x::errors::Error Streamer::close() const {
             return err.skip(freighter::ERR_EOF);
 }
 
-x::errors::Error Streamer::set_channels(const std::vector<channel::Key> &channels) {
+x::errors::Error
+Streamer::set_channels(const std::vector<channel::Key> &channels, const Units &units) {
     if (const auto err = this->codec.update(channels)) return err;
-    this->cfg.channels = channels;
+    this->cfg.set_channels(channels, units);
     grpc::framer::StreamerRequest req;
     this->cfg.to_proto(req);
     return this->stream->send(req);

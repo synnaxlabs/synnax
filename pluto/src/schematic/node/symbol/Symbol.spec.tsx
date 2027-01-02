@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -28,19 +28,19 @@ import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { click, createControl } from "@/telem/control/parts/testutil";
+import { click, createControl, SELF } from "@/telem/control/parts/testutil";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { Mode } from "@/vis/diagram/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 // A node with a command channel mounts the control icon, and a valve with a state
 // channel mounts its readout.
 const REGISTRY = {
   ...symbolNode.REGISTRY,
-  ...value.REGISTRY,
+  ...readout.REGISTRY,
 };
 
 const LocalWrapper = createSynnaxWrapper({
@@ -75,33 +75,34 @@ const WITHIN = { type: "within" as const, bounds: { lower: -2, upper: 2 } };
 
 type Config = Omit<z.input<typeof schematic.symbolNodeConfigZ>, "variant">;
 
-const renderNode = (
+const nodeOf = (
   config: Config,
   Wrapper: FC<PropsWithChildren> = LocalWrapper,
   onConfigChange = vi.fn(),
-) =>
-  render(
-    <Wrapper>
-      <ReactFlowProvider>
-        {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
-        <Mode>
-          <div className="react-flow__node">
-            <Node.REGISTRY.symbol.Node
-              nodeKey="s1"
-              selected={false}
-              name=""
-              onNameChange={() => {}}
-              onConfigChange={onConfigChange}
-              config={schematic.symbolNodeConfigZ.parse({
-                variant: "symbol",
-                ...config,
-              })}
-            />
-          </div>
-        </Mode>
-      </ReactFlowProvider>
-    </Wrapper>,
-  );
+): ReactElement => (
+  <Wrapper>
+    <ReactFlowProvider>
+      {/* The diagram's node holds each symbol, and a readout measures itself in it. */}
+      <Mode>
+        <div className="react-flow__node">
+          <Node.REGISTRY.symbol.Node
+            nodeKey="s1"
+            selected={false}
+            name=""
+            onNameChange={() => {}}
+            onConfigChange={onConfigChange}
+            config={schematic.symbolNodeConfigZ.parse({
+              variant: "symbol",
+              ...config,
+            })}
+          />
+        </div>
+      </Mode>
+    </ReactFlowProvider>
+  </Wrapper>
+);
+
+const renderNode = (...args: Parameters<typeof nodeOf>) => render(nodeOf(...args));
 
 const createCustomSymbol = async (
   markup: string,
@@ -398,6 +399,191 @@ describe("Symbol node", () => {
     await vi.waitFor(() => expect(container.querySelector(OPENED)).not.toBeNull());
     fireEvent.click(button);
     await expect.poll(() => sinks.get(7)?.values).toEqual([0]);
+  });
+
+  describe("light", () => {
+    const STATE = 5;
+    const COMMAND = 7;
+    const LIGHT = ".pluto-command-light";
+    const VALVE: Config = {
+      spec: { type: "builtin", name: "valve" },
+      states: [
+        { key: "active", source: { type: "channel", key: STATE, command: COMMAND } },
+      ],
+    };
+
+    // Renders a symbol whose channels hold values, and then stops the clock.
+    const renderLight = async (
+      config: Config = VALVE,
+      values: Record<number, number> = { [STATE]: 0, [COMMAND]: 0 },
+    ) => {
+      const { sinks, sources, factory } = TelemTest.createChannels(values);
+      const control = createControl();
+      const Base = createSynnaxWrapper({
+        client: null,
+        additionalRegistry: { ...REGISTRY, ...control.registry },
+        renderContext: canvasTest.record(),
+        telemFactories: [factory],
+      });
+      const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <Base>
+          <TestProvider>{children}</TestProvider>
+        </Base>
+      );
+      const result = renderNode(config, Wrapper);
+      const { container } = result;
+      await act(async () => await vi.waitFor(() => assert(sinks.has(COMMAND))));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      return {
+        ...result,
+        control,
+        configure: async (next: Config) => {
+          result.rerender(nodeOf(next, Wrapper));
+          await act(async () => {});
+        },
+        light: () => container.querySelector(LIGHT),
+        badge: () => result.queryByRole("img", { name: "Not applied" }),
+        press: async () => {
+          const button = queryButton(container);
+          assert(button != null);
+          await act(async () => fireEvent.click(button));
+        },
+        sent: () => sinks.get(COMMAND)?.values,
+        report: async (value: number, channel = STATE) =>
+          await act(async () => sources.get(channel)?.setValue(value)),
+        advance: async (ms: number) =>
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(ms);
+          }),
+      };
+    };
+
+    it("should go round a valve from 0.2 seconds after a press until it moves", async () => {
+      const s = await renderLight();
+      await s.press();
+      expect(s.sent()).toEqual([1]);
+      await s.advance(199);
+      expect(s.light()).toBeNull();
+      await s.advance(1);
+      expect(s.light()).not.toBeNull();
+      await s.advance(1800);
+      await s.report(1);
+      expect(s.light()).toBeNull();
+      await s.advance(10_000);
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should never show for a valve that moves before 0.2 seconds", async () => {
+      const s = await renderLight();
+      await s.press();
+      await s.advance(150);
+      await s.report(1);
+      await s.advance(5000);
+      expect(s.light()).toBeNull();
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should give way to a badge after 5 seconds, until the valve moves", async () => {
+      const s = await renderLight();
+      await s.press();
+      await s.advance(4999);
+      expect(s.light()).not.toBeNull();
+      expect(s.badge()).toBeNull();
+      await s.advance(1);
+      expect(s.light()).toBeNull();
+      expect(s.badge()).not.toBeNull();
+      await s.report(1);
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should show nothing for a command of another writer", async () => {
+      const s = await renderLight();
+      await s.report(1, COMMAND);
+      await s.advance(10_000);
+      expect(s.light()).toBeNull();
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should end when another command follows the press", async () => {
+      const s = await renderLight();
+      await s.press();
+      await s.report(1, COMMAND);
+      await s.advance(1000);
+      expect(s.light()).not.toBeNull();
+      await s.report(0, COMMAND);
+      expect(s.light()).toBeNull();
+      await s.advance(10_000);
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should end when another takes control", async () => {
+      const s = await renderLight();
+      await s.control.hold({ channel: COMMAND, key: SELF });
+      await s.press();
+      await s.advance(1000);
+      expect(s.light()).not.toBeNull();
+      await s.control.hold({ channel: COMMAND, key: "sequence" });
+      expect(s.light()).toBeNull();
+      await s.advance(10_000);
+      expect(s.badge()).toBeNull();
+    });
+
+    it.each([
+      ["command", { key: STATE, command: 9 }],
+      ["state", { key: 9, command: COMMAND }],
+    ])("should end when a person picks another %s channel", async (_, channels) => {
+      const s = await renderLight();
+      await s.press();
+      await s.advance(5000);
+      expect(s.badge()).not.toBeNull();
+      await s.configure({
+        ...VALVE,
+        states: [{ key: "active", source: { type: "channel", ...channels } }],
+      });
+      expect(s.badge()).toBeNull();
+      await s.advance(10_000);
+      expect(s.light()).toBeNull();
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should show nothing for a valve that reports no state", async () => {
+      const s = await renderLight({
+        ...VALVE,
+        states: [{ key: "active", source: { type: "channel", command: COMMAND } }],
+      });
+      await s.press();
+      expect(s.sent()).toEqual([1]);
+      await s.advance(10_000);
+      expect(s.light()).toBeNull();
+      expect(s.badge()).toBeNull();
+    });
+
+    it("should forget the press once the symbol leaves the screen", async () => {
+      const first = await renderLight();
+      await first.press();
+      await first.advance(1000);
+      first.unmount();
+      vi.useRealTimers();
+      const second = await renderLight(VALVE, { [STATE]: 0, [COMMAND]: 1 });
+      await second.advance(10_000);
+      expect(second.light()).toBeNull();
+      expect(second.badge()).toBeNull();
+    });
+
+    it("should turn the lines of a colored valve gray, and take its color", async () => {
+      const s = await renderLight({ ...VALVE, color: COLOR });
+      const stroke = () => s.container.querySelector<SVGElement>(BODY)?.style.stroke;
+      expect(stroke()).toBe(STROKED);
+      await s.press();
+      await s.advance(200);
+      expect(stroke()).not.toBe(STROKED);
+      const light = s.container.querySelector<SVGElement>(LIGHT);
+      expect(light?.style.getPropertyValue("--pluto-symbol-color")).toBe(
+        "171, 205, 239, 1",
+      );
+      await s.report(1);
+      expect(stroke()).toBe(STROKED);
+    });
   });
 
   it("should write a command with no state to the channel of its binding", async () => {
@@ -1296,24 +1482,24 @@ describe("Symbol node", () => {
     it("should disable and badge a valve whose state channel was deleted", async () => {
       const [state, command] = await createChannels(client, 2);
       await client.channels.delete(state);
-      const { container, findByText } = await renderValve(state, command);
-      await findByText("Deleted channel");
+      const { container, findByRole } = await renderValve(state, command);
+      await findByRole("img", { name: "Deleted channel" });
       expect(queryButton(container)?.disabled).toBe(true);
     });
 
     it("should disable and badge a valve whose command channel was deleted", async () => {
       const [state, command] = await createChannels(client, 2);
       await client.channels.delete(command);
-      const { container, findByText } = await renderValve(state, command);
-      await findByText("Deleted channel");
+      const { container, findByRole } = await renderValve(state, command);
+      await findByRole("img", { name: "Deleted channel" });
       expect(queryButton(container)?.disabled).toBe(true);
     });
 
     it("should leave a valve whose channels exist enabled and unbadged", async () => {
       const [state, command] = await createChannels(client, 2);
-      const { container, queryByText } = await renderValve(state, command);
+      const { container, queryByRole } = await renderValve(state, command);
       const button = await vi.waitUntil(() => queryButton(container));
-      expect(queryByText("Deleted channel")).toBeNull();
+      expect(queryByRole("img", { name: "Deleted channel" })).toBeNull();
       expect(button.disabled).toBe(false);
     });
   });

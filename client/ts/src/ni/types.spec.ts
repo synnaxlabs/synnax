@@ -82,7 +82,7 @@ describe("scaledZ", () => {
         message:
           "customScale was replaced by scale: create a scale with " +
           "client.scales.create, and set scale to its key. The range is now in the " +
-          "unit of the port",
+          "unit of the port.",
       }),
     ]);
   });

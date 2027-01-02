@@ -11,12 +11,12 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v1"
 
 // Key is a unique identifier for a role, represented as a UUID.
-type Key = v0.Key
+type Key = v1.Key
 
 // Role is a named collection of policies that can be assigned to users, enabling
 // group-based permission management. Roles define what actions users can perform on
 // resources.
-type Role = v0.Role
+type Role = v1.Role

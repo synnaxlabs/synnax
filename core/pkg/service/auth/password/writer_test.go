@@ -39,7 +39,8 @@ var _ = Describe("Writer", func() {
 		alice = subject()
 		name = uuid.New().String()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, alice, name, hash(svc, "synnax-password"))
+			return svc.NewWriter(tx).
+				Set(ctx, alice, name, hash(ctx, svc, "synnax-password"))
 		})).
 			To(Succeed())
 	})
@@ -79,7 +80,7 @@ var _ = Describe("Writer", func() {
 				renamed := uuid.New().String()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).
-						Set(ctx, alice, renamed, hash(svc, "changed-password"))
+						Set(ctx, alice, renamed, hash(ctx, svc, "changed-password"))
 				})).
 					To(Succeed())
 				after := retrieve(ctx, alice)
@@ -97,7 +98,7 @@ var _ = Describe("Writer", func() {
 			other := subject()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, other, name, hash(svc, "synnax-password"))
+					Set(ctx, other, name, hash(ctx, svc, "synnax-password"))
 			})).
 				To(MatchError(auth.ErrRepeatedUsername))
 		})
@@ -105,7 +106,7 @@ var _ = Describe("Writer", func() {
 			ctx SpecContext,
 		) {
 			claimed := uuid.New().String()
-			h := hash(svc, "synnax-password")
+			h := hash(ctx, svc, "synnax-password")
 			type result struct{ err error }
 			results := make(chan result, 2)
 			for range 2 {
@@ -132,7 +133,7 @@ var _ = Describe("Writer", func() {
 		It("Should reject an empty username", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, alice, "", hash(svc, "synnax-password"))
+					Set(ctx, alice, "", hash(ctx, svc, "synnax-password"))
 			})).
 				To(MatchError(ContainSubstring("username: required")))
 		})
@@ -144,7 +145,9 @@ var _ = Describe("Writer", func() {
 				auth.PasswordProof{Username: name, Password: "synnax-password"},
 				"the-new-password",
 			))
-			Expect(setHash(ctx, alice, hash(svc, "changed-password"))).To(Succeed())
+			Expect(
+				setHash(ctx, alice, hash(ctx, svc, "changed-password")),
+			).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).Set(ctx, alice, name, stale)
 			})).
@@ -155,7 +158,9 @@ var _ = Describe("Writer", func() {
 	Describe("SetHash", func() {
 		It("Should replace the hash and keep the username", func(ctx SpecContext) {
 			before := retrieve(ctx, alice)
-			Expect(setHash(ctx, alice, hash(svc, "changed-password"))).To(Succeed())
+			Expect(
+				setHash(ctx, alice, hash(ctx, svc, "changed-password")),
+			).To(Succeed())
 			after := retrieve(ctx, alice)
 			Expect(after.Key).To(Equal(before.Key))
 			Expect(after.Username).To(Equal(name))
@@ -172,7 +177,9 @@ var _ = Describe("Writer", func() {
 				auth.PasswordProof{Username: name, Password: "synnax-password"},
 				"the-new-password",
 			))
-			Expect(setHash(ctx, alice, hash(svc, "changed-password"))).To(Succeed())
+			Expect(
+				setHash(ctx, alice, hash(ctx, svc, "changed-password")),
+			).To(Succeed())
 			Expect(setHash(ctx, alice, stale)).
 				To(MatchError(auth.ErrInvalidCredentials))
 			MustSucceed(svc.Authenticate(ctx, proof(name, "changed-password")))
@@ -180,7 +187,7 @@ var _ = Describe("Writer", func() {
 		It(
 			"Should return not found for a subject without a password",
 			func(ctx SpecContext) {
-				Expect(setHash(ctx, subject(), hash(svc, "changed-password"))).
+				Expect(setHash(ctx, subject(), hash(ctx, svc, "changed-password"))).
 					To(MatchError(query.ErrNotFound))
 			},
 		)
@@ -211,7 +218,7 @@ var _ = Describe("Writer", func() {
 			clearHashes(ctx)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, alice, name, hash(svc, "changed-password"))
+					Set(ctx, alice, name, hash(ctx, svc, "changed-password"))
 			})).To(Succeed())
 			Expect(svc.Authenticate(ctx, proof(name, "changed-password"))).Error().
 				ToNot(HaveOccurred())
@@ -258,7 +265,7 @@ var _ = Describe("Writer", func() {
 			taken := uuid.New().String()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, bob, taken, hash(svc, "synnax-password"))
+					Set(ctx, bob, taken, hash(ctx, svc, "synnax-password"))
 			})).
 				To(Succeed())
 			Expect(apply(ctx, retrieve(ctx, alice).Key, setUsername(taken))).
@@ -284,7 +291,12 @@ var _ = Describe("Writer", func() {
 			missing := resource.ID{Type: resource.TypeUser, Key: uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
-					Set(ctx, missing, uuid.New().String(), hash(svc, "synnax-password"))
+					Set(
+						ctx,
+						missing,
+						uuid.New().String(),
+						hash(ctx, svc, "synnax-password"),
+					)
 			})).To(
 				MatchError(
 					ContainSubstring(

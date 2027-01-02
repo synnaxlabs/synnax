@@ -75,11 +75,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 
 	createFolder := func(ctx SpecContext) group.Group {
 		GinkgoHelper()
-		g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return groupSvc.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
+		return CreateFolder(ctx, db, groupSvc, UniqueChannelName())
 	}
 	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
@@ -87,9 +83,7 @@ var _ = Describe("Tombstone", Ordered, func() {
 			ch.Name = UniqueChannelName()
 		}
 		ch.DataType, ch.Virtual = telem.Float32T, true
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &ch)
-		})).To(Succeed())
+		Create(ctx, db, svc, &ch)
 		return ch
 	}
 	hold := func(ctx SpecContext, k channel.Key) {
@@ -135,6 +129,15 @@ var _ = Describe("Tombstone", Ordered, func() {
 		t := MustBeOK(tombstoneOf(ctx, ch.Key()))
 		Expect(t.Name).To(Equal(ch.Name))
 		Expect(t.Group).To(Equal(&g.Key))
+	})
+
+	It("Should keep the units of the deleted channel", func(ctx SpecContext) {
+		ch := deleteHeld(ctx, channel.Channel{
+			Unit: 7, Units: map[channel.UnitKey]string{0: "psi", 7: "bar"},
+		})
+		t := MustBeOK(tombstoneOf(ctx, ch.Key()))
+		Expect(t.Unit).To(Equal(channel.UnitKey(7)))
+		Expect(t.Units).To(Equal(ch.Units))
 	})
 
 	It("Should keep no path of a deleted channel that nothing holds", func(

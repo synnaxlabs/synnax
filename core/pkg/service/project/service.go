@@ -15,13 +15,11 @@ import (
 	"context"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
@@ -109,6 +107,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		tx:         tx,
 		table:      s.table,
 		named:      s.indexes.named(s.table),
+		handled:    s.indexes.handled(s.table),
 		dispatcher: s.state.Dispatcher(),
 	}
 }
@@ -122,23 +121,9 @@ func (s *Service) NumberDuplicateNames(
 	return s.indexes.named(s.table).NumberDuplicates(ctx, tx)
 }
 
-// Children returns the ID of every record that the project with key holds, as seen by
-// snap: the groups directly under it and every visualization and shared item in it. A
-// record that only uses the project, such as a range that recorded its commit, is no
-// child of it.
-func (s *Service) Children(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	key Key,
-) ([]resource.ID, error) {
-	deps, err := s.table.Dependents(ctx, snap, key)
-	if err != nil {
-		return nil, err
-	}
-	return lo.FilterMap(deps, func(d gorp.Dependent, _ int) (resource.ID, bool) {
-		id := resource.ID{Type: resource.Type(d.Holder.Table), Key: d.Holder.Key}
-		return id, d.Kind == gorp.Place
-	}), nil
+// FillHandles gives each stored project with no handle one from its name.
+func (s *Service) FillHandles(ctx context.Context, tx gorp.Tx) error {
+	return s.indexes.handled(s.table).Fill(ctx, tx, nil)
 }
 
 // PlanDelete returns what a delete of the projects with keys would do to the records
