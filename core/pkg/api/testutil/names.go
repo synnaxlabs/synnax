@@ -11,7 +11,7 @@ package testutil
 
 import (
 	"context"
-	"strings"
+	"unicode"
 	"uuid"
 
 	"github.com/onsi/ginkgo/v2"
@@ -44,7 +44,8 @@ func ItRenamesIfTaken(
 func ItChecksCursorName(noun string, check func(name string) error) {
 	ginkgo.GinkgoHelper()
 	article := "a "
-	if strings.ContainsRune("aeioAEIO", rune(noun[0])) {
+	switch unicode.ToLower(rune(noun[0])) {
+	case 'a', 'e', 'i', 'o':
 		article = "an "
 	}
 	ginkgo.It("Should accept the name of "+article+noun, func() {
