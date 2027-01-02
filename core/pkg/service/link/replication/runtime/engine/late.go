@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -41,17 +42,35 @@ const (
 	plainLate = "late"
 )
 
-// lateSender sends the late spans of an Engine, newest part first, while no live frame
-// waits.
+// lateSender sends the late spans of the copies of every sample, newest part first,
+// while no live frame waits.
 type lateSender struct {
 	*Engine
 	*plain
 	owed
 	frames *queue
+	// whole holds the copies of every sample.
+	whole map[channel.Key]writer.Copy
 	// replaced holds the channels of Copy.Replaced.
 	replaced set.Set[channel.Key]
 	// window is the length of the next part.
 	window Window
+}
+
+func newLateSender(e *Engine, frames *queue, p *plain) *lateSender {
+	return &lateSender{
+		Engine: e,
+		plain:  p,
+		owed:   e.owed(),
+		frames: frames,
+		window: Window{Span: telem.Second, Min: telem.Millisecond},
+		whole: lo.PickBy(p.copies, func(_ channel.Key, c writer.Copy) bool {
+			return c.Slot == 0
+		}),
+		replaced: set.New(lo.Filter(p.keys, func(key channel.Key, _ int) bool {
+			return p.all[key].Replaced
+		})...),
+	}
 }
 
 // run sends late spans until ctx ends or a call fails.
@@ -60,7 +79,7 @@ func (s *lateSender) run(ctx context.Context) error {
 		if err := s.frames.wait(ctx, nil); err != nil {
 			return err
 		}
-		s.add(s.takeLate(s.copies))
+		s.add(s.takeLate(lo.Keys(s.whole)))
 		if err := s.load(ctx); err != nil {
 			return err
 		}
@@ -90,19 +109,10 @@ func (s *lateSender) replaces(key channel.Key) bool {
 // sendPart sends the newest part of the spans. It returns false when there is nothing
 // to send, or when the other Core did not take the part.
 func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
-	var (
-		free = s.free(s.spans)
-		end  telem.TimeStamp
-	)
-	for _, ranges := range free {
-		if n := len(ranges); n > 0 {
-			end = max(end, ranges[n-1].End)
-		}
-	}
-	if end == 0 {
+	free, part := s.newest(s.limits(s.spans), s.window.Span)
+	if part.End == 0 {
 		return false, nil
 	}
-	part := telem.TimeRange{Start: max(0, end-telem.TimeStamp(s.window.Span)), End: end}
 	// A read shares the samples of the channels with the same times.
 	reads := make(map[telem.TimeRange]channel.Keys)
 	for i, sp := range s.spans {
@@ -110,8 +120,8 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 			reads[r] = append(reads[r], sp.Channel)
 		}
 	}
-	s.parts.Lock()
-	defer s.parts.Unlock()
+	s.parts.RLock()
+	defer s.parts.RUnlock()
 	start := time.Now()
 	if unknown := lo.Filter(s.spans, func(sp *span, i int) bool {
 		return !sp.asked && s.replaces(sp.Channel) &&
@@ -119,10 +129,41 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	}); len(unknown) > 0 {
 		return s.ask(ctx, unknown)
 	}
-	if err := s.makeRoom(ctx, reads); err != nil {
-		return false, err
+	read := func(write func(framer.Frame) error) error {
+		return s.read(ctx, reads, write)
 	}
-	whole, err := s.write(ctx, part, reads)
+	if s.loses(reads) {
+		// What the copies lose must not leave this Core before it is there again.
+		var frames []framer.Frame
+		err := read(atMost(s.most(), func(fr framer.Frame) error {
+			frames = append(frames, fr)
+			return nil
+		}))
+		if errors.Is(err, errTooLarge) {
+			s.window.Halve()
+			return true, nil
+		}
+		if err != nil {
+			return false, errors.Skip(err, errDeleting)
+		}
+		if err = s.makeRoom(ctx, reads); err != nil {
+			return false, err
+		}
+		read = func(write func(framer.Frame) error) error {
+			return each(frames, write)
+		}
+	}
+	whole, err := s.writeLate(
+		ctx, s.copies, lo.Uniq(slices.Concat(lo.Values(reads)...)), part, s.onStore,
+		func(w *lateWriter) error {
+			return read(func(fr framer.Frame) error {
+				if err := s.frames.wait(ctx, s.deleting); err != nil {
+					return err
+				}
+				return w.Write(ctx, fr)
+			})
+		},
+	)
 	if errors.Is(err, cesium.ErrWriteConflict) {
 		return s.ask(ctx, lo.Filter(s.spans, func(sp *span, _ int) bool {
 			return len(within(sp.ranges, part)) > 0
@@ -147,24 +188,17 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// write writes the samples of reads, which lie in part, with one writer, and takes what
-// the other Core stored out of the spans. It returns false when that is not all.
-func (s *lateSender) write(
-	ctx context.Context,
-	part telem.TimeRange,
-	reads map[telem.TimeRange]channel.Keys,
-) (whole bool, err error) {
-	keys := lo.Uniq(slices.Concat(lo.Values(reads)...))
-	return s.writeLate(ctx, s.copies, keys, part, s.onStore, func(w *lateWriter) error {
-		for _, tr := range slices.SortedFunc(
-			maps.Keys(reads),
-			func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
-		) {
-			if err := s.read(ctx, w, reads[tr], tr); err != nil {
-				return err
-			}
-		}
-		return nil
+// most returns the most bytes that a part may hold in memory.
+func (s *lateSender) most() int64 { return mostOf(s.window) }
+
+// loses reports whether a copy loses samples at the times of reads.
+func (s *lateSender) loses(reads map[telem.TimeRange]channel.Keys) bool {
+	return lo.SomeBy(s.spans, func(sp *span) bool {
+		return s.replaces(sp.Channel) && lo.SomeBy(lo.Keys(reads), func(
+			r telem.TimeRange,
+		) bool {
+			return slices.Contains(reads[r], sp.Channel) && len(within(sp.held, r)) > 0
+		})
 	})
 }
 
@@ -184,30 +218,26 @@ func (s *lateSender) onStore(fills []late.Fill) {
 	}
 }
 
-// read writes the samples of keys in tr with w.
+// read gives the samples of reads to each in time order.
 func (s *lateSender) read(
 	ctx context.Context,
-	w *lateWriter,
-	keys channel.Keys,
-	tr telem.TimeRange,
-) (err error) {
-	it, err := s.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys: keys, Bounds: tr, ChunkSize: chunkSize,
-		Units: framer.UnitSelection{Stored: true},
-	})
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Combine(err, it.Close()) }()
-	for ok := it.SeekFirst(); ok && it.Next(framer.IteratorAutoSpan); {
-		if err := s.frames.wait(ctx, s.deleting); err != nil {
-			return err
-		}
-		if err := w.Write(ctx, it.Value()); err != nil {
+	reads map[telem.TimeRange]channel.Keys,
+	each func(framer.Frame) error,
+) error {
+	for _, tr := range slices.SortedFunc(
+		maps.Keys(reads),
+		func(a, b telem.TimeRange) int { return cmp.Compare(a.Start, b.Start) },
+	) {
+		if err := s.readStored(ctx, reads[tr], tr, func(fr framer.Frame) error {
+			if err := s.frames.wait(ctx, s.deleting); err != nil {
+				return err
+			}
+			return each(fr)
+		}); err != nil {
 			return err
 		}
 	}
-	return it.Error()
+	return nil
 }
 
 // makeRoom deletes what the replaced copies hold at the times of reads. What left this

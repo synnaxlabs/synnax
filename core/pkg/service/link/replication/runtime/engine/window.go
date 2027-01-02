@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -43,3 +43,12 @@ func (w *Window) Took(d time.Duration) {
 
 // Reset makes the next part the shortest one, after a part that did not get through.
 func (w *Window) Reset() { w.Span = w.Min }
+
+// Halve makes the next part half as long, and returns false when that is too short.
+func (w *Window) Halve() bool {
+	if w.Span <= w.Min {
+		return false
+	}
+	w.Span = max(w.Min, w.Span/2)
+	return true
+}

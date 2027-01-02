@@ -25,6 +25,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/engine"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
 	"github.com/synnaxlabs/x/breaker"
@@ -175,24 +176,34 @@ var _ = Describe("Engine", func() {
 		cfg          engine.Config
 		// attempts counts the starts of the Engine, first and after each failure.
 		attempts atomic.Int32
-		// every and aggregation say what each copy holds.
-		every       uint32
+		// slot is how many ticks each slot of a copy takes, or zero for a copy of every
+		// sample, and aggregation is what the copy holds of it.
+		slot        int64
 		aggregation telem.Aggregation
+		// since is engine.Copy.Since, in ticks. Zero stands for the epoch.
+		since int64
 		// replaced says that the copies can hold other samples than they get now.
 		replaced bool
 		// tick is the time that specs count samples in.
 		tick telem.TimeSpan
+		// first is how many ticks after the epoch tick zero is.
+		first int64
 	)
-	// connect sets up the copy of two new channels of source to target.
+	// at returns the time of tick n.
+	at := func(n int64) telem.TimeStamp {
+		return telem.TimeStamp((n + first) * int64(tick))
+	}
 	// crossesNone makes the copies keep what is deleted here.
 	crossesNone := func(context.Context, channel.Keys) (channel.Keys, error) {
 		return nil, nil
 	}
 
+	// connect sets up the copy of two new channels of source to target.
 	connect := func(ctx context.Context, source, target testutil.Core) {
 		GinkgoHelper()
 		from, to = source, target
-		every, aggregation, tick = 1, telem.AggregationDecimate, telem.Second
+		slot, aggregation, tick = 0, telem.AggregationDecimate, telem.Second
+		since, first = 0, 0
 		replaced = false
 		keys, copies = from.CreateChannels(ctx, 2), to.CreateChannels(ctx, 2)
 		line = &remote{to: to}
@@ -207,7 +218,6 @@ var _ = Describe("Engine", func() {
 			Channel: from.Channel,
 			Fills:   fills,
 			Deletes: deletes,
-			Adopted: engine.NewAdopted(),
 			Asked:   engine.NewAsked(),
 			Copies: func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 				attempts.Add(1)
@@ -221,8 +231,10 @@ var _ = Describe("Engine", func() {
 					}
 					if ok {
 						held[key] = engine.Copy{
-							Key: copies[i], DataType: telem.Int64T, Every: every,
+							Key: copies[i], DataType: telem.Int64T,
+							Slot:        reduce.Slot(slot * int64(tick)),
 							Aggregation: aggregation, Replaced: replaced,
+							Since: lo.Ternary(since == 0, 0, at(since)),
 						}
 					}
 				}
@@ -298,8 +310,6 @@ var _ = Describe("Engine", func() {
 		GinkgoHelper()
 		return openOn(ctx, from, keys, mode)
 	}
-	// at returns the time of tick n.
-	at := func(n int64) telem.TimeStamp { return telem.TimeStamp(n * int64(tick)) }
 	// frameFor returns a frame for w with the ticks as the samples of each of keys.
 	frameFor := func(
 		w *svcframer.Writer,
@@ -661,7 +671,7 @@ var _ = Describe("Engine", func() {
 			cfg.Positions[key] = at(50) + 1
 		}
 		fills.Start(0)
-		every, replaced = 4, true
+		slot, since = 4, 52
 		By("Storing two late samples far apart, which become one span")
 		store(ctx, svcframer.WriterModePersistOnly, 12)
 		store(ctx, svcframer.WriterModePersistOnly, 48)
@@ -1388,10 +1398,12 @@ var _ = Describe("Engine", func() {
 	Describe("Averages and extremes", func() {
 		// point is a sample of a copy, with its time in ticks.
 		type point struct{ At, Value int64 }
-		// reduceTo makes each copy hold a of each group of 4 samples. A group is quiet
-		// for the time that the one before it took, so a tick is short.
+		// text is the Value of a point of text.
+		const text = -1
+		// reduceTo makes each copy hold a of each slot of 4 ticks, such as 10 to 13. A
+		// slot is quiet for as long as it takes, so a tick is short.
 		reduceTo := func(a telem.Aggregation) {
-			every, aggregation, tick = 4, a, 100*telem.Millisecond
+			slot, aggregation, tick, first = 4, a, 100*telem.Millisecond, 2
 			cfg.MaxLag = 20 * telem.Millisecond
 			cfg.ScanInterval = 50 * telem.Millisecond
 			cfg.QuietTime = 400 * telem.Millisecond
@@ -1407,10 +1419,15 @@ var _ = Describe("Engine", func() {
 				values, stamps := fr.Get(key).Series, fr.TimeOf(key).Series
 				Expect(stamps).To(HaveLen(len(values)))
 				for i, s := range values {
+					if s.DataType == telem.StringT {
+						s = telem.NewSeriesV(
+							lo.Times(int(s.Len()), func(int) int64 { return text })...,
+						)
+					}
 					for j, value := range s.Unmarshal[int64]() {
 						when := stamps[i].ValueAt[telem.TimeStamp](j)
 						points = append(points, point{
-							At: int64(when) / int64(tick), Value: value,
+							At: int64(when)/int64(tick) - first, Value: value,
 						})
 					}
 				}
@@ -1461,11 +1478,11 @@ var _ = Describe("Engine", func() {
 				Append(keys[0], telem.NewSeriesV("open", "closed"))))
 			Expect(w.Close()).To(Succeed())
 		}
-		// pointsOf returns the values of samples of one stretch that began at begin.
-		pointsOf := func(a telem.Aggregation, begin int64, samples ...int64) []point {
+		// pointsOf returns the values of samples.
+		pointsOf := func(a telem.Aggregation, samples ...int64) []point {
 			var points []point
 			for _, group := range lo.PartitionBy(
-				samples, func(n int64) int64 { return (n - begin) / 4 },
+				samples, func(n int64) int64 { return (n + 2) / 4 },
 			) {
 				first, last := group[0], group[len(group)-1]
 				if a == telem.AggregationAverage {
@@ -1482,12 +1499,12 @@ var _ = Describe("Engine", func() {
 		}
 
 		DescribeTable(
-			"Should send each group once it ended, or once its channel is quiet",
+			"Should send each slot once it ended, or once its channel is quiet",
 			func(
 				ctx SpecContext, a telem.Aggregation, ended, quiet, later []point,
 			) {
 				reduceTo(a)
-				// Nothing ends a group early until the end of the first step.
+				// Nothing ends a slot early until the end of the first step.
 				cfg.QuietTime = telem.Hour
 				e, stop := start(ctx)
 				w := open(ctx, svcframer.WriterModePersistStream)
@@ -1507,16 +1524,16 @@ var _ = Describe("Engine", func() {
 			Entry("averages", telem.AggregationAverage,
 				[]point{{10, 11}},
 				[]point{{10, 11}, {14, 14}},
-				[]point{{10, 11}, {14, 15}},
+				[]point{{10, 11}, {14, 15}, {18, 18}},
 			),
 			Entry("extremes", telem.AggregationMinMax,
 				[]point{{10, 10}, {13, 13}},
 				[]point{{10, 10}, {13, 13}, {14, 14}},
-				[]point{{10, 10}, {13, 13}, {14, 14}, {18, 18}},
+				[]point{{10, 10}, {13, 13}, {14, 14}, {16, 16}, {18, 18}},
 			),
 		)
 
-		DescribeTable("Should send the groups from before the start",
+		DescribeTable("Should send the slots from before the start",
 			func(ctx SpecContext, a telem.Aggregation, points []point) {
 				reduceTo(a)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 15)...)
@@ -1525,9 +1542,9 @@ var _ = Describe("Engine", func() {
 				arrive(ctx, points...)
 			},
 			Entry("averages", telem.AggregationAverage,
-				[]point{{10, 11}, {14, 14}, {20, 21}, {24, 24}}),
+				[]point{{10, 11}, {14, 14}, {20, 20}, {22, 23}}),
 			Entry("extremes", telem.AggregationMinMax, []point{
-				{10, 10}, {13, 13}, {14, 14}, {20, 20}, {23, 23}, {24, 24},
+				{10, 10}, {13, 13}, {14, 14}, {20, 20}, {21, 21}, {22, 22}, {24, 24},
 			}),
 		)
 
@@ -1545,7 +1562,7 @@ var _ = Describe("Engine", func() {
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
-		It("Should keep the positions at the start of the last group", func(
+		It("Should keep the positions at the start of the last slot", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -1567,7 +1584,7 @@ var _ = Describe("Engine", func() {
 			Eventually(position).Should(Equal(at(18) + 1))
 		})
 
-		It("Should go on inside a group after a stop", func(ctx SpecContext) {
+		It("Should go on inside a slot after a stop", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
 			cfg.QuietTime = telem.Hour
 			e, stop := start(ctx)
@@ -1582,7 +1599,7 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{10, 11}, point{14, 15}, point{18, 19})
 		})
 
-		It("Should send each group once when a cut loses the answers", func(
+		It("Should send each slot once when a cut loses the answers", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -1591,12 +1608,12 @@ var _ = Describe("Engine", func() {
 			start(ctx)
 			w := open(ctx, svcframer.WriterModePersistStream)
 			write(w, ticks(20, 25)...)
-			arrive(ctx, point{10, 11}, point{14, 15}, point{20, 21}, point{24, 24})
+			arrive(ctx, point{10, 11}, point{14, 15}, point{20, 20}, point{22, 23})
 			Expect(attempts.Load()).To(BeNumerically(">", 1))
 		})
 
 		DescribeTable(
-			"Should make the groups again that a delete cuts",
+			"Should make the slots again that a delete cuts",
 			func(ctx SpecContext, a telem.Aggregation, begin, end int64, points []point) {
 				reduceTo(a)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 30)...)
@@ -1653,7 +1670,7 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{10, 11}, point{14, 14})
 			// The new samples are older than some that the copies had.
 			store(ctx, svcframer.WriterModePersistStream, ticks(16, 21)...)
-			arrive(ctx, point{10, 11}, point{14, 14}, point{16, 17}, point{20, 20})
+			arrive(ctx, point{10, 11}, point{14, 15}, point{18, 19})
 		})
 
 		It("Should make a delete from before the start", func(ctx SpecContext) {
@@ -1663,13 +1680,13 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{10, 11}, point{14, 15}, point{18, 18})
 			stop()
 			cfg.Positions = e.State().Positions
-			remove(ctx, keys, 13, 15)
+			remove(ctx, keys, 12, 15)
 			store(ctx, svcframer.WriterModePersistStream, 14)
 			start(ctx)
-			arrive(ctx, point{10, 11}, point{14, 14}, point{15, 16}, point{18, 18})
+			arrive(ctx, point{10, 10}, point{14, 15}, point{18, 18})
 		})
 
-		It("Should make the last group again when more of it comes late", func(
+		It("Should make the last slot again when more of it comes late", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -1680,38 +1697,39 @@ var _ = Describe("Engine", func() {
 			w := open(ctx, svcframer.WriterModePersistOnly)
 			write(w, 20, 21)
 			arrive(ctx, point{10, 11}, point{20, 20}, point{30, 31})
-			write(w, 22, 24)
-			arrive(ctx, point{10, 11}, point{20, 21}, point{30, 31})
+			write(w, 22, 23)
+			arrive(ctx,
+				point{10, 11}, point{20, 20}, point{22, 22}, point{30, 31})
 			write(w, 25)
-			arrive(ctx, point{10, 11}, point{20, 21}, point{25, 25}, point{30, 31})
+			arrive(ctx,
+				point{10, 11}, point{20, 20}, point{22, 23}, point{30, 31})
 		})
 
-		DescribeTable(
-			"Should divide a group at samples that came late in a hole of it",
-			func(ctx SpecContext, after bool, begin, end, came int64, points []point) {
+		DescribeTable("Should make a slot again for a late sample in a hole of it",
+			func(ctx SpecContext, after bool, begin, came int64, cut ...point) {
 				reduceTo(telem.AggregationAverage)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 20)...)
-				if !after {
-					remove(ctx, keys, begin, end)
-				}
-				start(ctx)
-				arrive(ctx, point{10, lo.Ternary[int64](after, 11, 10)},
-					point{14, 15}, point{18, 18})
+				whole := []point{{10, 11}, {14, 15}, {18, 18}}
 				if after {
-					remove(ctx, keys, begin, end)
-					Eventually(deletes.All).Should(BeEmpty())
+					start(ctx)
+					arrive(ctx, whole...)
 				}
+				remove(ctx, keys, begin, begin+2)
+				if !after {
+					start(ctx)
+				}
+				arrive(ctx, cut...)
 				store(ctx, svcframer.WriterModePersistOnly, came)
-				arrive(ctx, points...)
+				arrive(ctx, whole...)
 				Expect(attempts.Load()).To(BeEquivalentTo(1))
 			},
-			Entry("from before the start", false, int64(12), int64(14), int64(12),
-				[]point{{10, 10}, {12, 12}, {14, 15}, {18, 18}}),
-			Entry("that a delete made", true, int64(15), int64(16), int64(15),
-				[]point{{10, 11}, {14, 14}, {15, 15}, {16, 16}, {18, 18}}),
+			Entry("from before the start", false, int64(12), int64(12),
+				point{10, 10}, point{14, 15}, point{18, 18}),
+			Entry("that a delete made", true, int64(16), int64(16),
+				point{10, 11}, point{14, 14}, point{18, 18}),
 		)
 
-		DescribeTable("Should make a group again that two writers divided late",
+		DescribeTable("Should make a slot again that two writers divided late",
 			func(ctx SpecContext, running bool) {
 				reduceTo(telem.AggregationAverage)
 				// The late spans of the two writers must go out in two parts.
@@ -1719,29 +1737,27 @@ var _ = Describe("Engine", func() {
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 26)...)
 				before := []point{{10, 11}, {14, 15}, {18, 19}, {22, 23}}
 				if !running {
-					remove(ctx, keys, 15, 17)
+					remove(ctx, keys, 14, 16)
 				}
 				e, stop := start(ctx)
-				arrive(ctx, before...)
 				if running {
-					remove(ctx, keys, 15, 17)
-					Eventually(deletes.All).Should(BeEmpty())
 					arrive(ctx, before...)
+					remove(ctx, keys, 14, 16)
 				}
+				arrive(ctx, point{10, 11}, point{16, 16}, point{18, 19}, point{22, 23})
 				stop()
 				cfg.Positions = e.State().Positions
+				store(ctx, svcframer.WriterModePersistOnly, 14)
 				store(ctx, svcframer.WriterModePersistOnly, 15)
-				store(ctx, svcframer.WriterModePersistOnly, 16)
 				start(ctx)
-				arrive(ctx, point{10, 11}, point{14, 14}, point{15, 15}, point{16, 16},
-					point{17, 17}, point{18, 19}, point{22, 23})
+				arrive(ctx, before...)
 			},
 			Entry("in a hole from before the start", false),
 			Entry("in a hole that a delete made", true),
 		)
 
 		DescribeTable(
-			"Should send a late sample from a hole between two groups",
+			"Should send a late sample of another clock into a hole of a slot",
 			func(
 				ctx SpecContext,
 				a telem.Aggregation,
@@ -1752,7 +1768,7 @@ var _ = Describe("Engine", func() {
 			) {
 				reduceTo(a)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 22)...)
-				whole := pointsOf(a, 10, ticks(10, 22)...)
+				whole := pointsOf(a, ticks(10, 22)...)
 				if copied {
 					start(ctx)
 					arrive(ctx, whole...)
@@ -1769,6 +1785,7 @@ var _ = Describe("Engine", func() {
 					}
 				}
 				storeLate(ctx, keys[:holed], hole)
+				// The late sample has a clock of its own, and so a value of its own.
 				at := slices.IndexFunc(
 					points,
 					func(p point) bool { return p.At > hole },
@@ -1801,8 +1818,8 @@ var _ = Describe("Engine", func() {
 				point{15, 16},
 				point{18, 19},
 			),
-			Entry("of the last tick of a group", telem.AggregationAverage, int64(13), 2,
-				true, point{10, 11}, point{14, 15}, point{18, 19}),
+			Entry("of the first tick of the last slot", telem.AggregationAverage,
+				int64(18), 2, true, point{10, 11}, point{14, 15}, point{19, 20}),
 			Entry("with extremes", telem.AggregationMinMax, int64(14), 2, false,
 				point{10, 10}, point{13, 13}, point{15, 15}, point{17, 17},
 				point{18, 18}, point{21, 21}),
@@ -1858,9 +1875,9 @@ var _ = Describe("Engine", func() {
 				point{10, 11}, point{14, 14}, point{15, 16}, point{18, 19}),
 			Entry("beside new samples", int64(14), false,
 				point{10, 11}, point{14, 14}, point{15, 16}, point{18, 19}),
-			Entry("after a group, beside late samples", int64(13), true,
+			Entry("after a slot, beside late samples", int64(13), true,
 				point{10, 11}, point{13, 13}, point{14, 15}, point{18, 19}),
-			Entry("after a group, beside new samples", int64(13), false,
+			Entry("after a slot, beside new samples", int64(13), false,
 				point{10, 11}, point{13, 13}, point{14, 15}, point{18, 19}),
 		)
 
@@ -1893,7 +1910,7 @@ var _ = Describe("Engine", func() {
 				keys[0]: cfg.Start, keys[1]: cfg.Start,
 			}
 			start(ctx)
-			arrive(ctx, point{25, 26}, point{28, 28})
+			arrive(ctx, point{25, 25}, point{26, 27})
 			remove(ctx, keys, 0, 40)
 			arrive(ctx)
 			store(ctx, svcframer.WriterModePersistOnly, ticks(22, 28)...)
@@ -1918,7 +1935,7 @@ var _ = Describe("Engine", func() {
 				arrive(ctx, append(before, points...)...)
 			},
 			Entry("older than the deleted ones", []int64{30, 40},
-				[]int64{25, 26, 27, 28}, []point{{25, 26}}),
+				[]int64{25, 26, 27, 28}, []point{{25, 25}, {26, 27}}),
 			Entry("at the times of two deletes", []int64{30, 32, 40},
 				[]int64{30, 31, 32, 33}, []point{{30, 31}}),
 		)
@@ -1951,12 +1968,13 @@ var _ = Describe("Engine", func() {
 			remove(ctx, keys, 30, 40)
 			Eventually(deletes.All).Should(BeEmpty())
 			store(ctx, svcframer.WriterModePersistOnly, ticks(25, 29)...)
-			arrive(ctx, point{10, 11}, point{25, 26}, point{30, 31})
-			store(ctx, svcframer.WriterModePersistStream, ticks(40, 44)...)
-			arrive(ctx, point{10, 11}, point{25, 26}, point{30, 31}, point{40, 41})
+			arrive(ctx, point{10, 11}, point{25, 25}, point{26, 27}, point{30, 31})
+			store(ctx, svcframer.WriterModePersistStream, ticks(42, 46)...)
+			arrive(ctx, point{10, 11}, point{25, 25}, point{26, 27}, point{30, 31},
+				point{42, 43})
 		})
 
-		It("Should end a group where a channel changes to text and back", func(
+		It("Should send the first text of each slot where a channel changes to text and back", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -1966,7 +1984,8 @@ var _ = Describe("Engine", func() {
 			storeText(ctx, 20, 21)
 			setDataType(ctx, telem.Int64T)
 			store(ctx, svcframer.WriterModePersistStream, 30, 31)
-			arrive(ctx, point{10, 11}, point{30, 30})
+			arriveOn(ctx, 0, point{10, 11}, point{20, text}, point{30, 30})
+			arriveOn(ctx, 1, point{10, 11}, point{30, 30})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
@@ -1992,7 +2011,7 @@ var _ = Describe("Engine", func() {
 				Should(ContainElement(point{10, 10}))
 		})
 
-		It("Should make a group again that a cut left without its value", func(
+		It("Should make a slot again that a cut left without its value", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -2005,7 +2024,7 @@ var _ = Describe("Engine", func() {
 			Expect(attempts.Load()).To(BeEquivalentTo(2))
 		})
 
-		It("Should make a group again that a delete cuts while it goes out", func(
+		It("Should make a slot again that a delete cuts while it goes out", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -2033,16 +2052,16 @@ var _ = Describe("Engine", func() {
 				arrive(ctx, point{10, 11}, point{30, 31})
 				there := openOn(ctx, to, copies, svcframer.WriterModePersistOnly)
 				MustSucceed(there.Write(frameFor(there, copies, 20)))
-				store(ctx, svcframer.WriterModePersistOnly, 20, 22)
+				store(ctx, svcframer.WriterModePersistOnly, 20, 21)
 				Eventually(e.State).WithTimeout(5 * time.Second).
 					Should(HaveField("Err", MatchError(control.ErrHeld)))
-				store(ctx, svcframer.WriterModePersistStream, ticks(40, 44)...)
+				store(ctx, svcframer.WriterModePersistStream, ticks(42, 46)...)
 				Eventually(func() []point { return stored(ctx, copies[0]) }).
 					WithTimeout(10 * time.Second).
-					Should(ContainElement(point{40, 41}))
+					Should(ContainElement(point{42, 43}))
 				Expect(fills.All()).ToNot(BeEmpty())
 				Expect(there.Close()).To(Succeed())
-				arrive(ctx, point{10, 11}, point{20, 21}, point{30, 31}, point{40, 41})
+				arrive(ctx, point{10, 11}, point{20, 20}, point{30, 31}, point{42, 43})
 				Expect(attempts.Load()).To(BeEquivalentTo(1))
 			},
 		)
@@ -2072,10 +2091,10 @@ var _ = Describe("Engine", func() {
 			goesOn(ctx, point{10, 11})
 			Eventually(func() error { return e.State().Err }).
 				Should(MatchError(control.ErrHeld))
-			store(ctx, svcframer.WriterModePersistStream, ticks(20, 24)...)
-			goesOn(ctx, point{10, 11}, point{20, 21})
+			store(ctx, svcframer.WriterModePersistStream, ticks(22, 26)...)
+			goesOn(ctx, point{10, 11}, point{22, 23})
 			Expect(there.Close()).To(Succeed())
-			arrive(ctx, point{10, 11}, point{20, 21})
+			arrive(ctx, point{10, 11}, point{22, 23})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
@@ -2087,10 +2106,12 @@ var _ = Describe("Engine", func() {
 			cfg.QuietTime = telem.Hour
 			start(ctx)
 			there := hold(ctx, 11)
-			store(ctx, svcframer.WriterModePersistStream, ticks(10, 19)...)
-			goesOn(ctx, point{10, 11}, point{14, 15})
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
+			store(ctx, svcframer.WriterModePersistStream, ticks(22, 26)...)
+			store(ctx, svcframer.WriterModePersistStream, 30)
+			goesOn(ctx, point{10, 11}, point{22, 23})
 			Expect(there.Close()).To(Succeed())
-			arrive(ctx, point{10, 11}, point{14, 15})
+			arrive(ctx, point{10, 11}, point{22, 23})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
@@ -2102,12 +2123,12 @@ var _ = Describe("Engine", func() {
 			start(ctx)
 			arrive(ctx, point{30, 31})
 			there := hold(ctx, 20)
-			store(ctx, svcframer.WriterModePersistOnly, 20, 22)
-			goesOn(ctx, point{20, 21}, point{30, 31})
-			store(ctx, svcframer.WriterModePersistOnly, 5, 7)
-			goesOn(ctx, point{5, 6}, point{20, 21}, point{30, 31})
+			store(ctx, svcframer.WriterModePersistOnly, 20, 21)
+			goesOn(ctx, point{20, 20}, point{30, 31})
+			store(ctx, svcframer.WriterModePersistOnly, 3, 5)
+			goesOn(ctx, point{3, 4}, point{20, 20}, point{30, 31})
 			Expect(there.Close()).To(Succeed())
-			arrive(ctx, point{5, 6}, point{20, 21}, point{30, 31})
+			arrive(ctx, point{3, 4}, point{20, 20}, point{30, 31})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
@@ -2115,13 +2136,13 @@ var _ = Describe("Engine", func() {
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
-			for _, first := range []int64{10, 20, 30} {
+			for _, first := range []int64{10, 22, 30} {
 				store(ctx, svcframer.WriterModePersistStream, ticks(first, first+4)...)
 			}
 			start(ctx)
-			arrive(ctx, point{10, 11}, point{20, 21}, point{30, 31})
-			there := hold(ctx, 22)
-			remove(ctx, keys, 20, 24)
+			arrive(ctx, point{10, 11}, point{22, 23}, point{30, 31})
+			there := hold(ctx, 24)
+			remove(ctx, keys, 22, 26)
 			goesOn(ctx, point{10, 11}, point{30, 31})
 			remove(ctx, keys, 10, 14)
 			goesOn(ctx, point{30, 31})
@@ -2131,7 +2152,7 @@ var _ = Describe("Engine", func() {
 		})
 
 		DescribeTable(
-			"Should keep the value of a quiet group that lost samples here",
+			"Should keep the value of a quiet slot that lost samples here",
 			func(ctx SpecContext, expires bool) {
 				reduceTo(telem.AggregationAverage)
 				w := open(ctx, svcframer.WriterModePersistStream)
@@ -2160,9 +2181,9 @@ var _ = Describe("Engine", func() {
 			Entry("to a delete, where the copy keeps deleted samples", false),
 		)
 
-		DescribeTable("Should go on inside a group with another setting",
+		DescribeTable("Should go on inside a slot with another setting",
 			func(
-				ctx SpecContext, size uint32, a telem.Aggregation, points ...point,
+				ctx SpecContext, size int64, a telem.Aggregation, points ...point,
 			) {
 				reduceTo(telem.AggregationAverage)
 				w := open(ctx, svcframer.WriterModePersistStream)
@@ -2171,23 +2192,23 @@ var _ = Describe("Engine", func() {
 				arrive(ctx, point{10, 11}, point{14, 14})
 				stop()
 				cfg.Positions = e.State().Positions
-				every, aggregation = size, a
+				slot, aggregation = size, a
 				start(ctx)
 				write(w, 16, 17)
 				arrive(ctx, points...)
 			},
-			Entry("of smaller groups", uint32(2), telem.AggregationAverage,
+			Entry("of smaller slots", int64(2), telem.AggregationAverage,
 				point{10, 11}, point{14, 14}, point{16, 16}),
-			Entry("of larger groups", uint32(8), telem.AggregationAverage,
-				point{10, 13}),
-			Entry("of extremes", uint32(4), telem.AggregationMinMax,
+			Entry("of larger slots", int64(8), telem.AggregationAverage,
+				point{10, 11}, point{14, 15}),
+			Entry("of extremes", int64(4), telem.AggregationMinMax,
 				point{10, 11}, point{14, 14}, point{17, 17}),
 		)
 
-		DescribeTable("Should keep the samples of whole groups from before the setting",
+		DescribeTable("Should keep the samples from before a slot",
 			func(ctx SpecContext, stopped, other bool) {
 				reduceTo(telem.AggregationAverage)
-				every, aggregation = 1, telem.AggregationDecimate
+				slot = 0
 				w := open(ctx, svcframer.WriterModePersistStream)
 				write(w, ticks(10, 18)...)
 				before := lo.Map(ticks(10, 18), func(n int64, _ int) point {
@@ -2197,7 +2218,7 @@ var _ = Describe("Engine", func() {
 				arrive(ctx, before...)
 				stop()
 				cfg.Positions = e.State().Positions
-				every, aggregation = 4, telem.AggregationAverage
+				slot, since = 4, 18
 				if other {
 					Expect(w.Close()).To(Succeed())
 					w = open(ctx, svcframer.WriterModePersistStream)
@@ -2226,7 +2247,7 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{10, 11}, point{14, 15}, point{30, 31})
 			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(12).Range(at(25)))).
 				To(Succeed())
-			// Both late samples change groups, with the emptied time between them.
+			// Both late samples change slots, with the emptied time between them.
 			store(ctx, svcframer.WriterModePersistOnly, 9)
 			store(ctx, svcframer.WriterModePersistOnly, 26)
 			remove(ctx, keys, 11, 12)
@@ -2252,7 +2273,7 @@ var _ = Describe("Engine", func() {
 		})
 
 		DescribeTable(
-			"Should keep the value of a group that lost samples",
+			"Should keep the value of a slot that lost samples",
 			func(ctx SpecContext, more []int64, points ...point) {
 				reduceTo(telem.AggregationAverage)
 				store(ctx, svcframer.WriterModePersistStream, ticks(10, 18)...)
@@ -2264,7 +2285,7 @@ var _ = Describe("Engine", func() {
 				Consistently(stored).WithArguments(ctx, copies[0]).
 					WithTimeout(time.Second).
 					Should(Equal([]point{{10, 11}, {14, 15}}))
-				// The newest group arrives after the engine has handled the loss.
+				// The newest slot arrives after the engine has handled the loss.
 				store(ctx, svcframer.WriterModePersistStream, more...)
 				arrive(ctx, points...)
 				Consistently(stored).WithArguments(ctx, copies[0]).
@@ -2274,7 +2295,7 @@ var _ = Describe("Engine", func() {
 			Entry("when more come after the lost ones", ticks(18, 20),
 				point{10, 11}, point{14, 15}, point{18, 18}),
 			Entry("when more come in the time of the lost ones", ticks(16, 18),
-				point{10, 11}, point{14, 15}, point{16, 16}),
+				point{10, 11}, point{14, 15}),
 		)
 
 		It("Should give a channel the times of its own samples", func(ctx SpecContext) {
@@ -2313,8 +2334,8 @@ var _ = Describe("Engine", func() {
 				left := lo.Reject(
 					all, func(n int64, _ int) bool { return n >= start0 && n < end0 },
 				)
-				arriveOn(ctx, holed, pointsOf(a, 10, left...)...)
-				arriveOn(ctx, 1-holed, pointsOf(a, 10, all...)...)
+				arriveOn(ctx, holed, pointsOf(a, left...)...)
+				arriveOn(ctx, 1-holed, pointsOf(a, all...)...)
 			},
 			Entry("averages of the first channel",
 				telem.AggregationAverage, 0, int64(501), int64(504)),
@@ -2322,11 +2343,11 @@ var _ = Describe("Engine", func() {
 				telem.AggregationAverage, 1, int64(501), int64(504)),
 			Entry("extremes of the first channel",
 				telem.AggregationMinMax, 0, int64(501), int64(504)),
-			Entry("averages of a channel that began in a later group",
+			Entry("averages of a channel that began in a later slot",
 				telem.AggregationAverage, 0, int64(10), int64(23)),
 		)
 
-		It("Should end the last group of a clock that a channel left", func(
+		It("Should end the last slot of a clock that a channel left", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -2337,7 +2358,7 @@ var _ = Describe("Engine", func() {
 			// A writer of one of them gives it a clock of its own.
 			w := openOn(ctx, from, keys[:1], svcframer.WriterModePersistStream)
 			writeTo(w, keys[:1], ticks(20, 25)...)
-			arriveOn(ctx, 0, point{10, 11}, point{14, 14}, point{20, 21})
+			arriveOn(ctx, 0, point{10, 11}, point{14, 14}, point{20, 20})
 			arriveOn(ctx, 1, point{10, 11})
 		})
 
@@ -2364,21 +2385,23 @@ var _ = Describe("Engine", func() {
 				point{26, 26},
 			)
 			writeTo(slow, keys[1:], 30, 40, 50)
-			arriveOn(ctx, 1, point{10, 25}, point{50, 50})
+			arriveOn(ctx, 1, point{10, 10}, point{20, 20}, point{30, 30}, point{40, 40},
+				point{50, 50})
 		})
 
-		It("Should leave out samples with no average", func(ctx SpecContext) {
+		It("Should send the first sample of each slot of text", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
 			setDataType(ctx, telem.StringT)
-			storeText(ctx, 1, 2)
+			storeText(ctx, 2, 3)
 			setDataType(ctx, telem.Int64T)
 			store(ctx, svcframer.WriterModePersistStream, ticks(10, 15)...)
 			start(ctx)
-			arrive(ctx, point{10, 11}, point{14, 14})
+			arriveOn(ctx, 0, point{2, text}, point{10, 11}, point{14, 14})
+			arriveOn(ctx, 1, point{10, 11}, point{14, 14})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
-		It("Should not wait out a pause before the last group", func(ctx SpecContext) {
+		It("Should not wait out a pause before the last slot", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
 			store(ctx, svcframer.WriterModePersistStream, ticks(10, 15)...)
 			store(ctx, svcframer.WriterModePersistStream, 5000, 5001)
@@ -2386,7 +2409,7 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{10, 11}, point{14, 14}, point{5000, 5000})
 		})
 
-		It("Should wait for a slow group as long as the one before it took", func(
+		It("Should wait for the last slot as long as a slot takes", func(
 			ctx SpecContext,
 		) {
 			reduceTo(telem.AggregationAverage)
@@ -2400,12 +2423,12 @@ var _ = Describe("Engine", func() {
 				WithTimeout(time.Second).Should(Equal(ended))
 		})
 
-		It("Should start new groups with each writer", func(ctx SpecContext) {
+		It("Should go on inside a slot with another writer", func(ctx SpecContext) {
 			reduceTo(telem.AggregationAverage)
 			start(ctx)
 			store(ctx, svcframer.WriterModePersistStream, ticks(10, 15)...)
 			store(ctx, svcframer.WriterModePersistStream, ticks(15, 21)...)
-			arrive(ctx, point{10, 11}, point{14, 14}, point{15, 16}, point{19, 19})
+			arrive(ctx, point{10, 11}, point{14, 15}, point{18, 19})
 		})
 
 		// keepPlain makes the copy of keys[1] hold each sample.
@@ -2414,7 +2437,7 @@ var _ = Describe("Engine", func() {
 			cfg.Copies = func(ctx context.Context) (map[channel.Key]engine.Copy, error) {
 				copies, err := held(ctx)
 				c := copies[keys[1]]
-				c.Every, c.Aggregation = 1, telem.AggregationDecimate
+				c.Slot, c.Aggregation = 0, telem.AggregationDecimate
 				copies[keys[1]] = c
 				return copies, err
 			}
@@ -2529,7 +2552,7 @@ var _ = Describe("Engine", func() {
 			start(ctx)
 			w := open(ctx, svcframer.WriterModePersistStream)
 			write(w, ticks(20, 24)...)
-			arriveOn(ctx, 0, point{10, 11}, point{20, 21})
+			arriveOn(ctx, 0, point{10, 11}, point{20, 20}, point{22, 22})
 			arriveOn(ctx, 1, lo.Map(
 				append(ticks(10, 14), ticks(20, 24)...),
 				func(s int64, _ int) point { return point{s, s} },

@@ -18,7 +18,7 @@ import (
 // Slot is the length of the slots of time of a copy, of which each gives the copy one
 // value, or a minimum and a maximum. Each slot starts at a whole number of lengths from
 // the epoch, so the slots are the same for each channel, clock, and Core. A zero Slot
-// stands for a copy of every sample.
+// stands for a copy of every sample, where each time is a slot of its own.
 type Slot telem.TimeSpan
 
 // maxPlace is how far a length can lie below a whole number of nanoseconds because of
@@ -43,6 +43,9 @@ func NewSlot(rate telem.Rate, points int) (Slot, bool) {
 
 // Start returns the start of the slot that holds t.
 func (s Slot) Start(t telem.TimeStamp) telem.TimeStamp {
+	if s == 0 {
+		return t
+	}
 	in := t % telem.TimeStamp(s)
 	if in < 0 {
 		in += telem.TimeStamp(s)
@@ -53,16 +56,16 @@ func (s Slot) Start(t telem.TimeStamp) telem.TimeStamp {
 // End returns the start of the slot after the one that holds t, or telem.TimeStampMax
 // when that is later.
 func (s Slot) End(t telem.TimeStamp) telem.TimeStamp {
-	start := s.Start(t)
-	if start > telem.TimeStampMax-telem.TimeStamp(s) {
+	start, length := s.Start(t), max(1, telem.TimeStamp(s))
+	if start > telem.TimeStampMax-length {
 		return telem.TimeStampMax
 	}
-	return start + telem.TimeStamp(s)
+	return start + length
 }
 
 // RoundUp returns t when a slot starts there, and the start of the next slot otherwise.
 func (s Slot) RoundUp(t telem.TimeStamp) telem.TimeStamp {
-	if s == 0 || s.Start(t) == t {
+	if s.Start(t) == t {
 		return t
 	}
 	return s.End(t)

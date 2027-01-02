@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,6 +26,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/writer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -45,9 +46,12 @@ const (
 // firstPSI is the key that a channel gives to psi as its first unit.
 const firstPSI = 7483
 
-// copyTo returns the copy with key of an int64 channel that keeps one in every samples.
-func copyTo(key channel.Key, every uint32) writer.Copy {
-	return writer.Copy{Key: key, DataType: telem.Int64T, Every: every}
+// copyTo returns the copy with key of an int64 channel that keeps one sample of each slot
+// of seconds, or every sample for zero.
+func copyTo(key channel.Key, seconds int64) writer.Copy {
+	return writer.Copy{
+		Key: key, DataType: telem.Int64T, Slot: reduce.Slot(seconds * int64(telem.Second)),
+	}
 }
 
 var _ = Describe("Writer", func() {
@@ -78,7 +82,7 @@ var _ = Describe("Writer", func() {
 				)
 			},
 			Copies: map[channel.Key]writer.Copy{
-				1: copyTo(copies[0], 1), 2: copyTo(copies[1], 1),
+				1: copyTo(copies[0], 0), 2: copyTo(copies[1], 0),
 			},
 			Groups: []channel.Keys{here},
 			GiveUnits: func(_ context.Context, units map[channel.Key]uint16) error {
@@ -318,39 +322,74 @@ var _ = Describe("Writer", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
-	It("Should keep the samples whose alignment is a multiple of every", func(
+	It("Should keep the first sample of each slot", func(ctx SpecContext) {
+		cfg.Copies[1], cfg.Copies[2] = copyTo(copies[0], 3), copyTo(copies[1], 3)
+		w := open(ctx, 10)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 4, 2, here, 12, 13))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 4, 4, here, 14))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 4, 5, here, 16, 17, 18, 19, 22))).To(Succeed())
+		// A new domain does not begin a new slot.
+		Expect(w.Write(ctx, frame(clock, 5, 0, here, 23, 24))).To(Succeed())
+		commit(w)
+		Expect(storedF).To(Equal([]late.Fill{span(1, 10, 24), span(2, 10, 24)}))
+		Expect(w.Close()).To(Succeed())
+		Expect(other.Stored(ctx, copies[0])).
+			To(Equal([]int64{10, 12, 16, 18, 22, 24}))
+	})
+
+	It("Should send every sample of a channel that is slower than its slots", func(
 		ctx SpecContext,
 	) {
 		cfg.Copies[1], cfg.Copies[2] = copyTo(copies[0], 3), copyTo(copies[1], 3)
 		w := open(ctx, 10)
-		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
-		Expect(w.Write(ctx, frame(clock, 4, 2, here, 12))).To(Succeed())
-		Expect(w.Write(ctx, frame(clock, 4, 3, here, 13, 14, 15, 16))).To(Succeed())
-		// The first sample of a domain is a multiple of each number.
-		Expect(w.Write(ctx, frame(clock, 5, 0, here, 20, 21))).To(Succeed())
-		commit(w)
-		Expect(storedF).To(Equal([]late.Fill{span(1, 10, 21), span(2, 10, 21)}))
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 14, 19, 22))).To(Succeed())
 		Expect(w.Close()).To(Succeed())
-		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 13, 16, 20}))
+		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 14, 19, 22}))
+	})
+
+	It("Should send no second sample of a slot that the copy has one of", func(
+		ctx SpecContext,
+	) {
+		served := copyTo(copies[0], 3)
+		served.Served = 15 * telem.SecondTS
+		cfg.Copies[1], cfg.Copies[2] = served, copyTo(copies[1], 3)
+		cfg.Groups = []channel.Keys{{1}, {2}}
+		w := open(ctx, 13)
+		Expect(w.Write(ctx, frame(clock, 4, 0, here, 13, 14, 15, 16))).To(Succeed())
+		By("Keeping that after it opens again for another data type")
+		text := frame(clock, 4, 4, here, 17, 18)
+		for i, key := range text.RawKeys() {
+			if key == 2 {
+				s := text.RawSeriesAt(i)
+				s.DataType, s.Data = telem.StringT, telem.NewSeriesV("a", "b").Data
+				text.SetRawSeriesAt(i, s)
+			}
+		}
+		Expect(w.Write(ctx, text)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{15, 18}))
+		Expect(other.Held(ctx, copies[1])).To(HaveLen(2))
 	})
 
 	It("Should keep other samples for each channel of a clock", func(ctx SpecContext) {
 		cfg.Copies[2] = copyTo(copies[1], 3)
 		w := open(ctx, 10)
 		Expect(w.Write(ctx, frame(clock, 4, 0, here, 10, 11))).To(Succeed())
-		// No sample of the second channel stays in this frame.
 		Expect(w.Write(ctx, frame(clock, 4, 2, here, 12))).To(Succeed())
+		// No sample of the second channel stays in this frame.
 		Expect(w.Write(ctx, frame(clock, 4, 3, here, 13, 14))).To(Succeed())
 		By("Ending the domain of both copies, also when the next frame keeps no sample")
-		Expect(w.Write(ctx, frame(clock, 5, 1, here, 20))).To(Succeed())
-		Expect(w.Write(ctx, frame(clock, 5, 2, here, 21, 22))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 5, 0, here, 21))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 6, 0, here, 22))).To(Succeed())
+		Expect(w.Write(ctx, frame(clock, 6, 1, here, 23, 24))).To(Succeed())
 		commit(w)
 		Expect(w.Close()).To(Succeed())
 		Expect(other.Stored(ctx, copies[0])).
-			To(Equal([]int64{10, 11, 12, 13, 14, 20, 21, 22}))
-		Expect(other.Stored(ctx, copies[1])).To(Equal([]int64{10, 13, 22}))
-		Expect(other.Held(ctx, copies[0])).To(HaveLen(2))
-		Expect(other.Held(ctx, copies[1])).To(HaveLen(2))
+			To(Equal([]int64{10, 11, 12, 13, 14, 21, 22, 23, 24}))
+		Expect(other.Stored(ctx, copies[1])).To(Equal([]int64{10, 12, 21, 24}))
+		Expect(other.Held(ctx, copies[0])).To(HaveLen(3))
+		Expect(other.Held(ctx, copies[1])).To(HaveLen(3))
 	})
 
 	It("Should take a frame with some of the channels of a clock", func(
@@ -696,7 +735,7 @@ var _ = Describe("Writer", func() {
 			cfg.Stream = session.Stream[writer.Request, writer.Response]
 			copies = to.CreateChannels(ctx, len(here))
 			cfg.Copies = map[channel.Key]writer.Copy{
-				1: copyTo(copies[0], 1), 2: copyTo(copies[1], 1),
+				1: copyTo(copies[0], 0), 2: copyTo(copies[1], 0),
 			}
 			cfg.Mode = framer.WriterModePersistOnly
 		}

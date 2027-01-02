@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -20,11 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -147,20 +147,31 @@ func (s *Service) check(
 	return checkExcept(ctx, snap, r, had)
 }
 
-// checkSamples returns a validation error when the groups of samples cannot give a
-// minimum and a maximum, which take the place of two samples of their group.
+// checkSamples returns a validation error when no slot of time has the length that the
+// rate of samples gives.
 func checkSamples(s Samples) error {
-	reduced, ok := s.Variant.(ReducedSamples)
-	if !ok || reduced.Aggregation != telem.AggregationMinMax ||
-		(reduced.Every > 2 && reduced.Every%2 == 0) {
+	if _, ok := SlotOf(s); ok {
 		return nil
 	}
 	return validate.PathedError(
 		errors.Wrap(
 			validate.ErrValidation,
-			"must be an even number above 2 for a minimum and maximum",
+			"must be above 0 and at most 1 billion samples a second, "+
+				"and not lower than one sample in 292 years",
 		),
-		"samples", "every",
+		"samples", "rate",
+	)
+}
+
+// SlotOf returns the slots of time of which a copy with s holds a value, which are zero
+// for a copy of every sample. It returns false when s has a rate that no slots fit.
+func SlotOf(s Samples) (reduce.Slot, bool) {
+	reduced, ok := s.Variant.(ReducedSamples)
+	if !ok {
+		return 0, true
+	}
+	return reduce.NewSlot(
+		reduced.Rate, int(reduced.Aggregation.PointsPerGroup()),
 	)
 }
 

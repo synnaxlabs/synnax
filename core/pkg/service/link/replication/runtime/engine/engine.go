@@ -59,14 +59,19 @@ type Remote interface {
 	DeleteTimeRange(ctx context.Context, keys channel.Keys, tr telem.TimeRange) error
 }
 
-// Copy is the channel on another Core that gets the samples of a channel here, or
-// values of groups of them.
+// Copy is the channel on another Core that gets the samples of a channel here, or one
+// value, or a minimum and a maximum, of each slot of time.
 type Copy struct {
-	// Copy holds the size of a group as Every.
 	writer.Copy
-	// Aggregation is what the copy holds of each group. The first sample of a group
-	// goes out at once, and any other value once this Core stored the group.
+	// Aggregation is what the copy holds of each slot when Slot is not zero. The first
+	// sample of a slot goes out at once, and any other value once the slot ended.
 	Aggregation telem.Aggregation
+	// Since is the start of a slot from which on the Engine keeps a copy with a Slot
+	// exact: it deletes what the copy holds of a slot whose samples changed here, and
+	// sends its value again. Before it, nobody asked to replace what the copy holds. A
+	// slot of which it holds nothing gets its value, and any other slot the late
+	// samples as they are.
+	Since telem.TimeStamp
 	// Replaced is true for a copy that can hold other samples than it gets now, such as
 	// fewer of them, or averages. The Engine deletes what such a copy holds at the
 	// times that it sends, while Config.Asked holds its channel.
@@ -79,7 +84,7 @@ type Copy struct {
 // HoldsSamples returns true when the copy gets samples as they are, so an Engine sends
 // them live.
 func (c Copy) HoldsSamples() bool {
-	return c.Every == 1 || c.Aggregation == telem.AggregationDecimate
+	return c.Slot == 0 || c.Aggregation == telem.AggregationDecimate
 }
 
 // Config is the configuration of an Engine.
@@ -111,13 +116,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Deletes *Deletes
-	// Adopted holds the times of the copies in which the Engine only fills what they
-	// lack.
-	//
-	// [REQUIRED]
-	Adopted *Adopted
-	// Asked holds the channels whose copies lose what they hold where the Engine sends
-	// late samples. The Engine only fills the others.
+	// Asked holds the channels whose copies of every sample lose what they hold where
+	// the Engine sends late samples. The Engine only fills the others.
 	//
 	// [REQUIRED]
 	Asked *Asked
@@ -177,8 +177,8 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 5 s.
 	ScanInterval telem.TimeSpan
-	// QuietTime is how long a channel stores nothing before the value of its last group
-	// goes out, or the length of the group before it when that is longer.
+	// QuietTime is how long a channel stores nothing before the value of its last slot
+	// goes out, or the length of the slot when that is longer.
 	//
 	// [OPTIONAL] - Defaults to 1 min.
 	QuietTime telem.TimeSpan
@@ -211,7 +211,6 @@ func (c Config) Override(other Config) Config {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Fills = override.Nil(c.Fills, other.Fills)
 	c.Deletes = override.Nil(c.Deletes, other.Deletes)
-	c.Adopted = override.Nil(c.Adopted, other.Adopted)
 	c.Asked = override.Nil(c.Asked, other.Asked)
 	c.Crosses = override.Nil(c.Crosses, other.Crosses)
 	c.Copies = override.Nil(c.Copies, other.Copies)
@@ -236,7 +235,6 @@ func (c Config) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("fills", c.Fills)
 	v.NotNil("deletes", c.Deletes)
-	v.NotNil("adopted", c.Adopted)
 	v.NotNil("asked", c.Asked)
 	v.NotNil("crosses", c.Crosses)
 	v.NotNil("copies", c.Copies)
@@ -332,17 +330,17 @@ func (e *Engine) waits(sender string, err error) {
 	e.blocked[sender] = err
 }
 
-// takeLate returns the new late spans of the channels of copies.
-func (e *Engine) takeLate(copies map[channel.Key]writer.Copy) []late.Taken {
+// takeLate returns the new late spans of keys.
+func (e *Engine) takeLate(keys channel.Keys) []late.Taken {
+	own := set.New(keys...)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_, taken := e.cfg.Fills.Take(nil)
-	own, rest := lo.FilterReject(
+	taken, e.taken = lo.FilterReject(
 		append(e.taken, taken...),
-		func(t late.Taken, _ int) bool { return lo.HasKey(copies, t.Channel) },
+		func(t late.Taken, _ int) bool { return own.Contains(t.Channel) },
 	)
-	e.taken = rest
-	return own
+	return taken
 }
 
 // counted notes that a sender found each sample from before the start of the attempt.
@@ -402,7 +400,7 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 		return ctx.Err()
 	}
 	e.cfg.L.Debug("an attempt to copy starts", zap.Int("channels", len(copies)))
-	samples, groups := bySetting(copies)
+	samples, thinned, groups := bySetting(copies)
 	e.cfg.Fills.Restart()
 	e.taken, e.uncounted = nil, len(groups)
 	sCtx, cancel := signal.WithCancel(
@@ -431,16 +429,13 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 			return errors.Combine(err, errors.Skip(sCtx.Wait(), context.Canceled))
 		}
 		start("live", &liveSender{Engine: e, plain: p, frames: frames})
-		start(plainLate, &lateSender{
-			Engine: e,
-			plain:  p,
-			owed:   e.owed(),
-			frames: frames,
-			window: Window{Span: telem.Second, Min: telem.Millisecond},
-			replaced: set.New(lo.Filter(p.keys, func(key channel.Key, _ int) bool {
-				return copies[key].Replaced
-			})...),
-		})
+		start(plainLate, newLateSender(e, frames, p))
+		for with, copies := range thinned {
+			start("late "+with.String(), &thinSender{
+				remaker: newRemaker(e, frames, with, copies), plain: p,
+				waiting: make(set.Set[channel.Key]),
+			})
+		}
 	}
 	for with, copies := range groups {
 		start(with.String(), newGroupSender(e, frames, with, copies))
@@ -448,26 +443,38 @@ func (e *Engine) attempt(ctx context.Context) (err error) {
 	return sCtx.Wait()
 }
 
-// bySetting returns the copies that hold samples, and the others by what they hold.
+// bySetting returns the copies that hold samples, those of them that hold the first
+// sample of each slot by their setting, and the others by theirs.
 func bySetting(copies map[channel.Key]Copy) (
-	samples map[channel.Key]writer.Copy,
-	groups map[setting]map[channel.Key]writer.Copy,
+	samples map[channel.Key]Copy,
+	thinned, groups map[setting]map[channel.Key]Copy,
 ) {
-	samples = make(map[channel.Key]writer.Copy, len(copies))
-	groups = make(map[setting]map[channel.Key]writer.Copy)
+	samples = make(map[channel.Key]Copy, len(copies))
+	thinned = make(map[setting]map[channel.Key]Copy)
+	groups = make(map[setting]map[channel.Key]Copy)
 	for key, c := range copies {
+		by := groups
 		if c.HoldsSamples() {
-			samples[key] = c.Copy
+			samples[key] = c
+			by = thinned
+		}
+		if c.Slot == 0 {
 			continue
 		}
-		with := setting{aggregation: c.Aggregation, size: c.Every}
-		if groups[with] == nil {
-			groups[with] = make(map[channel.Key]writer.Copy)
+		with := setting{aggregation: c.Aggregation, slot: c.Slot}
+		if by[with] == nil {
+			by[with] = make(map[channel.Key]Copy)
 		}
-		c.Every = 1
-		groups[with][key] = c.Copy
+		by[with][key] = c
 	}
-	return samples, groups
+	return samples, thinned, groups
+}
+
+// writersOf returns the part of copies that a writer needs.
+func writersOf(copies map[channel.Key]Copy) map[channel.Key]writer.Copy {
+	return lo.MapValues(
+		copies, func(c Copy, _ channel.Key) writer.Copy { return c.Copy },
+	)
 }
 
 func (e *Engine) owed() owed {

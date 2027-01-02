@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -37,6 +37,16 @@ var _ = Describe("Window", func() {
 	It("Should start again with the shortest part after a reset", func() {
 		w := engine.Window{Span: telem.Day, Min: telem.Second}
 		w.Reset()
+		Expect(w.Span).To(Equal(telem.Second))
+	})
+
+	It("Should halve down to the shortest part", func() {
+		w := engine.Window{Span: 3 * telem.Second, Min: telem.Second}
+		Expect(w.Halve()).To(BeTrue())
+		Expect(w.Span).To(Equal(1500 * telem.Millisecond))
+		Expect(w.Halve()).To(BeTrue())
+		Expect(w.Span).To(Equal(telem.Second))
+		Expect(w.Halve()).To(BeFalse())
 		Expect(w.Span).To(Equal(telem.Second))
 	})
 })

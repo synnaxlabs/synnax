@@ -69,6 +69,10 @@ var _ = Describe("Slot", func() {
 	})
 
 	It("Should change no time for a copy of every sample", func() {
-		Expect(reduce.Slot(0).RoundUp(21)).To(BeEquivalentTo(21))
+		every, tr := reduce.Slot(0), telem.TimeRange{Start: 15, End: 31}
+		Expect(every.Start(21)).To(BeEquivalentTo(21))
+		Expect(every.End(21)).To(BeEquivalentTo(22))
+		Expect(every.RoundUp(21)).To(BeEquivalentTo(21))
+		Expect(every.Around(tr)).To(Equal(tr))
 	})
 })

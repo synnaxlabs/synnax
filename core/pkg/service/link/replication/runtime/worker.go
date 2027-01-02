@@ -112,6 +112,9 @@ type worker struct {
 	// changed is set while the worker has not looked at the last change of a record
 	// that decides what it copies.
 	changed atomic.Bool
+	// cameUp is set while the worker has not looked whether the link leads to the same
+	// Core since it came up.
+	cameUp atomic.Bool
 	// waker ends each wait after a failure once the link came up, and once a person
 	// asked for a read-back or stopped one.
 	waker waker
@@ -301,7 +304,6 @@ func (w *worker) newEngine(
 		Channel:         w.cfg.Channel,
 		Fills:           to.progress.fills,
 		Deletes:         to.progress.deletes,
-		Adopted:         to.progress.adopted,
 		Asked:           to.progress.asked,
 		Crosses:         w.crossing,
 		Positions:       to.progress.start(),
@@ -314,12 +316,10 @@ func (w *worker) newEngine(
 				to.progress.findDeleted(n.held.copies)
 				to.progress.refuseUnits(n.refusedUnits)
 				given.add(n.mirrored)
-				to.progress.markReplaced(n.copies)
-				return n.copies, nil
+				return to.progress.withSince(n.copies), nil
 			}
 			copies, err := w.copiesOf(ctx, there, to, given)
-			to.progress.markReplaced(copies)
-			return copies, restart(err)
+			return to.progress.withSince(copies), restart(err)
 		},
 		GiveUnits: func(ctx context.Context, units map[channel.Key]uint16) error {
 			return restart(w.giveUnits(ctx, there, to, given, units))
@@ -380,6 +380,7 @@ func (w *worker) prepare(
 	ctx context.Context,
 	there *there,
 ) (target, error) {
+	w.cameUp.Store(false)
 	id, err := there.Identity(ctx)
 	if err != nil {
 		return target{}, err
@@ -409,7 +410,7 @@ func (w *worker) prepare(
 	if err != nil {
 		return target{}, err
 	}
-	unknown := to.progress.know(p.here, p.stored, held, adopted)
+	unknown := to.progress.know(p.here, p.stored, held)
 	p.paired = to.progress.pairs()
 	if err = there.makeCopies(ctx, p, held, unknown); err != nil {
 		return target{}, err
@@ -510,8 +511,8 @@ func (w *worker) mirrorCopies(
 		}
 		copies[c.Key()] = engine.Copy{
 			Key: copied.Key, DataType: c.DataType, Unit: unit, LostUnit: lost,
-			Every: c.every, Aggregation: c.aggregation,
-			Replaced: c.every > 1 || copied.Reduced,
+			Slot: c.slot, Aggregation: c.aggregation(),
+			Replaced: !isWhole(*copied.Origin),
 			Waits:    lo.HasKey(refused, c.Key()),
 		}
 	}
@@ -758,6 +759,14 @@ func (w *worker) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
+			// A copy with nothing to send has no other call that would fail.
+			if w.cameUp.Swap(false) {
+				if err := to.check(ctx, there); errors.Is(err, errChanged) {
+					return nil, true
+				} else if err != nil {
+					w.cameUp.Store(true)
+				}
+			}
 			s, owes := e.State(), to.progress.owes()
 			if s.Counted != counted || owes != owed {
 				counted, owed = s.Counted, owes

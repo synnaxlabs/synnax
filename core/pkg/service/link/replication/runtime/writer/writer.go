@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -16,6 +16,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"sort"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
@@ -23,9 +24,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/late"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
+	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/reduce"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unsafe"
 )
 
 // maxOpen is the most requests of a Writer that wait for an answer, and the room for
@@ -49,9 +52,12 @@ type Copy struct {
 	// unit on the other Core, where that key can have a unit that is not theirs. Unit
 	// must then be telem.UnknownUnit.
 	LostUnit bool
-	// Every keeps the samples whose alignment here is a multiple of it. It must be
-	// above zero.
-	Every uint32
+	// Slot makes the Writer send only the first sample of each slot. Zero stands for
+	// every sample.
+	Slot reduce.Slot
+	// Served is the time before which the Writer sends no sample of a copy with a Slot,
+	// such as the end of a slot of which the copy has its sample.
+	Served telem.TimeStamp
 }
 
 // Config is the configuration of a Writer.
@@ -129,8 +135,10 @@ type Writer struct {
 	// wrote.
 	next map[uint32]telem.Alignment
 	// types and units hold what the open writer stores for each channel here.
-	types  map[channel.Key]telem.DataType
-	units  map[channel.Key]uint16
+	types map[channel.Key]telem.DataType
+	units map[channel.Key]uint16
+	// served holds Copy.Served of each channel as of when the open writer opened.
+	served map[channel.Key]telem.TimeStamp
 	groups []group
 	stream freighter.ClientStream[Request, Response]
 	// answers closes after the last answer. failed then holds what ended the stream.
@@ -152,9 +160,12 @@ type commit struct {
 	begins map[channel.Key]telem.TimeStamp
 }
 
-// group is a set of channels here whose copies share a clock, so they also share Every.
+// group is a set of channels here whose copies share a clock, so they also share Slot.
 type group struct {
 	keys channel.Keys
+	slot reduce.Slot
+	// served is Copy.Served of the channels as of now.
+	served telem.TimeStamp
 	// clock is the clock of the copies.
 	clock channel.Key
 	// ends is true when the domain of the copies ends before the next write.
@@ -179,23 +190,24 @@ func Open(
 		next:    make(map[uint32]telem.Alignment),
 		types:   make(map[channel.Key]telem.DataType, len(cfg.Copies)),
 		units:   make(map[channel.Key]uint16, len(cfg.Copies)),
+		served:  make(map[channel.Key]telem.TimeStamp, len(cfg.Copies)),
 		written: make(map[channel.Key]telem.TimeRange),
 	}
 	for key, c := range cfg.Copies {
-		w.types[key], w.units[key] = c.DataType, c.Unit
+		w.types[key], w.units[key], w.served[key] = c.DataType, c.Unit, c.Served
 	}
-	if err := w.reopen(ctx, w.splitByEvery(cfg.Groups)); err != nil {
+	if err := w.reopen(ctx, w.splitBySlot(cfg.Groups)); err != nil {
 		return nil, err
 	}
 	return w, nil
 }
 
-// splitByEvery splits each of groups into those whose copies keep the same samples.
-func (w *Writer) splitByEvery(groups []channel.Keys) []channel.Keys {
+// splitBySlot splits each of groups into those whose copies keep the same samples.
+func (w *Writer) splitBySlot(groups []channel.Keys) []channel.Keys {
 	split := make([]channel.Keys, 0, len(groups))
 	for _, keys := range groups {
-		split = append(split, lo.PartitionBy(keys, func(key channel.Key) uint32 {
-			return w.cfg.Copies[key].Every
+		split = append(split, lo.PartitionBy(keys, func(key channel.Key) reduce.Slot {
+			return w.cfg.Copies[key].Slot
 		})...)
 	}
 	return split
@@ -242,11 +254,22 @@ func (w *Writer) reopen(ctx context.Context, groups []channel.Keys) error {
 			len(opened.Clocks), len(groups),
 		)
 	}
+	for _, g := range w.groups {
+		for _, key := range g.keys {
+			w.served[key] = g.served
+		}
+	}
 	// A writer with no start begins a domain with its first write.
 	w.groups = make([]group, len(groups))
 	for i, keys := range groups {
 		w.groups[i] = group{
-			keys: keys, clock: opened.Clocks[i],
+			keys: keys, clock: opened.Clocks[i], slot: w.cfg.Copies[keys[0]].Slot,
+			// A channel that is not as far as the others must lose no sample.
+			served: lo.Min(lo.Map(keys, func(
+				key channel.Key, _ int,
+			) telem.TimeStamp {
+				return w.served[key]
+			})),
 			hold: Hold{From: telem.TimeStampMax, Next: telem.TimeStampMax},
 		}
 		w.cfg.OnHold(keys, w.groups[i].hold)
@@ -395,11 +418,11 @@ func (w *Writer) writePiece(p *piece, breaks bool) error {
 			continue
 		}
 		g.ends = g.ends || breaks
-		every := w.cfg.Copies[g.keys[0]].Every
-		stamps := p.stamps.Downsample(every)
-		if stamps.Len() == 0 {
+		kept := g.keep(p.stamps)
+		if kept.len() == 0 {
 			continue
 		}
+		stamps := kept.of(p.stamps)
 		start, hold := stamps.ValueAt[telem.TimeStamp](0), g.hold
 		if g.ends || hold.From == telem.TimeStampMax {
 			hold.Next = start
@@ -414,7 +437,7 @@ func (w *Writer) writePiece(p *piece, breaks bool) error {
 		stamps.Clock = uint32(g.clock)
 		fr = fr.Append(g.clock, stamps)
 		for _, key := range g.keys {
-			samples := p.series[key].Downsample(every)
+			samples := kept.of(p.series[key])
 			samples.Clock = uint32(g.clock)
 			fr = fr.Append(w.cfg.Copies[key].Key, samples)
 		}
@@ -442,6 +465,69 @@ func (w *Writer) writePiece(p *piece, breaks bool) error {
 		}
 	}
 	return w.stream.Send(Request{Command: framer.WriterCommandWrite, frame: fr})
+}
+
+// kept holds which samples of a piece a group sends.
+type kept struct {
+	// from and to hold the samples when they follow each other.
+	from, to int
+	// apart holds the samples otherwise.
+	apart []int
+}
+
+// keep returns the samples at stamps that g sends, and serves their slots.
+func (g *group) keep(stamps telem.Series) kept {
+	n := int(stamps.Len())
+	if g.slot == 0 {
+		return kept{to: n}
+	}
+	all := unsafe.CastSlice[byte, telem.TimeStamp](stamps.Data)
+	if all[n-1] < g.served {
+		return kept{}
+	}
+	var k kept
+	for i := 0; i < n; i++ {
+		if all[i] < g.served {
+			i += sort.Search(n-i, func(j int) bool { return all[i+j] >= g.served })
+			if i == n {
+				break
+			}
+		}
+		g.served = g.slot.End(all[i])
+		switch {
+		case k.len() == 0:
+			k.from, k.to = i, i+1
+		case k.apart == nil && k.to == i:
+			k.to++
+		default:
+			if k.apart == nil {
+				k.apart = lo.RangeFrom(k.from, k.to-k.from)
+			}
+			k.apart = append(k.apart, i)
+		}
+	}
+	return k
+}
+
+func (k kept) len() int {
+	if k.apart != nil {
+		return len(k.apart)
+	}
+	return k.to - k.from
+}
+
+// of returns the samples of s in k.
+func (k kept) of(s telem.Series) telem.Series {
+	if k.apart == nil {
+		if int64(k.to) < s.Len() {
+			s, _ = s.SplitAt(int64(k.to))
+		}
+		if k.from > 0 {
+			_, s = s.SplitAt(int64(k.from))
+		}
+		return s
+	}
+	return s.Pick(k.apart)
 }
 
 // fit opens the writer of w again when it cannot take the first of pieces: when that

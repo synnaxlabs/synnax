@@ -13,6 +13,7 @@ package reduce
 
 import (
 	"cmp"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -38,18 +39,16 @@ func Supports(aggregation telem.Aggregation, dt telem.DataType) bool {
 type Reducer struct {
 	aggregation telem.Aggregation
 	slot        Slot
-	keys        channel.Keys
 	channels    map[channel.Key]*state
 	clocks      map[uint32]*places
 }
 
-// New returns a Reducer of the channels with keys.
-func New(aggregation telem.Aggregation, slot Slot, keys channel.Keys) *Reducer {
+// New returns a Reducer to the slots of slot, which must not be zero.
+func New(aggregation telem.Aggregation, slot Slot) *Reducer {
 	return &Reducer{
 		aggregation: aggregation,
 		slot:        slot,
-		keys:        keys,
-		channels:    make(map[channel.Key]*state, len(keys)),
+		channels:    make(map[channel.Key]*state),
 		clocks:      make(map[uint32]*places),
 	}
 }
@@ -112,18 +111,33 @@ type place struct{ first, last telem.Alignment }
 // The points of a clock are aligned one after another, with a gap wherever samples can
 // still come between two of them: where a stretch of the clock ends here.
 func (r *Reducer) Add(fr framer.Frame) (framer.Frame, error) {
-	out := r.begin()
-	for _, key := range r.keys {
-		for _, s := range fr.Get(key).Series {
-			if s.Len() == 0 {
-				continue
+	type piece struct {
+		clock  uint32
+		bounds telem.AlignmentBounds
+	}
+	var (
+		out    = r.begin()
+		stamps = make(map[uint32]telem.MultiSeries)
+		cut    = make(map[piece][]cut)
+	)
+	for key, s := range fr.Entries() {
+		if s.Len() == 0 || key == channel.Key(s.Clock) {
+			continue
+		}
+		of := piece{clock: s.Clock, bounds: s.AlignmentBounds()}
+		cuts, ok := cut[of]
+		if !ok {
+			if _, read := stamps[s.Clock]; !read {
+				stamps[s.Clock] = fr.Get(channel.Key(s.Clock))
 			}
-			stamps, ok := fr.Get(channel.Key(s.Clock)).Within(s.AlignmentBounds())
-			if !ok {
+			own, held := stamps[s.Clock].Within(of.bounds)
+			if !held {
 				return framer.Frame{}, errNoTimes
 			}
-			r.add(out, key, s, unsafe.CastSlice[byte, telem.TimeStamp](stamps.Data))
+			cuts = r.slot.cut(unsafe.CastSlice[byte, telem.TimeStamp](own.Data))
+			cut[of] = cuts
 		}
+		r.add(out, key, s, cuts)
 	}
 	return out.frame(), nil
 }
@@ -131,21 +145,40 @@ func (r *Reducer) Add(fr framer.Frame) (framer.Frame, error) {
 // End returns the points of the slots that are still open, and ends them.
 func (r *Reducer) End() framer.Frame {
 	out := r.begin()
-	for _, key := range r.keys {
-		if st, ok := r.channels[key]; ok && st.open != nil {
+	for _, key := range slices.Sorted(maps.Keys(r.channels)) {
+		if st := r.channels[key]; st.open != nil {
 			out.end(key, st)
 		}
 	}
 	return out.frame()
 }
 
-// add adds s, the samples of the channel with key at stamps.
-func (r *Reducer) add(
-	out *points,
-	key channel.Key,
-	s telem.Series,
-	stamps []telem.TimeStamp,
-) {
+// cut is the samples of a series from from up to to, which are those of one slot.
+type cut struct {
+	from, to int
+	// first and last are the times of the first and the last of them.
+	first, last telem.TimeStamp
+	// end is the end of the slot.
+	end telem.TimeStamp
+}
+
+// cut returns the slots of samples at stamps.
+func (s Slot) cut(stamps []telem.TimeStamp) (cuts []cut) {
+	for from := 0; from < len(stamps); {
+		c := cut{from: from, to: from + 1, first: stamps[from], end: s.End(stamps[from])}
+		if c.to < len(stamps) && stamps[c.to] < c.end {
+			c.to += sort.Search(len(stamps)-c.to, func(i int) bool {
+				return stamps[c.to+i] >= c.end
+			})
+		}
+		c.last, from = stamps[c.to-1], c.to
+		cuts = append(cuts, c)
+	}
+	return cuts
+}
+
+// add adds s, the samples of the channel with key in the slots of cuts.
+func (r *Reducer) add(out *points, key channel.Key, s telem.Series, cuts []cut) {
 	st, known := r.channels[key]
 	if !known {
 		st = &state{}
@@ -157,47 +190,32 @@ func (r *Reducer) add(
 	}
 	st.clock, st.next = s.Clock, s.AlignmentBounds().Upper
 	samples := newSamples(s)
-	for from := 0; from < len(stamps); {
-		end := r.slot.End(stamps[from])
-		to := from + sort.Search(len(stamps)-from, func(i int) bool {
-			return stamps[from+i] >= end
-		})
-		// The last slot before telem.TimeStampMax holds that time too.
-		to = max(to, from+1)
-		if st.open != nil && st.open.end != end {
+	for _, c := range cuts {
+		if st.open != nil && st.open.end != c.end {
 			out.end(key, st)
 		}
-		p := r.newPart(key, s, samples, from, to)
-		p.span = span{
-			first: stamps[from], last: stamps[to-1], follows: follows, whole: true,
-		}
-		p.end = end
+		p := r.newPart(s, samples, c)
+		p.span = span{first: c.first, last: c.last, follows: follows, whole: true}
+		p.end = c.end
 		if st.open != nil {
 			p = st.open.join(p)
 		}
-		st.open, follows, from = p, true, to
+		st.open, follows = p, true
 	}
 }
 
-// newPart returns the part that the samples of s from from up to to make.
-func (r *Reducer) newPart(
-	key channel.Key, s telem.Series, samples samples, from, to int,
-) *part {
+// newPart returns the part that the samples of s in c make.
+func (r *Reducer) newPart(s telem.Series, samples samples, c cut) *part {
 	p := &part{clock: s.Clock, dataType: s.DataType, unit: s.Unit}
-	if key == channel.Key(s.Clock) {
-		// The times of the points are its values.
-		return p
-	}
 	if r.aggregation != telem.AggregationDecimate &&
 		Supports(r.aggregation, s.DataType) {
-		in := s
-		in.Data = samples.data(from, to)
-		p.sum = new(in.Summarize(r.aggregation))
+		s.Data = samples.data(c.from, c.to)
+		p.sum = new(s.Summarize(r.aggregation))
 		return p
 	}
-	p.head = slices.Clone(samples.data(from, from+1))
+	p.head = slices.Clone(samples.data(c.from, c.from+1))
 	if r.aggregation == telem.AggregationMinMax {
-		p.tail = slices.Clone(samples.data(to-1, to))
+		p.tail = slices.Clone(samples.data(c.to-1, c.to))
 	}
 	return p
 }
@@ -279,10 +297,6 @@ func (p *points) end(key channel.Key, st *state) {
 	}
 	isPair := p.aggregation == telem.AggregationMinMax && ended.first != ended.last
 	at := c.of(ended.span, isPair)
-	if key == channel.Key(ended.clock) {
-		// The clock gives its points with the times of the others.
-		return
-	}
 	head, tail := ended.head, ended.tail
 	if ended.sum != nil {
 		data := ended.sum.Points()
@@ -353,7 +367,7 @@ func (p *points) frame() (fr framer.Frame) {
 			fr = fr.Append(channel.Key(clock), s)
 		}
 	}
-	for _, key := range p.keys {
+	for _, key := range slices.Sorted(maps.Keys(p.series)) {
 		for _, s := range p.series[key] {
 			fr = fr.Append(key, s)
 		}

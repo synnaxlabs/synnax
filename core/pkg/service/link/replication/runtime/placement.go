@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -257,8 +257,7 @@ func (p *placement) isSame(before *placement) bool {
 		p.destination.KeepDeleted == before.destination.KeepDeleted &&
 		maps.Equal(p.picked, before.picked) &&
 		slices.EqualFunc(p.here, before.here, func(a, b copied) bool {
-			return a.Key() == b.Key() && a.every == b.every &&
-				a.aggregation == b.aggregation && a.DataType == b.DataType
+			return a.Key() == b.Key() && a.isSame(b.detail) && a.DataType == b.DataType
 		}) && (len(before.taken) == 0 || slices.Equal(p.paths(), before.paths()))
 }
 
@@ -350,8 +349,9 @@ func (p *placement) place(c copied) {
 		Name:        c.Name,
 		DataType:    c.DataType,
 		Description: c.Description,
-		Origin:      &channel.Origin{Core: p.core, Channel: c.Key()},
-		Reduced:     c.isReduced(),
+		Origin: new(c.mark(channel.Origin{
+			Core: p.core, Channel: c.Key(),
+		})),
 		UnitKey:     c.Unit,
 		Units:       c.Units,
 	}

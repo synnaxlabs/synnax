@@ -32,8 +32,6 @@ const (
 	other channel.Key = 4
 )
 
-var keys = channel.Keys{first, second}
-
 // epoch is the time of sample 0 of each domain.
 const epoch = 1000 * telem.SecondTS
 
@@ -151,7 +149,7 @@ var _ = Describe("Reducer", func() {
 				}))
 				from = to
 			}
-			fr := reduced(reduce.New(aggregation, 10*seconds, keys), frames...)
+			fr := reduced(reduce.New(aggregation, 10*seconds), frames...)
 			var (
 				expected []int32
 				times    []telem.TimeStamp
@@ -184,7 +182,7 @@ var _ = Describe("Reducer", func() {
 	)
 
 	It("Should give the slots of one frame as one series", func() {
-		r := reduce.New(telem.AggregationAverage, 2*seconds, keys)
+		r := reduce.New(telem.AggregationAverage, 2*seconds)
 		fr := MustSucceed(r.Add(timed(0, 9, map[channel.Key]telem.Series{
 			first: place(telem.NewSeriesV[int32](0, 2, 4, 6, 8, 10, 12, 14, 16), 1, 0),
 		})))
@@ -194,7 +192,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should give the same slots wherever the samples begin", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			timed(3, 9, map[channel.Key]telem.Series{
 				first: place(telem.NewSeriesV[int32](7, 1, 5, 4, 2, 9), 1, 3),
 			}),
@@ -206,7 +204,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should give one point for extremes of one sample", func() {
-		fr := reduced(reduce.New(telem.AggregationMinMax, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationMinMax, 4*seconds),
 			timed(3, 9, map[channel.Key]telem.Series{
 				first: place(telem.NewSeriesV[int32](7, 1, 5, 4, 2, 9), 1, 3),
 			}),
@@ -219,7 +217,7 @@ var _ = Describe("Reducer", func() {
 
 	DescribeTable("Should let samples stand for a slot that has no such value",
 		func(aggregation telem.Aggregation, expected ...string) {
-			fr := reduced(reduce.New(aggregation, 4*seconds, keys),
+			fr := reduced(reduce.New(aggregation, 4*seconds),
 				timed(1, 3, map[channel.Key]telem.Series{
 					first: place(telem.NewSeriesV("b", "cc"), 1, 1),
 				}),
@@ -241,7 +239,7 @@ var _ = Describe("Reducer", func() {
 	)
 
 	It("Should leave out the old type when the type changes inside a slot", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			timed(0, 2, map[channel.Key]telem.Series{
 				first: place(telem.NewSeriesV[int32](1000, 1000), 1, 0),
 			}),
@@ -258,7 +256,7 @@ var _ = Describe("Reducer", func() {
 	It("Should leave out the old unit when the unit changes inside a slot", func() {
 		psi := place(telem.NewSeriesV[int64](2, 4), 1, 2)
 		psi.Unit = 1
-		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			timed(0, 2, map[channel.Key]telem.Series{
 				first: place(telem.NewSeriesV[int64](100, 100), 1, 0),
 			}),
@@ -272,7 +270,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should leave room where samples can still come between two points", func() {
-		fr := reduced(reduce.New(telem.AggregationMinMax, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationMinMax, 4*seconds),
 			frame.NewUnary(clock, stamps(1, 0, 3)).
 				Append(clock, stamps(2, 3, 6)).
 				Append(clock, stamps(3, 8, 10)).
@@ -289,7 +287,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should go on with the places after the end of the open slots", func() {
-		r := reduce.New(telem.AggregationAverage, 2*seconds, keys)
+		r := reduce.New(telem.AggregationAverage, 2*seconds)
 		one := reduced(r, timed(0, 4, map[channel.Key]telem.Series{
 			first: place(telem.NewSeriesV[int32](0, 2, 4, 6), 1, 0),
 		}))
@@ -309,7 +307,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should give the value of each clock when a channel moves in a slot", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			frame.NewUnary(first, onOther(place(telem.NewSeriesV[int32](1, 3), 1, 0))).
 				Append(first, place(telem.NewSeriesV[int32](4, 6), 2, 2)).
 				Append(other, onOther(stamps(1, 0, 2))).
@@ -324,7 +322,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should give channels with the same samples the same places", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 2*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationAverage, 2*seconds),
 			frame.NewUnary(clock, stamps(1, 0, 5)).
 				Append(first, place(telem.NewSeriesV[int32](0, 2, 4, 6, 8), 1, 0)).
 				Append(second, place(telem.NewSeriesV("a", "b", "c", "d", "e"), 1, 0)),
@@ -336,7 +334,7 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should give each channel the times of its own samples", func() {
-		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds, keys),
+		fr := reduced(reduce.New(telem.AggregationAverage, 4*seconds),
 			frame.NewUnary(clock, stamps(1, 0, 4)).
 				Append(clock, stamps(2, 1, 4)).
 				Append(first, place(telem.NewSeriesV[int32](0, 1, 2, 5), 1, 0)).
@@ -349,14 +347,14 @@ var _ = Describe("Reducer", func() {
 	})
 
 	It("Should return an error for samples without their times", func() {
-		r := reduce.New(telem.AggregationAverage, 4*seconds, keys)
+		r := reduce.New(telem.AggregationAverage, 4*seconds)
 		Expect(r.Add(frame.NewUnary(
 			first, place(telem.NewSeriesV[int32](1, 2), 1, 0),
 		))).Error().To(MatchError(ContainSubstring("without their times")))
 	})
 
 	It("Should give nothing more once it ended the open slots", func() {
-		r := reduce.New(telem.AggregationAverage, 4*seconds, keys)
+		r := reduce.New(telem.AggregationAverage, 4*seconds)
 		fr := reduced(r, timed(0, 2, map[channel.Key]telem.Series{
 			first: place(telem.NewSeriesV[int32](10, 20), 1, 0),
 		}))

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -105,6 +105,41 @@ func (s Series) SplitAt(n int64) (head, tail Series) {
 	head.Data, tail.Data = s.Data[:offset:offset], s.Data[offset:]
 	tail.Alignment = s.Alignment.AddSamples(uint32(n) * s.Multiple())
 	return head, tail
+}
+
+// Pick returns the samples of s at indices, which must rise, as one series aligned from
+// the first of them on. It copies their data.
+func (s Series) Pick(indices []int) Series {
+	picked := s
+	picked.Data = nil
+	if len(indices) == 0 {
+		return picked
+	}
+	picked.Alignment = s.Alignment.AddSamples(uint32(indices[0]) * s.Multiple())
+	if s.DataType.IsVariable() {
+		at, offset := 0, 0
+		for _, i := range indices {
+			for ; ; at++ {
+				_, size := UnmarshalVariableSample(s.Data[offset:])
+				if size == 0 {
+					panic(fmt.Sprintf("pick sample %d of a series of %d", i, at))
+				}
+				offset += size
+				if at == i {
+					picked.Data = append(picked.Data, s.Data[offset-size:offset]...)
+					at++
+					break
+				}
+			}
+		}
+		return picked
+	}
+	density := int(s.DataType.Density())
+	picked.Data = make([]byte, 0, len(indices)*density)
+	for _, i := range indices {
+		picked.Data = append(picked.Data, s.Data[i*density:(i+1)*density]...)
+	}
+	return picked
 }
 
 // Validate checks that the series data buffer is structurally valid for its declared
