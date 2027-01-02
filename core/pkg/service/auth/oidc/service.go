@@ -142,6 +142,7 @@ type Service struct {
 	indexes   indexes
 	providers map[string]*provider
 	issuers   set.Set[string]
+	logouts   logouts
 	// reads holds the providers whose discovery documents Run reads next.
 	reads chan *provider
 	mu    struct {
@@ -224,6 +225,37 @@ func (s *Service) read(p *provider) <-chan struct{} {
 	return reading
 }
 
+// rereadLimit refuses a second read of the same URL within rereadInterval of one that
+// succeeded. go-oidc keeps the client of the discovery to read the signing keys, and it
+// reads them again for each token whose signature matches no key it has. Anyone can
+// send such a token to [Service.LogOut].
+type rereadLimit struct {
+	http.RoundTripper
+	mu  sync.Mutex
+	url string
+	at  time.Time
+}
+
+const rereadInterval = 10 * time.Second
+
+// RoundTrip implements http.RoundTripper.
+func (l *rereadLimit) RoundTrip(req *http.Request) (*http.Response, error) {
+	url := req.URL.String()
+	l.mu.Lock()
+	limited := l.url == url && time.Since(l.at) < rereadInterval
+	l.mu.Unlock()
+	if limited {
+		return nil, errors.Newf("%s was read less than %s ago", url, rereadInterval)
+	}
+	res, err := l.RoundTripper.RoundTrip(req)
+	if err == nil && res.StatusCode == http.StatusOK {
+		l.mu.Lock()
+		l.url, l.at = url, time.Now()
+		l.mu.Unlock()
+	}
+	return res, err
+}
+
 // runRead reads the discovery document of p and ends its read.
 func (s *Service) runRead(ctx context.Context, p *provider) {
 	ctx, cancel := context.WithTimeoutCause(
@@ -234,7 +266,10 @@ func (s *Service) runRead(ctx context.Context, p *provider) {
 	defer cancel()
 	ctx = gooidc.ClientContext(
 		ctx,
-		&http.Client{Timeout: s.cfg.DiscoveryTimeout, Transport: s.transport},
+		&http.Client{
+			Timeout:   s.cfg.DiscoveryTimeout,
+			Transport: &rereadLimit{RoundTripper: s.transport},
+		},
 	)
 	d, err := gooidc.NewProvider(ctx, p.Issuer)
 	if err != nil {
@@ -303,6 +338,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		providers: make(map[string]*provider, len(cfg.Providers)),
 		issuers:   make(set.Set[string], len(cfg.Providers)),
 		transport: &http.Transport{Proxy: http.ProxyFromEnvironment},
+		logouts:   logouts{used: make(map[string]time.Time)},
 	}
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[LinkKey, *Link]{
 		DB:              cfg.DB,
