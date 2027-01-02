@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -91,6 +92,9 @@ class WriteTaskSink final : public common::Sink {
         std::set<synnax::channel::Key> dropped;
         /// @brief the error of the last drop.
         x::errors::Error drop_err;
+        /// @brief the error of the last accepted message when its answer was lost, or
+        /// nil.
+        x::errors::Error lost_answer;
         /// @brief true when the endpoint may get a command again after the device may
         /// have run it.
         bool idempotent = false;
@@ -112,14 +116,22 @@ class WriteTaskSink final : public common::Sink {
     std::vector<Endpoint> endpoints;
     /// @brief the endpoint whose retry is on the wire, or null.
     Endpoint *retrying = nullptr;
-    /// @brief the error of a retry that failed for a reason that is not temporary,
-    /// until write() or flush() returns it.
-    x::errors::Error held_err;
     bool stopping = false;
     std::thread retry_thread;
 
     /// @brief sends each retry when it is due, until the sink is destroyed.
     void run_retries();
+
+    /// @brief drops from the front of messages each one that repeats a refused
+    /// command: one that sets no newer command for each of channels.
+    /// @param messages the messages that follow a refused one, in order.
+    /// @param channels the channels of the refused message. When no message is left,
+    /// it gets the channels of the dropped ones.
+    /// @returns whether a message is left to send.
+    static bool skip_refused(
+        std::deque<Message> &messages,
+        std::set<synnax::channel::Key> &channels
+    );
 
     /// @brief drops the commands that wait for a retry, and waits for a retry that is
     /// on the wire. lock holds mu.
@@ -149,33 +161,32 @@ public:
     WriteTaskSink &operator=(const WriteTaskSink &) = delete;
 
     /// @brief sends the commands in frame to each enabled endpoint, one request per
-    /// row, in order. A failed request drops the later commands of its endpoint in
-    /// frame, and the other endpoints still send theirs. After a temporary failure,
-    /// the sink sends the latest command of the endpoint again in the background, with
-    /// backoff, until the endpoint accepts it, a later write sends the endpoint a newer
-    /// command, or the retry window ends. A newer message that still holds the command
-    /// of another field keeps the end of that window. A command that reached the
+    /// row, in order. A temporary failure drops the later commands of its endpoint in
+    /// frame, and the other endpoints still send theirs. After such a failure, the sink
+    /// sends the latest command of the endpoint again in the background, with backoff,
+    /// until the endpoint accepts it, a later write sends the endpoint a newer command,
+    /// or the retry window ends. A newer message that still holds the command of
+    /// another field keeps the end of that window. A command that reached the
     /// device is sent again only when its endpoint is idempotent, or after a 408, 425,
     /// 429, or 503, since the device may have run it. Otherwise the sink drops each
     /// command of the request, of the later requests of its endpoint in frame, and of a
-    /// waiting retry of that endpoint. After a drop, each field goes back to its
-    /// command before the dropped one.
+    /// waiting retry of that endpoint. After a failure that is not temporary, such as a
+    /// 400, the sink never sends the commands of the request again. It goes on with the
+    /// next request of the endpoint in frame that holds none of them. After a drop,
+    /// each field goes back to its command before the dropped one. Once a 2xx, 4xx,
+    /// or 5xx status arrives, it decides the result, even when the sink cannot read the
+    /// body. After a 2xx, the sink warns only about the lost answer.
     /// @param frame the frame containing command channel values.
-    /// @returns nil when each failure is temporary, or an error that joins each
-    /// failure. Its type is that of the first failure that is not temporary. When a
-    /// retry failed for a reason that is not temporary, write sends nothing and returns
-    /// the error of that retry.
+    /// @returns nil, also when a request fails, so that one bad command never stops the
+    /// task. A warning names each command that the sink dropped.
     x::errors::Error write(x::telem::Frame &frame) override;
 
     /// @brief implements common::Sink to drop the commands that wait for a retry, and
     /// to wait for a retry that is on the wire.
-    /// @returns the error of a retry that failed for a reason that is not temporary,
-    /// if no write() returned it.
     x::errors::Error flush() override;
 
-    /// @brief implements common::Sink to show the error of a retry that failed for a
-    /// reason that is not temporary. Without one, it shows the commands that the sink
-    /// dropped and the commands that wait for a retry.
+    /// @brief implements common::Sink to show the commands that the sink dropped,
+    /// the commands that wait for a retry, and the answers that it could not read.
     [[nodiscard]] common::Warning held_warning() override;
 
     /// @brief implements common::Sink to build the requests with the credentials that

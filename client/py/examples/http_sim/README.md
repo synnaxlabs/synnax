@@ -29,7 +29,8 @@ This server simulates:
 - **GET /health** — Simple health check returning `{"status": "ok"}`
 - **GET /api/v1/data** — Sensor data (temperature, pressure, humidity) with sine waves
 - **GET /api/v1/device** — Device state including writable fields
-- **PUT /api/v1/setpoint** — Accept setpoint values
+- **PUT /api/v1/setpoint** — Accept setpoint values up to 1000, and refuse higher ones
+  with a 400
 - **POST /api/v1/control** — Accept control commands (power, mode)
 - **PATCH /api/v1/config** — Partial config updates
 

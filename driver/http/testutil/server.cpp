@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -305,7 +305,7 @@ struct Server::Impl {
             }
             if (route.remaining_failures > 0 && counter->fetch_sub(1) <= 0) {
                 res.status = route.recovered_status_code;
-                res.set_content(R"({"status":"ok"})", route.content_type);
+                res.set_content(route.recovered_response_body, route.content_type);
             } else {
                 res.status = route.live_status_code ? route.live_status_code->load()
                                                     : route.status_code;

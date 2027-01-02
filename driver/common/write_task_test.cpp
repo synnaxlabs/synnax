@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1918,6 +1918,101 @@ TEST(TestCommonWriteTask, LogsFailedCommandWithItsError) {
     const x::errors::Error err(errors::TEMPORARY_HARDWARE_ERROR, "device unreachable");
     ASSERT_EVENTUALLY_GE(log.count("sent channel 1=2: failed: " + err.message()), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
+}
+
+/// @brief a sink whose device answers each write and refuses each command above 5 on
+/// channel 1, with a warning.
+class AnsweringSink final : public Sink {
+public:
+    /// @brief how many times the task called write().
+    std::size_t writes = 0;
+
+    using Sink::Sink;
+
+    x::errors::Error write(x::telem::Frame &frame) override {
+        this->writes++;
+        const auto &commands = this->convert(frame);
+        this->answer("busy");
+        const auto *value = commands.find(1, x::telem::UINT8_T);
+        if (value != nullptr && x::telem::cast<double>(*value) > 5) {
+            this->refuse(1);
+            this->warn({.message = "Dropped command", .description = "Pump refused."});
+        }
+        this->set_state();
+        return x::errors::NIL;
+    }
+};
+
+/// @brief it should show both warnings when one command of a write has a foreign unit
+/// and the device refuses another. A later write with only a foreign command should
+/// reach no device and show nothing of the write before. No state should change.
+TEST(TestCommonWriteTask, ShowsForeignAndRefusedCommands) {
+    x::breaker::Breaker cancel;
+    InfoSink log;
+    const auto volts = [](const double value) {
+        x::telem::Series s(value);
+        s.unit_key = 6;
+        return s;
+    };
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(1, x::telem::Series(9.0));
+    reads->back().emplace(4, volts(3));
+    reads->emplace_back(4, volts(2));
+    // The index of the command.
+    reads->back().emplace(2, x::telem::Series(1.0));
+    auto pump_state = state_channel();
+    auto valve_state = state_channel();
+    valve_state.key = 5;
+    auto owned = std::make_unique<AnsweringSink>(
+        x::telem::Rate(10),
+        std::vector<Sink::Output>{
+            {1, pump_state, x::telem::UINT8_T, "pump"},
+            {4, valve_state, x::telem::UINT8_T, "valve"},
+        },
+        false
+    );
+    const auto *sink = owned.get();
+    const auto ctx = create_context();
+    WriteTask write_task(
+        synnax::task::Task{
+            .key = x::uuid::create(),
+            .channel_slots = std::vector<
+                synnax::task::ChannelSlot>{{.channel = 4, .unit = "kPa"}},
+        },
+        ctx,
+        x::breaker::Config{.name = "test"},
+        std::move(owned),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({1, 4}, reads)
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    const std::string
+        foreign = "The unit of the last command on valve does not convert to kPa.";
+    ASSERT_EVENTUALLY_EQ(
+        log.count(
+            "did not send valve=2, channel 2=1: Skipped invalid command: " + foreign
+        ),
+        1
+    );
+    EXPECT_EQ(
+        log.count(
+            "sent pump=9, valve=3: Dropped command: Pump refused. " + foreign +
+            "; device answered: busy"
+        ),
+        1
+    );
+    EXPECT_EQ(log.count("device answered"), 1);
+    // The status shows the second warning once the window of the first one ends.
+    ASSERT_SOON_EQ(
+        [&] { return ctx->last_status().message; },
+        std::string("Skipped invalid command")
+    );
+    EXPECT_EQ(ctx->last_status().description, foreign);
+    ASSERT_TRUE(write_task.stop("stop", false));
+    EXPECT_EQ(sink->writes, 1);
+    for (const auto &[key, value]: sink->chan_state)
+        EXPECT_EQ(x::telem::cast<double>(value), 0) << key;
 }
 
 /// @brief a sink whose hardware a spec loses and gets back.

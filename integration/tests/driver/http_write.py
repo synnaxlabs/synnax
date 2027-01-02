@@ -7,10 +7,17 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
+import urllib.request
+from typing import override
+
+from examples.http_sim import MAX_SETPOINT, HTTPSim
+
 import synnax as sy
 from framework.utils import create_channel
 from synnax import http
 from tests.driver.http_task import HTTPWriteTaskCase
+from tests.driver.task import StatusWatch, is_running
 from x import http as xhttp
 
 
@@ -66,6 +73,52 @@ class HTTPWriteSetpoint(HTTPWriteTaskCase):
             bindings=[(sy.icd.FloatJSONField(name="value", pointer="/value"), cmd_key)],
         )
         return [endpoint], [cmd_key]
+
+
+class HTTPWriteRefusedSetpoint(HTTPWriteSetpoint):
+    """Verify that a command the server refuses with a 400 shows a warning, does not
+    stop the task, and does not keep the next command from the server."""
+
+    task_name = "HTTP Write Refused Setpoint"
+
+    @override
+    def run(self) -> None:
+        assert self.tsk is not None
+        timeout = self.COMMAND_TIMEOUT
+        (cmd_key,) = self._channel_keys(self.tsk)
+        with (
+            StatusWatch(self.client, [self.tsk.key]) as watch,
+            self.tsk.run(timeout=timeout),
+            self.client.open_writer(
+                start=sy.Timestamp.now(),
+                channels=[cmd_key],
+                name=f"{self.task_name}_test_writer",
+            ) as writer,
+        ):
+            self.log("Testing: Refused command")
+            writer.write(["time", cmd_key], [sy.Timestamp.now(), MAX_SETPOINT + 1])
+            dropped = watch.wait(
+                lambda s: s.message == "Dropped command",
+                timeout=timeout,
+                expected='"Dropped command"',
+            )
+            if not is_running(dropped) or "returned 400" not in dropped.description:
+                self.fail(f"Expected a running task and a 400, got {dropped}")
+
+            self.log("Testing: Command after the refused command")
+            writer.write(["time", cmd_key], [sy.Timestamp.now(), 50.0])
+            watch.wait(
+                lambda s: (
+                    s.variant == "success" and is_running(s) and s.time > dropped.time
+                ),
+                timeout=timeout,
+                expected="a running task with no warning",
+            )
+            url = f"http://{HTTPSim.host}:{HTTPSim.port}/api/v1/device"
+            with urllib.request.urlopen(url, timeout=5) as res:
+                setpoint = json.load(res)["setpoint"]
+            if setpoint != 50.0:
+                self.fail(f"Expected a setpoint of 50, got {setpoint}")
 
 
 class HTTPWriteControl(HTTPWriteTaskCase):

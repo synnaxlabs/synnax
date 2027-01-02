@@ -9,6 +9,6 @@
 
 """HTTP example package."""
 
-from .server import STATS_PATH, HTTPSim, HTTPSlowSim, run_server
+from .server import MAX_SETPOINT, STATS_PATH, HTTPSim, HTTPSlowSim, run_server
 
-__all__ = ["STATS_PATH", "HTTPSim", "HTTPSlowSim", "run_server"]
+__all__ = ["MAX_SETPOINT", "STATS_PATH", "HTTPSim", "HTTPSlowSim", "run_server"]

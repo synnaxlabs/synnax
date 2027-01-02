@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -50,6 +50,8 @@ struct Route {
     int remaining_failures = 0;
     /// @brief the status code the route returns once remaining_failures runs out.
     int recovered_status_code = 200;
+    /// @brief the body the route returns once remaining_failures runs out.
+    std::string recovered_response_body = R"({"status":"ok"})";
     /// @brief when set, the status code of each response in place of status_code, which
     /// a test can change while the server runs.
     std::shared_ptr<std::atomic<int>> live_status_code;
