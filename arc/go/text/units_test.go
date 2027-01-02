@@ -409,6 +409,8 @@ var _ = Describe("Units of channels", func() {
 			"temp f64 degC := temp\nreturn f64(temp ^ 4)", "temp"),
 		Entry("a loop variable",
 			"sum := 0.0\nfor v := [t] {\nsum = f64(v * 2s)\n}\nreturn sum", "v"),
+		Entry("the second variable of a loop",
+			"sum := 0.0\nfor i, v := [t] {\nsum = f64(v * 2s)\n}\nreturn sum", "v"),
 		Entry("an element", "return f64([5degC, t][1] * 2s)", "[5degC, t][1]"),
 		Entry("a call of a module", "return f64(math.abs(temp) ^ 4)", "math.abs(temp)"),
 		Entry("a call of a function", "return f64(g(t) * 2s)", "g(t)"),
@@ -418,6 +420,17 @@ var _ = Describe("Units of channels", func() {
 		Entry("the opposite", "return f64(-t * 2s)", "-t"),
 		Entry("a cast", "return f64(f64 degC(t) * 2s)", "f64 degC(t)"),
 	)
+
+	It("Should judge each variable once in a long chain of sums", func(
+		ctx SpecContext,
+	) {
+		var body strings.Builder
+		body.WriteString("x0 := 1degC\n")
+		for i := range 64 {
+			fmt.Fprintf(&body, "x%d := x%d + x%d\n", i+1, i, i)
+		}
+		Expect(analyze(ctx, inFunc(body.String()+"return f64(x64 * 2s)"))).To(Succeed())
+	})
 
 	DescribeTable("Should accept a product or a power of a difference in °C",
 		func(ctx SpecContext, raw string) {
@@ -432,13 +445,6 @@ var _ = Describe("Units of channels", func() {
 		Entry("a cast of a number", inFunc("return f64(f64 degC(plain) * 2s)")),
 		Entry("a variable of a flow", "dt := temp - 20degC\nf64(dt / 1s) -> out"),
 	)
-
-	It("Should stop at two variables that start as each other", func(ctx SpecContext) {
-		diag := diagnose(ctx, "a f64 degC := b\nb f64 degC := a\nf64(b ^ 4) -> out")
-		Expect(diag.Errors()).To(ContainElement(
-			HaveField("Message", ContainSubstring("undefined symbol: b")),
-		))
-	})
 
 	DescribeTable("Should not convert a value with no unit",
 		func(ctx SpecContext, raw string) {

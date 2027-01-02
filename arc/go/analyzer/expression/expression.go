@@ -459,7 +459,7 @@ func checkReading[N, O antlr.ParserRuleContext](
 ) {
 	unit := t.Unwrap().Unit
 	if !basetypes.UnitsIncompatible(unit, result) || !countsFromOffset(unit) ||
-		!isReading(ctx, operand) {
+		!IsReading(ctx, operand) {
 		return
 	}
 	name := sourceText(operand)
@@ -477,13 +477,15 @@ func countsFromOffset(unit *basetypes.Unit) bool {
 		unit.Dimensions.Equal(basetypes.DimTemperature)
 }
 
-// isReading reports whether the value of node in °C or °F comes from a channel or a
+// IsReading reports whether the value of node in °C or °F comes from a channel or a
 // parameter. A difference does not.
-func isReading[N antlr.ParserRuleContext](
+func IsReading[N antlr.ParserRuleContext](
 	ctx context.Context[N],
 	node antlr.Tree,
 ) bool {
 	switch n := node.(type) {
+	case nil:
+		return false
 	case parser.IUnaryExpressionContext:
 		if !countsFromOffset(ctx.TypeMap[n].Unwrap().Unit) {
 			return false
@@ -494,40 +496,14 @@ func isReading[N antlr.ParserRuleContext](
 		}
 	case parser.IPrimaryExpressionContext:
 		if name := parser.PrimaryName(n); name.Head != "" {
-			return namesReading(ctx, n, name)
+			sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+			return err == nil && (sym.Reading || sym.Kind == symbol.KindInput ||
+				tracksChannelRead(sym))
 		}
 	}
 	return lo.SomeBy(node.GetChildren(), func(child antlr.Tree) bool {
-		return isReading(ctx, child)
+		return IsReading(ctx, child)
 	})
-}
-
-// namesReading reports whether name, at site, is a channel, a parameter, or a variable
-// that starts as a reading.
-func namesReading[N antlr.ParserRuleContext](
-	ctx context.Context[N],
-	site antlr.ParserRuleContext,
-	name parser.Name,
-) bool {
-	sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
-	if err != nil {
-		return false
-	}
-	known := tracksChannelRead(sym) || sym.Kind == symbol.KindInput
-	decl, ok := sym.AST.(interface {
-		Expression() parser.IExpressionContext
-	})
-	if known || !ok || decl.Expression() == nil {
-		return known
-	}
-	start, end := site.GetStart(), sym.AST.GetStop()
-	// Only the scope of a module resolves the names in it.
-	if start.GetInputStream() != end.GetInputStream() {
-		return false
-	}
-	// A variable does not exist in its own value, so the name there is a channel.
-	return start.GetTokenIndex() <= end.GetTokenIndex() ||
-		isReading(ctx, decl.Expression())
 }
 
 // checkMixedModulo checks the dimensions of each '%' in a chain that also has '*' or

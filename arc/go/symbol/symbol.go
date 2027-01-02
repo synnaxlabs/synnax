@@ -305,6 +305,9 @@ type Symbol struct {
 	// Reassigned marks a flow-level value variable written after declaration
 	// (`x = v` or `-> x`), which lowers to a variable node instead of a constant.
 	Reassigned bool
+	// Reading marks a variable whose initial value comes from a channel or a parameter
+	// in °C or °F.
+	Reading bool
 	// Renameable marks symbols whose backing resource the host can rename via an
 	// out-of-band side effect. Source-defined symbols (AST != nil) are renameable
 	// by source-text edits alone and do not need this flag; resolver-supplied
