@@ -583,6 +583,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 			AnalyzeIndex(ctx, expr)
 		}
 	}
+	checkIndexed(ctx)
 
 	funcCalls := ctx.AST.AllFunctionCallSuffix()
 	analyzeCallArguments(ctx, funcCalls)
@@ -630,6 +631,26 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	AnalyzeCallSite(ctx, scope, funcName, fnType, args, passed, funcCalls[0])
 }
 
+// checkIndexed reports each index or slice in ctx of a value that is not a series.
+func checkIndexed(ctx context.Context[parser.IPostfixExpressionContext]) {
+	if len(ctx.AST.AllIndexOrSlice()) == 0 {
+		return
+	}
+	types.InferIndexed(ctx, func(op parser.IIndexOrSliceContext, t basetypes.Type) {
+		if t.Kind == basetypes.KindSeries || t.Kind == basetypes.KindVariable ||
+			!t.IsValid() {
+			return
+		}
+		operation := "index"
+		if op.COLON() != nil {
+			operation = "slice"
+		}
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			op, "cannot %s %s, only a series", operation, t,
+		))
+	})
+}
+
 // analyzeCallArguments analyzes each argument of funcCalls that is not a struct or a
 // channel that a declared function takes.
 func analyzeCallArguments(
@@ -663,7 +684,7 @@ func analyzeParamArgument(
 	if param.Type.Kind == basetypes.KindStruct {
 		return true
 	}
-	n := parser.ExpressionName(expr)
+	n := parser.ExpressionName(parser.Unparen(expr))
 	if callee.AST == nil || param.Type.Kind != basetypes.KindChan || n.Head == "" {
 		return false
 	}
@@ -1197,7 +1218,7 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) (uint32, string, bool) {
-	n := parser.ExpressionName(expr)
+	n := parser.ExpressionName(parser.Unparen(expr))
 	if n.Head == "" {
 		return 0, "", false
 	}

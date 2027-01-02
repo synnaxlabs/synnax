@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -132,6 +132,9 @@ const APIKeySideEffect = ({ clock, startTimer }: APIKeySideEffectProps): null =>
     let disposed = false;
     let failures = 0;
     let due = TimeStamp.MAX;
+    // A wake can come while the timer's check runs, and a second check would arm a
+    // second wait that the cleanup does not cancel.
+    let checking = false;
     const after = (span: TimeSpan): void => {
       if (disposed) return;
       due = clock().add(span);
@@ -139,22 +142,27 @@ const APIKeySideEffect = ({ clock, startTimer }: APIKeySideEffectProps): null =>
       void wait.expired.then(keep);
     };
     // A failure reports once, then retries with backoff until a save works.
-    const keep = (): void =>
+    const keep = (): void => {
+      if (checking) return;
+      checking = true;
       handleError(async () => {
         wait?.cancel();
         let renewAt: TimeStamp;
         try {
           ({ renewAt } = await ensure(client, clock));
         } catch (e) {
+          checking = false;
           after(FIRST_RETRY.mult(2 ** Math.min(failures, MAX_RETRY_DOUBLINGS)));
           failures += 1;
           if (failures === 1) throw errors.fromUnknown(e);
           return;
         }
+        checking = false;
         failures = 0;
         due = TimeStamp.MAX;
         if (!renewAt.equals(TimeStamp.MAX)) after(clock().span(renewAt));
       }, "Failed to save API key for scripts");
+    };
     // A timer stops while the computer sleeps, so a wake that finds it past due acts.
     const wake = (): void => {
       if (!due.after(clock())) keep();

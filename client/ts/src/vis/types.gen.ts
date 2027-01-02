@@ -113,6 +113,7 @@ export interface BoundedTelemConfig extends z.infer<typeof boundedTelemConfigZ> 
 
 const selectConfigZSchema = settableConfigZ.extend({
   enumeration: zod.nullToUndefined(enumeration.keyZ),
+  units: z.string().default(""),
 });
 type SelectConfigZSchema = typeof selectConfigZSchema;
 export interface SelectConfigZ extends SelectConfigZSchema {}

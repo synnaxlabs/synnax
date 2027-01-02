@@ -21,16 +21,16 @@ import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { control } from "@/telem/control/aether";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stalenessTest } from "@/vis/staleness/aether/testutil";
-import { value } from "@/vis/value/aether";
 
 const NODE_KEY = "s1";
 
 const Wrapper = createSynnaxWrapper({
   client: null,
-  additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
+  additionalRegistry: { ...readout.REGISTRY, ...setpoint.REGISTRY },
   telemFactories: [new telemTest.TestFactory()],
   controlled: true,
   renderContext: canvasTest.record(),
@@ -62,7 +62,7 @@ describe("Setpoint.Symbol", () => {
   // With no data the reported value stays blank, as a readout does not.
   it("should send an empty placeholder to its readback", async () => {
     const placeholders: string[] = [];
-    class Probe extends value.Value {
+    class Probe extends readout.Numeric {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         placeholders.push(this.state.placeholder);
@@ -70,7 +70,7 @@ describe("Setpoint.Symbol", () => {
     }
     const ProbeWrapper = createSynnaxWrapper({
       client: null,
-      additionalRegistry: { [value.Value.TYPE]: Probe, ...setpoint.REGISTRY },
+      additionalRegistry: { [readout.Numeric.TYPE]: Probe, ...setpoint.REGISTRY },
       telemFactories: [new telemTest.TestFactory()],
       controlled: true,
       renderContext: canvasTest.record(),
@@ -88,7 +88,7 @@ describe("Setpoint.Symbol", () => {
     const [{ key: commandChannel }] = core.data;
     const FeedWrapper = createSynnaxWrapper({
       client: null,
-      additionalRegistry: { ...value.REGISTRY, ...setpoint.REGISTRY },
+      additionalRegistry: { ...readout.REGISTRY, ...setpoint.REGISTRY },
       telemFactories: [telemTest.createRemoteFactory(core)],
       controlled: true,
       renderContext: canvasTest.record(),
@@ -125,7 +125,7 @@ describe("Setpoint.Symbol", () => {
         field = this.state;
       }
     }
-    class ReadbackProbe extends value.Value {
+    class ReadbackProbe extends readout.Numeric {
       override afterUpdate(ctx: aether.Context): void {
         super.afterUpdate(ctx);
         readback = this.state.telem;
@@ -134,7 +134,7 @@ describe("Setpoint.Symbol", () => {
     const UnitWrapper = await createAsyncSynnaxWrapper({
       client,
       additionalRegistry: {
-        [value.Value.TYPE]: ReadbackProbe,
+        [readout.Numeric.TYPE]: ReadbackProbe,
         [setpoint.Setpoint.TYPE]: FieldProbe,
       },
       telemFactories: [new telemTest.TestFactory()],
@@ -175,7 +175,7 @@ const StaleWrapper = createSynnaxWrapper({
   client: null,
   additionalRegistry: {
     ...setpoint.REGISTRY,
-    ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
+    ...stalenessTest.createRegistry(readout.Numeric.TYPE, readout.Numeric.z),
   },
   telemFactories: [new telemTest.TestFactory()],
   controlled: true,

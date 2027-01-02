@@ -23,10 +23,10 @@ import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { button } from "@/vis/button/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -122,7 +122,7 @@ const setup = async ({
       ...aetherTable.REGISTRY,
       ...button.REGISTRY,
       ...setpoint.REGISTRY,
-      ...value.REGISTRY,
+      ...readout.REGISTRY,
       ...bandStrip.REGISTRY,
       ...stateIndicator.REGISTRY,
     },

@@ -213,7 +213,9 @@ describe("Bind.sinks", () => {
 });
 
 describe("Bind.sources", () => {
+  // The shortest number is the one that an entry of the state holds.
   it("should build a number source for each channel and unit that a state reads", () => {
+    const shortest = true;
     expect(
       Bind.sources([
         { key: "active", source: { type: "channel", key: 1, command: 2 } },
@@ -222,9 +224,9 @@ describe("Bind.sources", () => {
         { key: "flow" },
       ]),
     ).toEqual({
-      "1": telem.streamChannelValue({ channel: 1 }),
-      "2": telem.streamChannelValue({ channel: 2 }),
-      "1 bar": telem.streamChannelValue({ channel: 1, units: "bar" }),
+      "1": telem.streamChannelValue({ channel: 1, shortest }),
+      "2": telem.streamChannelValue({ channel: 2, shortest }),
+      "1 bar": telem.streamChannelValue({ channel: 1, units: "bar", shortest }),
     });
   });
 });

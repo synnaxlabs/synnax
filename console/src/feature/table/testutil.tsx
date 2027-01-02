@@ -126,8 +126,8 @@ class LeafStub extends aether.Leaf<typeof stubStateZ> {
 // The published ether entry exports no worker that the content of a cell draws through.
 const CONTENT_WORKERS = [
   "BandStrip",
-  "value",
-  "StringValue",
+  "readout-numeric",
+  "readout-text",
   "StateIndicator",
   "Button",
   "Setpoint",

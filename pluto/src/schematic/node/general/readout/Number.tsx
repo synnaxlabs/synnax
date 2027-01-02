@@ -18,7 +18,6 @@ import { Primitive } from "@/schematic/node/common/readout/primitive";
 import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
 import { telem } from "@/telem/aether";
 import { Readout } from "@/vis/readout";
-import { Value } from "@/vis/value";
 
 // A percentage with no width of its own holds 100.
 const PERCENT = { lower: 0, upper: 100 };
@@ -59,7 +58,7 @@ export const Number = ({
     stale,
     received,
     units: shown = unit,
-  } = Value.use({
+  } = Readout.useNumeric({
     aetherKey: nodeKey,
     faded,
     look,

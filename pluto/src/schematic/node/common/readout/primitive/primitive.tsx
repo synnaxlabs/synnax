@@ -27,7 +27,7 @@ import { Handle } from "@/schematic/node/common/handle";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Text as PText } from "@/text";
 import type { text } from "@/text/aether";
-import { value } from "@/vis/value/aether";
+import { readout } from "@/vis/readout/aether";
 
 const FILL = CSS.variable("readout-fill");
 
@@ -99,7 +99,7 @@ export const Box = ({
   const symbolColor = color.rgbaString(strokeColor);
   const height = Math.round(math.interpolate(HEIGHTS, look.size));
   const nameProps = PText.usePageProps(look);
-  const unitsProps = PText.usePageProps(value.unitsLook(look.size));
+  const unitsProps = PText.usePageProps(readout.unitsLook(look.size));
   const readingStyle: CSSProperties = { [FILL]: color.hex(fillColor), minWidth };
   const contentStyle: CSSProperties = {
     minWidth: width,

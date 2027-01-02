@@ -33,12 +33,11 @@ import { input } from "@/vis/input/aether";
 import { latestSample } from "@/vis/latestSample/aether";
 import { level } from "@/vis/level/aether";
 import { line } from "@/vis/line/aether";
+import { readout } from "@/vis/readout/aether";
 import { setpoint } from "@/vis/setpoint/aether";
 import { staleness } from "@/vis/staleness/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
-import { value } from "@/vis/value/aether";
 
 /** @returns the registry of every component that the worker can build. */
 export const createRegistry = (): aether.ComponentRegistry => ({
@@ -61,7 +60,7 @@ export const createRegistry = (): aether.ComponentRegistry => ({
   ...staleness.REGISTRY,
   ...stateIndicator.REGISTRY,
   ...status.REGISTRY,
-  ...stringValue.REGISTRY,
+  ...readout.REGISTRY,
   ...symbolNode.REGISTRY,
   ...synnax.REGISTRY,
   ...telem.createRegistry(
@@ -69,7 +68,6 @@ export const createRegistry = (): aether.ComponentRegistry => ({
     (client) => new VideoFactory(client),
   ),
   ...theming.REGISTRY,
-  ...value.REGISTRY,
   ...log.REGISTRY,
   ...video.REGISTRY,
   ...table.REGISTRY,

@@ -23,11 +23,10 @@ import { button } from "@/vis/button/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
 import { level } from "@/vis/level/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 const KEY = "n1";
 const COMMAND: channel.Key = 7;
@@ -42,8 +41,7 @@ const REGISTRY = {
   ...level.REGISTRY,
   ...setpoint.REGISTRY,
   ...stateIndicator.REGISTRY,
-  ...stringValue.REGISTRY,
-  ...value.REGISTRY,
+  ...readout.REGISTRY,
 };
 
 const Probe = (): ReactElement => (

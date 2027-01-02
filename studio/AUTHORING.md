@@ -11,8 +11,8 @@ list.
 2. Write `scripts/<name>.ts` (default export `async (session) => {}`).
 3. Register the id in `videos.ts`.
 4. Rehearse it until it plays to the end. A rehearsal records nothing, so it takes about
-   as long as the video plays. A wait that fails names its target and saves a picture of
-   the screen to `out/<id>/rehearsal/waitfor-timeout.png`:
+   as long as the video plays. When the script fails, `out/<id>/rehearsal/` holds a
+   picture of the screen (`failure.png`) and its elements (`failure.html`):
 
    ```bash
    cd studio
