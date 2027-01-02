@@ -18,6 +18,7 @@ import { Command } from "@/feature/command";
 // them throw while it does not show.
 const BEFORE_WORKSPACE = [
   "window_close",
+  "window_toggle_full_screen",
   "theme_select",
   "docs_read",
   "version_info_show",

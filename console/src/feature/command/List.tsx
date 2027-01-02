@@ -17,8 +17,6 @@ import type { ReactElement } from "react";
 import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 
-const sort = compare.by((c: Command.Command) => c.commandName);
-
 const ListItem = (props: Base.ItemProps<string>): ReactElement | null => {
   const Cmd = Base.useItem<string, Command.Command>(props.itemKey);
   if (Cmd == null) return null;
@@ -40,18 +38,27 @@ export interface ListProps extends Palette.ListProps<Command.Command> {
   commands: Command.Command[];
 }
 
-const useVisibleCommands = (commands: Command.Command[]): Command.Command[] => {
-  "use no memo"; // Calls a hook per command; commands is a fixed module-level list.
+interface VisibleCommands {
+  data: Command.Command[];
+  /** The name each command shows now, by its key. */
+  names: Map<string, string>;
+}
+
+const useVisibleCommands = (commands: Command.Command[]): VisibleCommands => {
+  "use no memo"; // Calls hooks per command; commands is a fixed module-level list.
   const visibilities = commands.map((cmd) => cmd.useVisible());
-  return commands.filter((_, i) => visibilities[i]);
+  const names = new Map(commands.map((cmd) => [cmd.key, cmd.useName()]));
+  return { data: commands.filter((_, i) => visibilities[i]), names };
 };
 
 export const List = ({ commands, ...rest }: ListProps): ReactElement => {
-  const data = useVisibleCommands(commands);
+  const { data, names } = useVisibleCommands(commands);
+  const nameOf = ({ key, commandName }: Command.Command): string =>
+    names.get(key) ?? commandName;
   const listProps = Base.useStaticData<string, Command.Command>({
     data,
-    sort,
-    texts: Command.searchTexts,
+    sort: compare.by(nameOf),
+    texts: (command) => Command.searchTexts(command, nameOf(command)),
   });
   return (
     <Palette.BaseList

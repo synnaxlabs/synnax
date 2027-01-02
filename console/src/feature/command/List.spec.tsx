@@ -17,7 +17,7 @@ import { renderPalette } from "@/feature/command/testutil";
 const command = (
   key: string,
   name: string,
-  opts: Partial<Pick<Command.CreateParams, "useVisible">> = {},
+  opts: Partial<Pick<Command.CreateParams, "useName" | "useVisible">> = {},
 ): Command.Command =>
   Command.create({
     key,
@@ -57,6 +57,22 @@ describe("Command.List", () => {
     const zeta = screen.getByText("Zeta");
     expect(
       alpha.compareDocumentPosition(zeta) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("should order a command by the name that it shows now", async () => {
+    const { openCommandPalette } = await renderPalette({
+      commands: [
+        command("a", "Alpha", { useName: () => "Zulu" }),
+        command("m", "Mike"),
+      ],
+    });
+    await openCommandPalette();
+    const shown = await screen.findByText("Zulu");
+    const other = screen.getByText("Mike");
+    expect(screen.queryByText("Alpha")).toBeNull();
+    expect(
+      other.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
