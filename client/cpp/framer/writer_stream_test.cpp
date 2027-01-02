@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <future>
@@ -447,6 +448,88 @@ TEST(WriterStream, AckedSetAuthorityTakesEndOfStreamThatWaitRead) {
     answering->release_sends();
     ASSERT_OCCURRED_AS(acked.get(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should return from start_commit before the Core answers, and hand each
+/// commit its own answer through a running wait.
+TEST(WriterStream, WaitHandsAStartedCommitItsOwnAnswer) {
+    auto stream = std::make_unique<AnsweringStream>(2);
+    auto *answering = stream.get();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    std::thread waiter([&writer] { writer.wait(); });
+    std::atomic<int> answers = 0;
+    ASSERT_NIL(writer.start_commit([&answers](const CommitResult &res) {
+        if (res.authorized) answers++;
+    }));
+    ASSERT_EQ(answers.load(), 0);
+    auto second = std::async(std::launch::async, [&writer] { return writer.commit(); });
+    ASSERT_EVENTUALLY_EQ(answering->sent_count(), 2);
+    answering->release();
+    // The Core refuses the second commit only.
+    ASSERT_OCCURRED_AS_P(second.get(), x::errors::VALIDATION);
+    waiter.join();
+    ASSERT_EQ(answers.load(), 1);
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should hand a started commit its answer in a later commit or the close,
+/// when no wait runs.
+TEST(WriterStream, LaterCallsHandStartedCommitsTheirAnswers) {
+    auto stream = std::make_unique<AnsweringStream>(0);
+    stream->release();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    int answers = 0;
+    const auto count = [&answers](const CommitResult &) { answers++; };
+    ASSERT_NIL(writer.start_commit(count));
+    ASSERT_EQ(answers, 0);
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_EQ(answers, 1);
+    ASSERT_NIL(writer.start_commit(count));
+    ASSERT_NIL(writer.close());
+    ASSERT_EQ(answers, 2);
+}
+
+/// @brief it should return the error that a wait read, and send no commit after it.
+TEST(WriterStream, StartCommitReturnsTheErrorThatWaitRead) {
+    auto stream = std::make_unique<AnsweringStream>(1);
+    auto *answering = stream.get();
+    answering->release();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    int answers = 0;
+    const auto count = [&answers](const CommitResult &) { answers++; };
+    ASSERT_NIL(writer.start_commit(count));
+    writer.wait();
+    ASSERT_OCCURRED_AS(writer.start_commit(count), x::errors::VALIDATION);
+    ASSERT_EQ(answering->sent_count(), 1);
+    ASSERT_EQ(answers, 0);
+}
+
+/// @brief it should take the answer to a commit started with no callback.
+TEST(WriterStream, StartCommitTakesNoCallback) {
+    auto stream = std::make_unique<AnsweringStream>(0);
+    stream->release();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    ASSERT_NIL(writer.start_commit(nullptr));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+}
+
+/// @brief it should not report a started commit that the Core refuses as committed.
+TEST(WriterStream, StartedCommitThatFailsEndsTheWriter) {
+    auto stream = std::make_unique<AnsweringStream>(1);
+    stream->release();
+    const auto client = writer_client(std::move(stream));
+    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
+    int answers = 0;
+    const auto count = [&answers](const CommitResult &) { answers++; };
+    ASSERT_NIL(writer.start_commit(count));
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS(writer.start_commit(count), x::errors::VALIDATION);
+    ASSERT_EQ(answers, 0);
 }
 
 /// @brief it should open the writer stream with the canceler, so a cancelled canceler

@@ -742,6 +742,19 @@ public:
     /// it can regain control.
     [[nodiscard]] std::pair<CommitResult, x::errors::Error> commit_result();
 
+    /// @brief takes the result of a commit that start_commit sent. It must not call the
+    /// writer.
+    using OnCommit = std::function<void(const CommitResult &)>;
+
+    /// @brief sends a commit and returns before the Core answers it, so the caller can
+    /// go on with writes. The commit covers the writes before it, and none after it.
+    /// @param on_commit gets the result, in the order of the commits, and can be empty.
+    /// It runs on the thread of wait(), or else during a later call that reads the
+    /// stream. It never runs when the commit fails or the stream ends first. The close
+    /// then returns the error.
+    /// @returns the error of the send, or of an earlier call.
+    [[nodiscard]] x::errors::Error start_commit(OnCommit on_commit);
+
     /// @brief the key that the Core made for the control subject of the writer. The
     /// writer holds a channel when the subject in the control state of the channel has
     /// this key. Empty for a writer that did not open.

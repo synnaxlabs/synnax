@@ -718,6 +718,91 @@ public:
     }
 };
 
+/// @brief opens one Core writer that starts commits and answers each one only when the
+/// test says so, from the thread of wait() as the client does. Later opens find the
+/// Core unreachable.
+class LateAnswerFactory final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::vector<std::function<void()>> waiting;
+    size_t allowed = 0;
+    bool lost = false;
+    bool closed = false;
+    bool opened = false;
+
+    class Writer final : public ::driver::pipeline::Writer {
+        LateAnswerFactory &factory;
+
+    public:
+        explicit Writer(LateAnswerFactory &factory): factory(factory) {}
+
+        x::errors::Error write(const x::telem::Frame &) override {
+            std::lock_guard lock(this->factory.mu);
+            if (this->factory.lost) return freighter::UNREACHABLE;
+            this->factory.written++;
+            return x::errors::NIL;
+        }
+
+        x::errors::Error start_commit(const std::function<void()> &on_commit) override {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.waiting.push_back(on_commit);
+            this->factory.written_at_commit = this->factory.written.load();
+            this->factory.commits++;
+            return x::errors::NIL;
+        }
+
+        x::errors::Error close() override {
+            std::lock_guard lock(this->factory.mu);
+            this->factory.closed = true;
+            this->factory.cv.notify_all();
+            return this->factory.lost ? freighter::UNREACHABLE : x::errors::NIL;
+        }
+
+        bool wait() override {
+            size_t next = 0;
+            std::unique_lock lock(this->factory.mu);
+            while (true) {
+                this->factory.cv.wait(lock, [&] {
+                    return next < this->factory.allowed || this->factory.lost ||
+                           this->factory.closed;
+                });
+                if (next >= this->factory.allowed) return true;
+                const auto on_commit = this->factory.waiting.at(next++);
+                lock.unlock();
+                on_commit();
+                lock.lock();
+            }
+        }
+    };
+
+public:
+    std::atomic<size_t> written = 0;
+    std::atomic<size_t> commits = 0;
+    /// @brief the frames written before the last commit.
+    std::atomic<size_t> written_at_commit = 0;
+
+    /// @brief answers the next answers commits, and then ends the stream when lose is
+    /// true.
+    void answer(const size_t answers, const bool lose = false) {
+        {
+            std::lock_guard lock(this->mu);
+            this->allowed += answers;
+            this->lost = lose;
+        }
+        this->cv.notify_all();
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (std::exchange(this->opened, true)) return {nullptr, freighter::UNREACHABLE};
+        return {std::make_unique<Writer>(*this), x::errors::NIL};
+    }
+};
+
 /// @brief opens one Core writer whose stream the test ends while a write blocks, and
 /// records where the forwarder closes it. Later opens find the Core unreachable.
 class RacingFactory final : public ::driver::pipeline::WriterFactory {
@@ -1221,6 +1306,102 @@ TEST(ForwarderTest, CommitsLargeFramesWithinAShareOfTheBudget) {
         ASSERT_NIL(forwarder.close());
         if (!small) { ASSERT_EQ(server->live_commits.load(), 0); }
     }
+}
+
+/// @brief writes n frames to forwarder.
+void write_frames(Forwarder &forwarder, const size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        auto fr = frame(static_cast<float>(i));
+        ASSERT_NIL(forwarder.write(fr));
+    }
+}
+
+/// @brief it should send frames while a commit is out, up to the bound of the next
+/// commit, and go on once the Core answers.
+TEST(ForwarderTest, SendsFramesWhileACommitIsOut) {
+    const auto server = std::make_shared<LateAnswerFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.commit_interval = x::telem::HOUR, .commit_frames = 3}
+    );
+    write_frames(forwarder, 3);
+    ASSERT_AWAITED_SAME(server->commits.load(), 1);
+    write_frames(forwarder, 2);
+    ASSERT_AWAITED_SAME(server->written.load(), 5);
+    ASSERT_EQ(server->commits.load(), 1);
+    // The sixth frame reaches the bound, so the seventh waits for the answer.
+    write_frames(forwarder, 1);
+    ASSERT_AWAITED_SAME(server->written.load(), 6);
+    write_frames(forwarder, 1);
+    server->answer(1);
+    ASSERT_AWAITED_SAME(server->written.load(), 7);
+    ASSERT_EQ(server->commits.load(), 2);
+    ASSERT_EQ(server->written_at_commit.load(), 6);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should take only the frames before a commit as confirmed by its answer,
+/// also when the stream ends right after the answer, and none without an answer.
+TEST(ForwarderTest, ConfirmsOnlyTheFramesBeforeTheCommit) {
+    for (const size_t answers: {0, 1}) {
+        const auto server = std::make_shared<LateAnswerFactory>();
+        const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+        Forwarder forwarder(
+            server,
+            {.channels = {1, 2}},
+            {.budget = budget, .commit_interval = x::telem::HOUR, .commit_frames = 3}
+        );
+        write_frames(forwarder, 3);
+        ASSERT_AWAITED_SAME(server->commits.load(), 1);
+        write_frames(forwarder, 2);
+        ASSERT_AWAITED_SAME(server->written.load(), 5);
+        server->answer(answers, true);
+        ASSERT_AWAITED_SAME(forwarder.dropped().unconfirmed, 5 - 3 * answers);
+        ASSERT_EQ(budget->held_sent(), 0);
+        static_cast<void>(forwarder.close());
+        ASSERT_EQ(forwarder.dropped().total(), 5 - 3 * answers);
+    }
+}
+
+/// @brief it should stop its wait for the answer to a commit when the stream ends, and
+/// take none of the frames before or after that commit as confirmed.
+TEST(ForwarderTest, EndsTheWaitForAnAnswerWithTheStream) {
+    const auto server = std::make_shared<LateAnswerFactory>();
+    const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.budget = budget, .commit_interval = x::telem::HOUR, .commit_frames = 3}
+    );
+    write_frames(forwarder, 3);
+    ASSERT_AWAITED_SAME(server->commits.load(), 1);
+    // The third frame after the commit reaches the bound, so the forwarder waits.
+    write_frames(forwarder, 3);
+    ASSERT_AWAITED_SAME(server->written.load(), 6);
+    server->answer(0, true);
+    ASSERT_AWAITED_SAME(forwarder.dropped().unconfirmed, 6);
+    ASSERT_EQ(budget->held_sent(), 0);
+    static_cast<void>(forwarder.close());
+}
+
+/// @brief it should give back the frames of a commit once the Core answers it, though
+/// no frame comes after it.
+TEST(ForwarderTest, ConfirmsAnAnswerWhileIdle) {
+    const auto server = std::make_shared<LateAnswerFactory>();
+    const auto budget = std::make_shared<Budget>(size_t{64} * 1024 * 1024);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.budget = budget, .commit_interval = x::telem::HOUR, .commit_frames = 2}
+    );
+    write_frames(forwarder, 2);
+    ASSERT_AWAITED_SAME(server->commits.load(), 1);
+    ASSERT_GT(budget->held_sent(), 0);
+    server->answer(1);
+    ASSERT_AWAITED_SAME(budget->held_sent(), 0);
+    ASSERT_NIL(forwarder.close());
 }
 
 /// @returns a config whose clock only the live commits of server move.

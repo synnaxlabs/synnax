@@ -7,14 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -53,6 +56,46 @@ TEST(SynnaxWriter, CommitReportsALackOfControl) {
     ASSERT_NIL(high->commit());
     ASSERT_NIL(low->close());
     ASSERT_NIL(high->close());
+}
+
+/// @brief it should run on_commit once the Core answers, also for a writer that lacks
+/// control of a channel, and take a commit with no callback.
+TEST(SynnaxWriter, StartCommitRunsOnCommitWithAndWithoutControl) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto data = create_stored_channel(*client);
+    SynnaxWriterFactory factory(client);
+    const auto start = x::telem::Timestamp::now();
+    synnax::framer::WriterConfig cfg;
+    cfg.channels = {data.key};
+    cfg.time_groups = {{data.key}};
+    cfg.start = start;
+    cfg.err_on_unauthorized = false;
+    cfg.authorities = {200};
+    cfg.subject = {.name = "high"};
+    auto high = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_NE(high, nullptr);
+    cfg.authorities = {100};
+    cfg.subject = {.name = "low"};
+    auto low = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
+    ASSERT_NE(low, nullptr);
+    x::telem::Frame fr(1);
+    fr.emplace(data.key, x::telem::Series(1.5f));
+    fr.emplace_time(0, x::telem::Series(start));
+    for (auto *writer: {low.get(), high.get()}) {
+        std::atomic<int> answers = 0;
+        std::thread waiter([writer] { static_cast<void>(writer->wait()); });
+        x::defer::defer end([writer, &waiter] {
+            writer->cancel();
+            waiter.join();
+        });
+        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->start_commit([&answers] { answers++; }));
+        ASSERT_EVENTUALLY_EQ(answers.load(), 1);
+        ASSERT_NIL(writer->start_commit(nullptr));
+        ASSERT_NIL(writer->start_commit([&answers] { answers++; }));
+        ASSERT_EVENTUALLY_EQ(answers.load(), 2);
+        ASSERT_NIL(writer->close());
+    }
 }
 
 /// @brief it should return the holder that the Core picks when a writer raises its

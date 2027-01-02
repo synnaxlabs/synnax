@@ -2026,4 +2026,15 @@ TEST(AcquisitionPipeline, StopInterruptsAWaitingWrite) {
     ASSERT_EQ(factory->written, 1);
     ASSERT_NIL(source->stopped_err);
 }
+
+/// @brief it should confirm a started commit at once in a writer with no commit of its
+/// own, also with no callback.
+TEST(Writer, StartCommitConfirmsAtOnceByDefault) {
+    testutil::NullWriterFactory factory;
+    const auto writer = ASSERT_NIL_P(factory.open_writer({}, nullptr));
+    int answers = 0;
+    ASSERT_NIL(writer->start_commit([&answers] { answers++; }));
+    ASSERT_EQ(answers, 1);
+    ASSERT_NIL(writer->start_commit(nullptr));
+}
 }

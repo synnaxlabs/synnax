@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -83,18 +84,35 @@ struct Writer::Ack {
     /// without ack. The Core answers every set_authority, so exec and wait() skip
     /// them.
     std::size_t unacked = 0;
+    /// @brief the callbacks of the commits of start_commit that the Core did not answer
+    /// yet, oldest first. The Core answers commits in order.
+    std::deque<OnCommit> started;
 
-    /// @brief reports whether res answers a set_authority sent without ack, and
-    /// counts it read. Requires mu.
+    /// @brief reports whether res answers a set_authority sent without ack or a commit
+    /// of start_commit, and counts it read. Runs the callback of that commit. The
+    /// caller must not hold mu.
     bool skip(const grpc::framer::WriterResponse &res) {
-        if (this->unacked == 0 ||
-            res.command() != static_cast<std::int32_t>(WriterCommand::SetAuthority))
-            return false;
-        this->unacked--;
+        OnCommit on_commit;
+        {
+            std::lock_guard lock(this->mu);
+            if (res.command() ==
+                static_cast<std::int32_t>(WriterCommand::SetAuthority)) {
+                if (this->unacked == 0) return false;
+                this->unacked--;
+                return true;
+            }
+            if (res.command() != static_cast<std::int32_t>(WriterCommand::Commit) ||
+                this->started.empty())
+                return false;
+            on_commit = std::move(this->started.front());
+            this->started.pop_front();
+        }
+        if (on_commit) on_commit(CommitResult::from_proto(res));
         return true;
     }
     /// @brief true once wait() reads an error response. The Core then refuses
-    /// every later write without a response, so write returns the error.
+    /// every later write and commit without a response, so write and start_commit
+    /// return the error.
     std::atomic<bool> failed = false;
 };
 
@@ -161,6 +179,19 @@ std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
     const auto [res, err] = this->exec(req, true);
     if (err) return {CommitResult{}, err};
     return {CommitResult::from_proto(res), x::errors::NIL};
+}
+
+x::errors::Error Writer::start_commit(OnCommit on_commit) {
+    if (this->close_err) return this->close_err;
+    if (this->pending->failed.load(std::memory_order_acquire))
+        return this->close(x::errors::NIL);
+    grpc::framer::WriterRequest req;
+    req.set_command(command(WriterCommand::Commit));
+    {
+        std::lock_guard ack_lock(this->pending->mu);
+        this->pending->started.push_back(std::move(on_commit));
+    }
+    return this->exec(req, false).second;
 }
 
 LateSamples LateSamples::from_proto(const grpc::framer::LateSamples &pb) {
@@ -243,8 +274,10 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
         if (recv_err)
             this->end_err = recv_err.matches(freighter::ERR_EOF) ? WRITER_CLOSED
                                                                  : recv_err;
-        else
+        else {
             this->end_err = x::errors::Error(res.error());
+            if (!this->end_err) this->pending->skip(res);
+        }
         this->report_late(res);
     }
     this->close_err = this->end_err;
@@ -261,8 +294,8 @@ void Writer::wait() {
             this->pending->failed.store(true, std::memory_order_release);
             break;
         }
-        std::lock_guard ack_lock(this->pending->mu);
         if (this->pending->skip(res)) continue;
+        std::lock_guard ack_lock(this->pending->mu);
         if (this->pending->command == res.command()) {
             this->pending->res = res;
             this->pending->cv.notify_all();
@@ -327,10 +360,7 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
             read_lock.unlock();
             return {res, this->close(err)};
         }
-        {
-            std::lock_guard ack_lock(this->pending->mu);
-            if (this->pending->skip(res)) continue;
-        }
+        if (this->pending->skip(res)) continue;
         if (res.command() == req.command()) return {res, x::errors::NIL};
     }
 }

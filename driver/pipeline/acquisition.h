@@ -10,6 +10,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <optional>
 
@@ -155,6 +156,22 @@ public:
     /// the Core may have dropped frames. The writer stays open.
     [[nodiscard]] virtual x::errors::Error commit() { return x::errors::NIL; }
 
+    /// @brief starts a commit as commit does, and can return before the Core confirms
+    /// it, so the caller can go on with writes.
+    /// @param on_commit can be empty. It runs once the Core confirms every frame
+    /// written before this call, also when the writer lacked control of a channel. It
+    /// runs on the thread of wait(), or before a call to the writer returns, and must
+    /// not call the writer. It never runs when the commit fails or the stream ends
+    /// first. unsaved() does not cover this commit, so a caller that needs it uses
+    /// commit.
+    [[nodiscard]] virtual x::errors::Error
+    start_commit(const std::function<void()> &on_commit) {
+        if (auto err = this->commit(); err && !err.matches(x::errors::UNAUTHORIZED))
+            return err;
+        if (on_commit) on_commit();
+        return x::errors::NIL;
+    }
+
     /// @returns true when the Core streamed a frame that the last commit covers and did
     /// not store it, because its disk is full. The writer stays open.
     [[nodiscard]] virtual bool unsaved() const { return false; }
@@ -263,6 +280,10 @@ public:
 
     /// @brief implements pipeline::Writer to commit the writes to Synnax.
     [[nodiscard]] x::errors::Error commit() override;
+
+    /// @brief implements pipeline::Writer to start a commit of the writes to Synnax.
+    [[nodiscard]] x::errors::Error
+    start_commit(const std::function<void()> &on_commit) override;
 
     /// @brief implements pipeline::Writer to report a full disk.
     [[nodiscard]] bool unsaved() const override { return this->last_unsaved; }

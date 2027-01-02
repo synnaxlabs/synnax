@@ -406,13 +406,15 @@ class Forwarder {
 
     /// @brief the live frames that the forwarder sends before a commit confirms that
     /// the Core took them: at most MAX_UNCONFIRMED_FRAMES, and MAX_UNCONFIRMED_BYTES
-    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. A commit stops
-    /// sends until the Core answers, so while the last commit took SLOW_COMMIT, as when
-    /// it waits for a disk, the bound is SLOW_UNCONFIRMED_BYTES. A larger bound cycles
-    /// through more memory, so it does not pay while commits are fast. The budget does
-    /// not count these frames. Once the frames that all forwarders of the budget hold
-    /// this way reach a 1/UNCONFIRMED_SHARE part of it, MAX_UNCONFIRMED_BYTES bounds
-    /// each forwarder, whatever its commits take and however few its frames.
+    /// and one more frame unless fewer than MIN_UNCONFIRMED_FRAMES. One commit is out
+    /// at a time. The frames sent after it have these bounds too, and at a bound the
+    /// sends stop until the Core answers. So while the last commit took SLOW_COMMIT, as
+    /// when it waits for a disk, the bound is SLOW_UNCONFIRMED_BYTES. A larger bound
+    /// cycles through more memory, so it does not pay while commits are fast. The
+    /// budget does not count these frames. Once the frames that all forwarders of the
+    /// budget hold this way reach a 1/UNCONFIRMED_SHARE part of it,
+    /// MAX_UNCONFIRMED_BYTES bounds each forwarder, whatever its commits take and
+    /// however few its frames.
     static constexpr size_t MAX_UNCONFIRMED_BYTES = size_t{512} * 1024;
     static constexpr size_t SLOW_UNCONFIRMED_BYTES = size_t{2} * 1024 * 1024;
     static constexpr std::chrono::nanoseconds SLOW_COMMIT{1'000'000};
@@ -595,15 +597,24 @@ class Forwarder {
     std::deque<Entry> batch;
     /// @brief the frames of batch that went to the Core, which take() moves to spent.
     std::vector<Entry> sent;
-    /// @brief the ops that the live writer sent since its last commit. The client
+    /// @brief the ops that the live writer sent and no commit confirmed. The client
     /// reports a Core error at a later write, and the Core takes no write after the
     /// error, so a live overlap or refusal spools them again.
     std::deque<Entry> unconfirmed;
     /// @brief the bytes of the frames of unconfirmed.
     size_t unconfirmed_bytes = 0;
+    /// @brief the ops at the front of unconfirmed that the commit of commit_id covers,
+    /// or 0 while no commit is out. Its answer confirms only these.
+    size_t committing = 0;
+    /// @brief the bytes of the frames of committing.
+    size_t committing_bytes = 0;
+    /// @brief the count of the commits that confirm_due started.
+    std::uint64_t commit_id = 0;
+    /// @brief when the commit of commit_id started.
+    std::chrono::steady_clock::time_point commit_started;
     /// @brief true once the last commit of the open live writer took SLOW_COMMIT.
     bool slow_commit = false;
-    /// @brief when the live writer last committed, or opened.
+    /// @brief when the Core last confirmed a live commit, or the live writer opened.
     std::chrono::steady_clock::time_point confirmed_at;
     /// @brief frames that went to the Core, which writes reuse. Only the task thread
     /// touches it.
@@ -612,6 +623,10 @@ class Forwarder {
     std::mutex mu;
     std::condition_variable cv;
     std::deque<Entry> queue;
+    /// @brief the commit_id of the last commit that the Core confirmed.
+    std::uint64_t answered_id = 0;
+    /// @brief when the Core confirmed it.
+    std::chrono::steady_clock::time_point answered_at;
     /// @brief frames that went to the Core, which the task thread reuses. The task
     /// thread then allocates and frees its frames, and it alone counts the references
     /// to the series buffers it shares with its caller.
@@ -1003,6 +1018,7 @@ class Forwarder {
     /// sends them without the lock. Ops that come during a send go in the next batch.
     /// Returns false once the Core writer's stream ends, once closing leaves no op, or
     /// once the drain timeout passes. With until, it waits for ops at most until then.
+    /// Also returns false once the Core answers the commit that is out.
     bool take(const std::chrono::steady_clock::time_point *until = nullptr) {
         if (this->gap.load(std::memory_order_relaxed) < SPIN.count()) {
             const auto until = std::chrono::steady_clock::now() + SPIN;
@@ -1020,11 +1036,13 @@ class Forwarder {
             }
             if (!this->spent.empty())
                 this->has_spent.store(true, std::memory_order_relaxed);
-            if (this->queue.empty() && !this->closing && !this->lost) {
+            if (this->queue.empty() && !this->closing && !this->lost &&
+                !this->answered()) {
                 if (this->pacing) this->paced.notify_all();
                 this->idle = true;
                 const auto woken = [this] {
-                    return this->closing || this->lost || !this->queue.empty();
+                    return this->closing || this->lost || !this->queue.empty() ||
+                           this->answered();
                 };
                 if (until == nullptr)
                     this->cv.wait(lock, woken);
@@ -1460,23 +1478,63 @@ class Forwarder {
 
     /// @brief moves the frames that the live writer sent to sent, once the Core took
     /// them.
-    void confirm() {
-        for (auto &entry: this->unconfirmed)
+    void confirm() { this->confirm(this->unconfirmed.size()); }
+
+    /// @brief confirms the first n ops of unconfirmed as confirm() does. No commit is
+    /// out after it.
+    void confirm(const size_t n) {
+        size_t bytes = 0;
+        for (size_t i = 0; i < n; i++) {
+            auto &entry = this->unconfirmed.front();
+            bytes += entry.bytes;
             if (std::holds_alternative<x::telem::Frame>(entry.op))
                 this->sent.push_back(std::move(entry));
-        this->unconfirmed.clear();
-        this->budget->release_sent(this->unconfirmed_bytes);
-        this->unconfirmed_bytes = 0;
+            this->unconfirmed.pop_front();
+        }
+        this->budget->release_sent(bytes);
+        this->unconfirmed_bytes -= bytes;
+        this->committing = 0;
+        this->committing_bytes = 0;
         this->confirmed_at = std::chrono::steady_clock::now();
     }
 
+    /// @returns true once the Core confirmed the commit that is out. The caller holds
+    /// mu.
+    [[nodiscard]] bool answered() const {
+        return this->committing > 0 && this->answered_id == this->commit_id;
+    }
+
+    /// @brief confirms the ops of the commit that is out, once the Core confirmed it.
+    /// @returns false while the commit has no answer.
+    bool settle_commit() {
+        if (this->committing == 0) return true;
+        {
+            std::lock_guard lock(this->mu);
+            if (!this->answered()) return false;
+            this->slow_commit = this->answered_at - this->commit_started >= SLOW_COMMIT;
+        }
+        this->confirm(this->committing);
+        return true;
+    }
+
+    /// @brief waits for the answer to the commit that is out, and settles it.
+    /// @returns WRITER_CLOSED when the stream of the writer ends first.
+    x::errors::Error await_commit() {
+        if (this->committing > 0) {
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [this] { return this->lost || this->answered(); });
+        }
+        return this->settle_commit() ? x::errors::NIL : synnax::framer::WRITER_CLOSED;
+    }
+
     /// @returns when take() stops waiting for ops: once the backlog writer has a slice
-    /// to send, or the frames sent since the last commit are due for one.
+    /// to send, or the frames sent since the last commit are due for one. None are due
+    /// while a commit is out, and its answer ends the wait.
     [[nodiscard]] std::optional<std::chrono::steady_clock::time_point>
     take_deadline() const {
         std::optional<std::chrono::steady_clock::time_point> until;
         if (this->backlog != nullptr) until = this->backlog_at;
-        if (this->unconfirmed.empty()) return until;
+        if (this->unconfirmed.empty() || this->committing > 0) return until;
         const auto
             due = this->confirmed_at +
                   std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -1491,30 +1549,44 @@ class Forwarder {
         return this->budget->held_sent() >= this->budget->size() / UNCONFIRMED_SHARE;
     }
 
-    /// @brief commits writer once commit_interval passes since the last commit, or once
-    /// the ops sent since then reach the bounds of MAX_UNCONFIRMED_BYTES, so the Core
-    /// confirms that it took the ops that the live writer sent.
+    /// @brief starts a commit of writer once commit_interval passes since the last one
+    /// ended, or once the ops sent since then reach the bounds of
+    /// MAX_UNCONFIRMED_BYTES, so the Core confirms that it took the ops that the live
+    /// writer sent. Sends go on while the commit is out. At a bound, it first waits for
+    /// the answer to the commit that is out.
     /// @param more true while batch holds ops to send. commit_interval then waits for
-    /// them, since each op after the commit would wait a round trip for it.
+    /// them, since an older Core holds back each op after the commit until it answers.
     x::errors::Error
     confirm_due(::driver::pipeline::Writer &writer, const bool more = false) {
-        if (this->unconfirmed.empty()) return x::errors::NIL;
-        const auto frames = this->unconfirmed.size();
+        const bool out = !this->settle_commit();
+        const auto frames = this->unconfirmed.size() - this->committing;
+        if (frames == 0) return x::errors::NIL;
+        const auto bytes = this->unconfirmed_bytes - this->committing_bytes;
         if (frames < std::min(this->commit_frames, MAX_UNCONFIRMED_FRAMES) &&
-            (this->unconfirmed_bytes < MAX_UNCONFIRMED_BYTES ||
+            (bytes < MAX_UNCONFIRMED_BYTES ||
              (!this->share_reached() &&
               (frames < MIN_UNCONFIRMED_FRAMES ||
-               (this->slow_commit &&
-                this->unconfirmed_bytes < SLOW_UNCONFIRMED_BYTES)))) &&
-            (more || std::chrono::steady_clock::now() - this->confirmed_at <
-                         this->commit_interval))
+               (this->slow_commit && bytes < SLOW_UNCONFIRMED_BYTES)))) &&
+            (out || more ||
+             std::chrono::steady_clock::now() - this->confirmed_at <
+                 this->commit_interval))
             return x::errors::NIL;
-        const auto start = this->clock();
-        const auto err = writer.commit();
-        // A writer that lacks control of a channel still gets the reply of the Core.
-        if (err && !err.matches(x::errors::UNAUTHORIZED)) return err;
-        this->slow_commit = this->clock() - start >= SLOW_COMMIT;
-        this->confirm();
+        if (const auto err = this->await_commit()) return err;
+        this->committing = this->unconfirmed.size();
+        this->committing_bytes = this->unconfirmed_bytes;
+        this->commit_started = this->clock();
+        const auto err = writer.start_commit([this, id = ++this->commit_id] {
+            const auto at = this->clock();
+            {
+                std::lock_guard lock(this->mu);
+                this->answered_id = id;
+                this->answered_at = at;
+            }
+            this->cv.notify_one();
+        });
+        if (err) return err;
+        // A writer that waits for the Core in start_commit has the answer now.
+        this->settle_commit();
         return x::errors::NIL;
     }
 
@@ -4177,9 +4249,9 @@ class Forwarder {
                 this->cv.notify_one();
             });
             x::errors::Error op_err;
-            // A live commit and a slice each hold back live frames for a round trip, so
-            // the frames queued during the commit go before the next slice. That slice
-            // then runs even after another commit, so the backlog always moves.
+            // A slice holds back live frames for a round trip, and a commit can too, at
+            // a bound. So the frames queued meanwhile go before the next slice. That
+            // slice then runs even after another commit, so the backlog always moves.
             bool live_first = false;
             auto confirmed = this->confirmed_at;
             while (!op_err) {
@@ -4217,6 +4289,8 @@ class Forwarder {
                 this->current = nullptr;
             }
             watcher.join();
+            // The Core can confirm a commit just before the stream ends.
+            this->settle_commit();
             if (this->on_close) this->on_close();
             {
                 std::lock_guard lock(this->mu);

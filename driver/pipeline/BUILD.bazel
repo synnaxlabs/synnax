@@ -53,6 +53,7 @@ cc_test(
         "//core/pkg/transport/grpc:control_grpc",
         "//driver/pipeline",
         "//freighter/cpp:freighter",
+        "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
