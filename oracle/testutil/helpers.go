@@ -14,8 +14,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
-	"runtime"
 	"strings"
 
 	"github.com/onsi/ginkgo/v2"
@@ -135,31 +133,10 @@ func MustContentOf(resp *plugin.Response, pathSuffix string) string {
 // are bypassed: as root on Unix, or with the backup privilege enabled on Windows.
 func DenyDirRead(ctx context.Context, dir string) {
 	ginkgo.GinkgoHelper()
-	if runtime.GOOS == "windows" {
-		// chmod cannot remove read permission on Windows; deny the Everyone SID
-		// (S-1-1-0) list-directory access via an ACL entry instead.
-		gomega.Expect(
-			exec.CommandContext(ctx, "icacls", dir, "/deny", "*S-1-1-0:(RD)").Run(),
-		).To(gomega.Succeed())
-		ginkgo.DeferCleanup(func(ctx context.Context) {
-			gomega.Expect(
-				exec.CommandContext(ctx, "icacls", dir, "/remove:d", "*S-1-1-0").Run(),
-			).To(gomega.Succeed())
-		})
-		// Git Bash enables the backup privilege for administrators, and Go opens
-		// directories with backup semantics, which skip the deny entry.
-		if _, err := os.ReadDir(dir); err == nil {
-			ginkgo.Skip("the backup privilege bypasses directory permissions")
-		}
-		return
-	}
 	if os.Geteuid() == 0 {
 		ginkgo.Skip("filesystem permissions are bypassed when running as root")
 	}
-	gomega.Expect(os.Chmod(dir, 0o000)).To(gomega.Succeed())
-	ginkgo.DeferCleanup(func() {
-		gomega.Expect(os.Chmod(dir, 0o755)).To(gomega.Succeed())
-	})
+	denyDirRead(ctx, dir)
 }
 
 // ContentExpectation provides fluent assertions for generated content.
