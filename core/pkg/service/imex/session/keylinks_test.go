@@ -135,8 +135,9 @@ var _ = Describe("ReportKeyLinks", func() {
 			"The file names the channels below by key, and a key can be another " +
 				"channel on another Core. Check each one before you use it.\n" +
 				"- `A.json`: key 5 is `Plant.igniter`\n- `B.json`: key 7\n\n" +
-				"The links below are empty, because this Core had no channel with the " +
-				"key in v0.62. Set each one before you use it.\n- `A.json`: key 6",
+				"The import left out the links below, because this Core had no " +
+				"channel with the key in v0.62. Link each one again before you use it." +
+				"\n- `A.json`: key 6",
 		))
 	})
 

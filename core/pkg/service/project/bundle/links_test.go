@@ -184,7 +184,7 @@ var _ = Describe("Channel links", func() {
 		}, name+".zip", readAll, func(access.Action, resource.ID) bool { return true }))
 		tx = DeferClose(db.OpenTx())
 		proj := MustSucceed(svc.Import(ctx, tx, b))
-		Expect(importedLogChannels(ctx, proj.Key)).To(Equal([]channel.Key{0}))
+		Expect(importedLogChannels(ctx, proj.Key)).To(BeEmpty())
 		var found []status.Status[any]
 		Expect(statusSvc.NewRetrieve[any]().
 			Where(status.MatchNames[any](name)).

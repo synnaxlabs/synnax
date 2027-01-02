@@ -72,6 +72,7 @@ var _ = Describe("Node", func() {
 			ctx SpecContext, open func(context.Context) testutil.Node, upgraded bool,
 		) {
 			n := open(ctx)
+			Expect(n.Channel.Reserve(ctx, nil)).To(Succeed())
 			for _, free := range []bool{true, false} {
 				key := MustSucceed(n.Channel.Allocate(ctx, 1, free))[0]
 				Expect(n.Channel.IssuedAtFirstOpen(key)).To(Equal(upgraded))

@@ -209,9 +209,10 @@ each linked channel, so edit the task after the import.
 
 A `.zip` project file, and a file that a script imports with no plan, import with no
 dialog. Such an import keeps a key only when this Core had the channel in Synnax 0.62,
-and leaves each other link empty. Then it stores one status, "Imported with links by
-channel key", which lists the channel of each link that it kept, and each empty link.
-Check the channels in the list before you use the import.
+and leaves out each other link. Then it stores one status, "Imported with links by
+channel key", which lists the channel of each link that it kept, and each link that it
+left out. A task keeps an empty slot for a link that the import left out. Check the
+channels in the list before you use the import.
 
 ### Files that use an index channel
 

@@ -83,8 +83,8 @@ func NewNode(ctx context.Context, overrides ...distribution.LayerConfig) Node {
 }
 
 // NewUpgradedNode opens a Node as NewNode does, over the storage that a Core of v0.62
-// left. Each key that the Node gives to a channel counts as one that the old Core gave
-// (channel.Service.IssuedAtFirstOpen).
+// left. Once the service layer opens on the Node, each key that the Node gives to a
+// channel counts as one that the old Core gave (channel.Service.IssuedAtFirstOpen).
 func NewUpgradedNode(ctx context.Context) Node {
 	ginkgo.GinkgoHelper()
 	store := testutil.DeferClose(

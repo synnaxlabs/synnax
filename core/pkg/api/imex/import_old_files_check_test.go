@@ -39,7 +39,7 @@ var _ = Describe("Import of an old line plot", func() {
 	It("Should keep the style of a line whose x channel is deleted", func(
 		ctx SpecContext,
 	) {
-		n := testutil.NewNode(ctx)
+		n := testutil.NewUpgradedNode(ctx)
 		db := n.DB
 		layer := MustOpenContext(svclayer.Open(ctx, n))
 		svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{

@@ -90,8 +90,8 @@ func ReportKeyLinks(
 	}
 	if len(dropped) > 0 {
 		parts = append(parts, listKeyLinks(
-			"The links below are empty, because this Core had no channel with the key "+
-				"in v0.62. Set each one before you use it.",
+			"The import left out the links below, because this Core had no channel with "+
+				"the key in v0.62. Link each one again before you use it.",
 			dropped,
 		))
 	}

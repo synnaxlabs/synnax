@@ -548,7 +548,7 @@ var _ = Describe("Channel links", func() {
 	It("Should empty the raw key of a channel that the Core never had in v0.62, and "+
 		"tell it", func(ctx SpecContext) {
 		id := MustSucceed(importLogAs(rootCtx(ctx), fmt.Sprint(ch)))
-		Expect(logChannels(ctx, id)).To(Equal([]channel.Key{0}))
+		Expect(logChannels(ctx, id)).To(BeEmpty())
 		var statuses []status.Status[any]
 		Expect(statusSvc.NewRetrieve[any]().Entries(&statuses).Exec(ctx, db)).
 			To(Succeed())
