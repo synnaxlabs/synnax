@@ -118,6 +118,7 @@ var _ = Describe("Upload", func() {
 		})).To(Succeed())
 		moved := dev
 		moved.Key = uuid.New()
+		moved.Handle = ""
 		moved.Name = "other-" + uuid.New().String()[:8]
 		moved.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

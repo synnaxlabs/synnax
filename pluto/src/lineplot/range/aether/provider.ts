@@ -9,7 +9,7 @@
 
 import { ranger, type Synnax } from "@synnaxlabs/client";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { bounds, box, TimeRange, TimeStamp, type xy } from "@synnaxlabs/x";
+import { bounds, box, TimeRange, TimeSpan, TimeStamp, type xy } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -123,8 +123,9 @@ export const STRIPS: render.Pass = { key: "strips", canvas: "upper2d" };
 export const TOOLTIP: render.Pass = { key: "rangeTooltip", canvas: "upper2d" };
 const PASSES = [STRIPS, TOOLTIP];
 
-// The longest delay setTimeout accepts. It fires a longer one at once.
-const MAX_DELAY = 2 ** 31 - 1;
+// A timer does not count the time that the computer sleeps, so a long wait draws again,
+// and reads the clock again, at this interval.
+const MAX_DELAY = TimeSpan.MINUTE.milliseconds;
 
 export class Provider
   extends aether.Leaf<typeof providerStateZ, InternalState>

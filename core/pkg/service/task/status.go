@@ -36,7 +36,7 @@ func Describe(err error) string {
 	if !errors.Is(err, validate.ErrValidation) {
 		return err.Error()
 	}
-	return Sentences(err) + " Change the config, then deploy the task."
+	return sentences(err) + " Change the config, then deploy the task."
 }
 
 // ErrorText returns the message of err with no validation suffix. Use it for a task
@@ -45,13 +45,13 @@ func ErrorText(err error) string {
 	return errors.MessageWithout(err, validate.ErrValidation)
 }
 
-// Sentences returns err as a sentence with no config path and no validation suffix, one
+// sentences returns err as a sentence with no config path and no validation suffix, one
 // line for each member of a joined err.
-func Sentences(err error) string {
+func sentences(err error) string {
 	if members := errors.UnwrapMulti(err); members != nil {
 		lines := make([]string, len(members))
 		for i, m := range members {
-			lines[i] = Sentences(m)
+			lines[i] = sentences(m)
 		}
 		return strings.Join(lines, "\n")
 	}

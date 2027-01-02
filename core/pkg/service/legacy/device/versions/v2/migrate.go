@@ -15,7 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/migrate"
-	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	groupv2 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -23,10 +23,10 @@ var Migration = migrate.NewEntry("v61_add_group", autoMigrateDevice)
 
 // MembersMigration sets the group of each stored device from the ontology edge that
 // placed it in a group.
-var MembersMigration = groupv1.NewMembersMigration(groupv1.MembersConfig[Key, *Device]{
+var MembersMigration = groupv2.NewMembersMigration(groupv2.MembersConfig[Key, *Device]{
 	Name:         "v61_device_group_membership",
 	Type:         resource.TypeDevice,
-	SetGroup:     func(e *Device, g groupv1.Key) { e.Group = &g },
+	SetGroup:     func(e *Device, g groupv2.Key) { e.Group = &g },
 	ProjectOwned: false,
 })
 

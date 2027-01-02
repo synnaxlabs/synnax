@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -42,6 +43,11 @@ type TableConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Status holds the status of each module, which a migration renames with its
+	// module.
+	//
+	// [REQUIRED]
+	Status *status.Service
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -53,6 +59,7 @@ var _ config.Config[TableConfig] = TableConfig{}
 // Override implements config.Config.
 func (c TableConfig) Override(other TableConfig) TableConfig {
 	c.DB = override.Nil(c.DB, other.DB)
+	c.Status = override.Nil(c.Status, other.Status)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -61,6 +68,7 @@ func (c TableConfig) Override(other TableConfig) TableConfig {
 func (c TableConfig) Validate() error {
 	v := validate.New()
 	v.NotNil("db", c.DB)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
@@ -73,7 +81,8 @@ type Table struct {
 	root    folder.Key
 	drifts  *gorp.Table[drift.Key, *drift.Record]
 	state   *actions.State[Key, Action]
-	resyncs *gorp.Attachment[Key]
+	// resyncs holds the Arcs whose channel lists can differ from their source.
+	resyncs *unsynced
 	// params returns the channel params of each standard flow function, built at its
 	// first call, since only a graph Arc reads them.
 	params func() channelParams
@@ -91,7 +100,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 	t := &Table{
 		indexes: newIndexes(),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		resyncs: gorp.NewAttachment[Key](),
+		resyncs: newUnsynced(),
 		params: sync.OnceValue(func() channelParams {
 			return newChannelParams(standardSymbols())
 		}),
@@ -115,7 +124,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			t.indexes.references(),
 			t.channelRefs.all(),
 		),
-		Migrations:      versions.NewMigrations(t.root),
+		Migrations:      versions.NewMigrations(t.root, cfg.Status),
 		Instrumentation: cfg.Instrumentation,
 		// A heal rewrites an Arc outside any Arc write, so the table sends the Arc as a
 		// create and resyncs it, as a write does.
@@ -123,7 +132,7 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 			key := a.Base().Key
 			t.state.Dispatcher().
 				Attach(tx, key, NewCreateAction(CreatePayload{Arc: *a}))
-			t.resyncs.Add(tx, key)
+			t.resyncs.add(tx, key)
 			return nil
 		},
 		// The program of an Arc holds the data type of each channel that it uses.
@@ -133,7 +142,8 @@ func OpenTable(ctx context.Context, cfgs ...TableConfig) (*Table, error) {
 				tx gorp.Tx,
 				a *Arc,
 			) error {
-				t.resyncs.Add(tx, a.Base().Key)
+				// The write changes no source, so the lists stay correct.
+				t.resyncs.attachment.Add(tx, a.Base().Key)
 				return nil
 			},
 		},

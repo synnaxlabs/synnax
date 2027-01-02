@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -667,4 +670,229 @@ TEST(MockServerTest, RemainingFailuresResetsOnRestart) {
     EXPECT_EQ(res4->status, 200);
 
     server.stop();
+}
+
+namespace {
+/// @returns the config of a server with one POST route at /run that requires a login.
+testutil::ServerConfig digest_config(testutil::DigestLogin login) {
+    auto cfg = text_config(Method::POST, "/run", "done");
+    login.username = "operator";
+    login.password = "launch";
+    cfg.digest = std::move(login);
+    return cfg;
+}
+
+class DigestAlgorithmTest : public testing::TestWithParam<testutil::DigestAlgorithm> {};
+}
+
+/// @brief it should accept a request that proves the password with each algorithm.
+TEST_P(DigestAlgorithmTest, AcceptsLogin) {
+    testutil::Server server(digest_config({.algorithms = {GetParam()}}));
+    ASSERT_NIL(server.start());
+
+    httplib::Client client(server.base_url());
+    client.set_digest_auth("operator", "launch");
+    const auto res = client.Post("/run?step=1", "go", "text/plain");
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->status, 200);
+    EXPECT_EQ(res->body, "done");
+
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    EXPECT_FALSE(reqs[0].accepted);
+    EXPECT_TRUE(reqs[1].accepted);
+    EXPECT_EQ(reqs[1].body, "go");
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    MockServerTest,
+    DigestAlgorithmTest,
+    testing::Values(testutil::DigestAlgorithm::MD5, testutil::DigestAlgorithm::SHA256)
+);
+
+/// @brief it should refuse a request with no login, and give each challenge in order.
+TEST(MockServerTest, DigestChallenges) {
+    testutil::Server server(digest_config(
+        {.algorithms =
+             {testutil::DigestAlgorithm::SHA256, testutil::DigestAlgorithm::MD5}}
+    ));
+    ASSERT_NIL(server.start());
+
+    httplib::Client client(server.base_url());
+    const auto res = client.Post("/run", "go", "text/plain");
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->status, 401);
+    ASSERT_EQ(res->get_header_value_count("WWW-Authenticate"), 2);
+    EXPECT_EQ(
+        res->get_header_value("WWW-Authenticate", "", 0),
+        R"(Digest realm="device", qop="auth", algorithm=SHA-256, nonce="nonce-0")"
+    );
+    EXPECT_EQ(
+        res->get_header_value("WWW-Authenticate", "", 1),
+        R"(Digest realm="device", qop="auth", algorithm=MD5, nonce="nonce-0")"
+    );
+}
+
+/// @brief it should refuse a wrong user name, a wrong password, and a Basic login.
+TEST(MockServerTest, DigestRefusesWrongLogin) {
+    testutil::Server server(digest_config({}));
+    ASSERT_NIL(server.start());
+
+    const std::vector<std::pair<std::string, std::string>> logins = {
+        {"operator", "wrong"},
+        {"wrong", "launch"},
+    };
+    for (const auto &[username, password]: logins) {
+        httplib::Client client(server.base_url());
+        client.set_digest_auth(username, password);
+        const auto res = client.Post("/run", "go", "text/plain");
+        ASSERT_NE(res, nullptr);
+        EXPECT_EQ(res->status, 401);
+    }
+    httplib::Client client(server.base_url());
+    client.set_basic_auth("operator", "launch");
+    const auto res = client.Post("/run", "go", "text/plain");
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->status, 401);
+    for (const auto &req: server.received_requests())
+        EXPECT_FALSE(req.accepted);
+}
+
+/// @brief it should accept a request with no login on an open route.
+TEST(MockServerTest, DigestOpenRoute) {
+    auto cfg = digest_config({});
+    cfg.routes[0].open = true;
+    testutil::Server server(cfg);
+    ASSERT_NIL(server.start());
+
+    httplib::Client client(server.base_url());
+    const auto res = client.Post("/run", "go", "text/plain");
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->status, 200);
+    ASSERT_EQ(server.received_requests().size(), 1);
+    EXPECT_TRUE(server.received_requests()[0].accepted);
+}
+
+/// @brief it should call a nonce stale after its last use, and refuse a count that it
+/// has seen.
+TEST(MockServerTest, DigestStaleNonce) {
+    testutil::Server server(digest_config({.nonce_uses = 2}));
+    ASSERT_NIL(server.start());
+
+    httplib::Client client(server.base_url());
+    const auto challenge = client.Post("/run", "go", "text/plain");
+    ASSERT_NE(challenge, nullptr);
+    std::map<std::string, std::string> params;
+    ASSERT_TRUE(httplib::detail::parse_www_authenticate(*challenge, params, false));
+
+    httplib::Request req;
+    req.method = "POST";
+    const auto post = [&](const std::size_t count) {
+        const auto header = httplib::detail::make_digest_authentication_header(
+            req,
+            "/run",
+            params,
+            count,
+            "cnonce",
+            "operator",
+            "launch"
+        );
+        return client.Post("/run", {header}, "go", "text/plain");
+    };
+    const auto first = post(1);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->status, 200);
+    const auto repeated = post(1);
+    ASSERT_NE(repeated, nullptr);
+    EXPECT_EQ(repeated->status, 401);
+    const auto second = post(2);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->status, 200);
+    const auto stale = post(3);
+    ASSERT_NE(stale, nullptr);
+    EXPECT_EQ(stale->status, 401);
+    EXPECT_TRUE(stale->get_header_value("WWW-Authenticate").ends_with(", stale=true"));
+}
+
+namespace {
+/// @returns the Authorization header that logs in to a POST to /run with the challenge
+/// in res.
+std::string digest_header(const httplib::Response &res) {
+    std::map<std::string, std::string> params;
+    EXPECT_TRUE(httplib::detail::parse_www_authenticate(res, params, false));
+    httplib::Request req;
+    req.method = "POST";
+    return httplib::detail::make_digest_authentication_header(
+               req,
+               "/run",
+               params,
+               1,
+               "cnonce",
+               "operator",
+               "launch"
+    )
+        .second;
+}
+}
+
+/// @brief it should refuse a nonce from before a restart, as a device that rebooted
+/// does, and give a new one.
+TEST(MockServerTest, DigestRestartForgetsNonces) {
+    testutil::Server server(digest_config({}));
+    ASSERT_NIL(server.start());
+    httplib::Client client(server.base_url());
+    const auto before = client.Post("/run", "go", "text/plain");
+    ASSERT_NE(before, nullptr);
+    const auto header = digest_header(*before);
+
+    server.stop();
+    ASSERT_NIL(server.start());
+    for (int i = 0; i < 2; i++) {
+        const auto
+            res = client.Post("/run", {{"Authorization", header}}, "go", "text/plain");
+        ASSERT_NE(res, nullptr);
+        EXPECT_EQ(res->status, 401);
+        EXPECT_NE(
+            res->get_header_value("WWW-Authenticate"),
+            before->get_header_value("WWW-Authenticate")
+        );
+        EXPECT_FALSE(res->get_header_value("WWW-Authenticate").contains("nonce-0"));
+    }
+}
+
+/// @brief it should refuse a login whose parameters are missing or malformed with a
+/// 401, and log the request.
+TEST(MockServerTest, DigestRefusesMalformedLogin) {
+    testutil::Server server(digest_config({}));
+    ASSERT_NIL(server.start());
+    httplib::Client client(server.base_url());
+    const std::string count = "nc=00000001";
+    const std::vector<std::pair<std::string, std::string>> changes = {
+        {count + ", ", ""},
+        {count, "nc="},
+        {count, "nc=0000000g"},
+        {count, "nc=-0000001"},
+        {count, "nc=1"},
+        {count, "nc=000000001"},
+        {R"(cnonce="cnonce", )", ""},
+        {"response=", "answer="},
+        {"username=", "user="},
+        {R"(uri="/run")", R"(uri="/run)"},
+    };
+    for (const auto &[from, to]: changes) {
+        server.clear_requests();
+        const auto challenge = client.Post("/run", "go", "text/plain");
+        ASSERT_NE(challenge, nullptr);
+        auto header = digest_header(*challenge);
+        const auto pos = header.find(from);
+        ASSERT_NE(pos, std::string::npos) << from;
+        header.replace(pos, from.size(), to);
+        const auto
+            res = client.Post("/run", {{"Authorization", header}}, "go", "text/plain");
+        ASSERT_NE(res, nullptr);
+        EXPECT_EQ(res->status, 401) << header;
+        const auto received = server.received_requests();
+        ASSERT_EQ(received.size(), 2) << header;
+        EXPECT_FALSE(received[1].accepted) << header;
+    }
 }

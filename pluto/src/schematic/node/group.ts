@@ -29,6 +29,7 @@ const createGroup = (
   symbols: string[],
 ): Group => ({
   key,
+  handle: key,
   scope: "schematic_symbol",
   name,
   Icon,

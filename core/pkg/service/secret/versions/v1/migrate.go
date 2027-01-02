@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v0"
 )
 
@@ -46,3 +47,15 @@ func NewMigration(rk rack.Key) gorp.Migration {
 		},
 	)
 }
+
+// NameMigration corrects the name of each stored secret that breaks the rule of
+// resource.Name.
+var NameMigration = resource.NewNameMigration[Key](
+	"Secret",
+	func(s *Secret) string { return s.Base().Name },
+	func(s *Secret, name string) {
+		base := s.Base()
+		base.Name = name
+		s.SetBase(base)
+	},
+)

@@ -22,8 +22,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/text"
 	"github.com/synnaxlabs/x/compare"
+	"github.com/synnaxlabs/x/handle"
+	"github.com/synnaxlabs/x/set"
 )
 
 // tableName names the Table table for references. Pass it as
@@ -60,6 +63,7 @@ type indexes struct {
 	rowsCellsBordersLeftColorKey     *gorp.KeyReference[Key, *Table, color.Key]
 	search                           *gorp.SearchIndex[Key, *Table]
 	sibling                          *gorp.UniqueIndex[Key, *Table, group.Sibling]
+	handleSibling                    *gorp.UniqueIndex[Key, *Table, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -513,6 +517,13 @@ func newIndexes() indexes {
 								}
 								targets = append(targets, *v3.Enumeration)
 							}
+						case ButtonCellConfig:
+							if v3.Enumeration != nil {
+								if targets == nil {
+									targets = make([]enumeration.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, *v3.Enumeration)
+							}
 						case SelectCellConfig:
 							if v3.Enumeration != nil {
 								if targets == nil {
@@ -530,6 +541,10 @@ func newIndexes() indexes {
 					for i12, v13 := range v11.Cells {
 						switch v14 := v13.Config.Variant.(type) {
 						case ReadoutCellConfig:
+							if v14.Enumeration != nil && *v14.Enumeration == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "enumeration"}
+							}
+						case ButtonCellConfig:
 							if v14.Enumeration != nil && *v14.Enumeration == t {
 								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "enumeration"}
 							}
@@ -551,6 +566,11 @@ func newIndexes() indexes {
 								v6.Enumeration = nil
 							}
 							e.Rows[i4].Cells[i5].Config.Variant = v6
+						case ButtonCellConfig:
+							if v6.Enumeration != nil && *v6.Enumeration == t {
+								v6.Enumeration = nil
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
 						case SelectCellConfig:
 							if v6.Enumeration != nil && *v6.Enumeration == t {
 								v6.Enumeration = nil
@@ -565,6 +585,10 @@ func newIndexes() indexes {
 					e.Rows[i15].Cells = slices.DeleteFunc(e.Rows[i15].Cells, func(v16 Cell) bool {
 						switch v17 := v16.Config.Variant.(type) {
 						case ReadoutCellConfig:
+							if v17.Enumeration != nil && *v17.Enumeration == t {
+								return true
+							}
+						case ButtonCellConfig:
 							if v17.Enumeration != nil && *v17.Enumeration == t {
 								return true
 							}
@@ -587,6 +611,13 @@ func newIndexes() indexes {
 					for i8 := range e.Rows[i7].Cells {
 						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
 						case ReadoutCellConfig:
+							if v9.Enumeration != nil {
+								if t, ok := to[*v9.Enumeration]; ok {
+									*v9.Enumeration = t
+								}
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						case ButtonCellConfig:
 							if v9.Enumeration != nil {
 								if t, ok := to[*v9.Enumeration]; ok {
 									*v9.Enumeration = t
@@ -1072,6 +1103,13 @@ func newIndexes() indexes {
 				for _, v1 := range e.Rows {
 					for _, v2 := range v1.Cells {
 						switch v3 := v2.Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v3.StateChannel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.StateChannel)
+							}
 						case SwitchCellConfig:
 							if v3.StateChannel != 0 {
 								if targets == nil {
@@ -1102,6 +1140,10 @@ func newIndexes() indexes {
 				for i10, v11 := range e.Rows {
 					for i12, v13 := range v11.Cells {
 						switch v14 := v13.Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v14.StateChannel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "state_channel"}
+							}
 						case SwitchCellConfig:
 							if v14.StateChannel == t {
 								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "state_channel"}
@@ -1123,6 +1165,11 @@ func newIndexes() indexes {
 				for i4 := range e.Rows {
 					for i5 := range e.Rows[i4].Cells {
 						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if v6.StateChannel == t {
+								v6.StateChannel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
 						case SwitchCellConfig:
 							if v6.StateChannel == t {
 								v6.StateChannel = 0
@@ -1151,6 +1198,11 @@ func newIndexes() indexes {
 				for i7 := range e.Rows {
 					for i8 := range e.Rows[i7].Cells {
 						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
+						case ButtonCellConfig:
+							if t, ok := to[v9.StateChannel]; ok {
+								v9.StateChannel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
 						case SwitchCellConfig:
 							if t, ok := to[v9.StateChannel]; ok {
 								v9.StateChannel = t
@@ -1690,10 +1742,11 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[Key, *Table](
 			"search",
 			func(e *Table) []string {
-				return []string{e.Name}
+				return []string{string(e.Handle), string(e.Name)}
 			},
 		),
-		sibling: group.NewNameIndex(tableName, siblingOf),
+		sibling:       group.NewNameIndex(tableName, siblingOf),
+		handleSibling: group.NewHandleIndex(tableName, handleSiblingOf),
 	}
 }
 
@@ -1722,6 +1775,33 @@ func (i indexes) named(
 	}
 }
 
+// handleSiblingOf returns the place of the handle of e among the Table
+// records.
+func handleSiblingOf(e *Table) (group.Sibling, bool) {
+	s := group.Sibling{Name: string(e.Handle)}
+	if e.Group != nil {
+		s.Parent = *e.Group
+	}
+	if e.Group == nil && e.Project != nil {
+		s.Project = *e.Project
+	}
+	return s, true
+}
+
+// handled returns table with the rule that keeps the handles of its records unique.
+func (i indexes) handled(
+	table *gorp.Table[Key, *Table],
+) group.HandledTable[Key, *Table] {
+	return group.HandledTable[Key, *Table]{
+		Type:      tableName,
+		Table:     table,
+		Index:     i.handleSibling,
+		SiblingOf: handleSiblingOf,
+		NameOf:    func(e *Table) string { return e.Name },
+		SetHandle: func(e *Table, handle handle.Handle) { e.Handle = handle },
+	}
+}
+
 // all returns the indexes packaged as a heterogeneous slice for registration
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, *Table] {
@@ -1729,6 +1809,7 @@ func (i indexes) all() []gorp.Index[Key, *Table] {
 		i.name,
 		i.search,
 		i.sibling,
+		i.handleSibling,
 	}
 }
 
@@ -1782,7 +1863,7 @@ func OrderByName(dir gorp.Direction) Order {
 // position of value and key.
 func OrderByNameAfter(
 	dir gorp.Direction,
-	value string,
+	value resource.Name,
 	key Key,
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, *Table] {
@@ -1842,6 +1923,18 @@ func (r Retrieve) Search(term string) Retrieve {
 func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Table] {
 		return gorp.MatchKeys[Key, *Table](keys...)
+	}
+}
+
+// MatchHandles returns a filter for
+// tables whose Handle matches any of the
+// provided values.
+func MatchHandles(vals ...handle.Handle) Filter {
+	return func(Retrieve) gorp.Filter[Key, *Table] {
+		want := set.New(vals...)
+		return gorp.Match(func(_ gorp.Context, e *Table) (bool, error) {
+			return want.Contains(e.Handle), nil
+		})
 	}
 }
 

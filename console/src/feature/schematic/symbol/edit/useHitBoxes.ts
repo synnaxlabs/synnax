@@ -78,9 +78,8 @@ export const useHitBoxes = ({
     const inFocus = new Set<Element>(
       shown === "" ? [] : Schematic.Node.Region.graphics(drawing, [shown]),
     );
-    boxedRef.current.forEach((el, i) =>
-      boxes.children[i]?.classList.toggle(BOX_FOCUSED_CLASS, inFocus.has(el)),
-    );
+    for (const [i, el] of boxedRef.current.entries())
+      boxes.children[i]?.classList.toggle(BOX_FOCUSED_CLASS, inFocus.has(el));
   };
   // The boxes zoom and pan with the drawing, so a pan never draws them again.
   useEffect(() => {

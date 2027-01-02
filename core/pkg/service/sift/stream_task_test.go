@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
 	"google.golang.org/grpc"
@@ -45,6 +46,11 @@ import (
 	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// brokenClock is a clock that panics when something reads it.
+type brokenClock struct{ xtime.Clock }
+
+func (brokenClock) Now() time.Time { panic("clock broke") }
 
 var _ = Describe("Stream task", func() {
 	var (
@@ -856,6 +862,23 @@ var _ = Describe("Stream task", func() {
 				))
 			})
 
+		It("Should fail only the task when the sync of its runs panics",
+			func(ctx SpecContext) {
+				cfg := factoryConfig()
+				// Only a retry reads the clock, and only the runs retry.
+				cfg.Retry.Clock = brokenClock{}
+				f = openFactory(cfg)
+				server.FailRuns(grpcstatus.Error(codes.Unavailable, "runs are down"))
+				start(ctx, streamConfig(l.Key))
+				endedRange(ctx, l.Key)
+				Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
+					HaveField("Variant", status.VariantError),
+					HaveField("Message", "Failed to run task"),
+					HaveField("Description", "task panicked: clock broke"),
+					HaveField("Details.Running", false),
+				))
+			})
+
 		It("Should warn about a run while Sift retries it", func(ctx SpecContext) {
 			clock := timetestutil.NewClock(time.Now())
 			f = openFactory(heldRetryConfig(clock))
@@ -1045,6 +1068,7 @@ var _ = Describe("Stream task", func() {
 			return rackSvc.NewWriter(tx).Create(ctx, &other)
 		})).To(Succeed())
 		dev.Key = uuid.New()
+		dev.Handle = ""
 		dev.Name = "other-" + uuid.New().String()[:8]
 		dev.Rack = other.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

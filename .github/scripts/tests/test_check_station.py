@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -160,6 +160,8 @@ class TestDifference:
             ("2.338.2", "2.339.1", True),
             ("26200.10248", "26200.9999", False),
             ("1:9.6p1-3ubuntu13.20", "1:9.6p1-3ubuntu13.21", True),
+            ("100 GB", "97 GB", False),
+            ("100 GB", "1204 GB", True),
         ],
     )
     def test_minimum(self, minimum: str, found: str, same: bool) -> None:
@@ -249,6 +251,16 @@ class TestReaders:
             ("opkg", {"opkg": "echo 'ntp - 4.2.8p17-r0.160 - Time'"}, Reading(OPKG)),
             ("opkg", {"opkg": "exit 0"}, Reading()),
             ("opkg", {"opkg": "echo no list >&2; exit 255"}, Reading(error="no list")),
+            (
+                "free-space",
+                {"df": "echo Filesystem; echo /dev/sda5 861000000 1 158000000 80% /"},
+                Reading("150 GB"),
+            ),
+            (
+                "free-space",
+                {"df": "echo no such disk >&2; exit 1"},
+                Reading(error="no such disk"),
+            ),
             ("unit", {"systemctl": "echo enabled"}, Reading("enabled")),
             ("unit", {"systemctl": "echo"}, Reading()),
             ("unit", {"systemctl": "echo no bus >&2; exit 1"}, Reading(error="no bus")),

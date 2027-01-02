@@ -319,6 +319,10 @@ type txState struct {
 	// deriving counts the calls of Derive that are running on the transaction. Only
 	// the goroutine that writes through the transaction touches it.
 	deriving int
+	// held holds the target hooks that wait while HoldTargetHooks runs its function on
+	// the transaction. It is nil otherwise. Only the goroutine that writes through the
+	// transaction touches it.
+	held *heldHooks
 	// moved holds the records whose owner a write changed since the last check of their
 	// links in Commit. Only the goroutine that writes through the transaction touches
 	// it.

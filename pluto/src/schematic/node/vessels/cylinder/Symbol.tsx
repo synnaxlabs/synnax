@@ -22,7 +22,7 @@ export const Symbol = (
     onConfigChange,
     config: { orientation = "left", fillColor, strokeColor, dimensions },
   } = props;
-  const resolve = Color.useResolve();
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
   return (
     <Shell.Shell
       {...props}
@@ -35,9 +35,9 @@ export const Symbol = (
     >
       <Cylinder
         orientation={orientation}
-        strokeColor={resolve(strokeColor)}
+        strokeColor={stroke}
         dimensions={dimensions}
-        fillColor={resolve(fillColor)}
+        fillColor={fill}
       />
     </Shell.Shell>
   );
@@ -49,12 +49,6 @@ export const Preview = ({
   fillColor,
   ...rest
 }: schematic.CylinderNodeConfig): ReactElement => {
-  const resolve = Color.useResolve();
-  return (
-    <Cylinder
-      {...rest}
-      strokeColor={resolve(strokeColor)}
-      fillColor={resolve(fillColor)}
-    />
-  );
+  const [stroke, fill] = Color.useValues([strokeColor, fillColor]);
+  return <Cylinder {...rest} strokeColor={stroke} fillColor={fill} />;
 };

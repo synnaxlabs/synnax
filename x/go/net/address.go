@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,6 +12,7 @@ package net
 
 import (
 	stdnet "net"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -24,7 +25,7 @@ import (
 // if s does not split into a host and a port, or if the port is not a number from 0 to
 // 65535. It does not check the host; call Validate for that.
 func Parse(s string) (Address, error) {
-	if stdnet.ParseIP(s) != nil {
+	if _, err := netip.ParseAddr(s); err == nil {
 		return Address{Host: s}, nil
 	}
 	if host, ok := strings.CutPrefix(s, "["); ok {

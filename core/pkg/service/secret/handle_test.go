@@ -15,19 +15,20 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/handle"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = svctestutil.DescribeHandles(func(
 	ctx SpecContext,
 ) svctestutil.Handles[secret.Key, *secret.Secret] {
 	env := newEnv(ctx)
+	tx := DeferClose(env.db.OpenTx())
 	return svctestutil.Handles[secret.Key, *secret.Secret]{
-		DB: env.db,
+		Tx: tx,
 		New: func(name string, h handle.Handle) *secret.Secret {
 			return &secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Key: uuid.New(), Name: name, Handle: h},
@@ -36,24 +37,17 @@ var _ = svctestutil.DescribeHandles(func(
 			}}
 		},
 		Handle: func(e *secret.Secret) handle.Handle { return e.Base().Handle },
-		Create: func(ctx context.Context, tx gorp.Tx, e *secret.Secret) error {
-			return env.svc.NewWriter(tx).Create(ctx, e, nil)
+		Create: func(ctx context.Context, e *secret.Secret, rename bool) error {
+			return env.svc.NewWriter(tx).WithRenameIfTaken(rename).Create(ctx, e, nil)
 		},
-		Stored: func(
-			ctx context.Context,
-			tx gorp.Tx,
-			key secret.Key,
-		) (*secret.Secret, error) {
-			var e secret.Secret
-			err := env.svc.NewRetrieve().
-				Where(secret.MatchKeys(key)).
-				Entry(&e).
-				Exec(ctx, tx)
-			return &e, err
+		SetHandle: func(ctx context.Context, key secret.Key, h handle.Handle) error {
+			_, err := env.svc.NewWriter(tx).Apply(ctx, key, secret.NewSetAction(
+				secret.SetPayload{Path: []string{"handle"}, Value: h},
+			))
+			return err
 		},
 		Matched: func(
 			ctx context.Context,
-			tx gorp.Tx,
 			where filter.String,
 		) ([]*secret.Secret, error) {
 			match, err := secret.MatchWhere(secret.Where{Handle: &where})

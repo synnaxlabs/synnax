@@ -10,9 +10,8 @@
 import "@/styles/main.css";
 import "@/styles/portal.css";
 
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Fact, Facts } from "@/ui/Facts";
 import { Root } from "@/ui/Root";
@@ -20,9 +19,15 @@ import { Root } from "@/ui/Root";
 const KEY = "0f2c6a7e-6b1a-4c1d-9c3e-1f1f0b7a2d11";
 
 describe("Facts", () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
-  it("should show a cut key in full on hover", async () => {
+  it("should show a cut key in full on hover", () => {
     render(
       <Root>
         <div style={{ width: 200 }}>
@@ -34,7 +39,11 @@ describe("Facts", () => {
     );
     const key = screen.getByText(KEY);
     expect(key.scrollWidth).toBeGreaterThan(key.clientWidth);
-    await userEvent.hover(key);
-    expect((await screen.findByRole("tooltip")).textContent).toBe(KEY);
+    fireEvent.pointerOver(key);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    expect(screen.getByRole("tooltip").textContent).toBe(KEY);
   });
 });

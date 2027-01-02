@@ -39,10 +39,9 @@ const tests: Test[] = [
 ];
 
 describe("getChannelNameID", () => {
-  tests.forEach(({ name, key, type, expected }) => {
+  for (const { name, key, type, expected } of tests)
     it(name, () => {
       const id = Task.getChannelNameID(key, type);
       expect(id).toBe(expected);
     });
-  });
 });

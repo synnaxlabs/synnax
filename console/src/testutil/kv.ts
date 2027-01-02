@@ -22,7 +22,7 @@ export class MemoryKV implements Session.Persist.SugaredKV {
   }
 
   async setMany(entries: Session.Persist.Entry[]): Promise<void> {
-    entries.forEach(({ key, value }) => this.store.set(key, value));
+    for (const { key, value } of entries) this.store.set(key, value);
   }
 
   async delete(key: string): Promise<void> {
@@ -30,7 +30,7 @@ export class MemoryKV implements Session.Persist.SugaredKV {
   }
 
   async deleteMany(keys: string[]): Promise<void> {
-    keys.forEach((key) => this.store.delete(key));
+    for (const key of keys) this.store.delete(key);
   }
 
   async length(): Promise<number> {

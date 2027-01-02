@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { mustAt } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Button } from "@/button";
@@ -39,16 +40,16 @@ describe("Caret.Disclosure", () => {
     const carets = await renderDisclosure(false);
     expect(carets).toHaveLength(4);
     for (const caret of carets) {
-      expect(computed(caret, "width")).toBe(computed(carets[0], "width"));
-      expect(computed(caret, "height")).toBe(computed(carets[0], "width"));
+      expect(computed(caret, "width")).toBe(computed(mustAt(carets, 0), "width"));
+      expect(computed(caret, "height")).toBe(computed(mustAt(carets, 0), "width"));
       expect(computed(caret, "color")).toBe(resolve("var(--pluto-gray-l9)"));
     }
   });
 
   it("should point right while closed and down while open", async () => {
-    const [closed] = await renderDisclosure(false);
+    const closed = mustAt(await renderDisclosure(false), 0);
     expect(closed.classList).toContain("lyra--location-right");
-    const [open] = await renderDisclosure(true);
+    const open = mustAt(await renderDisclosure(true), 0);
     expect(open.classList).toContain("lyra--location-bottom");
   });
 });

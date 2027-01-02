@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,13 +54,48 @@ func (w Writer) Create(ctx context.Context, r *Role) error {
 	if r.Internal && !w.allowInternal {
 		return errors.Wrap(validate.ErrValidation, "cannot create internal role")
 	}
-	if err := w.handled.Take(ctx, w.tx, r); err != nil {
+	if err := w.handled.Take(ctx, w.tx, r, w.named.RenameIfTaken); err != nil {
 		return err
 	}
+	return w.write(ctx, r, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, r)
+	})
+}
+
+// replace gives r the key of the stored role id and writes r in its place. It returns
+// an error wrapping query.ErrNotFound when there is none, and one wrapping
+// validate.ErrValidation when the stored role is built in and w does not allow internal
+// writes.
+func (w Writer) replace(ctx context.Context, id resource.ID, r *Role) (err error) {
+	if r.Key, err = KeyFromResourceID(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, r, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Role](r.Key)).
+		ChangeErr(func(_ gorp.Context, stored *Role) (*Role, error) {
+			if stored.Internal && !w.allowInternal {
+				return nil, errors.Wrapf(
+					validate.ErrValidation,
+					"cannot change built-in role %s",
+					stored.Name,
+				)
+			}
+			r.Handle, r.Internal = stored.Handle, stored.Internal
+			return r, nil
+		}).
+		Exec))
+}
+
+// write checks r, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	r *Role,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := r.Validate(); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, r); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Role: *r}))
