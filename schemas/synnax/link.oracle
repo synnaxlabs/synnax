@@ -222,3 +222,31 @@ Backups struct {
     @doc value  "is how this Core keeps backups of a linked Core."
     @go marshal
 }
+
+Traffic struct {
+    link     Key            {
+        @doc value "is the key of the link."
+    }
+    delay    telem.TimeSpan {
+        @doc value """
+            is the shortest time that a message took to the other Core and back in the
+            last one to two seconds. On a line that stays full, it includes the wait
+            behind other data.
+        """
+    }
+    sent     telem.Size     {
+        @doc value """
+            is how many bytes of copies this Core sends in a second, by the last 10
+            seconds. The copies that the other Core sends here are in its own traffic.
+        """
+    }
+    received telem.Size     {
+        @doc value """
+            is how many bytes of copies this Core reads back from the other one in a
+            second, by the last 10 seconds.
+        """
+    }
+
+    @doc value "is what goes over a link that is connected."
+    @py omit
+}

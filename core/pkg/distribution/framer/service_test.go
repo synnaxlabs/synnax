@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -236,6 +236,10 @@ var _ = Describe("Service", func() {
 			)))
 			MustSucceed2(w.Commit())
 			Expect(w.Close()).To(Succeed())
+		})
+
+		It("Should count the bytes of the samples and their stamps", func() {
+			Expect(svc.Recorded()).To(Equal(telem.Size(4 * 2 * 8)))
 		})
 
 		Describe("DiskUsage", func() {

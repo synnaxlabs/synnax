@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -233,6 +233,32 @@ func (s *Service) Retrieve(
 		res.Links[i].Status = st
 	}
 	return res, nil
+}
+
+type (
+	// RetrieveTrafficRequest is a request for the traffic of each connected link.
+	RetrieveTrafficRequest struct{}
+	// RetrieveTrafficResponse is a response to a RetrieveTrafficRequest.
+	RetrieveTrafficResponse struct {
+		// Traffic has an entry for each link that is connected and that the subject can
+		// retrieve.
+		Traffic []link.Traffic `json:"traffic"`
+	}
+)
+
+// RetrieveTraffic returns what goes over the connected links that the subject can
+// retrieve.
+func (s *Service) RetrieveTraffic(
+	_ context.Context,
+	snap bind.Snapshot,
+	_ RetrieveTrafficRequest,
+) (RetrieveTrafficResponse, error) {
+	return RetrieveTrafficResponse{Traffic: lo.Filter(
+		s.cfg.Link.Traffic(),
+		func(t link.Traffic, _ int) bool {
+			return snap.Allowed(link.ResourceID(t.Link))
+		},
+	)}, nil
 }
 
 // Connect takes the connection that another Core opens with r, and holds it until it

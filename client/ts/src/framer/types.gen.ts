@@ -84,6 +84,22 @@ export interface UnitSelectionZ extends UnitSelectionZSchema {}
  */
 export const unitSelectionZ: UnitSelectionZ = unitSelectionZSchema;
 export interface UnitSelection extends z.infer<typeof unitSelectionZ> {}
+const diskSpaceZSchema = z.object({
+  /** size is the size of the disk. */
+  size: telem.sizeZ,
+  /** free is the space that the Core can still use. */
+  free: telem.sizeZ,
+  /**
+   * reserve is the free space at which the Core stops saving samples. With zero it
+   * never stops.
+   */
+  reserve: telem.sizeZ,
+});
+type DiskSpaceZSchema = typeof diskSpaceZSchema;
+export interface DiskSpaceZ extends DiskSpaceZSchema {}
+/** DiskSpace is the space of the disk that holds the samples of a Core. */
+export const diskSpaceZ: DiskSpaceZ = diskSpaceZSchema;
+export interface DiskSpace extends z.infer<typeof diskSpaceZ> {}
 const deleteRequestZSchema = z.object({
   /** keys are the keys of the channels to delete samples from. */
   keys: channel.keyZ.array().default(() => []),
@@ -158,22 +174,6 @@ export interface UsageZ extends UsageZSchema {}
 /** Usage is the disk space of samples. */
 export const usageZ: UsageZ = usageZSchema;
 export interface Usage extends z.infer<typeof usageZ> {}
-const diskSpaceZSchema = z.object({
-  /** size is the size of the disk. */
-  size: telem.sizeZ,
-  /** free is the space that the Core can still use. */
-  free: telem.sizeZ,
-  /**
-   * reserve is the free space at which the Core stops saving samples. With zero it
-   * never stops.
-   */
-  reserve: telem.sizeZ,
-});
-type DiskSpaceZSchema = typeof diskSpaceZSchema;
-export interface DiskSpaceZ extends DiskSpaceZSchema {}
-/** DiskSpace is the space of the disk that holds the samples of a Core. */
-export const diskSpaceZ: DiskSpaceZ = diskSpaceZSchema;
-export interface DiskSpace extends z.infer<typeof diskSpaceZ> {}
 
 const previewDeleteRequestZSchema = deleteRequestZ.extend({
   keepRanges: z.boolean().default(false),
