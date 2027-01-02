@@ -10,6 +10,7 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Any, override
 
@@ -1049,6 +1050,29 @@ class TestWriterOptions:
         times = ("time_groups", "arrival_timed", "time_of")
         assert {k: config[k] for k in times if k in config} == sent
         assert len(unary.requests) == 1
+
+    @pytest.mark.parametrize("is_async", [False, True])
+    async def test_crude_persist_interval(self, is_async: bool) -> None:
+        """Should send a crude persist interval as nanoseconds."""
+        core = _WriterCore()
+        interval = timedelta(milliseconds=5)
+        async with connect(core) as client:
+            if is_async:
+                w = await client.open_async_writer(
+                    channels=1, auto_index_persist_interval=interval
+                )
+                await w.close()
+            else:
+
+                def open_and_close() -> None:
+                    client.open_writer(
+                        channels=1, auto_index_persist_interval=interval
+                    ).close()
+
+                # The Core shares the loop, so a call that blocks runs off it.
+                await asyncio.to_thread(open_and_close)
+        config = core.requests[0]["config"]
+        assert config["auto_index_persist_interval"] == 5 * 10**6
 
     async def test_one_call_write_arrival_timed(self) -> None:
         """Should open a one-call write with arrival_timed and send the samples."""

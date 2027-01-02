@@ -39,7 +39,7 @@ from synnax.framer.frame import (
     is_dataframe,
 )
 from synnax.framer.iterator import AsyncIterator, Iterator
-from synnax.framer.reader import Reader
+from synnax.framer.reader import Reader, to_time_ranges
 from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.times_with_data import times_with_data
 from synnax.framer.unit import UnitParams
@@ -138,7 +138,7 @@ class Client:
         mode: CrudeWriterMode = WriterMode.PERSIST_STREAM,
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
-        auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
+        auto_index_persist_interval: CrudeTimeSpan = TimeSpan.SECOND,
         time_groups: Sequence[channel.Params] | None = None,
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
@@ -182,8 +182,8 @@ class Client:
         :param auto_index_persist_interval: The least time between two saves of auto
         commits to the disk of the Core. When the Core stops without warning, it can
         lose the samples of the last interval. To save every auto commit, set it to
-        TimeSpan(-1). Zero gives the default of 1 second. The interval has no effect
-        when enable_auto_commit is False.
+        TimeSpan(-1). Zero gives the default of 1 second. A number counts nanoseconds.
+        The interval has no effect when enable_auto_commit is False.
         :param time_groups: The channels that share their times, as a list of groups.
         Each data channel is in one group, and a write holds all or none of the channels
         of a group. Without `time_groups`, all the channels of the writer share one
@@ -255,7 +255,7 @@ class Client:
         mode: CrudeWriterMode = WriterMode.PERSIST_STREAM,
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
-        auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
+        auto_index_persist_interval: CrudeTimeSpan = TimeSpan.SECOND,
         time_groups: Sequence[channel.Params] | None = None,
         arrival_timed: bool = False,
         time_of: channel.Key | str | channel.Payload | None = None,
@@ -308,7 +308,7 @@ class Client:
     @deprecate_positional("chunk_size", "reduction")
     def open_iterator(
         self,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         channels: channel.Params,
         *,
         chunk_size: int = 100000,
@@ -349,7 +349,7 @@ class Client:
 
     def _open_iterator(
         self,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         channels: channel.Params,
         chunk_size: int,
         reduction: Reduction | None,
@@ -375,7 +375,7 @@ class Client:
 
     async def open_async_iterator(
         self,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         channels: channel.Params,
         *,
         chunk_size: int = 100000,
@@ -535,7 +535,7 @@ class Client:
     @overload
     def read(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Key | str | channel.Payload,
         *,
         reduction: Reduction | None = None,
@@ -546,7 +546,7 @@ class Client:
     @overload
     def read(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: _FrameParams,
         *,
         reduction: Reduction | None = None,
@@ -557,7 +557,7 @@ class Client:
     @overload
     def read(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: list[channel.Key | str],
         *,
         reduction: Reduction | None = None,
@@ -568,7 +568,7 @@ class Client:
     @deprecate_positional("reduction")
     def read(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         *,
         reduction: Reduction | None = None,
@@ -577,8 +577,9 @@ class Client:
     ) -> MultiSeries | Frame:
         """Reads telemetry from the channels between the two timestamps.
 
-        :param tr: The time range to read from, or a sequence of time ranges in any
-        order. The samples of every range arrive in time order.
+        :param tr: The time range to read from, as a TimeRange or a (start, end) tuple,
+        or a sequence of time ranges in any order. The samples of every range
+        arrive in time order.
         :param channels: A channel, a key, or a name, or a sequence of them.
         :param reduction: How the Core reduces the samples of each channel. A
         StrideReduction keeps every factor-th sample. A LimitReduction reduces each
@@ -642,7 +643,7 @@ class Client:
     @deprecate_positional("dest", "reduction")
     def read_csv(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         *,
         dest: FilePath,
@@ -654,8 +655,9 @@ class Client:
         Reads telemetry from the channels between the two timestamps into a CSV file.
         The Core writes the CSV, so the client never holds the whole export in memory.
 
-        :param tr: The time range to read from, or a sequence of time ranges in any
-        order. The CSV has one header, then the rows of every range in time order.
+        :param tr: The time range to read from, as a TimeRange or a (start, end) tuple,
+        or a sequence of time ranges in any order. The CSV has one header,
+        then the rows of every range in time order.
         :param channels: The keys or names of the channels to read from.
         :param dest: The path of the CSV file to write. It must end in .csv.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
@@ -676,7 +678,7 @@ class Client:
     @deprecate_positional("dest", "reduction")
     def read_tdms(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         *,
         dest: FilePath,
@@ -689,8 +691,9 @@ class Client:
         file. The Core writes the file, so the client never holds the whole export in
         memory.
 
-        :param tr: The time range to read from, or a sequence of time ranges in any
-        order. The file holds the samples of every range in time order.
+        :param tr: The time range to read from, as a TimeRange or a (start, end) tuple,
+        or a sequence of time ranges in any order. The file holds the samples
+        of every range in time order.
         :param channels: The keys or names of the channels to read from.
         :param dest: The path of the TDMS file to write. It must end in .tdms.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
@@ -912,7 +915,7 @@ class Client:
     def disk_usage(
         self,
         channels: channel.Params | None = None,
-        time_ranges: Sequence[CrudeTimeRange] = (),
+        time_ranges: CrudeTimeRange | Sequence[CrudeTimeRange] = (),
         *,
         project: project_.Lookup | None = None,
     ) -> DiskUsage:
@@ -920,17 +923,19 @@ class Client:
         Returns the disk space that the data of channels uses.
         :param channels: channels to measure. By default, every channel that the user
             can read. An empty list asks the Core nothing, so the answer holds no disk.
-        :param time_ranges: time ranges to measure. By default, all time.
+        :param time_ranges: a time range to measure, or a sequence of them. By default,
+            all time.
         :param project: The project to read each channel name in, as in delete.
         :returns: the usage of each channel, and the size in each time range.
         """
         refs = [] if channels is None else channel.lookups(channels)
+        ranges = to_time_ranges(time_ranges)
         if channels is not None and len(refs) == 0:
             # The Core reads a request with no channels as one for every channel.
             return DiskUsage(
                 channels=[],
                 clocks=Usage(size=Size(0), deleted=Size(0)),
-                time_ranges=[Size(0) for _ in time_ranges],
+                time_ranges=[Size(0) for _ in ranges],
                 unread=[],
             )
         names = [r for r in refs if isinstance(r, str)]
@@ -944,7 +949,7 @@ class Client:
                     if project is None or len(names) == 0
                     else project_.look_up_key(self._unary_client, project)
                 ),
-                time_ranges=[TimeRange(tr) for tr in time_ranges],
+                time_ranges=ranges,
             ),
             DiskUsage,
         )

@@ -12,19 +12,28 @@ import json
 import pathlib
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from nptdms import TdmsChannel, TdmsFile, TdmsGroup, types
+from pydantic import BaseModel
 
 import synnax as sy
+from freighter import Middleware
+from synnax.channel.payload import Payload
+from synnax.channel.retrieve import Retriever
+from synnax.framer.reader import Reader
 from tests.channel import create_stored
+from tests.framer import ChannelUnaryClient
 from tests.user import create_user_client
+from x.exceptions import Registry
+from x.fs import FilePath
 from x.strings import random_name
-from x.telem import CrudeSeries, seconds_linspace
+from x.telem import CrudeSeries, CrudeTimeRange, seconds_linspace
 
 _TDMS_EPOCH_OFFSET = 2082844800
 
@@ -90,6 +99,104 @@ def _tdms_segment_count(content: bytes) -> int:
         count += 1
     assert pos == len(content)
     return count
+
+
+class _RecordingFileTransport:
+    """Records each read request, and answers a read with no samples."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+
+    def use(self, *middleware: Middleware) -> None:
+        raise NotImplementedError
+
+    def upload[R: BaseModel](
+        self,
+        target: str,
+        req: FilePath,
+        res_t: type[R],
+        *,
+        params: Mapping[str, object] | None = None,
+        content_type: str | None = None,
+    ) -> R:
+        raise NotImplementedError
+
+    def download(self, target: str, req: BaseModel, *, dest: FilePath) -> None:
+        self.requests.append(req.model_dump())
+
+    @contextmanager
+    def stream(
+        self, target: str, req: BaseModel, *, accept: str
+    ) -> Iterator[Iterator[bytes]]:
+        self.requests.append(req.model_dump())
+        yield iter([bytes([1, 0, 0, 0, 0])])
+
+
+_FIRST = {"start": 1, "end": 2}
+_SECOND = {"start": 3, "end": 4}
+
+
+@pytest.mark.framer
+@pytest.mark.reader
+class TestReaderTimeRanges:
+    @pytest.fixture
+    def transport(self) -> _RecordingFileTransport:
+        return _RecordingFileTransport()
+
+    @pytest.fixture
+    def reader(self, transport: _RecordingFileTransport) -> Reader:
+        ch = Payload(key=1, name="a", data_type=sy.DataType.FLOAT64)
+        return Reader(
+            retriever=Retriever(client=ChannelUnaryClient([ch])),
+            file_transport=transport,
+            registry=Registry(),
+        )
+
+    @pytest.mark.parametrize(
+        ("tr", "sent"),
+        [
+            (sy.TimeRange(1, 2), [_FIRST]),
+            ((1, 2), [_FIRST]),
+            ((1, np.datetime64(1, "s")), [{"start": 1, "end": 10**9}]),
+            (_FIRST, [_FIRST]),
+            ([sy.TimeRange(1, 2), (3, 4)], [_FIRST, _SECOND]),
+            ((sy.TimeRange(1, 2), sy.TimeRange(3, 4)), [_FIRST, _SECOND]),
+            (((1, 2), (3, 4)), [_FIRST, _SECOND]),
+            ((_FIRST, _SECOND), [_FIRST, _SECOND]),
+            ([(1, 2)], [_FIRST]),
+            ([], []),
+            ((), []),
+        ],
+    )
+    def test_crude(
+        self,
+        reader: Reader,
+        transport: _RecordingFileTransport,
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
+        sent: list[dict[str, int]],
+    ) -> None:
+        """Should read a tuple as one time range, unless its items are time ranges."""
+        reader.read(tr, 1)
+        reader.read_csv(tr, 1, dest="out.csv")
+        reader.read_tdms(tr, 1, dest="out.tdms")
+        assert [req["time_ranges"] for req in transport.requests] == [sent] * 3
+
+    def test_generator(
+        self, reader: Reader, transport: _RecordingFileTransport
+    ) -> None:
+        """Should read each time range of an iterable that runs out after one pass."""
+        ranges: Any = (sy.TimeRange(s, s + 1) for s in (1, 3))
+        reader.read(ranges, 1)
+        assert transport.requests[0]["time_ranges"] == [_FIRST, _SECOND]
+
+    @pytest.mark.parametrize("tr", [[1, 2], [sy.TimeRange(1, 2), 3], "2026-12-31"])
+    def test_not_a_time_range(
+        self, reader: Reader, transport: _RecordingFileTransport, tr: Any
+    ) -> None:
+        """Should refuse a sequence that holds a timestamp, and send no request."""
+        with pytest.raises(sy.ValidationError, match=r"\(start, end\) tuple"):
+            reader.read(tr, 1)
+        assert transport.requests == []
 
 
 @pytest.mark.framer

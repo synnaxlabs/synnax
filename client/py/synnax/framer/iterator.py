@@ -32,7 +32,15 @@ from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.common import drain, drop, drop_on_failure
 from synnax.framer.frame import Frame, FramePayload
-from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
+from synnax.telem import (
+    CrudeTimeRange,
+    CrudeTimeSpan,
+    CrudeTimestamp,
+    Reduction,
+    TimeRange,
+    TimeSpan,
+    Timestamp,
+)
 
 AUTO_SPAN = TimeSpan(-1)
 
@@ -152,7 +160,7 @@ class Iterator:
     def __init__(
         self,
         *,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         client: StreamClient,
         adapter: ReadFrameAdapter,
         chunk_size: int = 100000,
@@ -160,7 +168,7 @@ class Iterator:
         instrumentation: Instrumentation = NOOP,
         untimed: bool = False,
     ) -> None:
-        self.tr = tr
+        self.tr = TimeRange(tr)
         self.instrumentation = instrumentation
         self._adapter = adapter
         client = client.with_codec(_WSIteratorCodec(self._adapter.codec))
@@ -185,31 +193,31 @@ class Iterator:
         )
         self.value = Frame()
 
-    def next(self, span: TimeSpan) -> bool:
+    def next(self, span: CrudeTimeSpan) -> bool:
         """Reads the next time span of telemetry for each channel in the iterator.
 
-        :param span: The span of time to read. A negative span is equivalent to calling
-        prev with the absolute value of the span. If AUTO_SPAN is provided, the iterator
-        will automatically determine the span of time to read. This is useful for
-        iterating quickly over an entire time range.
+        :param span: The span of time to read. A number counts nanoseconds. A negative
+        span is equivalent to calling prev with the absolute value of the span. If
+        AUTO_SPAN is provided, the iterator will automatically determine the span of
+        time to read. This is useful for iterating quickly over an entire time range.
 
         :returns: False if a segment satisfying the request can't be found for a
         particular channel or the iterator has accumulated an error.
         """
-        return self._exec(_Request(command=_Command.NEXT, span=span))
+        return self._exec(_Request(command=_Command.NEXT, span=TimeSpan(span)))
 
-    def prev(self, span: TimeSpan) -> bool:
+    def prev(self, span: CrudeTimeSpan) -> bool:
         """Reads the previous time span of telemetry for each channel in the iterator.
 
-        :param span: The span of time to read. A negative span is equivalent to calling
-        next with the absolute value of the span. If AUTO_SPAN is provided, the iterator
-        will automatically determine the span of time to read. This is useful for
-        iterating quickly over an entire time range.
+        :param span: The span of time to read. A number counts nanoseconds. A negative
+        span is equivalent to calling next with the absolute value of the span. If
+        AUTO_SPAN is provided, the iterator will automatically determine the span of
+        time to read. This is useful for iterating quickly over an entire time range.
 
         :returns: False if a segment satisfying the request can't be found for a
         particular channel or the iterator has accumulated an error.
         """
-        return self._exec(_Request(command=_Command.PREV, span=span))
+        return self._exec(_Request(command=_Command.PREV, span=TimeSpan(span)))
 
     def seek_first(self) -> bool:
         """Seeks the iterator to the first segment in the time range, but does not read
@@ -231,7 +239,7 @@ class Iterator:
         """
         return self._exec(_Request(command=_Command.SEEK_LAST))
 
-    def seek_le(self, stamp: Timestamp) -> bool:
+    def seek_le(self, stamp: CrudeTimestamp) -> bool:
         """Seeks the iterator to the first segment whose start is less than or equal to
         the provided timestamp. Also invalidates the iterator. The iterator will not be
         considered valid until a call to next or prev.
@@ -239,9 +247,9 @@ class Iterator:
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
         """
-        return self._exec(_Request(command=_Command.SEEK_LE, stamp=stamp))
+        return self._exec(_Request(command=_Command.SEEK_LE, stamp=Timestamp(stamp)))
 
-    def seek_ge(self, stamp: Timestamp) -> bool:
+    def seek_ge(self, stamp: CrudeTimestamp) -> bool:
         """Seeks the iterator to the first segment whose start is greater than or equal
         to the provided timestamp. Also invalidates the iterator. The iterator will not
         be considered valid until a call to next or prev.
@@ -249,7 +257,7 @@ class Iterator:
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
         """
-        return self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
+        return self._exec(_Request(command=_Command.SEEK_GE, stamp=Timestamp(stamp)))
 
     def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False
@@ -333,13 +341,13 @@ class AsyncIterator:
     def __init__(
         self,
         *,
-        tr: TimeRange,
+        tr: CrudeTimeRange,
         client: AsyncStreamClient,
         adapter: ReadFrameAdapter,
         chunk_size: int = 100000,
         reduction: Reduction | None = None,
     ) -> None:
-        self.tr = tr
+        self.tr = TimeRange(tr)
         self.value = Frame()
         self._client = client
         self._adapter = adapter
@@ -363,31 +371,31 @@ class AsyncIterator:
                 )
             )
 
-    async def next(self, span: TimeSpan) -> bool:
+    async def next(self, span: CrudeTimeSpan) -> bool:
         """Reads the next time span of telemetry for each channel in the iterator.
 
-        :param span: The span of time to read. A negative span is equivalent to calling
-        prev with the absolute value of the span. If AUTO_SPAN is provided, the iterator
-        will automatically determine the span of time to read. This is useful for
-        iterating quickly over an entire time range.
+        :param span: The span of time to read. A number counts nanoseconds. A negative
+        span is equivalent to calling prev with the absolute value of the span. If
+        AUTO_SPAN is provided, the iterator will automatically determine the span of
+        time to read. This is useful for iterating quickly over an entire time range.
 
         :returns: False if a segment satisfying the request can't be found for a
         particular channel or the iterator has accumulated an error.
         """
-        return await self._exec(_Request(command=_Command.NEXT, span=span))
+        return await self._exec(_Request(command=_Command.NEXT, span=TimeSpan(span)))
 
-    async def prev(self, span: TimeSpan) -> bool:
+    async def prev(self, span: CrudeTimeSpan) -> bool:
         """Reads the previous time span of telemetry for each channel in the iterator.
 
-        :param span: The span of time to read. A negative span is equivalent to calling
-        next with the absolute value of the span. If AUTO_SPAN is provided, the iterator
-        will automatically determine the span of time to read. This is useful for
-        iterating quickly over an entire time range.
+        :param span: The span of time to read. A number counts nanoseconds. A negative
+        span is equivalent to calling next with the absolute value of the span. If
+        AUTO_SPAN is provided, the iterator will automatically determine the span of
+        time to read. This is useful for iterating quickly over an entire time range.
 
         :returns: False if a segment satisfying the request can't be found for a
         particular channel or the iterator has accumulated an error.
         """
-        return await self._exec(_Request(command=_Command.PREV, span=span))
+        return await self._exec(_Request(command=_Command.PREV, span=TimeSpan(span)))
 
     async def seek_first(self) -> bool:
         """Seeks the iterator to the first segment in the time range, but does not read
@@ -409,7 +417,7 @@ class AsyncIterator:
         """
         return await self._exec(_Request(command=_Command.SEEK_LAST))
 
-    async def seek_le(self, stamp: Timestamp) -> bool:
+    async def seek_le(self, stamp: CrudeTimestamp) -> bool:
         """Seeks the iterator to the first segment whose start is less than or equal to
         the provided timestamp. Also invalidates the iterator. The iterator will not be
         considered valid until a call to next or prev.
@@ -417,9 +425,11 @@ class AsyncIterator:
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
         """
-        return await self._exec(_Request(command=_Command.SEEK_LE, stamp=stamp))
+        return await self._exec(
+            _Request(command=_Command.SEEK_LE, stamp=Timestamp(stamp))
+        )
 
-    async def seek_ge(self, stamp: Timestamp) -> bool:
+    async def seek_ge(self, stamp: CrudeTimestamp) -> bool:
         """Seeks the iterator to the first segment whose start is greater than or equal
         to the provided timestamp. Also invalidates the iterator. The iterator will not
         be considered valid until a call to next or prev.
@@ -427,7 +437,9 @@ class AsyncIterator:
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
         """
-        return await self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
+        return await self._exec(
+            _Request(command=_Command.SEEK_GE, stamp=Timestamp(stamp))
+        )
 
     async def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False

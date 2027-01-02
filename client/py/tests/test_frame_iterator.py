@@ -10,6 +10,7 @@
 import asyncio
 from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any, override
 
 import numpy as np
@@ -429,6 +430,38 @@ class TestAsyncIteratorLoop:
             )
             await end_open(core, opening, invalid=True)
             assert isinstance(opening.exception(), pydantic.ValidationError)
+
+    @pytest.mark.parametrize("is_async", [False, True])
+    async def test_crude_times(self, is_async: bool) -> None:
+        """Should send a crude time range, crude spans, and crude timestamps as
+        nanoseconds."""
+        core = _IteratorCore()
+        async with connect(core) as client:
+            if is_async:
+                a = await client.open_async_iterator((1, np.datetime64(1, "s")), 1)
+                await a.next(timedelta(seconds=1))
+                await a.prev(5)
+                await a.seek_le(datetime.fromtimestamp(2, UTC))
+                await a.seek_ge(np.datetime64(3, "s"))
+                await a.close()
+            else:
+
+                def run() -> None:
+                    bounds = {"start": 1, "end": sy.TimeSpan.SECOND}
+                    with client.open_iterator(bounds, 1) as i:
+                        i.next(timedelta(seconds=1))
+                        i.prev(5)
+                        i.seek_le(datetime.fromtimestamp(2, UTC))
+                        i.seek_ge(np.datetime64(3, "s"))
+
+                # The Core shares the loop, so a call that blocks runs off it.
+                await asyncio.to_thread(run)
+        first, following, previous, before, after = core.requests
+        assert first["bounds"] == {"start": 1, "end": 10**9}
+        assert following["span"] == 10**9
+        assert previous["span"] == 5
+        assert before["stamp"] == 2 * 10**9
+        assert after["stamp"] == 3 * 10**9
 
     async def test_close_during_loop(self) -> None:
         """Should let the waiting read finish, then fail the loop and close."""

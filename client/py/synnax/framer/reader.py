@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 from pydantic import BaseModel
 
@@ -17,11 +17,11 @@ import synnax.channel.payload as channel
 from freighter import FileTransport
 from synnax import project as project_
 from synnax.channel.retrieve import Retriever
-from synnax.exceptions import UnexpectedError
+from synnax.exceptions import UnexpectedError, ValidationError
 from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.frame import Frame
 from synnax.framer.unit import UnitParams
-from synnax.telem import Reduction, StrideReduction, TimeRange
+from synnax.telem import CrudeTimeRange, Reduction, StrideReduction, TimeRange
 from x.exceptions import ExceptionPayload, Registry
 from x.fs import FilePath
 
@@ -61,7 +61,7 @@ class Reader:
 
     def read(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         *,
         reduction: Reduction | None = None,
@@ -96,7 +96,7 @@ class Reader:
         req = _Request(
             keys=adapter.keys,
             untimed_keys=adapter.keys if untimed else [],
-            time_ranges=_time_ranges(tr),
+            time_ranges=to_time_ranges(tr),
             reduction=reduction,
             contiguous=True,
             latest=min(latest, _MAX_LATEST),
@@ -116,7 +116,7 @@ class Reader:
 
     def read_csv(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         *,
         dest: FilePath,
@@ -148,7 +148,7 @@ class Reader:
 
     def read_tdms(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         *,
         dest: FilePath,
@@ -178,7 +178,7 @@ class Reader:
 
     def _read_file(
         self,
-        tr: TimeRange | Sequence[TimeRange],
+        tr: CrudeTimeRange | Sequence[CrudeTimeRange],
         channels: channel.Params,
         dest: FilePath,
         reduction: StrideReduction | None,
@@ -189,15 +189,35 @@ class Reader:
         adapter.open(channels, unit)
         req = _Request(
             keys=adapter.keys,
-            time_ranges=_time_ranges(tr),
+            time_ranges=to_time_ranges(tr),
             reduction=reduction,
             units=adapter.take_units(),
         )
         self._file.download(_ENDPOINT, req, dest=dest)
 
 
-def _time_ranges(tr: TimeRange | Sequence[TimeRange]) -> list[TimeRange]:
-    return [tr] if isinstance(tr, TimeRange) else list(tr)
+def to_time_ranges(tr: CrudeTimeRange | Sequence[CrudeTimeRange]) -> list[TimeRange]:
+    """Returns the time ranges in tr. A tuple is one (start, end) time range, unless it
+    is empty or its first item is a time range.
+
+    :raises ValidationError: If an item of a sequence is not a time range.
+    """
+    if isinstance(tr, (TimeRange, Mapping)):
+        return [TimeRange(tr)]
+    if isinstance(tr, tuple) and len(tr) > 0 and not _is_time_range(tr[0]):
+        return [TimeRange(tr)]
+    items = list(tr)
+    for item in items:
+        if not _is_time_range(item):
+            raise ValidationError(
+                f"{item!r} is not a time range. Give one time range as a (start, end) "
+                "tuple."
+            )
+    return [TimeRange(item) for item in items]
+
+
+def _is_time_range(value: object) -> bool:
+    return isinstance(value, (TimeRange, tuple, Mapping))
 
 
 def _records(body: Iterator[bytes], registry: Registry) -> Iterator[tuple[int, bytes]]:

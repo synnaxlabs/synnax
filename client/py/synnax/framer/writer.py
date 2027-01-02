@@ -37,7 +37,13 @@ from synnax.framer.codec import (
 )
 from synnax.framer.common import drop, drop_on_failure
 from synnax.framer.frame import CrudeFrame, FramePayload, K
-from synnax.telem import CrudeSeries, CrudeTimestamp, TimeSpan, Timestamp
+from synnax.telem import (
+    CrudeSeries,
+    CrudeTimeSpan,
+    CrudeTimestamp,
+    TimeSpan,
+    Timestamp,
+)
 from x.control import Authority, CrudeAuthority, WriterSubject
 from x.exceptions import Error, Registry
 from x.lists import normalize
@@ -173,7 +179,7 @@ def open_config(
     mode: CrudeWriterMode,
     err_on_unauthorized: bool,
     enable_auto_commit: bool,
-    auto_index_persist_interval: TimeSpan,
+    auto_index_persist_interval: CrudeTimeSpan,
     arrival_timed: bool,
 ) -> WriterConfig:
     """Returns the config that opens a writer on the channels of adapter, under a new
@@ -187,7 +193,7 @@ def open_config(
         mode=_parse_writer_mode(mode),
         err_on_unauthorized=err_on_unauthorized,
         enable_auto_commit=enable_auto_commit,
-        auto_index_persist_interval=auto_index_persist_interval,
+        auto_index_persist_interval=TimeSpan(auto_index_persist_interval),
         time_groups=adapter.time_groups,
         arrival_timed=arrival_timed,
         time_of=adapter.time_of,
@@ -287,7 +293,7 @@ class Writer:
         mode: CrudeWriterMode = WriterMode.PERSIST_STREAM,
         err_on_unauthorized: bool = False,
         enable_auto_commit: bool = True,
-        auto_index_persist_interval: TimeSpan = TimeSpan.SECOND,
+        auto_index_persist_interval: CrudeTimeSpan = TimeSpan.SECOND,
         arrival_timed: bool = False,
         group: int = 0,
     ) -> None:
