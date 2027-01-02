@@ -182,6 +182,23 @@ func (w *unitWriter) taken(node antlr.ParserRuleContext, left *types.Unit) *type
 	return types.CommonUnit(left, unit)
 }
 
+// held returns the unit that node has in the new text. A sum there keeps the unit of its
+// first operands, because drop takes off each later one that does not fit.
+func (w *unitWriter) held(node antlr.ParserRuleContext) *types.Unit {
+	operands := children[antlr.ParserRuleContext](node)
+	_, sum := node.(parser.IAdditiveExpressionContext)
+	if len(operands) != 1 && !sum {
+		return w.unit(node)
+	}
+	var unit *types.Unit
+	for _, operand := range operands {
+		if next := w.held(operand); !types.UnitsIncompatible(unit, next) {
+			unit = types.CommonUnit(unit, next)
+		}
+	}
+	return lo.CoalesceOrEmpty(unit, w.unit(node))
+}
+
 // read adds the wraps of node, in the order in which a v0.62 Core compiled it.
 func (w *unitWriter) read(node antlr.ParserRuleContext, in hint) {
 	switch n := node.(type) {
@@ -232,7 +249,11 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 	if w.typeOf(n).Unwrap().Kind != types.KindBool && (in.typed || !onlyLiterals(n)) {
 		start = hint{unit: w.taken(n, nil), typed: true}
 	}
-	left, series := w.unit(first), w.typeOf(first).Kind == types.KindSeries
+	unit := w.unit
+	if _, ok := n.(parser.IMultiplicativeExpressionContext); ok {
+		unit = w.held
+	}
+	left, series := unit(first), w.typeOf(first).Kind == types.KindSeries
 	if parser.GetLiteralNode(first) != nil && types.UnitsConvertible(left, start.unit) {
 		left = start.unit
 	}
@@ -242,7 +263,7 @@ func (w *unitWriter) chain(n antlr.ParserRuleContext, in hint) {
 		next := hint{unit: w.taken(operand, left), typed: true}
 		w.read(operand, next)
 		product, sum := op == "*" || op == "/", op == "+" || op == "-"
-		a, b := left, w.unit(operand)
+		a, b := left, unit(operand)
 		if sum && !series && b == nil && in.unit != nil &&
 			types.UnitsConvertible(left, next.unit) && next.unit.Equal(*in.unit) {
 			// An operand with no unit still gave the sum the unit that they met in.
