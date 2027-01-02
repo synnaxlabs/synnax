@@ -96,7 +96,7 @@ func NamedUnit(name string) (*Unit, bool) {
 		}
 		return u, true
 	}
-	factors := factorsIn(name, true)
+	factors := written(name, true)
 	u := newUnit(factors)
 	if u == nil || u.Scale == 0 {
 		return nil, false
@@ -112,7 +112,13 @@ var typeUnit = regexp.MustCompile(`^[A-Za-z_]\w*(\^\d+)?([*/][A-Za-z_]\w*(\^\d+)
 // kg/m/s^2 for kg/(m·s²), or nil when source has none.
 func SourceUnit(u *Unit) *Unit {
 	var top, bottom []string
-	for _, f := range split(u.Name, u.Scale != 0) {
+	factors := split(u.Name, u.Scale != 0)
+	above := lo.CountBy(factors, func(f factor) bool { return f.power > 0 })
+	if above == 1 && factors[0].power == 1 {
+		// A type names (mV/V)/psi as mV/V/psi.
+		factors = append(split(factors[0].unit.Symbol, true), factors[1:]...)
+	}
+	for _, f := range factors {
 		named := LiteralUnit(&Unit{Name: f.unit.Symbol})
 		if named == nil {
 			return nil
@@ -155,7 +161,7 @@ func ReadUnit(text string) *Unit {
 	if shared, ok := unit.Find(text); ok {
 		return fromShared(shared)
 	}
-	if u := newUnit(factorsIn(text, false)); u == nil || u.Scale != 0 {
+	if u := newUnit(written(text, false)); u == nil || u.Scale != 0 {
 		return u
 	}
 	return &Unit{Name: strings.TrimSpace(text)}
@@ -298,14 +304,20 @@ func multiply(factors []factor, u *Unit, power float64) []factor {
 func isGone(f factor) bool { return f.power == 0 }
 
 // cancel returns factors without the units of one kind that stand above and below the
-// line, and the size that they had, such as 1000 for the s/ms of psi·s/ms. A frequency
-// counts as one over a time. Text that names no unit has no kind.
+// line, and the size that they had, such as 1000 for the s/ms of psi·s/ms. Text that
+// names no unit has no kind.
 func cancel(factors []factor) (kept []factor, size float64) {
-	measures := func(f factor) (unit.Kind, float64) {
-		if f.unit.Kind == unit.KindFrequency {
-			return unit.KindTime, -f.power
+	// measures returns the kind and the power of f beside a unit of the kind other, and
+	// the power of f in one unit of that kind.
+	measures := func(f factor, other unit.Kind) (_ unit.Kind, power, each float64) {
+		switch {
+		case f.unit.Kind == unit.KindFrequency:
+			return unit.KindTime, -f.power, 1
+		case f.unit.Kind == unit.KindLength && other == unit.KindVolume:
+			return unit.KindVolume, math.Trunc(f.power / 3), 3
+		default:
+			return f.unit.Kind, f.power, 1
 		}
-		return f.unit.Kind, f.power
 	}
 	size = 1
 	take := func(f *factor, n float64) {
@@ -317,14 +329,14 @@ func cancel(factors []factor) (kept []factor, size float64) {
 	for i := range kept {
 		for j := range i {
 			a, b := &kept[i], &kept[j]
-			kindA, powerA := measures(*a)
-			kindB, powerB := measures(*b)
+			kindA, powerA, eachA := measures(*a, b.unit.Kind)
+			kindB, powerB, eachB := measures(*b, a.unit.Kind)
 			if kindA == "" || kindA != kindB || powerA*powerB >= 0 {
 				continue
 			}
 			shared := min(math.Abs(powerA), math.Abs(powerB))
-			take(a, shared)
-			take(b, shared)
+			take(a, shared*eachA)
+			take(b, shared*eachB)
 		}
 	}
 	return slices.DeleteFunc(kept, isGone), size
@@ -356,6 +368,21 @@ func factorsIn(text string, isArc bool) []factor {
 		last := &factors[len(factors)-1].unit
 		if force, ok := unit.Find(last.Symbol + "f"); ok {
 			*last = force
+		}
+	}
+	return factors
+}
+
+// written returns the factors of text that a person wrote. Math cancels units of one
+// kind, so text that has one alone above the line, and another below it, names a ratio:
+// mV/(V·psi) is mV/V over psi.
+func written(text string, isArc bool) []factor {
+	factors := factorsIn(text, isArc)
+	for i := 1; i < len(factors) && factors[i].power < 0; i++ {
+		name := nameOf([]factor{factors[0], factors[i]})
+		if ratio, ok := ratioIn(name, isArc); ok {
+			factors[0] = factor{ratio, 1}
+			return slices.Delete(factors, i, i+1)
 		}
 	}
 	return factors
