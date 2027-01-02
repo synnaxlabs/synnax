@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("Signals", func() {
@@ -177,8 +178,11 @@ var _ = Describe("Signals", func() {
 	})
 
 	It("Should fail to open when it cannot publish", func(ctx SpecContext) {
+		// A database takes each table once, and env.Provider already runs.
+		other := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(other.Run)
 		Expect(user.OpenService(ctx, user.ServiceConfig{
-			DB:      env.Node.DB,
+			DB:      other,
 			Signals: env.Provider,
 		})).Error().To(MatchError(ContainSubstring("after Run")))
 	})
