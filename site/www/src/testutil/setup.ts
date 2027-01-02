@@ -12,7 +12,13 @@ import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-// jsdom has no ResizeObserver, and Lyra's text input observes its own size.
-Object.assign(globalThis, { ResizeObserver });
+// jsdom has no ResizeObserver, and Lyra's text input observes its own size. It has no
+// matchMedia either, so no media query matches.
+const matchMedia = () => ({
+  matches: false,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+});
+Object.assign(globalThis, { ResizeObserver, matchMedia });
 failOnConsoleOutput();
 afterEach(cleanup);

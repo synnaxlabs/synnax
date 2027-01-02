@@ -194,6 +194,12 @@ const codeHtmls = EXAMPLES.map((example) => highlight(example.code, "arc"));
         animation: emergency-pulse 1s ease-in-out infinite;
     }
 
+    @media (prefers-reduced-motion: reduce) {
+        .automate-diagram-svg :is(.flow-line, .emergency-border) {
+            animation: none;
+        }
+    }
+
     @keyframes emergency-pulse {
         0%,
         100% {

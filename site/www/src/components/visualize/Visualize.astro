@@ -179,6 +179,24 @@ import LazyVideo from "@/components/common/LazyVideo.astro";
         margin-bottom: -7%;
     }
 
+    /* The videos show their controls, which the edge of a clip or the card would cover. */
+    @media (prefers-reduced-motion: reduce) {
+        .visualize-video--schematic {
+            margin-bottom: 0;
+        }
+
+        .visualize-lineplot-showcase::after {
+            display: none;
+        }
+
+        .visualize-lineplot-detail-container {
+            position: relative;
+            bottom: auto;
+            left: auto;
+            margin-top: var(--space-md);
+        }
+    }
+
     @media (width <= 900px) {
         .visualize-lineplot-detail-container {
             display: none;

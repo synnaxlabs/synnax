@@ -343,6 +343,13 @@ body {
     animation-play-state: var(--play-state, running);
 }
 
+@media (prefers-reduced-motion: reduce) {
+    .viz-dot--active::after {
+        transform: none;
+        animation: none;
+    }
+}
+
 @keyframes viz-dot-fill {
     from {
         transform: scaleX(0);

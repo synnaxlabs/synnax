@@ -125,6 +125,17 @@
         animation: blog-arc-branch-flicker 2s ease-in-out infinite 1.4s;
     }
 
+    @media (prefers-reduced-motion: reduce) {
+        .blog-arc polyline {
+            animation: none;
+        }
+
+        /* The brightest point of its flicker. */
+        .blog-arc [class^="blog-arc-branch"] {
+            opacity: 0.5;
+        }
+    }
+
     @keyframes blog-arc-flicker {
         0%,
         100% {

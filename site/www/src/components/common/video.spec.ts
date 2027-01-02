@@ -79,6 +79,16 @@ describe("video", () => {
     expect(second.autoplay).toBe(false);
   });
 
+  it("should show the controls and not play for a visitor who asks for less motion", () => {
+    const { load, scroll, videos } = setup();
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    scroll(videos[0], true);
+    expect(load.mock.calls).toEqual([[videos[0]]]);
+    expect(videos[0].autoplay).toBe(false);
+    expect(videos[0].controls).toBe(true);
+    expect(videos[0].preload).toBe("metadata");
+  });
+
   it("should stop observing a video once it loads", () => {
     const { observer, scroll, videos } = setup();
     scroll(videos[0], true);

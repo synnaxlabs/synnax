@@ -9,6 +9,8 @@
 
 import { type ReactElement, useId } from "react";
 
+import { useMotion } from "@/components/common/useMotion";
+
 const TICK_COUNT = 12;
 const CYCLE_DURATION = 4;
 const ROWS = 3;
@@ -40,6 +42,7 @@ export function ControlSystemGraphic({
   className?: string;
   size?: number;
 }): ReactElement {
+  const moving = useMotion();
   const rawId = useId();
   const id = rawId.replace(/[^a-zA-Z0-9]/g, "");
   const w = size;
@@ -110,8 +113,16 @@ export function ControlSystemGraphic({
                   fill="var(--pluto-gray-l9)"
                   opacity={0.2}
                 >
-                  <Flash attribute="opacity" values="0.2;1;0.2;0.2" begin={tickDelay} />
-                  <Flash attribute="r" values="4;6.4;4;4" begin={tickDelay} />
+                  {moving && (
+                    <>
+                      <Flash
+                        attribute="opacity"
+                        values="0.2;1;0.2;0.2"
+                        begin={tickDelay}
+                      />
+                      <Flash attribute="r" values="4;6.4;4;4" begin={tickDelay} />
+                    </>
+                  )}
                 </circle>
                 <line
                   x1={tick.x}
@@ -122,22 +133,26 @@ export function ControlSystemGraphic({
                   strokeWidth={0.75}
                   opacity={0}
                 >
-                  <Flash attribute="opacity" values="0;0.3;0;0" begin={tickDelay} />
+                  {moving && (
+                    <Flash attribute="opacity" values="0;0.3;0;0" begin={tickDelay} />
+                  )}
                 </line>
               </g>
             );
           })}
 
           <g>
-            <animateTransform
-              attributeName="transform"
-              type="translate"
-              values={`0;${trackWidth};0;0`}
-              keyTimes="0;0.85;0.8501;1"
-              dur={`${CYCLE_DURATION}s`}
-              begin={`${row.delay}s`}
-              repeatCount="indefinite"
-            />
+            {moving && (
+              <animateTransform
+                attributeName="transform"
+                type="translate"
+                values={`0;${trackWidth};0;0`}
+                keyTimes="0;0.85;0.8501;1"
+                dur={`${CYCLE_DURATION}s`}
+                begin={`${row.delay}s`}
+                repeatCount="indefinite"
+              />
+            )}
             <ellipse cx={padX} cy={row.y} rx={30} ry={24} fill={`url(#${id}-glow)`} />
             <rect
               x={padX - 60}

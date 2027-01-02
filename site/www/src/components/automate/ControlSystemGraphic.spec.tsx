@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ControlSystemGraphic } from "@/components/automate/ControlSystemGraphic";
 
@@ -31,6 +31,17 @@ describe("ControlSystemGraphic", () => {
     const sweep = container.querySelector("animateTransform")!;
     expect(sweep.getAttribute("values")).toBe("0;256;0;0");
     expect(container.querySelectorAll("animate")).toHaveLength(108);
+  });
+
+  it("should stay still for a visitor who asks for less motion", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { container } = render(<ControlSystemGraphic />);
+    expect(container.querySelectorAll("animate, animateTransform")).toHaveLength(0);
+    expect(container.querySelectorAll('circle[r="4"]')).toHaveLength(36);
   });
 
   it("should give each graphic its own gradients", () => {

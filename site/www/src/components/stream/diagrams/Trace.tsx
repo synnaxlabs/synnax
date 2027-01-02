@@ -9,6 +9,7 @@
 
 import type { ReactElement } from "react";
 
+import { useMotion } from "@/components/common/useMotion";
 import { manhattanPath } from "@/components/stream/diagrams/routing";
 import {
   EXCLUDED_MARKER_COLOR,
@@ -41,6 +42,7 @@ export const Trace = ({
   flowing,
   excluded,
 }: TraceProps): ReactElement => {
+  const moving = useMotion();
   const d = manhattanPath(x1, y1, x2, y2, direction);
   const color = resolveTraceColor(flowing, excluded);
   const mid = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
@@ -55,7 +57,8 @@ export const Trace = ({
         strokeLinecap="round"
         style={{ transition: TRANSITION }}
       />
-      {flowing &&
+      {moving &&
+        flowing &&
         !excluded &&
         Array.from({ length: PARTICLE_COUNT }).map((_, i) => {
           const dur = 2.2 + i * 0.15;
