@@ -742,8 +742,10 @@ Fields of a provider:
 <Field.Item name="user-creation-enabled" id="oidc-provider-user-creation-enabled">
   Lets the first login of an account create a user with the built-in Viewer role.
   Default false. Every account that the provider accepts can then read all the data of
-  the Core. Do not set it for a public provider, such as Google, where anyone can create
-  an account.
+  the Core. Do not set it when the provider accepts any account, such as Google with the
+  user type **External**. Google with the user type **Internal** accepts only the
+  accounts of your company. See
+  [Google](/reference/enterprise/openid-connect#google).
 </Field.Item>
 
 <Field.Item name="pictures-disabled" id="oidc-provider-pictures-disabled">
