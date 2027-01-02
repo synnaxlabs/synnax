@@ -102,6 +102,25 @@ func retrieveOrder(r RetrieveRequest) (arcfolder.Order, error) {
 			*r.After.Name,
 			r.After.Key,
 		), nil
+	case OrderFieldHandle:
+		if r.After == nil {
+			return arcfolder.OrderByHandle(dir), nil
+		}
+		if r.After.Handle == nil {
+			return nil, validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"is required to resume an order by handle",
+				),
+				"after",
+				"handle",
+			)
+		}
+		return arcfolder.OrderByHandleAfter(
+			dir,
+			*r.After.Handle,
+			r.After.Key,
+		), nil
 	}
 	return nil, validate.PathedError(
 		errors.Wrapf(

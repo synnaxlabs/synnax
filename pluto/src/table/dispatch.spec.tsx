@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,7 @@
 import { table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -47,5 +47,43 @@ describe("useSingleDispatch", () => {
     );
     const cells = result.current.read()?.rows[0].cells ?? [];
     expect(cells.map(({ merge }) => merge)).toEqual(["title", "title", "title"]);
+  });
+
+  it("should widen the columns too narrow for the steps that cells get, as one undo step", async () => {
+    const setpoint = (step?: number): table.CellConfig =>
+      table.cellConfigZ.parse({ variant: "setpoint", step });
+    const { minWidthOf } = Table.Cell;
+    const [narrow, wide] = [minWidthOf(setpoint()), minWidthOf(setpoint(10)) + 1];
+    const { key: project } = await client.projects.create({ name: uniqueName("p") });
+    const { key } = await client.tables.create({
+      project,
+      name: "Steps",
+      rows: [{ cells: ["a", "b", "c"].map((key) => ({ key, config: setpoint() })) }],
+      columns: [narrow, wide, narrow].map((size) => ({ size })),
+    });
+    const Synnax = await createAsyncSynnaxWrapper({ client });
+    const wrapper = ({ children }: PropsWithChildren): ReactElement => (
+      <Synnax>
+        <Table.Suspended tableKey={key}>{children}</Table.Suspended>
+      </Synnax>
+    );
+    const { result } = await renderHookSuspended(
+      () => ({
+        sizes: Table.useColumns({}).map(({ size }) => size),
+        setChanged: Table.useSetChanged(),
+        dispatch: Table.useSingleDispatch(),
+        undo: Table.useUndo({}),
+      }),
+      { wrapper },
+    );
+    act(() => {
+      const { dispatch, setChanged } = result.current;
+      const change = { base: setpoint(), next: setpoint(10) };
+      dispatch(setChanged(["a", "b"].map((key) => ({ key, ...change }))));
+    });
+    expect(result.current.sizes).toEqual([minWidthOf(setpoint(10)), wide, narrow]);
+    await waitFor(() => expect(result.current.undo.canUndo).toBe(true));
+    act(() => result.current.undo.undo());
+    await waitFor(() => expect(result.current.sizes).toEqual([narrow, wide, narrow]));
   });
 });

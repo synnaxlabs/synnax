@@ -79,6 +79,10 @@
           "parameters": { "rack_key": [65537, 65538] }
         },
         {
+          "case": "arc/upgraded_casts",
+          "parameters": { "rack_key": [65537, 65538] }
+        },
+        {
           "case": "arc/series_units",
           "parameters": { "rack_key": [65537, 65538] }
         },

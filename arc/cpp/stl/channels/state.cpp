@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -146,9 +146,6 @@ clock_time(const x::telem::Frame &frame, const size_t i) {
     return time;
 }
 
-/// @brief the unit of samples whose unit a repair of the store lost.
-constexpr std::uint16_t LOST_UNIT = 65535;
-
 std::string Digest::unit_text(const std::uint16_t key) const {
     const auto it = this->units.find(key);
     return it == this->units.end() ? "" : it->second;
@@ -166,7 +163,7 @@ void Digest::use_unit(const std::uint16_t key) {
 
 bool Digest::convert_unit(x::telem::Series &series) const {
     const auto from = series.unit_key;
-    if (from == this->unit || from == LOST_UNIT ||
+    if (from == this->unit || from == x::unit::UNKNOWN_KEY ||
         !x::unit::measures(series.data_type()))
         return true;
     const auto to_text = this->unit_text(this->unit);

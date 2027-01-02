@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -17,7 +17,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"sync/atomic"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -342,6 +341,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// Resolver looks up the records of the channels of a writer.
+	//
+	// [REQUIRED]
+	Resolver channel.Resolver
 	// DiskFull reports whether the disk has no room for samples. While it is full, a
 	// write that streams stores nothing, and any other write fails with
 	// storage.ErrDiskFull. So does a write of a writer with Config.TimeOf, since
@@ -369,6 +372,7 @@ func (cfg ServiceConfig) Validate() error {
 	v.NotNil("writes", cfg.Writes)
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
+	v.NotNil("resolver", cfg.Resolver)
 	v.NotNil("clock", cfg.Clock)
 	v.NotNil("disk_full", cfg.DiskFull)
 	return v.Error()
@@ -379,6 +383,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.Writes = override.Nil(cfg.Writes, other.Writes)
 	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
+	cfg.Resolver = override.Nil(cfg.Resolver, other.Resolver)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.DiskFull = override.Nil(cfg.DiskFull, other.DiskFull)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
@@ -391,11 +396,9 @@ type Service struct {
 	// freeWriteAlignments counts the alignments of each free channel across all writers
 	// of this service, so concurrent free writers stamp distinct alignment domains.
 	freeWriteAlignments *freeWriteAlignments
-	// resolver looks up the records of free and virtual channels at open time.
-	resolver atomic.Pointer[channel.Resolver]
-	claims   *claims
-	controls *controls
-	cfg      ServiceConfig
+	claims              *claims
+	controls            *controls
+	cfg                 ServiceConfig
 }
 
 // ControlStates returns the state of control over each channel that a writer controls.
@@ -442,11 +445,6 @@ func (s *Service) ClaimUnit(key channel.Key) (release func(), err error) {
 func (s *Service) NameHolder(err error) error {
 	return s.controls.nameHolder(err)
 }
-
-// SetChannelResolver injects the resolver used to look up the records of free and
-// virtual channels when a writer is opened. It must be called before opening writers on
-// such channels.
-func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -656,13 +654,7 @@ type resolved struct {
 
 // resolve returns the records of keys. A key with no record fails as not found.
 func (s *Service) resolve(ctx context.Context, keys channel.Keys) (resolved, error) {
-	rp := s.resolver.Load()
-	if rp == nil || *rp == nil {
-		return resolved{}, errors.New(
-			"cannot open a writer: no channel resolver configured",
-		)
-	}
-	records, err := (*rp).Resolve(ctx, keys)
+	records, err := s.cfg.Resolver.Resolve(ctx, keys)
 	if err != nil {
 		return resolved{}, err
 	}

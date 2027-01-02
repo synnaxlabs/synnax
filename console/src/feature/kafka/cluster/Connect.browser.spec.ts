@@ -16,11 +16,10 @@ import { describe, expect, it } from "vitest";
 import { Kafka } from "@/feature/kafka";
 import { createTypedCluster } from "@/feature/kafka/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
-import { Device } from "@/platform/device";
+import { createScanTask, submitAndPassTest } from "@/platform/device/testutil";
 import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
-import { answerNextCommand } from "@/platform/task/testutil";
 import { findDialogTriggerByText, getInputBounds, resizePage } from "@/testutil";
 
 const client = createTestClient();
@@ -29,19 +28,11 @@ const client = createTestClient();
 const createRack = async () => await createRunningRack(client, "kafka");
 
 /** Submits the form, then passes its connection test on the rack. */
-const submitAndPass = async (rackKey: rack.Key): Promise<task.Command> => {
-  const rack = await client.racks.retrieve({ key: rackKey });
-  const scan = await rack.createTask({
-    name: uniqueName("kafka_scan"),
-    type: Kafka.Cluster.SCAN_TYPE,
-    config: {},
-  });
-  const { answered } = await answerNextCommand(client, scan, {
-    type: Device.TEST_CONNECTION_COMMAND_TYPE,
-  });
-  pressSubmit();
-  return await answered;
-};
+const submitAndPass = async (rack: rack.Key): Promise<task.Command> =>
+  await submitAndPassTest(
+    client,
+    await createScanTask(client, { type: Kafka.Cluster.SCAN_TYPE, rack }),
+  );
 
 const openEdit = async (key: string) =>
   await renderModalOpener(Kafka.Cluster.useConnectModal, [{ deviceKey: key }], {

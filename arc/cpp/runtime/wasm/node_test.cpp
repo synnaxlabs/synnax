@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1634,63 +1634,6 @@ func labeler() {x i64} (label str, value i64) {
             EXPECT_EQ(output->at<int64_t>(0), 10);
         }
     }
-}
-
-/// @brief Node converts string channel input to handles for len().
-TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
-    const auto client = new_test_client();
-
-    auto input_name = make_unique_channel_name("str_input");
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::STRING_T,
-        .is_virtual = true,
-    };
-    ASSERT_NIL(client.channels.create(input_ch));
-
-    const auto output_ch = create_stored_channel(client, "len_output");
-    const auto &output_name = output_ch.name;
-
-    const std::string source = R"(
-func qstr_len() {s str} i64 {
-    return len(s)
-}
-)" + input_name + " -> qstr_len() -> " +
-                               output_name;
-
-    auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = open_with_stl(mod);
-
-    const auto *func_node = find_node_by_type(mod, "qstr_len");
-    ASSERT_NE(func_node, nullptr);
-
-    const auto state = stl::testutil::open_state(mod);
-
-    const auto *on_node = find_node_by_type(mod, "on");
-    ASSERT_NE(on_node, nullptr);
-
-    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
-    write_output(
-        on_node_state,
-        x::telem::Series(std::vector<std::string>{"hello", "world!", ""}),
-        {1 * x::telem::SECOND, 2 * x::telem::SECOND, 3 * x::telem::SECOND}
-    );
-
-    auto node = open_node(mod, *wasm_mod, *state, *func_node);
-
-    std::vector<std::string> changed_outputs;
-    auto ctx = recording_context(*func_node, changed_outputs);
-
-    ASSERT_NIL(node.next(ctx));
-    ASSERT_EQ(changed_outputs.size(), 1);
-
-    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
-    const auto &output = result_state.output(0);
-    ASSERT_EQ(output->size(), 3);
-    EXPECT_EQ(output->at<int64_t>(0), 5); // "hello"
-    EXPECT_EQ(output->at<int64_t>(1), 6); // "world!"
-    EXPECT_EQ(output->at<int64_t>(2), 0); // ""
 }
 
 /// @brief compiles a flow from a function that returns expr to a string channel, runs

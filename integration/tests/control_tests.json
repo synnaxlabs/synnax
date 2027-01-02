@@ -15,6 +15,10 @@
         { "case": "console/schematic/setpoint_press_user" },
         { "case": "client/setpoint_press_auto" }
       ]
+    },
+    {
+      "sequence_name": "Configuration as Code",
+      "tests": [{ "case": "client/config_as_code" }]
     }
   ]
 }

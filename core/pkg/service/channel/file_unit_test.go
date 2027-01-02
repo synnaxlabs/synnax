@@ -1,0 +1,206 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel_test
+
+import (
+	"cmp"
+	"context"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("File units", Ordered, func() {
+	type (
+		uses = []channel.UnitUse
+		file = []v3.FileUnit
+	)
+	const (
+		ignored = channel.UnitKey(telem.UnknownUnit)
+		// later is the key of a unit after the first one.
+		later channel.UnitKey = 55294
+	)
+	var (
+		db  *gorp.DB
+		svc *channel.Service
+		// plain has no unit, gauge has psi, and moved went from psi to bar. gauge has
+		// the highest key and the first path.
+		plain, gauge, moved channel.Key
+	)
+	create := func(ctx context.Context, ch channel.Channel) channel.Key {
+		GinkgoHelper()
+		ch.DataType, ch.Virtual = cmp.Or(ch.DataType, telem.Float32T), true
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch.Key()
+	}
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		node := testutil.NewNode(ctx)
+		db = node.DB
+		svc = openService(ctx, node, channel.ServiceConfig{})
+		plain = create(ctx, channel.Channel{Name: "plain"})
+		moved = create(ctx, channel.Channel{
+			Name:  "moved",
+			Unit:  later,
+			Units: map[channel.UnitKey]string{0: "psi", later: "bar"},
+		})
+		gauge = create(ctx, channel.Channel{
+			Name: "gauge", Units: map[channel.UnitKey]string{0: "psi"},
+		})
+	})
+	usesOf := func(
+		ctx context.Context,
+		file file,
+		stored uses,
+		keys ...channel.Key,
+	) (units uses, err error) {
+		err = db.WithTx(ctx, func(tx gorp.Tx) error {
+			units, err = svc.NewWriter(tx).UsesOfFile(ctx, file, stored, keys)
+			return err
+		})
+		return units, err
+	}
+
+	Describe("FileUnits", func() {
+		It("Should name the unit of each channel, or no text for none, by path", func(
+			ctx SpecContext,
+		) {
+			missing := channel.Key(1<<20 | 999_999)
+			Expect(svc.FileUnits(
+				ctx, db, []channel.Key{moved, plain, gauge, missing, moved}, nil,
+			)).To(Equal(file{
+				{Channel: gauge, Unit: "psi"},
+				{Channel: moved, Unit: "bar"},
+				{Channel: plain},
+			}))
+		})
+
+		It("Should name the unit that the program keeps or ignores", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.FileUnits(
+				ctx,
+				db,
+				[]channel.Key{gauge, moved},
+				uses{{Channel: moved, Unit: 0}, {Channel: gauge, Unit: ignored}},
+			)).To(Equal(file{{Channel: gauge}, {Channel: moved, Unit: "psi"}}))
+		})
+
+		It("Should return nil for no channel of numbers", func(ctx SpecContext) {
+			words := create(ctx, channel.Channel{
+				Name: "words", DataType: telem.StringT,
+			})
+			Expect(svc.FileUnits(ctx, db, []channel.Key{words}, nil)).To(BeNil())
+			Expect(svc.FileUnits(ctx, db, nil, nil)).To(BeNil())
+		})
+	})
+
+	Describe("UsesOfFile", func() {
+		DescribeTable("Should read the unit of a new program",
+			func(ctx SpecContext, unit string, expected ...channel.UnitKey) {
+				units := MustSucceed(usesOf(
+					ctx, file{{Channel: moved, Unit: unit}}, nil,
+				))
+				found := make([]channel.UnitKey, 0, len(units))
+				for _, u := range units {
+					Expect(u.Channel).To(Equal(moved))
+					found = append(found, u.Unit)
+				}
+				Expect(found).To(HaveExactElements(expected))
+			},
+			Entry("that the channel has now", "bar"),
+			Entry("that the channel had", "psi", channel.UnitKey(0)),
+			Entry("that the program is older than", "", ignored),
+		)
+
+		It("Should give a channel a unit that it never had", func(ctx SpecContext) {
+			key := create(ctx, channel.Channel{
+				Name: "fresh", Units: map[channel.UnitKey]string{0: "psi"},
+			})
+			units := MustSucceed(
+				usesOf(ctx, file{{Channel: key, Unit: "kPa"}}, nil),
+			)
+			Expect(units).To(HaveLen(1))
+			stored := retrieveChannel(ctx, svc, db, key)
+			Expect(stored.Units).To(HaveKeyWithValue(units[0].Unit, "kPa"))
+			Expect(stored.UnitText()).To(Equal("psi"))
+		})
+
+		It("Should keep the units of a program when the file has no list", func(
+			ctx SpecContext,
+		) {
+			stored := uses{{Channel: moved, Unit: 0}}
+			Expect(usesOf(ctx, nil, stored, moved, gauge)).To(Equal(stored))
+		})
+
+		It("Should keep an entry for the unit that the channel has now", func(
+			ctx SpecContext,
+		) {
+			stored := uses{{Channel: moved, Unit: later}}
+			Expect(usesOf(ctx, file{
+				{Channel: moved, Unit: "bar"}, {Channel: gauge, Unit: "psi"},
+			}, stored, gauge, moved)).To(Equal(stored))
+		})
+
+		It("Should replace the units that the file changes", func(ctx SpecContext) {
+			Expect(usesOf(
+				ctx,
+				file{{Channel: moved, Unit: "bar"}},
+				uses{{Channel: moved, Unit: 0}},
+				moved,
+			)).To(BeEmpty())
+		})
+
+		It("Should keep the unit of a channel that the file does not name", func(
+			ctx SpecContext,
+		) {
+			Expect(usesOf(
+				ctx,
+				file{{Channel: gauge, Unit: ""}},
+				uses{{Channel: moved, Unit: 0}},
+				gauge,
+				moved,
+			)).To(Equal(
+				uses{{Channel: moved, Unit: 0}, {Channel: gauge, Unit: ignored}},
+			))
+		})
+
+		DescribeTable("Should skip a channel with no unit and one that does not exist",
+			func(ctx SpecContext, unit string) {
+				Expect(usesOf(ctx, file{
+					{Channel: plain, Unit: unit},
+					{Channel: 1<<20 | 999_999, Unit: unit},
+				}, nil)).To(BeEmpty())
+			},
+			Entry("with a unit in the file", "psi"),
+			Entry("with no text in the file", ""),
+		)
+
+		It("Should refuse a text that is no unit, with its path", func(
+			ctx SpecContext,
+		) {
+			Expect(usesOf(
+				ctx, file{{Channel: gauge, Unit: "p\nsi"}}, nil,
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(HavePrefix("units.")),
+			))
+		})
+	})
+})

@@ -13,3 +13,6 @@ export const MAKE = "udp";
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = rack.integrationZ.enum.udp;
+
+/** The type of the task that tests a UDP socket. */
+export const SCAN_TYPE = "udp_scan";

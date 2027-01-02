@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/zyn"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 )
 
@@ -149,21 +149,19 @@ func NewTimeSource(cfg node.Config, ps *ProgramState) (node.Node, error) {
 }
 
 // channelInput returns the index of the channel input of cfg, or -1 when it has none,
-// and the configured key of the channel.
+// and the configured key of the channel, which is 0 when a variable gives it at
+// runtime.
 func channelInput(cfg node.Config) (int, uint32, error) {
 	channelIdx := -1
-	if idx, terr := cfg.State.ResolveInput("channel"); terr == nil {
+	if idx, err := cfg.State.ResolveInput("channel"); err == nil {
 		channelIdx = idx
 	}
-	schema := valueFedSchema
-	if cfg.State.RefSourced(channelIdx) {
-		schema = edgeFedSchema
+	p, _ := cfg.Node.Inputs.Get("channel")
+	key, ok := p.Value.(uint32)
+	if !ok && !cfg.State.RefSourced(channelIdx) {
+		return 0, 0, validate.PathedError(validate.ErrRequired, "channel")
 	}
-	var inputs nodeInputs
-	if err := schema.Parse(cfg.Node.Inputs.ValueMap(), &inputs); err != nil {
-		return 0, 0, err
-	}
-	return channelIdx, inputs.Channel, nil
+	return channelIdx, key, nil
 }
 
 // newSource returns a source of the channel that cfg names. A source of times emits
@@ -219,20 +217,6 @@ func newSink(cfg node.Config, ps *ProgramState) (node.Node, error) {
 		s.element, _ = in.Type.Unwrap().ToTelem()
 	}
 	return s, nil
-}
-
-// An unbound source or sink requires its channel key as an input value.
-var valueFedSchema = zyn.Object(map[string]zyn.Schema{
-	"channel": zyn.Uint32().Coerce(),
-})
-
-// An alias-bound source or sink takes its key from the binding edge at runtime.
-var edgeFedSchema = zyn.Object(map[string]zyn.Schema{
-	"channel": zyn.Uint32().Coerce().Optional(),
-})
-
-type nodeInputs struct {
-	Channel uint32 `json:"channel"`
 }
 
 // boundKey returns the channel a node currently targets: the binding edge's

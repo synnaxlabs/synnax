@@ -365,9 +365,22 @@ export class Steps {
     });
   }
 
+  // Whether the user edits the name of a tag.
+  private isEditing(): boolean {
+    const active = document.activeElement;
+    return (
+      active instanceof HTMLElement &&
+      active.isContentEditable &&
+      this.root?.contains(active) === true
+    );
+  }
+
   private flush(resizing = false): void {
     cancelAnimationFrame(this.frame);
     this.frame = 0;
+    // A fold would hide a name under edit as it grows, and so end the edit. The end of
+    // an edit writes the name, which refits.
+    if (this.isEditing()) return;
     // A group of a list fits once its resize reports its width, which costs no layout.
     // A lone group sizes itself to its tags, so it reads its width to fit before it
     // first paints, rather than resize in its resize callback.

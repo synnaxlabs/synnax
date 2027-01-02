@@ -39,6 +39,7 @@ class IteratorResponse;
 class LateSamples;
 class StreamerRequest;
 class StreamerResponse;
+class UnitSelection;
 class WriterConfig;
 class WriterRequest;
 class WriterResponse;
@@ -300,9 +301,12 @@ public:
     decode(const std::uint8_t *data, std::size_t size);
 };
 
-/// @brief the unit of each channel, by the key of the channel. The Core reads only the
-/// key of each unit: a unit with a text and no key names unit 0.
+/// @brief the unit of each channel, by the key of the channel. The Core gets the key of
+/// each unit, or the text of one that has no key.
 using Units = std::unordered_map<channel::Key, channel::Unit>;
+
+/// @brief asks for the samples of each channel of units in its unit.
+void select_units(const Units &units, grpc::framer::UnitSelection &selection);
 
 /// @brief configuration for opening a new streamer.
 class StreamerConfig {

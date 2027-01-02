@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1068,34 +1068,56 @@ struct ComputeFixture {
     }
 };
 
+/// @brief a runtime of a program with no nodes that reads the channels of digests, and
+/// records each report.
+struct ReportRecorder {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    std::unique_ptr<Runtime> rt;
+
+    explicit ReportRecorder(const std::vector<stl::channels::Digest> &digests) {
+        auto cfg = runtime_config();
+        cfg.report =
+            [this](const std::string &message, const std::string &description) {
+                const std::lock_guard lock(this->mu);
+                this->reports.emplace_back(message, description);
+            };
+        const auto prog = arc::ir::testutil::Builder().build();
+        auto [state, open_err] = state::State::open(prog);
+        if (open_err) throw std::runtime_error(open_err.message());
+        std::vector<arc::types::ChannelKey> reads;
+        reads.reserve(digests.size());
+        for (const auto &digest: digests)
+            reads.push_back(digest.key);
+        std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+        this->rt = std::make_unique<Runtime>(
+            cfg,
+            testutil::empty_module(),
+            state,
+            channel_state_of(digests),
+            std::make_unique<scheduler::Scheduler>(prog, node_impls),
+            std::make_unique<testutil::MockLoop>(),
+            make_time_module(),
+            reads,
+            std::vector<arc::types::ChannelKey>{}
+        );
+    }
+
+    /// @brief returns how many reports the runtime made.
+    std::size_t count() {
+        const std::lock_guard lock(this->mu);
+        return this->reports.size();
+    }
+};
+
 /// @brief it should report a channel once when its samples lose their fraction.
 /// @brief it should warn once of a channel whose samples lost their times.
 TEST(RuntimeSkipTest, ReportsAChannelOnce) {
-    std::mutex mu;
-    std::vector<std::pair<std::string, std::string>> reports;
-    auto cfg = runtime_config();
-    cfg.report = [&](const std::string &message, const std::string &description) {
-        const std::lock_guard lock(mu);
-        reports.emplace_back(message, description);
-    };
-    const auto prog = arc::ir::testutil::Builder().build();
-    const auto state = ASSERT_NIL_P(state::State::open(prog));
-    const auto channels = channel_state_of(
+    ReportRecorder recorder(
         {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
          {.key = 2, .data_type = x::telem::INT64_T}}
     );
-    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    Runtime rt(
-        cfg,
-        testutil::empty_module(),
-        state,
-        channels,
-        std::make_unique<scheduler::Scheduler>(prog, node_impls),
-        std::make_unique<testutil::MockLoop>(),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{1, 2},
-        std::vector<arc::types::ChannelKey>{}
-    );
+    auto &rt = *recorder.rt;
     const auto on_clock = [](const std::uint64_t alignment) {
         x::telem::Series series(static_cast<std::int64_t>(alignment));
         series.alignment = x::telem::Alignment(alignment);
@@ -1111,22 +1133,18 @@ TEST(RuntimeSkipTest, ReportsAChannelOnce) {
         ASSERT_NIL(rt.write(std::move(passed)));
         alignment += 2;
     }
-    const auto count = [&] {
-        const std::lock_guard lock(mu);
-        return reports.size();
-    };
-    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_EVENTUALLY_EQ(recorder.count(), 2);
     ASSERT_TRUE(rt.stop());
-    for (const auto &[message, _]: reports)
+    for (const auto &[message, _]: recorder.reports)
         EXPECT_EQ(message, "Skipped samples of a channel");
     EXPECT_EQ(
-        reports[0].second,
+        recorder.reports[0].second,
         "The automation may have left out some samples of valve (1), because their "
         "times did not arrive. The stored data is complete. Check the writer that "
         "gives the times of valve."
     );
     EXPECT_EQ(
-        reports[1].second,
+        recorder.reports[1].second,
         "The automation may have left out some samples of channel 2, because their "
         "times did not arrive. The stored data is complete. Check the writer that "
         "gives the times of channel 2."
@@ -1167,94 +1185,46 @@ TEST(MixedSamplesTest, NamesBothUnits) {
 
 /// @brief it should report a unit that does not convert once, on the runtime thread.
 TEST(RuntimeMixTest, ReportsAUnitOnce) {
-    std::mutex mu;
-    std::vector<std::pair<std::string, std::string>> reports;
-    auto cfg = runtime_config();
-    cfg.report = [&](const std::string &message, const std::string &description) {
-        const std::lock_guard lock(mu);
-        reports.emplace_back(message, description);
-    };
-    const auto prog = arc::ir::testutil::Builder().build();
-    const auto state = ASSERT_NIL_P(state::State::open(prog));
-    const auto channels = channel_state_of(
+    ReportRecorder recorder(
         {{.key = 1,
           .data_type = x::telem::FLOAT64_T,
           .name = "tank",
           .unit = 1,
           .units = {{0, "K"}, {1, "psi"}, {2, "V"}}}}
     );
-    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    Runtime rt(
-        cfg,
-        testutil::empty_module(),
-        state,
-        channels,
-        std::make_unique<scheduler::Scheduler>(prog, node_impls),
-        std::make_unique<testutil::MockLoop>(),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{1},
-        std::vector<arc::types::ChannelKey>{}
-    );
+    auto &rt = *recorder.rt;
     ASSERT_TRUE(rt.start());
     for (const std::uint16_t unit: {0, 1, 0, 2}) {
         x::telem::Series series(2.5);
         series.unit_key = unit;
         ASSERT_NIL(rt.write(x::telem::Frame(1, std::move(series))));
     }
-    const auto count = [&] {
-        const std::lock_guard lock(mu);
-        return reports.size();
-    };
-    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_EVENTUALLY_EQ(recorder.count(), 2);
     ASSERT_TRUE(rt.stop());
-    EXPECT_EQ(reports[0].first, SKIPPED_SAMPLES);
-    EXPECT_NE(reports[0].second.find("in K, which"), std::string::npos);
-    EXPECT_NE(reports[1].second.find("in V, which"), std::string::npos);
+    EXPECT_EQ(recorder.reports[0].first, SKIPPED_SAMPLES);
+    EXPECT_NE(recorder.reports[0].second.find("in K, which"), std::string::npos);
+    EXPECT_NE(recorder.reports[1].second.find("in V, which"), std::string::npos);
 }
 
 TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
-    std::mutex mu;
-    std::vector<std::pair<std::string, std::string>> reports;
-    auto cfg = runtime_config();
-    cfg.report = [&](const std::string &message, const std::string &description) {
-        const std::lock_guard lock(mu);
-        reports.emplace_back(message, description);
-    };
-    const auto prog = arc::ir::testutil::Builder().build();
-    const auto state = ASSERT_NIL_P(state::State::open(prog));
-    const auto channels = channel_state_of(
+    ReportRecorder recorder(
         {{.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
          {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}}
     );
-    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
-    Runtime rt(
-        cfg,
-        testutil::empty_module(),
-        state,
-        channels,
-        std::make_unique<scheduler::Scheduler>(prog, node_impls),
-        std::make_unique<testutil::MockLoop>(),
-        make_time_module(),
-        std::vector<arc::types::ChannelKey>{1, 2},
-        std::vector<arc::types::ChannelKey>{}
-    );
+    auto &rt = *recorder.rt;
     ASSERT_TRUE(rt.start());
     for (const auto key: {1U, 1U, 2U})
         ASSERT_NIL(rt.write(x::telem::Frame(key, x::telem::Series(2.5F))));
-    const auto count = [&] {
-        const std::lock_guard lock(mu);
-        return reports.size();
-    };
-    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_EVENTUALLY_EQ(recorder.count(), 2);
     ASSERT_TRUE(rt.stop());
-    EXPECT_EQ(reports[0].first, "Channel data type changed");
+    EXPECT_EQ(recorder.reports[0].first, "Channel data type changed");
     EXPECT_EQ(
-        reports[0].second,
+        recorder.reports[0].second,
         "The channel valve (1) now holds float32 samples, but the automation reads "
         "them as int64 and drops their fractions. Deploy the automation to read the "
         "new type."
     );
-    EXPECT_NE(reports[1].second.find("channel pump (2)"), std::string::npos);
+    EXPECT_NE(recorder.reports[1].second.find("channel pump (2)"), std::string::npos);
 }
 
 /// @brief it should run cycles until one writes nothing, and return every write.

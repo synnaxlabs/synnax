@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -59,30 +59,17 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_kafka_typed_clusters",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
-			var rows []device.Device
-			if err := gorp.BindValues(
-				legacy.NewRetrieve().
-					Where(gorp.Match[device.Key, *device.Device](func(
-						_ gorp.Context,
-						d *device.Device,
-					) (bool, error) {
-						return strings.EqualFold(d.Make, Make), nil
-					})),
-				&rows,
-			).Exec(ctx, tx); err != nil {
+			rows, err := legacy.RetrieveMake(ctx, tx, Make)
+			if err != nil {
 				return err
 			}
-			var renames device.Renames
-			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d, renames: &renames}
-				if err := m.run(ctx); err != nil {
-					return err
-				}
-				if err := legacy.Delete(ctx, tx, d.Key); err != nil {
-					return err
-				}
-			}
-			if err := renames.Report(ctx, tx, ins, s.cfg.Status); err != nil {
+			if err := legacy.Move(
+				ctx, tx, ins, s.cfg.Status, rows,
+				func(d device.Device, renames *device.Renames) error {
+					m := move{svc: s, tx: tx, ins: ins, d: d, renames: renames}
+					return m.run(ctx)
+				},
+			); err != nil {
 				return err
 			}
 			if err := clearMissingClusters(

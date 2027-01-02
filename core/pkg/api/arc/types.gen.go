@@ -28,6 +28,8 @@ type Cursor struct {
 	Key servicearc.Key `json:"key" msgpack:"key"`
 	// Name is the name of the arc at the position, when the order sorts by it.
 	Name *resource.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Handle is the handle of the arc at the position, when the order sorts by it.
+	Handle *string `json:"handle,omitzero" msgpack:"handle,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -43,14 +45,18 @@ func (c Cursor) Validate() error {
 // OrderField is a field that arcs can be sorted by.
 type OrderField string
 
-// OrderFieldName sorts the arcs by name.
-const OrderFieldName OrderField = "name"
+const (
+	// OrderFieldName sorts the arcs by name.
+	OrderFieldName OrderField = "name"
+	// OrderFieldHandle sorts the arcs by handle.
+	OrderFieldHandle OrderField = "handle"
+)
 
 // IsValid reports whether o is one of the defined OrderField
 // values.
 func (o OrderField) IsValid() bool {
 	switch o {
-	case OrderFieldName:
+	case OrderFieldName, OrderFieldHandle:
 		return true
 	default:
 		return false

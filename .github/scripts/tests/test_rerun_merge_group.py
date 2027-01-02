@@ -31,12 +31,11 @@ def jobs(*rows: tuple[str, str]) -> list[dict[str, Any]]:
     ]
 
 
-# A Console shard failed, and Fail fast cancelled the rest.
+# A Console shard failed, and the runner fleet controller cancelled the rest.
 FLAKE = jobs(
     ("Changes", "success"),
     ("Console / Test (ubuntu-latest, 2/3)", "failure"),
     ("Core / Test (ubuntu-latest)", "cancelled"),
-    ("Fail fast", "failure"),
     ("OK", "failure"),
 )
 

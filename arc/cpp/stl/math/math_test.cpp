@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1895,8 +1895,9 @@ TEST(MathArithmeticTest, TakesTimeFromTheEdgeFedInputNotTheLiteral) {
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 777 * sec);
 }
 
-TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
-    const auto prog = build_literal_ir(true);
+/// @brief runs the first node of prog once, and expects it to stamp its output with the
+/// time of the cycle.
+void expect_stamps_the_cycle(const ir::IR &prog) {
     const auto state = testutil::open_state(prog);
     Module module;
     auto target = ASSERT_NIL_P(state->node("target"));
@@ -1910,6 +1911,10 @@ TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
     auto checker = ASSERT_NIL_P(state->node("target"));
     ASSERT_EQ(checker.output_time(0)->size(), 1);
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 1234 * sec);
+}
+
+TEST(MathArithmeticTest, StampsTheCycleWhenEveryInputIsALiteral) {
+    expect_stamps_the_cycle(build_literal_ir(true));
 }
 
 /// @brief builds a single-input node of node_type whose input is a configured
@@ -1938,20 +1943,7 @@ ir::IR build_literal_input_ir(const std::string &node_type) {
 class MathLiteralInputTest : public testing::TestWithParam<std::string> {};
 
 TEST_P(MathLiteralInputTest, StampsTheCycleWhenTheInputIsALiteral) {
-    const auto prog = build_literal_input_ir(GetParam());
-    const auto state = testutil::open_state(prog);
-    Module module;
-    auto target = ASSERT_NIL_P(state->node("target"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(prog, prog.nodes[0], std::move(target)))
-    );
-    const auto sec = x::telem::SECOND.nanoseconds();
-    auto ctx = make_context();
-    ctx.cycle.now = x::telem::Timestamp(1234 * sec);
-    ASSERT_NIL(node->next(ctx));
-    auto checker = ASSERT_NIL_P(state->node("target"));
-    ASSERT_EQ(checker.output_time(0)->size(), 1);
-    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 1234 * sec);
+    expect_stamps_the_cycle(build_literal_input_ir(GetParam()));
 }
 
 INSTANTIATE_TEST_SUITE_P(

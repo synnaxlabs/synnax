@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -85,6 +85,7 @@ const mount = (
   pointer: xy.XY | null = null,
   recorder: canvasTest.Recorder = canvasTest.record(),
   names: Parameters<typeof point>[2] = {},
+  twoNames = names,
 ) => {
   const m = create(relative, recorder);
   const one = point(
@@ -92,7 +93,7 @@ const mount = (
     { x: Number(TimeSpan.seconds(10).valueOf()), y: 0 },
     names,
   );
-  const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 }, names);
+  const two = point({ x: 0.25, y: 0.25 }, { x: 0, y: 10 }, twoNames);
   canvasTest.frame(m, {
     findByXDecimal: (x) => [x > 0.5 ? one : two],
     findByXValue: (x) => [x > 0 ? one : two],
@@ -141,6 +142,12 @@ describe("Measure", () => {
   ])("should measure in $name", ({ names }) => {
     const { texts } = mount(false, false, null, canvasTest.record(), names);
     expect(texts).toEqual(expect.arrayContaining(["10 bar", "-1 bar / s"]));
+  });
+
+  it("should give the difference of two lines in different units no unit", () => {
+    const [one, two] = [{ units: "psi" }, { units: "°C" }];
+    const { texts } = mount(false, false, null, canvasTest.record(), one, two);
+    expect(texts).toEqual(expect.arrayContaining(["10", "-1", "0 psi", "10 °C"]));
   });
 
   describe("layout", () => {

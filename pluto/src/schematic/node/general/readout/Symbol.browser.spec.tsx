@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -30,10 +30,9 @@ import { Readout } from "@/schematic/node/general/readout";
 import { TelemTest } from "@/telem/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { bandStrip } from "@/vis/bandStrip/aether";
+import { readout } from "@/vis/readout/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stateIndicator } from "@/vis/stateIndicator/aether";
-import { stringValue } from "@/vis/stringValue/aether";
-import { value } from "@/vis/value/aether";
 
 type Config = Omit<z.input<typeof schematic.readoutNodeConfigZ>, "variant">;
 
@@ -88,7 +87,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
   let text = (): string | undefined => undefined;
   let textColor = (): color.Crude | undefined => undefined;
   let textWidth = (): number | undefined => undefined;
-  class NumberProbe extends value.Value {
+  class NumberProbe extends readout.Numeric {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       number = () => this.layout(LAYOUT)?.text;
@@ -102,7 +101,7 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
       number = () => undefined;
     }
   }
-  class TextProbe extends stringValue.StringValue {
+  class TextProbe extends readout.Text {
     override afterUpdate(ctx: aether.Context): void {
       super.afterUpdate(ctx);
       text = () => this.layout(LAYOUT)?.text.text;
@@ -120,8 +119,8 @@ const setup = async (initial: Config, { values, texts }: Data = {}) => {
     additionalRegistry: {
       ...stateIndicator.REGISTRY,
       ...bandStrip.REGISTRY,
-      [value.Value.TYPE]: NumberProbe,
-      [stringValue.StringValue.TYPE]: TextProbe,
+      [readout.Numeric.TYPE]: NumberProbe,
+      [readout.Text.TYPE]: TextProbe,
     },
     telemFactories: [factory],
     renderContext: canvasTest.record(),
@@ -654,7 +653,7 @@ describe("Readout", () => {
         s.find(".pluto-readout").style.getPropertyValue(Primitive.SYMBOL_COLOR);
       const fill = (): string => getComputedStyle(s.reading()).backgroundColor;
       const strip = (): HTMLElement => s.find(".pluto-readout__strip");
-      const state = (): HTMLElement => s.find(".pluto-readout__state");
+      const state = (): HTMLElement => s.find(".pluto-symbol-strip__state");
       const stateColor = (): string => getComputedStyle(state()).backgroundColor;
       expect(color.construct(stateColor())).toEqual(ORANGE);
       expect(state().offsetWidth).toBe(strip().clientWidth);
