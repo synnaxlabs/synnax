@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package channels_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/synnaxlabs/arc/stl/channels"
@@ -23,7 +22,7 @@ import (
 // calls them, closing it when the benchmark ends.
 func benchmarkHost(b *testing.B, s *channels.ProgramState) *stltest.Runtime {
 	b.Helper()
-	ctx := context.Background()
+	ctx := b.Context()
 	rt := stltest.NewRuntime(ctx)
 	b.Cleanup(func() {
 		if err := rt.Close(ctx); err != nil {
@@ -46,7 +45,7 @@ const writesPerCycle = 8
 
 func benchmarkFlush(b *testing.B, bodyWrites bool, stamp func(cycle, j int) int64) {
 	b.Helper()
-	ctx := context.Background()
+	ctx := b.Context()
 	s := newState(
 		[]channels.Digest{{Key: 1, DataType: telem.Float32T}},
 		channels.Group{Channels: []uint32{1}, Clock: 2},
@@ -92,7 +91,7 @@ func BenchmarkFlushUnorderedFlowWrites(b *testing.B) {
 
 func benchmarkWriteU8(b *testing.B, clock uint32) {
 	b.Helper()
-	ctx := context.Background()
+	ctx := b.Context()
 	s := newState(
 		[]channels.Digest{{Key: 1, DataType: telem.Uint8T}},
 		channels.Group{Channels: []uint32{1}, Clock: clock},
@@ -116,7 +115,7 @@ func BenchmarkWriteU8NoClock(b *testing.B) { benchmarkWriteU8(b, 0) }
 
 func BenchmarkWriteU8SameKeyFlush(b *testing.B) {
 	const writesPerFlush = 128
-	ctx := context.Background()
+	ctx := b.Context()
 	s := newState([]channels.Digest{{Key: 1, DataType: telem.Uint8T}},
 		channels.Group{Channels: []uint32{1}, Clock: 2},
 	)
@@ -138,7 +137,7 @@ func BenchmarkWriteU8SameKeyFlush(b *testing.B) {
 
 func BenchmarkFlushManyKeysSingleWrite(b *testing.B) {
 	const keys = 256
-	ctx := context.Background()
+	ctx := b.Context()
 	digests := make([]channels.Digest, keys)
 	for i := range keys {
 		digests[i] = channels.Digest{Key: uint32(i + 1), DataType: telem.Uint8T}
