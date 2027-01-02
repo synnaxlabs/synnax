@@ -130,7 +130,7 @@ type Channel struct {
 	// entries can have one text, so the text alone does not name the entry.
 	UnitKey uint32 `protobuf:"varint,19,opt,name=unit_key,json=unitKey,proto3" json:"unit_key,omitempty"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
-	// channel that was made on this Core. Only a create sets it.
+	// channel that was made on this Core. Only a create says which one it is.
 	Origin *pb1.Origin `protobuf:"bytes,20,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
 	// reduced is true for a copy that holds, or once held, averages, minimums, or
 	// maximums of the samples of its origin. Nothing takes it back.

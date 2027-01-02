@@ -114,7 +114,7 @@ type Channel struct {
 	// entry.
 	Units map[UnitKey]string `json:"units" msgpack:"units"`
 	// Origin is the channel on another Core that this channel is a copy of. Absent for
-	// a channel that was made on this Core. Only a create sets it.
+	// a channel that was made on this Core. Only a create says which one it is.
 	Origin *Origin `json:"origin,omitzero" msgpack:"origin,omitempty"`
 }
 

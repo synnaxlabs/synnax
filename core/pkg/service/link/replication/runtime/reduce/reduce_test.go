@@ -171,7 +171,7 @@ var _ = Describe("Reducer", func() {
 					sum := lo.SumBy(in, func(v int32) int64 { return int64(v) })
 					expected = append(expected, int32(sum/int64(len(in))))
 					times = append(times, at(from))
-				default:
+				case telem.AggregationMinMax:
 					expected = append(expected, in[min(low, high)], in[max(low, high)])
 					times = append(times, at(from), at(from+len(in)-1))
 				}

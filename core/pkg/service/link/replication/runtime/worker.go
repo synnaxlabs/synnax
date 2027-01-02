@@ -707,6 +707,21 @@ func (w *worker) retry(
 	return nil, false
 }
 
+// isOther reports whether the link leads to another Core than to since it came up. A
+// copy with nothing to send has no other call that would fail. It looks again the next
+// time when it cannot tell.
+func (w *worker) isOther(ctx context.Context, there *there, to target) bool {
+	if !w.cameUp.Swap(false) {
+		return false
+	}
+	err := to.check(ctx, there)
+	if err != nil && !errors.Is(err, errChanged) {
+		w.cameUp.Store(true)
+		return false
+	}
+	return err != nil
+}
+
 // report saves the progress at each SaveInterval, when e has counted what the other
 // Core lacks or an attempt of it ended, and when late samples begin or end to wait. It
 // shows the problems of e until ctx ends. It returns true when the copy must start
@@ -759,13 +774,8 @@ func (w *worker) report(
 		case <-saves.C:
 			to.progress.save(ctx)
 		case <-looks.C:
-			// A copy with nothing to send has no other call that would fail.
-			if w.cameUp.Swap(false) {
-				if err := to.check(ctx, there); errors.Is(err, errChanged) {
-					return nil, true
-				} else if err != nil {
-					w.cameUp.Store(true)
-				}
+			if w.isOther(ctx, there, to) {
+				return nil, true
 			}
 			s, owes := e.State(), to.progress.owes()
 			if s.Counted != counted || owes != owed {

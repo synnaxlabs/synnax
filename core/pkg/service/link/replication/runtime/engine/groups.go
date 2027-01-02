@@ -245,10 +245,8 @@ func (s *groupSender) scan(
 	return ended, nil
 }
 
-// sendNew sends the values of the slots that ended since the last scan, and those of
-// the last slots of channels that are quiet.
-func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
-	defer func() { s.scanned = time.Now() }()
+// endWaits lets the channels that wait go on, and shows what the last scan found.
+func (s *groupSender) endWaits() {
 	if (s.writer == nil || len(s.writer.Unanswered()) == 0) &&
 		len(s.cfg.Fills.All()) == 0 {
 		// The attempt worked since the last scan, and the other Core has every value.
@@ -258,6 +256,23 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 		s.waits(s.String(), nil)
 	}
 	clear(s.waiting)
+}
+
+// oweAll makes found, which does not fit in memory, late spans. They go out in parts
+// that fit, and hold the open slots too.
+func (s *groupSender) oweAll(found map[channel.Key]telem.TimeRange) {
+	s.reducer.End()
+	for key, tr := range found {
+		s.oweNew(key, tr)
+		s.heads[key].unsure = true
+	}
+}
+
+// sendNew sends the values of the slots that ended since the last scan, and those of
+// the last slots of channels that are quiet.
+func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
+	defer func() { s.scanned = time.Now() }()
+	s.endWaits()
 	found, err := s.scan(ctx, s.keys)
 	if err != nil {
 		return err
@@ -292,12 +307,7 @@ func (s *groupSender) sendNew(ctx, wCtx context.Context) error {
 	if err = s.fill(
 		ctx, batches, s.reducer, &left, s.wait(ctx),
 	); errors.Is(err, errTooLarge) {
-		// The late spans go out in parts that fit, and hold the open slots too.
-		s.reducer.End()
-		for key, tr := range found {
-			s.oweNew(key, tr)
-			s.heads[key].unsure = true
-		}
+		s.oweAll(found)
 		return nil
 	} else if err != nil {
 		return err

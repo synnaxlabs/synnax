@@ -36,7 +36,7 @@ type SamplesType string
 const (
 	// AllSamplesType is every sample.
 	AllSamplesType SamplesType = "all"
-	// ReducedSamplesType is at most some samples a second.
+	// ReducedSamplesType is at most a given number of samples a second.
 	ReducedSamplesType SamplesType = "reduced"
 )
 
@@ -51,7 +51,7 @@ type AllSamples struct {
 
 func (AllSamples) isSamplesVariant() {}
 
-// ReducedSamples is at most some samples a second.
+// ReducedSamples is at most a given number of samples a second.
 type ReducedSamples struct {
 	// Rate is the most samples a second that the other Core gets of a channel, above 0.
 	// Each one is from its own slot of time, and all slots have the same length. A

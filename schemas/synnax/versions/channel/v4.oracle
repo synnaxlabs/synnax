@@ -64,8 +64,7 @@ Channel struct extends v3.Channel {
     origin Origin? {
         @doc value """
             is the channel on another Core that this channel is a copy of. Absent for a
-            channel that was made on this Core. Only a create says which one it
-            is.
+            channel that was made on this Core. Only a create says which one it is.
         """
     }
 }

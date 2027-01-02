@@ -67,7 +67,7 @@ message Channel {
   // them. Samples whose unit a repair lost have key 65535, which never has an entry.
   map<uint32, string> units = 9;
   // origin is the channel on another Core that this channel is a copy of. Absent for a
-  // channel that was made on this Core. Only a create sets it.
+  // channel that was made on this Core. Only a create says which one it is.
   optional Origin origin = 10;
 }
 message WhereList {

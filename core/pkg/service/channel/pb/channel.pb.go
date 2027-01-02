@@ -192,7 +192,7 @@ type Channel struct {
 	// them. Samples whose unit a repair lost have key 65535, which never has an entry.
 	Units map[uint32]string `protobuf:"bytes,9,rep,name=units,proto3" json:"units,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// origin is the channel on another Core that this channel is a copy of. Absent for a
-	// channel that was made on this Core. Only a create sets it.
+	// channel that was made on this Core. Only a create says which one it is.
 	Origin        *Origin `protobuf:"bytes,10,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

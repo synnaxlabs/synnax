@@ -134,12 +134,7 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	}
 	if s.loses(reads) {
 		// What the copies lose must not leave this Core before it is there again.
-		var frames []framer.Frame
-		left := mostOf(s.window)
-		err := read(atMost(&left, func(fr framer.Frame) error {
-			frames = append(frames, fr)
-			return nil
-		}))
+		frames, err := s.hold(read)
 		if errors.Is(err, errTooLarge) {
 			s.window.halve()
 			return true, nil
@@ -187,6 +182,19 @@ func (s *lateSender) sendPart(ctx context.Context) (bool, error) {
 	s.confirm()
 	s.window.Took(time.Since(start))
 	return true, nil
+}
+
+// hold returns the frames that read gives. They fit in memory, else it returns
+// errTooLarge.
+func (s *lateSender) hold(
+	read func(func(framer.Frame) error) error,
+) (frames []framer.Frame, err error) {
+	left := mostOf(s.window)
+	err = read(atMost(&left, func(fr framer.Frame) error {
+		frames = append(frames, fr)
+		return nil
+	}))
+	return frames, err
 }
 
 // loses reports whether a copy loses samples at the times of reads.

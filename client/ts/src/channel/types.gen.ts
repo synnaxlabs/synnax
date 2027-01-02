@@ -341,7 +341,7 @@ const payloadZSchema = z.object({
   unitKey: unitKeyZ.default(0),
   /**
    * origin is the channel on another Core that this channel is a copy of. Absent for a
-   * channel that was made on this Core. Only a create sets it.
+   * channel that was made on this Core. Only a create says which one it is.
    */
   origin: originZ.optional(),
   /**

@@ -164,21 +164,7 @@ func (m *remaker) sendPart(
 	})); err != nil {
 		return false, err
 	}
-	parts := make(map[channel.Key]*part)
-	for i, sp := range m.spans {
-		for _, tr := range within(free[i], newest) {
-			if parts[sp.Channel] == nil {
-				parts[sp.Channel] = &part{}
-			}
-			parts[sp.Channel].add(
-				m.Engine, m.all[sp.Channel], tr, limits[sp.Channel], sp.held,
-			)
-		}
-	}
-	for _, p := range parts {
-		p.again, p.empty = join(p.again), join(p.empty)
-		p.asIs, p.sent = join(p.asIs), join(p.sent)
-	}
+	parts := m.partsOf(free, newest, limits)
 	sent, whole := make(map[channel.Key][]telem.TimeRange, len(parts)), true
 	err := split(lo.Keys(parts), func(keys channel.Keys) error {
 		stored, err := m.remake(ctx, lo.PickByKeys(parts, keys))
@@ -210,6 +196,31 @@ func (m *remaker) sendPart(
 	}
 	m.window.Took(time.Since(start))
 	return true, nil
+}
+
+// partsOf returns what the late samples in newest change on each copy. free holds the
+// times of each span that can go.
+func (m *remaker) partsOf(
+	free [][]telem.TimeRange,
+	newest telem.TimeRange,
+	limits map[channel.Key]telem.TimeStamp,
+) map[channel.Key]*part {
+	parts := make(map[channel.Key]*part)
+	for i, sp := range m.spans {
+		for _, tr := range within(free[i], newest) {
+			if parts[sp.Channel] == nil {
+				parts[sp.Channel] = &part{}
+			}
+			parts[sp.Channel].add(
+				m.Engine, m.all[sp.Channel], tr, limits[sp.Channel], sp.held,
+			)
+		}
+	}
+	for _, p := range parts {
+		p.again, p.empty = join(p.again), join(p.empty)
+		p.asIs, p.sent = join(p.asIs), join(p.sent)
+	}
+	return parts
 }
 
 // ask asks the other Core for which times it holds samples in the slots that spans
@@ -343,7 +354,7 @@ func (m *remaker) write(ctx context.Context, batches []batch) (bool, error) {
 	for _, b := range batches {
 		for _, key := range b.keys {
 			if spans[key] == nil {
-				spans[key] = &span{Taken: late.Taken{Channel: key, TimeRange: b.held}}
+				spans[key] = &span{Channel: key, TimeRange: b.held}
 			}
 			spans[key].TimeRange = spans[key].TimeRange.Union(b.held)
 		}

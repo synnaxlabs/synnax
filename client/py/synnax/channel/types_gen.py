@@ -354,7 +354,8 @@ class Payload(BaseModel):
         unit_key: Is the entry of units that new samples are in. Its text is unit. Two
             entries can have one text, so the text alone does not name the entry.
         origin: Is the channel on another Core that this channel is a copy of. Absent
-            for a channel that was made on this Core. Only a create sets it.
+            for a channel that was made on this Core. Only a create says which one it
+            is.
         reduced: Is true for a copy that holds, or once held, averages, minimums, or
             maximums of the samples of its origin. Nothing takes it back.
     """
@@ -395,7 +396,8 @@ class New(Payload):
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
         origin: Is the channel on another Core that this channel is a copy of. Absent
-            for a channel that was made on this Core. Only a create sets it.
+            for a channel that was made on this Core. Only a create says which one it
+            is.
         reduced: Is true for a copy that holds, or once held, averages, minimums, or
             maximums of the samples of its origin. Nothing takes it back.
         units: Is the text of each unit that the channel has had. Key 0 is for the

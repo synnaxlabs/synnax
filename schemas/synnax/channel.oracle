@@ -236,8 +236,7 @@ Channel struct {
     origin      Origin?              {
         @doc value    """
             is the channel on another Core that this channel is a copy of. Absent for a
-            channel that was made on this Core. Only a create says which one it
-            is.
+            channel that was made on this Core. Only a create says which one it is.
         """
         @index unique core channel
     }
@@ -444,18 +443,9 @@ APIChannel struct {
         @cpp omit
         @doc value """
             is the channel on another Core that this channel is a copy of. Absent for a
-            channel that was made on this Core. Only a create says which one it
-            is.
+            channel that was made on this Core. Only a create says which one it is.
         """
         @pb number 20
-    }
-    reduced     bool = false {
-        @cpp omit
-        @doc value """
-            is true for a copy that holds, or once held, averages, minimums, or maximums
-            of the samples of its origin. Nothing takes it back.
-        """
-        @pb number 21
     }
 
     @cpp name      "Channel"
@@ -479,7 +469,6 @@ New struct extends APIChannel {
     -builtin
     -path
     -origin
-    -reduced
     -units
     -unit_key
 

@@ -135,9 +135,11 @@ func (e *Engine) batches(
 				continue
 			}
 			starting[from] = append(starting[from], len(found))
-			found = append(found, times{ranges: held, batch: batch{
-				keys: channel.Keys{key}, held: from.Range(held[len(held)-1].End),
-			}})
+			found = append(found, times{
+				ranges: held,
+				keys:   channel.Keys{key},
+				held:   from.Range(held[len(held)-1].End),
+			})
 		}
 	}
 	batches := lo.Map(found, func(t times, _ int) batch { return t.batch })

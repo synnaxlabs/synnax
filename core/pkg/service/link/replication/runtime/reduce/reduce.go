@@ -343,22 +343,28 @@ func (c *places) of(s span, isPair bool) place {
 	}
 	at, ok := c.before[s]
 	if !ok {
-		// A domain ends before the places run out. Nothing follows on to the gap.
-		if c.next.SampleIndex() > math.MaxUint32-maxPoints {
-			c.next = telem.NewAlignment(c.next.DomainIndex()+1, 0)
-		} else if !s.follows {
-			c.next++
-		}
-		at.first, at.last = c.next, c.next
-		if isPair {
-			if at.last++; !s.whole {
-				at.last++
-			}
-		}
-		c.next = at.last + 1
+		at = c.take(s, isPair)
 	}
 	c.now[s] = at
 	c.used = append(c.used, s)
+	return at
+}
+
+// take returns the next free place for the points of s.
+func (c *places) take(s span, isPair bool) (at place) {
+	// A domain ends before the places run out. Nothing follows on to the gap.
+	if c.next.SampleIndex() > math.MaxUint32-maxPoints {
+		c.next = telem.NewAlignment(c.next.DomainIndex()+1, 0)
+	} else if !s.follows {
+		c.next++
+	}
+	at.first, at.last = c.next, c.next
+	if isPair {
+		if at.last++; !s.whole {
+			at.last++
+		}
+	}
+	c.next = at.last + 1
 	return at
 }
 

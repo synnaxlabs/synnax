@@ -64,7 +64,7 @@ const reducedSamplesZSchema = z.object({
 });
 type ReducedSamplesZSchema = typeof reducedSamplesZSchema;
 export interface ReducedSamplesZ extends ReducedSamplesZSchema {}
-/** ReducedSamples is at most some samples a second. */
+/** ReducedSamples is at most a given number of samples a second. */
 export const reducedSamplesZ: ReducedSamplesZ = reducedSamplesZSchema;
 export interface ReducedSamples extends z.infer<typeof reducedSamplesZ> {}
 

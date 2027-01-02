@@ -44,7 +44,7 @@ class AllSamples(BaseModel):
 
 
 class ReducedSamples(BaseModel):
-    """Is at most some samples a second."""
+    """Is at most a given number of samples a second."""
 
     type: Literal["reduced"] = "reduced"
     rate: telem.Rate = Field(ge=0, allow_inf_nan=False)
