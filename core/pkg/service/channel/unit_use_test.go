@@ -84,9 +84,15 @@ var _ = Describe("Units of a program", func() {
 			true),
 		Entry("a unit without its text",
 			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(1), true),
-		Entry("a later unit",
-			map[channel.UnitKey]string{1: "", 40_000: "bar"}, channel.UnitKey(40_000),
-			false),
+		Entry(
+			"a later unit with the text of the first one",
+			map[channel.UnitKey]string{
+				1:      "bar",
+				40_000: "bar",
+			},
+			channel.UnitKey(40_000),
+			false,
+		),
 		Entry("older samples in the first unit",
 			map[channel.UnitKey]string{0: "psi", 1: "psi"}, channel.UnitKey(0), true),
 		Entry("older samples in another unit",

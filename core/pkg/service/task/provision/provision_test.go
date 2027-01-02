@@ -720,12 +720,6 @@ var _ = Describe("Service", func() {
 		})
 
 		Describe("A channel that changes after the deploy", func() {
-			type units = map[channel.UnitKey]string
-			const (
-				none         = channel.UnlabeledUnit
-				first, later = channel.UnitKey(7483), channel.UnitKey(55294)
-			)
-
 			DescribeTable(
 				"Should give the task another config hash for another data type",
 				func(ctx SpecContext, makeTask func(SpecContext, channel.Key) task.Task) {
@@ -770,41 +764,26 @@ var _ = Describe("Service", func() {
 				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
 			})
 
-			DescribeTable("Should keep the config hash for a label", func(
-				ctx SpecContext, has map[channel.UnitKey]string, now, key channel.UnitKey,
-				text string,
+			It("Should keep the config hash for a label of older samples", func(
+				ctx SpecContext,
 			) {
-				ch := createChannel(ctx, channel.Channel{Unit: now, Units: has})
+				ch := createChannel(ctx, channel.Channel{})
 				t := readTask(
 					createDevice(ctx, newIdentifier()),
 					digital("a", "DIO4", entry{"channel": ch.Key()}),
 				)
 				Expect(create(ctx, &t)).To(Succeed())
+				setUnit(ctx, ch.Key(), "psi")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					_, err := channels.NewWriter(tx).Apply(
 						ctx, ch.Key(), channel.NewLabelUnitAction(
-							channel.LabelUnitPayload{Key: key, Unit: text},
+							channel.LabelUnitPayload{Unit: "psi"},
 						),
 					)
 					return err
 				})).To(Succeed())
 				Expect(hashOf(ctx, t.Key)).To(Equal(t.ConfigHash))
-			},
-				Entry("of older samples in the same unit",
-					units{first: "psi"}, first, none, "psi"),
-				Entry("of older samples in another unit",
-					units{first: "psi"}, first, none, "kPa"),
-				Entry("of samples with no unit after a writer in psi",
-					units{first: "psi"}, none, none, "psi"),
-				Entry("of the only unit, without its text",
-					units{first: "psi"}, first, first, ""),
-				Entry("of the first unit, without its text",
-					units{first: "psi", later: "bar"}, later, first, ""),
-				Entry("of a later unit with the text of the first one",
-					units{first: "psi", later: "bar"}, later, later, "psi"),
-				Entry("of the first unit with the text of the later one",
-					units{first: "psi", later: "bar"}, later, first, "bar"),
-			)
+			})
 
 			It("Should keep the config hash when only the name changes", func(
 				ctx SpecContext,
