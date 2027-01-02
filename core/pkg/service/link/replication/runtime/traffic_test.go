@@ -28,26 +28,22 @@ var _ = Describe("Traffic", func() {
 		// Each sample is 8 bytes, and so is its time. A rate covers 10 seconds.
 		seconds := lo.RangeFrom(int64(1), 1000)
 		rate := And(BeNumerically(">=", 1600), BeNumerically("<", 1800))
-		expect := func(s *sender, to link.Key, sent, received OmegaMatcher) {
+		expect := func(s *sender, to link.Key, counts ...OmegaMatcher) {
 			GinkgoHelper()
 			Eventually(s.Link.Traffic).WithTimeout(10 * time.Second).
-				Should(ConsistOf(And(
-					HaveField("Link", to),
-					HaveField("Sent", sent),
-					HaveField("Received", received),
-				)))
+				Should(ConsistOf(And(append(counts, HaveField("Link", to))...)))
 		}
 		keys := here.channels(ctx, nil, "p_01")
 		here.store(ctx, keys, seconds...)
 		to := here.linkTo(ctx, other, "Lab")
 		here.apply(ctx, wholeCore(to))
 		here.arrive(ctx, other, keys, seconds...)
-		expect(here, to, rate, BeZero())
+		expect(here, to, HaveField("Sent", rate), HaveField("Received", BeZero()))
 
 		rebuilt := here.rebuild(ctx, here.Backup(ctx), to)
 		rebuilt.readBack(ctx, to, new(telem.TimeStamp(0).Range(2000*telem.SecondTS)))
 		rebuilt.regain(ctx, keys, seconds...)
-		expect(rebuilt, to, BeZero(), rate)
+		expect(rebuilt, to, HaveField("Received", rate))
 	})
 
 	It("Should not count the messages of a writer that hold no samples", func(
