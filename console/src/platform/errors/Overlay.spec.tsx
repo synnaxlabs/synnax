@@ -25,6 +25,8 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, mocks);
 });
 
+const appWindow = { label: "main" };
+
 const windowControls = {
   show: vi.fn().mockResolvedValue(undefined),
   close: vi.fn().mockResolvedValue(undefined),
@@ -33,7 +35,7 @@ const windowControls = {
 };
 
 vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => windowControls,
+  getCurrentWindow: () => ({ ...windowControls, label: appWindow.label }),
 }));
 
 vi.mock("@tauri-apps/api/app", () => ({
@@ -44,7 +46,7 @@ import { getVersion } from "@tauri-apps/api/app";
 
 import { Errors } from "@/platform/errors";
 import { Session } from "@/session";
-import { createTestStore, renderWithConsole } from "@/testutil";
+import { createTestStore, pinLocationReload, renderWithConsole } from "@/testutil";
 
 const BOOM = "kaboom detonated";
 
@@ -56,6 +58,7 @@ describe("Errors.Overlay", () => {
   let consoleError: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     mocks.engine = "web";
+    appWindow.label = "main";
     vi.mocked(getVersion).mockClear();
     for (const c of Object.values(windowControls)) c.mockClear();
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -151,6 +154,7 @@ describe("Errors.Overlay", () => {
         screen.getByRole("button", { name: /Clear storage and reload Console/ }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Reload Console" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Close window" })).toBeNull();
     });
 
     it("should show the window and load the console version under tauri", async () => {
@@ -163,6 +167,43 @@ describe("Errors.Overlay", () => {
       expect(await screen.findByText(BOOM)).toBeTruthy();
       await waitFor(() => expect(windowControls.show).toHaveBeenCalled());
       expect(getVersion).toHaveBeenCalled();
+    });
+  });
+
+  describe("in a second app window", () => {
+    beforeEach(() => {
+      mocks.engine = "tauri";
+      appWindow.label = "second";
+    });
+
+    it("should offer only a reload of that window without a store", async () => {
+      await renderWithConsole(
+        <Errors.OverlayWithoutStore>
+          <Boom />
+        </Errors.OverlayWithoutStore>,
+      );
+      const button = await screen.findByRole("button", { name: "Reload Console" });
+      expect(screen.queryByRole("button", { name: /Clear storage/ })).toBeNull();
+      const reload = pinLocationReload();
+      fireEvent.click(button);
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("should reload that window and leave the shared state with a store", async () => {
+      const store = await createTestStore();
+      const dispatch = vi.spyOn(store, "dispatch");
+      await renderWithConsole(
+        <Errors.OverlayWithStore>
+          <Boom />
+        </Errors.OverlayWithStore>,
+        { store },
+      );
+      const button = await screen.findByRole("button", { name: "Reload Console" });
+      expect(screen.queryByRole("button", { name: /Clear storage/ })).toBeNull();
+      const reload = pinLocationReload();
+      fireEvent.click(button);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(dispatch).not.toHaveBeenCalledWith(Session.Persist.revertState());
     });
   });
 });

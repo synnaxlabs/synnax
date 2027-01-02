@@ -8,4 +8,5 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/session/runtime/isMainWindow";
+export * from "@/session/runtime/requestClose";
 export * from "@/session/runtime/runtime";

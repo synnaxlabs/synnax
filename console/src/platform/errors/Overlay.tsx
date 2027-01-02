@@ -136,6 +136,12 @@ const applySystemTheme = (): void => {
   );
 };
 
+const reloadWindow = (): void => window.location.reload();
+
+const closeWindow = (): void => {
+  Session.Runtime.requestClose().catch(console.error);
+};
+
 const FallBackRenderContent = <ExtraInfo extends record.Unknown = record.Unknown>({
   onTryAgain,
   onClear,
@@ -171,21 +177,31 @@ const FallBackRenderContent = <ExtraInfo extends record.Unknown = record.Unknown
         resetErrorBoundary={resetErrorBoundary}
         extraInfo={extraInfo}
       >
-        <Flex.Box x>
-          <Button.Button
-            onClick={onClear}
-            tooltip={`Clears all stored Console data and reloads the application.
-              Use this only if a normal reload does not fix the issue.`}
-            tooltipLocation="bottom"
-          >
-            Clear storage and reload Console
-          </Button.Button>
-          {onTryAgain != null && (
-            <Button.Button variant="filled" onClick={onTryAgain}>
+        {Session.Runtime.isMainWindow() ? (
+          <Flex.Box x>
+            <Button.Button
+              onClick={onClear}
+              tooltip={`Clears all stored Console data and reloads the application.
+                Use this only if a normal reload does not fix the issue.`}
+              tooltipLocation="bottom"
+            >
+              Clear storage and reload Console
+            </Button.Button>
+            {onTryAgain != null && (
+              <Button.Button variant="filled" onClick={onTryAgain}>
+                Reload Console
+              </Button.Button>
+            )}
+          </Flex.Box>
+        ) : (
+          // Only the main window can clear or revert the stored state.
+          <Flex.Box x>
+            <Button.Button onClick={closeWindow}>Close window</Button.Button>
+            <Button.Button variant="filled" onClick={reloadWindow}>
               Reload Console
             </Button.Button>
-          )}
-        </Flex.Box>
+          </Flex.Box>
+        )}
       </Errors.Fallback>
     </Flex.Box>
   );
