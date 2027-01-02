@@ -354,8 +354,14 @@ describe("Palette", () => {
         const pane = (await showCalculation(expression)).getBoundingClientRect();
         const head = getBySelector(document.body, ".console-palette__pane-head");
         const code = getBySelector(document.body, ".console-code-preview");
+        const path = getBySelector(
+          document.body,
+          ".console-handle-path",
+        ).getBoundingClientRect();
         const plot = getPlot().getBoundingClientRect();
-        expect(plot.top).toBeCloseTo(head.getBoundingClientRect().bottom);
+        expect(path.top).toBeGreaterThanOrEqual(head.getBoundingClientRect().bottom);
+        expect(plot.top).toBeGreaterThanOrEqual(path.bottom);
+        expect(plot.top - path.bottom).toBeLessThanOrEqual(path.height);
         expect(plot.right).toBeCloseTo(pane.right);
         // The border of the pane is at its left edge.
         expect(plot.left - pane.left).toBeLessThanOrEqual(1);
