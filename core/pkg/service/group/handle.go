@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -58,7 +58,7 @@ type HandledTable[K gorp.Key, E gorp.Entry[K]] struct {
 	SetHandle func(E, handle.Handle)
 	// SourceOf returns the text that the handle of an entry comes from. A nil SourceOf
 	// takes the name.
-	SourceOf func(ctx context.Context, tx gorp.Tx, e E) (HandleSource, error)
+	SourceOf func(ctx context.Context, snap gorp.Snapshot, e E) (HandleSource, error)
 	// OrderOf returns the text that Fill orders the entries of a tier by, before their
 	// keys. A nil OrderOf orders them by key alone.
 	OrderOf func(E) string
@@ -74,6 +74,9 @@ type HandleSource struct {
 	// IfTaken goes after Text when another entry has the handle, such as the name of a
 	// rack. When it is empty, a number goes there.
 	IfTaken string
+	// AlwaysSuffixed puts IfTaken after Text also when no other entry has the handle,
+	// such as for a card whose chassis has the name of the rack in its handle.
+	AlwaysSuffixed bool
 }
 
 // Clashed returns the handle that s gives a record of type t when another entry has the
@@ -83,9 +86,17 @@ func (s HandleSource) Clashed(t resource.Type) handle.Handle {
 	return handle.From(handle.From(s.Text, word)+" "+s.IfTaken, word)
 }
 
-// Take gives e a handle from its name when it has none. When another entry holds that
-// handle at the place of e, Take gives e the first number that is free, such as
-// daq_read_2. It leaves a handle that e has as it is, and the create of e fails when
+// gives reports whether h is a handle that s gives a record of type t, in any case: of
+// its Text, or with IfTaken after it, each with or without a number.
+func (s HandleSource) gives(t resource.Type, h handle.Handle) bool {
+	return handle.ComesFrom(h, handle.From(s.Text, handle.Handle(t))) ||
+		(s.IfTaken != "" && handle.ComesFrom(h, s.Clashed(t)))
+}
+
+// Take gives e a handle from its source when it has none. When another entry holds that
+// handle at the place of e, Take puts the IfTaken of the source after it, and then the
+// first number that is free, such as daq_read_2. It leaves a handle that e has as it
+// is, and the create of e fails when
 // that one is taken. With numberIfTaken, Take numbers that one too. With FillLater, it
 // leaves an empty handle empty. It returns an error wrapping validate.ErrValidation for
 // a handle that cannot name a file.
@@ -116,7 +127,10 @@ func (t HandledTable[K, E]) Take(
 	case t.FillLater:
 		return nil
 	default:
-		free, err = t.free(ctx, tx, e, s, taken)
+		var source HandleSource
+		if source, err = t.sourceOf(ctx, tx, e); err == nil {
+			free, err = t.free(source, s, taken)
+		}
 	}
 	if err != nil {
 		return err
@@ -137,26 +151,32 @@ func (t HandledTable[K, E]) checkChange(prev, next E) error {
 	return validate.PathedError(handle.CheckChange(from.Name, to.Name), "handle")
 }
 
-// free returns s, the place of e, with the first handle for e that is not taken.
-func (t HandledTable[K, E]) free(
+// sourceOf returns the source of the handle of e, as seen by snap.
+func (t HandledTable[K, E]) sourceOf(
 	ctx context.Context,
-	tx gorp.Tx,
+	snap gorp.Snapshot,
 	e E,
+) (HandleSource, error) {
+	if t.SourceOf == nil {
+		return HandleSource{Text: t.NameOf(e)}, nil
+	}
+	return t.SourceOf(ctx, snap, e)
+}
+
+// free returns s, the place of an entry, with the first handle of source that is not
+// taken.
+func (t HandledTable[K, E]) free(
+	source HandleSource,
 	s Sibling,
 	taken func(Sibling) (bool, error),
 ) (Sibling, error) {
-	source := HandleSource{Text: t.NameOf(e)}
-	if t.SourceOf != nil {
-		var err error
-		if source, err = t.SourceOf(ctx, tx, e); err != nil {
-			return s, err
-		}
-	}
 	base := handle.From(source.Text, handle.Handle(t.Type))
 	if source.IfTaken != "" {
-		s.Name = base
-		if held, err := taken(s); err != nil || !held {
-			return s, err
+		if !source.AlwaysSuffixed {
+			s.Name = base
+			if held, err := taken(s); err != nil || !held {
+				return s, err
+			}
 		}
 		base = source.Clashed(t.Type)
 	}
@@ -208,8 +228,11 @@ func (t HandledTable[K, E]) Fill(
 		if err := t.Table.NewUpdate().
 			Where(gorp.MatchKeys[K, E](e.key)).
 			ChangeErr(func(_ gorp.Context, entry E) (E, error) {
-				var err error
-				if free, err = t.free(ctx, tx, entry, e.place, taken); err != nil {
+				source, err := t.sourceOf(ctx, tx, entry)
+				if err != nil {
+					return entry, err
+				}
+				if free, err = t.free(source, e.place, taken); err != nil {
 					return entry, err
 				}
 				t.SetHandle(entry, free.Name)

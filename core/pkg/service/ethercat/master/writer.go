@@ -125,6 +125,20 @@ func (w Writer) Create(ctx context.Context, m *Master) error {
 // action is a create or the result is invalid or has a taken name, and an error
 // wrapping query.ErrNotFound when no master is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	return w.update(ctx, key, func(m Master) (Master, error) {
+		return Reduce(m, acts...)
+	}, acts...)
+}
+
+// update applies change to the master stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status. With no acts, a new
+// name keeps the handle.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Master) (Master, error),
+	acts ...Action,
+) error {
 	var prev, next Master
 	var left bool
 	var followed handle.Handle
@@ -132,11 +146,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Where(gorp.MatchKeys[Key, *Master](key)).
 		ChangeErr(func(_ gorp.Context, m *Master) (*Master, error) {
 			prev = *m
-			updated, err := Reduce(*m, acts...)
-			if err != nil {
-				return nil, err
+			updated, err := change(*m)
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, m, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, m, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -157,7 +171,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)
@@ -174,6 +190,29 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
+	return nil
+}
+
+// replace stores m, read from a file, over the master that id names, and fills m with
+// the stored master. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, m *Master) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Master) (Master, error) {
+		m.Handle = stored.Handle
+		return *m, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Master](key)), m).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Master: *m}))
 	return nil
 }
 

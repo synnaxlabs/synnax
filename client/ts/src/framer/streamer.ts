@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -308,9 +308,7 @@ class BaseStreamer implements Streamer {
         continue;
       }
       const { keys, series } = res.frame;
-      const frame = new Frame(keys, series.map(seriesFromPayload));
-      await this.adapter.learnUnits(frame);
-      return this.adapter.adapt(frame);
+      return await this.adapter.adapt(new Frame(keys, series.map(seriesFromPayload)));
     }
   }
 

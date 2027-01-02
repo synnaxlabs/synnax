@@ -77,6 +77,7 @@ class _AffectedProgramsRequest(BaseModel):
     channel: channel_.Key | None = None
     actions: list[channel_.Action] | None = None
     tasks: list[task_.Key] | None = None
+    correct_units: bool = False
 
 
 class UnitMove(BaseModel):
@@ -532,7 +533,7 @@ class Client:
 
     @overload
     def retrieve_affected_programs(
-        self, *, tasks: Sequence[task_.Key]
+        self, *, tasks: Sequence[task_.Key], correct_units: bool = False
     ) -> AffectedPrograms: ...
 
     def retrieve_affected_programs(
@@ -542,6 +543,7 @@ class Client:
         channel: channel_.Key | None = None,
         actions: Sequence[channel_.Action] | None = None,
         tasks: Sequence[task_.Key] | None = None,
+        correct_units: bool = False,
     ) -> AffectedPrograms:
         """Retrieves the records whose programs take other numbers, lose samples, or do
         not compile after a change. Changes nothing.
@@ -552,6 +554,8 @@ class Client:
         :param actions: The edits of the channel, as for client.channels.dispatch.
         :param tasks: The keys of tasks to deploy. A task that a deploy would refuse
             adds no record.
+        :param correct_units: Checks a deploy of tasks with correct_units, as in
+            client.tasks.configure.
         :returns: The records whose programs the change affects.
         :raises NotFoundError: When the Arc, the channel, or a task does not exist.
         :raises ValidationError: When an action is not valid.
@@ -563,6 +567,7 @@ class Client:
                 channel=channel,
                 actions=None if actions is None else list(actions),
                 tasks=None if tasks is None else list(tasks),
+                correct_units=correct_units,
             ),
             AffectedPrograms,
         )

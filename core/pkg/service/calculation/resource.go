@@ -15,6 +15,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -56,8 +58,25 @@ func (p provider) Retrieve(
 	if len(calcs) == 0 {
 		return []resource.Resource{}, nil
 	}
+	outputs, err := p.outputs(ctx, snap, calcs)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(calcs, func(c Calculation, _ int) resource.Resource {
+		return resource.Resource{
+			ID: ResourceID(c.Key), Name: channel.DisplayName(outputs[c.Output]),
+		}
+	}), nil
+}
+
+// outputs returns the output channel of each of calcs by its key.
+func (p provider) outputs(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	calcs []Calculation,
+) (map[channel.Key]channel.Channel, error) {
 	var outputs []channel.Channel
-	if err = p.svc.channels.NewRetrieve().
+	if err := p.svc.channels.NewRetrieve().
 		Where(channel.MatchKeys(lo.Map(calcs, func(c Calculation, _ int) channel.Key {
 			return c.Output
 		})...)).
@@ -65,13 +84,7 @@ func (p provider) Retrieve(
 		Exec(ctx, snap); errors.Skip(err, query.ErrNotFound) != nil {
 		return nil, err
 	}
-	names := make(map[channel.Key]string, len(outputs))
-	for _, ch := range outputs {
-		names[ch.Key()] = channel.DisplayName(ch)
-	}
-	return lo.Map(calcs, func(c Calculation, _ int) resource.Resource {
-		return resource.Resource{ID: ResourceID(c.Key), Name: names[c.Output]}
-	}), nil
+	return lo.KeyBy(outputs, channel.Channel.Key), nil
 }
 
 // List implements resource.Provider. It lists no calculation.
@@ -84,9 +97,35 @@ func (provider) List(
 	return []resource.Resource{}, nil
 }
 
-// Placed implements resource.Provider. It returns no calculation.
-func (provider) Placed(context.Context, gorp.Snapshot) ([]resource.Placed, error) {
-	return []resource.Placed{}, nil
+// Placed implements resource.Provider. It returns each calculation with the group and
+// the project of its output. The Core keeps a calculation when it keeps the output.
+func (p provider) Placed(
+	ctx context.Context,
+	snap gorp.Snapshot,
+) ([]resource.Placed, error) {
+	var calcs []Calculation
+	if err := p.svc.NewRetrieve().Entries(&calcs).Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	outputs, err := p.outputs(ctx, snap, calcs)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(calcs, func(c Calculation, _ int) resource.Placed {
+		output := outputs[c.Output]
+		r := resource.Placed{
+			ID:       ResourceID(c.Key),
+			Name:     output.Handle,
+			Internal: p.svc.channels.IsInternal(output),
+		}
+		if output.Group != nil {
+			r.Places = append(r.Places, group.ResourceID(*output.Group))
+		}
+		if output.Project != nil {
+			r.Places = append(r.Places, project.ResourceID(*output.Project))
+		}
+		return r
+	}), nil
 }
 
 // Denial implements resource.Denial for calculations. A subject reads a calculation

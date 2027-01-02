@@ -91,6 +91,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // meant. Create returns an error wrapping validate.ErrValidation when an Arc with the
 // key exists, or when another entry of the root folder has the name or the handle.
 func (w Writer) Create(ctx context.Context, a *Arc) error {
+	return w.create(ctx, a, w.root)
+}
+
+// create creates a in the directory in, as Create does in the root. Below the root, a
+// takes the project of the directory.
+func (w Writer) create(ctx context.Context, a *Arc, in folder.Key) error {
 	if a.Variant == nil {
 		return errors.Wrap(
 			validate.ErrValidation, "an Arc must be an automation or a module",
@@ -118,13 +124,16 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 		return err
 	}
 	module := a.Type() == TypeModule
-	var err error
-	if b.Handle, err = w.createEntry(
-		ctx, placement{folder: w.root, project: b.Project}, arcEntry(*a),
-	); err != nil {
+	at, err := w.place(
+		ctx, placement{}, placement{folder: in, project: b.Project},
+	)
+	if err != nil {
 		return err
 	}
-	b.Folder = &w.root
+	if b.Handle, err = w.createEntry(ctx, at, arcEntry(*a)); err != nil {
+		return err
+	}
+	b.Folder, b.Project = &at.folder, at.project
 	a.SetBase(b)
 	if err := w.table.NewCreate().Exclusive().Entry(a).Exec(ctx, w.tx); err != nil {
 		return err

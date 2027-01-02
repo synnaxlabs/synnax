@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -41,19 +41,20 @@ const cellAt = (x: number, y: number): HTMLElement | null =>
   document.getElementById(cellKey(x, y));
 const cells = (): Element[] => [...document.querySelectorAll("td.pluto-table__cell")];
 
-// One more column takes a table of 50 rows and columns past the limit.
-const ADD = [
-  table.addCol({
-    index: 50,
-    key: "added",
-    size: WIDTH,
-    cellTemplate: {
-      key: "added",
-      config: table.cellConfigZ.parse({ variant: "text", value: "" }),
-    },
-  }),
-];
-const REMOVE = [table.removeCol({ key: "added" })];
+// The rows and columns that take a table of 10 of each past the limit.
+const ADDED = Array.from({ length: 50 }, (_, i) => `added${i}`);
+const ADD = ADDED.flatMap((key) => {
+  const config = table.cellConfigZ.parse({ variant: "text", value: "" });
+  const added = () => ({ index: 10, key, cellTemplate: { key: id.create(), config } });
+  return [
+    table.addRow({ ...added(), size: HEIGHT }),
+    table.addCol({ ...added(), size: WIDTH }),
+  ];
+});
+const REMOVE = ADDED.flatMap((key) => [
+  table.removeRow({ key }),
+  table.removeCol({ key }),
+]);
 
 const BINDINGS = {
   [Shortcut.UNDO_COMMAND]: ["Mod+Z"],
@@ -412,17 +413,20 @@ describe("Table window", () => {
   });
 
   it("should keep an open edit when the table grows past the limit and back", async () => {
-    const { key, view } = await setup({ size: 50 });
+    const { key, view } = await setup({ size: 10 });
+    const rowCount = () => tableEl().getAttribute("aria-rowcount");
+    expect(rowCount()).toBeNull();
     const text = document.getElementById(`${cellKey(1, 1)}-text`)!;
     await userEvent.dblClick(text);
     await userEvent.keyboard("abc");
     await client.tables.dispatch(key, ADD);
-    await expect.poll(() => cells().length).toBeLessThan(400);
+    await expect.poll(rowCount).toBe("61");
     view.scrollTo(30 * WIDTH, 30 * HEIGHT);
-    await expect.poll(() => cellAt(33, 33)).not.toBeNull();
+    await expect.poll(() => cellAt(0, 0)).toBeNull();
     expect(document.activeElement).toBe(text);
     await client.tables.dispatch(key, REMOVE);
-    await expect.poll(() => cells().length).toBe(2500);
+    await expect.poll(rowCount).toBeNull();
+    expect(cells()).toHaveLength(100);
     expect(document.activeElement).toBe(text);
     expect(text.textContent).toContain("abc");
   });

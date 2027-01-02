@@ -324,30 +324,6 @@ var _ = Describe("Group", Ordered, func() {
 		)
 	})
 
-	Describe("Children", func() {
-		It("Should return the groups that sit in a group", func(ctx SpecContext) {
-			parent := create(ctx, "children-parent", nil)
-			a := create(ctx, "children-a", &parent)
-			b := create(ctx, "children-b", &parent)
-			Expect(svc.Children(ctx, db, parent.Key)).
-				To(ConsistOf(a.ResourceID(), b.ResourceID()))
-		})
-
-		It("Should leave out a record that is not a resource", func(ctx SpecContext) {
-			notes := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, *note]{
-				DB:         db,
-				Name:       "note",
-				References: []gorp.Reference[string, *note]{noteReference()},
-			}))
-			parent := create(ctx, "children-note-parent", nil)
-			child := create(ctx, "children-note-child", &parent)
-			Expect(notes.NewCreate().
-				Entry(&note{Key: "note", Group: parent.Key}).
-				Exec(ctx, db)).To(Succeed())
-			Expect(svc.Children(ctx, db, parent.Key)).To(ConsistOf(child.ResourceID()))
-		})
-	})
-
 	It("Should read the groups around a group through a snapshot", func(
 		ctx SpecContext,
 	) {
@@ -356,7 +332,6 @@ var _ = Describe("Group", Ordered, func() {
 		leaf := create(ctx, "snapshot-leaf", &mid)
 		var (
 			ancestors []group.Group
-			children  []resource.ID
 			top       *resource.ID
 		)
 		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
@@ -366,14 +341,10 @@ var _ = Describe("Group", Ordered, func() {
 				Exec(ctx, snap); err != nil {
 				return err
 			}
-			if children, err = svc.Children(ctx, snap, mid.Key); err != nil {
-				return err
-			}
 			top, err = group.TopParent(ctx, snap, leaf.Key)
 			return err
 		})).To(Succeed())
 		Expect(ancestors).To(ConsistOf(mid, root))
-		Expect(children).To(ConsistOf(leaf.ResourceID()))
 		Expect(top).To(BeNil())
 	})
 

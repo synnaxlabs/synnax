@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,10 +45,12 @@ describe("Resource handles", () => {
       ).key,
     );
 
-  it("should retrieve the handle of a record", async () => {
+  it("should retrieve the name and the handle of a record", async () => {
     const handle = randomHandle();
     const plot = await createPlot(handle);
-    await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(handle);
+    await expect(Resource.retrieveHandled(client, plot)).resolves.toMatchObject({
+      handle,
+    });
   });
 
   it.each([
@@ -101,7 +103,9 @@ describe("Resource handles", () => {
     const target = await create();
     const next = randomHandle();
     await Resource.changeHandle(client, target, next);
-    await expect(Resource.retrieveHandle(client, target)).resolves.toEqual(next);
+    await expect(Resource.retrieveHandled(client, target)).resolves.toMatchObject({
+      handle: next,
+    });
   });
 
   it("should add no undo entry to a document", async () => {
@@ -110,7 +114,9 @@ describe("Resource handles", () => {
     const next = randomHandle();
     await Resource.changeHandle(client, plot, next);
     await expect(client.linePlots.undo(plot.key)).resolves.toBe(false);
-    await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(next);
+    await expect(Resource.retrieveHandled(client, plot)).resolves.toMatchObject({
+      handle: next,
+    });
   });
 
   it("should give the Core's reason when another record has the handle", async () => {
@@ -121,7 +127,9 @@ describe("Resource handles", () => {
     await expect(Resource.changeHandle(client, plot, taken)).rejects.toThrow(
       new RegExp(`^A line plot with the handle ${taken} already exists`),
     );
-    await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(before);
+    await expect(Resource.retrieveHandled(client, plot)).resolves.toMatchObject({
+      handle: before,
+    });
   });
 
   it("should give the Core's reason when a handle breaks the format", async () => {
@@ -130,18 +138,20 @@ describe("Resource handles", () => {
     await expect(Resource.changeHandle(client, plot, "Bad Handle")).rejects.toThrow(
       /^Handle must hold only letters, digits, and underscores/,
     );
-    await expect(Resource.retrieveHandle(client, plot)).resolves.toEqual(before);
+    await expect(Resource.retrieveHandled(client, plot)).resolves.toMatchObject({
+      handle: before,
+    });
   });
 
   it("should throw when the record does not exist", async () => {
     await expect(
-      Resource.retrieveHandle(client, lineplot.resourceID(uuid.create())),
+      Resource.retrieveHandled(client, lineplot.resourceID(uuid.create())),
     ).rejects.toThrow(NotFoundError);
   });
 
   it("should throw for a type with no handle", async () => {
     const id: resource.ID = { type: "range", key: uuid.create() };
-    await expect(Resource.retrieveHandle(client, id)).rejects.toThrow(UnexpectedError);
+    await expect(Resource.retrieveHandled(client, id)).rejects.toThrow(UnexpectedError);
     await expect(Resource.changeHandle(client, id, "a")).rejects.toThrow(
       UnexpectedError,
     );

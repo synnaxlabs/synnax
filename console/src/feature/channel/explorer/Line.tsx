@@ -24,6 +24,7 @@ import {
   type EntryKey,
   type Line as LineEntry,
 } from "@/feature/channel/explorer/groups";
+import { Measure } from "@/feature/channel/explorer/Measure";
 import { Fault } from "@/feature/channel/Fault";
 import { Channel } from "@/platform/channel";
 import { CSS } from "@/platform/css";
@@ -82,10 +83,12 @@ const useDrag = ({ key, payload }: channel.Channel) => {
 interface ContentProps {
   line: LineEntry;
   grouping: view.ChannelGrouping;
+  /** The size that fills the bar. Absent in order of name, which shows no sizes. */
+  most?: number;
   item: List.ItemRenderProps<LineEntry["key"]>;
 }
 
-const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
+const Content = ({ line, grouping, most, item }: ContentProps): ReactElement => {
   const { key, channel: ch, folder, places } = line;
   const { term } = View.useSearch();
   const highlight = term === "" ? undefined : term;
@@ -136,18 +139,23 @@ const Content = ({ line, grouping, item }: ContentProps): ReactElement => {
       <Uses itemKey={key} channel={ch} />
       {grouping !== "task" && <Sources places={places} highlight={highlight} />}
       <Places places={places} short={grouping === "device"} highlight={highlight} />
-      <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
+      {most == null ? (
+        <Channel.Value channel={ch} className={CSS.BE(B, "value")} />
+      ) : (
+        <Measure size={line.size} most={most} />
+      )}
     </Select.Item>
   );
 };
 
-interface LineProps extends List.ItemRenderProps<LineEntry["key"]> {
-  grouping: view.ChannelGrouping;
-}
+interface LineProps
+  extends
+    List.ItemRenderProps<LineEntry["key"]>,
+    Pick<ContentProps, "grouping" | "most"> {}
 
 /** One channel of the list. A click opens its page. */
-export const Line = ({ grouping, ...item }: LineProps): ReactElement | null => {
+export const Line = ({ grouping, most, ...item }: LineProps): ReactElement | null => {
   const line = List.useItem<LineEntry["key"], LineEntry>(item.itemKey);
   if (line == null) return null;
-  return <Content line={line} grouping={grouping} item={item} />;
+  return <Content line={line} grouping={grouping} most={most} item={item} />;
 };

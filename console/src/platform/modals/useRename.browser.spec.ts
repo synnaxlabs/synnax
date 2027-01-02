@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { page } from "vitest/browser";
 
 import { Modals } from "@/platform/modals";
 import {
@@ -16,6 +17,7 @@ import {
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
+import { getBySelector } from "@/testutil";
 
 const openRename = async (
   params: Modals.RenameParams = {},
@@ -28,6 +30,17 @@ describe("Rename", () => {
   it("should populate the input with the initial value", async () => {
     await openRename({ initialValue: "original" });
     await waitFor(() => expect(getInput().value).toEqual("original"));
+  });
+
+  it("should wrap a long description at the width of a confirm", async () => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, 800);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    await openRename({ description: "Scripts use this handle. ".repeat(20) });
+    await screen.findByRole("textbox");
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const prompt = getBySelector(document.body, ".console-rename");
+    expect(prompt.getBoundingClientRect().width).toBeCloseTo(110 * rem, 0);
   });
 
   it("should resolve with the edited value and close the modal when saved", async () => {

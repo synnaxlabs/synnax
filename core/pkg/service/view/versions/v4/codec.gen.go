@@ -125,6 +125,7 @@ func (vv View) EncodeOrc(w *orc.Writer) error {
 			w.Bool(false)
 		}
 		w.String(string(v.Grouping))
+		w.String(string(v.Sort))
 	default:
 		return errors.Newf("View: nil or unknown variant %T", vv.Variant)
 	}
@@ -221,6 +222,13 @@ func (vv *View) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.Grouping = ChannelGrouping(rawV)
+		}
+		{
+			rawV, err := r.String()
+			if err != nil {
+				return err
+			}
+			v.Sort = ChannelSort(rawV)
 		}
 		vv.Variant = v
 	default:

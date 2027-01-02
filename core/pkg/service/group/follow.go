@@ -20,11 +20,13 @@ import (
 )
 
 // Follow gives next, the changed form of the stored entry prev, the handle that its new
-// name gives, as handle.Followed does, and returns it. When another entry has that one,
-// as seen by snap, next takes the first number that is free, as Take does. Follow
-// returns an empty handle when the change sets a handle, or when the handle does not
-// follow. It returns an error wrapping validate.ErrValidation when the change clears
-// the handle or sets one that cannot name a file. The write of next fails when another
+// name gives, and returns it. A handle follows the name for as long as it is one that
+// the Core made from the source of the entry, in any case. The handle of an entry with
+// no name always follows. When another entry has the new handle, as seen by snap, next
+// takes the one that Take gives on a clash. Follow returns an empty handle when the
+// change sets a handle, when the handle does not follow, or when the new name gives
+// none. It returns an error wrapping validate.ErrValidation when the change clears the
+// handle or sets one that cannot name a file. The write of next fails when another
 // entry has the handle that it sets.
 func (t HandledTable[K, E]) Follow(
 	ctx context.Context,
@@ -36,17 +38,25 @@ func (t HandledTable[K, E]) Follow(
 	}
 	from, _ := t.SiblingOf(prev)
 	to, ok := t.SiblingOf(next)
-	if !ok || to.Name != from.Name {
+	was, is := t.NameOf(prev), t.NameOf(next)
+	if !ok || from.Name == "" || to.Name != from.Name ||
+		is == was || handle.From(is, "") == "" {
 		return "", nil
 	}
-	h := handle.Followed(from.Name, t.NameOf(prev), t.NameOf(next), string(t.Type))
-	if h == "" {
-		return "", nil
+	if was != "" {
+		source, err := t.sourceOf(ctx, snap, prev)
+		if err != nil || !source.gives(t.Type, from.Name) {
+			return "", err
+		}
 	}
-	free, err := firstFree(to, func(s Sibling) (bool, error) {
+	source, err := t.sourceOf(ctx, snap, next)
+	if err != nil || source.gives(t.Type, from.Name) {
+		return "", err
+	}
+	free, err := t.free(source, to, func(s Sibling) (bool, error) {
 		clashes, err := t.Index.Clashes(ctx, snap, s)
 		return len(clashes) > 0, err
-	}, numberedHandle(h))
+	})
 	if err != nil {
 		return "", err
 	}

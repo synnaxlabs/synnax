@@ -260,6 +260,14 @@ func (r *LinkReader) Err() error {
 	)
 }
 
+// TakeErr returns the error of Err and forgets its paths. Call it after each file to
+// learn the paths of that file alone.
+func (r *LinkReader) TakeErr() error {
+	err := r.Err()
+	clear(r.missing)
+	return err
+}
+
 func (r *LinkReader) read(dec *jsontext.Decoder, k *Key) error {
 	switch dec.PeekKind() {
 	case '"':
@@ -320,9 +328,23 @@ func (r *LinkReader) zeroDead(key Key) error {
 }
 
 func (r *LinkReader) resolve(path string) (Key, error) {
-	if k, ok := r.keys[path]; ok {
-		return k, nil
+	k, ok := r.keys[path]
+	if !ok {
+		var err error
+		if k, err = r.find(path); err != nil {
+			return 0, err
+		}
+		r.keys[path] = k
 	}
+	if k == 0 {
+		r.missing.Add(path)
+	}
+	return k, nil
+}
+
+// find returns the key of the channel at path, or 0 when the importer can retrieve
+// none there.
+func (r *LinkReader) find(path string) (Key, error) {
 	var found []Channel
 	if err := r.svc.NewRetrieve().
 		Allow(r.readable).
@@ -332,16 +354,13 @@ func (r *LinkReader) resolve(path string) (Key, error) {
 		Exec(r.ctx, r.snap); err != nil {
 		return 0, err
 	}
-	var k Key
-	if i := slices.IndexFunc(found, func(ch Channel) bool {
+	i := slices.IndexFunc(found, func(ch Channel) bool {
 		return r.readable(ch.ResourceID())
-	}); i >= 0 {
-		k = found[i].Key()
-	} else {
-		r.missing.Add(path)
+	})
+	if i < 0 {
+		return 0, nil
 	}
-	r.keys[path] = k
-	return k, nil
+	return found[i].Key(), nil
 }
 
 // allowAll returns readable, or a function that allows every record when readable is

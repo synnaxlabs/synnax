@@ -216,7 +216,8 @@ When you create a channel with a name only, the Core makes the handle from the n
 follows the name: when you
 [rename the channel](/reference/channels/rename-and-delete#what-a-new-name-changes), the
 Core makes the handle again. Once you set a handle of your own, a new name no longer
-changes it. See [handle rules](/reference/channels/reference#handle-rules).
+changes it. The handle follows the name again when you set it back to the handle that
+the name gives. See [handle rules](/reference/channels/reference#handle-rules).
 
 These rules give handles that are easy to find:
 
@@ -322,6 +323,11 @@ icon or press **Alt+C** (**Option+C** on macOS).
   changes the [path](#folders-and-paths) of the channel.
 - A calculated channel shows a status icon for a warning or an error. Hover over the
   icon to see the message and reason.
+- The end of each line shows the device of the channel, its port, and its newest value.
+  A folder shows how many channels are in it. Click <Icon.Visible /> in the toolbar
+  header to show or hide the device, the port, or the value.
+- While a device has a problem, its name changes color, and each folder that holds one
+  of its channels shows a status dot. Hover over either to see the message.
 
 <Video
   id="client/channels/toolbar"
@@ -415,15 +421,16 @@ Synnax refuses a new unit that a task would get wrong. See
 ### What happens when I rename a channel?
 
 A handle that comes from the name follows the new name. Synnax changes the calculated
-channels and the Arc automations that use it, but a script that uses the old handle no
-longer finds the channel. A handle that you set yourself stays. See
+channels and the Arc automations that use it, but files and scripts that use the old
+handle stop working. A handle that you set yourself stays. See
 [what a new name changes](/reference/channels/rename-and-delete#what-a-new-name-changes).
 
 ### What happens when I change the handle of a channel?
 
 Plots, schematics, and tasks refer to channels by key, so they continue to work. Synnax
 changes the calculated channels and the Arc automations that use the old handle to use
-the new one. A script that uses the old handle no longer finds the channel. See
+the new one. Files and scripts that use the old handle stop working, and the handle no
+longer follows the name. We recommend that you rename the channel instead. See
 [change a handle](/reference/channels/rename-and-delete#change-a-handle).
 
 ### Should I use a virtual channel or a calculated channel?

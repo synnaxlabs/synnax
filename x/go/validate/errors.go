@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,10 +24,8 @@ var (
 	// be returned when caller provided data (whether user or internal) fails to meet
 	// specific rules or criteria defined to ensure its correctness, completeness, or
 	// format.
-	ErrValidation  = errors.New("validation error")
-	ErrInvalidType = errors.Wrapf(ErrValidation, "invalid type")
-	ErrConversion  = errors.Wrap(ErrValidation, "conversion error")
-	ErrRequired    = errors.Wrap(ErrValidation, "required")
+	ErrValidation = errors.New("validation error")
+	ErrRequired   = errors.Wrap(ErrValidation, "required")
 )
 
 type PathError struct {
@@ -113,15 +111,6 @@ func (p PathError) Error() string {
 
 // Unwrap returns the error at the path, so errors.Is and errors.As see through p.
 func (p PathError) Unwrap() error { return p.Err }
-
-func NewInvalidTypeError(expected, received string) error {
-	return errors.Wrapf(
-		ErrInvalidType,
-		"expected %s but received %s",
-		expected,
-		received,
-	)
-}
 
 const (
 	baseErrorType = "sy.validation"

@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -73,7 +72,7 @@ var _ = Describe("Project groups", func() {
 		db  *gorp.DB
 		svc *group.Service
 	)
-	p1 := resource.ID{Type: resource.TypeProject, Key: "p1"}
+	p1 := resource.ID{Type: resource.TypeProject, Key: uuid.New().String()}
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
@@ -95,34 +94,43 @@ var _ = Describe("Project groups", func() {
 	}
 
 	Describe("Writer", func() {
-		DescribeTable("Should refuse a project group with no parent", func(
+		It("Should create a project group with no parent", func(ctx SpecContext) {
+			g := group.Group{Name: "Folder", Scope: resource.TypeProject}
+			Expect(create(ctx, &g)).To(Succeed())
+			Expect(svc.CreateOrRetrieve(ctx, "Folder", resource.TypeProject)).
+				To(HaveField("Key", g.Key))
+		})
+
+		It("Should move a project group to the top level and back", func(
 			ctx SpecContext,
-			write func(context.Context) error,
 		) {
-			err := write(ctx)
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(ContainSubstring(
-				"parent: a project group sits only under a project",
+			g := group.Group{Name: "Plots", Parent: &p1}
+			Expect(create(ctx, &g)).To(Succeed())
+			for _, parent := range []*resource.ID{nil, &p1} {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).SetParent(ctx, parent, g.Key)
+				})).To(Succeed())
+				var stored group.Group
+				Expect(svc.NewRetrieve().
+					Where(group.MatchKeys(g.Key)).
+					Entry(&stored).
+					Exec(ctx, db)).To(Succeed())
+				Expect(stored.Parent).To(Equal(parent))
+				Expect(stored.Scope).To(Equal(resource.TypeProject))
+			}
+		})
+
+		It("Should refuse a global folder with the name of one in a project", func(
+			ctx SpecContext,
+		) {
+			Expect(create(ctx, &group.Group{Name: "Plots", Parent: &p1})).
+				To(Succeed())
+			Expect(create(
+				ctx, &group.Group{Name: "Plots", Scope: resource.TypeProject},
+			)).To(MatchError(ContainSubstring(
+				"name: a group named Plots already exists in a project",
 			)))
-		},
-			Entry("a create", func(ctx context.Context) error {
-				return create(
-					ctx,
-					&group.Group{Name: "Folder", Scope: resource.TypeProject},
-				)
-			}),
-			Entry("a create or retrieve", func(ctx context.Context) error {
-				_, err := svc.CreateOrRetrieve(ctx, "Folder", resource.TypeProject)
-				return err
-			}),
-			Entry("a move to the top level", func(ctx context.Context) error {
-				g := group.Group{Name: "Plots", Parent: &p1}
-				Expect(create(ctx, &g)).To(Succeed())
-				return db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).SetParent(ctx, nil, g.Key)
-				})
-			}),
-		)
+		})
 
 		It("Should create and move groups under a project", func(ctx SpecContext) {
 			outer := group.Group{Name: "Plots", Parent: &p1}

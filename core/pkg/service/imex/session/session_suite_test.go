@@ -14,7 +14,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func TestSession(t *testing.T) {
@@ -23,3 +25,9 @@ func TestSession(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// overWire returns err as the codec of validation errors sends it to a client.
+func overWire(err error) error {
+	codec := errors.NewCodec(validate.ErrorProvider())
+	return codec.Decode(codec.Encode(err, false))
+}

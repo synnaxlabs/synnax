@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/handle"
 )
 
@@ -52,10 +53,36 @@ func (w Writer) Create(ctx context.Context, l *Label) error {
 	if err := w.handled.Take(ctx, w.tx, l, w.named.RenameIfTaken); err != nil {
 		return err
 	}
+	return w.write(ctx, l, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, l)
+	})
+}
+
+// replace gives l the key of the stored label id and writes l in its place, by the
+// rules of Create. It returns an error wrapping query.ErrNotFound when there is none.
+func (w Writer) replace(ctx context.Context, id resource.ID, l *Label) (err error) {
+	if l.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, l, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Label](l.Key)).
+		Change(func(_ gorp.Context, stored *Label) *Label {
+			l.Handle = stored.Handle
+			return l
+		}).
+		Exec))
+}
+
+// write checks l, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	l *Label,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := l.Validate(); err != nil {
 		return err
 	}
-	if err := w.named.Create(ctx, w.tx, l); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(

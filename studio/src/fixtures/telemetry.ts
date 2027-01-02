@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,9 @@ import { TimeStamp } from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
+
+/** History written before the live data, so a plot opens full. */
+const HISTORY = TimeSpan.seconds(60);
 
 export interface TelemetryOptions extends ConnectionOptions {
   /** Wall-clock milliseconds between samples. */
@@ -31,10 +34,11 @@ export interface TelemetryFixture {
 }
 
 /**
- * sineTelemetry creates demo channels on the cluster and streams synthetic
- * waveforms to them until stopped, so plots in a shot have live data to draw.
- * Streaming runs on wall time: the app receives frames in real time while the
- * capture clock steps, so on-screen data progresses faster than video time.
+ * sineTelemetry creates demo channels on the cluster, writes a minute of synthetic
+ * waveforms to them, and streams more until stopped, so a plot in a shot opens full and
+ * has live data to draw. Channels that already hold data from that minute get only the
+ * live data. Streaming runs on wall time: the Console receives frames in real time
+ * while the capture clock steps, so on-screen data progresses faster than video time.
  */
 export const sineTelemetry = async ({
   periodMs = 40,
@@ -53,21 +57,39 @@ export const sineTelemetry = async ({
     { retrieveIfExists: true },
   );
 
+  const pressureAt = (i: number): number =>
+    base + swing * Math.sin(i / 25) + 2 * Math.sin(i / 3);
+  const temperatureAt = (i: number): number =>
+    21 + 8 * Math.cos(i / 40) + 0.4 * Math.sin(i / 5);
+
+  const period = TimeSpan.milliseconds(periodMs);
+  const now = TimeStamp.now();
+  const past = await pressure.read(now.spanRange(HISTORY.mult(-1)));
+  const count = past.length > 0 ? 0 : Math.floor(HISTORY.milliseconds / periodMs);
+  const start = now.sub(period.mult(count));
   const writer = await client.openWriter({
-    start: TimeStamp.now(),
+    start,
     channels: [pressure.key, temperature.key],
   });
+  if (count > 0) {
+    const samples = Array.from({ length: count }, (_, i) => i);
+    await writer.write({
+      time: samples.map((i) => start.add(period.mult(i))),
+      [pressure.key]: samples.map(pressureAt),
+      [temperature.key]: samples.map(temperatureAt),
+    });
+  }
 
   let running = true;
   const loop = (async () => {
-    let i = 0;
+    let i = count;
     while (running) {
-      await sleep.sleep(TimeSpan.milliseconds(periodMs));
+      await sleep.sleep(period);
       i++;
       await writer.write({
         time: TimeStamp.now(),
-        [pressure.key]: base + swing * Math.sin(i / 25) + 2 * Math.sin(i / 3),
-        [temperature.key]: 21 + 8 * Math.cos(i / 40) + 0.4 * Math.sin(i / 5),
+        [pressure.key]: pressureAt(i),
+        [temperature.key]: temperatureAt(i),
       });
     }
     await writer.close();

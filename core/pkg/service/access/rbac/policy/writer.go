@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/handle"
 	"github.com/synnaxlabs/x/query"
@@ -62,6 +63,39 @@ func (w Writer) Create(ctx context.Context, p *Policy) error {
 	if err := w.handled.Take(ctx, w.tx, p, w.named.RenameIfTaken); err != nil {
 		return err
 	}
+	return w.write(ctx, p, func(ctx context.Context, tx gorp.Tx) error {
+		return w.named.Create(ctx, tx, p)
+	})
+}
+
+// replace gives p the key of the stored policy id and writes p in its place, by the
+// rules of Create. It returns an error wrapping query.ErrNotFound when there is none,
+// and one wrapping validate.ErrValidation when the stored policy belongs to a built-in
+// role and w does not allow internal writes.
+func (w Writer) replace(ctx context.Context, id resource.ID, p *Policy) (err error) {
+	if p.Key, err = resource.ParseUUIDKey(id); err != nil {
+		return err
+	}
+	return group.SiblingError(w.write(ctx, p, w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, *Policy](p.Key)).
+		ChangeErr(func(ctx gorp.Context, stored *Policy) (*Policy, error) {
+			if !w.allowInternal {
+				if err := w.checkRole(ctx, stored.Role); err != nil {
+					return nil, err
+				}
+			}
+			p.Handle, p.Internal = stored.Handle, stored.Internal
+			return p, nil
+		}).
+		Exec))
+}
+
+// write checks p, then writes it through store.
+func (w Writer) write(
+	ctx context.Context,
+	p *Policy,
+	store func(context.Context, gorp.Tx) error,
+) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
@@ -70,7 +104,7 @@ func (w Writer) Create(ctx context.Context, p *Policy) error {
 			return err
 		}
 	}
-	if err := w.named.Create(ctx, w.tx, p); err != nil {
+	if err := store(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, p.Key, NewCreateAction(CreatePayload{Policy: *p}))

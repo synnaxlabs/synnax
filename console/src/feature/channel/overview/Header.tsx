@@ -100,12 +100,9 @@ const Description = ({ ch, canEdit }: PartProps): ReactElement | null => {
       status={draft?.message != null ? "error" : "success"}
     >
       <Channel.DescriptionInput
-        variant="text"
-        placeholder="Add a description"
         value={draft?.text ?? stored}
         onChange={handleChange}
         onlyChangeOnBlur
-        className={CSS.BE("channel-overview", "description")}
       />
     </Input.Item>
   );

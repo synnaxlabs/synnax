@@ -22,18 +22,19 @@ import (
 // gives none, or empty.
 func Followed(h Handle, prev, next, word string) Handle {
 	if h == "" || next == prev ||
-		(prev != "" && !comesFrom(h, From(prev, word)) && !comesFrom(h, prev)) {
+		(prev != "" && !ComesFrom(h, From(prev, word)) && !ComesFrom(h, prev)) {
 		return ""
 	}
 	to := From(next, "")
-	if comesFrom(h, to) {
+	if ComesFrom(h, to) {
 		return ""
 	}
 	return to
 }
 
-// comesFrom reports whether h is made, or made with a number after it, in any case.
-func comesFrom(h, made Handle) bool {
+// ComesFrom reports whether h is the handle made, or made with a number after it as a
+// create adds it, in any case.
+func ComesFrom(h, made Handle) bool {
 	h, made = Fold(h), Fold(made)
 	if h == made {
 		return true

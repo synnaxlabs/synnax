@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -96,10 +96,10 @@ func (s *Service) handled() group.HandledTable[Key, *Device] {
 	t := s.indexes.handled(s.table)
 	t.SourceOf = func(
 		ctx context.Context,
-		tx gorp.Tx,
+		snap gorp.Snapshot,
 		d *Device,
 	) (group.HandleSource, error) {
-		return hardware.HandleSource(ctx, tx, d.Rack, hardware.ScannedName(d.Name))
+		return hardware.HandleSource(ctx, snap, d.Rack, hardware.ScannedName(d.Name))
 	}
 	t.OrderOf = func(d *Device) string {
 		return hardware.HandleOrder(d.Rack, "")

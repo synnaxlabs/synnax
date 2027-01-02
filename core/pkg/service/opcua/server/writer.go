@@ -187,12 +187,20 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if len(acts) == 0 {
 		return nil
 	}
-	return w.update(ctx, key, acts)
+	return w.update(ctx, key, func(s Server) (Server, error) {
+		return Reduce(s, acts...)
+	}, acts...)
 }
 
-// update does what Apply does, for at least one action. A rename or rack move updates
-// the status, or writes a pending one when it is missing.
-func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
+// update applies change to the server stored under key and broadcasts acts, the actions
+// that change applies. A rename or rack move updates the status, or writes a pending
+// one when it is missing. With no acts, a new name keeps the handle.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Server) (Server, error),
+	acts ...Action,
+) error {
 	var prev, next Server
 	var left bool
 	var followed handle.Handle
@@ -200,11 +208,11 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 		Where(gorp.MatchKeys[Key, *Server](key)).
 		ChangeErr(func(_ gorp.Context, s *Server) (*Server, error) {
 			prev = *s
-			updated, err := Reduce(*s, acts...)
-			if err != nil {
-				return nil, err
+			updated, err := change(*s)
+			if err == nil && len(acts) > 0 {
+				followed, err = w.handled.Follow(ctx, w.tx, s, &updated)
 			}
-			if followed, err = w.handled.Follow(ctx, w.tx, s, &updated); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			if group.KeptOnMove(
@@ -225,7 +233,9 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return group.SiblingError(err)
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
+	if len(acts) > 0 {
+		w.dispatcher.Attach(w.tx, key, acts...)
+	}
 	group.AttachFollowed(w.dispatcher, w.tx, key, followed, NewSetAction)
 	if left {
 		w.leaveGroup(key)
@@ -241,6 +251,29 @@ func (w Writer) update(ctx context.Context, key Key, acts []Action) error {
 			return err
 		}
 	}
+	return nil
+}
+
+// replace stores s, read from a file, over the server that id names, and fills s with
+// the stored server. After the transaction commits, replace broadcasts a create action
+// that carries it.
+func (w Writer) replace(ctx context.Context, id resource.ID, s *Server) error {
+	key, err := resource.ParseUUIDKey(id)
+	if err != nil {
+		return err
+	}
+	if err = w.update(ctx, key, func(stored Server) (Server, error) {
+		s.Handle = stored.Handle
+		return *s, nil
+	}); err != nil {
+		return err
+	}
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Server](key)), s).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, NewCreateAction(CreatePayload{Server: *s}))
 	return nil
 }
 

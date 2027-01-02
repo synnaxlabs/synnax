@@ -11,6 +11,7 @@ package arc_test
 
 import (
 	"fmt"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/folder"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/x/lsp/testutil"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/uri"
@@ -78,6 +80,47 @@ var _ = Describe("Modules", func() {
 		_, err := svc.CompileProgram(ctx, a.Base().Key)
 		return err
 	}
+	Describe("Imported", func() {
+		create := func(ctx SpecContext, t arc.Type, name, raw string) arc.Key {
+			GinkgoHelper()
+			return createArc(ctx, t, name, textSource(raw)).Base().Key
+		}
+		It("Should return each module that the Arcs import, also through another", func(
+			ctx SpecContext,
+		) {
+			inner := create(ctx, arc.TypeModule, "im_inner", source)
+			outer := create(ctx, arc.TypeModule, "im_outer",
+				"import im_inner\n\nexport func f() i64 { return im_inner.f() }",
+			)
+			create(ctx, arc.TypeModule, "im_other", source)
+			both := "import im_outer\nimport im_inner\nimport im_nope\n\n" +
+				"func g() i64 { return im_outer.f() }"
+			first := create(ctx, arc.TypeAutomation, "im_first", both)
+			second := create(ctx, arc.TypeAutomation, "im_second", both)
+			Expect(svc.Imported(ctx, db, first, second)).To(ConsistOf(inner, outer))
+		})
+		It("Should return none for no Arc, and for one with no import", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Imported(ctx, db)).To(BeEmpty())
+			alone := create(ctx, arc.TypeModule, "im_alone", source)
+			Expect(svc.Imported(ctx, db, alone)).To(BeEmpty())
+		})
+		It("Should return not found for an Arc that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Imported(ctx, db, uuid.New())).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+		It("Should leave out an automation", func(ctx SpecContext) {
+			create(ctx, arc.TypeAutomation, "im_auto", source)
+			key := create(ctx, arc.TypeAutomation, "im_reader",
+				"import im_auto\n\nfunc g() i64 { return im_auto.f() }",
+			)
+			Expect(svc.Imported(ctx, db, key)).To(BeEmpty())
+		})
+	})
+
 	Context("Import", func() {
 		var root folder.Key
 		BeforeEach(func(ctx SpecContext) {

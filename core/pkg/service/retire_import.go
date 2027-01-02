@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/report"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -305,7 +306,7 @@ func (m importMove) warn(
 	tx gorp.Tx,
 	message, description string,
 ) error {
-	return m.opts.Report(ctx, tx, m.statuses, m.ins, status.Status[any]{
+	return report.Write(ctx, tx, m.opts, m.statuses, m.ins, status.Status[any]{
 		Name:        m.name,
 		Variant:     status.VariantWarning,
 		Message:     message,

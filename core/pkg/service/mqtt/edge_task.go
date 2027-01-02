@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -682,12 +682,15 @@ func (e *edgeSession) writeCommand(ctx context.Context, cmd sparkplug.Command) e
 	if fr.Empty() {
 		return nil
 	}
+	units, unitKeys := task.UnitsOf(e.task, keys)
 	w, err := e.framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name:   e.task.Name,
 			Source: framer.SubjectReference(e.task.ResourceID()),
 		},
 		Keys:              keys,
+		Units:             units,
+		UnitKeys:          unitKeys,
 		Authorities:       slices.Repeat([]control.Authority{e.authority}, len(keys)),
 		Start:             now,
 		ErrOnUnauthorized: new(true),

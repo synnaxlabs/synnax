@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1504,6 +1504,71 @@ var _ = Describe("Rack", Ordered, func() {
 					)
 					g.Expect(st.Message).To(Equal("Driver not running"))
 				}).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should write no outage for a rack that reports during the check",
+			func(ctx SpecContext) {
+				var (
+					reportDB = DeferClose(gorp.Wrap(memkv.New()))
+					start    = telem.Now()
+					late     = start.Add(telem.Hour)
+					armed    atomic.Bool
+					reads    atomic.Int32
+					reported = make(chan int32, 1)
+					onSecond func()
+				)
+				StartRun(reportDB.Run)
+				s := DeferClose(openStack(ctx, reportDB, rack.ServiceConfig{
+					HealthCheckInterval: 10 * telem.Millisecond,
+					// The first read of a check finds the silent racks. The second
+					// comes before the write.
+					Now: func() telem.TimeStamp {
+						if !armed.Load() {
+							return start
+						}
+						if reads.Add(1) == 2 {
+							onSecond()
+						}
+						return late
+					},
+				}))
+				r := rack.Rack{Name: "reporting"}
+				Expect(reportDB.WithTx(ctx, func(tx gorp.Tx) error {
+					return s.rack.NewWriter(tx).Create(ctx, &r)
+				})).To(Succeed())
+				var racks []rack.Rack
+				Expect(s.rack.NewRetrieve().
+					Entries(&racks).
+					Exec(ctx, reportDB)).To(Succeed())
+				onSecond = func() {
+					GinkgoHelper()
+					defer GinkgoRecover()
+					Expect(reportDB.WithTx(ctx, func(tx gorp.Tx) error {
+						for _, r := range racks {
+							if err := s.status.NewWriter(tx).Set(ctx, &rack.Status{
+								Owner:   new(r.ResourceID()),
+								Name:    r.Name,
+								Time:    late,
+								Variant: status.VariantSuccess,
+								Message: "Heartbeat",
+								Details: rack.StatusDetails{Running: true},
+							}); err != nil {
+								return err
+							}
+						}
+						return nil
+					})).To(Succeed())
+					reported <- reads.Load()
+				}
+				armed.Store(true)
+				var last int32
+				Eventually(reported).Should(Receive(&last))
+				// The next read of the time starts the next check, so this one is done.
+				Eventually(reads.Load).Should(BeNumerically(">", last))
+				st := MustSucceed(retrieveStatusTx(ctx, s.status, reportDB, r.Key))
+				Expect(st.Message).To(Equal("Heartbeat"))
 			},
 		)
 
