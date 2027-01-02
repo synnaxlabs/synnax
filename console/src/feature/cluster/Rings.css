@@ -1,0 +1,108 @@
+/*
+ * Copyright 2027 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-cluster-rings {
+    position: absolute;
+    inset: 0;
+
+    /* A ring starts at the top. */
+    transform: rotate(-90deg);
+
+    circle {
+        fill: none;
+        stroke-width: 7px;
+    }
+}
+
+.console-cluster-rings__ring--disk {
+    --console-cluster-ring: var(--console-cluster-disk);
+}
+
+.console-cluster-rings__ring--memory {
+    --console-cluster-ring: var(--console-cluster-memory);
+}
+
+.console-cluster-rings__ring--cpu {
+    --console-cluster-ring: var(--console-cluster-cpu);
+}
+
+.console-cluster-rings__track {
+    stroke: var(--console-cluster-track, var(--pluto-gray-l3));
+}
+
+.console-cluster-rings__now {
+    stroke: var(--console-cluster-ring);
+    transition: opacity 0.12s;
+}
+
+.console-cluster-rings__next {
+    stroke: var(--console-cluster-ring);
+    opacity: 0.35;
+    transition: opacity 0.12s;
+}
+
+.console-cluster-rings__ring--faint {
+    .console-cluster-rings__now {
+        opacity: 0.25;
+    }
+
+    .console-cluster-rings__next {
+        opacity: 0.1;
+    }
+}
+
+.console-cluster-rings .console-cluster-rings__hit {
+    stroke: transparent;
+    stroke-width: 11px;
+}
+
+.console-cluster-rings__legend {
+    position: absolute;
+    right: 2rem;
+    bottom: 2rem;
+    left: 2rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-family: var(--pluto-font-family);
+    font-size: var(--pluto-small-size);
+    color: var(--pluto-gray-l9);
+}
+
+.console-cluster-rings__hint {
+    padding: 0.5rem 1rem;
+    margin-left: auto;
+}
+
+.console-cluster-rings__entry {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    padding: 0.5rem 1.5rem;
+    white-space: nowrap;
+    border-radius: var(--pluto-border-radius-tiny);
+
+    &:hover {
+        color: var(--pluto-gray-l10);
+        background: var(--pluto-gray-l3);
+    }
+}
+
+.console-cluster-rings__mark {
+    width: 1.5rem;
+    height: 1.5rem;
+    background: var(--console-cluster-ring);
+    border-radius: 2px;
+}
+
+.console-cluster-rings__mark--next {
+    opacity: 0.35;
+}

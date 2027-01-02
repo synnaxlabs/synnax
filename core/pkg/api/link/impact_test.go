@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -26,10 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
-	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -231,38 +229,6 @@ var _ = Describe("Delete with the user and the secret", Ordered, func() {
 			))
 		})
 	})
-
-	DescribeTable("Should list a task that uses the link, and delete it when picked",
-		func(ctx SpecContext, typ string) {
-			t := task.Task{
-				Name:   "Core A " + uuid.New().String(),
-				Type:   typ,
-				Config: msgpack.EncodedJSON{"link": l.Key.String()},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Task.NewWriter(tx).Create(ctx, &t)
-			})).To(Succeed())
-			all := []access.Action{
-				access.ActionRetrieve, access.ActionUpdate,
-				access.ActionDelete,
-			}
-			Grant(ctx, db, svc, admin, all, t.ResourceID(), t.Rack.ResourceID())
-			p := MustSucceed(plan(ctx, admin, l.ResourceID()))
-			Expect(p.Entries).To(ContainElement(holderOf(t.ResourceID())))
-			MustSucceed(apply(ctx, admin, apiimpact.ApplyRequest{
-				Change: deleteOf(l.ResourceID()),
-				Token:  p.Token,
-				Picks: map[string]impact.Effect{
-					t.ResourceID().String(): impact.EffectDelete,
-				},
-			}))
-			Expect(remaining(ctx)).To(ConsistOf(far.ResourceID(), key))
-			Expect(svc.Task.NewRetrieve().
-				Where(task.MatchKeys(t.Key)).
-				Exists(ctx, db)).To(BeFalse())
-		},
-		Entry("a backup", "link_backup"),
-	)
 
 	It("Should list what holds for the copies over the link, and delete it too", func(
 		ctx SpecContext,

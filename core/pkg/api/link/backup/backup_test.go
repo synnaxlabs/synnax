@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,9 +45,9 @@ var _ = Describe("Service", func() {
 		u = CreateUser(ctx, db, svc)
 		key := uuid.New()
 		first = backup.Key{
-			Link: key, Time: telem.NewTimeStamp(time.Unix(1_700_000_000, 0)),
+			Core: key, Time: telem.NewTimeStamp(time.Unix(1_700_000_000, 0)),
 		}
-		second = backup.Key{Link: key, Time: first.Time + telem.TimeStamp(telem.Hour)}
+		second = backup.Key{Core: key, Time: first.Time + telem.TimeStamp(telem.Hour)}
 		keep(key, firstFile, "first")
 		keep(key, secondFile, "second")
 		logs.TakeAll()
@@ -110,7 +110,7 @@ var _ = Describe("Service", func() {
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].ContextMap()).To(SatisfyAll(
 				HaveKeyWithValue("subject", u.ResourceID().String()),
-				HaveKeyWithValue("link", second.Link.String()),
+				HaveKeyWithValue("core", second.Core.String()),
 			))
 		})
 
@@ -119,7 +119,7 @@ var _ = Describe("Service", func() {
 		) {
 			grant(ctx, access.ActionCreate)
 			res := MustSucceed(apiSvc.Download(
-				AuthedCtx(ctx, u), backup.Key{Link: first.Link, Time: first.Time + 1},
+				AuthedCtx(ctx, u), backup.Key{Core: first.Core, Time: first.Time + 1},
 			))
 			var archive bytes.Buffer
 			Expect(res.Write(ctx, &archive)).To(MatchError(query.ErrNotFound))
@@ -151,9 +151,9 @@ var _ = Describe("Service", func() {
 		) {
 			grant(ctx, access.ActionDelete)
 			MustSucceed(apiSvc.Delete(AuthedCtx(ctx, u), apibackup.DeleteRequest{
-				Backups: []backup.Key{first, {Link: uuid.New(), Time: 1}},
+				Backups: []backup.Key{first, {Core: uuid.New(), Time: 1}},
 			}))
-			Expect(kept(first.Link)).To(Equal(1))
+			Expect(kept(first.Core)).To(Equal(1))
 			Expect(svc.LinkBackup.Open(first)).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(logs.TakeAll()).To(HaveLen(1))
@@ -166,7 +166,7 @@ var _ = Describe("Service", func() {
 			Expect(apiSvc.Delete(AuthedCtx(ctx, u), apibackup.DeleteRequest{
 				Backups: []backup.Key{first},
 			})).Error().To(Denied(u, access.ActionDelete, backups))
-			Expect(kept(first.Link)).To(Equal(2))
+			Expect(kept(first.Core)).To(Equal(2))
 		})
 	})
 })

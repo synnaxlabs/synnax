@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -12,7 +12,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { strings } from "@synnaxlabs/x";
 
 import { CAN } from "@/feature/can";
-import { CoreLink } from "@/feature/core-link";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -49,7 +48,6 @@ export const INTEGRATIONS: Task.Integration[] = [
   UDP.Task.INTEGRATION,
   WebSocket.Task.INTEGRATION,
   CAN.Task.INTEGRATION,
-  CoreLink.INTEGRATION,
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(

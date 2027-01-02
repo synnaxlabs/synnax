@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -77,6 +77,12 @@ func (f *spaceFS) set(free telem.Size, err error) {
 	f.free, f.err = free, err
 }
 
+func (f *spaceFS) take(size telem.Size) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.free -= size
+}
+
 func (f *spaceFS) raise(err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -133,6 +139,7 @@ var _ = Describe("Free space of the disk", func() {
 	settle := func() {
 		GinkgoHelper()
 		Eventually(clock.Deadlines).
+			WithPolling(50 * time.Microsecond).
 			Should(ContainElement(clock.Now().Add(time.Second)))
 	}
 	// read moves the clock to the first reading after d and waits until it applies.
@@ -357,111 +364,337 @@ var _ = Describe("Free space of the disk", func() {
 		fill := func(n int, size telem.Size) {
 			GinkgoHelper()
 			for range n {
-				disk.mu.Lock()
-				disk.free -= size
-				disk.mu.Unlock()
+				disk.take(size)
 				read(time.Hour)
+			}
+		}
+
+		// fillMinutes takes what size returns for each minute of d from the disk.
+		fillMinutes := func(d time.Duration, size func(minute int) telem.Size) {
+			GinkgoHelper()
+			for minute := range int(d / time.Minute) {
+				disk.take(size(minute))
+				read(time.Minute)
+			}
+		}
+		// within returns size for the minutes from from to to, and else none.
+		within := func(from, to int, size telem.Size) func(int) telem.Size {
+			return func(minute int) telem.Size {
+				if minute >= from && minute < to {
+					return size
+				}
+				return 0
 			}
 		}
 
 		It("Should warn under 7 days ahead, once for each day", func(ctx SpecContext) {
 			open(ctx)
-			// 499 GB last 6.9 days at 3 GB an hour.
-			fill(2, 3*gb)
+			// 397 GB last 5.5 days at 3 GB an hour, four times as long as that fall.
+			fill(33, 3*gb)
+			Expect(disk.events()).To(BeEmpty())
+			fill(1, 3*gb)
 			raised, cleared := disk.events()
-			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 6}}))
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
 			Expect(raised[0]).To(MatchError(storage.ErrDiskLow))
 			Expect(cleared).To(BeEmpty())
 			fill(24, 3*gb)
 			raised, _ = disk.events()
-			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 4}}))
 		})
 
-		It("Should not go back a day when the rate is uneven", func(ctx SpecContext) {
+		It("Should tell when the disk is full", func(ctx SpecContext) {
+			l := open(ctx)
+			fullIn := func() *telem.TimeSpan {
+				GinkgoHelper()
+				return MustBeOK(l.DiskSpace()).FullIn
+			}
+			// 499 GB last 19.96 hours at 25 GB an hour, and the fall must take a fifth.
+			fill(3, 25*gb)
+			Expect(fullIn()).To(BeNil())
+			fill(5, 25*gb)
+			Expect(fullIn()).To(HaveValue(
+				BeNumerically("~", 11.96*float64(telem.Hour), telem.Minute),
+			))
+			disk.set(gb, nil)
+			read(0)
+			Expect(fullIn()).To(HaveValue(BeZero()))
+			disk.set(900*gb, nil)
+			read(0)
+			Expect(fullIn()).To(BeNil())
+			fill(8, 100*gb)
+			Expect(fullIn()).ToNot(BeNil())
+			fill(8, 0)
+			Expect(fullIn()).To(BeNil())
+		})
+
+		It("Should warn of a fast fall within 10 minutes", func(ctx SpecContext) {
 			open(ctx)
-			fill(23, 3*gb)
+			fillMinutes(time.Hour, within(0, 0, 0))
+			fillMinutes(10*time.Minute, within(0, 10, 15*gb))
 			raised, _ := disk.events()
-			Expect(raised).To(Equal([]error{
-				storage.DiskLowError{Days: 6},
-				storage.DiskLowError{Days: 5},
-			}))
-			// An hour with no writes gives 6.2 days.
-			fill(1, 0)
-			fill(1, 6*gb)
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
+		})
+
+		DescribeTable("Should not warn of a disk that stays far from full",
+			func(ctx SpecContext, free telem.Size, size func(minute int) telem.Size) {
+				disk.set(free, nil)
+				open(ctx)
+				fillMinutes(5*time.Hour, size)
+				Expect(disk.events()).To(BeEmpty())
+			},
+			Entry("after one large file", 210*gb, within(60, 61, 50*gb)),
+			Entry("after a build of 10 minutes", 210*gb, within(60, 70, 3*gb)),
+			Entry("with 20 GB in each hour that a cleanup deletes", 100*gb,
+				func(minute int) telem.Size {
+					size := 20 * gb / 60
+					if minute%60 == 59 {
+						return size - 20*gb
+					}
+					return size
+				}),
+			Entry("with more free space each minute", 210*gb, within(0, 300, -gb)),
+		)
+
+		It("Should not warn 7 days ahead or more", func(ctx SpecContext) {
+			open(ctx)
+			// At the end, 400 GB last 8.3 days.
+			fill(50, 2*gb)
+			Expect(disk.events()).To(BeEmpty())
+		})
+
+		It("Should keep the warning at night when a Core records by day", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			for range 5 {
+				fill(8, 10*gb)
+				fill(16, 0)
+			}
 			raised, cleared := disk.events()
-			Expect(raised).To(BeEmpty())
+			Expect(raised).To(Equal([]error{
+				storage.DiskLowError{Days: 1}, storage.DiskLowError{Days: 0},
+			}))
 			Expect(cleared).To(BeEmpty())
 		})
 
-		It("Should warn of more days once the disk gains two", func(ctx SpecContext) {
+		It("Should clear the warning some time after the fall ends", func(
+			ctx SpecContext,
+		) {
 			open(ctx)
-			fill(1, 10*gb)
+			fillMinutes(20*time.Minute, within(0, 20, 15*gb))
 			raised, _ := disk.events()
-			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 2}}))
-			// 489 GB last 4 days at 5 GB an hour.
-			fill(1, 0)
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
+			fillMinutes(30*time.Minute, within(0, 0, 0))
+			_, cleared := disk.events()
+			Expect(cleared).To(BeEmpty())
+			fillMinutes(30*time.Minute, within(0, 0, 0))
+			_, cleared = disk.events()
+			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+		})
+
+		It(
+			"Should warn of more days once the fall slows, and clear it after the hold",
+			func(
+				ctx SpecContext,
+			) {
+				open(ctx)
+				fill(12, 10*gb)
+				raised, _ := disk.events()
+				Expect(raised).To(HaveExactElements(storage.DiskLowError{Days: 1}))
+				fill(60, 3*gb)
+				raised, cleared := disk.events()
+				Expect(raised).To(ContainElement(storage.DiskLowError{Days: 3}))
+				Expect(cleared).To(BeEmpty())
+				// 180 GB last 30 days.
+				fill(40, gb/4)
+				_, cleared = disk.events()
+				Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
+			},
+		)
+
+		It("Should warn once while a file comes and goes", func(ctx SpecContext) {
+			open(ctx)
+			fillMinutes(34*time.Hour, func(minute int) telem.Size {
+				if minute%2 == 0 {
+					return gb/20 - gb/2
+				}
+				return gb/20 + gb/2
+			})
+			raised, cleared := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
+			Expect(cleared).To(BeEmpty())
+		})
+
+		It("Should go by the fast end of a fall that speeds up", func(ctx SpecContext) {
+			open(ctx)
+			fill(34, 3*gb)
+			fill(4, 20*gb)
+			raised, _ := disk.events()
+			Expect(raised).ToNot(BeEmpty())
+			Expect(raised[len(raised)-1]).To(Equal(storage.DiskLowError{Days: 0}))
+		})
+
+		It("Should not forecast from before the disk was full", func(ctx SpecContext) {
+			open(ctx)
+			fill(4, 100*gb)
+			disk.set(0, nil)
+			read(0)
+			disk.events()
+			disk.set(2*gb, nil)
+			read(time.Hour)
+			read(time.Minute)
+			raised, _ := disk.events()
+			Expect(raised).To(BeEmpty())
+		})
+
+		It("Should warn of more days an hour after a delete", func(ctx SpecContext) {
+			open(ctx)
+			fill(12, 10*gb)
+			raised, _ := disk.events()
+			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 1}}))
+			// At 10 GB an hour, 989 GB last 4.1 days.
+			disk.set(990*gb, nil)
+			read(time.Minute)
+			read(58 * time.Minute)
+			raised, _ = disk.events()
+			Expect(raised).To(BeEmpty())
+			read(2 * time.Minute)
 			raised, cleared := disk.events()
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 4}}))
 			Expect(cleared).To(BeEmpty())
 		})
 
-		It("Should keep the warning at 7 days, and clear it at 8", func(
+		It("Should clear the warning an hour after a delete gives over 7 days", func(
 			ctx SpecContext,
 		) {
 			open(ctx)
-			fill(2, 3*gb)
-			raised, _ := disk.events()
-			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 6}}))
-			// 491 GB last 7.7 days at 2.7 GB an hour.
-			fill(1, 2*gb)
-			raised, cleared := disk.events()
-			Expect(raised).To(BeEmpty())
-			Expect(cleared).To(BeEmpty())
-			// 489 GB last 8.1 days at 2.5 GB an hour.
-			fill(1, 2*gb)
-			raised, cleared = disk.events()
-			Expect(raised).To(BeEmpty())
-			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
-		})
-
-		It("Should warn of 7 days after 5, and clear it at 8", func(ctx SpecContext) {
-			open(ctx)
-			fill(1, 4*gb)
+			fill(36, 3*gb)
 			raised, _ := disk.events()
 			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 5}}))
-			// 491 GB last 7.7 days at 2.7 GB an hour.
-			fill(2, 2*gb)
-			raised, cleared := disk.events()
-			Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 7}}))
-			Expect(cleared).To(BeEmpty())
-			// 489 GB last 8.1 days at 2.5 GB an hour.
-			fill(1, 2*gb)
-			raised, cleared = disk.events()
-			Expect(raised).To(BeEmpty())
-			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
-		})
-
-		It("Should not warn 7 days ahead or more", func(ctx SpecContext) {
-			open(ctx)
-			fill(5, 2*gb)
-			raised, _ := disk.events()
-			Expect(raised).To(BeEmpty())
-		})
-
-		It("Should clear the warning once the disk has room", func(ctx SpecContext) {
-			open(ctx)
-			fill(2, 10*gb)
-			raised, _ := disk.events()
-			Expect(raised).ToNot(BeEmpty())
 			disk.set(900*gb, nil)
-			read(time.Hour)
+			read(time.Minute)
+			read(58 * time.Minute)
 			_, cleared := disk.events()
+			Expect(cleared).To(BeEmpty())
+			read(2 * time.Minute)
+			_, cleared = disk.events()
 			Expect(cleared).To(ConsistOf(MatchError(storage.ErrDiskLow)))
 		})
+
+		It("Should only count down while a cleanup each hour gives room", func(
+			ctx SpecContext,
+		) {
+			disk.set(401*gb, nil)
+			open(ctx)
+			fillMinutes(24*time.Hour, func(minute int) telem.Size {
+				if minute%60 == 59 {
+					return gb - 57*gb
+				}
+				return gb
+			})
+			raised, cleared := disk.events()
+			Expect(raised).To(Equal([]error{
+				storage.DiskLowError{Days: 2}, storage.DiskLowError{Days: 1},
+			}))
+			Expect(cleared).To(BeEmpty())
+		})
+
+		// cleanHourly takes size in each hour, and gives it back in the last minute.
+		cleanHourly := func(size telem.Size) func(int) telem.Size {
+			return func(minute int) telem.Size {
+				if minute%60 == 59 {
+					return size/60 - size
+				}
+				return size / 60
+			}
+		}
+
+		DescribeTable(
+			"Should warn once of files that a cleanup deletes each hour",
+			func(
+				ctx SpecContext,
+				free telem.Size,
+				size func(minute int) telem.Size,
+				end OmegaMatcher,
+			) {
+				disk.set(free+gb, nil)
+				open(ctx)
+				fillMinutes(10*time.Hour, size)
+				raised, cleared := disk.events()
+				Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
+				Expect(cleared).To(end)
+			},
+			Entry("and clear it with room to miss one", 150*gb, cleanHourly(60*gb),
+				ConsistOf(MatchError(storage.ErrDiskLow))),
+			Entry(
+				"and keep it without that room",
+				100*gb,
+				cleanHourly(60*gb),
+				BeEmpty(),
+			),
+			Entry("and clear it when they come in 10 minutes", 150*gb,
+				func(minute int) telem.Size {
+					switch minute %= 60; {
+					case minute < 10:
+						return 5 * gb
+					case minute == 14:
+						return -50 * gb
+					default:
+						return 0
+					}
+				}, ConsistOf(MatchError(storage.ErrDiskLow))),
+		)
+
+		It("Should warn each time a test fills the disk after a delete", func(
+			ctx SpecContext,
+		) {
+			disk.set(103*gb, nil)
+			open(ctx)
+			for range 3 {
+				fillMinutes(45*time.Minute, func(minute int) telem.Size {
+					switch {
+					case minute < 10:
+						return 10 * gb
+					case minute == 14:
+						return -100 * gb
+					default:
+						return 0
+					}
+				})
+			}
+			raised, _ := disk.events()
+			low := storage.DiskLowError{Days: 0}
+			Expect(raised).To(Equal([]error{low, low, low}))
+		})
+
+		DescribeTable(
+			"Should warn at once of a fall after a delete",
+			func(
+				ctx SpecContext, reserve, free, freed telem.Size, rest time.Duration,
+			) {
+				disk.set(free+reserve, nil)
+				open(ctx, storage.LayerConfig{DiskReserve: new(reserve)})
+				fillMinutes(2*time.Hour, within(0, 0, 0))
+				disk.take(-freed)
+				fillMinutes(rest, within(0, 0, 0))
+				fillMinutes(30*time.Minute, within(0, 30, 100*gb/60))
+				raised, _ := disk.events()
+				Expect(raised).To(Equal([]error{storage.DiskLowError{Days: 0}}))
+			},
+			Entry(
+				"on a disk that was nearly full",
+				gb,
+				30*gb,
+				100*gb,
+				time.Duration(0),
+			),
+			Entry("2 hours before", gb, 100*gb, 90*gb, 2*time.Hour),
+			Entry("with a large reserve", 100*gb, 30*gb, 100*gb, time.Duration(0)),
+		)
 
 		It("Should replace the warning when the disk is full", func(ctx SpecContext) {
 			open(ctx)
-			fill(2, 100*gb)
+			fill(4, 100*gb)
 			raised, _ := disk.events()
 			Expect(raised).To(HaveLen(1))
 			disk.set(0, nil)

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -994,100 +994,6 @@ var _ = Describe("Runner", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to send event"))
 				Expect(stat.Description).To(Equal("outage"))
-			},
-		)
-	})
-
-	Describe("ReportState", func() {
-		data := msgpack.EncodedJSON{"sent": 1.0}
-
-		DescribeTable("Should take the place of",
-			func(
-				ctx SpecContext,
-				before func(context.Context, *driver.Runner),
-				variant status.Variant,
-			) {
-				r := open(waitRun)
-				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
-				before(ctx, r)
-				r.ReportState(ctx, variant, "Now", "why", data)
-				stat := retrieve(ctx)
-				Expect(stat.Variant).To(Equal(variant))
-				Expect(stat.Message).To(Equal("Now"))
-				Expect(stat.Description).To(Equal("why"))
-				Expect(stat.Details.Running).To(BeTrue())
-				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
-				Expect(stat.Details.Data).To(Equal(data))
-			},
-			Entry("an error, with a success", func(
-				ctx context.Context, r *driver.Runner,
-			) {
-				r.ReportError(ctx, "Failed to send event", "outage")
-			}, status.VariantSuccess),
-			Entry("an error, with a warning", func(
-				ctx context.Context, r *driver.Runner,
-			) {
-				r.ReportError(ctx, "Failed to send event", "outage")
-			}, status.VariantWarning),
-			Entry("a warning, with a success", func(
-				ctx context.Context, r *driver.Runner,
-			) {
-				r.Report(ctx, "Broker unreachable", errors.New("outage"))
-			}, status.VariantSuccess),
-			Entry("a success, with an error",
-				func(context.Context, *driver.Runner) {}, status.VariantError),
-		)
-
-		It("Should let Report clear its warning back to the status before it",
-			func(ctx SpecContext) {
-				r := open(waitRun)
-				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
-				r.ReportError(ctx, "Failed to send event", "outage")
-				r.ReportState(ctx, status.VariantWarning, "Not sent", "offline", data)
-				r.Report(ctx, "", nil)
-				Expect(retrieve(ctx).Message).To(Equal("Failed to send event"))
-			},
-		)
-
-		It("Should write nothing when the task does not run", func(ctx SpecContext) {
-			r := open(waitRun)
-			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
-			Expect(r.Exec(
-				ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"},
-			)).To(Succeed())
-			before := retrieve(ctx)
-			Expect(before.Details.Running).To(BeFalse())
-			r.ReportState(ctx, status.VariantError, "Now", "", data)
-			Expect(retrieve(ctx)).To(Equal(before))
-		})
-
-		It("Should write the same status only once", func(ctx SpecContext) {
-			r := open(waitRun)
-			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
-			r.ReportState(ctx, status.VariantError, "Now", "why", data)
-			first := retrieve(ctx).Time
-			r.ReportState(
-				ctx, status.VariantError, "Now", "why",
-				msgpack.EncodedJSON{"sent": 1.0},
-			)
-			Expect(retrieve(ctx).Time).To(Equal(first))
-			r.ReportState(
-				ctx, status.VariantError, "Now", "why",
-				msgpack.EncodedJSON{"sent": 2.0},
-			)
-			Expect(retrieve(ctx).Time).To(BeNumerically(">", first))
-		})
-
-		It("Should write the same status again after a write that failed",
-			func(ctx SpecContext) {
-				r := open(waitRun)
-				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
-				r.ReportState(
-					hookkv.WithHook(ctx, refuse), status.VariantError, "Now", "", data,
-				)
-				Expect(retrieve(ctx).Message).To(Equal("Started task"))
-				r.ReportState(ctx, status.VariantError, "Now", "", data)
-				Expect(retrieve(ctx).Message).To(Equal("Now"))
 			},
 		)
 	})

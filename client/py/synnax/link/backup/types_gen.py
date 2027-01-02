@@ -11,45 +11,24 @@
 
 from __future__ import annotations
 
-from typing import override as _override
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from synnax import task
 from synnax.link import types_gen
 from x import telem
 
 
-class TaskConfig(task.StartConfig):
-    """Configures a link backup task, which keeps the newest backups of a linked Core on
-    this one.
+class StatusDetails(BaseModel):
+    """Is what the status of the backups of a linked Core holds.
 
     Attributes:
-        link: Is the link to the Core whose backups this Core keeps. A link has at most
-            one backup task.
-        interval: Is the time from the start of one backup to the next.
-        keep: Is the number of backups to keep. A new one replaces the oldest.
-    """
-
-    link: types_gen.Key
-    interval: telem.TimeSpan = Field(
-        default=telem.TimeSpan(86400000000000), ge=3600000000000, le=9223372036854775807
-    )
-    keep: int = Field(default=7, ge=1, le=4294967295)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
-class StatusData(BaseModel):
-    """Is the status data of a link backup task.
-
-    Attributes:
+        link: Is the link whose other Core this Core keeps backups of.
         last: Is when the newest backup that this Core holds was made. Absent when it
             holds none.
     """
 
+    link: types_gen.Key
     last: telem.Timestamp | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
@@ -59,11 +38,11 @@ class Key(BaseModel):
     """Names one backup of a linked Core.
 
     Attributes:
-        link: Is the link to the Core that the backup is of.
+        core: Is the key of the cluster that the backup is of.
         time: Is when the download of the backup started, to the second.
     """
 
-    link: types_gen.Key
+    core: UUID
     time: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
 
 

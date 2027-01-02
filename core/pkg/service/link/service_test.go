@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -464,6 +465,35 @@ var _ = Describe("Service", func() {
 				To(beInvalid("secret", "does not exist"))
 			Expect(retrieve(ctx, l.Key).Secret).To(Equal(l.Secret))
 		})
+
+		It("Should change only the number of backups to keep",
+			func(ctx SpecContext) {
+				l := newLink(ctx)
+				l.Backups = &link.Backups{Interval: telem.Day, Keep: 7}
+				Expect(svc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
+				Expect(svc.NewWriter(tx).Apply(ctx, l.Key, set(2, "backups", "keep"))).
+					To(Succeed())
+				Expect(retrieve(ctx, l.Key).Backups).To(HaveValue(Equal(
+					link.Backups{Interval: telem.Day, Keep: 2},
+				)))
+			})
+
+		DescribeTable("Should refuse backups",
+			func(ctx SpecContext, field string, refused link.Backups, reason string) {
+				l := newLink(ctx)
+				l.Backups = &refused
+				Expect(svc.NewWriter(tx).Create(ctx, &l)).
+					To(beInvalid("backups."+field, reason))
+				l = create(ctx)
+				Expect(svc.NewWriter(tx).Apply(ctx, l.Key, set(refused, "backups"))).
+					To(beInvalid("backups."+field, reason))
+				Expect(retrieve(ctx, l.Key).Backups).To(BeNil())
+			},
+			Entry("more often than once an hour", "interval",
+				link.Backups{Interval: telem.Hour - 1, Keep: 1}, "must be"),
+			Entry("with none to keep", "keep",
+				link.Backups{Interval: telem.Hour, Keep: 0}, "must be"),
+		)
 
 		It("Should refuse a create action", func(ctx SpecContext) {
 			l := create(ctx)
