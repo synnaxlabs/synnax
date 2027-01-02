@@ -114,20 +114,32 @@ const (
 
 // outputType returns the type of the output of the calculation of cfg, which result
 // analyzes: the expression's type, or the output channel's when they differ. An
-// expression with a unit gives the unit of the output channel when that has one, so a
-// result in psi converts to a channel in bar. After a derivative, the channel does not
-// have the unit of the expression.
+// expression with a unit gives the unit that the operations turn into the one of the
+// output channel, when that has one, so a result in psi converts to a channel in bar.
 func outputType(cfg Config, result AnalysisResult) types.Type {
 	if cfg.Channel.DataType != result.ChanDataType {
 		return types.FromTelem(cfg.Channel.DataType)
 	}
 	t := result.ExpressionReturnType
-	if t.Unit == nil || HasDerivative(cfg.Calculation.Operations) {
+	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
+	in := derive(
+		arcunits.In(types.F64(), unit),
+		cfg.Calculation.Operations,
+		types.PowerUnit(types.ReadUnit("s"), -1),
+	)
+	if t.Unit == nil || in.Unit == nil {
 		return t
 	}
-	_, unit := channel.UnitOf(cfg.Channel, cfg.Calculation.Units)
-	if in := arcunits.In(t, unit); in.Unit != nil {
-		return in
+	return arcunits.InUnitOf(t, in)
+}
+
+// derive returns the type of a value of the type t after ops. Each derivative gives an
+// f64 in the unit of its input per the unit per.
+func derive(t types.Type, ops []calculation.Operation, per *types.Unit) types.Type {
+	for _, op := range ops {
+		if _, ok := op.Variant.(calculation.DerivativeOperation); ok {
+			t = types.WithUnit(types.F64(), types.UnitPer(t.Unit, per))
+		}
 	}
 	return t
 }
