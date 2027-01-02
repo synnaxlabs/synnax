@@ -77,7 +77,11 @@ type core struct {
 
 func openCore(ctx SpecContext) core {
 	GinkgoHelper()
-	node := testutil.NewNode(ctx)
+	return openCoreOn(ctx, testutil.NewNode(ctx))
+}
+
+func openCoreOn(ctx SpecContext, node testutil.Node) core {
+	GinkgoHelper()
 	return core{Layer: MustOpenContext(layer.Open(ctx, node)), db: node.DB}
 }
 

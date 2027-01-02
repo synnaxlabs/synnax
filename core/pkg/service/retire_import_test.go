@@ -218,6 +218,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			return allows(access.ActionRetrieve, id)
 		}
 		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, uuid.Nil(), readable)
+		imp.DropNew()
 		write, err := imp.Decode(env, "file.json")
 		if err = errors.Combine(err, imp.Err()); err != nil {
 			return resource.ID{}, err
