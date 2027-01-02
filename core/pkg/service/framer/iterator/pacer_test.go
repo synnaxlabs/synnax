@@ -360,7 +360,7 @@ var _ = Describe("Pacer", Ordered, func() {
 				"convert",
 			func(ctx SpecContext) {
 				create(ctx, "unread_fast", span(1, 10), seconds)
-				slow := channel.Channel{Name: "unread_slow", DataType: telem.StringT}
+				slow := channel.Channel{Handle: "unread_slow", DataType: telem.StringT}
 				channeltestutil.Create(ctx, node.DB, channelSvc, &slow)
 				writeSamples(
 					ctx,
@@ -375,11 +375,11 @@ var _ = Describe("Pacer", Ordered, func() {
 				})).To(Succeed())
 				write(ctx, slow, []float64{5, 8}, tens)
 				MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "unread_scaled",
+					Handle:     "unread_scaled",
 					Expression: "return unread_slow * 2",
 				}))
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       "unread",
+					Handle:     "unread",
 					Expression: "return unread_fast + unread_scaled",
 				}))
 				out := read(
