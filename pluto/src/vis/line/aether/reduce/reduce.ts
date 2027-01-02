@@ -440,12 +440,16 @@ class Pair {
           const to = Math.min(hi - base, count);
           for (let i = Math.max(lo - base, 0); i < to; i++, k++) {
             const v = y.data[y.offset + i] + y.shift;
-            if (k === 0 || v < minY) {
+            if (Number.isNaN(minY)) {
+              if (k > 0 && Number.isNaN(v)) continue;
+              minK = maxK = k;
+              minX = maxX = x.data[x.offset + i] + x.shift;
+              minY = maxY = v;
+            } else if (v < minY) {
               minK = k;
               minX = x.data[x.offset + i] + x.shift;
               minY = v;
-            }
-            if (k === 0 || v > maxY) {
+            } else if (v > maxY) {
               maxK = k;
               maxX = x.data[x.offset + i] + x.shift;
               maxY = v;
@@ -548,8 +552,9 @@ const chainOf = (
  * Groups of groupSize samples sit at sample index multiples of groupSize within each
  * alignment domain. The x and y series of an op reduce as a pair: min_max keeps the
  * samples where y is lowest and highest in a group, in time order, decimate keeps the
- * first sample of a group, and average keeps the mean of x and the mean of y. A group
- * only partly inside the ops reduces the samples it holds.
+ * first sample of a group, and average keeps the mean of x and the mean of y. min_max
+ * skips NaN, unless a group holds nothing else. A group only partly inside the ops
+ * reduces the samples it holds.
  *
  * Ops that continue one another in alignment, touch in time, and hold one x and one y
  * data type reduce as one contiguous range of alignments. The op a group starts in

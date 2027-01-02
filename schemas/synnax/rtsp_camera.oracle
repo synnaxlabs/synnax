@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,10 +10,12 @@
 import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/rack"
+import "schemas/synnax/resource"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
 import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/handle"
 import "schemas/x/net"
 import "schemas/x/patch"
 
@@ -74,21 +76,30 @@ Camera struct {
         @doc value "uniquely identifies the camera."
         @key
     }
+    handle    handle.Handle = "" {
+        @doc value     """
+            names the camera in files, links, and scripts. It is unique among the
+            devices of its project.
+        """
+        @index sibling project
+        @index space   "device"
+        @patch
+        @search
+    }
     rack      rack.Key      {
         @doc value     "is the key of the rack that connects to the camera."
         @patch
         @ref kind      place
         @ref on_delete restrict
     }
-    name      string        {
-        @doc value         "is a human-readable name for the camera."
+    name      resource.Name {
+        @doc value     "is a human-readable name for the camera."
         @filter
-        @index sibling     project
+        @index sibling project
         @index sorted
-        @index space       "device"
+        @index space   "device"
         @patch
         @search
-        @validate required
     }
     address   net.Address   {
         @doc value """
@@ -148,6 +159,7 @@ Camera struct {
     @create
     @doc value     "is an RTSP camera that a rack connects to."
     @go entry      "rtsp_camera"
+    @go imex
     @go marshal
     @go migrate
     @resource type "rtsp_camera"
@@ -156,6 +168,7 @@ Camera struct {
 
 Where filter Camera {
     key
+    handle
     name
     rack
     groups   group.Key[]   {

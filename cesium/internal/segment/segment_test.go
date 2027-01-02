@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -14,7 +14,6 @@ import (
 	"io"
 	"os"
 	"runtime"
-	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -469,10 +468,10 @@ var _ = Describe("Segment", func() {
 			Expect(w.Write(data)).To(Succeed())
 			w.PutBack()
 			var err error
-			Expect(testing.AllocsPerRun(10, func() {
+			ExpectNoAllocs(func() {
 				err = errors.Join(err, w.Write(data))
 				w.PutBack()
-			})).To(BeZero())
+			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(h.Close()).To(Succeed())
 		},

@@ -8,6 +8,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Video } from "@synnaxlabs/site-common/media/Media";
 import { Edition } from "@/components/edition";
 import { mdxOverrides } from "@synnaxlabs/site-common/mdxOverrides";
+import { Keys } from "@/components/keys/Keys";
 export const components = mdxOverrides;
 
 An Arc automation holds Arc code and the Driver that runs it. You create, start, and
@@ -33,8 +34,7 @@ See [users and roles](/reference/enterprise/users#roles).
 
 ## Create an Arc automation
 
-1. In the left nav, click **Arcs** (<Icon.Arc />), or press **Alt+A** (**Option+A** on
-   macOS).
+1. In the left nav, click **Arcs** (<Icon.Arc />), or press <Keys keys="Alt+A" />.
 2. In the Arcs toolbar, click **Create Arc automation** (<Icon.Add />).
 3. Type a name, and click **Create**. To write a
    [module](/reference/control/arc/modules) that other Arcs import, select the

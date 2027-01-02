@@ -61,9 +61,18 @@ class TestTextStyleClient:
             client.text_styles.create(**kwargs)
 
     def test_create_one(self, client: sy.Synnax) -> None:
-        """Should create a single text style and return it."""
-        style = text.Style(name=str(uuid4()), size=14, weight=400)
-        assert client.text_styles.create(style) == style
+        """Should create a single text style and return it with a handle from its
+        name."""
+        style = text.Style(name=f"Banner {uuid4()}", size=14, weight=400)
+        handle = style.name.lower().replace(" ", "_").replace("-", "_")
+        created = client.text_styles.create(style)
+        assert created == style.model_copy(update={"handle": handle})
+
+    def test_retrieve_by_handle(self, client: sy.Synnax) -> None:
+        """Should retrieve the text style that has the handle."""
+        style = client.text_styles.create(name=f"Banner {uuid4()}", size=14, weight=400)
+        assert client.text_styles.retrieve(handle=style.handle) == style
+        assert client.text_styles.retrieve(handle=[style.handle]) == [style]
 
     def test_create_many(self, client: sy.Synnax) -> None:
         """Should create a list of text styles and return a list."""

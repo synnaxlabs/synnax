@@ -9,17 +9,10 @@
 
 import { group, type project as clientProject } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Access, Group } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import {
-  FolderHolder,
-  type FolderHolderProps,
-  GLOBAL,
-  useFolderHolder,
-} from "@/platform/channel/FolderHolder";
 import { BY_NAME, FOLDERS } from "@/platform/channel/folders";
 import { useCreateFolder } from "@/platform/channel/useCreateFolder";
 
@@ -28,41 +21,11 @@ const QUERY: group.RetrieveMultipleParams = { where: FOLDERS, order: BY_NAME };
 /** Selects no folder. As the zero key, it names no group for the select to read. */
 const NONE = "";
 
-interface HomeItemProps
-  extends List.ItemRenderProps<group.Key>, Pick<FolderHolderProps, "home"> {}
-
-const HomeItem = ({ home, ...props }: HomeItemProps): ReactElement | null => {
-  const folder = List.useItem<group.Key, group.Group>(props.itemKey);
-  return folder == null ? null : (
-    <LoadedHomeItem {...props} folder={folder} home={home} />
-  );
-};
-
-const LoadedHomeItem = ({
-  folder,
-  home,
-  ...props
-}: HomeItemProps & { folder: group.Group }): ReactElement => {
-  const holder = useFolderHolder(folder);
-  return (
-    <Group.ListItem
-      {...props}
-      disabled={holder != null && holder !== GLOBAL && holder !== home}
-      endContent={<FolderHolder folder={folder} home={home} />}
-    />
-  );
-};
-
 export interface FolderSelectProps {
   value: group.Key | undefined;
   onChange: (next: group.Key | undefined) => void;
   /** The project that a new folder sits at the top of. Without it, it is global. */
   project?: clientProject.Key;
-  /**
-   * Names the holder of each folder that is not in the project, and disables a folder
-   * of another project. A global folder stays open.
-   */
-  inProject?: boolean;
   triggerProps?: Group.SelectSingleProps["triggerProps"];
   /** What the trigger shows for no folder. Defaults to "No folder". */
   noneLabel?: string;
@@ -73,7 +36,6 @@ export const FolderSelect = ({
   value,
   onChange,
   project,
-  inProject = false,
   triggerProps,
   noneLabel,
 }: FolderSelectProps): ReactElement => {
@@ -90,14 +52,6 @@ export const FolderSelect = ({
       allowNone
       full="x"
       triggerProps={triggerProps}
-      {...(inProject && {
-        children: ({
-          key,
-          ...p
-        }: List.ItemRenderProps<group.Key> & { key: string }) => (
-          <HomeItem key={key} {...p} home={project} />
-        ),
-      })}
       footer={
         <>
           {canCreate && (

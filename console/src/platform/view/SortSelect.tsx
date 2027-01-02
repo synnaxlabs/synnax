@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -15,7 +15,7 @@ import type { ReactElement } from "react";
 import { CSS } from "@/platform/css";
 import { textShown } from "@/platform/view/tooltip";
 
-type Sort = view.RangeSort | view.StatusSort;
+type Sort = view.RangeSort | view.StatusSort | view.ChannelSort;
 
 export interface SortSelectProps<S extends Sort> {
   /** The sorts to offer, in the order of the menu. */
@@ -35,6 +35,7 @@ const SORTS: Record<Sort, SortInfo> = {
   severity: { name: "Severity", icon: <Icon.Warning /> },
   newest: { name: "Newest first", icon: <Icon.Arrow.Down /> },
   oldest: { name: "Oldest first", icon: <Icon.Arrow.Up /> },
+  largest: { name: "Largest first", icon: <Icon.Arrow.Down /> },
   name: { name: "Name", icon: <Icon.Text /> },
 };
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -75,11 +75,10 @@ const SMALLER_COLOR = "var(--pluto-gray-l9)";
 /** Each item at the top is one color, and one more question to the Core. */
 const MOST_TOPS = 16;
 
-// Sizes that look the same on the page go by name, so that they do not trade places
-// with each sample.
-const LARGEST_FIRST = (a: Item, b: Item): number =>
-  Number(b.size.toPrecision(2)) - Number(a.size.toPrecision(2)) ||
-  compare.natural(a.name, b.name);
+const LARGEST_FIRST = compare.chain<Item>(
+  compare.by(({ size }) => size, SavedData.compareSizes),
+  compare.by(({ name }) => name, compare.natural),
+);
 
 const createItems = (
   { nodes }: Retention.Tree,

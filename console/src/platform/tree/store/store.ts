@@ -99,11 +99,11 @@ interface Segment {
 // that window has not fetched, so it waits.
 const segment = (windows: Window[]): Segment => {
   let cut: string | undefined;
-  windows.forEach(({ resources, more }) => {
+  for (const { resources, more } of windows) {
     const last = resources.at(-1);
     if (more && last != null && (cut == null || compare.text(last.name, cut) < 0))
       cut = last.name;
-  });
+  }
   const keys = windows
     .flatMap(({ resources }) => resources)
     .filter((r) => cut == null || compare.text(r.name, cut) <= 0)
@@ -194,7 +194,7 @@ export class Store {
     this.refresh();
     return () => {
       this.started = false;
-      this.folders.forEach((folder) => this.pause(folder));
+      for (const folder of this.folders.values()) this.pause(folder);
     };
   }
 
@@ -202,7 +202,7 @@ export class Store {
   setExpanded(keys: string[]): void {
     this.setExpandedKeys(keys);
     this.refresh();
-    this.listeners.forEach((handler) => handler());
+    for (const handler of this.listeners) handler();
   }
 
   /** Returns the keys of the expanded nodes. Equal until they change. */
@@ -351,9 +351,8 @@ export class Store {
         key,
         nodes.map((node) => node.key),
       );
-      nodes.forEach((node) => {
+      for (const node of nodes)
         if (node.children != null) index(node.key, node.children);
-      });
     };
     index(this.rootKey, results.nodes);
   }
@@ -366,7 +365,7 @@ export class Store {
   // Returns the folders of the results that have not been expanded before.
   private toAutoExpand({ expanded }: Results): string[] {
     const opening = expanded.filter((key) => !this.autoExpanded.has(key));
-    opening.forEach((key) => this.autoExpanded.add(key));
+    for (const key of opening) this.autoExpanded.add(key);
     return opening.filter((key) => !this.expanded.has(key));
   }
 
@@ -382,7 +381,8 @@ export class Store {
   }
 
   private notifyKey(key: string): void {
-    this.keyListeners.get(key)?.forEach((handler) => handler());
+    const handlers = this.keyListeners.get(key);
+    if (handlers != null) for (const handler of handlers) handler();
   }
 
   private refresh(): void {
@@ -458,48 +458,44 @@ export class Store {
       if (listed == null) return;
       const shown: string[] = [];
       children.set(key, shown);
-      listed.forEach((child) => {
+      for (const child of listed) {
         // A key under two shown parents, such as a flat search match that its open
         // group also lists, shows only at its first place.
-        if (child === this.rootKey || parents.has(child)) return;
+        if (child === this.rootKey || parents.has(child)) continue;
         parents.set(child, key);
         shown.push(child);
         if (this.expanded.has(child)) visit(child);
-      });
+      }
     };
     visit(this.rootKey);
 
     const listedKeys = new Set<string>();
     const resources = new Map<string, Resource>(this.results?.resources);
-    this.drafts.forEach(({ draft }) =>
-      resources.set(draft.resource.key, draft.resource),
-    );
-    reachable.forEach((key) =>
-      this.folders.get(key)?.windows.forEach((window) =>
-        window?.resources.forEach((r) => {
+    for (const { draft } of this.drafts.values())
+      resources.set(draft.resource.key, draft.resource);
+    for (const key of reachable)
+      for (const window of this.folders.get(key)?.windows ?? [])
+        for (const r of window?.resources ?? []) {
           listedKeys.add(r.key);
           resources.set(r.key, r);
-          if (r.place == null) return;
+          if (r.place == null) continue;
           const id = resource.idToString(r.id);
           if (!resources.has(id)) resources.set(id, r);
-        }),
-      ),
-    );
+        }
 
     const settled = [...this.drafts].filter(
       ([key, { done }]) => done && (!listedKeys.has(key) || this.answered(key)),
     );
-    settled.forEach(([key]) => this.drafts.delete(key));
+    for (const [key] of settled) this.drafts.delete(key);
 
     if (this.started) {
-      reachable.forEach((key) => {
-        if (!this.readsLists(key)) return;
+      for (const key of reachable) {
+        if (!this.readsLists(key)) continue;
         const folder = this.folders.get(key);
         if (folder?.release == null) this.open(key, folder);
-      });
-      this.folders.forEach((folder, key) => {
+      }
+      for (const [key, folder] of this.folders)
         if (!reachable.has(key) || !this.readsLists(key)) this.pause(folder);
-      });
     }
     // A settled draft or a newly open folder changes what shows.
     if (settled.length > 0) this.stale = true;
@@ -517,8 +513,8 @@ export class Store {
       this.children = children;
       this.nodes = this.build(this.rootKey);
     }
-    changedKeys.forEach((key) => this.notifyKey(key));
-    if (moves) this.listeners.forEach((handler) => handler());
+    for (const key of changedKeys) this.notifyKey(key);
+    if (moves) for (const handler of this.listeners) handler();
   }
 
   // Answered means each of the node's lists has a window or failed, or the node is not
@@ -552,7 +548,9 @@ export class Store {
         this.refresh();
       }),
     );
-    folder.release = () => releases.forEach((release) => release());
+    folder.release = () => {
+      for (const release of releases) release();
+    };
     folder.windows = folder.sources.map(
       (source, i) => source.getCached() ?? folder.windows[i],
     );

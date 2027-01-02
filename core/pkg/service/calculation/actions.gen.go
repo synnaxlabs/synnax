@@ -12,6 +12,7 @@
 package calculation
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/union"
 )
@@ -30,6 +31,8 @@ const (
 	// ActionTypeSetExpression is the Type of an Action that carries
 	// SetExpressionPayload.
 	ActionTypeSetExpression = "set_expression"
+	// ActionTypeFollowUnit is the Type of an Action that carries FollowUnitPayload.
+	ActionTypeFollowUnit = "follow_unit"
 )
 
 // CreatePayload replaces the calculation with the given created state. Emitted by the
@@ -57,6 +60,12 @@ type SetExpressionPayload struct {
 	Expression string `json:"expression" msgpack:"expression"`
 }
 
+// FollowUnitPayload takes the numbers of the calculation for the channel to be in the
+// unit that the channel has, in place of the one that units names.
+type FollowUnitPayload struct {
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
+
 // Action is a discriminated union for all Calculation mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
@@ -67,6 +76,7 @@ type Action struct {
 	Insert        *InsertPayload        `json:"insert,omitzero" msgpack:"insert,omitempty"`
 	Move          *MovePayload          `json:"move,omitzero" msgpack:"move,omitempty"`
 	SetExpression *SetExpressionPayload `json:"set_expression,omitzero" msgpack:"set_expression,omitempty"`
+	FollowUnit    *FollowUnitPayload    `json:"follow_unit,omitzero" msgpack:"follow_unit,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -107,6 +117,11 @@ func Reduce(state Calculation, actions ...Action) (Calculation, error) {
 				return Calculation{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.SetExpression.Handle(state)
+		case ActionTypeFollowUnit:
+			if a.FollowUnit == nil {
+				return Calculation{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.FollowUnit.Handle(state)
 		default:
 			return Calculation{}, union.UnknownVariant(a.Type)
 		}
@@ -145,4 +160,9 @@ func NewMoveAction(p MovePayload) Action {
 // NewSetExpressionAction wraps a SetExpressionPayload in an Action envelope.
 func NewSetExpressionAction(p SetExpressionPayload) Action {
 	return Action{Type: ActionTypeSetExpression, SetExpression: &p}
+}
+
+// NewFollowUnitAction wraps a FollowUnitPayload in an Action envelope.
+func NewFollowUnitAction(p FollowUnitPayload) Action {
+	return Action{Type: ActionTypeFollowUnit, FollowUnit: &p}
 }

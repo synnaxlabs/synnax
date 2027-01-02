@@ -21,13 +21,19 @@ import (
 	master "github.com/synnaxlabs/synnax/pkg/service/ethercat/master/versions/v0"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v4"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	handle "github.com/synnaxlabs/x/handle/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^([a-z_][a-z0-9_]*)?$")
+
+var validatePattern1 = regexp.MustCompile("^[^[:space:]\\x{85}\\p{Z}]((?s:.*)[^[:space:]\\x{85}\\p{Z}])?$")
+
+var validatePattern2 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an EtherCAT slave.
 type Key = uuid.UUID
@@ -750,10 +756,13 @@ func (s Settings) Validate() error {
 type Slave struct {
 	// Key uniquely identifies the slave.
 	Key Key `json:"key" msgpack:"key"`
+	// Handle names the slave in files, links, and scripts. It is unique among the
+	// devices of its project.
+	Handle handle.Handle `json:"handle" msgpack:"handle"`
 	// Rack is the key of the rack the slave is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the slave.
-	Name string `json:"name" msgpack:"name"`
+	Name resource.Name `json:"name" msgpack:"name"`
 	// Serial is the serial number of the slave. 0 when the slave reports none. At most
 	// 2^53 - 1, so that TypeScript reads it exactly.
 	Serial uint64 `json:"serial" msgpack:"serial"`
@@ -795,9 +804,14 @@ type Slave struct {
 // schema constraints.
 func (s Slave) Validate() error {
 	v := validate.New()
+	v.MaxLength("handle", s.Handle, 63)
+	v.Ternary("handle", !validatePattern0.MatchString(string(s.Handle)), "Handle must hold only lowercase letters, digits, and underscores, and not start with a digit")
 	v.NotEmptyString("name", s.Name)
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern1.MatchString(string(s.Name)), "Name must contain text and must not start or end with a space")
+	}
 	v.LessThanEq("serial", s.Serial, 9007199254740991)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	v.Ternary("identifier", !validatePattern2.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	v.Exec(func() error { return validate.PathedError(s.PDOs.Validate(), "pdos") })
 	if s.Settings != nil {
 		v.Exec(func() error { return validate.PathedError(s.Settings.Validate(), "settings") })

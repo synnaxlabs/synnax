@@ -32,6 +32,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
+  handle: z.string(),
   serial: z.number(),
   vendorId: z.number(),
   productCode: z.number(),

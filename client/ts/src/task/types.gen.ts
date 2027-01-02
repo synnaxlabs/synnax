@@ -12,6 +12,7 @@
 import {
   caseconv,
   filter,
+  handle,
   type optional,
   record,
   telem,
@@ -21,7 +22,6 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { group } from "@/group";
 import { project } from "@/project";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -96,9 +96,10 @@ const channelSlotZSchema = z.object({
     .array()
     .default(() => []),
   /**
-   * name is the name of the channel that a deploy creates for the slot. A slot that the
-   * task skips has the name that it gets once it is enabled. Empty when the slot holds
-   * a channel, or when the name is not known yet.
+   * name is the path of the channel that a deploy creates for the slot: the folders
+   * that its entry names, then its name. A slot that the task skips has the path that
+   * it gets once it is enabled. Empty when the slot holds a channel, or when the name
+   * is not known yet.
    */
   name: z.string().default(""),
   /**
@@ -108,6 +109,18 @@ const channelSlotZSchema = z.object({
   dataType: telem.dataTypeZ.optional(),
   /** accepts holds the data types that a channel of the slot may have. */
   accepts: telem.dataTypeZ.array().default(() => []),
+  /** channel is the channel in the slot. Absent when it holds none. */
+  channel: channel.keyZ.optional(),
+  /**
+   * unit is the unit that the task gives the samples of the channel in, or takes them
+   * in. Empty when the task does not know it.
+   */
+  unit: z.string().default(""),
+  /**
+   * unitKey is the key of unit on the channel, or of the unit that the channel has now
+   * when unit is empty. Absent when the channel never had the unit, or has none.
+   */
+  unitKey: channel.unitKeyZ.optional(),
 });
 type ChannelSlotZSchema = typeof channelSlotZSchema;
 export interface ChannelSlotZ extends ChannelSlotZSchema {}
@@ -162,6 +175,7 @@ export type Where = {
   or?: Where[];
   not?: Where;
   key?: filter.Set<typeof keyZ>;
+  handle?: filter.String;
   name?: filter.String;
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
@@ -176,6 +190,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
   {
     /** key selects by key. */
     key: filter.setZ(keyZ).optional(),
+    /** handle selects by handle. */
+    handle: filter.stringZ.optional(),
     /** name selects by name. */
     name: filter.stringZ.optional(),
     /** type selects by type. */
@@ -256,6 +272,7 @@ export const payloadZ = <
 }: Partial<PayloadSchemas<Type, Config, StatusData>> = {}) =>
   z.object({
     key: keyZ.default(uuid.create),
+    handle: handle.handleZ.default(""),
     rack: zod.nullToUndefined(rack.keyZ.min(1)),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
@@ -265,11 +282,11 @@ export const payloadZ = <
     internal: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
     project: zod.nullToUndefined(project.keyZ),
-    channelGroup: zod.nullToUndefined(group.keyZ),
     channelSlots: zod.nullToUndefined(channelSlotZ.array()),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
+  handle: handle.Handle;
   rack?: rack.Key;
   name: string;
   type: z.infer<S["type"]>;
@@ -279,7 +296,6 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   internal: boolean;
   status?: Status<S["statusData"]>;
   project?: project.Key;
-  channelGroup?: group.Key;
   channelSlots?: ChannelSlot[];
 }
 
@@ -309,7 +325,7 @@ export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
-  "key" | "configHash" | "tares" | "internal"
+  "key" | "handle" | "configHash" | "tares" | "internal"
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };

@@ -24,6 +24,7 @@
 
 #include "absl/log/log.h"
 
+#include "client/cpp/auth/auth.h"
 #include "client/cpp/can/bus/bus.h"
 #include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
@@ -42,12 +43,13 @@
 
 namespace driver::task {
 namespace {
-/// @returns true when err says that the Core is out of reach, and not that one write
-/// failed.
+/// @returns true when err says that the Core is out of reach or refuses the login, and
+/// not that one write failed.
 bool is_outage(const x::errors::Error &err) {
     const auto kind = synnax::errors::classify(err);
     return kind == synnax::errors::Kind::TRANSIENT ||
-           kind == synnax::errors::Kind::INTERRUPTED;
+           kind == synnax::errors::Kind::INTERRUPTED ||
+           synnax::auth::refuses_login(err);
 }
 
 /// @brief removes each status that answers no command.
@@ -59,7 +61,8 @@ void keep_answers(std::vector<synnax::task::Status> &statuses) {
 
 /// @returns true when err refuses one status, so the writes of others can succeed.
 bool is_refusal(const x::errors::Error &err) {
-    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED;
+    return synnax::errors::classify(err) == synnax::errors::Kind::REJECTED &&
+           !synnax::auth::refuses_login(err);
 }
 }
 

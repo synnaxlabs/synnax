@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,7 +11,12 @@ package service_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"maps"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,10 +25,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	canbus "github.com/synnaxlabs/synnax/pkg/service/can/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/http/auth"
 	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	labjack "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
@@ -38,9 +47,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	tcpserver "github.com/synnaxlabs/synnax/pkg/service/tcp/server"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
@@ -48,6 +59,8 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -72,6 +85,8 @@ type typedDevice interface {
 	inProject(ctx context.Context, snap gorp.Snapshot, p project.Key) (
 		[]resource.ID, error,
 	)
+	// stored returns the records of the devices that the projects filter matches.
+	stored(ctx context.Context, snap gorp.Snapshot, p project.Key) (any, error)
 }
 
 // deviceRecord is a stored device D with the key K.
@@ -133,13 +148,29 @@ func (d *deviceCalls[K, D, W, Q]) set(
 	)
 }
 
+func (d *deviceCalls[K, D, W, Q]) stored(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p project.Key,
+) (any, error) {
+	return d.records(ctx, snap, p)
+}
+
+func (d *deviceCalls[K, D, W, Q]) records(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	p project.Key,
+) (records []D, err error) {
+	return records, d.query(p).Entries(&records).Exec(ctx, snap)
+}
+
 func (d *deviceCalls[K, D, W, Q]) inProject(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	p project.Key,
 ) ([]resource.ID, error) {
-	var records []D
-	if err := d.query(p).Entries(&records).Exec(ctx, snap); err != nil {
+	records, err := d.records(ctx, snap, p)
+	if err != nil {
 		return nil, err
 	}
 	ids := make([]resource.ID, len(records))
@@ -155,6 +186,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		db     *gorp.DB
 		rk     rack.Key
 		ecat   master.Master
+		apiKey secret.Secret
 		stand3 project.Key
 		stand4 project.Key
 	)
@@ -162,7 +194,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpenContext(svclayer.Open(ctx, node))
+		layer = svclayer.Start(ctx, node)
 		// These types refuse a rack that does not run their integration.
 		r := rack.Rack{Name: "Fridge", Integrations: []rack.Integration{
 			rack.IntegrationKafka,
@@ -172,11 +204,18 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			rack.IntegrationSift,
 		}}
 		ecat = master.Master{Name: "Fridge bus", Interface: "eth0"}
+		apiKey.Variant = secret.StoredSecret{
+			Name: "Fridge API key",
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
 				return err
 			}
 			rk, ecat.Rack = r.Key, r.Key
+			if err := layer.Secret.NewWriter(tx).
+				Create(ctx, &apiKey, []byte("key")); err != nil {
+				return err
+			}
 			return layer.EtherCAT.Masters.NewWriter(tx).Create(ctx, &ecat)
 		})).To(Succeed())
 	})
@@ -210,6 +249,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Adapter: canbus.Adapter{
 						Variant: canbus.SocketcanAdapter{Interface: "can0"},
 					},
+					Fd: new(defaults.Fill(canbus.FD{})),
 				})
 			},
 			writer: func(tx gorp.Tx) canbus.Writer {
@@ -260,6 +300,9 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					VendorID:    2,
 					ProductCode: 0x0C1E3052,
 					Master:      ecat.Key,
+					SwitchedAt:  new(telem.Now()),
+					Settings:    new(slave.Settings{}),
+					OpMode:      new(slave.OpModeChoice{}),
 				})
 			},
 			writer: func(tx gorp.Tx) slave.Writer {
@@ -411,6 +454,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Address:   address,
 					Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 					Auth:      broker.Auth{Variant: broker.NoneAuth{}},
+					ClientID:  new("fridge"),
 				})
 			},
 			writer: func(tx gorp.Tx) broker.Writer {
@@ -461,6 +505,8 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
+					Hardware:     new(ni.Hardware{}),
+					Identifier:   new("D" + uuid.New().String()[:8]),
 				})
 			},
 			writer: func(tx gorp.Tx) ni.Writer {
@@ -556,6 +602,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Transport: environment.Transport{
 						Variant: environment.PlaintextTransport{},
 					},
+					APIKey: new(apiKey.Base().Key),
 				})
 			},
 			writer: func(tx gorp.Tx) environment.Writer {
@@ -611,6 +658,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 					Name:    name,
 					Project: p,
 					Local:   net.BindAddress{Port: new(uint16(5020))},
+					Remote:  &net.Endpoint{Host: "10.0.0.5", Port: 5021},
 				})
 			},
 			writer: func(tx gorp.Tx) udpsocket.Writer {
@@ -770,6 +818,227 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 		Expect(slaves).To(ContainElement(HaveField("Key", s.Key)))
 	})
 
+	nameOf := func(ctx SpecContext, snap gorp.Snapshot, id resource.ID) string {
+		GinkgoHelper()
+		return MustSucceed(layer.Resource.Names(ctx, snap, []resource.ID{id}))[0]
+	}
+
+	Describe("Files", func() {
+		// foundTypes are the types that only a scan makes.
+		foundTypes := set.New(
+			resource.TypeEtherCATMaster,
+			resource.TypeEtherCATSlave,
+			resource.TypeLabjackDevice,
+			resource.TypeNIChassis,
+			resource.TypeNIDevice,
+		)
+		// settings are the fields in the file of each type, beside its version, type,
+		// and name. The rest of a device stays in the Core.
+		settings := map[resource.Type][]string{
+			resource.TypeCANBus:         {"adapter", "bitrate", "listen_only", "fd"},
+			resource.TypeEtherCATMaster: {},
+			resource.TypeEtherCATSlave: {
+				"identifier", "disabled", "op_mode", "startup_parameters",
+			},
+			resource.TypeHTTPServer: {
+				"transport", "address", "base_path", "timeout",
+				"max_concurrent_requests", "auth", "health_check",
+			},
+			resource.TypeKafkaCluster:    {"brokers", "transport", "auth"},
+			resource.TypeLabjackDevice:   {"identifier"},
+			resource.TypeLogixController: {"address", "path"},
+			resource.TypeModbusServer:    {"connection", "request_policy"},
+			resource.TypeMqttBroker: {
+				"address", "transport", "auth", "client_id", "keep_alive", "sparkplug",
+			},
+			resource.TypeNIChassis:       {},
+			resource.TypeNIDevice:        {"identifier"},
+			resource.TypeOPCUAServer:     {"connection"},
+			resource.TypeRTSPCamera:      {"address", "transport", "auth"},
+			resource.TypeSerialPort:      {"path", "line"},
+			resource.TypeSiftEnvironment: {"address", "transport", "api_key"},
+			resource.TypeTCPServer:       {"address"},
+			resource.TypeUDPSocket:       {"local", "remote"},
+			resource.TypeWebsocketServer: {
+				"transport", "address", "path", "query", "auth", "headers",
+				"max_message_size",
+			},
+		}
+		// file returns the path and the text of the one file of the type t in p.
+		file := func(
+			ctx SpecContext, t resource.Type, p project.Key,
+		) (string, string) {
+			GinkgoHelper()
+			tree := session.NewTree(
+				ctx, layer.ImEx, layer.Channel, layer.Resource, db, nil,
+				project.ResourceID(p),
+			)
+			files := MustSucceed(tree.Files(t))
+			Expect(files).To(HaveLen(1))
+			return files[0].Path, string(MustSucceed(json.Marshal(files[0].Envelope)))
+		}
+		apply := func(ctx SpecContext, text string, p project.Key) error {
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := session.ApplyImport(
+					ctx,
+					layer.ImEx,
+					layer.Channel,
+					layer.Resource,
+					tx,
+					session.File{Text: text, Tree: true, Options: imex.ImportOptions{
+						Parent: project.ResourceID(p), Rack: rk.ResourceID(),
+					}},
+					impact.ApplyOptions{},
+				)
+				return err
+			})
+		}
+
+		DescribeTable("Should change nothing when the file of a device goes back",
+			func(ctx SpecContext, d typedDevice) {
+				// JSON writes a list that is nil as an empty one, as every client reads
+				// it.
+				stored := func() string {
+					GinkgoHelper()
+					devices := MustSucceed(d.stored(ctx, db, stand3))
+					return string(MustSucceed(json.Marshal(devices)))
+				}
+				id := create(ctx, d, &stand3)
+				before := stored()
+				Expect(before).To(ContainSubstring(id.Key))
+				at, text := file(ctx, id.Type, stand3)
+				Expect(at).
+					To(MatchRegexp(`^projects/[^/]+/devices/fridge [^/]+\.json$`))
+				Expect(apply(ctx, text, stand3)).To(Succeed())
+				Expect(stored()).To(MatchJSON(before))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should write only the settings of a device",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				_, text := file(ctx, id.Type, stand3)
+				var fields map[string]jsontext.Value
+				Expect(json.Unmarshal([]byte(text), &fields)).To(Succeed())
+				Expect(slices.Collect(maps.Keys(fields))).To(ConsistOf(
+					append([]string{"version", "type", "name"}, settings[id.Type]...),
+				))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should plan the delete of a device whose file is gone",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				files, _ := MustSucceed2(layer.Applier.Export(ctx, db, session.Units{
+					Projects: []project.Key{stand3},
+				}, nil))
+				at, _ := file(ctx, id.Type, stand3)
+				texts := make(map[string]string)
+				for path, text := range Contents(files) {
+					texts[path] = string(text)
+				}
+				folder, rest, _ := strings.Cut(at, "/devices/")
+				hash := strings.Repeat("a", 40)
+				unit := session.Unit{
+					Path: folder, Project: &stand3, Files: texts, Commit: hash,
+				}
+				delete(unit.Files, imex.FormatFilename)
+				first := MustSucceed(layer.Applier.Read(ctx, unit))
+				unit.Base, unit.BaseFiles = &hash, unit.Files
+				unit.Files, unit.Commit = maps.Clone(
+					unit.Files,
+				), strings.Repeat(
+					"b",
+					40,
+				)
+				delete(unit.Files, at)
+				second := MustSucceed(layer.Applier.Read(ctx, unit))
+				tx := DeferClose(db.OpenTx())
+				Expect(MustSucceed(
+					layer.Applier.Apply(ctx, tx, first, session.UnitOptions{}),
+				).Lines).To(BeEmpty())
+				Expect(MustSucceed(
+					layer.Applier.Apply(ctx, tx, second, session.UnitOptions{}),
+				).Lines).To(ConsistOf(SatisfyAll(
+					HaveField("Path", "devices/"+rest),
+					HaveField("Change", impact.UnitChangeDelete),
+				)))
+				Expect(d.inProject(ctx, tx, stand3)).To(BeEmpty())
+			},
+			everyType,
+		)
+
+		DescribeTable("Should add no file to a copy of the project",
+			func(ctx SpecContext, d typedDevice) {
+				create(ctx, d, &stand3)
+				files := Contents(MustSucceed(layer.Bundle.Export(
+					ctx,
+					db,
+					stand3,
+					func(resource.ID) bool { return true },
+				)))
+				Expect(slices.Collect(maps.Keys(files))).To(ConsistOf(
+					imex.FormatFilename, MatchRegexp(`^projects/[^/]+/project\.json$`),
+				))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should send the stored device to each client after an apply",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				_, text := file(ctx, id.Type, stand3)
+				var ch channel.Channel
+				Expect(layer.Channel.NewRetrieve().
+					Where(channel.MatchNames("sy_"+string(id.Type)+"_action_set")).
+					Entry(&ch).
+					Exec(ctx, db)).To(Succeed())
+				streamer := svctestutil.OpenStreamer(ctx, layer.Framer, ch.Key())
+				Expect(apply(ctx, text, stand3)).To(Succeed())
+				batch := svctestutil.ReceiveJSON[struct {
+					Key     uuid.UUID        `json:"key"`
+					Actions []jsontext.Value `json:"actions"`
+				}](streamer)
+				Expect(batch.Key.String()).To(Equal(id.Key))
+				Expect(batch.Actions).To(HaveLen(1))
+				Expect(string(batch.Actions[0])).To(SatisfyAll(
+					ContainSubstring(`"type":"create"`),
+					ContainSubstring(`"name":"`+nameOf(ctx, db, id)+`"`),
+				))
+			},
+			everyType,
+		)
+
+		DescribeTable("Should make a new device only for a type that a person sets up",
+			func(ctx SpecContext, d typedDevice) {
+				id := create(ctx, d, &stand3)
+				_, text := file(ctx, id.Type, stand3)
+				if foundTypes.Contains(id.Type) {
+					Expect(apply(ctx, text, stand4)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"the device must then be in the project with this name",
+						)),
+					))
+					Expect(inProject(ctx, d, stand4)).To(BeEmpty())
+					return
+				}
+				key := uuid.New().String()
+				keyed := strings.Replace(text, "{", `{"key":"`+key+`",`, 1)
+				Expect(apply(ctx, keyed, stand4)).To(Succeed())
+				Expect(inProject(ctx, d, stand4)).To(ConsistOf(SatisfyAll(
+					HaveField("Type", id.Type),
+					HaveField("Key", Not(BeElementOf(id.Key, key))),
+				)))
+				_, copied := file(ctx, id.Type, stand4)
+				Expect(copied).To(Equal(text))
+			},
+			everyType,
+		)
+	})
+
 	Describe("Unique names", func() {
 		var (
 			tx   gorp.Tx
@@ -779,10 +1048,6 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 			tx = DeferClose(db.OpenTx())
 			name = "Fridge " + uuid.New().String()
 		})
-		nameOf := func(ctx SpecContext, id resource.ID) string {
-			GinkgoHelper()
-			return MustSucceed(layer.Resource.Names(ctx, tx, []resource.ID{id}))[0]
-		}
 		// taken matches the refusal of name, which a device holds at the place where.
 		taken := func(name, where string) OmegaMatcher {
 			return SatisfyAll(
@@ -822,7 +1087,7 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				} {
 					n.device.renameIfTaken = true
 					id := MustSucceed(d.create(ctx, tx, n.device))
-					Expect(nameOf(ctx, id)).To(Equal(n.stored))
+					Expect(nameOf(ctx, tx, id)).To(Equal(n.stored))
 				}
 			},
 			everyType,
@@ -834,6 +1099,13 @@ var _ = Describe("Devices in a project", Ordered, ContinueOnFailure, func() {
 				MustSucceed(d.create(ctx, tx, newDevice{name: name, project: &stand4}))
 				Expect(d.set(ctx, tx, "project", stand3)).To(taken(name, ""))
 				Expect(d.set(ctx, tx, "name", name+" B")).To(Succeed())
+				Expect(d.set(ctx, tx, "project", stand3)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(MatchRegexp(
+						`handle: an? .+ with the handle \S+ already exists$`,
+					)),
+				))
+				Expect(d.set(ctx, tx, "handle", "fridge_b")).To(Succeed())
 				Expect(d.set(ctx, tx, "project", stand3)).To(Succeed())
 				Expect(d.set(ctx, tx, "name", name)).To(taken(name, ""))
 			},

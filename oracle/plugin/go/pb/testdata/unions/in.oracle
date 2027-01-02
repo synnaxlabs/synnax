@@ -1,0 +1,75 @@
+// Copyright 2027 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/element"
+import "schemas/hw"
+
+@go output "core/pkg/service/unions"
+@pb
+
+Base struct {
+    key string
+}
+
+Spec struct {
+    type string
+}
+
+Source union on value_type {
+    boolean  Spec
+    string   Spec
+    two_part Spec
+}
+
+Shape union on variant extends Base {
+    square {
+        width float64
+        port  uint16?
+    }
+    empty {}
+}
+
+Pipe union on variant {
+    pipe {
+        length float64
+    }
+}
+
+Part union on variant extends Pipe {
+    round {
+        radius float64
+    }
+}
+
+Node union on variant extends hw.Labeled {
+    valve hw.Valve
+}
+
+Auth union on mechanism {
+    scram_sha_256 Spec
+    marshal       Spec
+    proto_reflect Spec
+}
+
+Sources struct {
+    count int32
+}
+
+Config struct {
+    source  Source
+    maybe   Source?
+    all     Sources
+    auth    Auth
+    sources Source[]
+    by_name map<string, Source>
+    node    Node
+    edge    hw.Edge
+    edges   hw.Edge[]
+    element element.Element
+}

@@ -114,10 +114,16 @@ const isKnown = (name: string): boolean => {
 export const parseZone = (text: string, afterTime: boolean): Zone | null => {
   if (text === "utc" || text === "gmt") return 0;
   const etc = ETC_RE.exec(text);
-  if (etc != null) return offset(etc[1] === "+" ? "-" : "+", etc[2]);
+  if (etc != null) {
+    const [, sign, hours = ""] = etc;
+    return offset(sign === "+" ? "-" : "+", hours);
+  }
   if (text.includes("/")) return isKnown(text) ? text : null;
   const shifted = OFFSET_RE.exec(text);
-  if (shifted != null) return offset(shifted[1], shifted[2], shifted[3]);
+  if (shifted != null) {
+    const [, sign = "", hours = "", minutes] = shifted;
+    return offset(sign, hours, minutes);
+  }
   const name = NAME_RE.exec(text)?.[1];
   if (name != null) return NAMES.get(name) ?? null;
   if (!afterTime) return null;

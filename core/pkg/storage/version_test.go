@@ -21,7 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/kv/pebblekv"
+	. "github.com/synnaxlabs/x/kv/pebblekv/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -245,7 +245,7 @@ var _ = Describe("Recorded version", func() {
 		Expect(os.MkdirAll(dir, 0o700)).To(Succeed())
 		old := MustSucceed(pebblev1.Open(filepath.Join(dir, "kv"), &pebblev1.Options{
 			FormatMajorVersion: pebblev1.FormatMostCompatible,
-			Logger:             pebblekv.NewNoopLogger(),
+			Logger:             NewNoopLogger(),
 		}))
 		Expect(old.Set([]byte("key"), []byte("before"), pebblev1.Sync)).To(Succeed())
 		Expect(old.Close()).To(Succeed())

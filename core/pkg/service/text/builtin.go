@@ -34,7 +34,8 @@ func isBuiltin(key Key) bool {
 }
 
 // Builtins returns the text styles that the Core ships, with their shipped values. A
-// stored built-in can differ from its shipped values, because users can edit it.
+// stored built-in can differ from its shipped values, because users can edit it. The
+// handles are empty: a Core gives each built-in a free one when it stores it.
 func Builtins() []Style {
 	return []Style{
 		{Key: titleKey, Name: "Title", Size: 27, Weight: 600},

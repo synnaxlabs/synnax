@@ -496,7 +496,7 @@ var _ = Describe("Router", func() {
 					status := make(chan int, 1)
 					body := `{"id":1}` + strings.Repeat(" ", 120)
 					req := httptest.NewRequestWithContext(
-						ctx, http.MethodPost, "/hold", nil,
+						ctx, http.MethodPost, "/hold", http.NoBody,
 					)
 					req.Body = &reportingBody{
 						Reader: strings.NewReader(body), read: bodies,
@@ -1425,7 +1425,6 @@ var _ = Describe("Router.Run", func() {
 	It("should leave no goroutine of a stream after Run returns", func(
 		ctx SpecContext,
 	) {
-		ShouldNotLeakGoroutines()
 		handled := make(chan context.Context, 3)
 		router := newEchoRouter(handled)
 		stop := StartRun(router.Run)

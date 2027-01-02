@@ -19,9 +19,10 @@ import (
 )
 
 // The ports that FreePort picks from. They are below the ephemeral range of Linux,
-// macOS, and Windows, so no system gives one to a connection or a bind of port 0.
+// macOS, and Windows, so no system gives one to a connection or a bind of port 0. They
+// are above 10080, which web browsers block.
 const (
-	minFreePort = 10_000
+	minFreePort = 10_081
 	maxFreePort = 32_768
 )
 
