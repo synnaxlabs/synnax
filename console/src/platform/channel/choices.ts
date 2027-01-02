@@ -21,8 +21,14 @@ interface Named {
   project?: string;
 }
 
+/** What the chooser reads of a channel. */
+export interface Choosable extends Pick<
+  channel.Channel,
+  "key" | "dataType" | "calculated" | "payload"
+> {}
+
 export interface Leaf extends Named {
-  channel: channel.Channel;
+  channel: Choosable;
 }
 
 /** A folder with what it holds. The root holds the top folders. */
@@ -34,7 +40,7 @@ export interface Branch extends Named {
 export const ROOT = "all";
 
 /** The key of the line of a channel. */
-const leafKey = (key: channel.Key): string => `channel/${key}`;
+export const leafKey = (key: channel.Key): string => `channel/${key}`;
 /** The key of the line of a folder. */
 const branchKey = (key: group.Key): string => `folder/${key}`;
 
@@ -235,7 +241,7 @@ export type Sizes = ReadonlyMap<channel.Key, Size>;
 /** What one line of the chooser shows. */
 export interface Line extends Pick<Named, "key" | "name" | "project"> {
   /** The channel of the line, or undefined on a folder. */
-  channel?: channel.Channel;
+  channel?: Choosable;
   picked: "none" | "some" | "all";
   chosen: number;
   total: number;
@@ -243,17 +249,22 @@ export interface Line extends Pick<Named, "key" | "name" | "project"> {
   size?: Size;
 }
 
-/** @returns the line of the branch and of each branch and leaf in it, by key. */
+/**
+ * @returns the line of the branch and of each branch and leaf in it, by key.
+ * @param partial - The keys of lines that are neither on nor off, whatever they hold.
+ */
 export const toLines = (
   root: Branch,
   selected: ReadonlySet<channel.Key>,
   sizes?: Sizes,
+  partial?: ReadonlySet<string>,
 ): Map<string, Line> => {
   const lines = new Map<string, Line>();
   const visit = ({ key, name, project, branches, leaves }: Branch): Line => {
     const line: Line = { key, name, project, picked: "none", chosen: 0, total: 0 };
     lines.set(key, line);
-    const add = ({ chosen, total, size }: Line): void => {
+    const add = ({ picked, chosen, total, size }: Line): void => {
+      if (picked === "some") line.picked = "some";
       line.chosen += chosen;
       line.total += total;
       if (size != null) line.size = line.size?.add(size) ?? size;
@@ -266,7 +277,7 @@ export const toLines = (
         name: rest.name,
         project: rest.project,
         channel,
-        picked: on ? "all" : "none",
+        picked: partial?.has(rest.key) ? "some" : on ? "all" : "none",
         chosen: on ? 1 : 0,
         total: 1,
         // A calculated channel saves nothing, but it still has data.
@@ -276,6 +287,7 @@ export const toLines = (
       add(leaf);
     }
     if (line.chosen > 0) line.picked = line.chosen === line.total ? "all" : "some";
+    if (partial?.has(key)) line.picked = "some";
     return line;
   };
   visit(root);

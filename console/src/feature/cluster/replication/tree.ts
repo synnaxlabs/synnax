@@ -10,6 +10,8 @@
 import { type channel, type group, type project, resource } from "@synnaxlabs/client";
 import { compare } from "@synnaxlabs/x";
 
+import { Channel } from "@/platform/channel";
+
 /** A project, a folder, or a channel of one Core. */
 export interface Item {
   /** The text of the ID, made once, as each click looks up each item. */
@@ -17,13 +19,16 @@ export interface Item {
   id: resource.ID;
   name: string;
   items: Item[];
+  /** What the chooser shows of a channel. Absent for a project and a folder. */
+  channel?: Channel.Choosable;
 }
 
 const ORDER = compare.by<Item, string>(({ name }) => name, compare.natural);
 
 /** What one Core holds: its projects, and what is in none of them. */
 export interface Contents {
-  channels: readonly Pick<channel.Channel, "key" | "name" | "group" | "project">[];
+  channels: readonly (Channel.Choosable &
+    Pick<channel.Channel, "name" | "group" | "project">)[];
   folders: readonly Pick<group.Group, "key" | "name" | "parent">[];
   projects: readonly Pick<project.Project, "key" | "name">[];
 }
@@ -48,8 +53,10 @@ export const createTree = ({ channels, folders, projects }: Contents): Item[] =>
     parent,
   }));
   made.forEach(({ item, parent }) => put(item, parent));
-  channels.forEach(({ key, name, group, project }) => {
+  channels.forEach((channel) => {
+    const { key, name, group, project } = channel;
     const item = create({ type: "channel", key: String(key) }, name);
+    item.channel = channel;
     if (group != null) put(item, { type: "group", key: group });
     else put(item, project == null ? undefined : { type: "project", key: project });
   });
@@ -93,4 +100,51 @@ export const mergeTrees = (trees: ReadonlyMap<string, readonly Item[]>): Shared[
   const order = compare.by<Shared, string>(({ name }) => name, compare.natural);
   all.forEach(({ items }) => items.sort(order));
   return top.sort(order);
+};
+
+/** The lines of several Cores as the chooser takes them. */
+export interface Choices {
+  root: Channel.Branch;
+  /** The numbers that stand for the channels, by the key of the line. */
+  numbers: ReadonlyMap<string, channel.Key>;
+  lines: ReadonlyMap<string, Shared>;
+}
+
+/**
+ * @returns the lines for the chooser. Two Cores can give two channels one key, so a
+ * number that only the chooser sees stands for each.
+ */
+export const createChoices = (top: readonly Shared[]): Choices => {
+  const numbers = new Map<string, channel.Key>();
+  const lines = new Map<string, Shared>();
+  const fill = (
+    branch: Channel.Branch,
+    items: readonly Shared[],
+    prefix: string,
+  ): Channel.Branch => {
+    items.forEach((line) => {
+      const { key, name, on, items: inner } = line;
+      const path = `${prefix}${name}`;
+      lines.set(key, line);
+      const [{ channel }] = on.values();
+      if (channel == null) {
+        const next = fill(
+          { key, name, path, branches: [], leaves: [] },
+          inner,
+          `${path}.`,
+        );
+        if (next.branches.length > 0 || next.leaves.length > 0)
+          branch.branches.push(next);
+        return;
+      }
+      const number = numbers.size + 1;
+      numbers.set(key, number);
+      const { dataType, calculated, payload } = channel;
+      const shown = { key: number, dataType, calculated, payload };
+      branch.leaves.push({ key, name, path, channel: shown });
+    });
+    return branch;
+  };
+  const root = { key: Channel.ROOT, name: "All channels", path: "" };
+  return { root: fill({ ...root, branches: [], leaves: [] }, top, ""), numbers, lines };
 };

@@ -17,18 +17,19 @@ import type { Item, Shared } from "@/feature/cluster/replication/tree";
  * what an exception above it must not take away.
  */
 export interface Choice {
-  channels: { type: "all" | "some"; targets: resource.ID[] };
+  everything: boolean;
+  targets: resource.ID[];
   except: resource.ID[];
 }
 
-export const NOTHING: Choice = { channels: { type: "some", targets: [] }, except: [] };
+export const NOTHING: Choice = { everything: false, targets: [], except: [] };
 
 /** @returns what the choice says at an item itself, if it says anything. */
 const createReader = ({
-  channels,
+  targets,
   except,
 }: Choice): ((item: Item) => boolean | undefined) => {
-  const taken = new Set(channels.targets.map((id) => resource.idToString(id)));
+  const taken = new Set(targets.map((id) => resource.idToString(id)));
   const left = new Set(except.map((id) => resource.idToString(id)));
   return ({ key }) => {
     if (taken.has(key)) return true;
@@ -46,7 +47,7 @@ export const chosenIn = (tree: readonly Item[], choice: Choice): Set<string> => 
     if (id.type === "channel" && isIn) chosen.add(id.key);
     items.forEach((inner) => visit(inner, isIn));
   };
-  tree.forEach((item) => visit(item, choice.channels.type === "all"));
+  tree.forEach((item) => visit(item, choice.everything));
   return chosen;
 };
 
@@ -65,7 +66,7 @@ export const tick = (
   const picked = new Set(ids.map((id) => resource.idToString(id)));
   const read = createReader(choice);
   const unseen = new Set(
-    [...choice.channels.targets, ...choice.except].map((id) => resource.idToString(id)),
+    [...choice.targets, ...choice.except].map((id) => resource.idToString(id)),
   );
   const targets: resource.ID[] = [];
   const except: resource.ID[] = [];
@@ -101,17 +102,14 @@ export const tick = (
     }
     return { chosen, isPicked };
   };
-  const { channels } = choice;
-  const isAll = channels.type === "all";
+  const { everything } = choice;
   let left = 0;
-  tree.forEach((item) => (left += visit(item, isAll).chosen));
+  tree.forEach((item) => (left += visit(item, everything).chosen));
   const isUnseen = (id: resource.ID): boolean => unseen.has(resource.idToString(id));
-  if (isAll && left === 0) return NOTHING;
+  if (everything && left === 0) return NOTHING;
   return {
-    channels: {
-      type: channels.type,
-      targets: [...channels.targets.filter(isUnseen), ...targets],
-    },
+    everything,
+    targets: [...choice.targets.filter(isUnseen), ...targets],
     except: [...choice.except.filter(isUnseen), ...except],
   };
 };
@@ -140,7 +138,7 @@ export const marksOf = (
   const cores = new Map(
     [...choices].map(([core, choice]) => [
       core,
-      { read: createReader(choice), isAll: choice.channels.type === "all" },
+      { read: createReader(choice), everything: choice.everything },
     ]),
   );
   /** @returns whether each channel in the line is ticked. */
@@ -152,7 +150,7 @@ export const marksOf = (
     on.forEach((item, core) => {
       const reader = cores.get(core);
       if (reader == null) return;
-      now.set(core, reader.read(item) ?? above.get(core) ?? reader.isAll);
+      now.set(core, reader.read(item) ?? above.get(core) ?? reader.everything);
     });
     const states = [...now.values()];
     const isOn = states.length > 0 && states.every((state) => state);

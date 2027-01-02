@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { channel } from "@synnaxlabs/client";
+import { DataType, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import {
   type Contents,
+  createChoices,
   createTree,
   type Item,
   mergeTrees,
@@ -24,6 +26,13 @@ const draw = (items: readonly (Item | Shared)[]): string =>
     .map(({ name, items }) => (items.length > 0 ? `${name}(${draw(items)})` : name))
     .join(" ");
 
+const createChannel = (
+  key: number,
+  name: string,
+  parent: { group?: string; project?: string } = {},
+): Contents["channels"][number] =>
+  new channel.Channel({ key, name, dataType: DataType.FLOAT32, ...parent });
+
 /** A Core with the project "Test", a folder "Pumps" in it, and some channels there. */
 const createContents = (...names: string[]): Contents => {
   const project = uuid.create();
@@ -31,7 +40,7 @@ const createContents = (...names: string[]): Contents => {
   return {
     projects: [{ key: project, name: "Test" }],
     folders: [{ key: group, name: "Pumps", parent: { type: "project", key: project } }],
-    channels: names.map((name, i) => ({ key: i + 1, name, group })),
+    channels: names.map((name, i) => createChannel(i + 1, name, { group })),
   };
 };
 
@@ -43,8 +52,8 @@ describe("createTree", () => {
       folders,
       channels: [
         ...channels,
-        { key: 8, name: "state", project: projects[0].key },
-        { key: 9, name: "clock" },
+        createChannel(8, "state", { project: projects[0].key }),
+        createChannel(9, "clock"),
       ],
     });
     expect(draw(tree)).toBe("clock Test(Pumps(speed) state)");
@@ -58,7 +67,7 @@ describe("createTree", () => {
         { key: inner, name: "Inner", parent: { type: "group", key: outer } },
         { key: outer, name: "Outer" },
       ],
-      channels: [{ key: 1, name: "speed", group: inner }],
+      channels: [createChannel(1, "speed", { group: inner })],
     });
     expect(draw(tree)).toBe("Outer(Inner(speed))");
   });
@@ -87,7 +96,7 @@ describe("mergeTrees", () => {
 
   it("should keep a folder and a channel of one name apart", () => {
     const folder = { projects: [], channels: [], folders: [{ key: "f", name: "x" }] };
-    const channel = { projects: [], folders: [], channels: [{ key: 1, name: "x" }] };
+    const channel = { projects: [], folders: [], channels: [createChannel(1, "x")] };
     const merged = mergeTrees(
       new Map([
         ["a", createTree(folder)],
@@ -104,5 +113,33 @@ describe("mergeTrees", () => {
     ];
     const tree = createTree({ projects, folders: [], channels: [] });
     expect(mergeTrees(new Map([["a", tree]]))).toHaveLength(2);
+  });
+});
+
+describe("createChoices", () => {
+  it("should keep two channels apart that have one key on two Cores", () => {
+    const a = createTree(createContents("flow"));
+    const b = createTree(createContents("torque"));
+    const lines = mergeTrees(
+      new Map([
+        ["a", a],
+        ["b", b],
+      ]),
+    );
+    const { root, numbers } = createChoices(lines);
+    expect(new Set(numbers.values()).size).toBe(2);
+    const [pumps] = root.branches[0].branches;
+    expect(pumps.leaves.map(({ path }) => path)).toEqual([
+      "Test.Pumps.flow",
+      "Test.Pumps.torque",
+    ]);
+    expect(pumps.leaves.map(({ channel: { key } }) => key)).toEqual([
+      ...numbers.values(),
+    ]);
+  });
+
+  it("should leave out a folder with no channel", () => {
+    const lines = mergeTrees(new Map([["a", createTree(createContents())]]));
+    expect(createChoices(lines).root.branches).toEqual([]);
   });
 });

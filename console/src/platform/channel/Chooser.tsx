@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -45,6 +45,8 @@ import {
   find,
   isPlain,
   keysOf,
+  type Leaf,
+  leafKey,
   type Line,
   narrow,
   type Order,
@@ -309,10 +311,22 @@ const nameRoot = (root: Line, searching: boolean, only: boolean): string => {
   return only ? "Selected" : root.name;
 };
 
+/** The lines that a person ticked or unticked in one act. */
+export interface Change {
+  /** The keys of folders and channels. A search ticks its channels, never a folder. */
+  lines: string[];
+  on: boolean;
+}
+
 export interface ChooserProps {
   choices: Choices;
   value: channel.Key[];
-  onChange: (value: channel.Key[]) => void;
+  onChange: (value: channel.Key[], change: Change) => void;
+  /**
+   * The keys of the lines that show a minus mark, whatever is chosen in them. A click
+   * on one chooses it.
+   */
+  partial?: ReadonlySet<string>;
   /**
    * The size of the saved data of each channel. Without it, the chooser shows no sizes.
    */
@@ -348,6 +362,7 @@ const Loaded = ({
   value,
   onChange,
   sizes,
+  partial,
   preview = false,
 }: LoadedProps): ReactElement => {
   const selected = new Set(value);
@@ -358,7 +373,7 @@ const Loaded = ({
   const [listed, setOnly] = useState<ReadonlySet<channel.Key> | null>(null);
   const only = preview ? selected : listed;
   const [open, setOpen] = useState<string[]>(() =>
-    [...toLines(root, selected).values()]
+    [...toLines(root, selected, undefined, partial).values()]
       .filter(({ picked }) => picked === "some")
       .map(({ key }) => key),
   );
@@ -372,7 +387,7 @@ const Loaded = ({
   const { branch, missing } = show(root, term, only);
   const offered = new Set(keysOf(root));
   const unlisted = value.filter((key) => !offered.has(key));
-  const lines = toLines(branch, selected, sizes?.value);
+  const lines = toLines(branch, selected, sizes?.value, partial);
   const all = lines.get(ROOT)!;
   lines.set(ROOT, { ...all, name: nameRoot(all, searching, only != null) });
   const folders = branchesOf(branch).map(({ key }) => key);
@@ -394,28 +409,37 @@ const Loaded = ({
     },
   });
 
-  const set = (keys: channel.Key[], on: boolean): void => {
+  const set = (keys: channel.Key[], on: boolean, picked?: string[]): void => {
     if (preview) return;
     const next = new Set(selected);
     for (const key of keys)
       if (on) next.add(key);
       else next.delete(key);
-    onChange([...next]);
+    onChange([...next], { lines: picked ?? keys.map(leafKey), on });
   };
 
-  /** @returns the channels of the lines from one line to another. */
-  const between = (from: string, to: string): channel.Key[] | undefined => {
+  /** @returns the folders and channels of the lines from one line to another. */
+  const between = (from: string, to: string): (Branch | Leaf)[] | undefined => {
     const { keys } = tree.shape;
     const [a, b] = [keys.indexOf(from), keys.indexOf(to)];
     if (a < 0 || b < 0) return undefined;
     return keys.slice(Math.min(a, b), Math.max(a, b) + 1).flatMap((key) => {
-      const ch = lines.get(key)?.channel;
-      if (ch != null) return [ch.key];
       // An open folder counts by its lines in the stretch, not whole.
       if (key === ROOT || expanded.includes(key)) return [];
-      const folder = find(branch, key);
-      return folder == null ? [] : keysOf(folder);
+      return find(branch, key) ?? [];
     });
+  };
+
+  const pickAll = (nodes: (Branch | Leaf)[], on: boolean): void => {
+    const keys = nodes.flatMap(keysOf);
+    // A filtered folder shows only a part of what it holds.
+    if (filtered) set(keys, on);
+    else
+      set(
+        keys,
+        on,
+        nodes.map(({ key }) => key),
+      );
   };
 
   const pick = (key: string): void => {
@@ -425,13 +449,13 @@ const Loaded = ({
     if (shift.current && from != null) {
       const stretch = between(from.key, key);
       if (stretch != null) {
-        set(stretch, from.on);
+        pickAll(stretch, from.on);
         return;
       }
     }
     const on = lines.get(key)?.picked !== "all";
     anchor.current = { key, on };
-    set(keysOf(node), on);
+    pickAll([node], on);
   };
 
   const changeTerm = (next: string): void => {
@@ -514,7 +538,7 @@ const Loaded = ({
               gap="small"
               tooltip="Clear selection"
               onClick={() => {
-                onChange([]);
+                onChange([], { lines: [ROOT], on: false });
                 setOnly(null);
               }}
             >

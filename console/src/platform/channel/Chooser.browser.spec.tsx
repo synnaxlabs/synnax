@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -27,7 +27,7 @@ import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { Channel } from "@/platform/channel";
@@ -84,6 +84,8 @@ interface HarnessProps {
   initial?: channel.Channel[];
   sized?: boolean;
   preview?: boolean;
+  partial?: ReadonlySet<string>;
+  onPick?: (change: Channel.Change) => void;
 }
 
 const keysOf = (channels: channel.Channel[]): channel.Key[] =>
@@ -96,6 +98,8 @@ const Harness = ({
   initial = [],
   sized = false,
   preview,
+  partial,
+  onPick,
 }: HarnessProps): ReactElement => {
   const [query] = useState<PChannel.ListQuery>(
     () => given ?? { where: { key: { in: keysOf(of) } } },
@@ -108,7 +112,11 @@ const Harness = ({
       <Channel.Chooser
         choices={choices}
         value={value}
-        onChange={setValue}
+        onChange={(next, change) => {
+          setValue(next);
+          onPick?.(change);
+        }}
+        partial={partial}
         sizes={sized ? sizes : undefined}
         preview={preview}
       />
@@ -199,6 +207,52 @@ describe("Channel.Chooser", () => {
     expect(screen.queryByText(pressure.channels[0].name)).toBeNull();
     fireEvent.click(folder);
     await expectChosen(valve.channels);
+  });
+
+  describe("onChange", () => {
+    it("should tell a folder from its channels, ticked one by one", async () => {
+      const { all, valve } = await createStand();
+      const onPick = vi.fn();
+      await renderChooser({ of: all, initial: [valve.channels[0]], onPick });
+      await check(`Select ${valve.name}`);
+      const folder = [`folder/${valve.key}`];
+      expect(onPick).toHaveBeenLastCalledWith({ lines: folder, on: true });
+      const [{ key, name }] = valve.channels;
+      await check(`Select ${name}`);
+      expect(onPick).toHaveBeenLastCalledWith({ lines: [`channel/${key}`], on: false });
+    });
+
+    it("should name the channels of a search, also on a check of their folder", async () => {
+      const { all, valve } = await createStand();
+      const onPick = vi.fn();
+      await renderChooser({ of: all, onPick });
+      search("valve_");
+      await check("Select 3 matches");
+      const lines = valve.channels.map(({ key }) => `channel/${key}`);
+      expect(onPick).toHaveBeenCalledOnce();
+      const [change] = onPick.mock.lastCall!;
+      expect(change.on).toBe(true);
+      expect(change.lines.toSorted()).toEqual(lines.toSorted());
+      await check(`Select ${valve.name}`);
+      expect(onPick.mock.lastCall![0].lines.toSorted()).toEqual(lines.toSorted());
+    });
+  });
+
+  it("should show a full folder as partly checked when the caller says so", async () => {
+    const { all, valve } = await createStand();
+    const onPick = vi.fn();
+    await renderChooser({
+      of: all,
+      initial: valve.channels,
+      partial: new Set([`folder/${valve.key}`]),
+      onPick,
+    });
+    const folder = await findCheck(`Select ${valve.name}`);
+    expect(folder.indeterminate).toBe(true);
+    expect(screen.getByText("3 of 3")).toBeTruthy();
+    fireEvent.click(folder);
+    const change = { lines: [`folder/${valve.key}`], on: true };
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(change);
   });
 
   it("should leave out a folder with no channel to choose", async () => {

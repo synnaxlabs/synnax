@@ -34,10 +34,11 @@ const channel = (key: string): Item => ({
 const group = (key: string): resource.ID => ({ type: "group", key });
 
 const some = (targets: resource.ID[], except: resource.ID[] = []): Choice => ({
-  channels: { type: "some", targets },
+  everything: false,
+  targets,
   except,
 });
-const ALL: Choice = { channels: { type: "all", targets: [] }, except: [] };
+const ALL: Choice = { everything: true, targets: [], except: [] };
 
 /** pumps(1 2 inner(3 4)) tanks(5 6) */
 const TREE = [
@@ -118,13 +119,14 @@ describe("tick", () => {
 
   it("should take one channel of a folder that the whole Core leaves out", () => {
     expect(on(off(ALL, "inner"), "3")).toEqual({
-      channels: { type: "all", targets: [id("3")] },
+      everything: true,
+      targets: [id("3")],
       except: [id("inner")],
     });
   });
 
   it("should not become the whole Core when every folder is ticked", () => {
-    expect(on(NOTHING, "pumps", "tanks").channels.type).toBe("some");
+    expect(on(NOTHING, "pumps", "tanks").everything).toBe(false);
   });
 
   it("should keep entries that nobody touched, also ones that change nothing", () => {
