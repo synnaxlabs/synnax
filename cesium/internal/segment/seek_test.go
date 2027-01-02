@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -86,16 +86,7 @@ var _ = Describe("Seek", func() {
 				return positions
 			}
 
-			DescribeTable(
-				"Should find where each sample starts from the start of the stream",
-				func(sizes []int, bufSize int) {
-					stream, starts := write(sizes...)
-					buf := make([]byte, bufSize)
-					for _, pos := range sampled(stream, starts) {
-						Expect(committed(stream).SeekFrom(unchecked, h, buf, 0, pos)).
-							To(Equal(starts[pos]), "position %d", pos)
-					}
-				},
+			layouts := []TableEntry{
 				Entry("a sample over a whole block", []int{70_000, 10, 200_000, 9}, 16),
 				Entry(
 					"a run of blocks with no start",
@@ -109,6 +100,19 @@ var _ = Describe("Seek", func() {
 				Entry("many small samples", repeat(13, 20_000), segment.BlockSize),
 				Entry("samples in the tail block only", []int{1, 2, 3}, 16),
 				Entry("one block per sample", repeat(segment.BlockSize-4, 6), 16),
+			}
+
+			DescribeTable(
+				"Should find where each sample starts from the start of the stream",
+				func(sizes []int, bufSize int) {
+					stream, starts := write(sizes...)
+					buf := make([]byte, bufSize)
+					for _, pos := range sampled(stream, starts) {
+						Expect(committed(stream).SeekFrom(unchecked, h, buf, 0, pos)).
+							To(Equal(starts[pos]), "position %d", pos)
+					}
+				},
+				layouts,
 			)
 
 			DescribeTable(
@@ -153,20 +157,8 @@ var _ = Describe("Seek", func() {
 						}
 					}
 				},
-				Entry("a sample over a whole block", []int{70_000, 10, 200_000, 9}, 16),
-				Entry(
-					"a run of blocks with no start",
-					[]int{3, 4, 400_000, 5, 6},
-					segment.BlockSize,
-				),
+				layouts,
 				Entry("a last sample over many blocks", []int{3, 4, 400_000}, 16),
-				Entry("a length that crosses a block end",
-					[]int{segment.BlockSize - 6, 100, 66_000, 2}, 16),
-				Entry("a sample that starts at a block start",
-					[]int{segment.BlockSize - 4, 5, segment.BlockSize - 9, 1}, 64),
-				Entry("many small samples", repeat(13, 20_000), segment.BlockSize),
-				Entry("samples in the tail block only", []int{1, 2, 3}, 16),
-				Entry("one block per sample", repeat(segment.BlockSize-4, 6), 16),
 			)
 
 			DescribeTable(
@@ -191,19 +183,7 @@ var _ = Describe("Seek", func() {
 						}
 					}
 				},
-				Entry("a sample over a whole block", []int{70_000, 10, 200_000, 9}, 16),
-				Entry(
-					"a run of blocks with no start",
-					[]int{3, 4, 400_000, 5, 6},
-					segment.BlockSize,
-				),
-				Entry("a length that crosses a block end",
-					[]int{segment.BlockSize - 6, 100, 66_000, 2}, 16),
-				Entry("a sample that starts at a block start",
-					[]int{segment.BlockSize - 4, 5, segment.BlockSize - 9, 1}, 64),
-				Entry("many small samples", repeat(13, 20_000), segment.BlockSize),
-				Entry("samples in the tail block only", []int{1, 2, 3}, 16),
-				Entry("one block per sample", repeat(segment.BlockSize-4, 6), 16),
+				layouts,
 			)
 
 			It(

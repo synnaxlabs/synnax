@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -331,10 +331,7 @@ func (m *monitor) outageDue(state rackState, now telem.TimeStamp) bool {
 	return telem.TimeSpan(now-silentSince) >= m.svc.HealthCheckInterval
 }
 
-func (m *monitor) handleChange(
-	ctx context.Context,
-	t gorp.TxReader[status.Key, *status.Status[any]],
-) {
+func (m *monitor) handleChange(t gorp.TxReader[status.Key, *status.Status[any]]) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for ch := range t {

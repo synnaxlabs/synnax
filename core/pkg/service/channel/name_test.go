@@ -29,7 +29,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const nameRule = "must hold a visible character, and no '.' or invisible character"
+const (
+	nameRule       = "must hold a visible character, and no '.' or invisible character"
+	outerSpaceRule = "must not start or end with a space"
+)
 
 var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 	var (
@@ -179,14 +182,6 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			x.createIn(ctx, name, nil)
 		})
 
-		It("Should keep leading and trailing spaces as a distinct name", func(
-			ctx SpecContext,
-		) {
-			a := x.createIn(ctx, UniqueChannelName(), nil)
-			b := x.createIn(ctx, " "+a.Name+" ", nil)
-			Expect(x.stored(ctx, b.Key()).Name).To(Equal(" " + a.Name + " "))
-		})
-
 		It("Should give Arc the channel at the top level of a name in two folders",
 			func(ctx SpecContext) {
 				name := UniqueChannelName()
@@ -284,24 +279,37 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Entry("a quote", "'s"),
 		)
 
-		DescribeTable("Should refuse a name that breaks the rule on each write", func(
-			ctx SpecContext,
-			next string,
-		) {
-			live, created := x.createIn(ctx, UniqueChannelName(), nil),
-				virtualIn(next, nil)
-			refused := MatchError(
-				ContainSubstring("0.name: '" + next + "' " + nameRule),
-			)
-			Expect(x.create(ctx, &created)).To(refused)
-			Expect(applyRename(ctx, live.Key(), next)).To(refused)
-			Expect(x.svc.CheckRename(ctx, x.db, live.Key(), next, nil)).To(refused)
-			Expect(x.rename(ctx, live.Key(), next)).To(refused)
-		},
-			Entry("a dot", "tank.pressure"),
-			Entry("a dot beside a letter outside ASCII", "tank\u00E9.pressure"),
-			Entry("only a space", " "),
-			Entry("an invisible character", "tank\u200Bpressure"),
+		DescribeTable(
+			"Should refuse a name that breaks the rule on each write",
+			func(
+				ctx SpecContext,
+				next, rule string,
+			) {
+				live, created := x.createIn(ctx, UniqueChannelName(), nil),
+					virtualIn(next, nil)
+				refused := MatchError(
+					ContainSubstring("0.name: '" + next + "' " + rule),
+				)
+				Expect(x.create(ctx, &created)).To(refused)
+				Expect(applyRename(ctx, live.Key(), next)).To(refused)
+				Expect(x.svc.CheckRename(ctx, x.db, live.Key(), next, nil)).To(refused)
+				Expect(x.rename(ctx, live.Key(), next)).To(refused)
+			},
+			Entry("a dot", "tank.pressure", nameRule),
+			Entry(
+				"a dot beside a letter outside ASCII",
+				"tank\u00E9.pressure",
+				nameRule,
+			),
+			Entry("only a space", " ", nameRule),
+			Entry("an invisible character", "tank\u200Bpressure", nameRule),
+			Entry("a space at the start", " pressure", outerSpaceRule),
+			Entry("a space at the end", "pressure ", outerSpaceRule),
+			Entry(
+				"a space beside a letter outside ASCII",
+				"caf\u00E9 ",
+				outerSpaceRule,
+			),
 		)
 
 		It("Should fail for a channel that does not exist", func(ctx SpecContext) {
@@ -466,15 +474,24 @@ var _ = Describe("Names", Ordered, ContinueOnFailure, func() {
 			Expect(x.move(ctx, nil, b.Key())).To(taken(name))
 		})
 
-		It("Should keep a name that breaks the rule writable", func(ctx SpecContext) {
-			name := UniqueChannelName() + ".flag"
+		DescribeTable("Should keep a name that breaks the rule writable", func(
+			ctx SpecContext,
+			suffix string,
+		) {
+			name := UniqueChannelName() + suffix
 			ch := hold(ctx, name)
 			Expect(x.move(ctx, folder, ch.Key())).To(Succeed())
 			Expect(applyRename(ctx, ch.Key(), name)).To(Succeed())
 			Expect(x.rename(ctx, ch.Key(), name)).To(Succeed())
 			Expect(x.stored(ctx, ch.Key()).Name).To(Equal(name))
+			again := virtualIn(name, folder)
+			Expect(x.create(ctx, &again, channel.RetrieveIfNameExists())).To(Succeed())
+			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(x.rename(ctx, ch.Key(), UniqueChannelName())).To(Succeed())
-		})
+		},
+			Entry("a dot", ".flag"),
+			Entry("a space at the end", " "),
+		)
 
 		DescribeTable("Should put a name in NFC on a rename to itself", func(
 			ctx SpecContext,

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -66,9 +66,9 @@ type decodeBuffer struct {
 	ptrs []state.Pointer
 }
 
-// A layout entry holds all channels when they fit in one chunk and the budget.
-// Otherwise each key has a separate entry. A window entry has part 0 and the stamps of
-// its range.
+// cacheKey names one cached entry. A layout entry holds all channels when they fit in
+// one chunk and the budget. Otherwise each key has a separate entry. A window entry has
+// part 0 and the stamps of its range.
 type cacheKey struct {
 	part        uint64
 	key         uint32

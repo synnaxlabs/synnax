@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -99,12 +99,12 @@ export class Decoder<T> {
    * keyframe. An error in a sample goes to onError only.
    */
   async flush(): Promise<void> {
+    const { decoder } = this;
     try {
-      await this.decoder?.flush();
+      await decoder?.flush();
     } catch (e) {
       // A decoder that fails or closes also rejects its flush.
-      if (this.decoder != null && this.decoder.state !== "closed")
-        throw errors.fromUnknown(e);
+      if (decoder != null && decoder.state !== "closed") throw errors.fromUnknown(e);
     }
   }
 

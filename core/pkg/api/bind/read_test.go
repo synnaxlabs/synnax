@@ -314,7 +314,7 @@ var _ = Describe("Snapshot", func() {
 		ctx SpecContext,
 	) {
 		var last uint64
-		DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 			last = c.Seq
 		}))
 		u := newUser(ctx)

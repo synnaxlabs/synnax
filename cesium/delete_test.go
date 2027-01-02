@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -164,7 +164,7 @@ var _ = Describe("Delete", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs, changes = openFS(), nil
 				db = DeferCloseContext(openDBOnFS(ctx, fs))
-				db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
+				db.OnHistoryChange(func(c cesium.HistoryChange) {
 					changes = append(changes, c)
 				})
 				stop := StartRun(db.Run)

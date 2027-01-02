@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -18,7 +18,6 @@
 package actions
 
 import (
-	"context"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
@@ -140,12 +139,10 @@ func (s *State[K, A]) Of(c gorp.Commit) []Scoped[K, A] {
 // OnChange calls handler with each batch that Of returns for each commit of the DB. The
 // handler runs on the committing goroutine, as the readers of gorp.DB.Observe do. The
 // returned Disconnect removes the handler.
-func (s *State[K, A]) OnChange(
-	handler func(context.Context, Scoped[K, A]),
-) observe.Disconnect {
-	return s.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+func (s *State[K, A]) OnChange(handler func(Scoped[K, A])) observe.Disconnect {
+	return s.db.Observe().OnChange(func(c gorp.Commit) {
 		for _, batch := range s.Of(c) {
-			handler(ctx, batch)
+			handler(batch)
 		}
 	})
 }

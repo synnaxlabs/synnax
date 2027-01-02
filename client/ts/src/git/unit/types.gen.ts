@@ -12,6 +12,35 @@
 import * as z from "zod";
 
 import { project } from "@/project";
+import { resource } from "@/resource";
+
+export const CHANGE_KINDS = ["added", "changed", "removed"] as const;
+const changeKindZSchema = z.enum(CHANGE_KINDS);
+type ChangeKindZSchema = typeof changeKindZSchema;
+export interface ChangeKindZ extends ChangeKindZSchema {}
+export const changeKindZ: ChangeKindZ = changeKindZSchema;
+export type ChangeKind = z.infer<typeof changeKindZ>;
+const fileChangeZSchema = z.object({
+  /**
+   * path is the path of the file in the configuration, such as
+   * "projects/rig/logs/events.json".
+   */
+  path: z.string(),
+  /** kind is how the file differs. */
+  kind: changeKindZ,
+  /** records are the records that the Core has in the file. A removed file has none. */
+  records: resource.idZ.array().default(() => []),
+  /**
+   * conflict is whether Git also has another change of the file since the last commit
+   * of the unit. A commit of the file fails until a pull.
+   */
+  conflict: z.boolean().default(false),
+});
+type FileChangeZSchema = typeof fileChangeZSchema;
+export interface FileChangeZ extends FileChangeZSchema {}
+/** FileChange is a file that differs from Git because the Core changed its records. */
+export const fileChangeZ: FileChangeZ = fileChangeZSchema;
+export interface FileChange extends z.infer<typeof fileChangeZ> {}
 
 const currentStateZSchema = z.object({
   type: z.literal("current"),
@@ -92,6 +121,17 @@ export const STATE_SCHEMAS: {
   off_branch: offBranchStateZ,
   missing: missingStateZ,
 };
+const changesZSchema = z.object({
+  /** project is the project that is the unit. Absent for the Global tier. */
+  project: project.keyZ.optional(),
+  /** files are the changed files, by path. */
+  files: fileChangeZ.array().default(() => []),
+});
+type ChangesZSchema = typeof changesZSchema;
+export interface ChangesZ extends ChangesZSchema {}
+/** Changes is what the Core changed in one unit and Git does not have. */
+export const changesZ: ChangesZ = changesZSchema;
+export interface Changes extends z.infer<typeof changesZ> {}
 const unitZSchema = z.object({
   /** project is the project that is the unit. Absent for the Global tier. */
   project: project.keyZ.optional(),

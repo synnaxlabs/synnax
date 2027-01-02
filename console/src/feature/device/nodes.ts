@@ -34,7 +34,10 @@ interface Device {
 }
 
 interface Table {
-  watch: (keys: string[]) => query.Live<Device[]>;
+  watch: {
+    (keys: string[]): query.Live<Device[]>;
+    (params: {}): query.list.List<Device, unknown>;
+  };
 }
 
 type CreateTable = (client: Synnax) => Table;
@@ -128,3 +131,50 @@ const getCached = (watched: Watched[]): Tree.Hit[] | undefined => {
   }
   return nodes;
 };
+
+interface WatchedList {
+  type: resource.Type;
+  devices: query.list.List<Device, unknown>;
+}
+
+const watchAll = (client: Synnax): WatchedList[] =>
+  TYPES.flatMap((type) => {
+    const table = TABLES[type];
+    return table == null ? [] : [{ type, devices: table(client).watch({}) }];
+  });
+
+const toIDs = (type: resource.Type, devices: Device[]): resource.ID[] =>
+  devices.map(({ key }) => ({ type, key }));
+
+const getCachedIDs = (client: Synnax): resource.ID[] | undefined => {
+  const ids: resource.ID[] = [];
+  for (const { type, devices } of watchAll(client)) {
+    const cached = devices.getCached();
+    if (cached == null) return undefined;
+    ids.push(...toIDs(type, cached.records));
+  }
+  return ids;
+};
+
+/**
+ * Returns the ID of every device that the user can read. A search of the resources
+ * stops at a limit, so it can miss some.
+ */
+export const { useResult: useIDs } = Flux.createRetrieve<{}, resource.ID[]>({
+  name: "devices",
+  equal: deep.equal,
+  retrieve: async ({ client }) => {
+    const ids = await Promise.all(
+      watchAll(client).map(async ({ type, devices }) =>
+        toIDs(type, (await devices.retrieve()).records),
+      ),
+    );
+    return ids.flat();
+  },
+  onChange: ({ client }, handler) => {
+    const notify = () => handler(getCachedIDs(client));
+    const releases = watchAll(client).map(({ devices }) => devices.onChange(notify));
+    return () => destructor.unwind(...releases);
+  },
+  getCached: ({ client }) => getCachedIDs(client),
+});

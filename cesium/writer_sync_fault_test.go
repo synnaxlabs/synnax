@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -76,11 +76,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithInstrumentation(ins),
 		}, opts...)...))
-		var runCtx context.Context
-		runCtx, cancel = context.WithCancel(context.Background())
-		DeferCleanup(cancel)
-		ran = make(chan error, 1)
-		go func() { ran <- db.Run(runCtx) }()
+		cancel, ran = runDB(db)
 	}
 	// shut stops Run and closes the DB, and returns the errors of both.
 	shut := func(ctx context.Context) error {
@@ -864,7 +860,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		var changes []cesium.HistoryChange
 		DeferCleanup(db.OnHistoryChange(
-			func(_ context.Context, c cesium.HistoryChange) {
+			func(c cesium.HistoryChange) {
 				changes = append(changes, c)
 			},
 		))
@@ -906,7 +902,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			}
 			var changes []cesium.HistoryChange
 			DeferCleanup(db.OnHistoryChange(
-				func(_ context.Context, c cesium.HistoryChange) {
+				func(c cesium.HistoryChange) {
 					changes = append(changes, c)
 				},
 			))
@@ -1110,7 +1106,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		"its clock takes out of view, once", func(ctx SpecContext) {
 		var changes []cesium.HistoryChange
 		DeferCleanup(db.OnHistoryChange(
-			func(_ context.Context, c cesium.HistoryChange) {
+			func(c cesium.HistoryChange) {
 				changes = append(changes, c)
 			},
 		))

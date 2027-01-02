@@ -1366,7 +1366,7 @@ var _ = Describe("Writer", func() {
 						changes []framer.HistoryChange
 					)
 					DeferCleanup(host.Framer.OnHistoryChange(
-						func(_ context.Context, c framer.HistoryChange) {
+						func(c framer.HistoryChange) {
 							mu.Lock()
 							defer mu.Unlock()
 							changes = append(changes, c)

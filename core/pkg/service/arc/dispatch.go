@@ -175,7 +175,7 @@ func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
 // followCommit schedules the resyncs that c asked for, then drops the edit time and
 // pending resync of each Arc that c deleted. It runs only for a commit, so a denied or
 // failed write changes neither.
-func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
+func (s *Service) followCommit(c gorp.Commit) {
 	for _, key := range s.resyncs.attachment.Of(c) {
 		trigger(s.cfg.L, s.taskSync, syncKey{arc: key})
 	}
@@ -225,9 +225,9 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 			if err != nil {
 				return err
 			}
-			// A write committed after the compile. A write of a channel that the stored
-			// lists do not hold schedules no resync of its own, so skip the write and
-			// resync again.
+			// A write or a delete of the Arc committed after the compile. A write of a
+			// channel that the stored lists do not hold schedules no resync of its own,
+			// so skip the write and resync again.
 			if !same {
 				trigger(s.cfg.L, s.taskSync, k)
 				return nil
@@ -321,8 +321,9 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 	})
 }
 
-// withArc runs fn on the Arc with key, read with no lock. A debouncer callback has no
-// caller to return errors to, so withArc logs them under msg.
+// withArc runs fn with no lock on the Arc with key, and ends the hold of an Arc that
+// does not exist. A debouncer callback has no caller to return errors to, so withArc
+// logs them under msg.
 func (s *Service) withArc(
 	ctx context.Context,
 	key Key,
@@ -330,9 +331,17 @@ func (s *Service) withArc(
 	fn func(Arc) error,
 ) {
 	var a Arc
-	err := gorp.BindValue(s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
-		Exec(ctx, s.cfg.DB)
+	err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		err := gorp.BindValue(s.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, *Arc](key)), &a).
+			Exec(ctx, snap)
+		// A callback that read the Arc before its delete can hold it after. No
+		// transaction can restore the Arc before the snapshot ends.
+		if errors.Is(err, query.ErrNotFound) {
+			s.resyncs.release(key)
+		}
+		return err
+	})
 	if err == nil {
 		err = fn(a)
 	}

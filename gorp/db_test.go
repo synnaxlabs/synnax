@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -381,7 +381,7 @@ var _ = Describe("DB", func() {
 			func(ctx SpecContext) {
 				observed := make(chan error, 1)
 				disconnect := lockDB.Observe().OnChange(
-					func(context.Context, gorp.Commit) {
+					func(gorp.Commit) {
 						tx := lockDB.OpenTx()
 						observed <- tx.Close()
 					},
@@ -414,7 +414,7 @@ var _ = Describe("DB", func() {
 				DeferCleanup(release)
 				observed := make(chan gorp.Commit, 1)
 				DeferCleanup(syncDB.Observe().OnChange(
-					func(_ context.Context, c gorp.Commit) { observed <- c },
+					func(c gorp.Commit) { observed <- c },
 				))
 				first := syncDB.OpenTx()
 				Expect(gorp.NewCreate[int32, *entry]().
@@ -469,7 +469,7 @@ var _ = Describe("DB", func() {
 			func(ctx SpecContext) {
 				release := make(chan struct{})
 				DeferCleanup(lockDB.Observe().OnChange(
-					func(context.Context, gorp.Commit) { <-release },
+					func(gorp.Commit) { <-release },
 				))
 				committed := make(chan error, 1)
 				go func() {
@@ -860,7 +860,7 @@ var _ = Describe("DB", func() {
 			func(ctx SpecContext) {
 				var commits int
 				DeferCleanup(hookDB.Observe().OnChange(
-					func(context.Context, gorp.Commit) { commits++ },
+					func(gorp.Commit) { commits++ },
 				))
 				Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
 					gorp.BeforeCommit(tx, work("first", nil))

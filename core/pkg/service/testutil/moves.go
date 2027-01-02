@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -77,9 +77,7 @@ type Moves[K gorp.Key, E gorp.Entry[K], A any, W MoveWriter[K, E, A]] struct {
 		grouped bool,
 	) ([]E, error)
 	// OnAction calls handler with each action batch that the service broadcasts.
-	OnAction func(
-		handler func(context.Context, actions.Scoped[K, A]),
-	) observe.Disconnect
+	OnAction func(handler func(actions.Scoped[K, A])) observe.Disconnect
 	// MoveGroups moves the entries in groups into the project top in tx.
 	MoveGroups func(
 		ctx context.Context,

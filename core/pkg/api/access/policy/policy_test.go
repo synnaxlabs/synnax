@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -129,15 +128,12 @@ var _ = Describe("Create", func() {
 		func(ctx SpecContext) {
 			r := createRole(ctx)
 			u := createEditor(ctx, access.ActionCreate, r.Key)
-			rec := &Recorder[policy.Key, policy.Action]{}
-			DeferCleanup(svc.RBAC.Policy.Actions().OnChange(rec.Record))
-			MustSucceed(create(AuthedCtx(ctx, u), apipolicy.CreateRequest{
+			next := StreamDispatchKeys(ctx, db, svc, "sy_policy_action_set")
+			res := MustSucceed(create(AuthedCtx(ctx, u), apipolicy.CreateRequest{
 				Policies:    []policy.Policy{newPolicy(r.Key)},
 				DispatchKey: "dk-create",
 			}))
-			frames := rec.Snapshot()
-			Expect(frames).To(HaveLen(1))
-			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+			Expect(next(res.Policies[0].Key)).To(Equal("dk-create"))
 		},
 	)
 

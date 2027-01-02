@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -49,7 +49,7 @@ type Group struct {
 	// SyncClock makes the stamps that time the group durable, for a group with TimeOf.
 	// The writer calls it when the stamps of its commits are not durable, with no lock
 	// of the database held: in Sync, in a Write that follows the source to another
-	// clock, and in Close on a background context. A Sync can call the SyncClock of
+	// clock, and in Close with the ctx of the Close. A Sync can call the SyncClock of
 	// several groups at once. Close does not wait: when those stamps are still not
 	// durable, it takes back the commits that no sync made durable, and its error keeps
 	// the error of SyncClock. The writer does not call SyncClock for stamps that the
@@ -269,7 +269,7 @@ type Writers struct {
 	// ClockKeys returns new clock keys. It is nil without WithClockKeys.
 	ClockKeys func(ctx context.Context, n int) ([]channel.Key, error)
 	// History gets each change of the stored samples that a writer makes.
-	History func(context.Context, store.HistoryChange)
+	History func(store.HistoryChange)
 	Guard   *SkipGuard
 	// opened counts the writers that opened.
 	opened atomic.Uint64

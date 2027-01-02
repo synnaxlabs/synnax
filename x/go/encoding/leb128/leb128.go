@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -35,8 +35,8 @@ func WriteUnsigned(w io.ByteWriter, val uint64) error {
 
 // WriteSigned writes a signed LEB128 encoded integer to the given writer.
 //
-// Note: This is NOT the same as Go's binary.PutVarint, which uses zigzag encoding.
-// LEB128 signed encoding uses two's complement representation.
+// It differs from binary.PutVarint, which uses zigzag encoding. Signed LEB128 uses the
+// two's complement representation.
 func WriteSigned(w io.ByteWriter, val int64) error {
 	for {
 		b := byte(val & 0x7f)

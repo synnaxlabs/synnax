@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -53,7 +53,7 @@ import (
 	casn1 "golang.org/x/crypto/cryptobyte/asn1"
 )
 
-var start = time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+var start = time.Date(2026, time.November, 3, 12, 0, 0, 0, time.UTC)
 
 // coreRack is the Core's rack in each env, and otherRack is another rack.
 const (
@@ -733,7 +733,7 @@ var _ = Describe("Service", func() {
 				deleted := e.create(ctx, stored("Deleted", pemText), nil)
 				var changes []gorp.EntryChange[certificate.Key, *certificate.Certificate]
 				DeferCleanup(
-					e.db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+					e.db.Observe().OnChange(func(c gorp.Commit) {
 						for ch := range e.svc.Changes(c) {
 							changes = append(changes, ch)
 						}
@@ -774,7 +774,6 @@ var _ = Describe("Service", func() {
 				e := newEnv(ctx, telem.Hour)
 				var kinds []gorp.ChangeKind
 				DeferCleanup(e.svc.Observe().OnChange(func(
-					_ context.Context,
 					r gorp.TxReader[certificate.Key, *certificate.Certificate],
 				) {
 					for ch := range r {
@@ -871,7 +870,7 @@ var _ = Describe("Service", func() {
 				newKey(),
 				"a",
 				start.Add(-time.Hour),
-				time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+				time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC),
 			)), nil)
 			details := MustBeOK(c.Details())
 			Expect(details.NotAfter).To(Equal(telem.TimeStampMax))

@@ -527,7 +527,7 @@ func (db *testDB) ControlStates() controlUpdate {
 
 // OnControlUpdate calls handler with each batch of control transfers.
 func (db *testDB) OnControlUpdate(handler func(controlUpdate)) observe.Disconnect {
-	return db.svc.OnControlUpdate(func(_ context.Context, u writer.ControlUpdate) {
+	return db.svc.OnControlUpdate(func(u writer.ControlUpdate) {
 		handler(controlUpdate{Transfers: lo.Map(
 			u.Transfers,
 			func(
@@ -706,7 +706,7 @@ type controlRecorder struct {
 	updates []writer.ControlUpdate
 }
 
-func (r *controlRecorder) record(_ context.Context, u writer.ControlUpdate) {
+func (r *controlRecorder) record(u writer.ControlUpdate) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.updates = append(r.updates, u)

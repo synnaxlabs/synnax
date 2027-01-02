@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,13 +44,69 @@ type Names[K gorp.Key, E gorp.Entry[K]] struct {
 	NumberDuplicateNames func(ctx context.Context, tx gorp.Tx) ([]group.Rename, error)
 	// SharedNames is true for a service that lets two records have one name.
 	SharedNames bool
-	// AnyName is true for a service whose records do not follow the rule of
-	// resource.Name.
-	AnyName bool
 }
 
 // nameRule is the text of the error of a name that breaks the rule of resource.Name.
 const nameRule = "Name must contain text and must not start or end with a space"
+
+// itKeepsNamesUnique adds the specs of DescribeNames for a taken name. current returns
+// the names, the transaction, and the free name of the running spec.
+func itKeepsNamesUnique[K gorp.Key, E gorp.Entry[K]](
+	current func() (Names[K, E], gorp.Tx, string),
+) {
+	ginkgo.GinkgoHelper()
+	skipShared := func() {
+		if n, _, _ := current(); n.SharedNames {
+			ginkgo.Skip("two records can have one name")
+		}
+	}
+
+	ginkgo.It("Should refuse a create with a taken name", func(
+		ctx ginkgo.SpecContext,
+	) {
+		skipShared()
+		n, tx, name := current()
+		gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
+		gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(n.refuse(name))
+	})
+
+	ginkgo.It("Should number a taken name for a writer that can rename", func(
+		ctx ginkgo.SpecContext,
+	) {
+		skipShared()
+		n, tx, name := current()
+		first, second := n.New(name), n.New(name)
+		gomega.Expect(n.Create(ctx, tx, first, true)).To(gomega.Succeed())
+		gomega.Expect(n.Create(ctx, tx, second, true)).To(gomega.Succeed())
+		gomega.Expect(n.Name(first)).To(gomega.Equal(name))
+		gomega.Expect(n.Name(second)).To(gomega.Equal(name + " (1)"))
+	})
+
+	ginkgo.It("Should refuse a rename to a taken name", func(
+		ctx ginkgo.SpecContext,
+	) {
+		skipShared()
+		n, tx, name := current()
+		if n.Rename == nil {
+			ginkgo.Skip("the records keep their names")
+		}
+		other := n.New(name + " B")
+		gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
+		gomega.Expect(n.Create(ctx, tx, other, false)).To(gomega.Succeed())
+		gomega.Expect(n.Rename(ctx, tx, other, name)).To(n.refuse(name))
+		gomega.Expect(n.Rename(ctx, tx, other, name+" C")).To(gomega.Succeed())
+	})
+
+	ginkgo.It("Should number the stored duplicates of an older release", func(
+		ctx ginkgo.SpecContext,
+	) {
+		n, tx, name := current()
+		if n.NumberDuplicateNames == nil {
+			ginkgo.Skip("no release stored two records with one name")
+		}
+		n.expectNumbered(ctx, tx, name)
+	})
+}
 
 // DescribeNames describes the names of the records of a service. names runs before each
 // spec, after the suite setup. The specs commit nothing.
@@ -69,59 +125,12 @@ func DescribeNames[K gorp.Key, E gorp.Entry[K]](
 			tx = testutil.DeferClose(n.DB.OpenTx())
 			name = "Overview " + uuid.New().String()
 		})
-		skipShared := func() {
-			if n.SharedNames {
-				ginkgo.Skip("two records can have one name")
-			}
-		}
-
-		ginkgo.It("Should refuse a create with a taken name", func(
-			ctx ginkgo.SpecContext,
-		) {
-			skipShared()
-			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
-			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(n.refuse(name))
-		})
-
-		ginkgo.It("Should number a taken name for a writer that can rename", func(
-			ctx ginkgo.SpecContext,
-		) {
-			skipShared()
-			first, second := n.New(name), n.New(name)
-			gomega.Expect(n.Create(ctx, tx, first, true)).To(gomega.Succeed())
-			gomega.Expect(n.Create(ctx, tx, second, true)).To(gomega.Succeed())
-			gomega.Expect(n.Name(first)).To(gomega.Equal(name))
-			gomega.Expect(n.Name(second)).To(gomega.Equal(name + " (1)"))
-		})
-
-		ginkgo.It("Should refuse a rename to a taken name", func(
-			ctx ginkgo.SpecContext,
-		) {
-			skipShared()
-			if n.Rename == nil {
-				ginkgo.Skip("the records keep their names")
-			}
-			other := n.New(name + " B")
-			gomega.Expect(n.Create(ctx, tx, n.New(name), false)).To(gomega.Succeed())
-			gomega.Expect(n.Create(ctx, tx, other, false)).To(gomega.Succeed())
-			gomega.Expect(n.Rename(ctx, tx, other, name)).To(n.refuse(name))
-			gomega.Expect(n.Rename(ctx, tx, other, name+" C")).To(gomega.Succeed())
-		})
-
-		ginkgo.It("Should number the stored duplicates of an older release", func(
-			ctx ginkgo.SpecContext,
-		) {
-			if n.NumberDuplicateNames == nil {
-				ginkgo.Skip("no release stored two records with one name")
-			}
-			n.expectNumbered(ctx, tx, name)
+		itKeepsNamesUnique(func() (Names[K, E], gorp.Tx, string) {
+			return n, tx, name
 		})
 
 		ginkgo.DescribeTable("Should refuse a name that breaks the rule of names",
 			func(ctx ginkgo.SpecContext, format, message string) {
-				if n.AnyName {
-					ginkgo.Skip("the records take any name")
-				}
 				bad := strings.ReplaceAll(format, "Tank", name)
 				refused := gomega.SatisfyAll(
 					gomega.MatchError(validate.ErrValidation),

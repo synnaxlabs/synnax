@@ -286,7 +286,7 @@ var _ = Describe("Edge task", func() {
 				block(ctx)
 				editBroker(ctx, dev, "keep_alive", 20*telem.Second)
 				Eventually(host.births, 5*time.Second).Should(HaveLen(2))
-				Expect(host.deaths()).To(HaveLen(1))
+				Eventually(host.deaths).Should(HaveLen(1))
 				Expect(stall.stalled.Load()).To(BeTrue())
 				Expect(publishWatchers()).To(BeNumerically(">", 0))
 			},
@@ -1117,7 +1117,7 @@ var _ = Describe("Edge task", func() {
 			// The writer of a command closes at once, so its control state is brief.
 			subjects := make(chan control.Subject, 10)
 			DeferCleanup(framerSvc.OnControlUpdate(
-				func(_ context.Context, u framer.ControlUpdate) {
+				func(u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To != nil && t.To.Resource == cmdData[0].Key() {
 							subjects <- t.To.Subject

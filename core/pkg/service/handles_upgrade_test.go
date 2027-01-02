@@ -39,7 +39,7 @@ import (
 
 var _ = Describe("Handles of an older release", func() {
 	const (
-		namesStep   = "v63_number_duplicate_names"
+		namesStep   = "v63_number_trimmed_names"
 		handlesStep = "v63_fill_handles"
 	)
 	var n testutil.Node

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -373,7 +373,7 @@ var _ = Describe("Service", func() {
 					grantUpdateOn(ctx, author.ResourceID(), s.ResourceID())
 					seen := make(chan scopedAction, 1)
 					disconnect := schematicSvc.OnAction(
-						func(_ context.Context, sa scopedAction) {
+						func(sa scopedAction) {
 							seen <- sa
 						},
 					)

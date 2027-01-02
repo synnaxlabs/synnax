@@ -460,8 +460,8 @@ func withName(acts []Action, name string) []Action {
 }
 
 // checkName puts the name of g in the form that the rule of its scope in rules stores,
-// and returns the error of the rule when g cannot hold the name. A scope with no rule
-// takes any name.
+// and returns the error of the rule when g cannot hold the name. The name in a scope
+// with no rule passes unchanged, and Group.Validate checks it.
 func checkName(rules map[resource.Type]NameRule, g *Group) error {
 	rule, ok := rules[g.Scope]
 	if !ok {
@@ -490,6 +490,29 @@ func (w Writer) SetParent(ctx context.Context, parent *resource.ID, keys ...Key)
 	return nil
 }
 
+// scopeOf returns the scope of parent, the resource ID of a group.
+func (w Writer) scopeOf(
+	ctx context.Context,
+	parent resource.ID,
+) (resource.Type, error) {
+	key, err := KeyFromResourceID(parent)
+	if err != nil {
+		return "", validate.PathedError(err, "parent")
+	}
+	var p Group
+	if err = gorp.BindValue(w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Group](key)), &p).
+		Exec(ctx, w.tx); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return "", validate.PathedError(errors.Wrapf(
+				validate.ErrValidation, "group %s does not exist", key,
+			), "parent")
+		}
+		return "", err
+	}
+	return p.Scope, nil
+}
+
 // parentScope returns the scope that a group of the given scope takes under parent: the
 // scope of a parent group, and device for a rack. Under a project, a group of a tiered
 // scope keeps its scope, and any other group takes project.
@@ -507,22 +530,7 @@ func (w Writer) parentScope(
 	case resource.TypeRack:
 		return resource.TypeDevice, nil
 	case resource.TypeGroup:
-		key, err := KeyFromResourceID(parent)
-		if err != nil {
-			return "", validate.PathedError(err, "parent")
-		}
-		var p Group
-		if err = gorp.BindValue(w.table.NewRetrieve().
-			Where(gorp.MatchKeys[Key, *Group](key)), &p).
-			Exec(ctx, w.tx); err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				return "", validate.PathedError(errors.Wrapf(
-					validate.ErrValidation, "group %s does not exist", key,
-				), "parent")
-			}
-			return "", err
-		}
-		return p.Scope, nil
+		return w.scopeOf(ctx, parent)
 	case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
 		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
 		resource.TypeLineplot, resource.TypeLog, resource.TypeNode, resource.TypePanel,

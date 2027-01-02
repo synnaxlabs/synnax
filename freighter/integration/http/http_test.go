@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package http_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -38,7 +39,7 @@ type message struct {
 }
 
 var _ = Describe("BindTo", func() {
-	It("Should serve every integration endpoint", func() {
+	It("Should serve every integration endpoint", func(ctx SpecContext) {
 		handler := MustSucceed(ihttp.New())
 		routes := []string{
 			"/stream/echo",
@@ -58,7 +59,9 @@ var _ = Describe("BindTo", func() {
 			"/unary/emptyResponse",
 		}
 		for _, path := range routes {
-			req := httptest.NewRequest(http.MethodPost, path, http.NoBody)
+			req := httptest.NewRequestWithContext(
+				ctx, http.MethodPost, path, http.NoBody,
+			)
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			Expect(rec.Code).ToNot(Equal(http.StatusNotFound), path)
@@ -67,12 +70,13 @@ var _ = Describe("BindTo", func() {
 
 	It(
 		"Should respond to /unary/echo with the request payload and the ID incremented",
-		func() {
+		func(ctx SpecContext) {
 			app := MustSucceed(ihttp.New())
 
 			body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 			req := MustSucceed(
-				http.NewRequest(
+				http.NewRequestWithContext(
+					ctx,
 					http.MethodPost,
 					"http://localhost/unary/echo",
 					bytes.NewReader(body),
@@ -90,12 +94,15 @@ var _ = Describe("BindTo", func() {
 		},
 	)
 
-	It("Should reject /unary/middlewareCheck when the Test header is missing", func() {
+	It("Should reject /unary/middlewareCheck when the Test header is missing", func(
+		ctx SpecContext,
+	) {
 		app := MustSucceed(ihttp.New())
 
 		body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
 		req := MustSucceed(
-			http.NewRequest(
+			http.NewRequestWithContext(
+				ctx,
 				http.MethodPost,
 				"http://localhost/unary/middlewareCheck",
 				bytes.NewReader(body),
@@ -110,12 +117,13 @@ var _ = Describe("BindTo", func() {
 
 	It(
 		"Should pass /unary/middlewareCheck when the Test header is set to 'test'",
-		func() {
+		func(ctx SpecContext) {
 			app := MustSucceed(ihttp.New())
 
 			body := MustSucceed(json.Marshal(message{Message: "hello", ID: 7}))
 			req := MustSucceed(
-				http.NewRequest(
+				http.NewRequestWithContext(
+					ctx,
 					http.MethodPost,
 					"http://localhost/unary/middlewareCheck",
 					bytes.NewReader(body),
@@ -136,7 +144,7 @@ var _ = Describe("BindTo", func() {
 })
 
 var _ = Describe("unaryParamEcho", func() {
-	postParamEcho := func(query, text string) message {
+	postParamEcho := func(ctx context.Context, query, text string) message {
 		GinkgoHelper()
 		app := MustSucceed(ihttp.New())
 
@@ -146,7 +154,9 @@ var _ = Describe("unaryParamEcho", func() {
 		}
 		body := MustSucceed(json.Marshal(message{Message: text}))
 		req := MustSucceed(
-			http.NewRequest(http.MethodPost, target, bytes.NewReader(body)),
+			http.NewRequestWithContext(
+				ctx, http.MethodPost, target, bytes.NewReader(body),
+			),
 		)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json")
@@ -160,8 +170,8 @@ var _ = Describe("unaryParamEcho", func() {
 	}
 
 	DescribeTable("echoes the requested params sorted and joined by '|'",
-		func(query, text, expected string) {
-			Expect(postParamEcho(query, text).Message).To(Equal(expected))
+		func(ctx SpecContext, query, text, expected string) {
+			Expect(postParamEcho(ctx, query, text).Message).To(Equal(expected))
 		},
 		Entry(
 			"freighterctx-prefixed query params reach the handler with the prefix stripped",
@@ -191,11 +201,16 @@ var _ = Describe("unaryParamEcho", func() {
 })
 
 var _ = Describe("flakyUnavailable", func() {
-	post := func(app http.Handler, msg message) *httptest.ResponseRecorder {
+	post := func(
+		ctx context.Context,
+		app http.Handler,
+		msg message,
+	) *httptest.ResponseRecorder {
 		GinkgoHelper()
 		body := MustSucceed(json.Marshal(msg))
 		req := MustSucceed(
-			http.NewRequest(
+			http.NewRequestWithContext(
+				ctx,
 				http.MethodPost,
 				"http://localhost/unary/flakyUnavailable",
 				bytes.NewReader(body),
@@ -206,10 +221,12 @@ var _ = Describe("flakyUnavailable", func() {
 		return serveOne(app, req)
 	}
 
-	It("Should respond with a retryable 503 the first time it sees a message", func() {
+	It("Should respond with a retryable 503 the first time it sees a message", func(
+		ctx SpecContext,
+	) {
 		app := MustSucceed(ihttp.New())
 
-		resp := post(app, message{Message: "flaky-first-503", ID: 1})
+		resp := post(ctx, app, message{Message: "flaky-first-503", ID: 1})
 		Expect(resp.Code).To(Equal(http.StatusServiceUnavailable))
 
 		var pld errors.Payload
@@ -219,13 +236,13 @@ var _ = Describe("flakyUnavailable", func() {
 
 	It(
 		"Should echo nominally with the ID incremented when the same message is retried",
-		func() {
+		func(ctx SpecContext) {
 			app := MustSucceed(ihttp.New())
 
-			first := post(app, message{Message: "flaky-recovers", ID: 1})
+			first := post(ctx, app, message{Message: "flaky-recovers", ID: 1})
 			Expect(first.Code).To(Equal(http.StatusServiceUnavailable))
 
-			second := post(app, message{Message: "flaky-recovers", ID: 1})
+			second := post(ctx, app, message{Message: "flaky-recovers", ID: 1})
 			Expect(second.Code).To(Equal(http.StatusOK))
 			var msg message
 			Expect(json.UnmarshalRead(second.Body, &msg)).To(Succeed())
@@ -233,33 +250,36 @@ var _ = Describe("flakyUnavailable", func() {
 		},
 	)
 
-	It("Should track the first-seen state of each message independently", func() {
+	It("Should track the first-seen state of each message independently", func(
+		ctx SpecContext,
+	) {
 		app := MustSucceed(ihttp.New())
 
-		Expect(post(app, message{Message: "flaky-a", ID: 1}).Code).
+		Expect(post(ctx, app, message{Message: "flaky-a", ID: 1}).Code).
 			To(Equal(http.StatusServiceUnavailable))
-		Expect(post(app, message{Message: "flaky-b", ID: 1}).Code).
+		Expect(post(ctx, app, message{Message: "flaky-b", ID: 1}).Code).
 			To(Equal(http.StatusServiceUnavailable))
-		Expect(post(app, message{Message: "flaky-a", ID: 1}).Code).
+		Expect(post(ctx, app, message{Message: "flaky-a", ID: 1}).Code).
 			To(Equal(http.StatusOK))
 	})
 
-	It("Should keep the first-seen state of each server apart", func() {
+	It("Should keep the first-seen state of each server apart", func(ctx SpecContext) {
 		first := MustSucceed(ihttp.New())
 		second := MustSucceed(ihttp.New())
 		msg := message{Message: "flaky-per-server", ID: 1}
-		Expect(post(first, msg).Code).To(Equal(http.StatusServiceUnavailable))
-		Expect(post(second, msg).Code).To(Equal(http.StatusServiceUnavailable))
+		Expect(post(ctx, first, msg).Code).To(Equal(http.StatusServiceUnavailable))
+		Expect(post(ctx, second, msg).Code).To(Equal(http.StatusServiceUnavailable))
 	})
 })
 
 var _ = Describe("emptyResponse", func() {
-	It("Should respond with 200 OK and a genuinely empty body", func() {
+	It("Should respond with 200 OK and a genuinely empty body", func(ctx SpecContext) {
 		app := MustSucceed(ihttp.New())
 
 		body := MustSucceed(json.Marshal(message{Message: "x", ID: 1}))
 		req := MustSucceed(
-			http.NewRequest(
+			http.NewRequestWithContext(
+				ctx,
 				http.MethodPost,
 				"http://localhost/unary/emptyResponse",
 				bytes.NewReader(body),
@@ -275,10 +295,11 @@ var _ = Describe("emptyResponse", func() {
 })
 
 var _ = Describe("Test error", func() {
-	It("Should encode a test error returned by a middleware", func() {
+	It("Should encode a test error returned by a middleware", func(ctx SpecContext) {
 		app := MustSucceed(ihttp.New())
 		body := MustSucceed(json.Marshal(message{Message: "hello", ID: 1}))
-		req := MustSucceed(http.NewRequest(
+		req := MustSucceed(http.NewRequestWithContext(
+			ctx,
 			http.MethodPost,
 			"http://localhost/unary/middlewareCheck",
 			bytes.NewReader(body),

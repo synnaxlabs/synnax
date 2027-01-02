@@ -554,6 +554,57 @@ var _ = Describe("Name upgrade", func() {
 			))
 		})
 
+	It("Should trim the name of a channel folder and report the rename", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		rigs, spaced := folder("Rigs"), folder("Rigs ")
+		storeV062(
+			ctx, n, []string{"pt"}, func([]channelv1.Channel) {}, rigs, spaced,
+		)
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs"))
+		Expect(folderName(ctx, n, spaced.Key)).To(Equal("Rigs_2"))
+		statuses := renameStatuses(ctx, n)
+		Expect(statuses).To(HaveLen(1))
+		Expect(statuses["Rigs_2"].Message).To(Equal("Renamed folder"))
+		Expect(statuses["Rigs_2"].Description).To(Equal(
+			`The upgrade renamed folder "Rigs " to "Rigs_2", because a name cannot ` +
+				"start or end with whitespace. Update each reference to the old name " +
+				"outside Synnax.",
+		))
+	})
+
+	It("Should trim the name of a channel and write its new name into text", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{" pressure", "doubled ", "temp"},
+			func(cs []channelv1.Channel) {
+				cs[1].Expression = "return ' pressure' * 2"
+			},
+		)
+		arcs := storeArcs(ctx, n, []string{"x := ' pressure' * temp"}, nil)
+		MustOpenContext(layer.Open(ctx, n))
+		Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
+			stored[0].Key(): "pressure",
+			stored[1].Key(): "doubled",
+			stored[2].Key(): "temp",
+		}))
+		Expect(expressionOf(ctx, n, stored[1].Key())).To(Equal("return 'pressure' * 2"))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := 'pressure' * temp"))
+		statuses := renameStatuses(ctx, n)
+		Expect(statuses).To(HaveLen(2))
+		Expect(statuses["pressure"].Description).To(Equal(
+			`The upgrade renamed channel " pressure" to "pressure", because a name ` +
+				"cannot start or end with whitespace. Update each reference to the old " +
+				"name outside Synnax.",
+		))
+	})
+
 	It("Should move a top-level channel off the name of the Metrics folder and write "+
 		"its new name into text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)

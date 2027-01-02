@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -83,10 +83,7 @@ var _ = Describe("Tare", func() {
 	collect := func() *[]actions.Scoped[task.Key, task.Action] {
 		GinkgoHelper()
 		var frames []actions.Scoped[task.Key, task.Action]
-		DeferCleanup(svc.OnAction(func(
-			_ context.Context,
-			f actions.Scoped[task.Key, task.Action],
-		) {
+		DeferCleanup(svc.OnAction(func(f actions.Scoped[task.Key, task.Action]) {
 			frames = append(frames, f)
 		}))
 		return &frames

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -311,9 +311,9 @@ func (f *Factory) endAddedLocked() {
 }
 
 // Close ends a running Run and waits for it, stops following the deletes and renames of
-// stream tasks, and saves the late data that no save holds yet. Close is safe to call
-// concurrently with Run.
-func (f *Factory) Close() error {
+// stream tasks, and saves under ctx the late data that no save holds yet. Close is safe
+// to call concurrently with Run.
+func (f *Factory) Close(ctx context.Context) error {
 	f.mu.Lock()
 	f.closed = true
 	f.endAddedLocked()
@@ -326,18 +326,14 @@ func (f *Factory) Close() error {
 	if first {
 		f.disconnect()
 		f.disconnectHistory()
-		// The ctx of Run has ended, and the late data must still be saved.
-		f.progress.save(context.Background())
+		f.progress.save(ctx)
 	}
 	return err
 }
 
 // onTaskChange runs in the commit of a task change, so it wakes followTasks, forgets
 // the progress of each deleted task, and never waits.
-func (f *Factory) onTaskChange(
-	_ context.Context,
-	r gorp.TxReader[task.Key, *task.Task],
-) {
+func (f *Factory) onTaskChange(r gorp.TxReader[task.Key, *task.Task]) {
 	wake := false
 	for ch := range r {
 		if ch.Kind == gorp.ChangeDelete {

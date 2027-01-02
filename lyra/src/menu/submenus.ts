@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -158,7 +158,6 @@ export const useSubmenus = (): Submenus => {
     setAiming(false);
   };
 
-  // A rest on the item of a submenu opens it, and a rest on any other item closes it.
   const restTarget = (key: string): string | null =>
     contents.current.has(key) ? key : null;
 

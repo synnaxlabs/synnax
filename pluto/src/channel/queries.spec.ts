@@ -282,6 +282,18 @@ describe("queries", () => {
       expect((await client.channels.retrieve(key)).description).toEqual(stored);
     });
 
+    it("should create a channel without the spaces at the ends of its name", async () => {
+      const { result } = renderForm();
+      const name = id.create();
+      act(() => {
+        result.current.form.set(path.name, ` ${name} `);
+        result.current.form.set(path.virtual, true);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { key } = result.current.form.value();
+      expect((await client.channels.retrieve(key)).name).toEqual(name);
+    });
+
     it("should retrieve an existing channel and leave its name on save", async () => {
       const ch = await newVirtualChannel(client);
       const { result } = renderForm(ch.key);
@@ -713,7 +725,7 @@ describe("queries", () => {
       const name = id.create();
       const expression = `return ${source.name} * 2`;
       const result = openNew({
-        name,
+        name: ` ${name} `,
         expression,
         description: "  Twice the source \n",
       });

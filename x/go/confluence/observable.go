@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -22,8 +22,8 @@ type ObservableSubscriber[V Value] struct {
 	observe.Observer[V]
 }
 
-func (o *ObservableSubscriber[V]) sink(ctx context.Context, v V) error {
-	o.Notify(ctx, v)
+func (o *ObservableSubscriber[V]) sink(_ context.Context, v V) error {
+	o.Notify(v)
 	return nil
 }
 

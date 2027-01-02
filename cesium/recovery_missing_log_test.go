@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -332,7 +332,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			"when only a later frame of log 1 passes and no log 2 is there",
 			"no header of log 1 passes",
 			func() {
-				session(context.Background(), func(*cesium.DB) {})
+				session(GinkgoT().Context(), func(*cesium.DB) {})
 				remove(log.Name(2))
 				write(log.Name(1), 0, make([]byte, log.FramesStart+log.FrameHeaderSize))
 			},
@@ -350,7 +350,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			"when head 2 is damaged, log 1 holds only zeros, and log 2 holds the samples",
 			"log 1 is missing or holds no header that passes its checks",
 			func() {
-				commitTo(context.Background(), 2)
+				commitTo(GinkgoT().Context(), 2)
 				damage(2)
 				zero(1)
 			},
@@ -359,7 +359,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			"when each head is missing and logs 1 and 2 hold the samples",
 			"no head of the database passes its checks: generations [], with logs [1 2 3]",
 			func() {
-				commitTo(context.Background(), 2)
+				commitTo(GinkgoT().Context(), 2)
 				remove(checkpoint.Name(1))
 				remove(checkpoint.Name(2))
 			},
@@ -368,7 +368,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			"when head 1 is missing, log 1 holds the samples, and log 2 is there",
 			"no head of the database passes its checks: generations [], with logs [1 2]",
 			func() {
-				commitTo(context.Background(), 1)
+				commitTo(GinkgoT().Context(), 1)
 				remove(checkpoint.Name(1))
 			},
 		),

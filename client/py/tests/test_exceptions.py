@@ -117,6 +117,7 @@ class TestError:
         [
             ("sy.validation.provider_linked", sy.ProviderLinked),
             ("sy.validation.account_linked", sy.AccountLinked),
+            ("sy.validation.pull_first", sy.PullFirst),
             ("sy.validation.crossed_link", sy.CrossedLinkError),
             ("sy.validation.crossed_link.global", sy.GlobalLinkError),
         ],

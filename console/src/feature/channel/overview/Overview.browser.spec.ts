@@ -369,6 +369,16 @@ describe("Channel.Overview", () => {
       expect(input.value).toBe(name);
     });
 
+    it("should save the name without the space at each end", async () => {
+      const ch = await createChannel();
+      await renderOverview(ch.key);
+      const input = await findName();
+      const name = uniqueName("renamed");
+      await fill(input, ` ${name} `);
+      await waitFor(async () => expect((await read(ch.key)).name).toBe(name));
+      expect(input.value).toBe(name);
+    });
+
     it("should keep the name when the field is cleared", async () => {
       const ch = await createChannel();
       await renderOverview(ch.key);

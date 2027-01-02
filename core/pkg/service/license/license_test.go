@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -165,7 +165,7 @@ var _ = Describe("License", func() {
 	announcements := func(svc *license.Service) <-chan string {
 		GinkgoHelper()
 		keys := make(chan string, 10)
-		DeferCleanup(svc.OnChange(func(_ context.Context, key string) { keys <- key }))
+		DeferCleanup(svc.OnChange(func(key string) { keys <- key }))
 		return keys
 	}
 	open := func(ctx SpecContext, cfgs ...license.ServiceConfig) *license.Service {

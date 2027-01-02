@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -317,16 +317,12 @@ func (u *uploader) signal() {
 // observeEnvironments wakes the uploader when a Sift environment changes, so a waiting
 // upload starts on the new rack of an environment that moved.
 func (u *uploader) observeEnvironments(
-	_ context.Context,
 	_ gorp.TxReader[environment.Key, *environment.Environment],
 ) {
 	u.signal()
 }
 
-func (u *uploader) observe(
-	_ context.Context,
-	r gorp.TxReader[status.Key, *status.Status[any]],
-) {
+func (u *uploader) observe(r gorp.TxReader[status.Key, *status.Status[any]]) {
 	for c := range r {
 		if !strings.HasPrefix(c.Key, uploadKeyPrefix) {
 			continue

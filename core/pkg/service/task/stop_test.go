@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -212,7 +212,7 @@ var _ = Describe("Stopper", func() {
 		) {
 			holders := make(chan string, 10)
 			disconnect := node.Framer.OnControlUpdate(
-				func(_ context.Context, u framer.ControlUpdate) {
+				func(u framer.ControlUpdate) {
 					for _, t := range u.Transfers {
 						if t.To == nil {
 							continue

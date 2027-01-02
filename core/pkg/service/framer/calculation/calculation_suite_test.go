@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -277,7 +277,6 @@ func settle(ctx context.Context) {
 		// of its own.
 		name, seen := UniqueChannelName(), make(chan struct{})
 		disconnect := svcs.ChannelGraph.Observe().OnChange(func(
-			_ context.Context,
 			changes calcgraph.Changes,
 		) {
 			for change := range changes {

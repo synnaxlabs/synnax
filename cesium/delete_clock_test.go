@@ -846,10 +846,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 					mu      sync.Mutex
 					changed []cesium.ChannelKey
 				)
-				DeferCleanup(db.OnHistoryChange(func(
-					_ context.Context,
-					c cesium.HistoryChange,
-				) {
+				DeferCleanup(db.OnHistoryChange(func(c cesium.HistoryChange) {
 					mu.Lock()
 					defer mu.Unlock()
 					changed = append(changed, c.Key)

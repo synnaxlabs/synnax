@@ -40,15 +40,24 @@ func isPathSegment(s string) bool {
 	return true
 }
 
-// checkSegment returns a validation error when a path cannot hold name, the name of a
-// channel or a folder. It leaves an empty name to its caller.
-func checkSegment(name string) error {
-	if name == "" || isPathSegment(name) {
+// checkName returns a validation error when a channel or a folder cannot take name: a
+// path cannot hold it, or it starts or ends with a space. It leaves an empty name to
+// its caller.
+func checkName(name string) error {
+	if name == "" {
 		return nil
 	}
-	return validate.Errorf(
-		"'%s' must hold a visible character, and no '.' or invisible character", name,
-	)
+	if !isPathSegment(name) {
+		return validate.Errorf(
+			"'%s' must hold a visible character, and no '.' or invisible character",
+			name,
+		)
+	}
+	// isPathSegment refuses every other whitespace character.
+	if strings.HasPrefix(name, " ") || strings.HasSuffix(name, " ") {
+		return validate.Errorf("'%s' must not start or end with a space", name)
+	}
+	return nil
 }
 
 // reservedPath is the path that a write gives the time of its channels under.

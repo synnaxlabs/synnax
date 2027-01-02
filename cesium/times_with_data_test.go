@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -136,9 +136,7 @@ var _ = Describe("TimesWithData", func() {
 				end := db.End(data)
 				Expect(end).To(Equal(want))
 				var late []telem.TimeRange
-				DeferCleanup(db.OnHistoryChange(func(
-					_ context.Context, c cesium.HistoryChange,
-				) {
+				DeferCleanup(db.OnHistoryChange(func(c cesium.HistoryChange) {
 					if c.Key == data && c.Kind == cesium.HistoryAdded {
 						late = append(late, c.TimeRange)
 					}

@@ -40,7 +40,7 @@ const styleZSchema = z.object({
    */
   handle: handle.handleZ.default(""),
   /** name is the name of the text style. */
-  name: z.string().min(1, "Name is required"),
+  name: resource.nameZ,
   /** size is the font size in pixels. */
   size: zod.uint8.min(8).max(120),
   /** weight is the font weight, as in CSS. */
@@ -91,7 +91,7 @@ const cursorZSchema = z.object({
   /** key is the key of the text style at the position. */
   key: keyZ,
   /** name is the name of the text style at the position, when the order sorts by it. */
-  name: z.string().optional(),
+  name: resource.nameZ.optional(),
 });
 type CursorZSchema = typeof cursorZSchema;
 export interface CursorZ extends CursorZSchema {}

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -245,7 +245,7 @@ type changeWriter struct {
 	stopped <-chan struct{}
 }
 
-func (w *changeWriter) write(ctx context.Context, c gorp.Commit) {
+func (w *changeWriter) write(c gorp.Commit) {
 	var fr framer.Frame
 	for _, f := range w.feeds {
 		fr = f.append(c, fr)
