@@ -54,7 +54,7 @@ var _ = Describe("Core", func() {
 		here, there = serve(ctx, "Core B"), serve(ctx, "Core A")
 		var apiKey string
 		as, apiKey = there.createUser(ctx)
-		key := here.linkTo(ctx, there.address, apiKey)
+		key := here.linkTo(ctx, "Core A", there.address, apiKey)
 		Eventually(func() error {
 			session, err := here.Link.Session(ctx, key)
 			if err != nil {
@@ -149,7 +149,7 @@ var _ = Describe("Core", func() {
 		closed := MustSucceed(stdnet.Listen("tcp", "127.0.0.1:0"))
 		address := MustSucceed(net.Parse(closed.Addr().String()))
 		Expect(closed.Close()).To(Succeed())
-		down := open(here.linkTo(ctx, address, "no key"))
+		down := open(here.linkTo(ctx, "Core C", address, "no key"))
 		Expect(down.Identity(ctx)).Error().To(MatchError(link.ErrDown))
 		Expect(down.Stream[struct{}, struct{}](
 			ctx, "/api/v1/frame/stream", json.Codec,

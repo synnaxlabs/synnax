@@ -114,9 +114,11 @@ func (c served) createUser(ctx context.Context) (key user.Key, apiKey string) {
 	return key, apiKey
 }
 
-// linkTo creates a link from c to the Core at address, which c logs in to with apiKey.
+// linkTo creates a link with the given name from c to the Core at address, which c logs
+// in to with apiKey.
 func (c served) linkTo(
 	ctx context.Context,
+	name string,
 	address net.Address,
 	apiKey string,
 ) link.Key {
@@ -124,7 +126,7 @@ func (c served) linkTo(
 	s := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: uuid.New().String()},
 	}}
-	l := link.Link{Name: "Other Core", Route: link.Route{Variant: link.DialRoute{
+	l := link.Link{Name: name, Route: link.Route{Variant: link.DialRoute{
 		Address:   address,
 		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 	}}}
