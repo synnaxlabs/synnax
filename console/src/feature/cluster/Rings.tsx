@@ -74,7 +74,8 @@ export interface RingsProps {
   onFocus: (focus: Focus | null) => void;
 }
 
-interface HitProps extends Pick<RingsProps, "onFocus">, SVGProps<SVGCircleElement> {
+interface HitProps
+  extends Pick<RingsProps, "onFocus">, Omit<SVGProps<SVGCircleElement>, "onFocus"> {
   metric: Metric;
 }
 
