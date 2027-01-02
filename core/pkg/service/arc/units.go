@@ -12,6 +12,7 @@ package arc
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -371,7 +372,7 @@ func (s *Service) AffectedBy(
 		}
 		if base := a.Base(); len(found) > 0 {
 			programs = append(programs, channel.AffectedProgram{
-				Record: ResourceID(base.Key), Name: base.Name, Changes: found,
+				Record: ResourceID(base.Key), Name: base.Name, Changes: lo.Uniq(found),
 			})
 		}
 	}
@@ -511,10 +512,39 @@ func (s *Service) changesOf(
 			if len(next.Units) == len(base.Units) {
 				return program, nil
 			}
+			if program.Changes, err = s.movedUnits(
+				ctx, snap, base.Units, next.Units,
+			); err != nil {
+				return program, err
+			}
 		}
-		program.Changes, err = s.compareUnits(ctx, snap, lookups, a, next, view)
+		changes, err := s.compareUnits(ctx, snap, lookups, a, next, view)
+		program.Changes = append(program.Changes, changes...)
 		return program, err
 	})
+}
+
+// movedUnits returns a change for each channel that a program takes in another unit
+// with after than with before.
+func (s *Service) movedUnits(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	before, after []channel.UnitUse,
+) (changes []channel.ProgramChange, err error) {
+	channels, err := s.retrieveChannels(ctx, snap, lo.Map(
+		before, func(u channel.UnitUse, _ int) channel.Key { return u.Channel },
+	))
+	for _, c := range channels {
+		// An ignored unit has no text in UnitOf, but its key names the first unit.
+		was, _ := channel.UnitOf(c, before)
+		now, _ := channel.UnitOf(c, after)
+		if c.Units[was] != c.Units[now] {
+			changes = append(changes, channel.ProgramChange{Message: fmt.Sprintf(
+				"takes %s in %s, not in %s", c.Name, c.Units[now], c.Units[was],
+			)})
+		}
+	}
+	return changes, err
 }
 
 // compareUnits returns what changes in a as if next were its base, with the units of
