@@ -182,13 +182,24 @@ var _ = Describe("Unit math", func() {
 			func() *types.Unit { return product("in", "oz") }, "oz·in", "oz*in"),
 		Entry("a percent times units that cancel",
 			func() *types.Unit { return product("%·Hz", "ms") }, "%·Hz·ms", "%·Hz·ms"),
-		Entry("a ratio of two units, times itself",
-			func() *types.Unit { return product("mV/V", "mV/V") }, "mV²/V²", "mV²/V²"),
+		Entry(
+			"a ratio of two units, times itself",
+			func() *types.Unit { return product("mV/V", "mV/V") },
+			"(mV/V)²",
+			"(mV/V)^2",
+		),
 		Entry("one over a ratio of two units", func() *types.Unit {
 			return resultOf("/", nil, read("mV/V"))
-		}, "V/mV", "V/mV"),
+		}, "1/(mV/V)", "V/mV"),
 		Entry("a ratio of two units, times the one below",
-			func() *types.Unit { return product("mV/V", "V") }, "mV", "mV"),
+			func() *types.Unit { return product("mV/V", "V") }, "(mV/V)·V", "mV"),
+		Entry("a ratio of two units, times a unit that cancels",
+			func() *types.Unit { return quotient("(mV/V)·s", "ms") },
+			"(mV/V)·s/ms", "V/V"),
+		Entry("a ratio of two units that a person names",
+			func() *types.Unit { return quotient("(g/kg)·s", "s") }, "g/kg", "g/kg"),
+		Entry("two units that math makes a ratio of, times a third",
+			func() *types.Unit { return quotient("mV·s", "V") }, "ms", "ms"),
 		Entry("a modulus times a strain",
 			func() *types.Unit { return product("GPa", "µε") }, "GPa·µε", "kPa"),
 		Entry("a speed times a turn",
@@ -494,6 +505,8 @@ var _ = Describe("Unit math", func() {
 		Entry("a listed power", "m/s²", "m/s^2"),
 		Entry("a product", "psi·s", "psi*s"),
 		Entry("powers and signs", "µm·Ω²/(°C·s³)", "um*ohm^2/degC/s^3"),
+		Entry("a listed ratio", "mV/V", "mV/V"),
+		Entry("a ratio times a unit", "(mV/V)·s", "mV*s/V"),
 	)
 
 	It("Should have a source name for each listed unit", func() {

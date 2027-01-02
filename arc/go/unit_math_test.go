@@ -33,6 +33,7 @@ var _ = Describe("Units of a calculation", func() {
 		"p_psi": "psi", "t_s": "s", "d_km": "km", "l_m": "m", "a_m2": "m²", "f_n": "N",
 		"v_v": "V", "i_a": "A", "w_rpm": "rpm", "q_lpm": "L/min", "tau": "N·m",
 		"rho": "kg/m³", "tc": "°C", "n": "widgets", "e_j": "J",
+		"bridge": "mV/V",
 	}
 	// write returns what source writes to the channel out, which has the unit unit.
 	write := func(ctx SpecContext, source, unit string) float64 {
@@ -209,6 +210,25 @@ var _ = Describe("Units of a calculation", func() {
 		// a torque takes the sum. The number is right.
 		Entry("a product in a smaller unit and an energy, as a torque",
 			"f_n * 1000mm + e_j -> out", "N·m", 100.0),
+	)
+
+	DescribeTable("Should keep a ratio that a channel names when other units cancel",
+		func(ctx SpecContext, source string) {
+			for unit, expected := range map[string]float64{
+				"mV/V": 1250, "V/V": 1.25,
+			} {
+				Expect(write(ctx, source+" -> out", unit)).
+					To(BeNumerically("~", expected, 1e-12*expected), unit)
+			}
+		},
+		Entry("a filter", "bridge * t_s / 2000ms"),
+		Entry("a filter with its time first", "t_s / 2000ms * bridge"),
+		Entry("a rate after the ratio", "bridge * 25hz * 1s"),
+		Entry("a correction for the excitation", "bridge * v_v / 2V"),
+		Entry("a correction with the excitation first", "v_v / 2V * bridge"),
+		Entry("a variable between the two", `
+			func f(r f64 mV/V, t f64 s) f64 mV/V { x := r * t return x / 2000ms }
+			f(bridge, t_s)`),
 	)
 
 	DescribeTable("Should give a plain number when units cancel",
