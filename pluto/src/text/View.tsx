@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,14 +11,12 @@ import { text } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
 import { uuid } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
 import { Access } from "@/access";
 import { Item } from "@/item";
-import { Synnax } from "@/synnax";
+import { Resource } from "@/resource";
 import { Editor } from "@/text/Editor";
 import { ColorField, SizeField, WeightField } from "@/text/Fields";
 import {
@@ -65,35 +63,11 @@ const EditView = ({ itemKey }: EditViewProps): ReactElement => {
   );
 };
 
-/**
- * The context menu of a style in a picker. Its Edit item opens the editor of the style
- * in place of the list.
- */
-export const OptionMenu = ({
-  keys: [key],
-}: Menu.ContextMenuMenuProps): ReactElement => {
-  const { open } = Dialog.useViews();
-  return (
-    <Menu.Menu gap="small">
-      <Menu.Item
-        itemKey="edit"
-        onClick={() => open("Edit style", <EditView itemKey={key} />)}
-      >
-        <Icon.Edit />
-        Edit
-      </Menu.Item>
-    </Menu.Menu>
-  );
-};
-
-/**
- * @returns whether the style with the key opens {@link OptionMenu}: only when the user
- * can update it.
- */
-export const useHasOptionMenu = (): ((key: text.Key) => boolean) => {
-  const client = Synnax.use();
-  return (key) => Access.updateGranted({ client, id: text.resourceID(key) });
-};
+export const { OptionMenu, useHasOptionMenu } = Resource.createOptionMenu({
+  title: "Edit style",
+  EditView,
+  resourceID: text.resourceID,
+});
 
 /** The size and the weight that a new style starts from. */
 export type Draft = Pick<text.Style, "size" | "weight">;

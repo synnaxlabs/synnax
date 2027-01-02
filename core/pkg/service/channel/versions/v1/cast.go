@@ -110,7 +110,8 @@ const sharedNote = "The result of the cast was the same series as its operand, s
 // dropped a unit, the ones whose new text makes a copy of a series that the text
 // writes, and the ones that it keeps because it cannot replace them or cannot read the
 // type of the operand. Before that, it writes a cast around each operator that gave no
-// unit in a v0.62 Core and can give one now, as in `f64(volts * amps)`. It runs after
+// unit in a v0.62 Core and can give one now, as in `f64(volts * amps)`, and around each
+// operand of a sum or a remainder that such a Core read as a bare number. It runs after
 // the dash pass.
 type Casts struct {
 	// Renames binds each name of the text to one channel.

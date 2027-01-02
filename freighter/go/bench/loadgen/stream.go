@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -11,6 +11,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
@@ -45,7 +46,7 @@ type wsConn struct {
 	w    *bufio.Writer
 }
 
-func dialWS(rawURL, proto, caFile string) *wsConn {
+func dialWS(ctx context.Context, rawURL, proto, caFile string) *wsConn {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		log.Fatal(err)
@@ -53,11 +54,12 @@ func dialWS(rawURL, proto, caFile string) *wsConn {
 	var conn net.Conn
 	switch proto {
 	case "h1":
-		conn, err = net.Dial("tcp", u.Host)
+		conn, err = new(net.Dialer).DialContext(ctx, "tcp", u.Host)
 	case "h1tls":
 		cfg := tlsConfig(caFile)
 		cfg.NextProtos = []string{"http/1.1"}
-		conn, err = tls.Dial("tcp", u.Host, cfg)
+		dialer := tls.Dialer{Config: cfg}
+		conn, err = dialer.DialContext(ctx, "tcp", u.Host)
 	default:
 		log.Fatalf("streams need h1 or h1tls, not %q", proto)
 	}
@@ -227,10 +229,11 @@ var (
 // latency of each measured message and the time from the first measured message to
 // the end of the stream. The stream ends only once the server has read every message.
 func runStream(
+	ctx context.Context,
 	mode, url, proto, caFile string,
 	warmup, calls int,
 ) ([]time.Duration, time.Duration) {
-	c := dialWS(url, proto, caFile)
+	c := dialWS(ctx, url, proto, caFile)
 	defer func() {
 		if err := c.conn.Close(); err != nil {
 			log.Print(err)
@@ -259,7 +262,11 @@ func runStream(
 	return latencies, time.Since(first)
 }
 
-func runStreams(mode, url, proto, caFile string, clients, calls, warmup int) {
+func runStreams(
+	ctx context.Context,
+	mode, url, proto, caFile string,
+	clients, calls, warmup int,
+) {
 	if mode != "echo" && mode != "write" {
 		log.Fatalf("unknown mode %q", mode)
 	}
@@ -276,7 +283,7 @@ func runStreams(mode, url, proto, caFile string, clients, calls, warmup int) {
 		}
 		wg.Go(func() {
 			results[c], elapsed[c] = runStream(
-				mode, url, proto, caFile, warmup/clients, n,
+				ctx, mode, url, proto, caFile, warmup/clients, n,
 			)
 		})
 	}

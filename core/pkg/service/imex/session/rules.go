@@ -716,3 +716,28 @@ func (w *copyWriter) leaveOut(rule fileRecord, reason string) {
 	}
 	w.out.LeftOut = append(w.out.LeftOut, out)
 }
+
+// openRuled adds to top, the folder of the channels, each folder of channels that has a
+// retention rule.
+func (t *Tree) openRuled(top *treeFolder) error {
+	if err := t.recs.listRules(); err != nil {
+		return err
+	}
+	for of := range t.recs.rules {
+		if of.Type != resource.TypeGroup {
+			continue
+		}
+		placed, err := t.recs.folder(of)
+		if err != nil {
+			return err
+		}
+		folder, err := t.recs.locate(placed)
+		if err != nil {
+			return err
+		}
+		if folder.project == t.recs.project {
+			top.open(append(folder.folders, folder.Resource))
+		}
+	}
+	return nil
+}

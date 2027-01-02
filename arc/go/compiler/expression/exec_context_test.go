@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -109,11 +109,7 @@ var _ = Describe("Builtin Len", func() {
 
 	It("Should compile len on a series operand", func(bCtx SpecContext) {
 		ctx := NewContext(bCtx)
-		MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-			Name: "s",
-			Kind: symbol.KindVariable,
-			Type: types.Series(types.I64()),
-		}))
+		addSymbol(ctx, "s", symbol.KindVariable, types.Series(types.I64()))
 		bytecode, exprType := compileWithCtx(ctx, "len(s)")
 		Expect(exprType).To(Equal(types.I64()))
 		Expect(bytecode).To(MatchOpcodes(OpLocalGet, 0, OpCall, uint32(0)))

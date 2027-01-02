@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -648,52 +648,35 @@ var _ = Describe("Literal inputs", func() {
 		},
 	)
 
-	It("Should stamp the cycle when every input is a literal", func(ctx SpecContext) {
-		prog := ir.IR{Nodes: ir.Nodes{{
-			Key:  "op",
-			Type: "gt",
-			Inputs: types.Params{
-				{Name: ir.LHSInputParam, Type: types.F64(), Value: 5.0},
-				{Name: ir.RHSInputParam, Type: types.F64(), Value: 1.0},
-			},
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
-		}}}
-		s := MustSucceed(node.New(prog))
-		c := MustSucceed(op.NewHost().Create(node.Config{
-			Node:  prog.Nodes[0],
-			State: s.Node("op"),
-		}))
-		c.Next(node.Context{
-			Context:     ctx,
-			Now:         1234 * telem.SecondTS,
-			MarkChanged: func(int) {},
-		})
-		Expect(*s.Node("op").OutputTime(0)).
-			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
-	})
-
-	It("Should stamp the cycle when a unary input is a literal", func(ctx SpecContext) {
-		prog := ir.IR{Nodes: ir.Nodes{{
-			Key:  "op",
-			Type: "not",
-			Inputs: types.Params{
-				{Name: ir.DefaultInputParam, Type: types.U8(), Value: uint8(1)},
-			},
-			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
-		}}}
-		s := MustSucceed(node.New(prog))
-		c := MustSucceed(op.NewHost().Create(node.Config{
-			Node:  prog.Nodes[0],
-			State: s.Node("op"),
-		}))
-		c.Next(node.Context{
-			Context:     ctx,
-			Now:         1234 * telem.SecondTS,
-			MarkChanged: func(int) {},
-		})
-		Expect(*s.Node("op").OutputTime(0)).
-			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
-	})
+	DescribeTable("Should stamp the cycle when every input is a literal",
+		func(ctx SpecContext, nodeType string, inputs types.Params) {
+			prog := ir.IR{Nodes: ir.Nodes{{
+				Key:     "op",
+				Type:    nodeType,
+				Inputs:  inputs,
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
+			}}}
+			s := MustSucceed(node.New(prog))
+			c := MustSucceed(op.NewHost().Create(node.Config{
+				Node:  prog.Nodes[0],
+				State: s.Node("op"),
+			}))
+			c.Next(node.Context{
+				Context:     ctx,
+				Now:         1234 * telem.SecondTS,
+				MarkChanged: func(int) {},
+			})
+			Expect(*s.Node("op").OutputTime(0)).
+				To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+		},
+		Entry("binary", "gt", types.Params{
+			{Name: ir.LHSInputParam, Type: types.F64(), Value: 5.0},
+			{Name: ir.RHSInputParam, Type: types.F64(), Value: 1.0},
+		}),
+		Entry("unary", "not", types.Params{
+			{Name: ir.DefaultInputParam, Type: types.U8(), Value: uint8(1)},
+		}),
+	)
 })
 
 var _ = Describe("Construction validation", func() {

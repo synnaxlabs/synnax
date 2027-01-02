@@ -206,28 +206,11 @@ func Equal(t, v Type) bool {
 		return false
 	}
 	if t.Kind == KindChan || t.Kind == KindSeries || t.Kind == KindVarRef {
-		if t.Elem == nil && v.Elem == nil {
-			return true
-		}
-		if t.Elem == nil || v.Elem == nil {
-			return false
-		}
-		return Equal(*t.Elem, *v.Elem)
+		return optionalEqual(t.Elem, v.Elem)
 	}
 	if t.Kind == KindVariable {
-		if t.Name != v.Name || (t.Elem == nil) != (v.Elem == nil) {
-			return false
-		}
-		if t.Elem != nil && !Equal(*t.Elem, *v.Elem) {
-			return false
-		}
-		if t.Constraint == nil && v.Constraint == nil {
-			return true
-		}
-		if t.Constraint == nil || v.Constraint == nil {
-			return false
-		}
-		return Equal(*t.Constraint, *v.Constraint)
+		return t.Name == v.Name && optionalEqual(t.Elem, v.Elem) &&
+			optionalEqual(t.Constraint, v.Constraint)
 	}
 	if t.Kind == KindStruct {
 		return t.Name == v.Name
@@ -245,6 +228,13 @@ func Equal(t, v Type) bool {
 		return false
 	}
 	return t.Unit.Equal(*v.Unit)
+}
+
+func optionalEqual(a, b *Type) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return Equal(*a, *b)
 }
 
 func paramsEqual(a, b Params) bool {
