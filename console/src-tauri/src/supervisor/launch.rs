@@ -13,6 +13,7 @@ use std::io;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
+use desktop::background::Background;
 use serde_json::json;
 
 /// The host the Core binds and clients dial. An IP, because `localhost` can resolve to
@@ -25,11 +26,35 @@ pub const USERNAME: &str = "synnax";
 /// The environment variable the Core reads its root password from.
 pub const PASSWORD_ENV: &str = "SYNNAX_PASSWORD";
 
-/// Returns a new random root password: 32 bytes, hex encoded.
-pub fn password() -> io::Result<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|err| io::Error::other(err.to_string()))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+/// Where random bytes came from.
+#[derive(Debug, PartialEq)]
+enum Source {
+    Module,
+    System,
+}
+
+/// Fills bytes from the FIPS module, or from the operating system when the module did
+/// not load.
+fn fill(module: io::Result<()>, bytes: &mut [u8]) -> io::Result<Source> {
+    match module.and_then(|()| Ok(openssl::rand::rand_priv_bytes(bytes)?)) {
+        Ok(()) => Ok(Source::Module),
+        Err(err) => {
+            eprintln!("the password of the Core comes from the operating system: {err}");
+            getrandom::fill(bytes).map_err(|err| io::Error::other(err.to_string()))?;
+            Ok(Source::System)
+        }
+    }
+}
+
+/// Makes a new random root password: 32 bytes, hex encoded. It waits for the FIPS
+/// module and works also when the module cannot load.
+pub fn password(module: &Background<()>) -> Background<String> {
+    let module = module.clone();
+    Background::run(move || {
+        let mut bytes = [0u8; 32];
+        fill(tauri::async_runtime::block_on(module.get()), &mut bytes)?;
+        Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+    })
 }
 
 /// Returns a TCP port that is free on the loopback interface. Another process can take
@@ -83,12 +108,33 @@ pub fn write_config(path: &Path, port: u16, data_dir: &Path, log_dir: &Path) -> 
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn makes_a_distinct_64_character_hex_password_with_and_without_the_module() {
+        let loaded = Background::run(|| Ok(()));
+        let failed = Background::run(|| Err(io::Error::other("no module")));
+        let mut passwords = Vec::new();
+        for module in [&loaded, &loaded, &failed, &failed] {
+            let password = password(module).get().await.unwrap();
+            assert_eq!(password.len(), 64);
+            assert!(password.chars().all(|c| c.is_ascii_hexdigit()));
+            assert!(!passwords.contains(&password));
+            passwords.push(password);
+        }
+    }
+
     #[test]
-    fn makes_a_distinct_64_character_hex_password_per_call() {
-        let (a, b) = (password().unwrap(), password().unwrap());
-        assert_eq!(a.len(), 64);
-        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
-        assert_ne!(a, b);
+    fn takes_random_bytes_from_the_module_when_it_loaded() {
+        let mut bytes = [0u8; 32];
+        assert_eq!(fill(Ok(()), &mut bytes).unwrap(), Source::Module);
+        assert_ne!(bytes, [0u8; 32]);
+    }
+
+    #[test]
+    fn takes_random_bytes_from_the_system_when_the_module_did_not_load() {
+        let mut bytes = [0u8; 32];
+        let module = Err(io::Error::other("no module"));
+        assert_eq!(fill(module, &mut bytes).unwrap(), Source::System);
+        assert_ne!(bytes, [0u8; 32]);
     }
 
     #[test]

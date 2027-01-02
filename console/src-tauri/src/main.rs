@@ -84,6 +84,7 @@ fn main() {
         release::updater_install,
         supervisor::commands::supervisor_status,
         supervisor::commands::supervisor_history,
+        supervisor::commands::supervisor_module_failure,
         supervisor::commands::supervisor_restart,
         supervisor::commands::supervisor_stop,
         supervisor::commands::supervisor_quit,

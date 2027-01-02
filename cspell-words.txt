@@ -334,6 +334,7 @@ hashers
 hcertchainengine
 hcertstore
 headerless
+hexdigit
 historizing
 historyless
 hitl

@@ -123,6 +123,72 @@ describe("Embedded.Guard", () => {
   });
 });
 
+describe("Embedded.Guard FIPS module", () => {
+  afterEach(clearSupervisor);
+
+  const renderWithModule = async (failure: string | null) => {
+    const { commands } = mockSupervisor(() => live, {
+      supervisor_module_failure: () => failure,
+    });
+    let statuses: Status.NotificationSpec[] = [];
+    const { wrapper } = await createDesktopWrapper();
+    render(
+      <>
+        <Embedded.Guard>
+          <span>workspace</span>
+        </Embedded.Guard>
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    expect(await screen.findByText("workspace")).toBeTruthy();
+    await waitFor(() =>
+      expect(commands).toHaveBeenCalledWith("supervisor_module_failure"),
+    );
+    return () => statuses.filter((s) => s.message === "FIPS module not loaded");
+  };
+
+  it("should open the workspace and warn when the module did not load", async () => {
+    const warnings = await renderWithModule("The Console cannot write to /fips.");
+    await waitFor(() => expect(warnings()).toHaveLength(1));
+    expect(warnings()[0]).toMatchObject({
+      variant: "warning",
+      description:
+        "Synnax works, but it cannot update until the module loads. It failed with this error: The Console cannot write to /fips. Restart Synnax after you fix it.",
+    });
+    expect(screen.getByText("workspace")).toBeTruthy();
+  });
+
+  it("should report a check of the module that fails", async () => {
+    mockSupervisor(() => live, {
+      supervisor_module_failure: () => {
+        throw new Error("no answer");
+      },
+    });
+    let statuses: Status.NotificationSpec[] = [];
+    const { wrapper } = await createDesktopWrapper();
+    render(
+      <>
+        <Embedded.Guard>
+          <span>workspace</span>
+        </Embedded.Guard>
+        <CaptureStatuses onStatuses={(s) => (statuses = s)} />
+      </>,
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(statuses.map((s) => s.message)).toContain("Failed to check FIPS module"),
+    );
+    expect(screen.getByText("workspace")).toBeTruthy();
+  });
+
+  it("should not warn when the module loaded", async () => {
+    const warnings = await renderWithModule(null);
+    await act(async () => await Promise.resolve());
+    expect(warnings()).toHaveLength(0);
+  });
+});
+
 describe("Embedded.Guard stops and waits", () => {
   afterEach(clearSupervisor);
 

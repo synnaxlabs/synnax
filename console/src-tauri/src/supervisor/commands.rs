@@ -18,9 +18,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, ExitRequestApi, Manager, RESTART_EXIT_CODE, Runtime, State};
 use tokio::sync::Mutex;
 
-use desktop::discovery;
+use desktop::{background::Background, discovery, failure};
 
-use super::{Config, History, Status, Supervisor, diagnostics};
+use super::{Config, History, Status, Supervisor, diagnostics, launch};
 use crate::install;
 
 /// The event every window receives on each status change.
@@ -148,7 +148,8 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::Er
         app.path().config_dir()?
     };
     let discovery_path = discovery::path(&discovery_dir);
-    let cfg = Config::new(program, local, data_dir.clone(), log_dir.clone());
+    let password = launch::password(&app.state::<Background<()>>());
+    let cfg = Config::new(program, local, data_dir.clone(), log_dir.clone(), password);
     // Supervisor::open spawns onto the current runtime, which setup does not enter.
     let supervisor = tauri::async_runtime::block_on(async { Supervisor::open(cfg) })?;
     let mut status = supervisor.subscribe();
@@ -230,6 +231,15 @@ pub fn supervisor_status(supervisor: State<'_, Supervisor>) -> Status {
 #[tauri::command]
 pub fn supervisor_history(supervisor: State<'_, Supervisor>) -> History {
     supervisor.history()
+}
+
+/// Returns why the FIPS module did not load, or None when it did. Waits until one of them
+/// is sure.
+#[tauri::command]
+pub async fn supervisor_module_failure(
+    module: State<'_, Background<()>>,
+) -> Result<Option<String>, ()> {
+    Ok(module.get().await.err().map(|err| failure::text(&err)))
 }
 
 #[tauri::command]
@@ -464,7 +474,22 @@ fn reveal(dir: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use tauri::async_runtime::block_on;
+    use tauri::test::mock_app;
+
     use super::*;
+
+    #[test]
+    fn tells_why_the_module_did_not_load() {
+        let failure = |result: fn() -> std::io::Result<()>| {
+            let app = mock_app();
+            app.manage(Background::run(result));
+            block_on(supervisor_module_failure(app.state())).unwrap()
+        };
+        assert_eq!(failure(|| Ok(())), None);
+        let denied = || Err(std::io::Error::other("Access is denied. (os error 5)"));
+        assert_eq!(failure(denied).as_deref(), Some("Access is denied."));
+    }
 
     #[test]
     fn places_the_linux_logs_in_the_state_directory() {

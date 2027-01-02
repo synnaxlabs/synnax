@@ -278,6 +278,11 @@ On Windows that TLS is Chromium's BoringSSL, which does not run in FIPS mode.
   every TLS Core in both modes and shows the proxy's reason
   (`console/src/session/core/params.ts`). No Core traffic falls back to the webview's
   TLS, so the Console needs no per-Core FIPS flag.
+- **Synnax Desktop**: The module makes the launch password of the embedded Core
+  (`console/src-tauri/src/supervisor/launch.rs`). When the module cannot load, the
+  password comes from the operating system, the Core starts, and the Console shows a
+  warning. That Core takes connections only from the same computer and with no TLS, and
+  a refusal would stop all local work.
 - **Analytics**: Events go through the proxy too, in both modes, so they never use the
   webview's TLS (`start` in `console/src/app/analytics/start.ts`).
 - **Other crypto**: The Linux keychain uses the plain Secret Service session, which has

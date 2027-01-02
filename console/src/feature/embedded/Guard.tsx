@@ -11,6 +11,7 @@ import "@/feature/embedded/Guard.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Logo } from "@synnaxlabs/lyra/logo";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -25,7 +26,10 @@ import {
 
 import { ensure } from "@/feature/embedded/apiKey";
 import { useStatus } from "@/feature/embedded/Provider";
-import type { Status as SupervisorStatus } from "@/feature/embedded/supervisor";
+import {
+  retrieveModuleFailure,
+  type Status as SupervisorStatus,
+} from "@/feature/embedded/supervisor";
 import { NAME } from "@/feature/embedded/useConnParams";
 import { useDiagnosticsModal } from "@/feature/embedded/useDiagnosticsModal";
 import { useRestart } from "@/feature/embedded/useRestart";
@@ -68,6 +72,7 @@ export const Guard = ({
     content = (
       <Access.PermissionsBoundary loading={<Starting connected />}>
         <APIKeySideEffect clock={clock} startTimer={startTimer} />
+        <ModuleSideEffect />
         {children}
       </Access.PermissionsBoundary>
     );
@@ -175,6 +180,33 @@ const APIKeySideEffect = ({ clock, startTimer }: APIKeySideEffectProps): null =>
       window.removeEventListener("focus", wake);
     };
   }, [client, handleError, clock, startTimer]);
+  return null;
+};
+
+/** Warns when the FIPS module did not load, which stops updates but not the Core. */
+const ModuleSideEffect = (): null => {
+  const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
+  useAsyncEffect(
+    async (signal) => {
+      if (!Session.Runtime.isMainWindow()) return;
+      let failure: string | null;
+      try {
+        failure = await retrieveModuleFailure();
+      } catch (err) {
+        if (!signal.aborted) handleError(err, "Failed to check FIPS module");
+        return;
+      }
+      if (signal.aborted || failure == null) return;
+      addStatus({
+        key: "fipsModule",
+        variant: "warning",
+        message: "FIPS module not loaded",
+        description: `Synnax works, but it cannot update until the module loads. It failed with this error: ${failure.replace(/\.$/, "")}. Restart Synnax after you fix it.`,
+      });
+    },
+    [addStatus, handleError],
+  );
   return null;
 };
 
