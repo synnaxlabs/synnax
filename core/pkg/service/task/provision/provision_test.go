@@ -10,7 +10,6 @@
 package provision_test
 
 import (
-	"context"
 	"maps"
 	"math/rand/v2"
 	"reflect"
@@ -703,7 +702,7 @@ var _ = Describe("Service", func() {
 			tasksHeard := &Recorder[task.Key, task.Action]{}
 			DeferCleanup(tasks.OnAction(tasksHeard.Record))
 			commits := make(set.Set[uint64])
-			DeferCleanup(db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+			DeferCleanup(db.Observe().OnChange(func(c gorp.Commit) {
 				commits.Add(c.Seq)
 			}))
 			after := MustSucceed(apply(ctx, t.Key, setAt(entries, "channels")))

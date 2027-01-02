@@ -175,7 +175,7 @@ func (w Writer) attach(key Key, acts, added []Action, moved, module bool) {
 // followCommit schedules the resyncs that c asked for, then drops the edit time and
 // pending resync of each Arc that c deleted. It runs only for a commit, so a denied or
 // failed write changes neither.
-func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
+func (s *Service) followCommit(c gorp.Commit) {
 	for _, key := range s.resyncs.attachment.Of(c) {
 		trigger(s.cfg.L, s.taskSync, syncKey{arc: key})
 	}

@@ -141,7 +141,7 @@ func BenchmarkGraphChannelChange(b *testing.B) {
 			defer func() { lo.Must0(stop()) }()
 			var handled atomic.Int64
 			disconnect := g.Observe().
-				OnChange(func(_ context.Context, r graph.Changes) {
+				OnChange(func(r graph.Changes) {
 					for c := range r {
 						if strings.HasPrefix(c.Value.Name, "raw") {
 							handled.Add(1)

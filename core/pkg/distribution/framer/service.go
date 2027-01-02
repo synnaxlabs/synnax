@@ -299,7 +299,7 @@ func (s *Service) ControlStates() []writer.ControlState {
 
 // OnControlUpdate calls handler with each batch of control transfers between writers.
 func (s *Service) OnControlUpdate(
-	handler func(context.Context, writer.ControlUpdate),
+	handler func(writer.ControlUpdate),
 ) observe.Disconnect {
 	return s.writer.OnControlUpdate(handler)
 }

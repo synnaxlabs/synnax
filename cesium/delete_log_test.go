@@ -65,7 +65,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		}, opts...)...))
 		stop = StartRun(db.Run)
-		db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
+		db.OnHistoryChange(func(c cesium.HistoryChange) {
 			changesMu.Lock()
 			defer changesMu.Unlock()
 			changes = append(changes, c)

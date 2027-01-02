@@ -860,7 +860,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		var changes []cesium.HistoryChange
 		DeferCleanup(db.OnHistoryChange(
-			func(_ context.Context, c cesium.HistoryChange) {
+			func(c cesium.HistoryChange) {
 				changes = append(changes, c)
 			},
 		))
@@ -902,7 +902,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			}
 			var changes []cesium.HistoryChange
 			DeferCleanup(db.OnHistoryChange(
-				func(_ context.Context, c cesium.HistoryChange) {
+				func(c cesium.HistoryChange) {
 					changes = append(changes, c)
 				},
 			))
@@ -1106,7 +1106,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		"its clock takes out of view, once", func(ctx SpecContext) {
 		var changes []cesium.HistoryChange
 		DeferCleanup(db.OnHistoryChange(
-			func(_ context.Context, c cesium.HistoryChange) {
+			func(c cesium.HistoryChange) {
 				changes = append(changes, c)
 			},
 		))

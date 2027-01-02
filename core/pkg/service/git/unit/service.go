@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -155,7 +155,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 
 // watch marks the units as stale on each change of o.
 func (s *Service) watch[T any](o observe.Observable[T]) {
-	s.stop = append(s.stop, o.OnChange(func(context.Context, T) {
+	s.stop = append(s.stop, o.OnChange(func(T) {
 		select {
 		case s.stale <- struct{}{}:
 		default:
@@ -170,7 +170,7 @@ func (s *Service) Run(ctx context.Context) error {
 	close(s.ready)
 	for {
 		if changed {
-			s.changes.Notify(ctx, listKey)
+			s.changes.Notify(listKey)
 		}
 		select {
 		case <-ctx.Done():

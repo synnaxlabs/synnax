@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -364,7 +364,7 @@ var _ = Describe("Storage", func() {
 		ch := createTyped(ctx, node.DB, svc, telem.Float64T)
 		writeSamples(ctx, node.Storage.TS, ch.Key())
 		// A Core always has readers of the commits, which order their delivery.
-		DeferCleanup(node.DB.Observe().OnChange(func(context.Context, gorp.Commit) {}))
+		DeferCleanup(node.DB.Observe().OnChange(func(gorp.Commit) {}))
 		tsFS.SetOptions(WithFailWriteAt())
 		Eventually(async(func() error {
 			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {

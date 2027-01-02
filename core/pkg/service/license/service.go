@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -204,7 +204,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err := s.removeNumeric(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.load(ctx); err != nil {
+	if err := s.load(); err != nil {
 		return nil, err
 	}
 	if cfg.Key == "" {
@@ -239,7 +239,7 @@ func (s *Service) Close() error {
 
 // OnChange calls handler with ResourceKey each time the value Retrieve returns may have
 // changed.
-func (s *Service) OnChange(handler func(context.Context, string)) observe.Disconnect {
+func (s *Service) OnChange(handler func(string)) observe.Disconnect {
 	return s.changes.OnChange(handler)
 }
 
@@ -305,7 +305,7 @@ func (s *Service) Activate(ctx context.Context, key string) (Info, error) {
 	if err := s.cfg.Set(ctx, entryKey(lic.Jti), []byte(key)); err != nil {
 		return Info{}, err
 	}
-	if err := s.load(ctx); err != nil {
+	if err := s.load(); err != nil {
 		return Info{}, err
 	}
 	s.logState()
@@ -318,7 +318,7 @@ func (s *Service) Deactivate(ctx context.Context, jti uuid.UUID) (Info, error) {
 	if err := s.cfg.Delete(ctx, entryKey(jti)); err != nil {
 		return Info{}, err
 	}
-	if err := s.load(ctx); err != nil {
+	if err := s.load(); err != nil {
 		return Info{}, err
 	}
 	s.logState()
@@ -432,7 +432,7 @@ func (s *Service) removeNumeric(ctx context.Context) error {
 // load applies the stored key that fits this machine. A key that still applies wins
 // over one that no longer does, then the most recently issued wins, then the one that
 // ends last.
-func (s *Service) load(ctx context.Context) error {
+func (s *Service) load() error {
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
 	chosen, err := s.pick(s.cfg.Version)
@@ -442,7 +442,7 @@ func (s *Service) load(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.info = chosen
 	s.mu.Unlock()
-	s.changes.Notify(ctx, ResourceKey)
+	s.changes.Notify(ResourceKey)
 	return nil
 }
 
@@ -644,7 +644,7 @@ func (s *Service) monitor(ctx context.Context) {
 			continue
 		}
 		if wasBehind {
-			if err := s.load(ctx); err != nil {
+			if err := s.load(); err != nil {
 				if ctx.Err() == nil {
 					s.cfg.L.Warn("failed to reload the license", zap.Error(err))
 				}

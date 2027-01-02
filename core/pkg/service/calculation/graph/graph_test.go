@@ -626,7 +626,7 @@ var _ = Describe("Graph", func() {
 					Expect(statuses).To(BeEmpty())
 					var batches atomic.Int64
 					handled := make(chan struct{}, 1)
-					g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+					g.Observe().OnChange(func(r graph.Changes) {
 						batches.Add(1)
 						if batchWrites(r, "hy_cycle_after") {
 							handled <- struct{}{}
@@ -1336,7 +1336,7 @@ var _ = Describe("Graph", func() {
 					settle(ctx, "rc_unres_chain_settle")
 					told := make(chan struct{}, 1)
 					defer g.Observe().
-						OnChange(func(_ context.Context, r graph.Changes) {
+						OnChange(func(r graph.Changes) {
 							if batchWrites(r, "rc_unres_chain_c2") {
 								select {
 								case told <- struct{}{}:
@@ -1644,7 +1644,7 @@ var _ = Describe("Graph", func() {
 				}))
 				g := openGraph(ctx)
 				statusCommitted := make(chan bool, 16)
-				g.Observe().OnChange(func(ctx context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					for range r {
 					}
 					_, ok := fetchStatus(ctx, calc.Key())
@@ -1668,7 +1668,7 @@ var _ = Describe("Graph", func() {
 				}))
 				g := openGraph(ctx)
 				repaired := make(chan bool, 16)
-				g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					if batchWrites(r, "obs_repair_dep") {
 						repaired <- batchWrites(r, "obs_repair")
 					}
@@ -1708,10 +1708,7 @@ var _ = Describe("Graph", func() {
 			)
 			// The Graph notifies after it derives the data type and before it writes
 			// it.
-			DeferCleanup(g.Observe().OnChange(func(
-				ctx context.Context,
-				r graph.Changes,
-			) {
+			DeferCleanup(g.Observe().OnChange(func(r graph.Changes) {
 				defer GinkgoRecover()
 				if batchWrites(r, "retype_race_after") {
 					settled <- struct{}{}
@@ -1966,7 +1963,7 @@ var _ = Describe("Graph", func() {
 				// first dependency can still arrive here, after the graph marked the
 				// channel invalid. Only the batch that restores the dependency carries
 				// the clear this spec must outlive.
-				g.Observe().OnChange(func(ctx context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					if !batchRestores(r, broken) {
 						return
 					}
@@ -2068,7 +2065,7 @@ var _ = Describe("Graph", func() {
 					depDeleted = make(chan struct{})
 					once       sync.Once
 				)
-				g.Observe().OnChange(func(_ context.Context, r graph.Changes) {
+				g.Observe().OnChange(func(r graph.Changes) {
 					for c := range r {
 						if c.Kind == gorp.ChangeDelete && c.Key == dep.Key() {
 							once.Do(func() { close(depDeleted) })

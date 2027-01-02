@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package status_test
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"sync"
@@ -1368,7 +1367,7 @@ var _ = Describe("Status", Ordered, func() {
 			Expect(w.Set(ctx, s)).To(Succeed())
 			called := false
 			svc.Observe().
-				OnChange(func(context.Context, gorp.TxReader[status.Key, *status.Status[any]]) {
+				OnChange(func(gorp.TxReader[status.Key, *status.Status[any]]) {
 					called = true
 				})
 			Expect(tx.Commit(ctx)).To(Succeed())
@@ -1380,7 +1379,7 @@ var _ = Describe("Status", Ordered, func() {
 		It("Should return the status that a commit sets", func(ctx SpecContext) {
 			var keys []status.Key
 			DeferCleanup(
-				db.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+				db.Observe().OnChange(func(c gorp.Commit) {
 					for ch := range svc.Changes(c) {
 						keys = append(keys, ch.Key)
 					}

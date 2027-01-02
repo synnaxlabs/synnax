@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -497,7 +497,7 @@ var _ = Describe("Teardown", func() {
 		// The unbuffered stream blocks the republish write until the client
 		// receives, holding a Send in flight across the disconnect below.
 		attemptsBefore := stream.attempts.Load()
-		external.Notify(tCtx, struct{}{})
+		external.Notify(struct{}{})
 		Eventually(func() int64 {
 			return stream.attempts.Load()
 		}).Should(BeNumerically(">", attemptsBefore))
@@ -529,7 +529,7 @@ var _ = Describe("Teardown", func() {
 		Expect(client.CloseSend()).To(Succeed())
 		Eventually(errs).Should(Receive())
 		attempts := stream.attempts.Load()
-		external.Notify(tCtx, struct{}{})
+		external.Notify(struct{}{})
 		Consistently(func() int64 {
 			return stream.attempts.Load()
 		}).Should(Equal(attempts))

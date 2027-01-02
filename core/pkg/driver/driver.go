@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -659,7 +659,7 @@ func (d *Driver) loaded() bool {
 
 // onLicenseChange restarts the Driver when the Core becomes licensed, so it registers
 // at once instead of after its retry backoff.
-func (d *Driver) onLicenseChange(context.Context, string) {
+func (d *Driver) onLicenseChange(string) {
 	licensed := d.cfg.License.Retrieve().State == license.StateOk
 	if d.licensed.Swap(licensed) || !licensed {
 		return

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package gorp
 
 import (
-	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -66,7 +65,7 @@ type ticket struct {
 	done chan struct{}
 }
 
-func (d *delivery) OnChange(reader func(context.Context, Commit)) observe.Disconnect {
+func (d *delivery) OnChange(reader func(Commit)) observe.Disconnect {
 	d.connected.Add(1)
 	disconnect := d.observer.OnChange(reader)
 	return sync.OnceFunc(func() {
@@ -105,7 +104,7 @@ func (d *delivery) pending() bool {
 
 // run delivers the transaction of state as the commit of t, after the commit before t
 // delivers.
-func (d *delivery) run(ctx context.Context, t ticket, state *txState) {
+func (d *delivery) run(t ticket, state *txState) {
 	if t.done == nil {
 		return
 	}
@@ -114,7 +113,7 @@ func (d *delivery) run(ctx context.Context, t ticket, state *txState) {
 	if t.prev != nil {
 		<-t.prev
 	}
-	d.observer.Notify(ctx, Commit{
+	d.observer.Notify(Commit{
 		Seq:      t.seq,
 		Changes:  state.changes.list(),
 		attached: state.attached,

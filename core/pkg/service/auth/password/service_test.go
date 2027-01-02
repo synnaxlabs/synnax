@@ -248,7 +248,6 @@ var _ = Describe("Service", func() {
 		It("Should notify after a committed change", func(ctx SpecContext) {
 			changed := make(chan password.Key, 1)
 			DeferCleanup(svc.Observe().OnChange(func(
-				_ context.Context,
 				r gorp.TxReader[password.Key, *password.Password],
 			) {
 				for c := range r {

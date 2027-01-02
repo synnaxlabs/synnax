@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -435,7 +435,7 @@ var _ = Describe("Task", Ordered, func() {
 	collect := func() *[]frame {
 		GinkgoHelper()
 		var frames []frame
-		DeferCleanup(svc.OnAction(func(_ context.Context, f frame) {
+		DeferCleanup(svc.OnAction(func(f frame) {
 			frames = append(frames, f)
 		}))
 		return &frames
@@ -2299,7 +2299,6 @@ var _ = Describe("Task", Ordered, func() {
 				reported := make(chan struct{})
 				var once sync.Once
 				DeferCleanup(stat.Observe().OnChange(func(
-					_ context.Context,
 					changes gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range changes {
@@ -2371,7 +2370,6 @@ var _ = Describe("Task", Ordered, func() {
 				reported := make(chan struct{})
 				var once sync.Once
 				DeferCleanup(stat.Observe().OnChange(func(
-					_ context.Context,
 					changes gorp.TxReader[status.Key, *status.Status[any]],
 				) {
 					for ch := range changes {
@@ -2564,7 +2562,7 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(w.Create(ctx, t)).To(Succeed())
 			called := false
 			svc.Observe().
-				OnChange(func(ctx context.Context, _ gorp.TxReader[task.Key, *task.Task]) {
+				OnChange(func(_ gorp.TxReader[task.Key, *task.Task]) {
 					called = true
 				})
 			Expect(tx.Commit(ctx)).To(Succeed())

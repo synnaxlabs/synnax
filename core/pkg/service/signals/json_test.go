@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -140,11 +140,9 @@ var _ = Describe("JSON", func() {
 				Expect(ch.DataType).To(Equal(telem.JSONT))
 			},
 		)
-		It("Should publish an emitted value as a single JSON sample", func(
-			ctx SpecContext,
-		) {
+		It("Should publish an emitted value as a single JSON sample", func() {
 			v := jsonPayload{Name: "cat", Value: 12.5}
-			obs.Notify(ctx, v)
+			obs.Notify(v)
 			var res framer.StreamerResponse
 			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 			Expect(res.Frame.KeysSlice()).To(ConsistOf(ch.Key()))
@@ -156,8 +154,8 @@ var _ = Describe("JSON", func() {
 			}
 			Expect(samples).To(ConsistOf(v))
 		})
-		It("Should drop a value that cannot be marshaled", func(ctx SpecContext) {
-			obs.Notify(ctx, jsonPayload{Name: "cat", Value: math.Inf(1)})
+		It("Should drop a value that cannot be marshaled", func() {
+			obs.Notify(jsonPayload{Name: "cat", Value: math.Inf(1)})
 			Consistently(responses.Outlet()).ShouldNot(Receive())
 		})
 	})

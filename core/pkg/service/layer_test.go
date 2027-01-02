@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -136,6 +137,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/hookkv"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -2660,7 +2662,7 @@ var _ = Describe("LayerConfig", func() {
 		defer cancel()
 		// Open creates the folder of the metrics channels after the tasks and devices.
 		DeferCleanup(node.DB.Observe().OnChange(
-			func(_ context.Context, c gorp.Commit) {
+			func(c gorp.Commit) {
 				if slices.ContainsFunc(c.Changes, func(ch gorp.Change) bool {
 					return ch.Record.Table == "group" &&
 						bytes.Contains(ch.Value, []byte("Metrics"))
@@ -2676,7 +2678,7 @@ var _ = Describe("LayerConfig", func() {
 	It("Should save the late data of Sift under the ctx of Close", func(
 		ctx SpecContext,
 	) {
-		node := testutil.NewNode(ctx)
+		node, _ := newHookedNode(ctx)
 		first := MustOpenContext(svclayer.Open(ctx, node))
 		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
 		stream := task.Task{Name: "Stream", Type: sift.StreamTaskType}
@@ -2724,17 +2726,23 @@ var _ = Describe("LayerConfig", func() {
 		}
 		store(10)
 		store(5, 6)
-		type closeMarker struct{}
-		var saves []bool
-		defer node.DB.Observe().OnChange(func(ctx context.Context, c gorp.Commit) {
+		// A commit calls its readers after its hook, on the same goroutine.
+		var (
+			hooked atomic.Bool
+			saves  []bool
+		)
+		defer node.DB.Observe().OnChange(func(c gorp.Commit) {
+			underClose := hooked.Swap(false)
 			for _, change := range c.Changes {
 				if change.Record.Key == sift.ProgressKey(stream.Key) {
-					saves = append(saves, ctx.Value(closeMarker{}) != nil)
+					saves = append(saves, underClose)
 				}
 			}
 		})()
-		Expect(second.Close(context.WithValue(ctx, closeMarker{}, true))).
-			To(Succeed())
+		Expect(second.Close(hookkv.WithHook(ctx, func(commit func() error) error {
+			hooked.Store(true)
+			return commit()
+		}))).To(Succeed())
 		Expect(saves).To(HaveExactElements(BeTrue()))
 
 		third := MustOpenContext(svclayer.Open(ctx, node))

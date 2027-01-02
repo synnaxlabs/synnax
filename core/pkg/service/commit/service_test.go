@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -10,7 +10,6 @@
 package commit_test
 
 import (
-	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -92,7 +91,6 @@ var _ = Describe("Observe", func() {
 		stand3 := createProject(ctx)
 		var changed []commit.Key
 		DeferCleanup(svc.Observe().OnChange(func(
-			_ context.Context,
 			r gorp.TxReader[commit.Key, *commit.Commit],
 		) {
 			for c := range r {

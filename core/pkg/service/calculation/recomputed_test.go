@@ -80,7 +80,7 @@ var _ = Describe("Recomputed", func() {
 		ctx SpecContext, f func(w calculation.Writer) error,
 	) (keys []channel.Key) {
 		GinkgoHelper()
-		stop := db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		stop := db.Observe().OnChange(func(c gorp.Commit) {
 			keys = append(keys, svc.Recomputed(c)...)
 		})
 		defer stop()
@@ -156,7 +156,7 @@ var _ = Describe("Recomputed", func() {
 			},
 		})
 		var keys []channel.Key
-		stop := db.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
+		stop := db.Observe().OnChange(func(c gorp.Commit) {
 			keys = append(keys, svc.Recomputed(c)...)
 		})
 		defer stop()

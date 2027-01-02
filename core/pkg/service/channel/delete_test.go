@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -44,7 +44,7 @@ var _ = Describe("Delete", Ordered, ContinueOnFailure, func() {
 		db = node.DB
 		svc = openService(ctx, node)
 		// Each commit's delivery waits for the one before it while a reader observes.
-		DeferCleanup(db.Observe().OnChange(func(context.Context, gorp.Commit) {}))
+		DeferCleanup(db.Observe().OnChange(func(gorp.Commit) {}))
 	})
 	write := func(ctx context.Context, f func(channel.Writer) error) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error { return f(svc.NewWriter(tx)) })

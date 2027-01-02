@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -415,7 +415,7 @@ func (s *Service) openWriter(
 	w.InFrom(requests)
 	w.OutTo(responses)
 	o := confluence.NewObservableSubscriber[framer.WriterResponse]()
-	o.OnChange(func(_ context.Context, response framer.WriterResponse) {
+	o.OnChange(func(response framer.WriterResponse) {
 		if response.Err != nil {
 			s.cfg.L.Error("failed to write metrics to node", zap.Error(response.Err))
 		}

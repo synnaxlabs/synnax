@@ -779,7 +779,6 @@ var _ = Describe("Create", func() {
 			grantAll(ctx, u, createNeeds(t)...)
 			var keys []string
 			DeferCleanup(svc.Task.OnAction(func(
-				_ context.Context,
 				f actions.Scoped[task.Key, task.Action],
 			) {
 				keys = append(keys, f.DispatchKey)
