@@ -7,18 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/enumeration/Entries.css";
-
 import { color, enumeration } from "@synnaxlabs/client";
 import { Color as BaseColor } from "@synnaxlabs/lyra/color";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { color as xcolor, deep, id, type xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
@@ -88,35 +83,9 @@ const nextValue = (rows: Input.TableCell[][]): number =>
     ? 0
     : Math.max(...rows.map((r) => Math.floor(Number(r[VALUE])))) + 1;
 
-interface WarningsProps {
-  warnings: string[];
-}
-
-const Warnings = ({ warnings }: WarningsProps): ReactElement => (
-  <Tooltip.Dialog location="bottom">
-    <Flex.Box y gap="tiny">
-      {warnings.map((w) => (
-        <Text.Text key={w} level="small">
-          {w}
-        </Text.Text>
-      ))}
-    </Flex.Box>
-    <span
-      role="img"
-      aria-label={warnings.join(" ")}
-      className={CSS.BE("entries", "warning")}
-    >
-      <Status.Indicator variant="warning">
-        <Icon.Warning />
-      </Status.Indicator>
-    </span>
-  </Tooltip.Dialog>
-);
-
 interface ColorCellProps extends Input.TableCellProps<color.Ref | undefined> {
   /** The name of a named color, or the hex digits of a fixed one. */
   text: string;
-  warnings: string[];
 }
 
 const ColorCell = ({
@@ -126,7 +95,6 @@ const ColorCell = ({
   variant,
   "aria-label": label,
   text,
-  warnings,
 }: ColorCellProps): ReactElement => (
   <BaseColor.HexText
     text={text}
@@ -151,7 +119,6 @@ const ColorCell = ({
         {value?.type === "fixed" && "#"}
       </>
     }
-    endContent={warnings.length > 0 ? <Warnings warnings={warnings} /> : undefined}
     onChange={(next) => onChange({ type: "fixed", value: next })}
     onClear={() => onChange(undefined)}
   />
@@ -180,7 +147,7 @@ export interface TableProps extends Pick<Input.TableProps, "autoFocus"> {
  * Edits a list of entries as a grid of name, value, color, and abnormal. A value that
  * another entry has stays in its cell, marked and unsent. It saves when the user's own
  * edit frees it, and the cell shows the stored value again when another user frees it.
- * An entry that is hard to tell apart from the others shows a warning in its color.
+ * An entry that is hard to tell apart from the others shows a warning on its color.
  */
 export const Table = ({
   value,
@@ -281,7 +248,17 @@ export const Table = ({
     onChange({ changed: freed, added: [], removed: [shown[i].key] });
   };
 
+  const warningsAt = (row: number): string[] => {
+    const entry = value[row];
+    if (entry == null) return [];
+    return check(entry, value, resolvePair);
+  };
+
   const cellStatus = ({ x, y }: xy.XY): Status.Crude | undefined => {
+    if (x === COLOR) {
+      const message = warningsAt(y).join(" ");
+      return message === "" ? undefined : { variant: "warning", message };
+    }
     const entry = shown[y];
     if (x !== VALUE || entry == null) return undefined;
     const v = entry.value;
@@ -297,12 +274,6 @@ export const Table = ({
       variant: "error",
       message: `${name} has the value ${v}. Each entry needs its own value.`,
     };
-  };
-
-  const warningsAt = (row: number): string[] => {
-    const entry = value[row];
-    if (entry == null) return [];
-    return check(entry, value, resolvePair);
   };
 
   const renderHaulPreview = (row: number): ReactElement => {
@@ -327,13 +298,7 @@ export const Table = ({
       parse={parseColor}
       width={24}
     >
-      {(props) => (
-        <ColorCell
-          {...props}
-          text={colorText(props.value)}
-          warnings={warningsAt(props.row)}
-        />
-      )}
+      {(props) => <ColorCell {...props} text={colorText(props.value)} />}
     </Input.TableColumn>
   );
 

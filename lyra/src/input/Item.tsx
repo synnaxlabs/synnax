@@ -62,9 +62,9 @@ const isMarked = (variant?: Status.Variant): boolean =>
 
 /**
  * Resolves the status props of a control in an {@link Item}. The control's own props
- * win, except its tooltip: when the item has no help text, the item's error or warning
- * shows in the tooltip. That tooltip stays mounted while it is empty, so a status that
- * comes or goes never remounts the control.
+ * win, except its tooltip. When neither help text nor another text shows the message of
+ * the item's error or warning, it shows in the tooltip. That tooltip stays mounted
+ * while it is empty, so a status that comes or goes never remounts the control.
  *
  * @param props - The status props of the control.
  * @param bordered - Whether the control has a border at rest. A bordered control takes
@@ -84,12 +84,11 @@ export const useItemStatus = (
   };
   const marked = isMarked(status);
   if (marked && (bordered || helpTextHidden)) resolved.status = props.status ?? status;
-  if (!helpTextHidden) {
+  if (messageID != null)
     resolved["aria-describedby"] =
       props["aria-describedby"] ??
       (primitive.isNonZero(message) ? messageID : undefined);
-    return resolved;
-  }
+  if (!helpTextHidden || messageID != null) return resolved;
   const tip = marked && primitive.isNonZero(message) ? message : undefined;
   if (tip == null && props.tooltip != null) return resolved;
   // A text element tip, unlike a string, never names an icon-only control.
@@ -159,7 +158,7 @@ export const Item = ({
     labelID: labelShown ? labelID : undefined,
     status,
     message: helpText,
-    messageID,
+    messageID: showHelpText ? messageID : undefined,
     helpTextHidden: !showHelpText,
   };
   if (!labelShown && !showHelpText)

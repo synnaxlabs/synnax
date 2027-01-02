@@ -245,7 +245,9 @@ describe("Scale.Editor", () => {
     await renderEditor(key);
     commit("Raw (V) 1", "5");
     expect(
-      await screen.findByText("Each raw reading must be higher than the one before it"),
+      await screen.findByText(
+        "Raw (V) 2: Each raw reading must be higher than the one before it",
+      ),
     ).toBeTruthy();
     expect((await stored(key)).curve).toEqual(curve);
   });

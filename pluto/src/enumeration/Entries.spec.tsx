@@ -396,21 +396,31 @@ describe("Enumeration.Table", () => {
       expect(pasted.color).toEqual(typed.color);
     });
 
-    it("should show an entry's warnings on its color cell, not as a mark", () => {
+    it("should show a repeated value before the warnings of the colors", () => {
+      renderTable({ initial: [createEntry("Open", 0), createEntry("Open", 1)] });
+      commit(input("Value 2"), "0");
+      const line = screen.getByText(/^Value 2: Open has the value 0/);
+      expect(line.parentElement?.textContent).toContain("(2 more warnings)");
+    });
+
+    it("should name the color cell of an entry with a warning, not as an error", () => {
       renderTable({ initial: [createEntry("", 0)] });
-      expect(screen.getByLabelText(/It has no name/)).toBeTruthy();
+      expect(
+        screen.getByText("Color 1: It has no name, so only its color shows it."),
+      ).toBeTruthy();
+      expect(screen.queryByRole("img")).toBeNull();
       expect(marked(input("Color 1"))).toBe(false);
     });
 
     it("should warn about entries that have the same name", () => {
       renderTable({ initial: [createEntry("Open", 0), createEntry("Open", 1)] });
-      expect(screen.getAllByLabelText(/Another entry has its name/)).toHaveLength(2);
+      expect(screen.getAllByText(/Another entry has its name/)).toHaveLength(2);
     });
 
     it("should warn about a color that is hard to see on the canvas", () => {
       const fixed = { type: "fixed" as const, value: color.construct("#ffffff") };
       renderTable({ initial: [createEntry("Off", 0, { color: fixed })] });
-      expect(screen.getByLabelText(/hard to see in the light theme/)).toBeTruthy();
+      expect(screen.getByText(/hard to see in the light theme/)).toBeTruthy();
     });
 
     it("should name the entry whose color looks the same with color blindness", () => {
@@ -425,9 +435,9 @@ describe("Enumeration.Table", () => {
         ],
       });
       expect(
-        screen.getByLabelText(/With color blindness, its color looks like Running/),
+        screen.getByText(/With color blindness, its color looks like Running/),
       ).toBeTruthy();
-      expect(screen.queryByLabelText(/almost the color of/)).toBeNull();
+      expect(screen.queryByText(/almost the color of/)).toBeNull();
     });
 
     it("should name the entry whose color is almost the same", () => {
@@ -441,12 +451,12 @@ describe("Enumeration.Table", () => {
           createEntry("Running", 1, { color: fixed("#2e7e32") }),
         ],
       });
-      expect(screen.getByLabelText(/almost the color of Running/)).toBeTruthy();
+      expect(screen.getByText(/almost the color of Running/)).toBeTruthy();
     });
 
     it("should not check the color of an entry with no color", () => {
       renderTable({ initial: [createEntry("Off", 0)] });
-      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.queryByText(/^Color 1: /)).toBeNull();
     });
 
     it("should not warn about an alarm color on an abnormal entry", () => {
@@ -454,13 +464,13 @@ describe("Enumeration.Table", () => {
       renderTable({
         initial: [createEntry("Fault", 0, { color: fixed, abnormal: true })],
       });
-      expect(screen.queryByLabelText(/reads as an alarm/)).toBeNull();
+      expect(screen.queryByText(/reads as an alarm/)).toBeNull();
     });
 
     it("should warn about an alarm color on an entry that is not abnormal", () => {
       const fixed = { type: "fixed" as const, value: ALARM };
       renderTable({ initial: [createEntry("Locked out", 0, { color: fixed })] });
-      expect(screen.getByLabelText(/reads as an alarm/)).toBeTruthy();
+      expect(screen.getByText(/reads as an alarm/)).toBeTruthy();
     });
   });
 
@@ -535,10 +545,8 @@ describe("Enumeration.Table", () => {
         },
         live,
       );
-      expect(
-        await screen.findByLabelText(/hard to see in the dark theme/),
-      ).toBeTruthy();
-      expect(screen.queryByLabelText(/hard to see in the light theme/)).toBeNull();
+      expect(await screen.findByText(/hard to see in the dark theme/)).toBeTruthy();
+      expect(screen.queryByText(/hard to see in the light theme/)).toBeNull();
     });
   });
 });

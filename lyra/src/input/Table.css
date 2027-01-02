@@ -15,6 +15,44 @@
     --pluto-input-table-action-width: 5rem;
 }
 
+.lyra-input__table-frame {
+    width: 100%;
+    min-width: 0;
+
+    /* Keeps the layers of the cells and the status line in the table. */
+    isolation: isolate;
+
+    &:has(> .lyra-input__table-status:not(:empty)) {
+        /* Cuts the cover of the status line at the end of the table. */
+        overflow-y: clip;
+
+        /* A cell that takes focus scrolls clear of the status line, which stops above
+           the padding of the area that scrolls. */
+        & tbody :is(input, button) {
+            scroll-margin-bottom: 12rem;
+        }
+    }
+}
+
+/* Under the grid, outside its scroll box. It stays in view at the bottom of a longer
+   area that scrolls the whole table. */
+.lyra-input__table-status:not(:empty) {
+    position: sticky;
+    bottom: 0;
+    z-index: 4;
+    padding: 0.5rem 0;
+    background: var(--pluto-gray-l0);
+
+    /* Covers the rows that show in the padding under the line. */
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 100% 0 auto;
+        height: 12rem;
+        background: inherit;
+    }
+}
+
 /* A table wider than its container scrolls. A scroll box clips an outset ring, so
    rings in it draw inset. */
 .lyra-input__table-scroll {

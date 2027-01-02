@@ -10,6 +10,7 @@
 export * from "@/input/Auto";
 export * from "@/input/Checkbox";
 export * from "@/input/DragButton";
+export * from "@/input/ErrorLine";
 export * from "@/input/HelpText";
 export * from "@/input/IconPicker";
 export * from "@/input/Item";

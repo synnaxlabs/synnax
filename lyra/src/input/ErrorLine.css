@@ -9,7 +9,11 @@
  * included in the file licenses/APL.txt.
  */
 
-/* An input's slots take no pointer, but the warning shows its tooltip. */
-.pluto-entries__warning {
-    pointer-events: auto;
+.lyra-input__error-line {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 0.5rem;
+
+    /* A long message wraps in the width of the grid or list, and never widens it. */
+    min-width: 0;
 }

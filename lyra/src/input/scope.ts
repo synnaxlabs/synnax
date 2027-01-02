@@ -16,9 +16,9 @@ export interface ItemContextValue {
   labelID?: string;
   status?: Status.Variant;
   message?: string;
-  /** The id of the help text that shows the message. */
+  /** The id of the text that shows the message. Without one, a tooltip shows it. */
   messageID?: string;
-  /** Whether the item has no help text, so its control shows the message. */
+  /** Whether the item has no help text, so its control shows the status. */
   helpTextHidden: boolean;
 }
 

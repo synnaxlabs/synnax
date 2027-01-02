@@ -161,16 +161,13 @@ const Table = ({ tableActions }: CurveProps): ReactElement => {
   const rawUnit = Form.useFieldValue(formPath.rawUnit);
   const scaledUnit = Form.useFieldValue(formPath.scaledUnit);
   const outOfOrder = value.findIndex(({ raw }, i) => i > 0 && raw <= value[i - 1].raw);
-  let reason: string | undefined;
-  if (value.length < 2) reason = "A table needs at least two points";
-  else if (outOfOrder !== -1)
-    reason = "Each raw reading must be higher than the one before it";
+  const tooFew = value.length < 2;
   return (
     <Input.Item
       label="Points"
       padHelpText={false}
-      helpText={reason}
-      status={reason == null ? undefined : "error"}
+      helpText={tooFew ? "A table needs at least two points" : undefined}
+      status={tooFew ? "error" : undefined}
       className={CSS.BE(CLASS, "table")}
     >
       <Flex.Box y gap="small">
@@ -184,8 +181,11 @@ const Table = ({ tableActions }: CurveProps): ReactElement => {
             createRow={nextPoint}
             rowLabel={(i) => (i + 1).toString()}
             cellStatus={({ x, y }) =>
-              x === 0 && y === outOfOrder && reason != null
-                ? { variant: "error", message: reason }
+              x === 0 && y === outOfOrder
+                ? {
+                    variant: "error",
+                    message: "Each raw reading must be higher than the one before it",
+                  }
                 : undefined
             }
             resourceName="point"

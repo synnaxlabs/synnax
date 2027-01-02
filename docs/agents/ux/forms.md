@@ -188,7 +188,8 @@ keeps the select.
   error is never only in a tooltip. The other controls of the row stay on the line of
   the input, and the text widens no input. A long reason, such as why the TLS proxy did
   not start, can go under the whole row. Some older rows still show the error on hover.
-  Do not copy them. This rule does not cover grid cells.
+  Do not copy them. A grid shows the errors of its cells in one line under it: see
+  "Table input".
 - A control with a border gets a red border on an error, and the value typed in an input
   with a border keeps its normal color. A control with no border, such as a text select
   or a button group, gets red text.
@@ -256,8 +257,10 @@ bound, a log precision, or the line plot X channel.
 - Enter moves down, Shift+Enter moves up, and Tab moves right.
 - Esc puts back the value the cell held when it took focus. A second Esc leaves the
   cell. Esc never commits typed text.
-- A cell with an error has a red frame, and its message shows on hover. Its typed value
-  keeps its normal color.
+- A cell with an error has a red frame, and its typed value keeps its normal color. One
+  line of text under the grid names the cell and gives the message ("Value 1: Value must
+  be at most 65535"). No row moves. With several errors, the line shows the first in row
+  order and counts the others ("(2 more errors)"). Warnings come after errors, in amber.
 - In a column whose values must differ, a value that another item has stays in its cell,
   marked and not sent. It saves when the user's own edit frees it. When another user
   frees it, the cell shows the stored value again. A pasted item with such a value saves
