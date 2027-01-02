@@ -1906,11 +1906,12 @@ func checkCompoundUnits[ASTNode antlr.ParserRuleContext](
 		operator := lo.Ternary(divides, "/", "*")
 		to, value := target.Unwrap().Unit, source.Unwrap().Unit
 		unit, from := atypes.OperatorUnit(ctx.Config, operator, to, value)
-		expression.CheckCancelledUnits(ctx, target, from, unit)
-		if from != nil &&
+		expression.CheckCancelledUnits(ctx, target, unit, from)
+		if unit == nil && !ctx.Config.UnitlessProducts &&
+			types.UnitsIncompatible(to, value) &&
 			(expression.CountsFromOffset(to) || expression.CountsFromOffset(value)) {
 			// The value can be a reading, which does not count from absolute zero.
-			unit = from
+			unit = &types.Unit{Name: to.Name + operator + value.Name}
 		}
 		source = types.WithUnit(source, unit)
 		if types.WriteConverts(unit, to) {

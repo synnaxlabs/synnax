@@ -185,8 +185,9 @@ func OperandUnit(op string, a, b *Unit) *Unit {
 // OperatorUnit returns the unit of a value in a and a value in b with the arithmetic
 // operator op between them. Only the operands of "*" and "/" can measure two things.
 // Units of one kind above and below the line cancel, and when all units cancel, the
-// result is a plain number. from is then the unit, such as Hz·ms or psi·s/ms, that the
-// number converts from, or nil when it keeps its size.
+// result is a plain number. from has the name of the units before they cancel, such as
+// Hz·ms or psi·s/ms. The number converts from it to PlainNumber. It is nil when the
+// number stays the same.
 func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 	power := 1.0
 	switch op {
@@ -203,25 +204,15 @@ func OperatorUnit(op string, a, b *Unit) (unit, from *Unit) {
 		a, b = common, common
 	}
 	factors := multiply(multiply(nil, a, 1), b, power)
-	whole := newUnit(factors)
-	if whole == nil || whole.Scale == 0 {
-		return whole, nil
+	kept, size := cancel(factors)
+	if d, rest, ok := measure(kept); ok && d.IsZero() && !isNumbered(kept) {
+		// Units of several kinds can cancel together, such as V·A/mW.
+		kept, size = nil, size*rest
 	}
-	from = &Unit{
-		Dimensions: whole.Dimensions, Scale: whole.Scale, Name: nameOf(factors),
+	if math.Abs(size-1) >= sizeTolerance {
+		from = &Unit{Name: nameOf(factors), Scale: size}
 	}
-	if whole.Dimensions.IsZero() && !isNumbered(factors) {
-		return nil, from
-	}
-	unit = newUnit(cancel(factors))
-	if unit.Scale == 0 {
-		// A unit that counts from an offset, such as °C, does not scale.
-		return whole, nil
-	}
-	if math.Abs(from.Scale/unit.Scale-1) < sizeTolerance {
-		return unit, nil
-	}
-	return unit, from
+	return newUnit(kept), from
 }
 
 // PlainNumber returns the unit of a number whose units cancel. It is the unit of no
@@ -273,6 +264,9 @@ type factor struct {
 	power float64
 }
 
+// size returns the size of f in SI units.
+func (f factor) size() float64 { return math.Pow(f.unit.Factor/f.unit.Divisor, f.power) }
+
 // multiply returns factors times u raised to power. Like factors join.
 func multiply(factors []factor, u *Unit, power float64) []factor {
 	if u == nil {
@@ -295,29 +289,36 @@ func multiply(factors []factor, u *Unit, power float64) []factor {
 func isGone(f factor) bool { return f.power == 0 }
 
 // cancel returns factors without the units of one kind that stand above and below the
-// line, such as the s and the ms of psi·s/ms. A frequency counts as one over a time.
-func cancel(factors []factor) []factor {
+// line, and the size that they had, such as 1000 for the s/ms of psi·s/ms. A frequency
+// counts as one over a time. Text that names no unit has no kind.
+func cancel(factors []factor) (kept []factor, size float64) {
 	measures := func(f factor) (unit.Kind, float64) {
 		if f.unit.Kind == unit.KindFrequency {
 			return unit.KindTime, -f.power
 		}
 		return f.unit.Kind, f.power
 	}
-	kept := slices.Clone(factors)
+	size = 1
+	take := func(f *factor, n float64) {
+		taken := factor{f.unit, math.Copysign(n, f.power)}
+		f.power -= taken.power
+		size *= taken.size()
+	}
+	kept = slices.Clone(factors)
 	for i := range kept {
 		for j := range i {
 			a, b := &kept[i], &kept[j]
 			kindA, powerA := measures(*a)
 			kindB, powerB := measures(*b)
-			if kindA != kindB || powerA*powerB >= 0 {
+			if kindA == "" || kindA != kindB || powerA*powerB >= 0 {
 				continue
 			}
 			shared := min(math.Abs(powerA), math.Abs(powerB))
-			a.power -= math.Copysign(shared, a.power)
-			b.power -= math.Copysign(shared, b.power)
+			take(a, shared)
+			take(b, shared)
 		}
 	}
-	return slices.DeleteFunc(kept, isGone)
+	return slices.DeleteFunc(kept, isGone), size
 }
 
 var (
@@ -524,7 +525,7 @@ func quantityOf(d Dimensions, size float64) (unit.Unit, bool) {
 func measure(factors []factor) (d Dimensions, size float64, ok bool) {
 	size = 1
 	for _, f := range factors {
-		size *= math.Pow(f.unit.Factor/f.unit.Divisor, f.power)
+		size *= f.size()
 	}
 	ok = size > 0 && size <= math.MaxFloat64
 	sum := func(of func(Dimensions) int8) int8 {

@@ -10,6 +10,8 @@
 package arc_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
@@ -243,6 +245,15 @@ var _ = Describe("Units of a calculation", func() {
 			"p_gauge * t_s / 2000ms", "t_s / 2000ms * p_gauge"),
 		Entry("a filter of a percent", "%", 1250.0,
 			"50pct * t_s / 2000ms", "t_s / 2000ms * 50pct"),
+		Entry("a filter of a unit that a person names", "widgets", 1250.0,
+			"n * t_s / 2000ms", "t_s / 2000ms * n"),
+		Entry("a filter of a difference in °C", "°C", 760.0,
+			"10degC + (tc - 20degC) * t_s / 2000ms",
+			"10degC + t_s / 2000ms * (tc - 20degC)"),
+		Entry("a reading in °C times a rate and a time", "°C", 50.0,
+			"tc * 2hz * 500ms", "2hz * 500ms * tc"),
+		Entry("the root of a value", "psi^0.5", 25*math.Sqrt(50),
+			"p_psi ^ 0.5 * t_s / 2000ms", "t_s / 2000ms * p_psi ^ 0.5"),
 		Entry("a volume from a flow", "L", 50*50/60.0, "q_lpm * t_s", "t_s * q_lpm"),
 		Entry("a distance from a speed", "km", 50*50/3600.0,
 			"d_km / 1h * t_s", "d_km * t_s / 1h", "t_s / 1h * d_km"),

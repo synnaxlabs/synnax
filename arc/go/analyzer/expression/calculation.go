@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
@@ -384,15 +383,17 @@ func CheckOperandUnits[T antlr.ParserRuleContext](
 	}
 }
 
-// CheckCancelledUnits checks the result of an operator, of type t, that converts from
-// the unit from to the unit to, or to a plain number for nil. A nil from converts
-// nothing.
+// CheckCancelledUnits checks the result of an operator, of type t, in which units
+// cancel. unit and from are what types.OperatorUnit returns for the operator.
 func CheckCancelledUnits[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	t types.Type,
-	from, to *types.Unit,
+	unit, from *types.Unit,
 ) {
-	to = lo.CoalesceOrEmpty(to, types.PlainNumber())
+	to := types.PlainNumber()
+	if unit != nil {
+		to.Name = unit.Name
+	}
 	source, target := types.WithUnit(t, from), types.WithUnit(t, to)
 	ReportConversion(ctx, ctx.AST, source, target)
 	if integersTruncate(ctx, source, target) {

@@ -268,19 +268,18 @@ var _ = Describe("CheckOperandUnits", func() {
 })
 
 var _ = Describe("CheckCancelledUnits", func() {
-	DescribeTable("a result that converts",
+	DescribeTable("a product in a and b",
 		func(
 			bCtx SpecContext,
 			t types.Type,
-			from, to string,
+			a, b string,
 			expected ...diagnostics.ErrorCode,
 		) {
 			expr := MustSucceed(parser.ParseExpression("x * y"))
 			root := symbol.NewRoot(nil, nil, symbol.WithConversionsReported())
 			ctx := acontext.NewRoot(bCtx, expr, root)
-			expression.CheckCancelledUnits(
-				ctx, t, types.ReadUnit(from), types.ReadUnit(to),
-			)
+			unit, from := types.OperatorUnit("*", types.ReadUnit(a), types.ReadUnit(b))
+			expression.CheckCancelledUnits(ctx, t, unit, from)
 			found := lo.Map(
 				*ctx.Diagnostics,
 				func(d diagnostics.Diagnostic, _ int) diagnostics.ErrorCode {
@@ -289,15 +288,15 @@ var _ = Describe("CheckCancelledUnits", func() {
 			)
 			Expect(found).To(ConsistOf(expected))
 		},
-		Entry("a decimal", types.F64(), "Hz·ms", "", codes.UnitConverted.Code),
+		Entry("a decimal", types.F64(), "Hz", "ms", codes.UnitConverted.Code),
 		Entry("an integer by a whole factor",
-			types.I64(), "kHz·s", "", codes.UnitConverted.Code),
-		Entry("an integer by a factor that is not whole", types.I64(), "Hz·ms", "",
+			types.I64(), "kHz", "s", codes.UnitConverted.Code),
+		Entry("an integer by a factor that is not whole", types.I64(), "Hz", "ms",
 			codes.UnitConverted.Code, codes.UnitPrecisionLoss.Code),
 		Entry("an integer by a whole factor to a unit",
-			types.I64(), "psi·s/ms", "psi", codes.UnitConverted.Code),
+			types.I64(), "psi·s", "1/ms", codes.UnitConverted.Code),
 		Entry("an integer by a factor that is not whole to a unit",
-			types.I64(), "L·s/min", "L",
+			types.I64(), "L/min", "s",
 			codes.UnitConverted.Code, codes.UnitPrecisionLoss.Code),
 		Entry("no unit", types.I64(), "", ""),
 	)

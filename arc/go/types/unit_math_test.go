@@ -329,6 +329,8 @@ var _ = Describe("Unit math", func() {
 			"*", read("1/V"), read("mV"), "mV/V", 0.001),
 		Entry("a speed times a time, over a turn",
 			"/", read("rpm·s"), read("rev"), "rpm·s/rev", 1.0/60),
+		Entry("an energy over another one, and two times", "*", read("psi·L·s"),
+			read("1/(J·ms)"), "psi·L·s/(J·ms)", 6894.757293168361),
 	)
 
 	DescribeTable("Units of one kind above and below the line",
@@ -336,7 +338,8 @@ var _ = Describe("Unit math", func() {
 			u, whole := types.OperatorUnit(op, a, b)
 			Expect(u).To(HaveField("Name", name))
 			Expect(whole).To(HaveField("Name", from))
-			Expect(types.UnitFactor(whole, u)).To(BeNumerically("~", size, 1e-12*size))
+			Expect(types.UnitFactor(whole, types.PlainNumber())).
+				To(BeNumerically("~", size, 1e-12*size))
 		},
 		Entry("two times", "/", read("psi·s"), read("ms"), "psi", "psi·s/ms", 1000.0),
 		Entry("a flow times a time",
@@ -354,6 +357,12 @@ var _ = Describe("Unit math", func() {
 			"/", read("(mV/V)·s"), read("ms"), "mV/V", "(mV/V)·s/ms", 1000.0),
 		Entry("a gauge pressure",
 			"/", read("psig·s"), read("ms"), "psig", "psig·s/ms", 1000.0),
+		Entry("a difference in °C",
+			"/", read("°C·s"), read("ms"), "°C", "°C·s/ms", 1000.0),
+		Entry("the text of a person",
+			"/", read("widgets·s"), read("ms"), "widgets", "widgets·s/ms", 1000.0),
+		Entry("half a power",
+			"/", read("psi^0.5·s"), read("ms"), "psi^0.5", "psi^0.5·s/ms", 1000.0),
 	)
 
 	DescribeTable("Should keep the number of",
@@ -367,10 +376,10 @@ var _ = Describe("Unit math", func() {
 			"*", read("m·psi"), read("mm"), "m·psi·mm"),
 		Entry("units of one kind below the line",
 			"/", read("m/s"), read("ms"), "m/(s·ms)"),
-		Entry("a unit that counts from an offset",
-			"/", read("°C·s"), read("ms"), "kK"),
 		Entry("a pressure and a gauge pressure",
 			"/", read("psig·s"), read("kPa"), "psig·s/kPa"),
+		Entry("two texts of a person",
+			"/", read("widgets"), read("parts"), "widgets/parts"),
 	)
 
 	It("Should convert nothing when units cancel to 1", func() {

@@ -256,7 +256,7 @@ func EmitOperatorUnit[N antlr.ParserRuleContext](
 	if from == nil {
 		return unit, nil
 	}
-	to := lo.CoalesceOrEmpty(unit, types.PlainNumber())
+	to := types.PlainNumber()
 	return unit, EmitCast(ctx, types.WithUnit(t, from), types.WithUnit(t, to))
 }
 

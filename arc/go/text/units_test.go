@@ -279,6 +279,10 @@ var _ = Describe("Units of channels", func() {
 		Entry("a reading in °C times a number", "temp * 2 -> out_temp"),
 		Entry("a reading in °C after units that cancel",
 			"2hz * 500ms * temp -> out_temp"),
+		Entry("a reading in °C before units that cancel",
+			"temp * 2hz * 500ms -> out_temp"),
+		Entry("a difference in °C over an absolute temperature",
+			"(temp - 0degC) / temp_k -> out"),
 		Entry("a power of a difference in °C", "(temp - 0degC) ^ 2 -> out"),
 		Entry("the text of a person", "count * 2s / 1s -> out_count"),
 		Entry("a cast with no unit", "f64(force * arm) -> out"),
@@ -401,6 +405,25 @@ var _ = Describe("Units of channels", func() {
 			"",
 			"",
 		),
+		Entry("a remainder of a reading in °C by an absolute temperature",
+			"temp % temp_k -> out", "incompatible dimensions: °C vs K", "", ""),
+		Entry("a remainder of a product by an absolute temperature",
+			"2 * temp % temp_k -> out", "incompatible dimensions: °C vs K", "", ""),
+		Entry("a reading in °C beside a difference and an absolute temperature",
+			"temp / (out_temp - 0degC) * 1K / temp_k -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry("a reading in °C over an absolute temperature",
+			"temp / temp_k -> out",
+			"incompatible dimensions: temp is a reading in °C, and a product or a "+
+				"power needs a difference, such as (temp - 0degC), or an absolute "+
+				"temperature", "", ""),
+		Entry("a reading in °F times one over an absolute temperature",
+			"temp_f * (1 / temp_k) -> out",
+			"incompatible dimensions: temp_f is a reading in °F, and a product or a "+
+				"power needs a difference, such as (temp_f - 0degF), or an absolute "+
+				"temperature", "", ""),
 		Entry("a reading in °F over an absolute temperature, times a °F",
 			"temp_f / temp_k * 1degF -> out",
 			"incompatible dimensions: temp_f is a reading in °F, and a product or a "+
@@ -408,17 +431,22 @@ var _ = Describe("Units of channels", func() {
 				"temperature", "", ""),
 	)
 
-	DescribeTable("Should refuse a compound quotient of a reading in °F and a K",
+	DescribeTable("Should refuse a compound calculation of a reading and a K",
 		func(ctx SpecContext, body, message string) {
-			diag := diagnose(ctx, "func f(t f64 degF, k f64 K) f64 {\n"+body+"\n}")
+			diag := diagnose(ctx,
+				"func f(c f64 degC, d f64 degF, k f64 K) f64 {\n"+body+"\n}")
 			Expect(diag.Errors()).To(HaveLen(1), diag.String())
 			Expect(diag.Errors()[0].Message).
 				To(Equal("incompatible dimensions: " + message))
 		},
-		Entry("as the target", "x := t\nx /= k\nreturn f64(x)",
+		Entry("a reading in °C as the target", "x := c\nx /= k\nreturn f64(x)",
+			"cannot write °C/K to 'x' (°C)"),
+		Entry("a reading in °F as the target", "x := d\nx /= k\nreturn f64(x)",
 			"cannot write °F/K to 'x' (°F)"),
-		Entry("as the value", "x := k\nx /= t\nreturn f64(x)",
-			"cannot write K/°F to 'x' (K)"),
+		Entry("a reading in °C as the value", "x := k\nx /= c\nreturn f64(x)",
+			"cannot write K/°C to 'x' (K)"),
+		Entry("a product", "x := c\ny := 1 / k\nx *= y\nreturn f64(x)",
+			"cannot write °C*1/K to 'x' (°C)"),
 	)
 
 	// inFunc returns a program with body in a function that has a parameter t in °C.

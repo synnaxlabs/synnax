@@ -510,33 +510,54 @@ func checkOperators(
 	ctx context.Context[parser.IMultiplicativeExpressionContext],
 	unaries []parser.IUnaryExpressionContext,
 ) {
-	checkReadings := func(last int, result *basetypes.Unit) {
-		for _, unary := range unaries[:last+1] {
-			t := types.InferFromUnaryExpression(ctx.Child(unary))
-			checkReading(ctx, unary, t, result)
-		}
-	}
 	chain := types.InferMultiplicative(ctx)
-	mixed := len(ctx.AST.AllSTAR())+len(ctx.AST.AllSLASH()) > 0
+	hasProduct := len(ctx.AST.AllSTAR())+len(ctx.AST.AllSLASH()) > 0 &&
+		!ctx.Config.UnitlessProducts
 	operators := types.MultiplicativeOperators(ctx.AST)
-	left := types.InferFromUnaryExpression(ctx.Child(unaries[0])).Unwrap()
-	for i := 1; i < len(unaries); i++ {
-		op := operators[i-1]
-		right := types.InferFromUnaryExpression(ctx.Child(unaries[i])).Unwrap()
-		if op == "%" && mixed && !ctx.Config.UnitlessProducts {
+	operands := lo.Map(
+		unaries,
+		func(unary parser.IUnaryExpressionContext, _ int) basetypes.Type {
+			return types.InferFromUnaryExpression(ctx.Child(unary))
+		},
+	)
+	left := operands[0].Unwrap()
+	for i, op := range operators {
+		right := operands[i+1].Unwrap()
+		if op == "%" && hasProduct {
 			if !units.ValidateBinaryOp(ctx, op, left, right) {
-				break
+				return
 			}
-			reportOperands(ctx, unaries[0], unaries[i], left, right)
+			reportOperands(ctx, unaries[0], unaries[i+1], left, right)
 		}
 		unit, from := types.OperatorUnit(ctx.Config, op, left.Unit, right.Unit)
-		if from != nil {
-			CheckCancelledUnits(ctx, chain, from, unit)
-			checkReadings(i, from)
-		}
+		CheckCancelledUnits(ctx, chain, unit, from)
 		left.Unit = unit
 	}
-	checkReadings(len(unaries)-1, chain.Unwrap().Unit)
+	for i, operand := range operands {
+		result := chain.Unwrap().Unit
+		if hasProduct {
+			// Beside a temperature in another unit, a reading is wrong in any result.
+			result = lo.CoalesceOrEmpty(temperatureBeside(operand, operands), result)
+		}
+		checkReading(ctx, unaries[i], operand, result)
+	}
+}
+
+// temperatureBeside returns the first unit of operands that holds a temperature in
+// another unit than operand, such as K or 1/K beside °C. It returns nil when there is
+// none.
+func temperatureBeside(
+	operand basetypes.Type,
+	operands []basetypes.Type,
+) *basetypes.Unit {
+	for _, other := range operands {
+		unit := other.Unwrap().Unit
+		if unit != nil && unit.Dimensions.Temperature != 0 &&
+			basetypes.UnitsIncompatible(operand.Unwrap().Unit, unit) {
+			return unit
+		}
+	}
+	return nil
 }
 
 func analyzePower(ctx context.Context[parser.IPowerExpressionContext]) {
