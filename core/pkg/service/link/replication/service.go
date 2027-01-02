@@ -81,8 +81,7 @@ func (c ServiceConfig) Validate() error {
 }
 
 // Service stores replication rules and destinations. Both go with their link. Open the
-// service after the project, group, channel,
-// and link services.
+// service after the project, group, channel, and link services.
 type Service struct {
 	cfg          ServiceConfig
 	closer       xio.MultiCloser
