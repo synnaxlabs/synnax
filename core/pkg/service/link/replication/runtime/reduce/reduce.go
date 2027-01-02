@@ -165,7 +165,12 @@ type cut struct {
 // cut returns the slots of samples at stamps.
 func (s Slot) cut(stamps []telem.TimeStamp) (cuts []cut) {
 	for from := 0; from < len(stamps); {
-		c := cut{from: from, to: from + 1, first: stamps[from], end: s.End(stamps[from])}
+		c := cut{
+			from:  from,
+			to:    from + 1,
+			first: stamps[from],
+			end:   s.End(stamps[from]),
+		}
 		if c.to < len(stamps) && stamps[c.to] < c.end {
 			c.to += sort.Search(len(stamps)-c.to, func(i int) bool {
 				return stamps[c.to+i] >= c.end

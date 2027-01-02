@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -242,7 +242,7 @@ var _ = Describe("Service", func() {
 					replication.SetPayload{
 						Path: []string{"samples"},
 						Value: replication.Samples{Variant: replication.ReducedSamples{
-							Every: 10, Aggregation: telem.AggregationAverage,
+							Rate: 10, Aggregation: telem.AggregationAverage,
 						}},
 					},
 				)},
@@ -250,7 +250,7 @@ var _ = Describe("Service", func() {
 			Expect(rulesOf(ctx, line)).To(HaveExactElements(HaveField(
 				"Samples.Variant",
 				replication.ReducedSamples{
-					Every: 10, Aggregation: telem.AggregationAverage,
+					Rate: 10, Aggregation: telem.AggregationAverage,
 				},
 			)))
 		})

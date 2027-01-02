@@ -46,11 +46,14 @@ const (
 // firstPSI is the key that a channel gives to psi as its first unit.
 const firstPSI = 7483
 
-// copyTo returns the copy with key of an int64 channel that keeps one sample of each slot
+// copyTo returns the copy with key of an int64 channel that keeps one sample of each
+// slot
 // of seconds, or every sample for zero.
 func copyTo(key channel.Key, seconds int64) writer.Copy {
 	return writer.Copy{
-		Key: key, DataType: telem.Int64T, Slot: reduce.Slot(seconds * int64(telem.Second)),
+		Key:      key,
+		DataType: telem.Int64T,
+		Slot:     reduce.Slot(seconds * int64(telem.Second)),
 	}
 }
 
@@ -403,6 +406,17 @@ var _ = Describe("Writer", func() {
 		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11, 12, 13}))
 		Expect(other.Stored(ctx, copies[1])).To(Equal([]int64{10, 11, 13}))
 		Expect(refused).To(BeEmpty())
+	})
+
+	It("Should leave out a channel that a frame excludes", func(ctx SpecContext) {
+		w := open(ctx, 10)
+		Expect(w.Write(
+			ctx, frame(clock, 4, 0, here, 10, 11).ExcludeKeys(channel.Keys{2}),
+		)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+		Expect(storedF).To(Equal([]late.Fill{span(1, 10, 11)}))
+		Expect(other.Stored(ctx, copies[0])).To(Equal([]int64{10, 11}))
+		Expect(other.Stored(ctx, copies[1])).To(BeEmpty())
 	})
 
 	It("Should open one writer for many channels that share a clock", func(

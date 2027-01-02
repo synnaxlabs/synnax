@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -95,12 +95,12 @@ class TestReplication:
             replication.set(
                 replication.SetPayload(
                     path=["samples"],
-                    value={"type": "reduced", "every": 10, "aggregation": "decimate"},
+                    value={"type": "reduced", "rate": 10, "aggregation": "decimate"},
                 )
             ),
         )
         got = client.replication.rules.retrieve(key=rule.key)
-        assert got.samples == replication.ReducedSamples(every=10)
+        assert got.samples == replication.ReducedSamples(rate=10)
 
     def test_delete(self, client: sy.Synnax, to: link.Link) -> None:
         """Should delete a rule."""
@@ -148,7 +148,7 @@ class TestReplication:
         with pytest.raises(sy.LinkDown):
             client.replication.read_back(to.key, sy.TimeRange(1, 2))
         with pytest.raises(sy.LinkDown):
-            client.replication.read_back(to.key)
+            client.replication.read_back(to.key, incomplete=True)
 
     def test_stop_read_back(self, client: sy.Synnax, to: link.Link) -> None:
         """Should do nothing when no samples come back."""

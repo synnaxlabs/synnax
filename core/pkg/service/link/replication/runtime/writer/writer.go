@@ -309,8 +309,7 @@ func (w *Writer) pieces(fr framer.Frame) ([]*piece, error) {
 		placed = make(map[place]*piece)
 		stamps = make(map[uint32]telem.MultiSeries)
 	)
-	for i, key := range fr.RawKeys() {
-		s := fr.RawSeriesAt(i)
+	for key, s := range fr.Entries() {
 		c, copied := w.cfg.Copies[key]
 		if !copied || s.Len() == 0 {
 			continue

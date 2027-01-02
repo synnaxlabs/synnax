@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -349,9 +349,9 @@ var _ = Describe("Resolve", func() {
 
 		It("Should refuse a rule that a save refuses", func(ctx SpecContext) {
 			p, keys, err := svc.Draft(ctx, tx, replication.Rule{
-				Link: plant, Samples: reduced(5, telem.AggregationMinMax),
+				Link: plant, Samples: reduced(0, telem.AggregationMinMax),
 			})
-			Expect(err).To(beInvalid("samples.every"))
+			Expect(err).To(beInvalid("samples.rate"))
 			Expect(p).To(BeZero())
 			Expect(keys).To(BeEmpty())
 		})

@@ -156,7 +156,13 @@ var _ = Describe("Reducer", func() {
 			)
 			for i, in := range lo.Chunk(samples, 10) {
 				from := i * 10
-				low, high := slices.Index(in, slices.Min(in)), slices.Index(in, slices.Max(in))
+				low, high := slices.Index(
+					in,
+					slices.Min(in),
+				), slices.Index(
+					in,
+					slices.Max(in),
+				)
 				switch aggregation {
 				case telem.AggregationDecimate:
 					expected, times = append(expected, in[0]), append(times, at(from))
@@ -178,6 +184,26 @@ var _ = Describe("Reducer", func() {
 		},
 		Entry("first samples", telem.AggregationDecimate),
 		Entry("averages", telem.AggregationAverage),
+		Entry("extremes", telem.AggregationMinMax),
+	)
+
+	DescribeTable("Should give a long slot the same of its samples as of shorter slots",
+		func(aggregation telem.Aggregation) {
+			samples := timed(1, 28, map[channel.Key]telem.Series{
+				first: place(telem.NewSeries(lo.Times(27, func(i int) int32 {
+					return int32(i * 7 % 27)
+				})), 1, 1),
+			})
+			short := reduced(reduce.New(aggregation, 3*seconds), samples)
+			again, _ := values[int32](
+				reduced(reduce.New(aggregation, 9*seconds), short), first,
+			)
+			once, _ := values[int32](
+				reduced(reduce.New(aggregation, 9*seconds), samples), first,
+			)
+			Expect(again).To(Equal(once))
+		},
+		Entry("first samples", telem.AggregationDecimate),
 		Entry("extremes", telem.AggregationMinMax),
 	)
 

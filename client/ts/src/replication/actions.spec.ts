@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -25,12 +25,12 @@ describe("replication.reduceAll", () => {
     const { next, inverse } = replication.reduceAll(prev, [
       replication.set({
         path: ["samples"],
-        value: { type: "reduced", every: 10, aggregation: "average" },
+        value: { type: "reduced", rate: 10, aggregation: "average" },
       }),
     ]);
     expect(next.samples).toEqual({
       type: "reduced",
-      every: 10,
+      rate: 10,
       aggregation: "average",
     });
     expect(replication.reduceAll(next, inverse).next).toEqual(prev);
@@ -63,7 +63,7 @@ describe("replication.reduceAll", () => {
 describe("replication.encode", () => {
   it("should send an edit that gives the same rule when the Core applies it", () => {
     const prev = createRule();
-    const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+    const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
     const action = replication.encode(
       prev,
       replication.set({ path: ["samples"], value: samples }),

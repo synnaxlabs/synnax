@@ -618,7 +618,8 @@ func (p *progress) backDeletes(d replication.Destination) []*engine.Deletes {
 	return []*engine.Deletes{p.sinceAsk, p.deletes}
 }
 
-// backAsked returns what a person asked to read back, or nil when no read-back goes on, or when key is not the link of the progress any more. The next
+// backAsked returns what a person asked to read back, or nil when no read-back goes on,
+// or when key is not the link of the progress any more. The next
 // askBack over the link calls onAsk.
 func (p *progress) backAsked(key link.Key, onAsk func()) *ReadBack {
 	p.mu.Lock()
@@ -678,7 +679,8 @@ func (p *progress) older(here []copied, held holdings) channel.Keys {
 }
 
 // know drops the channels that this Core no longer has, and what the other Core, which
-// holds held, lost. It returns the channels of here whose copy a start must make: those that the progress does not hold,
+// holds held, lost. It returns the channels of here whose copy a start must make: those
+// that the progress does not hold,
 // and the lost ones. No rule here deletes the samples of a lost channel, also while the
 // other Core does not take it again. A channel that is copied in another detail now
 // keeps what its copy got before.
@@ -800,7 +802,8 @@ func (p *progress) pairs() map[project.Key]project.Key {
 // begin makes the progress that of a start which made what the other Core lacked. pairs
 // are the pairs of projects, also after a project gets another name. The progress then
 // holds each of added. adopted holds the times of the copies that nobody asked to
-// replace, which get what they lack. Nothing is sent to the others yet. The other Core must have their copies: a channel of the progress with no
+// replace, which get what they lack. Nothing is sent to the others yet. The other Core
+// must have their copies: a channel of the progress with no
 // copy counts as deleted there, unless it is lost.
 func (p *progress) begin(
 	pairs map[project.Key]project.Key,

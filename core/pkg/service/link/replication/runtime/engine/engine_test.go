@@ -636,20 +636,38 @@ var _ = Describe("Engine", func() {
 		}
 	}
 
-	It("Should keep there what leaves this Core while it replaces a copy", func(
+	DescribeTable("Should keep there what leaves this Core while it replaces a copy",
+		func(ctx SpecContext, end int64) {
+			values := lo.RangeFrom[int64](10, 41)
+			oweOld(ctx, values...)
+			cfg.Asked.Add(keys...)
+			// The copies lost the newest part when its writer opens.
+			expire := sync.OnceFunc(func() {
+				defer GinkgoRecover()
+				Expect(from.Framer.ExpireTimeRange(ctx, keys, at(0).Range(at(end)))).
+					To(Succeed())
+			})
+			line.set(func() { line.onLate = func(channel.Keys) { expire() } })
+			start(ctx)
+			arrive(ctx, values...)
+		},
+		Entry("before it got to the samples", int64(20)),
+		Entry("between the delete there and the write", int64(60)),
+	)
+
+	It("Should replace a part that does not fit in memory in smaller ones", func(
 		ctx SpecContext,
 	) {
-		values := lo.RangeFrom[int64](10, 41)
-		oweOld(ctx, values...)
+		tick = telem.Microsecond
+		oweOld(ctx, lo.RangeFrom[int64](0, 900_000)...)
 		cfg.Asked.Add(keys...)
-		expire := sync.OnceFunc(func() {
-			defer GinkgoRecover()
-			Expect(from.Framer.ExpireTimeRange(ctx, keys, at(0).Range(at(20)))).
-				To(Succeed())
-		})
-		line.set(func() { line.onLate = func(channel.Keys) { expire() } })
 		start(ctx)
-		arrive(ctx, values...)
+		Eventually(fills.All).WithTimeout(30 * time.Second).Should(BeEmpty())
+		for _, key := range copies {
+			Expect(slices.IsSorted(to.Stored(ctx, key))).To(BeTrue())
+			Expect(to.Stored(ctx, key)).To(HaveLen(900_000))
+		}
+		line.set(func() { Expect(len(line.askedBefore)).To(BeNumerically(">", 1)) })
 	})
 
 	It("Should delete nothing between two late samples when nobody asked", func(
@@ -1974,20 +1992,23 @@ var _ = Describe("Engine", func() {
 				point{42, 43})
 		})
 
-		It("Should send the first text of each slot where a channel changes to text and back", func(
-			ctx SpecContext,
-		) {
-			reduceTo(telem.AggregationAverage)
-			start(ctx)
-			store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
-			setDataType(ctx, telem.StringT)
-			storeText(ctx, 20, 21)
-			setDataType(ctx, telem.Int64T)
-			store(ctx, svcframer.WriterModePersistStream, 30, 31)
-			arriveOn(ctx, 0, point{10, 11}, point{20, text}, point{30, 30})
-			arriveOn(ctx, 1, point{10, 11}, point{30, 30})
-			Expect(attempts.Load()).To(BeEquivalentTo(1))
-		})
+		It(
+			"Should send the first text of each slot where a channel changes to text and back",
+			func(
+				ctx SpecContext,
+			) {
+				reduceTo(telem.AggregationAverage)
+				start(ctx)
+				store(ctx, svcframer.WriterModePersistStream, 10, 11, 12)
+				setDataType(ctx, telem.StringT)
+				storeText(ctx, 20, 21)
+				setDataType(ctx, telem.Int64T)
+				store(ctx, svcframer.WriterModePersistStream, 30, 31)
+				arriveOn(ctx, 0, point{10, 11}, point{20, text}, point{30, 30})
+				arriveOn(ctx, 1, point{10, 11}, point{30, 30})
+				Expect(attempts.Load()).To(BeEquivalentTo(1))
+			},
+		)
 
 		It("Should send late samples while new ones take longer than a scan", func(
 			ctx SpecContext,
@@ -2023,6 +2044,72 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{11, 12}, point{14, 15})
 			Expect(attempts.Load()).To(BeEquivalentTo(2))
 		})
+
+		DescribeTable("Should keep the value of a slot whose samples leave this Core "+
+			"between the delete there and the write",
+			func(ctx SpecContext, a telem.Aggregation, before, after []point) {
+				reduceTo(a)
+				store(
+					ctx,
+					svcframer.WriterModePersistStream,
+					10,
+					11,
+					13,
+					14,
+					15,
+					16,
+					17,
+				)
+				store(ctx, svcframer.WriterModePersistStream, 18)
+				start(ctx)
+				arrive(ctx, before...)
+				expire := sync.OnceFunc(func() {
+					defer GinkgoRecover()
+					Expect(from.Framer.ExpireTimeRange(ctx, keys, at(0).Range(at(18)))).
+						To(Succeed())
+				})
+				line.set(func() { line.onLate = func(channel.Keys) { expire() } })
+				remove(ctx, keys, 10, 11)
+				arrive(ctx, after...)
+			},
+			Entry("as averages", telem.AggregationAverage,
+				[]point{{10, 11}, {14, 15}, {18, 18}},
+				[]point{{11, 12}, {14, 15}, {18, 18}}),
+			Entry("as extremes", telem.AggregationMinMax,
+				[]point{{10, 10}, {13, 13}, {14, 14}, {17, 17}, {18, 18}},
+				[]point{{11, 11}, {13, 13}, {14, 14}, {17, 17}, {18, 18}}),
+			Entry("as first samples", telem.AggregationDecimate,
+				[]point{{10, 10}, {14, 14}, {18, 18}},
+				[]point{{11, 11}, {14, 14}, {18, 18}}),
+		)
+
+		DescribeTable("Should fill the time before its start with no delete",
+			func(ctx SpecContext, a telem.Aggregation, value point) {
+				reduceTo(a)
+				since = 22
+				storeThere(ctx, 10, 11, 12)
+				for _, key := range keys {
+					cfg.Positions[key] = at(22)
+				}
+				fills.Start(0)
+				start(ctx)
+				By(
+					"Storing late samples in a slot with samples there, and in an empty one",
+				)
+				store(ctx, svcframer.WriterModePersistOnly, 13, 15, 17)
+				arrive(
+					ctx,
+					point{10, 10},
+					point{11, 11},
+					point{12, 12},
+					point{13, 13},
+					value,
+				)
+				line.set(func() { Expect(line.lastDelete).To(BeZero()) })
+			},
+			Entry("as averages", telem.AggregationAverage, point{15, 16}),
+			Entry("as first samples", telem.AggregationDecimate, point{15, 15}),
+		)
 
 		It("Should make a slot again that a delete cuts while it goes out", func(
 			ctx SpecContext,
@@ -2106,12 +2193,10 @@ var _ = Describe("Engine", func() {
 			cfg.QuietTime = telem.Hour
 			start(ctx)
 			there := hold(ctx, 11)
-			store(ctx, svcframer.WriterModePersistStream, ticks(10, 14)...)
-			store(ctx, svcframer.WriterModePersistStream, ticks(22, 26)...)
-			store(ctx, svcframer.WriterModePersistStream, 30)
-			goesOn(ctx, point{10, 11}, point{22, 23})
+			store(ctx, svcframer.WriterModePersistStream, ticks(10, 19)...)
+			goesOn(ctx, point{10, 11}, point{14, 15})
 			Expect(there.Close()).To(Succeed())
-			arrive(ctx, point{10, 11}, point{22, 23})
+			arrive(ctx, point{10, 11}, point{14, 15})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
 
@@ -2131,6 +2216,21 @@ var _ = Describe("Engine", func() {
 			arrive(ctx, point{3, 4}, point{20, 20}, point{30, 31})
 			Expect(attempts.Load()).To(BeEquivalentTo(1))
 		})
+
+		It("Should send late first samples of the channels that no writer there holds",
+			func(ctx SpecContext) {
+				reduceTo(telem.AggregationDecimate)
+				store(ctx, svcframer.WriterModePersistStream, 30, 31)
+				start(ctx)
+				arrive(ctx, point{30, 30})
+				there := hold(ctx, 20)
+				store(ctx, svcframer.WriterModePersistOnly, 20, 21)
+				goesOn(ctx, point{20, 20}, point{30, 30})
+				Expect(there.Close()).To(Succeed())
+				arrive(ctx, point{20, 20}, point{30, 30})
+				Expect(attempts.Load()).To(BeEquivalentTo(1))
+			},
+		)
 
 		It("Should make the deletes of the channels that no writer there holds", func(
 			ctx SpecContext,

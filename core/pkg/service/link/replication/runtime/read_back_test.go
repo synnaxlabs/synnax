@@ -34,7 +34,7 @@ import (
 // key holds, or stops the read-back when tr is nil.
 func (s *sender) readBack(ctx context.Context, key link.Key, tr *telem.TimeRange) {
 	GinkgoHelper()
-	Expect(s.runtime.ReadBack(ctx, key, tr)).To(Succeed())
+	Expect(s.runtime.ReadBack(ctx, key, tr, false)).To(Succeed())
 }
 
 // lose removes the samples of keys on s, as a cleanup rule does. Their copies keep
@@ -276,13 +276,14 @@ var _ = Describe("Read back", func() {
 		"another holds averages", func(ctx SpecContext) {
 		keys := here.channels(ctx, nil, "held", "mean")
 		here.store(ctx, keys[:1], 1, 2)
-		here.store(ctx, keys[1:], 1, 2, 3)
+		here.store(ctx, keys[1:], 2, 3, 4)
 		to := here.linkTo(ctx, other, "Lab")
 		here.apply(ctx, wholeCore(to).with(
-			channel.ResourceID(keys[1]), reduced(2, telem.AggregationAverage),
+			channel.ResourceID(keys[1]),
+			reduced(0.5, telem.AggregationAverage),
 		))
 		here.arrive(ctx, other, keys[:1], 1, 2)
-		here.arrive(ctx, other, keys[1:], 1)
+		here.arrive(ctx, other, keys[1:], 2)
 		here.lose(ctx, keys)
 		w := MustOpen(here.openWriter(ctx, keys[:1]))
 		MustSucceed(w.Write(secondsFrame(w, keys[:1], 1)))
@@ -444,26 +445,24 @@ var _ = Describe("Read back", func() {
 		here.store(ctx, keys, 1, 2, 3, 4, 5)
 		to := here.linkTo(ctx, other, "Lab")
 		here.apply(ctx, wholeCore(to).with(
-			channel.ResourceID(keys[1]), reduced(2, telem.AggregationAverage),
+			channel.ResourceID(keys[1]),
+			reduced(0.5, telem.AggregationAverage),
 		))
 		here.arrive(ctx, other, keys[:1], 1, 2, 3, 4, 5)
-		here.arrive(ctx, other, keys[1:], 1, 3)
+		here.arrive(ctx, other, keys[1:], 1, 2)
 		here.cut(to)
 		here.lose(ctx, keys)
 		here.apply(ctx, wholeCore(to))
 		here.restore(to)
 		here.store(ctx, keys, 9)
-		here.arrive(ctx, other, keys[1:], 1, 3, 9)
+		here.arrive(ctx, other, keys[1:], 1, 2, 9)
 		here.readBack(ctx, to, all)
 		here.regain(ctx, keys[:1], 1, 2, 3, 4, 5, 9)
 		Eventually(here.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
 			Should(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
-				describes(
-					"The read-back leaves out 1 channel whose copy holds, or once "+
-						"held, averages, minimums, or maximums.",
-				),
+				describes("leaves out 1 channel whose copy holds at most 0.5 Hz."),
 			))
 		Expect(here.Stored(ctx, keys[1])).To(HaveExactElements(int64(9)))
 	})
@@ -478,11 +477,12 @@ var _ = Describe("Read back", func() {
 		here.arrive(ctx, other, keys, 1, 2)
 		backup := here.Backup(ctx)
 		here.apply(ctx, wholeCore(to).with(
-			channel.ResourceID(keys[1]), reduced(2, telem.AggregationAverage),
+			channel.ResourceID(keys[1]),
+			reduced(0.5, telem.AggregationAverage),
 		))
 		Eventually(here.copyOf).WithArguments(ctx, other, keys[1]).
 			WithTimeout(20 * time.Second).
-			Should(HaveField("Reduced", true))
+			Should(HaveField("Origin.Reduced", true))
 
 		// The rebuilt Core copies each sample, as the backup says.
 		rebuilt := here.rebuild(ctx, backup, to)
@@ -492,8 +492,7 @@ var _ = Describe("Read back", func() {
 		rebuilt.regain(ctx, keys[:1], 1, 2, 5)
 		Eventually(rebuilt.statusOf).WithArguments(ctx, to).
 			WithTimeout(10 * time.Second).
-			Should(describes("The read-back leaves out 1 channel whose copy holds, or " +
-				"once held, averages, minimums, or maximums."))
+			Should(describes("leaves out 1 channel whose copy holds at most 0.5 Hz."))
 		Expect(rebuilt.Stored(ctx, keys[1])).To(HaveExactElements(int64(5)))
 	})
 
@@ -764,7 +763,7 @@ var _ = Describe("Read back", func() {
 			keys, to := relinked(ctx)
 			// The runtime learns which Core this is, and no worker ever connects.
 			here.close()
-			Expect(here.runtime.ReadBack(ctx, to, all)).To(Succeed())
+			Expect(here.runtime.ReadBack(ctx, to, all, false)).To(Succeed())
 			here.cut(to)
 			here.reopen(ctx)
 			says(ctx, to, waits)
@@ -994,7 +993,7 @@ var _ = Describe("Read back", func() {
 		tr telem.TimeRange,
 		refusal OmegaMatcher,
 	) {
-		Expect(here.runtime.ReadBack(ctx, to(ctx), &tr)).To(refusal)
+		Expect(here.runtime.ReadBack(ctx, to(ctx), &tr, false)).To(refusal)
 	},
 		Entry("a link that never connected",
 			func(ctx context.Context) link.Key { return here.LinkDown(ctx, "Core C") },

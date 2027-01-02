@@ -44,19 +44,19 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 
 		all = detail{
 			Variant: replication.AllSamples{},
-			values:  []int64{1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24},
+			values:  []int64{4, 5, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23},
 		}
 		eachFourth = detail{
-			Samples: reduced(4, telem.AggregationDecimate),
-			values:  []int64{1, 5, 21},
+			Samples: reduced(0.25, telem.AggregationDecimate),
+			values:  []int64{4, 8, 20},
 		}
 		averages = detail{
-			Samples: reduced(4, telem.AggregationAverage),
-			values:  []int64{2, 6, 22},
+			Samples: reduced(0.25, telem.AggregationAverage),
+			values:  []int64{5, 9, 21},
 		}
 		extremes = detail{
-			Samples: reduced(4, telem.AggregationMinMax),
-			values:  []int64{1, 4, 5, 8, 21, 24},
+			Samples: reduced(0.25, telem.AggregationMinMax),
+			values:  []int64{4, 7, 8, 11, 20, 23},
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -65,15 +65,15 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		keys = here.channels(ctx, nil, "p_01")
 	})
 	// storeOld stores samples in two stretches with a gap between them, and a later one
-	// that ends the last group.
+	// that ends the last slot.
 	storeOld := func(ctx context.Context) {
 		GinkgoHelper()
-		here.store(ctx, keys, 1, 2, 3, 4, 5, 6, 7, 8)
-		here.store(ctx, keys, 21, 22, 23, 24)
+		here.store(ctx, keys, 4, 5, 6, 7, 8, 9, 10, 11)
+		here.store(ctx, keys, 20, 21, 22, 23)
 		here.store(ctx, keys, 31)
 	}
 	// becomes waits until the copy on to holds exactly values from before second 30.
-	// What it holds of the later ones depends on whether their group has ended.
+	// What it holds of the later ones depends on whether their slot has ended.
 	becomes := func(ctx context.Context, to testutil.Core, values ...int64) {
 		GinkgoHelper()
 		Eventually(here.copyOf).WithArguments(ctx, to, keys[0]).
@@ -92,7 +92,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		GinkgoHelper()
 		here.apply(ctx, wholeCoreAs(line, d.Samples))
 		becomes(ctx, other, values...)
-		here.settle(ctx, keys, 24)
+		here.settle(ctx, keys, 23)
 	}
 	again := func(ctx context.Context) {
 		GinkgoHelper()
@@ -132,19 +132,19 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		func(ctx SpecContext, from, to detail, values []int64) {
 			storeOld(ctx)
 			copyAs(ctx, from, from.values...)
-			expire(ctx, 10)
+			expire(ctx, 13)
 			here.apply(ctx, wholeCoreAs(line, to.Samples))
 			again(ctx)
 			becomes(ctx, other, values...)
 		},
 		Entry("from all to averages", all, averages,
-			[]int64{1, 2, 3, 4, 5, 6, 7, 8, 22}),
+			[]int64{4, 5, 6, 7, 8, 9, 10, 11, 21}),
 		Entry("from all to each fourth", all, eachFourth,
-			[]int64{1, 2, 3, 4, 5, 6, 7, 8, 21}),
+			[]int64{4, 5, 6, 7, 8, 9, 10, 11, 20}),
 		Entry("from averages to all", averages, all,
-			[]int64{2, 6, 21, 22, 23, 24}),
+			[]int64{5, 9, 20, 21, 22, 23}),
 		Entry("from each fourth to all", eachFourth, all,
-			[]int64{1, 5, 21, 22, 23, 24}),
+			[]int64{4, 8, 20, 21, 22, 23}),
 	)
 
 	It("Should only fill a copy that always got every sample", func(ctx SpecContext) {
@@ -153,18 +153,18 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		held := channel.Keys{MustSucceed(here.copyOf(ctx, other, keys[0])).Key()}
 		here.cut(line)
 		Expect(other.Framer.DeleteTimeRange(
-			ctx, held, (2 * telem.SecondTS).Range(4*telem.SecondTS),
+			ctx, held, (5 * telem.SecondTS).Range(7*telem.SecondTS),
 		)).To(Succeed())
 		By("Writing another value there, which a copy that is replaced would lose")
 		w := openControlled(ctx, other, held)
 		Expect(MustSucceed(w.Write(framer.Frame{}.
-			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(2)).
-			Append(held[0], telem.NewSeriesV[int64](9))))).To(BeTrue())
+			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(5)).
+			Append(held[0], telem.NewSeriesV[int64](1))))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		Expect(other.Stored(ctx, held[0])).To(ContainElement(int64(9)))
+		Expect(other.Stored(ctx, held[0])).To(ContainElement(int64(1)))
 		again(ctx)
 		here.restore(line)
-		becomes(ctx, other, 1, 9, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24)
+		becomes(ctx, other, 4, 1, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23)
 	})
 
 	It("Should know that a copy is thinned after this Core started again", func(
@@ -173,11 +173,11 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		storeOld(ctx)
 		copyAs(ctx, eachFourth, eachFourth.values...)
 		here.apply(ctx, wholeCoreAs(line, all.Samples))
-		here.store(ctx, keys, 41)
-		here.arrive(ctx, other, keys, 1, 5, 21, 31, 41)
+		here.store(ctx, keys, 40)
+		here.arrive(ctx, other, keys, 4, 8, 20, 31, 40)
 		here.reopen(ctx)
 		again(ctx)
-		becomes(ctx, other, 1, 2, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24)
+		becomes(ctx, other, 4, 5, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23)
 	})
 
 	DescribeTable("Should give the same when a person asks twice",
@@ -188,9 +188,9 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			again(ctx)
 			again(ctx)
 			becomes(ctx, other, all.values...)
-			here.settle(ctx, keys, 24)
+			here.settle(ctx, keys, 23)
 			again(ctx)
-			here.settle(ctx, keys, 24)
+			here.settle(ctx, keys, 23)
 			becomes(ctx, other, all.values...)
 		},
 		Entry("from each fourth", eachFourth),
@@ -205,15 +205,15 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		cfg.KeepDeleted = true
 		here.apply(ctx, cfg)
 		becomes(ctx, other, eachFourth.values...)
-		here.settle(ctx, keys, 24)
+		here.settle(ctx, keys, 23)
 		Expect(here.Framer.DeleteTimeRange(
-			ctx, keys, telem.TimeStamp(0).Range(5*telem.SecondTS),
+			ctx, keys, telem.TimeStamp(0).Range(8*telem.SecondTS),
 		)).To(Succeed())
 		cfg = wholeCoreAs(line, all.Samples)
 		cfg.KeepDeleted = true
 		here.apply(ctx, cfg)
 		again(ctx)
-		becomes(ctx, other, 1, 5, 6, 7, 8, 21, 22, 23, 24)
+		becomes(ctx, other, 4, 8, 9, 10, 11, 20, 21, 22, 23)
 	})
 
 	DescribeTable("Should owe what it deleted there until it is written",
@@ -228,7 +228,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			storeOld(ctx)
 			here.apply(ctx, wholeCoreAs(toC, from.Samples))
 			becomes(ctx, target, from.values...)
-			here.settle(ctx, keys, 24)
+			here.settle(ctx, keys, 23)
 			held := MustSucceed(here.copyOf(ctx, target, keys[0])).Key()
 			Expect(target.Stored(ctx, held)).To(ContainElement(newest))
 			here.cut(toC)
@@ -262,24 +262,24 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			}),
 		Entry("samples, when this Core starts again", eachFourth, all, int64(31),
 			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
-		Entry("averages, when this Core starts again", all, averages, int64(24),
+		Entry("averages, when this Core starts again", all, averages, int64(23),
 			func(ctx context.Context, _ link.Key) { here.reopen(ctx) }),
 	)
 
 	It("Should add a late sample between old averages without being asked", func(
 		ctx SpecContext,
 	) {
-		here.store(ctx, keys, 1, 2, 3, 4, 5, 6)
-		here.store(ctx, keys, 8, 9, 10, 11, 12, 13)
+		here.store(ctx, keys, 4, 5, 6, 7)
+		here.store(ctx, keys, 9, 10, 11, 12, 13, 14, 15)
 		here.store(ctx, keys, 31)
 		here.apply(ctx, wholeCoreAs(line, averages.Samples))
-		becomes(ctx, other, 2, 5, 9, 12)
-		here.settle(ctx, keys, 13)
+		becomes(ctx, other, 5, 10, 13)
+		here.settle(ctx, keys, 15)
 		here.apply(ctx, wholeCoreAs(line, all.Samples))
 		here.store(ctx, keys, 41)
 		here.settle(ctx, keys, 41)
-		here.store(ctx, keys, 7)
-		becomes(ctx, other, 2, 5, 7, 9, 12)
+		here.store(ctx, keys, 8)
+		becomes(ctx, other, 5, 8, 10, 13)
 	})
 
 	It("Should keep there what left this Core between two other samples", func(
@@ -288,11 +288,11 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		storeOld(ctx)
 		copyAs(ctx, all, all.values...)
 		Expect(here.Framer.ExpireTimeRange(
-			ctx, keys, (4 * telem.SecondTS).Range(6*telem.SecondTS),
+			ctx, keys, (7 * telem.SecondTS).Range(9*telem.SecondTS),
 		)).To(Succeed())
 		here.apply(ctx, wholeCoreAs(line, eachFourth.Samples))
 		again(ctx)
-		becomes(ctx, other, 1, 4, 5, 21)
+		becomes(ctx, other, 4, 7, 8, 9, 20)
 	})
 
 	// takeOver copies the samples here as from over one link, and then as to over a new
@@ -310,9 +310,9 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 	DescribeTable("Should delete nothing there because the link is a new one",
 		func(ctx SpecContext, from, to detail, values []int64) {
 			second := takeOver(ctx, from, to)
-			here.store(ctx, keys, 41, 42, 43, 44)
+			here.store(ctx, keys, 40, 41, 42, 43)
 			here.store(ctx, keys, 51)
-			here.settle(ctx, keys, 44)
+			here.settle(ctx, keys, 43)
 			becomes(ctx, other, values...)
 			By("Asking for that")
 			Expect(here.runtime.CopyAgain(ctx, second)).To(Succeed())
@@ -322,9 +322,9 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		Entry("from all to averages", all, averages, all.values),
 		Entry("from all to extremes", all, extremes, all.values),
 		Entry("from each fourth to all", eachFourth, all,
-			[]int64{1, 5, 6, 7, 8, 21, 22, 23, 24}),
+			[]int64{4, 8, 9, 10, 11, 20, 21, 22, 23}),
 		Entry("from averages to all", averages, all,
-			[]int64{2, 6, 6, 7, 8, 22, 22, 23, 24}),
+			[]int64{5, 9, 9, 10, 11, 21, 21, 22, 23}),
 		Entry("from averages to averages", averages, averages, averages.values),
 		Entry("from averages to extremes", averages, extremes, averages.values),
 	)
@@ -334,11 +334,11 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 	) {
 		takeOver(ctx, all, averages)
 		here.reopen(ctx)
-		here.settle(ctx, keys, 24)
+		here.settle(ctx, keys, 23)
 		here.reopen(ctx)
-		here.store(ctx, keys, 41, 42, 43, 44)
+		here.store(ctx, keys, 40, 41, 42, 43)
 		here.store(ctx, keys, 51)
-		here.settle(ctx, keys, 44)
+		here.settle(ctx, keys, 43)
 		becomes(ctx, other, all.values...)
 	})
 
@@ -365,7 +365,7 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		Expect(here.memoryOf(ctx, other)).
 			To(HaveField("Asked", Equal([]channel.Key{keys[0]})))
 		here.restore(line)
-		here.settle(ctx, keys, 24)
+		here.settle(ctx, keys, 23)
 		Eventually(here.memoryOf).WithArguments(ctx, other).
 			WithTimeout(10 * time.Second).
 			Should(HaveField("Asked", BeEmpty()))
@@ -378,8 +378,8 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			to := unrule(ctx)
 			Expect(here.runtime.CopyAgain(ctx, to)).To(Succeed())
 			here.apply(ctx, wholeCoreAs(to, eachFourth.Samples))
-			here.store(ctx, keys, 41, 42, 43, 44)
-			here.settle(ctx, keys, 44)
+			here.store(ctx, keys, 40, 41, 42, 43)
+			here.settle(ctx, keys, 43)
 			becomes(ctx, other, all.values...)
 			By("Asking for that")
 			Expect(here.runtime.CopyAgain(ctx, to)).To(Succeed())
@@ -407,12 +407,12 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 			here.stopCopies(ctx, replication.Destination{Link: line})
 			here.apply(ctx, wholeCoreAs(line, eachFourth.Samples))
 			here.restore(line)
-			here.settle(ctx, keys, 24)
+			here.settle(ctx, keys, 23)
 			becomes(ctx, other, all.values...)
 		},
 	)
 
-	It("Should fill only the groups that a taken over copy lacks", func(
+	It("Should fill only the slots that a taken over copy lacks", func(
 		ctx SpecContext,
 	) {
 		storeOld(ctx)
@@ -420,11 +420,11 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		held := channel.Keys{MustSucceed(here.copyOf(ctx, other, keys[0])).Key()}
 		here.deleteLink(ctx, line)
 		Expect(other.Framer.DeleteTimeRange(
-			ctx, held, (5 * telem.SecondTS).Range(6*telem.SecondTS),
+			ctx, held, (8 * telem.SecondTS).Range(9*telem.SecondTS),
 		)).To(Succeed())
 		second := here.linkTo(ctx, other, "Core B again")
 		here.apply(ctx, wholeCoreAs(second, extremes.Samples))
-		becomes(ctx, other, 2, 5, 8, 22)
+		becomes(ctx, other, 5, 8, 11, 21)
 	})
 
 	It("Should delete nothing that a rebuilt Core brought back", func(
@@ -433,20 +433,20 @@ var _ = Describe("CopyAgain after a policy changed its detail", func() {
 		storeOld(ctx)
 		copyAs(ctx, averages, averages.values...)
 		By("Sending a live value, so that the cut ends a stream")
-		here.store(ctx, keys, 41, 42, 43, 44)
+		here.store(ctx, keys, 40, 41, 42, 43)
 		here.store(ctx, keys, 51)
-		here.settle(ctx, keys, 44)
+		here.settle(ctx, keys, 43)
 		held := channel.Keys{MustSucceed(here.copyOf(ctx, other, keys[0])).Key()}
 		backup := other.Backup(ctx)
 		here.cut(line)
 		other = testutil.ServeRebuilt(ctx, "Core B", backup)
 		w := openControlled(ctx, other, held)
 		MustSucceed(w.Write(framer.Frame{}.
-			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(1)).
-			Append(held[0], telem.NewSeriesV[int64](9))))
+			Append(w.Clocks()[held[0]], telem.NewSeriesSecondsTSV(4)).
+			Append(held[0], telem.NewSeriesV[int64](1))))
 		Expect(w.Close()).To(Succeed())
 		here.lines[line].LeadTo(other)
 		here.restore(line)
-		becomes(ctx, other, 9, 6, 22)
+		becomes(ctx, other, 1, 9, 21)
 	})
 })

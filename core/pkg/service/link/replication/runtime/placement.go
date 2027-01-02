@@ -352,8 +352,8 @@ func (p *placement) place(c copied) {
 		Origin: new(c.mark(channel.Origin{
 			Core: p.core, Channel: c.Key(),
 		})),
-		UnitKey:     c.Unit,
-		Units:       c.Units,
+		UnitKey: c.Unit,
+		Units:   c.Units,
 	}
 	if at.Parent != (group.Key{}) {
 		made.Group = &at.Parent

@@ -55,6 +55,7 @@ class _CopyAgainRequest(BaseModel):
 class _ReadBackRequest(BaseModel):
     link: link.Key
     time_range: TimeRange | None
+    incomplete: bool
 
 
 class _StopReadBackRequest(BaseModel):
@@ -203,13 +204,21 @@ class Client:
             "/link/replication/copy_again", _CopyAgainRequest(link=link), Empty
         )
 
-    def read_back(self, link: link.Key, time_range: TimeRange | None = None) -> None:
+    def read_back(
+        self,
+        link: link.Key,
+        time_range: TimeRange | None = None,
+        *,
+        incomplete: bool = False,
+    ) -> None:
         """Starts to bring back the samples that the other Core holds a copy of and this
         Core does not have. It needs no rule. The status of the copies shows how far it
         is.
 
         :param link: The key of the link to the Core that holds the copies.
         :param time_range: The time of the samples. None is all time.
+        :param incomplete: Also brings back copies that do not hold every sample, such
+            as averages.
         :raises ValidationError: If the time range is empty, if the link leads back to
             this Core, or if another link copies to the same Core.
         :raises LinkDown: If the link is down and only the other Core can tell which
@@ -219,7 +228,7 @@ class Client:
         """
         self._client.send(
             "/link/replication/read_back",
-            _ReadBackRequest(link=link, time_range=time_range),
+            _ReadBackRequest(link=link, time_range=time_range, incomplete=incomplete),
             Empty,
         )
 

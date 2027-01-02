@@ -64,7 +64,8 @@ func (w *worker) bringBack(
 	}
 }
 
-// readBack brings back the samples of ask. It tries again after an error, with the waits
+// readBack brings back the samples of ask. It tries again after an error, with the
+// waits
 // of brk, until ctx ends.
 func (w *worker) readBack(
 	ctx context.Context,
@@ -210,11 +211,17 @@ func leftOut(origins []channel.Origin) string {
 		rate := lo.Max(lo.Map(origins, func(o channel.Origin, _ int) telem.Rate {
 			return *o.Rate
 		}))
-		holds = "holds at most " + strconv.FormatFloat(float64(rate), 'g', 6, 64) + " Hz"
+		holds = "holds at most " + strconv.FormatFloat(
+			float64(rate),
+			'g',
+			6,
+			64,
+		) + " Hz"
 	}
 	return fmt.Sprintf(
 		" The read-back leaves out %s whose copy %s. If another Core has every sample, "+
 			"bring them back from there first. Then bring these back too.",
-		count(len(origins), "channel"), holds,
+		count(len(origins), "channel"),
+		holds,
 	)
 }

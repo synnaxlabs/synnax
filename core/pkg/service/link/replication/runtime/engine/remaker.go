@@ -111,7 +111,11 @@ type part struct {
 // add adds the late samples in tr, which are before limit. there is what the copy holds
 // of the slots before Copy.Since.
 func (p *part) add(
-	e *Engine, c Copy, tr telem.TimeRange, limit telem.TimeStamp, there []telem.TimeRange,
+	e *Engine,
+	c Copy,
+	tr telem.TimeRange,
+	limit telem.TimeStamp,
+	there []telem.TimeRange,
 ) {
 	if tr.End > c.Since {
 		if r, ok := e.changed(

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -124,7 +124,7 @@ describe("replication", () => {
       const other = createTestClient();
       await other.replication.rules.retrieve(key);
       await waitForStreamLive(other.connection);
-      const samples = { type: "reduced", every: 10, aggregation: "average" } as const;
+      const samples = { type: "reduced", rate: 10, aggregation: "average" } as const;
       await client.replication.rules.dispatch(key, [
         replication.set({ path: ["except"], value: [part] }),
         replication.set({ path: ["samples"], value: samples }),
@@ -273,10 +273,10 @@ describe("replication", () => {
       const link = await createLink();
       await expect(client.replication.copyAgain(link)).rejects.toThrow(LinkDownError);
       await expect(
-        client.replication.readBack(
-          link,
-          new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
-        ),
+        client.replication.readBack(link, {
+          timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2)),
+          incomplete: true,
+        }),
       ).rejects.toThrow(LinkDownError);
       await expect(client.replication.readBack(link)).rejects.toThrow(LinkDownError);
     });
