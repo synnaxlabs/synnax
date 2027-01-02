@@ -310,8 +310,8 @@ Whole numbers drop the fraction of a quotient before its unit converts: with
 `x i64 psi := 149psi`, `x / 50pct` is `200`, because 149 / 50 is `2`. An exponent of
 `(1/2)` on a whole number is `0`.
 
-When units cancel, the operator converts its result to a plain number, so the order of
-the factors does not change it: `2.5 / 4mV * volts` is `volts * 2.5 / 4mV`. In whole
+When all units cancel, the operator converts its result to a plain number, so the order
+of the factors does not change it: `2.5 / 4mV * volts` is `volts * 2.5 / 4mV`. In whole
 numbers, `3Hz * 500ms` is `1`.
 
 A ratio has no unit, so a channel in % or ° takes its number as it is. Multiply the
@@ -319,9 +319,9 @@ ratio by the unit that it is in: `p_out / p_in * 100pct` for a channel in %, and
 `arc / radius * 1rad` for one in °. `speed / radius * 1rad` goes to a channel in rpm.
 
 An angle, a percent, or a ratio such as mV/V stays in the result. With `valve` in %,
-`valve * p_psi / 50psi` is in %. With `bridge` in mV/V, `bridge * dt / tau` is in mV/V.
-`counts / (4096count / 1rev)` is in rev, and `(loop_ma - 4mA) / (16mA / 100pct)` is
-in %.
+`valve * p_psi / 50psi` is in %. With `bridge` in mV/V, `bridge * dt / tau` goes to a
+channel in mV/V. `counts / (4096count / 1rev)` is in rev, and
+`(loop_ma - 4mA) / (16mA / 100pct)` is in %.
 
 A channel or a parameter in °C or °F does not compile in math that gives another unit,
 such as `temp / 10s` or `temp ^ 4`, because its zero is not absolute zero. The same is
