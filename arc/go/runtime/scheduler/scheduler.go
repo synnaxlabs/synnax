@@ -35,6 +35,9 @@ type outEdge struct {
 type outputResolved struct {
 	// edges are the outgoing dataflow edges from this output.
 	edges []outEdge
+	// bindings are the targets that hold the channel of an alias. They run as soon as
+	// the output changes, so no later node reads the old channel.
+	bindings []*node
 	// markHandleIdx is the markedFlags index for transitions sourced from this
 	// output, or -1 if none.
 	markHandleIdx int
@@ -306,6 +309,17 @@ func (s *Scheduler) executeMember(stratumIdx int, m *member) {
 	n.Next(s.nodeCtx)
 }
 
+// runNested executes n while the current node is still in its own Next.
+func (s *Scheduler) runNested(n *node) {
+	curr := s.currNode
+	s.changedFlags[n.idx] = 0
+	n.selfChanged = false
+	n.fired = true
+	s.currNode = n
+	n.Next(s.nodeCtx)
+	s.currNode = curr
+}
+
 // evaluateTransitions fires the first transition of the active step whose `on` handle
 // was freshly marked this cycle, and is truthy unless the transition is continuous. A
 // stale output without a fresh mark is ignored, so a latched comparison does not drive
@@ -486,6 +500,9 @@ func (s *Scheduler) markChanged(outputIdx int) {
 				s.settled = false
 			}
 		}
+	}
+	for _, n := range out.bindings {
+		s.runNested(n)
 	}
 	for _, a := range out.activates {
 		if !truthy && !a.continuous {

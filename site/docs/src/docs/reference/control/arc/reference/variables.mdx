@@ -120,6 +120,10 @@ can use the name of a standard library function, such as `min`.
 - When two flows write a variable at the same time, it keeps only the last value.
 - `=` on a channel name variable points it at a different channel of the same type. `=`
   on a read-only variable gives it a new expression.
+- When a stage starts, `=` on a channel name variable takes effect in line order. A
+  write above it goes to the earlier channel, and a write below it goes to the new one.
+  A flow that keeps running, such as `sensor -> valve`, uses the new channel from then
+  on.
 
 <Divider.Divider x />
 

@@ -47,6 +47,25 @@ var _ = Describe("Node", func() {
 		)
 	})
 
+	DescribeTable("HoldsChannel",
+		func(node ir.Node, expected bool) {
+			Expect(node.HoldsChannel()).To(Equal(expected))
+		},
+		Entry("the variable node of a channel alias", ir.Node{
+			Type:    "variable",
+			Outputs: types.Params{{Name: "output", Type: types.Chan(types.U8())}},
+		}, true),
+		Entry("the variable node of a value", ir.Node{
+			Type:    "variable",
+			Outputs: types.Params{{Name: "output", Type: types.U32()}},
+		}, false),
+		Entry("a node of another type with a channel output", ir.Node{
+			Type:    "constant",
+			Outputs: types.Params{{Name: "output", Type: types.Chan(types.U8())}},
+		}, false),
+		Entry("a variable node with no outputs", ir.Node{Type: "variable"}, false),
+	)
+
 	Describe("IsOnceNode", func() {
 		init := ir.Node{Key: "init", Outputs: types.Params{{Name: "output"}}}
 		stateful := ir.Node{

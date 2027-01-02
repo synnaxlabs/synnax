@@ -1541,6 +1541,220 @@ TEST(VariableReassignmentTest, RebindsAnAliasInsideAStageBody) {
     EXPECT_EQ(last<std::uint8_t>(out, h.key("out_b")), 2);
 }
 
+namespace alias_rebind {
+/// @brief a program that points an alias at b_out, and what it writes.
+struct Case {
+    std::string name;
+    std::string source;
+    /// @brief the channels that get a sample, in order.
+    std::vector<std::string> steps;
+    std::vector<std::uint8_t> a_out;
+    std::vector<std::uint8_t> b_out;
+};
+}
+
+class AliasRebindTest : public testing::TestWithParam<alias_rebind::Case> {};
+
+/// @brief it should make the lines of a stage take effect from top to bottom.
+TEST_P(AliasRebindTest, FollowsLineOrder) {
+    const auto &p = GetParam();
+    Sequence h(p.source, u8_channels({"start", "again", "sensor", "a_out", "b_out"}));
+    std::vector<std::uint8_t> a_out;
+    std::vector<std::uint8_t> b_out;
+    for (const auto &step: p.steps) {
+        h.trigger(step);
+        const auto fr = h.flush();
+        for (const auto v: collect<std::uint8_t>(fr, h.key("a_out")))
+            a_out.push_back(v);
+        for (const auto v: collect<std::uint8_t>(fr, h.key("b_out")))
+            b_out.push_back(v);
+    }
+    EXPECT_EQ(a_out, p.a_out);
+    EXPECT_EQ(b_out, p.b_out);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Writes,
+    AliasRebindTest,
+    testing::Values(
+        alias_rebind::Case{
+            "AfterTheAssignment",
+            R"(
+    stage hold() {
+        o := %a_out%
+        o = %b_out%
+        2 -> o
+    }
+    %start% => hold())",
+            {"start"},
+            {},
+            {2}
+        },
+        alias_rebind::Case{
+            "BeforeTheAssignment",
+            R"(
+    stage hold() {
+        o := %a_out%
+        2 -> o
+        o = %b_out%
+    }
+    %start% => hold())",
+            {"start"},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "BeforeAndAfterTheAssignment",
+            R"(
+    stage hold() {
+        o := %a_out%
+        u8(1) -> o
+        o = %b_out%
+        u8(2) -> o
+    }
+    %start% => hold())",
+            {"start"},
+            {1},
+            {2}
+        },
+        alias_rebind::Case{
+            "OfAVariableOfTheSequence",
+            R"(
+    sequence main() {
+        o := %a_out%
+        stage one {
+            1 -> o
+            %again% => next
+        }
+        stage two {
+            o = %b_out%
+            2 -> o
+        }
+    }
+    %start% => main())",
+            {"start", "again"},
+            {1},
+            {2}
+        },
+        alias_rebind::Case{
+            "OnEachEntryOfTheStage",
+            R"(
+    sequence main() {
+        stage hold {
+            o := %a_out%
+            o = %b_out%
+            2 -> o
+            %again% => next
+        }
+        stage rest {
+            %sensor% => hold
+        }
+    }
+    %start% => main())",
+            {"start", "again", "sensor"},
+            {},
+            {2, 2}
+        },
+        alias_rebind::Case{
+            "InABodyThatAConditionStarts",
+            R"(
+    stage hold() {
+        o := %a_out%
+        1 -> o
+        %sensor% => stage {
+            o = %b_out%
+            2 -> o
+        }
+    }
+    %start% => hold())",
+            {"start", "sensor"},
+            {1},
+            {2}
+        },
+        alias_rebind::Case{
+            "BeforeABodyThatHasTheAssignment",
+            R"(
+    stage hold() {
+        o := %a_out%
+        2 -> o
+        stage {
+            o = %b_out%
+        }
+    }
+    %start% => hold())",
+            {"start"},
+            {2},
+            {}
+        },
+        alias_rebind::Case{
+            "FromAFunctionBeforeTheAssignment",
+            R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    stage hold() {
+        o := %a_out%
+        1 -> put(o)
+        o = %b_out%
+    }
+    %start% => hold())",
+            {"start"},
+            {2},
+            {}
+        }
+    ),
+    [](const testing::TestParamInfo<alias_rebind::Case> &info) {
+        return info.param.name;
+    }
+);
+
+/// @brief it should write to the earlier channel from a call above the assignment.
+TEST(AliasRebindCallTest, WritesToTheEarlierChannelFromACallAboveTheAssignment) {
+    Sequence h(
+        R"(
+    func put(target chan u8) {
+        target = 2
+    }
+    stage hold() {
+        o := %a_out%
+        put(o)
+        o = %b_out%
+    }
+    %start% => hold())",
+        u8_channels({"start", "a_out", "b_out"})
+    );
+    h.trigger("start");
+    const auto a_out = collect<std::uint8_t>(h.flush(), h.key("a_out"));
+    EXPECT_EQ(a_out, std::vector<std::uint8_t>{2});
+}
+
+/// @brief it should write to the new channel from a call below an assignment that waits
+/// for a write above it.
+TEST(AliasRebindCallTest, WritesToTheNewChannelFromACallBelowALateAssignment) {
+    Sequence h(
+        R"(
+    func put(target chan u8) {
+        target = 3
+    }
+    stage hold() {
+        o := %a_out%
+        u8(2) -> o
+        o = %b_out%
+        put(o)
+    }
+    %start% => hold())",
+        u8_channels({"start", "a_out", "b_out"})
+    );
+    h.trigger("start");
+    const auto fr = h.flush();
+    const auto a_out = collect<std::uint8_t>(fr, h.key("a_out"));
+    EXPECT_EQ(a_out, std::vector<std::uint8_t>{2});
+    const auto b_out = collect<std::uint8_t>(fr, h.key("b_out"));
+    ASSERT_FALSE(b_out.empty());
+    for (const auto v: b_out)
+        EXPECT_EQ(v, 3);
+}
+
 TEST(
     VariableReassignmentTest,
     WalksMultipleSequentialReadAliasRebindsToTheFinalBinding

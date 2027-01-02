@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/tree"
 )
 
@@ -20,6 +21,13 @@ import (
 // reads no channels. Entry nodes fire once per activation.
 func (n Node) IsEntryNode(edges Edges) bool {
 	return len(edges.GetInputs(n.Key)) == 0 && len(n.Channels.Read) == 0
+}
+
+// HoldsChannel reports whether n is the variable node of a channel alias, which holds
+// the key of the channel that the alias names now.
+func (n Node) HoldsChannel() bool {
+	return n.Type == "variable" && len(n.Outputs) > 0 &&
+		n.Outputs[0].Type.Kind == types.KindChan
 }
 
 // IsOnceNode reports whether n is an entry node that initializes a stateful

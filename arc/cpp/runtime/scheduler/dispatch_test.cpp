@@ -45,6 +45,41 @@ TEST_F(SchedulerTest, ReRunsAnAlreadyVisitedNodeWhenALaterNodeWritesBackToIt) {
     EXPECT_EQ(b.next_called, 1);
 }
 
+/// @brief it should run the node that holds the channel of an alias as soon as its
+/// source changes.
+TEST_F(SchedulerTest, RunsTheNodeThatHoldsTheChannelOfAnAliasAtOnce) {
+    std::vector<std::string> order;
+    for (const std::string key: {"alias", "reader", "after"})
+        mock(key).on_next = [&order, key](node::Context &) { order.push_back(key); };
+    mock("rebind").on_next = [&order](node::Context &ctx) {
+        order.emplace_back("rebind");
+        ctx.mark_changed(0);
+        ctx.mark_changed(1);
+    };
+    auto alias = ir_node("alias", {"output"});
+    alias.type = "variable";
+    alias.outputs[0].type.kind = types::Kind::Chan;
+    const auto s = build(program_of(
+        {alias,
+         ir_node("rebind", {"key", "done"}),
+         ir_node("reader"),
+         ir_node("after")},
+        {continuous_edge("rebind", "key", "alias", "f1"),
+         continuous_edge("rebind", "done", "after", "in")},
+        root_with_strata({
+            stratum_of({
+                ir::node_member("alias"),
+                ir::node_member("rebind"),
+                ir::node_member("reader"),
+            }),
+            stratum_of({ir::node_member("after")}),
+        })
+    ));
+    s->next(tick(x::telem::MICROSECOND));
+    const std::vector<std::string> want{"alias", "rebind", "alias", "reader", "after"};
+    EXPECT_EQ(order, want);
+}
+
 TEST_F(SchedulerTest, DoesNotRePassWhenAConditionalBackwardEdgeStaysFalsy) {
     auto &a = mock("A");
     auto &b = mock("B");

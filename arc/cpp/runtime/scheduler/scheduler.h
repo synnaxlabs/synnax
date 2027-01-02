@@ -97,6 +97,9 @@ class Scheduler {
     struct OutputResolved {
         /// @brief outgoing dataflow edges from this output.
         std::vector<OutEdge> edges;
+        /// @brief indices of the targets that hold the channel of an alias. They run as
+        /// soon as the output changes, so no later node reads the old channel.
+        std::vector<size_t> bindings;
         /// @brief marked_flags index for transitions sourced from this output, or
         /// NO_INDEX if none.
         size_t mark_handle_idx = NO_INDEX;
@@ -425,11 +428,23 @@ private:
         this->visited_flags[n.idx] = 1;
         const bool forced = stratum_idx == 0 && (!n.entry || !n.fired);
         if (!forced && !this->changed_flags[n.idx] && !n.self_changed) return;
+        this->run(n);
+    }
+
+    /// @brief executes n and consumes its pending changes.
+    void run(Node &n) {
         this->changed_flags[n.idx] = 0;
         n.self_changed = false;
         n.fired = true;
         this->curr_node = n.idx;
         n.node->next(this->ctx);
+    }
+
+    /// @brief executes n while the current node is still in its own next().
+    void run_nested(Node &n) {
+        const auto curr = this->curr_node;
+        this->run(n);
+        this->curr_node = curr;
     }
 
     /// @brief clears self-changed and fired and calls reset on m's node. A once
@@ -692,6 +707,8 @@ private:
                     this->visited_flags[edge.target_idx] != 0)
                     this->settled = false;
             }
+        for (const auto idx: out.bindings)
+            this->run_nested(this->nodes[idx]);
         for (const auto &a: out.activates) {
             if (!truthy && !a.continuous) continue;
             // A start of a scope that the walk already reached costs a settle pass.
@@ -887,9 +904,12 @@ private:
                 src_node,
                 edge.source.param
             );
-            src_node.outputs[out_idx].edges.push_back(
-                Scheduler::OutEdge{tgt, edge.kind == ir::EdgeKind::Conditional}
-            );
+            auto &out = src_node.outputs[out_idx];
+            const bool conditional = edge.kind == ir::EdgeKind::Conditional;
+            if (!conditional && ir::holds_channel(this->s->prog.nodes[tgt]))
+                out.bindings.push_back(tgt);
+            else
+                out.edges.push_back(Scheduler::OutEdge{tgt, conditional});
         }
     }
 

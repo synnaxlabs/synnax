@@ -1673,6 +1673,15 @@ var _ = Describe("Parameters", func() {
 				}
 			}
 		`, "invalid assignment: a channel parameter cannot have an alias, use 'valve' directly"),
+		Entry("an alias pointed at a channel parameter", `
+			sequence main(valve chan f64) {
+				out := valve_cmd
+				stage press {
+					out = valve
+					1.0 -> out
+				}
+			}
+		`, "use '<value> -> out' to write to 'out'"),
 		Entry("two parameters with one name", `
 			sequence main(limit f64, limit f64) {
 				stage press {

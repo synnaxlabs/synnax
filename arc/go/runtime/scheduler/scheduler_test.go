@@ -2565,6 +2565,54 @@ var _ = Describe("Scheduler", func() {
 		)
 
 		It(
+			"Should run the node that holds the channel of an alias at once",
+			func(ctx SpecContext) {
+				var order []string
+				record := func(key string) func(node.Context) {
+					return func(node.Context) { order = append(order, key) }
+				}
+				mock("alias").OnNext = record("alias")
+				mock("reader").OnNext = record("reader")
+				mock("after").OnNext = record("after")
+				mock("rebind").OnNext = func(ctx node.Context) {
+					order = append(order, "rebind")
+					ctx.MarkChanged(0)
+					ctx.MarkChanged(1)
+				}
+				alias := irNode("alias", "output")
+				alias.Type = "variable"
+				alias.Outputs[0].Type = types.Chan(types.U8())
+				prog := programOf(
+					[]ir.Node{
+						alias,
+						irNode("rebind", "key", "done"),
+						irNode("reader"),
+						irNode("after"),
+					},
+					[]ir.Edge{
+						continuousEdge("rebind", "key", "alias", "f1"),
+						continuousEdge("rebind", "done", "after", "in"),
+					},
+					rootWithStrata(
+						stratum(
+							ir.Member{NodeKey: new("alias")},
+							ir.Member{NodeKey: new("rebind")},
+							ir.Member{NodeKey: new("reader")},
+						),
+						stratum(ir.Member{NodeKey: new("after")}),
+					),
+				)
+				build(prog).Next(ctx, node.Cycle{
+					Elapsed: telem.Microsecond,
+					Reason:  node.ReasonTimerTick,
+				})
+				Expect(order).To(Equal(
+					[]string{"alias", "rebind", "alias", "reader", "after"},
+				))
+			},
+		)
+
+		It(
 			"Should not re-pass when a conditional backward edge stays falsy",
 			func(ctx SpecContext) {
 				nodeA := mock("A")
