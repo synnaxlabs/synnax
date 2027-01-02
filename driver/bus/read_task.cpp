@@ -49,6 +49,7 @@ x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
     auto [conn, err] = this->acquire();
     this->conn = std::move(conn);
     this->opens = 0;
+    this->receiver.reset_unseen();
     return err;
 }
 
@@ -67,6 +68,7 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
     }
     auto res = this->receiver.read(*t, fr);
     if (res.error) guard.fail(res.error);
+    res.note = this->receiver.unseen();
     return res;
 }
 

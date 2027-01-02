@@ -228,6 +228,8 @@ std::vector<common::Input> ReadTaskSource::inputs() const {
 x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
     auto [built, err] = this->builder();
     if (!err) this->requests = std::move(built);
+    for (auto &reader: this->endpoints.readers)
+        reader.reset_unseen();
     return err;
 }
 
@@ -324,6 +326,13 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
             !stall.empty())
             warnings.push_back(stall + " (" + path + ")");
     }
+    std::vector<std::string> unseen;
+    for (std::size_t i = 0; i < this->endpoints.readers.size(); i++)
+        for (auto &name: this->endpoints.readers[i].unseen()) {
+            name += " (" + this->endpoints.requests[i].config.path + ")";
+            if (!std::ranges::contains(unseen, name)) unseen.push_back(std::move(name));
+        }
+    res.note = icd::unseen_note(std::move(unseen));
     if (skipped > 0)
         warnings.push_back(
             "The device was unreachable, so the Driver did not send " +

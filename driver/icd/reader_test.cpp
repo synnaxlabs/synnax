@@ -989,6 +989,198 @@ TEST(Reader, DropsGroupOfNonFloatFieldWithFill) {
     ASSERT_EQ(r.failures()[0].error.data(), "field w: no value at /w");
 }
 
+/// @brief it should write nothing for an invalid value of a field that skips them, list
+/// no failure, and write the other field, with and without NaN fill.
+TEST(Reader, SkipsInvalidValueAlone) {
+    for (const std::string w:
+         {"",
+          R"(,"w":null)",
+          R"(,"w":"")",
+          R"(,"w":{})",
+          R"(,"w":"off")",
+          R"(,"w":"NaN")"})
+        for (const bool nan_filled: {false, true}) {
+            SCOPED_TRACE(w + (nan_filled ? " with NaN fill" : ""));
+            auto e = two_channels();
+            e.reads[0].bindings[1].invalid_skipped = true;
+            auto r = ASSERT_NIL_P(e.create());
+            x::telem::Frame fr(2);
+            ASSERT_NIL_P(
+                r.read(bytes(R"({"v":1)" + w + "}"), RECEIVED, fr, 1, nan_filled)
+            );
+            ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+            ASSERT_EQ(fr.at<double>(2, 0), 1.0);
+            ASSERT_EQ(times(fr, 0), (std::vector{RECEIVED.nanoseconds()}));
+            ASSERT_EQ(time_count(fr), 1U);
+            ASSERT_TRUE(r.failures().empty());
+        }
+}
+
+/// @brief it should skip an invalid value of a field on an integer channel.
+TEST(Reader, SkipsInvalidIntegerAlone) {
+    auto e = reading();
+    synnax::icd::IntegerJSONField w;
+    w.key = x::uuid::create();
+    w.name = "w";
+    w.pointer = "/w";
+    e.bind(w, channel(3, x::telem::INT64_T));
+    e.reads[0].bindings[1].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "w": "NaN"})"), RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_TRUE(r.failures().empty());
+}
+
+/// @brief it should write a valid value of a field that skips invalid ones in a time
+/// group of its own, with the time of the message.
+TEST(Reader, WritesValidValueOfSkippingFieldInItsOwnGroup) {
+    auto e = two_channels();
+    e.time(time_field());
+    e.reads[0].bindings[0].invalid_skipped = true;
+    e.bind(float_field("x"), channel(4, x::telem::FLOAT64_T));
+    auto r = ASSERT_NIL_P(e.create());
+    ASSERT_EQ(
+        r.time_groups(),
+        (std::vector<std::vector<synnax::channel::Key>>{{2}, {3, 4}})
+    );
+    x::telem::Frame fr(3);
+    ASSERT_NIL_P(r.read(bytes(R"({"t": 5, "v": 1, "w": 2, "x": 3})"), RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3, 4}));
+    ASSERT_EQ(times(fr, 0), (std::vector<std::int64_t>{5}));
+    ASSERT_EQ(times(fr, 1), (std::vector<std::int64_t>{5}));
+}
+
+/// @brief it should still list the failure of a field that does not skip, and write a
+/// skipping field beside it.
+TEST(Reader, ListsFailureBesideSkippingField) {
+    auto e = two_channels();
+    e.reads[0].bindings[1].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"w": 2})"), RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(r.failures().size(), 1U);
+    ASSERT_EQ(r.failures()[0].field, "/v");
+}
+
+/// @brief it should skip a NaN of a virtual channel.
+TEST(Reader, SkipsInvalidValueOfVirtualChannel) {
+    auto e = reading();
+    e.bind(float_field("x"), virtual_channel(5, x::telem::FLOAT32_T));
+    e.reads[0].bindings[1].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1, "x": "NaN"})"), RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_TRUE(r.failures().empty());
+}
+
+/// @brief it should list the failure of the time field and drop its groups, though the
+/// binding of the field skips invalid values.
+TEST(Reader, NeverSkipsTimeField) {
+    auto e = reading();
+    const auto t = time_field();
+    e.bind(t, channel(6, x::telem::TIMESTAMP_T));
+    e.reads[0].time = t.key;
+    e.reads[0].bindings[1].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    ASSERT_EQ(r.time_groups().size(), 1U);
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr));
+    ASSERT_TRUE(fr.empty());
+    ASSERT_EQ(r.failures().size(), 1U);
+    ASSERT_EQ(r.failures()[0].field, "/t");
+    ASSERT_TRUE(r.unseen().empty());
+}
+
+/// @brief it should not count a payload whose multiplexor does not select a field as
+/// an invalid value of the field.
+TEST(Reader, LeavesOutUnselectedFieldFromUnseen) {
+    auto e = two_groups();
+    e.reads[0].bindings[0].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    const std::vector<std::uint8_t> other{2, 7, 9};
+    ASSERT_NIL_P(r.read(other, RECEIVED, fr));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_TRUE(r.unseen().empty());
+}
+
+/// @brief it should name each skipped field until the field has a valid value, and not
+/// after.
+TEST(Reader, NamesSkippedFieldsWithNoValidValueYet) {
+    auto e = two_channels();
+    for (auto &b: e.reads[0].bindings)
+        b.invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    ASSERT_TRUE(r.unseen().empty());
+    x::telem::Frame fr(8);
+    ASSERT_NIL_P(r.read(bytes("{}"), RECEIVED, fr, 4));
+    ASSERT_EQ(r.unseen(), (std::vector<std::string>{"/v", "/w"}));
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr, 4));
+    ASSERT_EQ(r.unseen(), (std::vector<std::string>{"/w"}));
+    ASSERT_NIL_P(r.read(bytes(R"({"w": 1})"), RECEIVED, fr, 4));
+    ASSERT_NIL_P(r.read(bytes("{}"), RECEIVED, fr, 4));
+    ASSERT_TRUE(r.unseen().empty());
+}
+
+/// @brief it should name a field once when it writes to two channels.
+TEST(Reader, NamesSkippedFieldOfTwoChannelsOnce) {
+    auto e = reading();
+    e.reads[0].bindings[0].invalid_skipped = true;
+    auto second = e.reads[0].bindings[0];
+    second.channel = 3;
+    e.reads[0].bindings.push_back(second);
+    e.channels.emplace(3, channel(3, x::telem::FLOAT64_T));
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes("{}"), RECEIVED, fr));
+    ASSERT_EQ(r.unseen(), (std::vector<std::string>{"/v"}));
+}
+
+/// @brief it should name the message of each skipped field when it reads two messages.
+TEST(Reader, NamesMessageOfSkippedField) {
+    auto e = matching("status");
+    e.join(matching("other", channel(3, x::telem::FLOAT64_T)));
+    for (auto &rm: e.reads)
+        rm.bindings[0].invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"type": "status"})"), RECEIVED, fr));
+    ASSERT_NIL_P(r.read(bytes(R"({"type": "other"})"), RECEIVED, fr));
+    ASSERT_EQ(r.unseen(), (std::vector<std::string>{"/v of status", "/v of other"}));
+}
+
+/// @brief it should describe the fields in one sentence, and count the fields past the
+/// limit.
+TEST(UnseenNote, DescribesFieldsInOneSentence) {
+    const std::string start = "Waiting for the first valid value of ";
+    EXPECT_EQ(unseen_note({}), "");
+    EXPECT_EQ(unseen_note({"a"}), start + "a.");
+    EXPECT_EQ(unseen_note({"a", "b"}), start + "a and b.");
+    EXPECT_EQ(unseen_note({"a", "b", "c"}), start + "a, b, and c.");
+    std::vector<std::string> names{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"};
+    EXPECT_EQ(unseen_note(names), start + "a, b, c, d, e, f, g, h, i, and j.");
+    names.insert(names.end(), {"k", "l"});
+    EXPECT_EQ(unseen_note(names), start + "a, b, c, d, e, f, g, h, i, j, and 2 more.");
+}
+
+/// @brief it should forget the valid and the skipped values of before a reset.
+TEST(Reader, ForgetsSkippedFieldsOnReset) {
+    auto e = two_channels();
+    for (auto &b: e.reads[0].bindings)
+        b.invalid_skipped = true;
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(4);
+    ASSERT_NIL_P(r.read(bytes(R"({"v": 1})"), RECEIVED, fr, 2));
+    ASSERT_EQ(r.unseen(), (std::vector<std::string>{"/w"}));
+    r.reset_unseen();
+    ASSERT_TRUE(r.unseen().empty());
+    ASSERT_NIL_P(r.read(bytes(R"({"w": 1})"), RECEIVED, fr, 2));
+    ASSERT_EQ(r.unseen(), (std::vector<std::string>{"/v"}));
+}
+
 /// @brief it should read a field with a scale as float64, whatever number type its
 /// channel holds.
 TEST(Reader, ReadsScaledFieldAsFloat64) {

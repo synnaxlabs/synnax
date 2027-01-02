@@ -29,7 +29,8 @@
               {
                 "field": "00000000-0000-0000-0000-000000000006",
                 "channel": 2,
-                "name": ""
+                "name": "",
+                "invalid_skipped": false
               }
             ],
             "disabled_bindings": []

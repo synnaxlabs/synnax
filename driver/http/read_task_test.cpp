@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1870,11 +1870,13 @@ struct Pressures {
     common::ReadResult result;
 };
 
-/// @brief reads body once from /api/pressures, where p2 is the field beside it.
+/// @brief reads body once from /api/pressures, where p2 is the field beside /p3, which
+/// skips its invalid values when invalid_skipped is true.
 Pressures read_pressures(
     const std::string &body,
     const std::pair<synnax::icd::JSONField, x::telem::DataType> &p2,
-    const bool nan_filled
+    const bool nan_filled,
+    const bool invalid_skipped = false
 ) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/pressures", body)}}
@@ -1889,6 +1891,7 @@ Pressures read_pressures(
     );
     auto cfg = create_config({ep});
     cfg.nan_fill_enabled = nan_filled;
+    cfg.endpoints[0].messages[0].bindings[0].invalid_skipped = invalid_skipped;
     auto [fr, res] = read_once(client, std::move(cfg), server.base_url());
     return {
         .endpoint = std::move(ep),
@@ -1982,6 +1985,146 @@ TEST(HTTPReadTask, InvalidIntegerDropsGroupWhenFilled) {
             R"(: field p2: invalid number "INVALID")"
     );
     EXPECT_EQ(p.frame.size(), 0);
+}
+
+/// @brief it should write nothing and send no warning for an invalid value of a field
+/// that skips them, write the other field, and note that the field had no value yet.
+TEST(HTTPReadTask, SkipsInvalidValueWithNoWarning) {
+    for (const std::string body:
+         {R"({"p3": 1.5})",
+          R"({"p2": null, "p3": 1.5})",
+          R"({"p2": {}, "p3": 1.5})",
+          R"({"p2": "INVALID", "p3": 1.5})",
+          R"({"p2": "NaN", "p3": 1.5})"})
+        for (const bool nan_filled: {false, true}) {
+            SCOPED_TRACE(body + (nan_filled ? " with NaN fill" : ""));
+            const auto p = read_pressures(body, float_p2(), nan_filled, true);
+            ASSERT_NIL(p.result.error);
+            EXPECT_TRUE(p.result.warning.empty()) << p.result.warning.description;
+            EXPECT_EQ(
+                p.result.note,
+                "Waiting for the first valid value of /p2 (/api/pressures)."
+            );
+            ASSERT_EQ(p.frame.size(), 1);
+            EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
+        }
+}
+
+/// @brief it should write a valid value of a field that skips invalid ones, with no
+/// note.
+TEST(HTTPReadTask, WritesValidValueOfSkippingField) {
+    const auto p = read_pressures(R"({"p2": 2.5, "p3": 1.5})", float_p2(), false, true);
+    ASSERT_NIL(p.result.error);
+    EXPECT_TRUE(p.result.warning.empty());
+    EXPECT_EQ(p.result.note, "");
+    EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 2.5);
+    EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[1].key, 0), 1.5);
+}
+
+/// @brief it should name the skipped fields of all endpoints in one sentence.
+TEST(HTTPReadTask, NamesSkippedFieldsOfAllEndpointsInOneSentence) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                route("/api/a", R"({"value": null})"),
+                route("/api/b", R"({"value": null})"),
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    driver::icd::Resources resources;
+    synnax::channel::Key key = 2;
+    for (const std::string path: {"/api/a", "/api/b"}) {
+        auto ep = message_endpoint(
+            path,
+            synnax::icd::JSONPayload{
+                .fields = {field<synnax::icd::FloatJSONField>("/value")},
+            },
+            {{.key = key++, .name = path, .data_type = x::telem::FLOAT64_T}},
+            Sent{}
+        );
+        ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+        cfg.endpoints.push_back(ep.endpoint);
+        resources.icds.push_back(ep.ic);
+        resources.channels.emplace(ep.channels[0].key, ep.channels[0]);
+    }
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources, cfg.endpoints));
+    auto [source, processor] = make_source(
+        std::move(endpoints),
+        cfg,
+        server.base_url()
+    );
+    EXPECT_EQ(
+        read_from(*source).second.note,
+        "Waiting for the first valid value of /value (/api/a) and /value (/api/b)."
+    );
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should skip a value with decimals of an integer field with no warning, and
+/// write the other fields.
+TEST(HTTPReadTask, SkipsDecimalsOfIntegerFieldWithNoWarning) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {route("/api/data", R"({"count": 1.5, "value": 2.5})")},
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto ep = message_endpoint(
+        "/api/data",
+        synnax::icd::JSONPayload{
+            .fields =
+                {
+                    field<synnax::icd::IntegerJSONField>("/count"),
+                    field<synnax::icd::FloatJSONField>("/value"),
+                },
+        },
+        {
+            {.key = 2, .name = "count", .data_type = x::telem::INT32_T},
+            {.key = 3, .name = "value", .data_type = x::telem::FLOAT64_T},
+        },
+        Sent{}
+    );
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    const auto [fr, res] = read_local(ep, server.base_url());
+    ASSERT_NIL(res.error);
+    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+    EXPECT_TRUE(res.truncated.empty());
+    EXPECT_EQ(res.note, "Waiting for the first valid value of /count (/api/data).");
+    EXPECT_FALSE(fr.contains(2));
+    EXPECT_EQ(fr.at<double>(3, 0), 2.5);
+}
+
+/// @brief it should start each run with no note of the run before.
+TEST(HTTPReadTask, ForgetsSkippedFieldsOnRestart) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": "off"})")}}
+    );
+    ASSERT_NIL(server.start());
+    auto ep = local_endpoint("/api/data");
+    ep.endpoint.messages[0].bindings[0].invalid_skipped = true;
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    cfg.endpoints = {ep.endpoint};
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+    auto [source, processor] = make_source(
+        std::move(endpoints),
+        cfg,
+        server.base_url()
+    );
+    EXPECT_EQ(
+        read_from(*source).second.note,
+        "Waiting for the first valid value of /value (/api/data)."
+    );
+    ASSERT_NIL(source->stop());
+    server.stop();
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(source->start("", cancel));
+    EXPECT_EQ(read_from(*source).second.note, "");
 }
 
 /// @brief it should write no NaN when a request fails, so an outage can never look

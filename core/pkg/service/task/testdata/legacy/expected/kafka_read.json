@@ -19,6 +19,7 @@
                 {
                   "channel": 1048584,
                   "field": "kafka_timed_value",
+                  "invalid_skipped": false,
                   "name": ""
                 }
               ],

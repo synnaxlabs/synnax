@@ -284,6 +284,7 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
         .scale = parser.field<std::optional<::synnax::scale::Key>>("scale"),
         .raw = parser.field<std::optional<::synnax::scale::RawReadings>>("raw"),
         .name = parser.field<std::string>("name", ""),
+        .invalid_skipped = parser.field<bool>("invalid_skipped", false),
     };
 }
 
@@ -295,6 +296,7 @@ inline x::json::json ReadBinding::to_json() const {
     if (this->scale.has_value()) j["scale"] = this->scale->to_json();
     if (this->raw.has_value()) j["raw"] = this->raw->to_json();
     j["name"] = this->name;
+    j["invalid_skipped"] = this->invalid_skipped;
     return j;
 }
 

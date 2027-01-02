@@ -538,6 +538,44 @@ TEST(Source, ReadsShortMessageOnlyWithDefault) {
     }
 }
 
+/// @brief it should skip a field past the end of a short message with no warning when
+/// the field skips invalid values, read the others, and note the field.
+TEST(Source, SkipsInvalidFieldOfShortMessage) {
+    Fixture f(FAULTS);
+    synnax::icd::UnsignedBinaryField second;
+    second.key = x::uuid::create();
+    second.name = "second";
+    second.start_bit = 72;
+    std::get<synnax::icd::BinaryPayload>(f.ic.messages[0].payload)
+        .fields.emplace_back(second);
+    f.reads[0].bindings.push_back(
+        {.field = second.key, .channel = 3, .invalid_skipped = true}
+    );
+    f.channels.emplace(3, channel(3, x::telem::FLOAT64_T));
+    const auto backend = std::make_shared<testutil::Backend>();
+    const auto src = f.source(sessions(backend));
+    x::breaker::Breaker cancel;
+    ASSERT_NIL(src->start("", cancel));
+    backend->push({testutil::data_frame(
+        0x18FECA21,
+        {0x04, 0xFF, 1, 0, 0, 1, 0xFF, 0xFF},
+        RECEIVED,
+        true
+    )});
+    x::telem::Frame fr(3);
+    const auto res = read(*src, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty()) << res.warning.description;
+    ASSERT_EQ(res.note, "Waiting for the first valid value of second.");
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_EQ(fr.at<double>(2, 0), 4.0);
+
+    // A new run starts with no note.
+    ASSERT_NIL(src->stop());
+    ASSERT_NIL(src->start("", cancel));
+    ASSERT_EQ(src->read(cancel, fr).note, "");
+}
+
 /// @brief it should warn with the same text of one lost message and of several, and
 /// warn no task that does not read them.
 TEST(Source, WarnsOfLostMessages) {

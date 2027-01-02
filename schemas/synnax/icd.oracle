@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -803,16 +803,16 @@ Where filter ICD {
 }
 
 ReadBinding struct {
-    field     FieldKey           {
+    field           FieldKey           {
         @doc value "is the key of the message field to read."
     }
-    channel   channel.Key = 0 {
+    channel         channel.Key = 0 {
         @doc value     "is the channel the value of the field is written to."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    data_type telem.DataType?    {
+    data_type       telem.DataType?    {
         @doc value """
             is the data type of the channel that a client creates for the field. Absent
             takes the default of the field's kind. The Core ignores it once the channel
@@ -820,7 +820,7 @@ ReadBinding struct {
         """
         @ts type   "string"
     }
-    scale     scale.Key?         {
+    scale           scale.Key?         {
         @doc value     """
             is the key of the scale that turns the reading into the value of the
             channel, if any.
@@ -828,14 +828,22 @@ ReadBinding struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    raw       scale.RawReadings? {
+    raw             scale.RawReadings? {
         @doc value "says where the task saves the readings, if it does."
     }
-    name      string = "" {
+    name            string = "" {
         @doc value """
             is the path of the channel that a deploy creates for the field, such as
             engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
             in a dot, gives the channel its default name.
+        """
+    }
+    invalid_skipped bool = false {
+        @doc value """
+            is true when the task skips a missing or invalid value of the field with no
+            warning. A NaN is invalid too. The task writes nothing for the field, not
+            even its raw reading or a NaN fill, and still writes the other fields of the
+            message. Has no effect on the field that gives the time of the message.
         """
     }
 

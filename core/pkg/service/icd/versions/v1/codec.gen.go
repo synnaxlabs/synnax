@@ -1619,6 +1619,7 @@ func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.String(rb.Name)
+	w.Bool(rb.InvalidSkipped)
 	return nil
 }
 
@@ -1679,6 +1680,9 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	if rb.Name, err = r.String(); err != nil {
+		return err
+	}
+	if rb.InvalidSkipped, err = r.Bool(); err != nil {
 		return err
 	}
 	return nil

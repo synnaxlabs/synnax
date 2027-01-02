@@ -39,6 +39,7 @@ func (rb *ReadBinding) HashContent(h *content.Hash) {
 		rb.Raw.HashContent(h)
 	}
 	h.String(rb.Name)
+	h.Bool(rb.InvalidSkipped)
 }
 
 // HashContent writes the content of the value to h, without its keys.

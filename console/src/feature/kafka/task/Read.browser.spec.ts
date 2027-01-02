@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1126,7 +1126,7 @@ describe("Kafka read form", () => {
         messages: [
           {
             ...original.messages[0],
-            bindings: [{ field: temperature.key, channel: 0, name: "" }],
+            bindings: [icd.readBindingZ.parse({ field: temperature.key, channel: 0 })],
           },
         ],
       });
@@ -4679,7 +4679,7 @@ describe("Kafka read form", () => {
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
           messages[0].bindings[0],
-          { field: added.key, channel: 0, name: "" },
+          icd.readBindingZ.parse({ field: added.key, channel: 0 }),
         ]),
       );
     });
@@ -4768,7 +4768,7 @@ describe("Kafka read form", () => {
       fireEvent.click(box);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0, name: "" },
+          icd.readBindingZ.parse({ field: temperature.key, channel: 0 }),
         ]),
       );
     });
@@ -4797,7 +4797,7 @@ describe("Kafka read form", () => {
       fireEvent.click(options.getByText("int32"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0, dataType: "int32", name: "" },
+          icd.readBindingZ.parse({ field: count.key, channel: 0, dataType: "int32" }),
         ]),
       );
     });
@@ -4826,7 +4826,7 @@ describe("Kafka read form", () => {
       await selectField("count");
       await screen.findByDisplayValue(ch.name);
       expect(await retrieveBindings(draft.key)).toEqual([
-        { field: count.key, channel: ch.key, name: "" },
+        icd.readBindingZ.parse({ field: count.key, channel: ch.key }),
       ]);
       await deploy(container, draft.key);
       expect((await retrieveBindings(draft.key))[0].channel).toBe(ch.key);
@@ -4910,7 +4910,7 @@ describe("Kafka read form", () => {
       await waitFor(async () =>
         expect((await retrieveRecords(draft.key))[0].messages[0]).toEqual({
           message: expect.any(String),
-          bindings: [{ field: temperature.key, channel: 0, name: "" }],
+          bindings: [icd.readBindingZ.parse({ field: temperature.key, channel: 0 })],
           disabledBindings: [],
         }),
       );
@@ -5253,7 +5253,7 @@ describe("Kafka read form", () => {
       const { ch, next, draft } = await switchTemperature("integer");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: ch.key, name: "" },
+          icd.readBindingZ.parse({ field: next.key, channel: ch.key }),
         ]),
       );
     });
@@ -5262,7 +5262,7 @@ describe("Kafka read form", () => {
       const { next, draft } = await switchTemperature("string");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: 0, name: "" },
+          icd.readBindingZ.parse({ field: next.key, channel: 0 }),
         ]),
       );
     });

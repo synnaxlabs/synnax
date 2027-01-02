@@ -36,6 +36,14 @@ namespace driver::icd {
 /// timestamp, such as Unix seconds polled at 2 Hz, from raising a warning on each read.
 inline const x::telem::TimeSpan STALL_WARNING_DELAY = x::telem::SECOND * 5;
 
+/// @brief the most names that unseen_note lists.
+inline constexpr std::size_t MAX_UNSEEN_NAMED = 10;
+
+/// @brief returns the description of the status of a task that waits for the first
+/// valid value of each field of names, which Reader::unseen gives. Lists the first
+/// MAX_UNSEEN_NAMED and counts the rest. Empty when names is.
+[[nodiscard]] std::string unseen_note(std::vector<std::string> names);
+
 /// @brief Selection is a multiplexor and its sorted values that select a binary field.
 using Selection = std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>;
 
@@ -45,7 +53,7 @@ using Selection = std::pair<synnax::icd::FieldKey, std::vector<std::int32_t>>;
 /// A read gives the stored channels of a message one time: the value of the time field
 /// of the message, or else the time of arrival. These channels form one time group for
 /// each selection of multiplexor values, since a payload holds only the fields that its
-/// values select.
+/// values select. A binding that skips its invalid values has a time group of its own.
 class Reader {
 public:
     /// @brief Failure is a field that the last read could not decode.
@@ -88,6 +96,9 @@ private:
         /// @brief selection selects the fields of the group, or is nothing when each
         /// payload holds them.
         std::optional<Selection> selection;
+        /// @brief alone is true for the group of one binding that skips its invalid
+        /// values, so a skip drops no other channel.
+        bool alone = false;
         /// @brief time_group is the position of the group in the time groups of the
         /// writer.
         std::uint32_t time_group = 0;
@@ -102,6 +113,15 @@ private:
         /// the frame of the last read, which a read checks before it scans the frame.
         std::size_t position = 0;
     };
+    /// @brief Skip is a codec binding that skips its invalid values.
+    struct Skip {
+        /// @brief binding is the position of the codec binding.
+        std::size_t binding = 0;
+        /// @brief missed is true once a read skipped a value of the binding.
+        bool missed = false;
+        /// @brief valid is true once a read gave the binding a valid value.
+        bool valid = false;
+    };
     struct Message {
         /// @brief channels holds the channel of each codec binding, in binding order,
         /// or 0 for a time field that writes no channel.
@@ -114,6 +134,10 @@ private:
         /// @brief members holds the position in groups of the group whose channel each
         /// codec binding writes, or nothing for a virtual channel or no channel.
         std::vector<std::optional<std::size_t>> members;
+        /// @brief name is the name of the message.
+        std::string name;
+        /// @brief skips holds the codec bindings that skip their invalid values.
+        std::vector<Skip> skips;
         /// @brief time is the position in the codec bindings of the field that gives
         /// the time, or nothing when the message takes the arrival time.
         std::optional<std::size_t> time;
@@ -133,6 +157,9 @@ private:
     /// @brief filled is scratch space that marks the bindings of a read that take its
     /// fill value.
     std::vector<bool> filled;
+    /// @brief skipped is scratch space that marks the bindings of a read whose invalid
+    /// value the reader skips.
+    std::vector<bool> skipped;
     /// @brief failed holds the failures of the last read.
     std::vector<Failure> failed;
     /// @brief dropped holds the drops of the last read.
@@ -201,7 +228,9 @@ public:
     /// takes no sample when the multiplexors of payload select none of its fields,
     /// when the decoder cannot decode one of its fields, or when the decoder cannot
     /// decode the time field. A virtual channel whose field the decoder cannot decode
-    /// takes no sample. failures lists the fields that the decoder could not decode. A
+    /// takes no sample. failures lists the fields that the decoder could not decode. It
+    /// leaves out each binding that skips its invalid values, which takes no sample for
+    /// a field that the decoder cannot decode or that decodes as NaN. A
     /// group whose time comes from a field also takes no sample when the time is at or
     /// before the last one the reader wrote for it, because the Core rejects times that
     /// do not strictly increase. drops lists these groups.
@@ -209,7 +238,8 @@ public:
     /// or a time that fr already holds takes the sample instead, and must have room
     /// for it.
     /// @param nan_filled true when a field on a float channel that the decoder cannot
-    /// decode takes NaN, which keeps its group.
+    /// decode takes NaN, which keeps its group. A binding that skips its invalid values
+    /// takes none.
     /// @param reply the position of the message that a payload that no identifier,
     /// prefix, or match rule claims reads as, in place of the one message with no
     /// rule: the reply with no rule of the request that waits, or nothing.
@@ -259,6 +289,16 @@ public:
     /// when there are none.
     [[nodiscard]] std::string
     stall_warning(x::telem::TimeSpan delay = STALL_WARNING_DELAY) const;
+
+    /// @brief returns the name of each field whose invalid values the reader skips and
+    /// that had no valid value since its creation or reset_unseen, for unseen_note. A
+    /// name holds the message of the field too when the reader holds more than one. A
+    /// field that no payload of its message left out is not named.
+    [[nodiscard]] std::vector<std::string> unseen() const;
+
+    /// @brief forgets which fields had a valid value for unseen. A task calls it at
+    /// each start.
+    void reset_unseen();
 
     /// @brief forgets the last time of each group, so the next read of the group
     /// writes its sample whatever its time. The reader keeps these times from its

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -217,6 +218,13 @@ x::telem::Series &time_of(
     return (*fr.times)[i].series;
 }
 
+/// @brief reports whether s holds a float sample that is NaN.
+bool holds_nan(const x::telem::Series &s) {
+    const auto &dt = s.data_type();
+    if (dt == x::telem::FLOAT64_T) return std::isnan(s.at<double>(0));
+    return dt == x::telem::FLOAT32_T && std::isnan(s.at<float>(0));
+}
+
 /// @brief Decoded holds the codec messages of each format of a reader.
 struct Decoded {
     std::vector<codec::BinaryMessage> binary;
@@ -235,7 +243,7 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
     bindings.reserve(rm.bindings.size() + 1);
     const auto group_of = [&m](const std::optional<Selection> &sel) -> std::size_t {
         for (std::size_t g = 0; g < m.groups.size(); g++)
-            if (m.groups[g].selection == sel) return g;
+            if (!m.groups[g].alone && m.groups[g].selection == sel) return g;
         m.groups.push_back({.selection = sel});
         return m.groups.size() - 1;
     };
@@ -269,11 +277,21 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
         );
         m.fields.push_back(label(b.field));
         if (rm.time == b.field) m.time = i;
+        const bool skips = b.invalid_skipped && rm.time != b.field;
+        if (skips) m.skips.push_back({.binding = i});
         if (ch.is_virtual) {
             m.members.emplace_back();
             continue;
         }
-        const auto g = group_of(selection_in(msg.payload, b.field));
+        auto sel = selection_in(msg.payload, b.field);
+        if (skips) {
+            m.members.emplace_back(m.groups.size());
+            m.groups.push_back(
+                {.selection = std::move(sel), .alone = true, .channels = {ch.key}}
+            );
+            continue;
+        }
+        const auto g = group_of(sel);
         m.groups[g].channels.push_back(ch.key);
         m.members.emplace_back(g);
     }
@@ -358,6 +376,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     ),
                 };
             Message m;
+            m.name = msg->name;
             auto [bindings, err] = bind(rm, *msg, channels, m);
             if (!err)
                 err = std::visit(
@@ -514,7 +533,12 @@ void Reader::add(
         this->decoder
     );
     this->filled.assign(samples.size(), false);
+    this->skipped.assign(samples.size(), false);
     for (const auto &f: failures) {
+        if (std::ranges::contains(m.skips, f.binding, &Skip::binding)) {
+            this->skipped[f.binding] = true;
+            continue;
+        }
         this->failed.push_back({
             .channel = m.channels[f.binding],
             .field = m.fields[f.binding],
@@ -523,6 +547,14 @@ void Reader::add(
         });
         if (nan_filled && m.fillable[f.binding]) this->filled[f.binding] = true;
     }
+    for (auto &s: m.skips) {
+        const auto &sample = samples[s.binding];
+        if (!sample.empty() && holds_nan(sample)) this->skipped[s.binding] = true;
+        if (this->skipped[s.binding])
+            s.missed = true;
+        else if (!sample.empty())
+            s.valid = true;
+    }
     const bool timed = !m.time.has_value() || !samples[*m.time].empty();
     const auto ts = timed && m.time.has_value()
                       ? samples[*m.time].at<x::telem::Timestamp>(0)
@@ -530,7 +562,8 @@ void Reader::add(
     this->present.assign(m.groups.size(), timed);
     for (std::size_t k = 0; k < samples.size(); k++)
         if (const auto group = m.members[k];
-            samples[k].empty() && !this->filled[k] && group.has_value())
+            group.has_value() &&
+            (this->skipped[k] || (samples[k].empty() && !this->filled[k])))
             this->present[*group] = false;
     for (std::size_t g = 0; g < m.groups.size(); g++) {
         if (!this->present[g]) continue;
@@ -547,7 +580,7 @@ void Reader::add(
         time_of(fr, grp.time_group, cap, grp.position).write(ts);
     }
     for (std::size_t k = 0; k < samples.size(); k++) {
-        if (m.channels[k] == 0) continue;
+        if (m.channels[k] == 0 || this->skipped[k]) continue;
         if (const auto group = m.members[k];
             group.has_value() && !this->present[*group])
             continue;
@@ -570,6 +603,38 @@ std::string Reader::stall_warning(const x::telem::TimeSpan delay) const {
            " have not increased for " + delay.to_string() +
            " or more, so the Driver drops their samples. Check that the device "
            "updates its clock";
+}
+
+std::vector<std::string> Reader::unseen() const {
+    std::vector<std::string> names;
+    for (const auto &m: this->messages)
+        for (const auto &s: m.skips) {
+            if (!s.missed || s.valid) continue;
+            auto name = m.fields[s.binding];
+            if (this->messages.size() > 1) name += " of " + m.name;
+            if (!std::ranges::contains(names, name)) names.push_back(std::move(name));
+        }
+    return names;
+}
+
+std::string unseen_note(std::vector<std::string> names) {
+    if (names.empty()) return "";
+    if (names.size() > MAX_UNSEEN_NAMED) {
+        const auto more = names.size() - MAX_UNSEEN_NAMED;
+        names.resize(MAX_UNSEEN_NAMED);
+        names.push_back(std::to_string(more) + " more");
+    }
+    if (names.size() > 1) names.back().insert(0, "and ");
+    return "Waiting for the first valid value of " +
+           x::strings::join(names, names.size() > 2 ? ", " : " ") + ".";
+}
+
+void Reader::reset_unseen() {
+    for (auto &m: this->messages)
+        for (auto &s: m.skips) {
+            s.missed = false;
+            s.valid = false;
+        }
 }
 
 void Reader::reset() {

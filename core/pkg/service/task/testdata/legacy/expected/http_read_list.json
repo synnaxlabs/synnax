@@ -13,11 +13,13 @@
             {
               "channel": 10110,
               "field": "fixture_http_list_timestamp",
+              "invalid_skipped": false,
               "name": ""
             },
             {
               "channel": 10120,
               "field": "fixture_http_list_mode",
+              "invalid_skipped": false,
               "name": ""
             }
           ],
@@ -95,6 +97,7 @@
             {
               "channel": 10140,
               "field": "fixture_http_list_temperature",
+              "invalid_skipped": false,
               "name": ""
             }
           ],

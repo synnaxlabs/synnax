@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -626,8 +626,8 @@ describe("MQTT read form", () => {
     const [temperature, label] = jsonFieldsOf(format);
     expect(saved).toHaveLength(1);
     expect(plainOf(saved[0]).messages[0].bindings).toEqual([
-      { field: temperature.key, channel: 0, name: "" },
-      { field: label.key, channel: 0, name: "" },
+      icd.readBindingZ.parse({ field: temperature.key, channel: 0 }),
+      icd.readBindingZ.parse({ field: label.key, channel: 0 }),
     ]);
   }, 30_000);
 
@@ -2367,7 +2367,7 @@ describe("MQTT read form", () => {
     await waitFor(async () =>
       expect(await retrieveBindings(draft.key)).toEqual([
         messages[0].bindings[0],
-        { field: added.key, channel: 0, name: "" },
+        icd.readBindingZ.parse({ field: added.key, channel: 0 }),
       ]),
     );
   });
@@ -2560,7 +2560,10 @@ describe("MQTT read form", () => {
         plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
       ).toEqual([
         kiln.messages[0].bindings[0],
-        { field: expect.any(String), channel: 0, name: "" },
+        {
+          ...icd.readBindingZ.parse({ field: uuid.create() }),
+          field: expect.any(String),
+        },
       ]),
     );
   });
@@ -2802,7 +2805,12 @@ describe("MQTT read form", () => {
       expect(messages).toEqual([
         {
           message: expect.any(String),
-          bindings: [{ field: expect.any(String), channel: 0, name: "" }],
+          bindings: [
+            {
+              ...icd.readBindingZ.parse({ field: uuid.create() }),
+              field: expect.any(String),
+            },
+          ],
           disabledBindings: [],
         },
       ]);
@@ -2867,7 +2875,7 @@ describe("MQTT read form", () => {
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: expect.any(String),
         time: time.key,
-        bindings: [{ field: temperature.key, channel: 0, name: "" }],
+        bindings: [icd.readBindingZ.parse({ field: temperature.key, channel: 0 })],
         disabledBindings: [],
       }),
     );
@@ -2877,7 +2885,7 @@ describe("MQTT read form", () => {
     await waitFor(async () =>
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: expect.any(String),
-        bindings: [{ field: temperature.key, channel: 0, name: "" }],
+        bindings: [icd.readBindingZ.parse({ field: temperature.key, channel: 0 })],
         disabledBindings: [],
       }),
     );
@@ -3229,7 +3237,7 @@ describe("MQTT read form", () => {
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
           bound,
-          { field: copy.key, ...UNBOUND },
+          icd.readBindingZ.parse({ field: copy.key, ...UNBOUND }),
         ]),
       );
       await screen.findByRole("treeitem", { name: /^temperature_2/, selected: true });
@@ -3274,10 +3282,10 @@ describe("MQTT read form", () => {
             (e) => plainOf(e).messages[0].bindings,
           ),
         ).toEqual([
-          [bound, { field: copy.key, ...UNBOUND }],
+          [bound, icd.readBindingZ.parse({ field: copy.key, ...UNBOUND })],
           [
-            { field: temperature.key, channel: 0, name: "" },
-            { field: copy.key, channel: 0, name: "" },
+            icd.readBindingZ.parse({ field: temperature.key, channel: 0 }),
+            icd.readBindingZ.parse({ field: copy.key, channel: 0 }),
           ],
         ]),
       );
@@ -3313,8 +3321,8 @@ describe("MQTT read form", () => {
             (e) => plainOf(e).messages[0].bindings,
           ),
         ).toEqual([
-          [bound, { field: copy.key, ...UNBOUND }],
-          [{ field: temperature.key, channel: 0, name: "" }],
+          [bound, icd.readBindingZ.parse({ field: copy.key, ...UNBOUND })],
+          [icd.readBindingZ.parse({ field: temperature.key, channel: 0 })],
         ]),
       );
     });
@@ -3338,7 +3346,7 @@ describe("MQTT read form", () => {
         messages: [
           {
             ...original.messages[0],
-            bindings: [{ field: temperature.key, ...UNBOUND }],
+            bindings: [icd.readBindingZ.parse({ field: temperature.key, ...UNBOUND })],
           },
         ],
       });
@@ -4244,11 +4252,9 @@ describe("MQTT read form", () => {
           const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
           expect(read.message).toBe(message.key);
           expect(read.time).toBe(indexed ? stamps[0].key : undefined);
-          expect(read.bindings).toContainEqual({
-            field: pressure.key,
-            channel: 0,
-            name: "",
-          });
+          expect(read.bindings).toContainEqual(
+            icd.readBindingZ.parse({ field: pressure.key, channel: 0 }),
+          );
         });
       },
     );
@@ -4432,7 +4438,7 @@ describe("MQTT read form", () => {
       const { ch, next, draft } = await switchTemperature("integer");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: ch.key, name: "" },
+          icd.readBindingZ.parse({ field: next.key, channel: ch.key }),
         ]),
       );
     });
@@ -4441,7 +4447,7 @@ describe("MQTT read form", () => {
       const { next, draft } = await switchTemperature("string");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: 0, name: "" },
+          icd.readBindingZ.parse({ field: next.key, channel: 0 }),
         ]),
       );
     });
@@ -4584,7 +4590,7 @@ describe("MQTT read form", () => {
       fireEvent.click(box);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: ch.key, name: "" },
+          icd.readBindingZ.parse({ field: temperature.key, channel: ch.key }),
         ]),
       );
       await screen.findByDisplayValue(ch.name);
@@ -4609,18 +4615,14 @@ describe("MQTT read form", () => {
       );
       fireEvent.click(box);
       await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toContainEqual({
-          field: temperature.key,
-          channel: ch,
-          name: "",
-        }),
+        expect(await retrieveBindings(draft.key)).toContainEqual(
+          icd.readBindingZ.parse({ field: temperature.key, channel: ch }),
+        ),
       );
       const again = await deploy(container, draft.key);
-      expect(plainOf(again.config.entries[0]).messages[0].bindings).toContainEqual({
-        field: temperature.key,
-        channel: ch,
-        name: "",
-      });
+      expect(plainOf(again.config.entries[0]).messages[0].bindings).toContainEqual(
+        icd.readBindingZ.parse({ field: temperature.key, channel: ch }),
+      );
     });
 
     it("should stop and start reading a field through the context menu", async () => {
@@ -4636,7 +4638,7 @@ describe("MQTT read form", () => {
       fireEvent.click(await screen.findByText("Enable"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0, name: "" },
+          icd.readBindingZ.parse({ field: temperature.key, channel: 0 }),
         ]),
       );
     });
@@ -4664,7 +4666,7 @@ describe("MQTT read form", () => {
       fireEvent.click(options.getByText("int32"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0, dataType: "int32", name: "" },
+          icd.readBindingZ.parse({ field: count.key, channel: 0, dataType: "int32" }),
         ]),
       );
       await deploy(container, draft.key);
@@ -4740,7 +4742,7 @@ describe("MQTT read form", () => {
       await selectField("count");
       await screen.findByDisplayValue(ch.name);
       expect(await retrieveBindings(rendered.draft.key)).toEqual([
-        { field: count.key, channel: ch.key, name: "" },
+        icd.readBindingZ.parse({ field: count.key, channel: ch.key }),
       ]);
       const changed = await deployCount(rendered, count);
       expect(changed.key).toBe(ch.key);
@@ -4768,7 +4770,11 @@ describe("MQTT read form", () => {
       const count = createField("count", "integer");
       const entry = await createEntry({ fields: [count] });
       const [read] = entry.messages;
-      const binding = { field: count.key, channel: 0, dataType: "int64", name: "" };
+      const binding = icd.readBindingZ.parse({
+        field: count.key,
+        channel: 0,
+        dataType: "int64",
+      });
       await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
         beforeRender: () => retype(client, messageOf(entry), count, "float"),
@@ -4800,12 +4806,11 @@ describe("MQTT read form", () => {
         bound: { [count.key]: ch.key },
       });
       const [read] = entry.messages;
-      const binding = {
+      const binding = icd.readBindingZ.parse({
         field: count.key,
         channel: ch.key,
         dataType: "int64",
-        name: "",
-      };
+      });
       const rendered = await renderRead({
         entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
       });
@@ -4839,7 +4844,7 @@ describe("MQTT read form", () => {
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: entry.messages[0].message,
         time: time.key,
-        bindings: [{ field: temperature.key, channel: 0, name: "" }],
+        bindings: [icd.readBindingZ.parse({ field: temperature.key, channel: 0 })],
         disabledBindings: [],
       });
     });
@@ -4853,7 +4858,7 @@ describe("MQTT read form", () => {
       await removeField(client, messageOf(entry), pressure);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0, name: "" },
+          icd.readBindingZ.parse({ field: temperature.key, channel: 0 }),
         ]),
       );
     });
@@ -5090,7 +5095,7 @@ describe("MQTT read form", () => {
     const created = await deploy(container, draft.key);
     const [first, second] = plainOf(created.config.entries[0]).messages;
     expect(first.bindings).toEqual([
-      { field: temperatureField.key, channel: temperature.key, name: "" },
+      icd.readBindingZ.parse({ field: temperatureField.key, channel: temperature.key }),
     ]);
     expect(second.bindings[0].channel).toBe(flow.key);
   });
@@ -5417,7 +5422,9 @@ describe("MQTT read form", () => {
         {
           message: expect.any(String),
           time: time.key,
-          bindings: [{ field: temperature.key, channel: dataCh.key, name: "" }],
+          bindings: [
+            icd.readBindingZ.parse({ field: temperature.key, channel: dataCh.key }),
+          ],
           disabledBindings: [],
         },
       ]);
@@ -5432,9 +5439,8 @@ describe("MQTT read form", () => {
       await deploy(container, draft.key);
       expect(await retrieveBindings(draft.key)).toEqual([
         {
-          field: temperature.key,
+          ...icd.readBindingZ.parse({ field: temperature.key }),
           channel: expect.toSatisfy((key) => key > 0),
-          name: "",
         },
       ]);
     });
@@ -5676,8 +5682,8 @@ describe("MQTT read form", () => {
       expect(changed.dataType.equals(DataType.FLOAT64)).toBe(true);
       expect(changed.name).toBe(countCh.name);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual([
-        { field: temperature.key, channel: temperatureCh.key, name: "" },
-        { field: count.key, channel: countCh.key, name: "" },
+        icd.readBindingZ.parse({ field: temperature.key, channel: temperatureCh.key }),
+        icd.readBindingZ.parse({ field: count.key, channel: countCh.key }),
       ]);
     });
 

@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -1526,6 +1526,26 @@ TEST(TestCommonReadTask, testShowsNoteOfRead) {
     ASSERT_EVENTUALLY_EQ(read.ctx->last_status().description, "No value yet");
     EXPECT_EQ(read.ctx->last_status().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(sink.count("No value yet"), 0);
+}
+
+/// @brief it should show the warning of lost fractions over the note of the same read.
+TEST(TestCommonReadTask, testWarnsOfTruncatedChannelsOverNote) {
+    const ScriptedRead read(
+        {{.note = "No value yet", .truncated = {"PT-1 (int32)"}}},
+        x::telem::TimeSpan(0)
+    );
+    x::breaker::Breaker cancel;
+    read.task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { read.task->stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_GE(read.source->reads.load(), 2);
+    ASSERT_EVENTUALLY_EQ(read.ctx->last_status().message, "Values lose their fraction");
+    const auto status = read.ctx->last_status();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(
+        status.description,
+        "The Driver drops the fraction of each value in channel PT-1 (int32). To keep "
+        "it, use a float channel."
+    );
 }
 
 /// @brief it should never show the note of an earlier read when a warning clears.

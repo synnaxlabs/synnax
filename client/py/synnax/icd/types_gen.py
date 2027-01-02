@@ -450,6 +450,11 @@ class ReadBinding(BaseModel):
         name: Is the path of the channel that a deploy creates for the field, such as
             engine.fuel.pressure: its folders, then its name. Empty, or a path that ends
             in a dot, gives the channel its default name.
+        invalid_skipped: Is true when the task skips a missing or invalid value of the
+            field with no warning. A NaN is invalid too. The task writes nothing for the
+            field, not even its raw reading or a NaN fill, and still writes the other
+            fields of the message. Has no effect on the field that gives the time of the
+            message.
     """
 
     field: FieldKey
@@ -458,6 +463,7 @@ class ReadBinding(BaseModel):
     scale: scale_.Key | None = None
     raw: scale_.RawReadings | None = None
     name: str = ""
+    invalid_skipped: bool = False
 
 
 class WriteBaseBinding(BaseModel):
