@@ -20,8 +20,6 @@ import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "EtherCAT slave";
 
-export type RetrieveQuery = ethercat.slave.RetrieveSingleParams;
-
 /** The EtherCAT slaves, with their statuses. `useSuspended` waits for one to load. */
 export const {
   use: useSuspended,

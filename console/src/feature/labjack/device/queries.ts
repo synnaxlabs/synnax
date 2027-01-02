@@ -15,8 +15,6 @@ import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "LabJack device";
 
-export type RetrieveQuery = labjack.device.RetrieveSingleParams;
-
 /** The LabJack devices, with their statuses. `useSuspended` waits for one to load. */
 export const {
   use: useSuspended,

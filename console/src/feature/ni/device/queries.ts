@@ -32,8 +32,6 @@ export const useTypedByKeys = (keys: ni.device.Key[]): ni.device.Device[] | unde
 
 const RESOURCE_NAME = "NI device";
 
-export type RetrieveQuery = ni.device.RetrieveSingleParams;
-
 /** The NI devices, with their statuses. `use` suspends until one loads. */
 export const { use, useRetrieve, useRetrieveMultiple, useRename, useDelete } =
   Device.createQueries<ni.device.Device, ni.device.RetrieveRequest, ni.device.Action>({
