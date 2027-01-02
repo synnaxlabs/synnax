@@ -17,6 +17,7 @@ import {
   RUNNING,
   type Status,
 } from "@/feature/embedded/testutil";
+import { Core } from "@/platform/core";
 
 const PARAMS = {
   host: "127.0.0.1",
@@ -25,6 +26,7 @@ const PARAMS = {
   password: "launch-secret",
   name: "Synnax",
   insecure: true,
+  clientName: Core.clientName(),
 };
 
 describe("Embedded.useConnParams", () => {

@@ -22,6 +22,7 @@ const tauri = vi.hoisted(() => ({
   }),
   calls: [] as Array<{ cmd: string; args: unknown }>,
   proofs: [] as unknown[],
+  names: [] as unknown[],
   tokenless: [] as unknown[],
   opened: [] as string[],
   state: "",
@@ -48,8 +49,13 @@ vi.mock("@synnaxlabs/client", async (importOriginal) => {
         return client.auth.createTokenlessClient(params);
       },
       redeemInviteWithPassword: async () => ({ token: "sys_token" }),
-      createSession: async (_: unknown, proof: unknown) => {
+      redeemInvite: async (_: unknown, { name }: { name?: string }) => {
+        tauri.names.push(name);
+        return { token: "sys_token" };
+      },
+      createSession: async (_: unknown, proof: unknown, name?: string) => {
         tauri.proofs.push(proof);
+        tauri.names.push(name);
         return { token: "sys_token", session: {} };
       },
     },
@@ -155,6 +161,13 @@ describe("oidc", () => {
         insecure: false,
         tlsProxy: `${TLS_PROXY}/cnsa2`,
       });
+    });
+
+    it("should name the Console in the session, also for an invite", async () => {
+      tauri.names = [];
+      await Core.logInDesktop(core, LOGIN);
+      await Core.logInDesktop(core, LOGIN, "invite");
+      expect(tauri.names).toEqual([Core.clientName(), Core.clientName()]);
     });
 
     it("should reject a redirect for another login", async () => {

@@ -13,6 +13,7 @@ import type { Synnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { useEffect, useState } from "react";
 
+import { clientName } from "@/platform/core/clientName";
 import { accountOf, readToken, tabHoldsToken } from "@/platform/core/token";
 import { Session } from "@/session";
 
@@ -73,7 +74,7 @@ const paramsOf = (
   stored: StoredToken | undefined,
 ): Synnax.ConnParams | undefined => {
   const { username, password, oidc, token, lastLogin } = core;
-  const reach = Session.Core.reachParamsOf(core);
+  const reach = { ...Session.Core.reachParamsOf(core), clientName: clientName() };
   const params: SynnaxParams =
     oidc == null
       ? {

@@ -65,6 +65,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Auth } from "@/feature/auth";
+import { Core } from "@/platform/core";
 import {
   createHold,
   serveOIDC,
@@ -838,6 +839,7 @@ describe("Auth login", () => {
         {
           token: INVITE_CODE,
           credentials: { username: "ada", password: "invited-password" },
+          client: Core.clientName(),
           cookie: false,
         },
       ]);

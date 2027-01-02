@@ -50,8 +50,10 @@ import {
   CaptureStatuses,
   clickAndSettle,
   createTestClientWithGrants,
+  getIconButton,
   getIconButtons,
   openContextMenu,
+  queryIconButton,
 } from "@/testutil";
 
 // Fields render once the caller's permissions load, so wait for them.
@@ -1223,6 +1225,79 @@ describe("useModal", () => {
     expect(stored.password).toEqual("changed-password");
   });
 
+  describe("sessions", () => {
+    // Opens the dialog on another user with two open sessions.
+    const openWithSessions = async (caller?: (id: resource.ID) => Promise<Synnax>) => {
+      const client = createTestClient();
+      const { key: role } = await createEmptyRole(client);
+      const {
+        user: subject,
+        username,
+        password,
+      } = await createTestUser(client, { role });
+      for (const clientName of ["Bench script", "Night shift"])
+        await createTestClient({
+          username,
+          password,
+          clientName,
+        }).auth.sessions.retrieve();
+      const id = user.resourceID(subject.key);
+      await openModal(Credential.useModal, {
+        client: (await caller?.(id)) ?? client,
+        params: { subject: id },
+      });
+      await screen.findByText("Bench script");
+      await screen.findByText("Night shift");
+      return { client, id };
+    };
+
+    it("should log out all sessions of another user", async () => {
+      const { client, id } = await openWithSessions();
+      fireEvent.click(await screen.findByText("Log out all sessions"));
+      await screen.findByText("Log out all sessions?");
+      fireEvent.click(findButton("Log out"));
+      await screen.findByText("Logged out 2 sessions");
+      await screen.findByText("No open sessions");
+      expect(await client.auth.sessions.retrieve([id])).toHaveLength(0);
+    });
+
+    it("should log out one session", async () => {
+      const { client, id } = await openWithSessions();
+      await screen.findByText("Log out all sessions");
+      // the newest session is first
+      fireEvent.click(getIconButton(document.body, "logout"));
+      await screen.findByText("Log out Night shift?");
+      fireEvent.click(findButton("Log out"));
+      await screen.findByText("Logged out session");
+      await waitFor(() => expect(screen.queryByText("Night shift")).toBeNull());
+      const left = await client.auth.sessions.retrieve([id]);
+      expect(left.map((s) => s.origin?.client)).toEqual(["Bench script"]);
+    });
+
+    it("should offer no log out to a caller who may not delete the user", async () => {
+      await openWithSessions(
+        async (id) =>
+          await createTestClientWithGrants(createTestClient(), {
+            retrieve: [id],
+            update: [id],
+          }),
+      );
+      // the username shows once the caller's permissions load
+      await screen.findByLabelText(/^Username/);
+      await expectAlways(() =>
+        expect(queryIconButton(document.body, "logout")).toBeNull(),
+      );
+    });
+
+    it("should drop the sessions that a new password ends", async () => {
+      await openWithSessions();
+      await type("New password", "changed-password");
+      fireEvent.click(findButton("Set password"));
+      await screen.findByText("Successfully changed password");
+      await screen.findByText("No open sessions");
+    });
+  });
+
   describe("provider accounts", () => {
     // No IdP backs the test Core, so the client reads and unlinks a stand-in link.
     const PROVIDER: auth.OIDCLogin = {
@@ -1269,6 +1344,7 @@ describe("useModal", () => {
         links.push({ ...link, key: uuid.create(), issuer: second, label: "second" });
       vi.spyOn(client.auth.oidc, "retrieve").mockResolvedValue(links);
       const unlink = vi.spyOn(client.auth.oidc, "unlink").mockResolvedValue();
+      const retrieveSessions = vi.spyOn(client.auth.sessions, "retrieve");
       await openModal(Credential.useModal, { client, params: { subject } });
       await screen.findByText("ada@example.com");
       // the providers name an account, or offer to link one, once they load
@@ -1277,15 +1353,17 @@ describe("useModal", () => {
       );
       fireEvent.click(getIconButtons(document.body, "delete")[0]);
       await screen.findByText("Are you sure you want to unlink ada@example.com?");
-      return { link, unlink };
+      return { link, unlink, retrieveSessions };
     };
 
     it("should unlink an account once the user confirms", async () => {
-      const { link, unlink } = await openWithLink();
+      const { link, unlink, retrieveSessions } = await openWithLink();
+      const reads = retrieveSessions.mock.calls.length;
       expect(screen.getByText(/can no longer log in with this/)).toBeTruthy();
       fireEvent.click(findButton("Unlink"));
       await screen.findByText("Successfully unlinked account");
       expect(unlink).toHaveBeenCalledWith(link.key);
+      await waitFor(() => expect(retrieveSessions).toHaveBeenCalledTimes(reads + 1));
     });
 
     it("should keep the account when the user cancels", async () => {
