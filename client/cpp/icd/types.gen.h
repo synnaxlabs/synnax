@@ -1064,8 +1064,9 @@ struct HTTPRequest {
     /// request.
     std::vector<HTTPParameter> parameters = {};
     /// @brief idempotent is true when the server takes a request sent twice as one, so
-    /// a task may send it again after the server may have acted on it. A request of any
-    /// method but POST and PATCH is idempotent whatever this value is.
+    /// a task may send it again after the server may have acted on it. A PUT or DELETE
+    /// request is idempotent whatever this value is, and so is a request of a read task
+    /// with any method but POST and PATCH.
     bool idempotent = false;
 
     static HTTPRequest parse(x::json::Parser parser);

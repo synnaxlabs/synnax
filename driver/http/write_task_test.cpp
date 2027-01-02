@@ -2046,17 +2046,120 @@ TEST(HTTPWriteTask, POSTToMovedEndpointFails) {
     ASSERT_EQ(server.received_requests().size(), 1);
 }
 
-/// @brief it should mark a request idempotent when its method is, or when its message
-/// says so.
+/// @brief it should mark a command idempotent when it sends PUT or DELETE, or when its
+/// message says so. A device that acts on another method can act on each request.
 TEST(HTTPWriteTask, IdempotentEndpoints) {
     const auto idempotent = idempotent_endpoints({
         {.method = Method::POST},
         {.method = Method::PATCH},
+        {.method = Method::GET},
+        {.method = Method::HEAD},
         {.method = Method::PUT},
         {.method = Method::DEL},
         {.method = Method::PATCH, .idempotent = true},
+        {.method = Method::GET, .idempotent = true},
     });
-    EXPECT_EQ(idempotent, (std::vector{false, false, true, true, true}));
+    EXPECT_EQ(
+        idempotent,
+        (std::vector{false, false, false, false, true, true, true, true})
+    );
+}
+
+/// @brief a GET route at /relay that answers with status_code.
+testutil::ServerConfig relay_server(const int status_code) {
+    return {
+        .routes = {
+            {.method = Method::GET, .path = "/relay", .status_code = status_code},
+        },
+    };
+}
+
+/// @brief it should send a GET command once and drop it when the device may have run
+/// it.
+TEST(HTTPWriteTask, GET500IsNotResent) {
+    testutil::Server server(relay_server(500));
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("GET", "/relay", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    const auto held = sink->held_warning();
+    EXPECT_EQ(held.message, "Dropped command");
+    EXPECT_NE(held.description.find(NOT_RESENT), std::string::npos) << held.description;
+}
+
+/// @brief it should hold a GET command of an endpoint marked idempotent for a retry.
+TEST(HTTPWriteTask, IdempotentGETIsResent) {
+    testutil::Server server(relay_server(500));
+    ASSERT_NIL(server.start());
+    auto ep = endpoint("GET", "/relay", 1);
+    ep.ic.messages[0].http.value().idempotent = true;
+    auto cfg = write_config({ep});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    EXPECT_EQ(sink->held_warning().message, "Retrying command");
+}
+
+/// @brief it should send a GET command once when the connection of an earlier command
+/// closes with no response.
+TEST(HTTPWriteTask, GETOnReusedConnectionThatClosesIsNotResent) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.answers = {testutil::OK_ANSWER}}
+    );
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("GET", "/relay", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    ASSERT_EQ(sink->held_warning().message, "");
+    send(*sink, 1, 2.0);
+    EXPECT_EQ(sink->held_warning().message, "Dropped command");
+    EXPECT_EQ(server.requests(), 2);
+}
+
+/// @brief it should send a GET command once to the target of a 302 whose connection
+/// closes with no response.
+TEST(HTTPWriteTask, RedirectedGETIsNotResent) {
+    testutil::HangupServer server(
+        testutil::Hangup::CLOSE,
+        {.answers = {{
+             .bytes = "HTTP/1.1 302 Found\r\nLocation: /new\r\n"
+                      "Content-Length: 0\r\n\r\n",
+         }}}
+    );
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("GET", "/relay", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    EXPECT_EQ(sink->held_warning().message, "Dropped command");
+    EXPECT_EQ(server.requests(), 2);
+}
+
+/// @brief it should follow a 301 of a GET endpoint, which keeps its method.
+TEST(HTTPWriteTask, GETFollowsMovedEndpoint) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::GET,
+                    .path = "/old",
+                    .status_code = 301,
+                    .redirect_to = "/new",
+                },
+                {.method = Method::GET, .path = "/new"},
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    auto cfg = write_config({endpoint("GET", "/old", 1)});
+    auto [sink, processor] = make_sink(cfg, server.base_url());
+
+    send(*sink, 1, 1.0);
+    EXPECT_EQ(sink->held_warning().message, "");
+    EXPECT_EQ(count_requests_for_path(server.received_requests(), "/new"), 1);
 }
 
 /// @brief it should take the request of each enabled endpoint from its message, mark

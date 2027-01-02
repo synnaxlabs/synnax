@@ -705,8 +705,9 @@ type HTTPRequest struct {
 	// parameters are the headers, query parameters, and path parameters of the request.
 	Parameters []*HTTPParameter `protobuf:"bytes,3,rep,name=parameters,proto3" json:"parameters,omitempty"`
 	// idempotent is true when the server takes a request sent twice as one, so a task may
-	// send it again after the server may have acted on it. A request of any method but
-	// POST and PATCH is idempotent whatever this value is.
+	// send it again after the server may have acted on it. A PUT or DELETE request is
+	// idempotent whatever this value is, and so is a request of a read task with any
+	// method but POST and PATCH.
 	Idempotent    bool `protobuf:"varint,4,opt,name=idempotent,proto3" json:"idempotent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

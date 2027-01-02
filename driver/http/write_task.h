@@ -242,7 +242,7 @@ struct Writers {
 );
 
 /// @returns true for each of requests that may get a command again after the device
-/// may have run it: a request marked idempotent, or one whose method is.
+/// may have run it: a request marked idempotent, or a PUT or a DELETE.
 [[nodiscard]] std::vector<bool>
 idempotent_endpoints(const std::vector<RequestConfig> &requests);
 }

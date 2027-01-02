@@ -2348,8 +2348,9 @@ type HTTPRequest struct {
 	// Parameters are the headers, query parameters, and path parameters of the request.
 	Parameters []HTTPParameter `json:"parameters" msgpack:"parameters"`
 	// Idempotent is true when the server takes a request sent twice as one, so a task
-	// may send it again after the server may have acted on it. A request of any method
-	// but POST and PATCH is idempotent whatever this value is.
+	// may send it again after the server may have acted on it. A PUT or DELETE request
+	// is idempotent whatever this value is, and so is a request of a read task with any
+	// method but POST and PATCH.
 	Idempotent bool `json:"idempotent" msgpack:"idempotent"`
 }
 

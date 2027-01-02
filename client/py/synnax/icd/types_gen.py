@@ -708,8 +708,9 @@ class HTTPRequest(BaseModel):
         parameters: Are the headers, query parameters, and path parameters of the
             request.
         idempotent: Is true when the server takes a request sent twice as one, so a task
-            may send it again after the server may have acted on it. A request of any
-            method but POST and PATCH is idempotent whatever this value is.
+            may send it again after the server may have acted on it. A PUT or DELETE
+            request is idempotent whatever this value is, and so is a request of a read
+            task with any method but POST and PATCH.
     """
 
     method: http_.Method = "GET"

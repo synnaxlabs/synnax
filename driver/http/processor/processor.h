@@ -1,4 +1,4 @@
-// Copyright 2026 Synnax Labs, Inc.
+// Copyright 2027 Synnax Labs, Inc.
 //
 // Use of this software is governed by the Business Source License included in the file
 // licenses/BSL.txt.
@@ -151,9 +151,9 @@ private:
     /// @brief curl callback before each request is sent. Ends the transfer on a
     /// redirect to another origin that has an open connection, as curl sends custom
     /// headers, such as an API key, to any redirect target. Also ends a request that is
-    /// not idempotent on a 301, or when curl is about to send it again, unless an
-    /// earlier 302 or 303 turned it into a GET. Notes in the transfer when the request
-    /// goes out.
+    /// not idempotent when curl is about to send it again, or on a 301 unless it is a
+    /// GET or a HEAD. A request that an earlier 302 or 303 turned into a GET goes on.
+    /// Notes in the transfer when the request goes out.
     static int prereq_callback(void *data, char *, char *, int, int);
 
     /// @brief curl callback for each line of the response headers. Notes in the

@@ -99,7 +99,11 @@ constexpr bool has_response_body(const Method m) {
 
 /// @brief returns true if sending a request of the method twice has the same effect
 /// as sending it once (RFC 9110 §9.2.2). POST and PATCH are not idempotent.
-constexpr bool is_idempotent(const Method m) {
+/// @param command true for a command of a write task. A device that acts on a GET can
+/// act on each one, such as a relay that toggles, so only a PUT or a DELETE command is
+/// idempotent.
+constexpr bool is_idempotent(const Method m, const bool command = false) {
+    if (command) return m == Method::PUT || m == Method::DEL;
     return m != Method::POST && m != Method::PATCH;
 }
 
@@ -121,6 +125,8 @@ struct RequestConfig {
     std::string request_content_type;
     /// @brief the idempotent flag of the request that device::build_request builds.
     bool idempotent = false;
+    /// @brief the command flag of the request that device::build_request builds.
+    bool command = false;
 
     /// @returns the name of the endpoint that sends the request, as endpoint_name gives
     /// it for the method and the filled path, to name the endpoint in an error.
@@ -163,6 +169,9 @@ struct Request {
     /// with the same method and body, and sends the request again when a connection
     /// that it reuses ends with no response.
     bool idempotent = false;
+    /// @brief true for a command of a write task, whose method alone makes it
+    /// idempotent only when it is PUT or DELETE.
+    bool command = false;
 
     /// @returns the method and public URL of the request, to name it in a status.
     [[nodiscard]] std::string describe() const {

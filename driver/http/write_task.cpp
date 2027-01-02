@@ -559,6 +559,7 @@ std::pair<Writers, x::errors::Error> build_writers(
         );
         if (err) return {Writers(), err.wrap(req.config.name())};
         built.writers.push_back(std::move(writer));
+        req.config.command = true;
         built.requests.push_back(std::move(req.config));
     }
     built.commands = resources.channels_of(command_keys(endpoints));
@@ -569,7 +570,7 @@ std::vector<bool> idempotent_endpoints(const std::vector<RequestConfig> &request
     std::vector<bool> idempotent;
     idempotent.reserve(requests.size());
     for (const auto &req: requests)
-        idempotent.push_back(req.idempotent || is_idempotent(req.method));
+        idempotent.push_back(req.idempotent || is_idempotent(req.method, true));
     return idempotent;
 }
 }

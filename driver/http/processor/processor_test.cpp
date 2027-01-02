@@ -1164,7 +1164,7 @@ TEST(ProcessorTest, RedirectMovedAfterTemporaryRedirectFails) {
 /// @brief it should fail a request that is not idempotent on a 301, name the new path
 /// without its query, and send nothing to it.
 TEST(ProcessorTest, RedirectMovedFailsRequestThatIsNotIdempotent) {
-    for (const auto method: {Method::POST, Method::PATCH}) {
+    for (const auto method: {Method::POST, Method::PATCH, Method::OPTIONS}) {
         for (const std::string body: {R"({"on":1})", ""}) {
             const auto server = serve({
                 {
@@ -1178,6 +1178,7 @@ TEST(ProcessorTest, RedirectMovedFailsRequestThatIsNotIdempotent) {
             });
             auto req = make_request(server->base_url(), "/old", method);
             req.body = body;
+            req.command = true;
 
             Processor proc;
             const auto [resp, err] = proc.execute(req);

@@ -261,10 +261,11 @@ fixed value is `icd.ValueWriteBinding`.
 A request can fail after the device got it, such as a timeout or a 500 code. The device
 may then have run the command. The task sends such a command again only when the
 endpoint is idempotent: a command sent twice has the same effect as one, such as "set
-the valve to open". A `PUT` endpoint is always idempotent. Turn on **Idempotent** for a
-`POST` or `PATCH` endpoint only when a repeat is harmless. Leave it off for a command
-such as "toggle", "pulse", or "start". In code, `idempotent` sits on the HTTP request of
-the message, so each task that sends the message retries it the same way.
+the valve to open". A `PUT` or `DELETE` endpoint is always idempotent. Turn on
+**Idempotent** for an endpoint with another method, such as `POST`, `PATCH`, or `GET`,
+only when a repeat is harmless. Leave it off for a command such as "toggle", "pulse", or
+"start". In code, `idempotent` sits on the HTTP request of the message, so each task
+that sends the message retries it the same way.
 
 The task always sends a command again when it did not reach the device, such as when the
 connection is refused, or when the device answers 408, 425, 429, or 503.
@@ -273,9 +274,10 @@ connection is refused, or when the device answers 408, 425, 429, or 503.
 
 The task follows a redirect only to the same scheme, host, and port. On a 307 or 308, it
 sends the same method and body to the new path. On a 303, it sends a `GET` with no body.
-An idempotent endpoint also keeps its method and body on a 301 or 302. For an endpoint
-that is not idempotent, a 302 becomes a `GET` with no body, as in a browser, and a 301
-stops the task with an error that names the new path. Set the endpoint path to it.
+An idempotent endpoint also keeps its method and body on a 301 or 302. A `GET` or `HEAD`
+endpoint keeps its method too. For any other endpoint that is not idempotent, a 302
+becomes a `GET` with no body, as in a browser, and a 301 stops the task with an error
+that names the new path. Set the endpoint path to it.
 
 <Divider.Divider x />
 

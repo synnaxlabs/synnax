@@ -393,20 +393,23 @@ describe("Write", () => {
     expect(await screen.findByText(message.name)).toBeTruthy();
   });
 
-  it("should mark a POST endpoint idempotent through its checkbox", async () => {
-    const value = createField("value", "float");
-    const { ic, message } = await createFormat([value], {
-      method: "POST",
-      path: "/setpoint",
-    });
-    await renderWrite([createEndpoint("ep1", ic, message, [value])]);
-    fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Idempotent" }));
-    await waitFor(async () => {
-      const [saved] = (await client.icds.retrieve(ic.key)).messages;
-      expect(saved.http?.idempotent).toBe(true);
-    });
-  });
+  it.each(["POST", "GET"] as const)(
+    "should mark a %s endpoint idempotent through its checkbox",
+    async (method) => {
+      const value = createField("value", "float");
+      const { ic, message } = await createFormat([value], {
+        method,
+        path: "/setpoint",
+      });
+      await renderWrite([createEndpoint("ep1", ic, message, [value])]);
+      fireEvent.click(await screen.findByRole("treeitem", { name: /\/setpoint/ }));
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Idempotent" }));
+      await waitFor(async () => {
+        const [saved] = (await client.icds.retrieve(ic.key)).messages;
+        expect(saved.http?.idempotent).toBe(true);
+      });
+    },
+  );
 
   it("should offer no idempotent checkbox for a PUT endpoint", async () => {
     const value = createField("value", "float");

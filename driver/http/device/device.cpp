@@ -103,6 +103,7 @@ Request build_request(const ConnectionConfig &conn, const RequestConfig &req) {
     r.timeout = conn.timeout;
     r.tls = conn.tls;
     r.idempotent = req.idempotent;
+    r.command = req.command;
 
     // Merge headers into a map first to handle deduplication, then format.
     std::map<std::string, std::string> headers = req.headers;
