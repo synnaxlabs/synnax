@@ -23,6 +23,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/link"
@@ -31,7 +33,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/link/replication/runtime/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/breaker"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/query"
@@ -1030,6 +1034,52 @@ var _ = Describe("Ranges", func() {
 				BeNumerically("<=", 2+int64(time.Since(began)/time.Second)),
 			))
 		})
+	})
+
+	It("Should say that the user of the link is denied until it has access there", func(
+		ctx SpecContext,
+	) {
+		var users []user.User
+		Expect(b.there.User.NewRetrieve().
+			Entries(&users).
+			Exec(ctx, b.there.DB)).To(Succeed())
+		as := MustBeOK(lo.Find(users, func(u user.User) bool {
+			return strings.HasPrefix(u.Name, "link ")
+		}))
+		grant := func(types ...resource.Type) {
+			GinkgoHelper()
+			MustSucceed(rbactestutil.Grant(
+				ctx, b.there.DB, b.there.RBAC, b.there.User, as.Key, access.AllActions,
+				lo.Map(types, func(typ resource.Type, _ int) resource.ID {
+					return resource.ID{Type: typ}
+				})...,
+			))
+		}
+		// The first grant takes the role that the user has until then.
+		grant(resource.TypeProject)
+		r := createRange(ctx, b.here, ranger.Range{Name: "Hot fire"})
+		denied := SatisfyAll(
+			HaveField("Denied", true),
+			HaveField("Waiting", 1),
+			HaveField("Refused", 0),
+			HaveField("Problem", SatisfyAll(
+				HavePrefix("The user of the link cannot copy ranges. "),
+				HaveSuffix("."),
+			)),
+		)
+		b.start(ctx, 0)
+		Eventually(b.state).WithTimeout(arrival).Should(denied)
+
+		By("Saying nothing of it while the link is down")
+		b.proxy.Cut()
+		Eventually(b.state).WithTimeout(arrival).Should(Equal(ranges.State{Waiting: 1}))
+		b.proxy.Restore()
+		Eventually(b.state).WithTimeout(arrival).Should(denied)
+
+		By("Going on once the user has access")
+		grant(resource.TypeRange, resource.TypeLabel, resource.TypeColor)
+		b.held(ctx, r.Key)
+		Eventually(b.state).WithTimeout(arrival).Should(BeZero())
 	})
 
 	Describe("What the other Core refuses", func() {
