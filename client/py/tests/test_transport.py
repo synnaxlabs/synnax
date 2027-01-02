@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -33,7 +33,7 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
 )
 from cryptography.x509.oid import NameOID
-from urllib3 import HTTPConnectionPool
+from urllib3 import HTTPConnectionPool, Timeout as HTTPTimeout
 from urllib3.connection import HTTPConnection
 from urllib3.exceptions import MaxRetryError, NewConnectionError, ProxyError
 from websockets.asyncio import server as async_server
@@ -45,6 +45,7 @@ from freighter import (
     URL,
     Context,
     Empty,
+    HTTPClient,
     Interrupted,
     Next,
     Timeout,
@@ -288,6 +289,28 @@ async def _connect(endpoints: tuple[URL, URL], ca_cert: str | None = None) -> No
 
 
 class TestTransport:
+    @pytest.mark.parametrize(
+        ("given", "connect", "stream"),
+        [(None, 5, 10), (2, 2, 2), (TimeSpan.SECOND, 1, 1)],
+    )
+    def test_open_timeout(
+        self, given: CrudeTimeSpan | None, connect: float, stream: float
+    ) -> None:
+        """Should limit a connection and a stream by their own defaults, and both by a
+        given value."""
+        t = Transport(
+            url=URL(host=_HOST, port=1),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            open_timeout=given,
+        )
+        assert t.stream._open_timeout == stream
+        assert t.stream_async._open_timeout == stream
+        assert isinstance(t.file_transport, HTTPClient)
+        for http in (t.file_transport, t.no_read_timeout):
+            assert isinstance(http._timeout, HTTPTimeout)
+            assert http._timeout.connect_timeout == connect
+
     def test_ca_cert_insecure(self) -> None:
         """Should reject a CA certificate for an insecure connection."""
         with pytest.raises(ValueError, match="secure"):

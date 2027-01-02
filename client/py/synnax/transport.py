@@ -1,4 +1,4 @@
-#  Copyright 2026 Synnax Labs, Inc.
+#  Copyright 2027 Synnax Labs, Inc.
 #
 #  Use of this software is governed by the Business Source License included in the file
 #  licenses/BSL.txt.
@@ -55,6 +55,8 @@ from x.net import host_port
 # long because websockets stops reading pongs while a paused reader's queue is full.
 _PING_INTERVAL = 30
 _PING_TIMEOUT = 180
+_CONNECT_TIMEOUT = TimeSpan.SECOND * 5
+_STREAM_OPEN_TIMEOUT = TimeSpan.SECOND * 10
 # Probes a connection with no traffic for a minute, and ends it two minutes later when
 # nothing answers. Else a request with no read timeout waits forever on a dead network.
 # Each platform has only some of the names: macOS calls the idle time TCP_KEEPALIVE.
@@ -362,7 +364,7 @@ class Transport:
         instrumentation: Instrumentation,
         registry: Registry,
         secure: bool = False,
-        open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
+        open_timeout: CrudeTimeSpan | None = None,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 5,
         keep_alive_timeout: CrudeTimeSpan | None = None,
@@ -380,8 +382,11 @@ class Transport:
         :param secure: Whether to use TLS. The client then verifies the Core's
             certificate against only ca_cert, or against the operating system
             certificate store when ca_cert is None.
-        :param open_timeout: The time to wait for a connection. A bare number is
-            seconds.
+        :param open_timeout: The time to wait for a connection, and from the dial of a
+            stream until the Core accepts it. A stream that takes longer raises
+            TimeoutError. The time that the Core then takes to set up a writer, a
+            streamer, or an iterator has no limit. None is 5 seconds for a connection
+            and 10 seconds for a stream. A bare number is seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
         :param keep_alive: The time between the keep-alives that the Core sends on each
             stream. Zero asks for none, and a nonzero time must be at least one second.
@@ -414,7 +419,11 @@ class Transport:
         """
         if ca_cert is not None and not secure:
             raise ValueError("ca_cert requires TLS, so insecure must be False")
-        open_timeout = TimeSpan.from_seconds(open_timeout)
+        connect_timeout, stream_open_timeout = (
+            (_CONNECT_TIMEOUT, _STREAM_OPEN_TIMEOUT)
+            if open_timeout is None
+            else (TimeSpan.from_seconds(open_timeout),) * 2
+        )
         read_timeout = TimeSpan.from_seconds(read_timeout)
         interval = TimeSpan.from_seconds(keep_alive)
         if TimeSpan(0) < interval < _MIN_KEEP_ALIVE:
@@ -440,7 +449,7 @@ class Transport:
         codec = JSONCodec()
         max_message_size = 5 * 1024 * 1024
         ws_options: dict[str, Any] = {
-            "open_timeout": open_timeout.seconds,
+            "open_timeout": stream_open_timeout.seconds,
             "close_timeout": read_timeout.seconds,
             "ping_interval": _PING_INTERVAL,
             "ping_timeout": _PING_TIMEOUT,
@@ -468,7 +477,7 @@ class Transport:
             codec=codec,
             registry=registry,
             ssl_context=ssl_context,
-            timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
+            timeout=Timeout(connect=connect_timeout.seconds, read=read_timeout.seconds),
             retries=_ConnectRetry(total=max_retries, sleep=sleep),
             socket_options=_socket_options(),
         )
@@ -477,7 +486,7 @@ class Transport:
         self.unary.use(_unreachable_middleware(url))
         self.unary_no_retry = http.no_retry()
         self.no_read_timeout = http.with_timeout(
-            Timeout(connect=open_timeout.seconds, read=None)
+            Timeout(connect=connect_timeout.seconds, read=None)
         )
         if gap is not None:
             self.use(_cnsa2_middleware(gap))

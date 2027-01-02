@@ -246,7 +246,7 @@ class Synnax(framer.Client):
         password: str = "",
         secure: bool | None = None,
         insecure: bool | None = None,
-        open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
+        open_timeout: CrudeTimeSpan | None = None,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 5,
         keep_alive_timeout: CrudeTimeSpan | None = None,
@@ -273,8 +273,11 @@ class Synnax(framer.Client):
             ca_cert is None.
         :param secure: Deprecated: the inverse of insecure. It stops working in Synnax
             0.64.
-        :param open_timeout: The time to wait for a connection. A bare number is
-            seconds.
+        :param open_timeout: The time to wait for a connection, and from the dial of a
+            stream until the Core accepts it. A stream that takes longer raises
+            TimeoutError. The time that the Core then takes to set up a writer, a
+            streamer, or an iterator has no limit. None is 5 seconds for a connection
+            and 10 seconds for a stream. A bare number is seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
             An export, a plan, and an apply of a tree have no limit. Neither do an
             export and an import of a project, nor a request that can wait for the Git
@@ -766,7 +769,7 @@ class _Unconnected(Synnax):
 def _configure_transport(
     *,
     opts: Options,
-    open_timeout: CrudeTimeSpan,
+    open_timeout: CrudeTimeSpan | None,
     read_timeout: CrudeTimeSpan,
     keep_alive: CrudeTimeSpan,
     keep_alive_timeout: CrudeTimeSpan | None,
